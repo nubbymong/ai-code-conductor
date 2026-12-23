@@ -16,7 +16,8 @@ export interface SentinelFinding {
   proposedPatch?: OverlayModelEntry
   affectedFeature?: string         // the manifest's feature key: 'logs' | 'tokenomics' | 'sessions' | ... (no page shows it since 2.1.3-beta.34)
   badgeText?: string
-  /** Breaking-change findings only: which CCC surface the change hits --
+  /** Analysis findings only (a warning, or from 2.1.3-beta.42 the mild note of
+   *  a deprecation that still works, info): which CCC surface the change meets --
    *  1 session launch, 2 terminal embedding, 3 statusline hook (Codex: its
    *  session files), 4 config/account.
    *  Absent on the deterministic backstop (keyed off the manifest area instead). */
@@ -27,7 +28,8 @@ export interface SentinelFinding {
   status: FindingStatus
   /** 2.1.3-beta.39 (SENT39): the id of the entry of the list of upstream changes the
    *  app is proven to handle (main/sentinel/sentinel-handled.ts) that closed
-   *  this finding at load. Absent on every other finding. */
+   *  this finding at load. Absent on every other finding. A mild note of the
+   *  same passage takes such a finding's place (sentinel-state.ts). */
   closedBy?: string
   createdAt: number
   ccVersionFrom?: string

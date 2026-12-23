@@ -66,6 +66,8 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'not-held',
   'already-showing',
   'no-answer',
+  // 2.1.3-beta.42 (MACP41 stage 8): the Machines page's Copy command, where the clipboard refuses.
+  'not-copied',
   'helper-off',
   'resumes-in-tab',
   'app-updating',
@@ -181,6 +183,8 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   // HELPER_SENTENCES.noAnswer, MACHINES_NO_ANSWER (shared/machines.ts), and a
   // status that did not answer.
   'no-answer': { place: 'action', line: 'No answer' },
+  // The page's Copy command, where the clipboard refuses or the window has none (renderer only; main never sends it).
+  'not-copied': { place: 'action', line: 'Not copied' },
   // HELPER_SENTENCES.offNothingToEnd and offNothingToReattach,
   // MACHINES_OFF_END and MACHINES_OFF_REATTACH.
   'helper-off': { place: 'action', line: 'Helper is off' },
@@ -364,10 +368,10 @@ export const MACHINE_STATE_WORDS = Object.freeze({
   ready: 'Ready',
   reachable: 'Reachable',
   needsCheck: 'Needs Check',
-  notReachable: 'Not reachable',
+  unreachable: 'Unreachable',
 } as const)
 
-export const MACHINE_CONTEXT_WORDS: readonly string[] = Object.freeze(['All', 'Reachable', 'Needs Check', 'Not reachable'])
+export const MACHINE_CONTEXT_WORDS: readonly string[] = Object.freeze(['All', 'Reachable', 'Needs Check', 'Unreachable'])
 
 /** The page's actions, each one to three words. */
 export const MACHINE_ACTIONS = Object.freeze({
@@ -382,6 +386,11 @@ export const MACHINE_ACTIONS = Object.freeze({
   removeAnyway: 'Remove anyway',
   signOut: 'Sign out',
   keepIt: 'Keep it',
+  /** 2.1.3-beta.42 (MACP41 stage 8): a Setup row's two actions. */
+  checkAgain: 'Check again',
+  copyCommand: 'Copy command',
+  /** 2.1.3-beta.42 (MACP41 stage 9): a tab notice's way to the machine's page. */
+  openMachines: 'Open Machines',
 } as const)
 
 export const MACHINE_WORDS = Object.freeze({
@@ -398,17 +407,17 @@ export const MACHINE_WORDS = Object.freeze({
   /** No other machines (with Add a machine). */
   noMachines: 'No other machines',
   /** Removing a machine that does not answer: its one reason line. */
-  removeNotReachable: 'Not reachable: its helper stays there',
+  removeUnreachable: 'Unreachable: its helper stays there',
   /** A tool that is installed and not running. */
   notRunning: 'Not running',
   /** A tool whose counts could not be read in time. */
   notVisible: 'Not visible',
   /** The notice after an action that worked: one word. */
-  done: Object.freeze({ check: 'Checked', remove: 'Removed', add: 'Added', end: 'Ended', signOut: 'Signed out', rename: 'Renamed' } as const),
+  done: Object.freeze({ check: 'Checked', remove: 'Removed', add: 'Added', end: 'Ended', signOut: 'Signed out', rename: 'Renamed', copy: 'Copied' } as const),
 } as const)
 
 /** "Last seen 08:15": a machine's Software row, with Check, and so its time
- *  under Not reachable (the time as the page formats it). The time is when
+ *  under Unreachable (the time as the page formats it). The time is when
  *  the machine last answered (RemoteMachineView.lastSeen). Step L0.1 (D4):
  *  the approved Accounts and Machines mockup v3 draws "Last seen" where the
  *  plan wrote "Last Check"; the function keeps the plan's name. */
@@ -439,4 +448,153 @@ export function removeQuestion(name: string): string {
 }
 export function signOutQuestion(account: string): string {
   return `Sign out ${account}?`
+}
+
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 8, #814): what a machine needs, in the Setup
+ * section of its bar (the approved mockup "Machine setup and Left running" v1,
+ * its section 3). One entry for each need of the table (the 33 rows of
+ * shared/machine-setup-rows.ts SETUP_TABLE) that is ever drawn.
+ *
+ * - `name` is the label of its row, and its name in the quiet line Works while
+ *   it works; `worksName` is that name where what was read is not the whole
+ *   ability ("No idle sleep": the Check read the sleep setting, not that the
+ *   machine stays awake).
+ * - `state` is what the Check read, in the machine's terms; `stateTimed` is
+ *   the same with the time the machine said ({time} is filled by sleepTimeText),
+ *   used only where the Check kept the time. No state says what happens to a
+ *   session: that is NOT SHOWN.
+ * - A place is the exact spot on that machine, in that system's own words: a
+ *   path of steps (the last is drawn strong) or one command (drawn with Copy
+ *   command). `lead` says when the place applies; `hover` holds what does not
+ *   fit a line. Nothing here names a user, an address or anything a machine
+ *   printed.
+ * A new word goes in this table, never inline in the page.
+ */
+export type SetupNeedId =
+  | 'mac.connect' | 'mac.stay-awake' | 'mac.image-paste' | 'mac.hooks' | 'mac.containers'
+  | 'windows.connect' | 'windows.connect-key' | 'windows.keep' | 'windows.stay-awake' | 'windows.hooks' | 'windows.containers'
+  | 'linux.keep' | 'linux.stay-awake' | 'linux.containers'
+
+export interface SetupPlaceWords {
+  readonly lead?: string
+  readonly path?: readonly string[]
+  readonly command?: string
+  readonly hover?: string
+}
+
+export interface SetupWords {
+  readonly name: string
+  readonly hover?: string
+  readonly worksName?: string
+  /** The hover of its name in Works, where what was read is narrower than the name says ("No idle sleep": the plugged-in value); else `hover`. */
+  readonly worksHover?: string
+  readonly state?: string
+  readonly stateTimed?: string
+  readonly places?: readonly SetupPlaceWords[]
+}
+
+function frozenSetupWords(table: Record<SetupNeedId, SetupWords>): Readonly<Record<SetupNeedId, SetupWords>> {
+  for (const w of Object.values(table)) {
+    for (const p of w.places ?? []) { if (p.path) Object.freeze(p.path); Object.freeze(p) }
+    if (w.places) Object.freeze(w.places)
+    Object.freeze(w)
+  }
+  return Object.freeze(table)
+}
+
+/** What the Check read of a Mac's and a Windows PC's sleep: the plugged-in value, not the battery's. */
+const PLUGGED_IN = 'The value for when it is plugged in'
+
+export const MACHINE_SETUP_WORDS: Readonly<Record<SetupNeedId, SetupWords>> = frozenSetupWords({
+  // Mac. Connect names what is needed only when it works: a Mac that does not answer says its reason through the failure's own words.
+  'mac.connect': { name: 'Connect' },
+  'mac.stay-awake': {
+    name: 'Stay awake',
+    worksName: 'No idle sleep',
+    // No stateTimed: pmset's sleep is the system's idle timer, which macOS keeps at 1 minute while the display decides when the Mac
+    // sleeps, so its number is not when the Mac sleeps (review of stage 8, MINOR 1). The row says what was read and never a time.
+    state: 'Sleeps when idle',
+    // The Energy pane is a desktop Mac's; a laptop has the setting under Battery, Options. The record cannot tell them apart, so both
+    // places are drawn (as Image paste draws its two), and the switch's own name, over the 60-character line rule, is the laptop place's
+    // hover (review of stage 8, MINOR 3).
+    places: [
+      { path: ['System Settings', 'Energy', 'Prevent automatic sleeping when the display is off'] },
+      { lead: 'On a laptop', path: ['System Settings', 'Battery', 'Options'], hover: 'Prevent automatic sleeping on power adapter when the display is off' },
+    ],
+    worksHover: PLUGGED_IN,
+  },
+  'mac.image-paste': {
+    name: 'Image paste',
+    hover: 'Image paste and Snap',
+    state: 'Nobody signed in',
+    places: [
+      { path: ["Mac's own screen", 'Sign in'] },
+      { lead: 'After a restart', path: ['System Settings', 'Users & Groups', 'Automatically log in as'], hover: 'Not with FileVault on, on a managed Mac, or with an Apple Account password' },
+    ],
+  },
+  'mac.hooks': { name: 'Status line and hooks' },
+  'mac.containers': { name: 'Containers' },
+  // Windows.
+  'windows.connect': {
+    name: 'Connect',
+    state: 'Does not start itself',
+    places: [{ path: ['Services', 'OpenSSH SSH Server', 'Startup type', 'Automatic'] }],
+  },
+  'windows.connect-key': { name: 'Connect with a key' },
+  'windows.keep': { name: 'Session kept', hover: 'Keep the session after a disconnect' },
+  'windows.stay-awake': {
+    name: 'Stay awake',
+    worksName: 'No idle sleep',
+    state: 'Sleeps when idle',
+    stateTimed: 'Sleeps after {time}',
+    places: [{
+      path: ['Settings', 'System', 'Power & battery', 'Screen, sleep, & hibernate timeouts', 'Make my device sleep after'],
+      hover: PLUGGED_IN,
+    }],
+    worksHover: PLUGGED_IN,
+  },
+  'windows.hooks': { name: 'Status line and hooks' },
+  'windows.containers': { name: 'Containers' },
+  // Linux.
+  'linux.keep': { name: 'Session kept', hover: 'Keep the session after a disconnect' },
+  'linux.stay-awake': {
+    name: 'Stay awake',
+    // logind's own term, with no verb: the Check reads an idle action that suspends and one that powers off, halts, reboots or kexecs the
+    // machine as the same state, so no word says which (review of stage 8, MINOR 2). The same words with and without a time.
+    state: 'Idle action on',
+    stateTimed: 'Idle action: {time}',
+    places: [
+      { path: ['/etc/systemd/logind.conf', 'IdleAction=ignore'] },
+      { lead: 'On a GNOME desktop', path: ['Power', 'Power Saving Options', 'Automatic Suspend'] },
+    ],
+  },
+  'linux.containers': { name: 'Containers' },
+})
+
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 9, #814): the two needs no Check can read (the setup table's failure-words rows, whose
+ * connection working already proves them), named with their place beside the built words of a refusal (shared/
+ * machine-setup-rows.ts refusalPlaceOf). Each leads with what to check, never with a cause. A Mac's second place is its
+ * firewall: a connection that is not answered may be its block-all setting.
+ */
+export const MACHINE_REFUSAL_PLACES: Readonly<Record<'mac.connect' | 'windows.connect-key', readonly Readonly<SetupPlaceWords>[]>> = Object.freeze({
+  'mac.connect': Object.freeze([
+    Object.freeze({ lead: 'Check Remote Login', path: Object.freeze(['System Settings', 'General', 'Sharing', 'Remote Login']) }),
+    Object.freeze({ lead: 'Check the firewall', path: Object.freeze(['System Settings', 'Network', 'Firewall']) }),
+  ]),
+  'windows.connect-key': Object.freeze([
+    Object.freeze({ lead: 'For an administrator, check the key file', path: Object.freeze(['C:\\ProgramData\\ssh\\administrators_authorized_keys']) }),
+  ]),
+})
+
+/**
+ * The time a Check read for a sleep, in the words a person sets it in: whole
+ * minutes ("10 min"), whole hours from two ("2 h"), else seconds ("45 s").
+ * Only a whole number of seconds the Check kept is given to it.
+ */
+export function sleepTimeText(seconds: number): string {
+  if (seconds % 3600 === 0 && seconds >= 7200) return `${seconds / 3600} h`
+  if (seconds % 60 === 0) return `${seconds / 60} min`
+  return `${seconds} s`
 }

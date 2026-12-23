@@ -4,7 +4,8 @@
 // behind (a crash or a quit mid-read) is swept by the next read: own prefix,
 // real folders only, past an hour. Runs against this suite's own folder
 // (never the shared temp folder); no process is started.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'

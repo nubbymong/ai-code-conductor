@@ -18,10 +18,12 @@
 // the REAL gate on real temp directories; node-pty is a recorder, and the
 // resume gate's disk checks are stubbed to the shape they return on success
 // (tests/unit/main/canvas-root-provenance.test.ts uses the same stack).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { gitExit, gitFailed, gitOk, installGitStandIn } from '../../helpers/git-threads'
 
 const h = vi.hoisted(() => ({
   /** The transcript's cwd, for the self-captured route; null = no bind. */
@@ -60,17 +62,13 @@ vi.mock('node-pty', () => ({
       write(data: string) { h.writes.push(data) }, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
   },
 }))
-// git's worktree listing, for the picker-candidate gate: answered from the
-// harness, so a sibling worktree can be poisoned without a real repository.
+// git's worktree listing, for the picker-candidate gate, is run on the file thread (GITS42) and answered from the
+// harness (a stand-in installed in beforeEach), so a sibling worktree can be poisoned without a real repository.
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   return {
     ...real,
     execFile: ((file: string, args: string[], opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
-      if (file === h.pickerGit && Array.isArray(args) && args.includes('worktree')) {
-        setTimeout(() => (h.worktreePorcelain === null ? cb(new Error('git failed'), '') : cb(null, h.worktreePorcelain)), 0)
-        return { on() {}, kill() {} }
-      }
       // Any other execFile child is recorded and refused, never started
       // (afterEach checks there was none). Making the test's profile
       // owner-only may still run the system's permissions tool, on the test's
@@ -161,6 +159,7 @@ const win = {
 } as never
 let root = ''
 let profileId = ''
+let gitStandIn: { restore(): void } | null = null
 const ids = ['carry-resume', 'carry-none', 'dir-vanished', 'resume-dir-differs', 'picker-poisoned', 'picker-clean', 'picker-no-git']
 const until = async (cond: () => boolean, why: string) => {
   const deadline = Date.now() + 5000
@@ -192,8 +191,13 @@ beforeEach(() => {
   _resetManagedLaunchReportsForTest()
   registerFakeClaudePackage({ resolveBinary: () => ({ cmd: 'claude', args: [] }) } as never)
   _setPickerGitLookupForTest(async () => h.pickerGit)
+  // The picker's worktree list is run on the file thread: the harness answers it (null: git failed).
+  gitStandIn = installGitStandIn((job) => (job.program === h.pickerGit && job.args.includes('worktree')
+    ? (h.worktreePorcelain === null ? gitExit(128, '', 'git failed') : gitOk(h.worktreePorcelain))
+    : gitFailed('ENOENT')))
 })
 afterEach(() => {
+  gitStandIn?.restore()
   for (const id of ids) killPty(id)
   _setPickerGitLookupForTest(null)
   identity._resetForTest(); consumers._resetProfileConsumersForTest()

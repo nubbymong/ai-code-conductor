@@ -40,6 +40,7 @@ import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayNa
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
 import { SettingsRange } from './SettingsRange'
+import { WaitColumn } from './ui/Waiting'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
@@ -569,7 +570,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   />
                   <span>
                     Classic terminal copy/paste
-                    <span className="block text-[10px] text-[var(--text-muted)]">Disables Claude&apos;s mouse mode so selection + right-click copy/paste work the classic way: select text then right-click to copy; with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes. Trade-off: you lose Claude&apos;s click-to-expand and scroll-inside-Claude; xterm scrollback + native selection take over. Changes apply to newly-launched sessions.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Disables Claude&apos;s mouse mode so selection + right-click copy/paste work the classic way: select text then right-click to copy; with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes. A Codex session can paste by itself on a right-click (see the Feature Guide). Trade-off: you lose Claude&apos;s click-to-expand and scroll-inside-Claude; xterm scrollback + native selection take over. Changes apply to newly-launched sessions.</span>
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -1054,8 +1055,8 @@ function UsageBucketToggles(): React.ReactElement | null {
 
   if (labels === null) {
     return (
-      <div className="settings-card px-4 py-3 text-[11px] text-[var(--text-muted)]">
-        Loading your current usage limits…
+      <div className="settings-card px-4 py-3">
+        <WaitColumn word="Loading your current usage limits" testId="settings-limits-wait" />
       </div>
     )
   }
@@ -1298,8 +1299,8 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
     }
   }
 
+  // While a check runs the button itself says so (Checking...), and no status is shown beside it.
   const statusText =
-    status === 'checking' ? 'Checking...' :
     status === 'up-to-date' ? 'Up to date' :
     status === 'available' ? formatUpdateOffer(foundVersion) :
     status === 'failed' ? "Couldn't check" :
@@ -1338,7 +1339,7 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
             {status === 'checking' ? 'Checking...' : 'Check now'}
           </button>
         )}
-        {statusText && status !== 'checking' && (
+        {statusText && (
           <span className={`text-xs ${statusColor}`}>{statusText}</span>
         )}
         {status === 'failed' && (
@@ -1379,7 +1380,7 @@ const TYPOGRAPHY_REGIONS: { key: TypographyRegionKey; label: string; hint: strin
   { key: 'status', label: 'Status bars', hint: 'Per-session strip and the bottom footer' },
   { key: 'sidebar', label: 'Sidebar', hint: 'Session list and the collapsed nav rail' },
   { key: 'header', label: 'Session header + tabs', hint: 'Tab strip and the header above the terminal' },
-  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Logs, Machines' },
+  { key: 'panels', label: 'Panels', hint: 'Settings, Tokenomics, Memory, Insights, Agent tools, Transcripts, Machines' },
 ]
 
 function asPercent(scale: number): string {
@@ -1617,8 +1618,10 @@ function TitleBarStatusesField() {
 
 /* ── Shared section/field helpers ─────────────────────── */
 
-export function Section({ title, icon, mark, testId, ref, children }: {
+export function Section({ title, hover, icon, mark, testId, ref, children }: {
   title: string
+  /** A hover on the heading, for a group whose name changed (it says the old one). Nothing is drawn for it. */
+  hover?: string
   /** The card's element, for a part that scrolls to it. */
   ref?: React.Ref<HTMLDivElement>
   icon?: React.ReactNode
@@ -1633,7 +1636,7 @@ export function Section({ title, icon, mark, testId, ref, children }: {
       className="settings-card overflow-hidden"
       data-testid={testId}
     >
-      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider">
+      <div className="px-4 py-2.5 flex items-center gap-2 border-b settings-divider" title={hover} data-testid={hover ? 'settings-section-hover' : undefined}>
         {mark ?? (icon && (
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" className="shrink-0" style={{ color: 'var(--text-secondary)' }}>
             {icon}

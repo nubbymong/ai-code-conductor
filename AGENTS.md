@@ -111,6 +111,7 @@ npm run test         # both
 - Tailwind v4 with `@theme` in `src/renderer/styles.css` - no tailwind.config file
 - Catppuccin Mocha color palette (base, mantle, crust, surface0-2, overlay0-2, subtext0-1, text, etc.)
 - Never import Node.js modules (path, fs, etc.) in renderer - use IPC
+- A screen element a user can see or touch (button, menu item, switch, field, hover, status mark, right-click, drag) is on the feature map (`src/shared/feature-map`): change it, change its map element in the same PR, or `tests/unit/architecture/feature-map.test.ts` fails and prints the element to add (a count of unmapped sites only goes down). See `docs/agent-conventions.md` ("Feature map")
 - Never use `\u{...}` Unicode escapes in JSX - esbuild doesn't support them. Use `String.fromCodePoint()` or SVG
 - PTY writes: only chunk large pastes (>256B). Never queue all writes - causes severe input lag
 - xterm.js scrollback: keep at 10000 max. Higher values cause ~1GB RAM per terminal
@@ -121,6 +122,7 @@ npm run test         # both
 - E2E tests: Playwright in `tests/e2e/`
 - Run `npx vitest run` for fast unit test feedback
 - Tests mock Electron APIs - no real PTY/window in unit tests
+- A test file headed `HOST QUARANTINE` (links, ACLs, registry keys, real processes or installers) runs only on GitHub Actions or a test VM. Both vitest configs leave those files out of any other run and say how many. Off those two, the line straight after each header throws before the file runs anything, wherever it is started from (`scripts/host-quarantine.mjs`, #830). A new file with the header needs that line, and `vi` in its import from vitest; the header test says which. Set `CCC_HOST_QUARANTINE=run` only on a test VM, never on a developer's own machine; `CI=true` does not open it
 
 ## Beta cadence
 
@@ -162,6 +164,7 @@ RC-branch model (adopted with #89): `beta` is never frozen — features merge th
   - `src/renderer/tips-library.ts` — a tip for anything discoverable that a user would not find alone; delete tips for removed features
   - the guided tour + Feature Guide cards — a new page or panel that no card mentions is invisible
   - `README.md` — screenshots included; a shot of a superseded UI is worse than none
+  - the feature map — run `npm run feature-map:page` and render `.ccc-canvas/feature-map/index.html` on the Agent Canvas (the `agent-canvas` skill); its "nothing explains it" report lists the elements that need a tip, a line of guide text, a card or a tour step (`docs/agent-conventions.md`, "Feature map")
   - the release notes in `src/renderer/changelog.ts` — name the CVE (or GHSA) id of every publicly known runtime vulnerability the release fixes, dependency ones included
   - `.bestpractices.json` and the project's OpenSSF Best Practices entry — update both when an answer changes
 - Commits/PR titles follow Conventional Commits, enforced by a Husky `commit-msg` hook and the `PR Title` workflow (`commitlint.config.js`)

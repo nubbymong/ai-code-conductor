@@ -19,8 +19,8 @@
 //   switch and the user's own extra arguments. Exact resume, as here:
 //   `resume <id>` first, for the conversation the tab's own hook events
 //   named (core keeps it across a Restart: RemoteLaunchOptions.conversation);
-//   a reconnect with none known continues the newest one there (`resume
-//   --last`, as Claude Code's launch there takes `--continue`). A Restart
+//   a reconnect with none known begins a new one and says so (2.1.3-beta.42:
+//   never `resume --last`, the newest one there). A Restart
 //   and pick a conversation opens Codex's own list there (`resume` alone),
 //   never the conversation the tab was on: the list the resume picker shows
 //   here is a program of this computer's, which does not run there.
@@ -46,14 +46,16 @@
 //   ./remote-status.ts): its kind, Codex's conversation id (the resume
 //   above), and the turn, tool and call ids the attention mark reads, each of
 //   its own shape. The status line: the hook mode, at each of Codex's hook
-//   events, also reads the end of Codex's one session file for the
-//   conversation and posts its numbers and labels (CODEX_STATUS_FROM_ENV,
+//   events, also reads Codex's one session file for the conversation (whole at
+//   a session's start, a prompt and a Stop, else its last 512 KiB) and posts
+//   its numbers and labels (CODEX_STATUS_FROM_ENV,
 //   helper/src/codex_status.rs), cut to CODEX_REMOTE_STATUS_KEEP. The account
 //   label (the field mode's read of the email claim in Codex's own sign-in
 //   file there: codexAccountField), the bars of its limits by model (this
 //   computer's current reading of the tab's account, else the machine's own
 //   five-hour and weekly figures: codexAccountUsage) and image paste (the
-//   session's data-control socket: `wayland`, Ctrl+V) are plan phase 5's.
+//   session's data-control socket, from lane MACP41 asked by `pictures:
+//   'clipboard'`, Ctrl+V) are plan phase 5's.
 // - Its account (2.1.3-beta.25 plan phase 4): as Claude
 //   Code's accounts on a machine since 2.1.3-beta.20. A tab whose Codex
 //   account (its registry id, `providerAccountId`) is signed in on the
@@ -69,26 +71,36 @@
 //   token, through the session helper's field mode, never a token), the
 //   folder's links into `~/.codex` (its conversations, prompts, skills and
 //   AGENTS.md, so a Switch Account carries a conversation), and `codex
-//   logout`. The folder's config.toml is Codex's own, never written.
+//   logout`. The folder's config.toml is Codex's own file: a start on the
+//   account composes that machine's `~/.codex/config.toml` into it
+//   (`settings`, ADR-068), the account's own value always winning.
 //
 // Pure, with no import that reaches Electron: core asks this launch under
 // plain Node too (tests/live/remote-helper-device.live.ts).
 import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
-import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
+import { codexOverSshEnv } from './over-ssh-env'
+import { CODEX_PLAN_COMMAND } from './permissions'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
 import { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP, codexRemoteHookFields, codexRemoteStatusLine } from './remote-status'
+import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
+import { HELPER_SIGN_IN_METHOD_KEY } from '../../../shared/helper-limits'
 import { isOpaqueId } from '../../../shared/providers/ids'
+import { CODEX_INSTRUCTIONS } from './settings'
 import { underHostHome } from '../../../shared/account-folder'
-import type { AccountUsage } from '../../../shared/usage-types'
-import type { ConductorToolSwitches } from './conductor-tools'
+import type { AccountUsage, UsageBucket } from '../../../shared/usage-types'
+import { helperFrameMayBeFiled } from '../../usage/helper-frame-check'
+import { CHECKED_WINDOW_KEYS } from '../../usage/reset-agreement'
+import { allowanceOfFrame, codexCheckedWindows } from './rate-limits'
+import type { TabUsageSession } from '../core'
 import { codexImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { codexRemoteUpdateArgv } from './install-recipes'
+import { CODEX_SETTINGS } from './settings'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteAccounts, RemoteHelperCommands, RemoteHostField, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions } from '../types'
 
 export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-status'
@@ -97,10 +109,6 @@ export { CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from './remote-statu
  *  post the session's status after each event, from Codex's session file
  *  (helper/src/codex_status.rs STATUS_FROM_ENV, and its one value). */
 export const CODEX_STATUS_FROM_ENV = { name: 'AICC_HELPER_STATUS_FROM', value: 'codex-session-file' } as const
-
-/** Codex's own command that turns on its Plan mode, typed at a Plan mode
- *  launch's first ready prompt (plan phase 3). */
-export const CODEX_PLAN_COMMAND = '/plan'
 
 /** The session's one file in its own folder on the host (see the top of this file). */
 export const CODEX_REMOTE_LAUNCH_FILE = 'codex-launch.json'
@@ -127,21 +135,16 @@ export function codexRemoteProgram(m: RemoteLaunchMachine): string {
   return found.path
 }
 
-/** The built-in tools' group switches as the app's settings hold them (an
- *  absent group is on), for a launch the app serves its tools to, by the one
- *  rule the settings read on this computer uses (conductor-tools-groups.ts). */
-function toolSwitchesOf(settings: RemoteLaunchOptions['settings']): ConductorToolSwitches {
-  return { conductorToolsEnabled: true, conductorTools: conductorToolGroupSwitches(settings?.conductorTools) }
-}
-
 /** Where the launch starts in the conversation: `resume` alone (Codex's own
  *  list of conversations) when the user asked to pick one, `resume <id>` for
  *  the one the tab's hook events named (an id of Codex's own shape only),
- *  `resume --last` for a reconnect with none known, nothing for a new one. */
+ *  nothing otherwise. Never `resume --last`, the newest one (2.1.3-beta.42,
+ *  PARI42 PR 4, D4): a reconnect with none known begins a new conversation, and
+ *  core says so in the tab (remote-helper/conversation-word.ts). */
 export function codexRemoteResume(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): string[] {
   if (o.pickConversation === true) return ['resume']
   if (typeof o.conversation === 'string' && CODEX_CONVERSATION_ID_RE.test(o.conversation)) return ['resume', o.conversation]
-  return o.reconnect ? ['resume', '--last'] : []
+  return []
 }
 
 /** The CLI's arguments on the host (see the top of this file for what each
@@ -153,22 +156,24 @@ export function codexRemoteArgs(o: RemoteLaunchOptions, helper: RemoteHelperComm
   if (!co) throw new Error('a Codex session needs its config\'s Codex options')
   // CXSB (2.1.3-beta.35, Part 5.1): the Windows sandbox, by the rule a
   // launch on this computer takes, from the same function.
-  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(co.permissionsPreset, codexRemoteSandboxFacts(m)) })
+  const flags = codexLeadingFlags(co, { choice: codexWindowsSandboxChoice(codexRemoteSandboxFacts(m)) })
   if (o.tools) {
     // The session helper's relay in place of the loopback address, its
     // credential variable and the switch on (as a held session's launch).
     flags.push(...codexRelayEntries(helper))
-    const tail = codexConductorToolFlags(co.permissionsPreset, toolSwitchesOf(o.settings))
-    flags.push(...tail.fixed, ...tail.presetKeys)
+    flags.push(...codexConductorToolFlags())
   }
   flags.push(...codexHookConfigArgs(codexRemoteHookCommand(helper)))
-  flags.push(...codexDaemonAutoStartOffArgs(flags, co.extraArgs))
+  // #852: a resumed conversation's words (codexResumeRights).
+  const rights = codexResumeRights(co)
+  flags.push(...codexDaemonAutoStartOffArgs([...rights, ...flags], co.extraArgs, m?.codex?.version))
   if (co.extraArgs !== undefined) {
     const problem = codexExtraArgsProblem(co.extraArgs)
     if (problem) throw new Error(`its extra CLI arguments are refused: ${problem}`)
     flags.push(...codexExtraArgWords(co.extraArgs))
   }
-  return [...codexRemoteResume(o), ...flags]
+  const resume = codexRemoteResume(o)
+  return resume.length > 0 ? [...resume, ...rights, ...flags] : flags
 }
 
 /** CXSB (2.1.3-beta.35, Part 5.1): what a Windows machine's choice is made
@@ -281,9 +286,9 @@ export const CODEX_SIGN_IN_KEYS = Object.freeze({
 /** 2.1.3-beta.25 phase 4: what an account's folder links into `~/.codex`:
  *  the conversations (so a Switch Account on a machine continues one), the
  *  saved prompts and skills, and the user's own AGENTS.md. Its sign-in and
- *  config.toml stay its own. */
+ *  config.toml stay its own (the settings part composes into the latter). */
 export const CODEX_SHARED_FOLDERS: readonly string[] = Object.freeze(['sessions', 'prompts', 'skills'])
-export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md'])
+export const CODEX_SHARED_FILES: readonly string[] = Object.freeze([CODEX_INSTRUCTIONS.file])
 
 /** This computer's Codex accounts, as a machine's accounts list them: every
  *  registry account of Codex that is not archived and is not this
@@ -303,7 +308,7 @@ export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md']
  *  confirmed) is listed `stopped`, so a tab on it starts none there
  *  either, as a launch here, Switch Account and the notice's list refuse
  *  it. */
-async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; accountEmail?: string; stopped?: true }>> {
+async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; accountEmail?: string; stopped?: true; settingsLeftOut?: readonly string[] }>> {
   const service = (await import('../../provider-accounts')).getAccountsService()
   const snap = service?.snapshot()
   if (!snap || snap.registry.mode !== 'ready') throw new Error('the Codex accounts of this computer did not read')
@@ -313,7 +318,9 @@ async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; a
       const name = snap.identities.find((i) => i.id === a.identityId)?.friendlyName?.trim() || a.providerLabel?.trim()
       const accountEmail = codexSignInEmail(a.providerLabel)
       const stopped = a.lifecycle !== 'active' || a.operationalState === 'blocked'
-      return { id: a.id, ...(name ? { name } : {}), ...(accountEmail ? { accountEmail } : {}), ...(stopped ? { stopped: true as const } : {}) }
+      // The groups of the user's own settings this account has turned off, for a start on a machine (ADR-068).
+      const off = (a.settingsChoices ?? []).filter((c) => !c.on).map((c) => c.id)
+      return { id: a.id, ...(name ? { name } : {}), ...(accountEmail ? { accountEmail } : {}), ...(stopped ? { stopped: true as const } : {}), ...(off.length ? { settingsLeftOut: off } : {}) }
     })
 }
 
@@ -341,8 +348,9 @@ const CODEX_PROVIDER = 'codex' as const
  *  CLAUDE_REMOTE_ACCOUNTS): each in its own folder under `~/.aicc/accounts/`
  *  by its registry id (`acct-...`, a shape no Claude Code profile id has:
  *  `owns`), its sign-in Codex's `auth.json` there (the machine's own:
- *  `~/.codex/auth.json`), read by the claims of its ID token. No settings
- *  copy: the folder's config.toml is Codex's own. */
+ *  `~/.codex/auth.json`), read by the claims of its ID token. `settings`:
+ *  the folder's config.toml is Codex's own file, so a start there composes
+ *  the user's own of that machine into it, as on this computer. */
 export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   provider: CODEX_PROVIDER,
   owns: (folderName: string) => isOpaqueId(folderName, 'account'),
@@ -363,6 +371,7 @@ export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   signOut: { program: 'codex', args: ['logout'] },
   cliName: 'Codex',
   endItThere: 'in your ChatGPT account settings on chatgpt.com',
+  settings: CODEX_SETTINGS,
 })
 
 /** 2.1.3-beta.25 plan phase 5 (the phase 4 leftover): the field that names
@@ -380,6 +389,13 @@ export function codexAccountField(o: RemoteLaunchOptions, m: RemoteLaunchMachine
   // 2.1.3-beta.30 (lane L8 part 2): on a Windows machine too.
   const rel = underHostHome(m.home, o.configDir, m.flavour === 'windows')
   return rel !== null ? { file: `${rel}/${CODEX_SIGN_IN_FILE}`, key: CODEX_SIGN_IN_KEYS.identity } : null
+}
+
+/** 2.1.3-beta.42 (PARI42 PR 8, D15): the same file as the account's, by the name that gives back how Codex pays there
+ *  (helper/src/claims.rs: one of two words, never anything of the sign-in). */
+export function codexSignInMethodField(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteHostField | null {
+  const field = codexAccountField(o, m)
+  return field ? { file: field.file, key: HELPER_SIGN_IN_METHOD_KEY } : null
 }
 
 /** The registry account a tab runs on: the account folder its Codex runs in
@@ -431,6 +447,55 @@ async function codexAccountUsageRead(accountId: string): Promise<AccountUsage> {
 /** One usage source per account, so one reading serves every tab on it. */
 const CODEX_ACCOUNT_USAGE = new Map<string, RemoteAccountUsage>()
 
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D36): the tabs on a machine whose session runs in an account's own folder there, each with its report
+ * into the account's live figure (accounts-service.ts openTabUsage): opened at the start (tabSession), recorded at a frame
+ * (tabReading), let go at the end (tabSession with none). A tab that has none open files nothing. Never a tab on the machine's own
+ * sign-in: no source names an account for it.
+ */
+const CODEX_TAB_REPORTS = new Map<string, { accountId: string; session: TabUsageSession; /** a refused frame has been logged for this start: one line per start, as Claude Code's source says its own */ refusalLogged: boolean }>()
+
+async function codexTabSession(tabId: string, accountId: string | null): Promise<void> {
+  const earlier = CODEX_TAB_REPORTS.get(tabId)
+  if (earlier) { CODEX_TAB_REPORTS.delete(tabId); earlier.session.close() }
+  if (accountId === null) return
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  const opened = await service?.openTabUsage({ accountId })
+  if (!opened?.ok) return
+  // A start of the tab that came while this one waited has taken its place: let this one go.
+  if (CODEX_TAB_REPORTS.has(tabId)) { opened.tab.close(); return }
+  CODEX_TAB_REPORTS.set(tabId, { accountId, session: opened.tab, refusalLogged: false })
+}
+
+/** The account's own two windows as this computer holds them now (the accounts service's view, never a fresh read), under the
+ *  two keys the check compares by. */
+async function codexHeldWindows(accountId: string): Promise<UsageBucket[] | undefined> {
+  const service = (await import('../../provider-accounts')).getAccountsService()
+  const read = await service?.readAccountUsage({ accountId }, { read: false })
+  return read?.ok === true ? codexCheckedWindows(read.usage.buckets) : undefined
+}
+
+async function codexTabReading(tabId: string, accountId: string, buckets: UsageBucket[]): Promise<void> {
+  const tab = CODEX_TAB_REPORTS.get(tabId)
+  if (!tab || tab.accountId !== accountId) return
+  const frame = buckets.filter((b) => b && CHECKED_WINDOW_KEYS.includes(b.key) && typeof b.percent === 'number' && Number.isFinite(b.percent))
+  if (frame.length === 0) return
+  const now = Date.now()
+  // The time the status said its pair was read (helper-status.ts, a machine's own clock), when it did: never now then.
+  const made = frame.map((b) => b.readingAt).filter((t): t is number => typeof t === 'number' && Number.isFinite(t))
+  const held = await codexHeldWindows(accountId)
+  // The tab ended, or moved to another account, while the account's reading was read.
+  if (CODEX_TAB_REPORTS.get(tabId) !== tab) return
+  const mayFile = helperFrameMayBeFiled(tabId, frame, held, now, (why) => {
+    if (tab.refusalLogged) return
+    tab.refusalLogged = true
+    void import('../../debug-logger').then((l) => l.logInfo(`[codex-usage] helper tab ${tabId}: a frame was not filed under its account, because ${why}. Later refusals of this start are not logged.`)).catch(() => {})
+  })
+  if (!mayFile) return
+  const reading = allowanceOfFrame(frame, made.length > 0 ? Math.min(now, ...made) : now)
+  if (reading) tab.session.record(reading)
+}
+
 /** 2.1.3-beta.25 plan phase 5: the source of a Codex session's bars of its
  *  limits by model: this computer's own current reading of the account the
  *  tab runs on (its folder there), read only while this computer lists that
@@ -441,7 +506,8 @@ export function codexAccountUsage(o?: RemoteLaunchOptions): RemoteAccountUsage |
   if (!account) return undefined
   let source = CODEX_ACCOUNT_USAGE.get(account)
   if (!source) {
-    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead })
+    // 2.1.3-beta.42 (PARI42 PR 5, D36): the tab's session is open on this account, and its frames are the account's live figure.
+    source = Object.freeze({ account, profiles: codexHostProfiles, usage: codexAccountUsageRead, tabSession: codexTabSession, tabReading: codexTabReading })
     CODEX_ACCOUNT_USAGE.set(account, source)
   }
   return source
@@ -467,10 +533,15 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // codexRemoteUpdateArgv does not build: never advertised there.
   updateNotOn: ['windows'],
   conversationOf: codexRemoteConversation,
+  resumeArgs: codexRemoteResume,
   // Plan phase 3: each kept hook field of its own shape, and the status line
   // from the numbers and labels the hook mode reads from Codex's session file.
   hookFields: codexRemoteHookFields,
   statusLine: (payload) => codexRemoteStatusLine(payload),
+  // #847: the strip's Model, Effort and mode type Codex's own lines by the version; a session kept there says its mode.
+  runFacts: (m, start) => (start === 'launch' ? { cliVersion: m.codex?.version ?? null } : { rights: { unknown: true } }),
+  // 2.1.3-beta.42 (PARI42 PR 6, D35): the local tail's wait, for a tab with no status line at all.
+  noReadingAfterMs: CODEX_NO_CLAIM_DEADLINE_MS,
   // 2.1.3-beta.25 plan phase 4: Codex's accounts sign in on hosts, each in a folder of its own.
   accounts: () => CODEX_REMOTE_ACCOUNTS,
   // Plan phase 5: the account label (the email claim of the sign-in there) and
@@ -478,6 +549,7 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
   // tab's account).
   accountField: codexAccountField,
   accountUsage: codexAccountUsage,
+  signInMethodField: codexSignInMethodField,
   // 2.1.3-beta.25 plan phase 4: a Codex session asks for a Claude Code review
   // on its machine, run there (claude-review-remote.ts).
   reviewsOnMachine: true,
@@ -488,7 +560,9 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       program: codexRemoteProgram(m),
       args: codexRemoteArgs(o, helper, m),
       // On an account's own folder there, that folder is its CODEX_HOME.
-      env: codexRemoteEnv(helper, o),
+      // #854: and Codex is told it is reached over the network, so what it
+      // copies comes back to this computer (over-ssh-env.ts).
+      env: { ...codexRemoteEnv(helper, o), ...codexOverSshEnv(m.flavour === 'windows') },
       files: [{ name: CODEX_REMOTE_LAUNCH_FILE, content: codexRemoteLaunchFile(o, helper) }],
       statusKeep: CODEX_REMOTE_STATUS_KEEP,
       hookKeep: CODEX_REMOTE_HOOK_KEEP,
@@ -497,13 +571,15 @@ export const codexRemoteLaunch: ProviderRemoteLaunch = {
       // holder's screen there, so the tab's connection asks for it.
       readsScreen: true,
       // Plan phase 5 (ADR-032 R4): Codex reads a picture from a Wayland
-      // compositor's data-control protocol, so the launch asks the holder for
-      // the session's private socket (core asks only a Linux holder that takes
-      // it), and the app's image paste presses Codex's own key there, Ctrl+V.
-      // 2.1.3-beta.30 (lane L8 part 2, step L8.3): on a Windows machine Codex
-      // reads it from that machine's clipboard, where the holder puts it
-      // (the field asks for nothing there), and its key is its Windows one.
-      wayland: true,
+      // compositor's data-control protocol, and the app's image paste presses
+      // Codex's own key there, Ctrl+V. 2.1.3-beta.30 (lane L8 part 2, step
+      // L8.3): on a Windows machine Codex reads it from that machine's
+      // clipboard, where the holder puts it, and its key is its Windows one.
+      // Lane MACP41: it reads the system's clipboard itself, and the holder
+      // makes what that needs where it offers `picture`: on a Linux holder the
+      // session's private data-control socket (stage 6; a holder kept from
+      // before offers `wayland` and gets none from this launch: PNG only).
+      pictures: 'clipboard',
       imagePasteKey: codexImagePasteKey(m.flavour === 'windows' ? 'win32' : 'linux'),
       // Plan phase 3: a Plan mode launch starts read-only (codexLeadingFlags),
       // then Codex's own /plan is typed at its first ready prompt, by the

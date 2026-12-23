@@ -279,7 +279,7 @@ describe('a session\'s own files on a Windows machine (L8.2)', () => {
   const HEAD = ['0'.repeat(32), WINDOWS.did, INSTALL, `rm${'1'.repeat(30)}`] as const
 
   it('go to the Windows table with the layout alone, their bytes as base64 lines, as the upload\'s are (C1)', () => {
-    const got = sessionFilesExec(WINDOWS, HEAD, FILES, false)
+    const got = sessionFilesExec(WINDOWS, HEAD, FILES)
     expect(got.values).toEqual([...HEAD, 'settings.json:11,mcp.json:3'])
     const text = got.stdin.toString('ascii')
     expect(text).toMatch(/^[A-Za-z0-9+/=\n]+$/)
@@ -290,11 +290,10 @@ describe('a session\'s own files on a Windows machine (L8.2)', () => {
     expect(() => windowsScriptText('files', got.values)).not.toThrow()
   })
 
-  it('a POSIX machine\'s are as before: the layout, the helper folder and the stand-in word, the bytes as they are', () => {
-    const got = sessionFilesExec(POSIX, HEAD, FILES, true)
-    expect(got.values).toEqual([...HEAD, 'settings.json:11,mcp.json:3', POSIX.helper.folder, 'clip'])
+  it('a POSIX machine\'s are the layout and the bytes as they are (from 2.1.3-beta.42, lane MACP41 stage 6, no helper folder and no stand-in word: the holder makes the scripts)', () => {
+    const got = sessionFilesExec(POSIX, HEAD, FILES)
+    expect(got.values).toEqual([...HEAD, 'settings.json:11,mcp.json:3'])
     expect(got.stdin.toString('utf8')).toBe(FILES.map((f) => f.content).join(''))
-    expect(sessionFilesExec(POSIX, HEAD, FILES, false).values.at(-1)).toBe('none')
   })
 
   // Lane L8 part 1's fix round (review MAJOR 1): one that reads settings

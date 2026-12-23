@@ -244,7 +244,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
 
   test('each harness tab draws the rows its harness has: Claude Code, Terminal, Codex', async () => {
     await openNewConfigEditor(page(), 30_000)
-    // Claude Code on This computer: Model and Effort, Index logs, no Account row (it arrives with Claude Code accounts), no Terminal rows.
+    // Claude Code on This computer: Model and Effort, Index transcripts, no Account row (it arrives with Claude Code accounts), no Terminal rows.
     await pickEditorHarness(page(), 'claude')
     let ids = await uxIds()
     expect(ids).toEqual(expect.arrayContaining(['field-model', 'field-effort', 'group-permissions', 'group-startup', 'group-session', 'group-organise']))
@@ -307,7 +307,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     record('maps-group-lines', lines)
     expect(lines.permissions.length).toBeGreaterThan(0)
     expect(lines.startup).toBe('2 arguments')
-    expect(lines.session).toBe('Multi spawn ×3 · logs indexed · Quick Start pin')
+    expect(lines.session).toBe('Multi spawn ×3 · transcripts indexed · Quick Start pin')
     expect(lines.organise).toBe('None')
     await closeEditor()
 
@@ -410,7 +410,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await hasUx(`machine-${MACHINE.did}`).click()
     await expect(hasUx(`machine-${MACHINE.did}`)).toHaveAttribute('aria-checked', 'true')
     await expect(hasUx('machine-this')).toHaveAttribute('aria-checked', 'false')
-    // On a machine: Persistent and After connecting are there, Index logs and the secret argument are not.
+    // On a machine: Persistent and After connecting are there, Index transcripts and the secret argument are not.
     await openEditorGroup(page(), 'session')
     await expect(hasUx('session-persistent')).toBeVisible()
     await expect(hasUx('session-logs')).toHaveCount(0)

@@ -20,16 +20,21 @@ import { readdirSync, lstatSync, realpathSync, unlinkSync, rmdirSync, utimesSync
 import type { FileHandle } from 'fs/promises'
 import { join, relative, isAbsolute, sep, dirname, basename } from 'path'
 import { computeCodexCostUsd } from './pricing'
+import { CODEX_NO_CLAIM_DEADLINE_MS } from './no-reading-deadline'
 import { CODEX_CONVERSATION_ID_RE, codexDayFolders, codexFolderIdentity, findCodexRollout, isRealFolder, parseSessionMetaLine, readRolloutFirstLine, sameDirectory, sameFolderByRealPath } from './rollout-lookup'
 import type { FoundRollout, RolloutSessionMeta } from './rollout-lookup'
 import type { PickFolderIdentity, ResumePick } from '../types'
 import { defaultFileThreads } from '../../file-thread'
 import type { FileAnswer, FileThreads } from '../../file-thread'
-import { mergeRolloutRateLimits, readingToBuckets, isoFromEpochMs, zonedTimeMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
+import { mergeRolloutRateLimits, zonedTimeMs, withAllowance } from './rate-limits'
+import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from './rights'
+import type { CodexRightsEvent, CodexRunRights } from './rights'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
-import type { TelemetrySource } from '../types'
+// The status line's allowance fields (rate-limits.ts, which this file and the machine's mapping share).
+export { withAllowance }
+import type { TelemetryOptions, TelemetrySource } from '../types'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -138,6 +143,10 @@ export interface RolloutReadState {
   linesRemoved: number
   turnWindows: TurnWindow[]
   turnMs: number
+  /** #847: what this run's lines say the session may do (rights.ts); absent where nothing asks for it. */
+  rights?: CodexRunRights
+  /** The rights lines read while a count of a passed-over part is out, to apply again after it. */
+  rightsLog?: CodexRightsEvent[]
 }
 
 /** A span of time (epoch milliseconds, both ends excluded; 0 as `from` is
@@ -235,6 +244,11 @@ export function applyRolloutLine(state: RolloutReadState, line: string, onTokenC
   if (!evt || typeof evt !== 'object') return
   const payload = evt.payload as Record<string, unknown> | undefined
   if (!payload || typeof payload !== 'object') return
+
+  if (state.rights) {
+    const event = codexRightsEvent(evt)
+    if (event) { applyCodexRunRights(state.rights, event); state.rightsLog?.push(event) }
+  }
 
   if (evt.type === 'session_meta') {
     state.meta = {
@@ -384,6 +398,8 @@ export const EDIT_COUNT_LINE_MAX_BYTES = 8 * 1024 * 1024
  *  other line is parsed. */
 const FILE_CHANGE_MARK = Buffer.from('"FileChange"')
 const TASK_COMPLETE_MARK = Buffer.from('"task_complete"')
+/** #847: and the text of every line that bears on the rights, looked for where the count is asked for them too. */
+const RIGHTS_MARKS = ['"turn_context"', '"thread_settings_applied"', '"task_started"', '"turn_aborted"'].map((m) => Buffer.from(m))
 
 /** Bytes the background counts have read, and the most of one line any of
  *  them held at once (tests read them). */
@@ -428,6 +444,7 @@ export async function countRolloutRange(
   stale: () => boolean = () => false,
   limits: { chunkBytes?: number; lineMaxBytes?: number; maxMs?: number } = {},
   turnWindows: TurnWindow[] = [],
+  rights?: CodexRunRights,
 ): Promise<RangeCounts | null> {
   let expired = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -435,7 +452,7 @@ export async function countRolloutRange(
     timer = setTimeout(() => { expired = true; resolve(null) }, limits.maxMs ?? EDIT_COUNT_MAX_MS)
     ;(timer as { unref?: () => void }).unref?.()
   })
-  const counting = countRange(file, identity, start, end, () => expired || stale(), limits, turnWindows)
+  const counting = countRange(file, identity, start, end, () => expired || stale(), limits, turnWindows, rights)
   countsOpen.add(counting)
   void counting.finally(() => { countsOpen.delete(counting) })
   try {
@@ -454,10 +471,12 @@ async function countRange(
   stale: () => boolean,
   limits: { chunkBytes?: number; lineMaxBytes?: number },
   turnWindows: TurnWindow[],
+  rights?: CodexRunRights,
 ): Promise<RangeCounts | null> {
   const chunkBytes = Math.max(1, limits.chunkBytes ?? EDIT_COUNT_CHUNK_BYTES)
   const lineMax = limits.lineMaxBytes ?? EDIT_COUNT_LINE_MAX_BYTES
   const counted = newRolloutReadState(turnWindows)
+  if (rights) counted.rights = rights
   let result: RangeCounts | null = null
   let fh: FileHandle | null = null
   try {
@@ -469,7 +488,7 @@ async function countRange(
     const pieces: Buffer[] = []
     let pending = 0
     const take = (line: Buffer): void => {
-      if (line.includes(FILE_CHANGE_MARK) || line.includes(TASK_COMPLETE_MARK)) applyRolloutLine(counted, line.toString('utf-8'))
+      if (line.includes(FILE_CHANGE_MARK) || line.includes(TASK_COMPLETE_MARK) || (rights && RIGHTS_MARKS.some((m) => line.includes(m)))) applyRolloutLine(counted, line.toString('utf-8'))
     }
     let pos = start
     while (pos < end) {
@@ -574,49 +593,6 @@ export function mapTokenCountToStatusline(
   return sl
 }
 
-/**
- * Put a session's allowance on a status line update (usage track MP2), from
- * the validated reading only: `usageBuckets` (one per window, labelled from
- * its length), `rateLimitsAt` (how old the reading is: its oldest limit's
- * event time, so a figure left behind never looks fresh), and the
- * legacy `rateLimitCurrent` / `rateLimitWeekly` pair from the default limit.
- * These are the only source of those fields (mapTokenCountToStatusline sets
- * none of them). With no reading none of them is set. Exported for tests.
- *
- * CXF38 part 2 (2.1.3-beta.38): once a report arrived (`reported`: the
- * rollout's own mark, RolloutReadState.allowanceReported; a reading is one
- * too), also `allowanceReported` and the account-wide report's credits
- * (ADR-023): `allowanceCredits`, a copy of the three validated fields, or
- * null when the report gives none to show (null, unusable, absent, or a
- * later null that cleared a figure). The strip draws them after the meters
- * and stops waiting for a window the report left out. Neither is set before
- * a report.
- */
-export function withAllowance(sl: StatuslineData, reading: AllowanceReading | null, reported = false): StatuslineData {
-  const out: StatuslineData = { ...sl }
-  if (reading || reported) {
-    out.allowanceReported = true
-    const c = reading?.credits
-    out.allowanceCredits = c ? { hasCredits: c.hasCredits, unlimited: c.unlimited, balance: c.balance } : null
-  }
-  if (!reading) return out
-  const buckets = readingToBuckets(reading)
-  if (buckets.length > 0) out.usageBuckets = buckets
-  if (reading.readingAt !== null) out.rateLimitsAt = reading.readingAt
-  const main = reading.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
-  if (main?.primary) {
-    out.rateLimitCurrent = Math.round(main.primary.usedPercent)
-    const iso = isoFromEpochMs(main.primary.resetsAt)
-    if (iso) out.rateLimitCurrentResets = iso
-  }
-  if (main?.secondary) {
-    out.rateLimitWeekly = Math.round(main.secondary.usedPercent)
-    const iso = isoFromEpochMs(main.secondary.resetsAt)
-    if (iso) out.rateLimitWeeklyResets = iso
-  }
-  return out
-}
-
 // ── Watch-and-claim pipeline ─────────────────────────────────────────────────
 
 /**
@@ -706,6 +682,8 @@ export interface CodexClaimOptions {
    *  this watch read (a take-over of a session an app update kept running):
    *  this watch's first decision, as if read from the pick file. */
   picked?: ResumePick['decided']
+  /** #847: how this run's reading of the session's rights begins (TelemetryOptions.rights). */
+  rights?: TelemetryOptions['rights']
   /** Told once which conversation the watcher claimed: its id and the
    *  directory its rollout records. Only a conversation id is reported.
    *  `certain` (P3.6): false when the rollout could have been another
@@ -940,6 +918,15 @@ export function watchAndClaimRollout(
   }
   const sameSessionFolder = (cwd: string): boolean => cwd === sessionCwd || sameFolderByRealPath(cwd, sessionCwd, realOnce)
 
+  // #847: the lines of this run alone say what the session may do, counted
+  // from its start (a session an app update kept running: its own run's).
+  const rightsSince = claimOpts?.rights?.since ?? spawnTimestamp
+  const rightsStart = { keepsFullAccess: claimOpts?.rights?.keepsFullAccess === true, unknown: claimOpts?.rights?.unknownStart === true }
+  const freshRights = (o: { afterGap?: boolean } = {}): CodexRunRights => newCodexRunRights(rightsSince, { ...rightsStart, ...o })
+  /** What the window was last told of the rights; `{}`: nothing. */
+  let rightsSent = '{}'
+  /** Another watcher read this rollout too: its lines are mixed with this run's. */
+  let rightsMixed = false
   /** FRZ40: the file thread's reads and looks. */
   const threads: FileThreads = claimOpts?.fileThreads ?? defaultFileThreads()
   /** A number that goes up at every claim, every release and the stop: an answer
@@ -1122,6 +1109,8 @@ export function watchAndClaimRollout(
     // run could be settled before it. The first whole or head and tail answer
     // replaces this state, and the mark goes with it.
     readState = newRolloutReadState(run ? run.windows : [])
+    readState.rights = freshRights()
+    rightsMixed = false
     turnsIncomplete.add(readState)
     offset = 0
     requestRead()
@@ -1211,7 +1200,9 @@ export function watchAndClaimRollout(
     readState = newRolloutReadState()
     offset = 0
     contextWindow = null
-    try { onUpdate({ sessionId, inputTokens: 0, outputTokens: 0, costUsd: 0, contextUsedPercent: 0, linesAdded: 0, linesRemoved: 0, totalDurationMs: 0 }) } catch { /* a sink that throws never stops the watch */ }
+    const noRights = rightsSent === '{}' ? {} : { rights: {} }
+    rightsSent = '{}'
+    try { onUpdate({ sessionId, inputTokens: 0, outputTokens: 0, costUsd: 0, contextUsedPercent: 0, linesAdded: 0, linesRemoved: 0, totalDurationMs: 0, ...noRights }) } catch { /* a sink that throws never stops the watch */ }
     if (claimOpts?.onRelease) {
       try { claimOpts.onRelease() } catch { /* a listener never stops the watch */ }
     }
@@ -1335,7 +1326,7 @@ export function watchAndClaimRollout(
     gainOut = false
     if (answer.kind === 'error' || answer.kind === 'peek') return // try again next poll
     // The other answers (a small file's text, a save) are not answers to a gain: nothing here asked for them.
-    if (answer.kind === 'text' || answer.kind === 'toolong' || answer.kind === 'saved' || answer.kind === 'refused' || answer.kind === 'ran') return
+    if (answer.kind === 'text' || answer.kind === 'toolong' || answer.kind === 'saved' || answer.kind === 'refused' || answer.kind === 'ran' || answer.kind === 'git') return
     if (answer.kind === 'changed') { claimedFileChanged = true; return }
     if (claimedIdentity === null) claimedIdentity = answer.identity
     else if (answer.identity !== claimedIdentity) { claimedFileChanged = true; return }
@@ -1350,11 +1341,19 @@ export function watchAndClaimRollout(
         read = used > 0
       } else if (answer.kind === 'whole') {
         readState = newRolloutReadState(run ? run.windows : [])
+        readState.rights = freshRights()
         offset = applyLines(answer.bytes)
         read = offset > 0
       } else {
         readState = newRolloutReadState(run ? run.windows : [])
+        // #847: the head alone says nothing of the rights now (the part passed
+        // over may have changed them): the tail is read as after a gap, and
+        // the head's reading is carried on by the count of the part between.
+        const past = freshRights()
+        readState.rights = past
         const headUsed = applyLines(answer.head)
+        readState.rights = freshRights({ afterGap: true })
+        readState.rightsLog = []
         // The tail's first line may be cut: it is skipped.
         const first = answer.tailFirst
         const used = first > 0 ? applyLines(answer.tail.subarray(first)) : 0
@@ -1362,7 +1361,7 @@ export function watchAndClaimRollout(
         // The edits and completed turns between the head and the tail
         // (P3.7): counted in the background, whole lines only, so the lines
         // changed and the running time are the whole conversation's.
-        countBetween(file, answer.identity, headUsed, answer.tailStart + first)
+        countBetween(file, answer.identity, headUsed, answer.tailStart + first, past)
         read = true
       }
     } catch {
@@ -1381,20 +1380,44 @@ export function watchAndClaimRollout(
    *  start, it starts no further read and lets go of the rollout (CI at
    *  427807fb: on Windows a file still open keeps its folder from being
    *  removed). Another file at the path is never read (countRolloutRange). */
-  function countBetween(file: string, identity: string, start: number, end: number): void {
+  function countBetween(file: string, identity: string, start: number, end: number, past: CodexRunRights): void {
     const state = readState
     const live = (): boolean => !stopped && readState === state
+    // The rights the count carries on: it takes their place only while they are still these (rightsNow starts them
+    // afresh when another session on the rollout has left, and lines from before that are not to come back).
+    const beside = state.rights
     turnsIncomplete.add(state)
     // Its last question to stale() comes after it closed the file, so the
     // answer still holds here.
-    void countRolloutRange(file, identity, start, end, () => !live(), {}, state.turnWindows).then((n) => {
+    void countRolloutRange(file, identity, start, end, () => !live(), {}, state.turnWindows, past).then((n) => {
+      const after = state.rightsLog ?? []
+      state.rightsLog = undefined
+      // No count: the rights stay as the tail alone says them.
       if (!n) return
+      for (const event of after) applyCodexRunRights(past, event)
+      if (state.rights === beside) state.rights = past
       state.linesAdded += n.added
       state.linesRemoved += n.removed
       state.turnMs += n.turnMs
       turnsIncomplete.delete(state)
       emit()
     }, () => { /* the count never stops the watch */ })
+  }
+
+  /** #847: the rights to put on this update, if the window is owed any: what
+   *  the run's lines say, or that it is not known while another session reads
+   *  this rollout too (its lines could say a narrower mode than this one has).
+   *  Once that one has gone, only lines written from then on count. */
+  function rightsNow(): { rights?: NonNullable<StatuslineData['rights']> } {
+    if (!readState.rights || !claimedPath) return {}
+    const shared = (readers.get(claimedPath) ?? 0) > 1
+    if (!shared && rightsMixed) readState.rights = newCodexRunRights(Date.now(), { afterGap: true })
+    rightsMixed = shared
+    const report = shared ? { unknown: true as const } : codexRightsReport(readState.rights)
+    const said = JSON.stringify(report)
+    if (said === '{}' && rightsSent === '{}') return {}
+    rightsSent = said
+    return { rights: report }
   }
 
   /** The status line from what the rollout has said, once its session_meta was read. */
@@ -1442,13 +1465,16 @@ export function watchAndClaimRollout(
       const kept = conversationRunningTime(sharedRunId)
       lines.totalDurationMs = kept ? kept.ms + (kept.gapMs ?? 0) + Math.max(0, Date.now() - kept.until) : 0
     }
+    const rights = rightsNow()
     try {
       if (readState.latest) {
-        onUpdate({ ...withAllowance(mapTokenCountToStatusline(readState.latest, meta, sessionId, contextWindow), allowance, reported), ...lines })
+        onUpdate({ ...withAllowance(mapTokenCountToStatusline(readState.latest, meta, sessionId, contextWindow), allowance, reported), ...lines, ...rights })
       } else if (allowance || reported) {
         // Only the pre-response event so far: its allowance (or its report
         // of none) is already real.
-        onUpdate({ ...withAllowance({ sessionId }, allowance, reported), ...lines })
+        onUpdate({ ...withAllowance({ sessionId }, allowance, reported), ...lines, ...rights })
+      } else if (rights.rights) {
+        onUpdate({ sessionId, ...rights })
       }
     } catch { /* a sink that throws never stops the watch */ }
   }
@@ -1509,9 +1535,11 @@ export function watchAndClaimRollout(
     // Still the folder made for the launch once read: else nothing is decided.
     if (!pickFolderIntact()) return null
     const at = Math.min(st.mtimeMs, Date.now())
-    let parsed: { id?: unknown; fresh?: unknown } | null = null
-    try { parsed = JSON.parse(text) as { id?: unknown; fresh?: unknown } } catch { parsed = null }
+    let parsed: { id?: unknown; fresh?: unknown; full?: unknown } | null = null
+    try { parsed = JSON.parse(text) as { id?: unknown; fresh?: unknown; full?: unknown } } catch { parsed = null }
     done()
+    // #852: the conversation picked may have had full access, so the tab keeps that.
+    if (parsed?.full === true) { try { onUpdate({ sessionId, fullAccessGiven: true }) } catch { /* the sink must not break the watcher */ } }
     if (parsed && typeof parsed.id === 'string' && CODEX_CONVERSATION_ID_RE.test(parsed.id)) return { kind: 'id', id: parsed.id }
     if (parsed && parsed.fresh === true) return { kind: 'fresh', at }
     return null
@@ -1759,7 +1787,7 @@ export function watchAndClaimRollout(
         // Nothing will report this session's allowance (D3: "no reading").
         try { onUpdate({ sessionId, usageUnavailable: 'no-reading' }) } catch { /* the sink must not break the watcher */ }
       }
-    }, 30_000)
+    }, CODEX_NO_CLAIM_DEADLINE_MS)
   }
   if (!waitsForUser) armClaimDeadline()
 
@@ -1869,7 +1897,11 @@ export function watchAndClaimRollout(
       // running: its picker runs on and writes there, and
       // the next run's take-over reads it; once it is kept no longer the
       // folder goes (the provider's removeSessionPickFolder).
-      if (pickFile && pickFolder && opts?.keepPickFolder !== true) removeCodexPickFolder(pickFile, pickFolder)
+      if (pickFile && pickFolder && opts?.keepPickFolder !== true) {
+        // A mark not read yet still says whether the conversation picked may have had full access.
+        readPick()
+        removeCodexPickFolder(pickFile, pickFolder)
+      }
     },
   }
 }

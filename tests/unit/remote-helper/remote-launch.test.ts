@@ -32,6 +32,7 @@ import type { ProviderRemoteLaunch, RemoteHelperCommands, RemoteHostFile, Remote
 import { registerProvider, tryGetProvider } from '../../../src/main/providers'
 import { createClaudePackage } from '../../../src/main/providers/claude'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { PLUGIN_FLAT_NAMES } from '../../../src/main/canvas/canvas-plugin-text'
 import { colorFgBgValue, resolveHostColorScheme } from '../../../src/main/providers/host-color-scheme'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
@@ -58,12 +59,14 @@ function beforeCliArgs(o: RemoteSpawnOptions): string[] {
   if (o.effortLevel) args.push('--effort', o.effortLevel)
   if (o.model) args.push('--model', o.model)
   if (o.permissionMode && o.permissionMode !== 'default') args.push('--permission-mode', o.permissionMode)
-  if (o.ssh?.reconnect) args.push('--continue')
+  // 2.1.3-beta.42 (PARI42 PR 4, D4): d0be048e pushed `--continue` here for a reconnect, the newest
+  // conversation in the folder. A launch now carries on by an id the tab named, or the user's pick, never by
+  // being the newest: no row below has an id, so a reconnect adds nothing (conversation-never-newest.test.ts).
   const extra = o.extraArgs?.trim()
   if (extra) args.push(...extra.split(/\s+/))
   return args
 }
-function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOptions, systemPrefersDark: () => boolean): Record<string, string> {
+function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOptions, systemPrefersDark: () => boolean, sid: string): Record<string, string> {
   const env: Record<string, string> = {}
   if (o.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
   if (settings?.classicTerminalCopyPaste !== false) {
@@ -72,6 +75,8 @@ function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOp
   }
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it.
+  env.CLAUDE_MULTI_SESSION_ID = sid
   const theme = typeof settings?.theme === 'string' ? settings.theme : undefined
   env.COLORFGBG = colorFgBgValue(resolveHostColorScheme(theme, theme === 'system' ? systemPrefersDark() : true))
   return env
@@ -87,16 +92,16 @@ function beforeLaunchSpec(m: RemoteMachineRecord, cliArgs: readonly string[], cl
   return { argv, cwd: remoteCwd(remotePath, m.home), env, cols, rows }
 }
 
-/** 2.1.3-beta.21 (ADR-032): the one change the clipboard stand-in makes to a
- *  launch, written out here rather than taken from the code: in the sh
- *  family the wrapper becomes the stand-in's and the folder is its first
- *  argument after the program; outside it the folder goes in front of PATH. */
+/** 2.1.3-beta.21 (ADR-032), as 2.1.3-beta.42 (lane MACP41, stage 6) has it: the one change the clipboard programs make to a
+ *  launch, written out here rather than taken from the code: in the sh family the wrapper becomes the stand-in's, which puts
+ *  its folder (the first argument after the program) first on PATH where that folder is there; outside it no shell text
+ *  runs, so the launch says `programs-path` and the holder puts the folder first itself. Both say `pictures`. */
 function withStandIn(spec: LaunchSpec, m: RemoteMachineRecord, bin: string): LaunchSpec {
   if (m.shellIsSh) {
     const [shell, il, c, , program, ...args] = spec.argv
-    return { ...spec, argv: [shell, il, c, 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$0" "$@"', program, bin, ...args] }
+    return { ...spec, argv: [shell, il, c, 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"', program, bin, ...args], pictures: 'programs' }
   }
-  return { ...spec, env: { ...spec.env, PATH: `${bin}:${spec.env.PATH}` } }
+  return { ...spec, pictures: 'programs-path' }
 }
 
 describe('the launch is the same, byte for byte (characterisation against d0be048e)', () => {
@@ -137,7 +142,7 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
   ]
   const PATHS: Array<string | undefined> = [undefined, '~', '~/work', '/srv/app', 'rel/dir']
 
-  it('every row: argv, folder and environment equal, in the same order, but for the session files\' arguments first and the stand-in\'s bin/ first on PATH', () => {
+  it('every row: argv, folder and environment equal, in the same order, but for the session files\' arguments first, the session\'s id, the stand-in\'s bin/ first on PATH where it is there (the holder puts it first itself outside the sh family) and the launch\'s way to read a picture', () => {
     let rows = 0
     const differ: string[] = []
     const sid = remoteSessionId('tab-1')
@@ -146,8 +151,9 @@ describe('the launch is the same, byte for byte (characterisation against d0be04
       const systemPrefersDark = () => dark
       // Section 3.2: the session's own files, in its folder on the host, first on the line.
       const folder = `${m.home.replace(/\/+$/, '')}/.aicc/${m.did}/sessions/${sid}`
-      const files = ['--settings', `${folder}/settings.json`, ...(tools ? ['--mcp-config', `${folder}/mcp.json`] : [])]
-      const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): and, while the app serves its tools, the plugin's tree in the same folder.
+      const files = ['--settings', `${folder}/settings.json`, ...(tools ? ['--mcp-config', `${folder}/mcp.json`, '--plugin-dir', `${folder}/plugin`] : [])]
+      const before = withStandIn(beforeLaunchSpec(m, [...files, ...beforeCliArgs(options)], beforeCliEnv(settings, options, systemPrefersDark, sid), options.ssh?.remotePath, 100, 30), m, `${folder}/bin`)
       const after = remoteLaunchOf(claudeRemoteLaunch, m, options, settings, systemPrefersDark, sid, 100, 30, tools).spec
       rows++
       if (JSON.stringify(after) !== JSON.stringify(before)) differ.push(`${JSON.stringify({ m: m.claudePath, remotePath, options, settings, dark, tools })}\n  before ${JSON.stringify(before)}\n  after  ${JSON.stringify(after)}`)
@@ -399,7 +405,7 @@ describe('the real Claude package carries the group', () => {
       { from: 'home', path: '.claude/keybindings.json' },
     ])
     const l = claudeRemoteLaunch.launch(o, MACHINE, remoteHelperCommands(MACHINE, 'rmx0123456789'), [])
-    expect(l.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json'])
+    expect(l.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json', ...PLUGIN_FLAT_NAMES])
     expect(claudeRemoteLaunch.launch({ ...o, tools: false }, MACHINE, remoteHelperCommands(MACHINE, 'rmx0123456789'), []).files.map((f) => f.name)).toEqual(['settings.json'])
     expect(l.statusKeep.length).toBeGreaterThan(0)
     expect(l.hookKeep).toContain('hook_event_name')
@@ -506,4 +512,34 @@ describe('each allowed option on the session helper\'s launch', () => {
       expect(win).not.toMatch(/["%]/)
     })
   }
+})
+
+describe('a start on an added account reads the user\'s own settings file for the program\'s settings part (ADR-068)', () => {
+  /** A made-up program whose accounts take the user's settings, and whose launch asks for no file of its own. */
+  const part = { file: 'prefs.toml', accountFolder: '', whole: false, compose: () => ({ text: null, leftOut: [], own: [] }) }
+  const third = {
+    ...claudeRemoteLaunch,
+    hostReads: () => [],
+    accounts: () => ({ ...claudeRemoteLaunch.accounts!(), settings: part, links: { home: '.third', folders: [], files: [] } }),
+  } as unknown as ProviderRemoteLaunch
+  const without = { ...third, accounts: () => ({ ...claudeRemoteLaunch.accounts!(), settings: undefined }) } as unknown as ProviderRemoteLaunch
+  const folder = { configDir: `${MACHINE.home}/.aicc/accounts/p1` }
+  const reads = (via: ProviderRemoteLaunch, launchAs: { configDir?: string; signIn?: Record<string, never> }) =>
+    remoteLaunchOf(via, MACHINE, { ssh: SSH_TAB }, null, () => true, remoteSessionId('set-tab'), 100, 30, false, false, launchAs).reads
+
+  it('asks the file under the program\'s home, only for a session in an account\'s own folder', () => {
+    // A file of the program's own (not `whole`): the account's is read too, to be composed with the user's.
+    expect(reads(third, folder)).toEqual([{ from: 'home', path: '.third/prefs.toml' }, { from: 'home', path: '.aicc/accounts/p1/prefs.toml' }])
+    // A copy of the app's: only the user's.
+    const copy = { ...third, accounts: () => ({ ...third.accounts!(), settings: { ...part, whole: true } }) } as unknown as ProviderRemoteLaunch
+    expect(reads(copy, folder)).toEqual([{ from: 'home', path: '.third/prefs.toml' }])
+    expect(reads(third, {})).toEqual([])
+    expect(reads(third, { ...folder, signIn: {} })).toEqual([])
+    expect(reads(without, folder)).toEqual([])
+  })
+
+  it('does not ask a file the program\'s launch reads already', () => {
+    const settings = reads(claudeRemoteLaunch, folder).filter((r) => r.from === 'home' && r.path === '.claude/settings.json')
+    expect(settings.length).toBe(1)
+  })
 })

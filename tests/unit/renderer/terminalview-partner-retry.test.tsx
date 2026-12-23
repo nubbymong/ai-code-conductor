@@ -96,7 +96,7 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: (session: any, isShowingPartner?: unknown) => {
     const restart = () => true
     restartCalls.push({ session, isShowingPartner, restart })
-    return { restart, recover: () => {} }
+    return { restart }
   },
 }))
 vi.mock('../../../src/renderer/session-persistence', () => ({ persistLastUsedAccount: () => {} }))

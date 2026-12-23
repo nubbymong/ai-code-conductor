@@ -7,6 +7,7 @@
 // folder it points at, and the folder check refuses it before any write.
 // The registry module's reader and writer are spies: nothing here can reach
 // the registry or the user's PATH.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'

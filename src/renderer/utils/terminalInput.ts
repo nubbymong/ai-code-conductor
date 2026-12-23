@@ -1,5 +1,8 @@
 import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
 import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
+import { compareVersions, finalRelease } from '../../shared/version-order'
+import { readProgramCopy } from '../../shared/program-clipboard'
+import type { ProviderRightPress, ProviderScreenRow } from '../providers/core'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
 // in/out, cursor-position report, mouse report) -- NOT genuine user input.
@@ -14,18 +17,33 @@ export function isControlReportOnly(data: string): boolean {
   return stripped.length === 0
 }
 
+/** The key held while dragging that selects over a program that tracks the
+ *  mouse: Option on a Mac (TerminalView sets macOptionClickForcesSelection),
+ *  Shift elsewhere. */
+export function selectKey(platform: string | undefined): 'Shift' | 'Option' {
+  return platform === 'darwin' ? 'Option' : 'Shift'
+}
+
 // Decides what a right-click contextmenu event should do in a terminal.
 //
 // The old two-way version of this ('copy' | 'paste') was built on a premise
-// that is FALSE inside CCC: "when there is no selection, a copy already
-// happened on mouse-up (CC's copy-on-select)". A TUI can only reach the system
-// clipboard through OSC 52, and CCC's xterm registers no OSC 52 handler and
-// loads no ClipboardAddon — so nothing a TUI does ever copies. Worse, while a
-// program has MOUSE TRACKING on (CC with classic off, vim, htop, a hand-run
-// claude), xterm disables its selection service entirely, so hasSelection is
-// always false and "no selection ⇒ paste" fired on every right-click — feeding
-// the clipboard straight into the PTY, where a newline at a shell prompt
-// EXECUTES it.
+// that is FALSE: "when there is no selection, a copy already happened on
+// mouse-up (a program's copy-on-select)". Nothing told the app that a program
+// had copied: xterm took no write to the clipboard then, and a program that
+// copies with the system's own clipboard calls is not seen at all (the app
+// takes a program's OSC 52 write since ADR-069; one of those calls it still
+// does not see). Worse,
+// while a program has MOUSE TRACKING on (a full-screen CLI, vim, htop), xterm
+// disables its selection service entirely, so hasSelection is always false and
+// "no selection ⇒ paste" fired on every right-click — feeding the clipboard
+// straight into the PTY, where a newline at a shell prompt EXECUTES it.
+//
+// Some programs DO act on the right press themselves (2.1.3-beta.42, #854):
+// they keep their own selection, copy it on a right press and, on some
+// systems, paste the clipboard when nothing is selected. Each assistant's
+// package declares what its own press does (ProviderRightPress), programPress
+// below turns that into what happens here, and the rule must then not do a
+// second thing on the same click.
 //
 // The rules, in order:
 //   - Shift held (menuKey: Shift+right-click, and on macOS Shift+Ctrl+click)
@@ -41,6 +59,17 @@ export function isControlReportOnly(data: string): boolean {
 //   - no selection + mouse tracking on → MENU. Never blind-paste at a TUI:
 //     the user cannot see what a paste would do, and the click was probably an
 //     attempted copy that xterm's disabled selection turned into "no selection".
+//     Two cases differ, and only while the program tracks the mouse:
+//       the program copies AND pastes (press 'copies-and-pastes') and drew
+//         nothing selected at the press → LEAVE: its own press is all that
+//         happens. It pastes on its prompt; while it shows a list, a popup or an
+//         approval, or with its own paste setting off, it may do nothing (the
+//         app cannot tell). Shift (above) still opens the menu.
+//       it only copies (press 'copies'), or it does both and drew something
+//         selected (it may copy it, or ignore a press outside its pane) →
+//         MENU-UNLESS-COPIED: the menu is still the way to paste, but not on a
+//         press that copied (watchProgramCopy), so with something drawn
+//         selected no press ends with nobody doing anything.
 //   - no selection + no tracking + classicMode → PASTE, the PuTTY behaviour the
 //     setting promises (classicTerminalCopyPaste, default on). Only on the
 //     input area, though: resolveContextMenuIntent turns a PASTE whose click
@@ -56,11 +85,144 @@ export function decideContextMenuAction(opts: {
   mouseTracking: boolean
   /** Shift held on the gesture: the menu, a selection kept for it. */
   menuKey?: boolean
-}): 'copy' | 'paste' | 'menu' {
+  /** What the program in the terminal does on this press itself (programPress). */
+  press?: ProgramPress
+  /** Did the screen draw anything selected (reverse video) when the button went
+   *  down? */
+  highlighted?: boolean
+}): ContextMenuAction {
   if (opts.menuKey) return 'menu'
   if (opts.hasSelection) return 'copy'
-  if (opts.mouseTracking) return 'menu'
+  if (opts.mouseTracking) {
+    if (opts.press === 'copies-and-pastes' && !opts.highlighted) return 'leave'
+    return opts.press && opts.press !== 'nothing' ? 'menu-unless-copied' : 'menu'
+  }
   return opts.classicMode ? 'paste' : 'menu'
+}
+
+/** What a right-click does: copy the app's selection, paste, open the menu,
+ *  open it only if the program did not copy on the press, or nothing (the
+ *  program's own press is the whole of it). */
+export type ContextMenuAction = 'copy' | 'paste' | 'menu' | 'menu-unless-copied' | 'leave'
+
+/** What the program in a terminal does itself with this right press. */
+export type ProgramPress = 'nothing' | 'copies' | 'copies-and-pastes'
+
+/** What the assistant's own right press does HERE, from what its package
+ *  declares (none for a plain shell, or an assistant that declares nothing).
+ *  On another machine its version there is not read and it pastes nothing of
+ *  this computer's clipboard, so it is only watched for a copy. So is one on
+ *  this computer whose version the app has not read (a tab a start brought
+ *  back): it may well copy. A version before it copies changes nothing. */
+export function programPress(
+  declared: ProviderRightPress | undefined,
+  at: { version?: string; platform?: string; anotherMachine: boolean; modified?: boolean },
+): ProgramPress {
+  if (!declared) return 'nothing'
+  if (at.anotherMachine) return 'copies'
+  const version = at.version
+  if (!version || !finalRelease(version)) return 'copies'
+  if (compareVersions(version, declared.copiesFrom) < 0) return 'nothing'
+  const pastes = declared.pastes
+  return pastes && !at.modified && compareVersions(version, pastes.from) >= 0 && pastes.platforms.includes(at.platform ?? '')
+    ? 'copies-and-pastes'
+    : 'copies'
+}
+
+/** Is this right press one the app takes for itself (Shift, or a selection of
+ *  its own) from a program that would act on it too? It is then kept from
+ *  xterm, so one click does one thing. A plain press is never taken. */
+export function pressIsTheApps(
+  e: { button: number; shiftKey: boolean },
+  term: { getSelection: () => string; modes?: { mouseTrackingMode?: string } },
+  press: ProgramPress,
+): boolean {
+  return e.button === 2 && press !== 'nothing' && isMouseTracking(term) && (e.shiftKey || !!term.getSelection())
+}
+
+/** Is this press one the program in the terminal is given? Given as xterm
+ *  decides it: the program uses the mouse now, the button is one it reports,
+ *  and the select key is not held. The app keeps a right press back only with
+ *  Shift held (its menu) or on a selection of its own (its copy), and a Mac's
+ *  Ctrl+click on a selection: a plain right press is given, also where it opens
+ *  the app's menu. Only a press given, and its release, can be followed by the
+ *  program's copy (ADR-069). */
+export function pressGoesToProgram(
+  e: PointerGestureLike & { button: number; shiftKey: boolean; altKey: boolean },
+  term: { getSelection: () => string; modes?: { mouseTrackingMode?: string } },
+  platform?: string,
+): boolean {
+  if (e.button > 2 || !isMouseTracking(term)) return false
+  if (selectKey(platform) === 'Option' ? e.altKey : e.shiftKey) return false
+  if (e.button === 2 && (e.shiftKey || !!term.getSelection())) return false
+  return !mouseDownKeepsSelection(e, term, platform)
+}
+
+/** An OSC 52 that writes a clipboard, not one that asks for it, by the one
+ *  rule's reading (readProgramCopy), whether or not the app takes it. Nothing is
+ *  kept or logged. */
+export function isClipboardWrite(data: string): boolean {
+  return readProgramCopy(data).kind !== 'none'
+}
+
+/** One row of the live screen as the copy signs read it: the screen reader's
+ *  row, its text and what is drawn in reverse video. */
+export type DrawnRow = Pick<ProviderScreenRow, 'text' | 'inverse'>
+
+/** What the screen showed at a press, and what it shows now. */
+export interface PressScreen {
+  /** Clipboard writes (OSC 52) counted so far. */
+  readonly writes: number
+  readonly rows: readonly DrawnRow[]
+}
+
+/** Is anything drawn in reverse video: how a program that keeps its own
+ *  selection shows it. */
+export function hasHighlight(rows: readonly DrawnRow[]): boolean {
+  return rows.some((r) => !!r.inverse?.trim())
+}
+
+/** Was a highlight taken off a row whose text is unchanged? A copy a program
+ *  confirms drops its selection; a row that changed (output scrolled) says
+ *  nothing either way. */
+export function highlightRemoved(before: readonly DrawnRow[], now: readonly DrawnRow[]): boolean {
+  return before.some((row, i) => {
+    const was = row.inverse
+    const after = now[i]
+    if (!was || !after || after.text !== row.text) return false
+    const is = after.inverse ?? ''
+    for (let x = 0; x < was.length; x++) {
+      if (was[x] !== ' ' && (is[x] ?? ' ') === ' ') return true
+    }
+    return false
+  })
+}
+
+/** Either sign of a copy since the press: the program wrote a clipboard (a
+ *  machine over SSH, or a system with no clipboard of its own), or it dropped
+ *  its highlight (a copy it confirmed on its own system). */
+export function pressCopied(atPress: PressScreen, now: PressScreen): boolean {
+  return now.writes > atPress.writes || highlightRemoved(atPress.rows, now.rows)
+}
+
+/** How long the menu waits for a sign of a copy, by the clock. */
+export const PROGRAM_COPY_WAIT_MS = { here: 400, anotherMachine: 1000 } as const
+const PROGRAM_COPY_POLL_MS = 25
+
+/** True once the press shows a sign of a copy, false when the wait runs out.
+ *  With nothing drawn selected at the press the program has nothing to copy,
+ *  so it answers at once. The wait only bounds how long a sign is waited for:
+ *  without one the menu opens. It is measured by the clock, not by counting
+ *  polls, so a busy computer's late timers do not stretch it. */
+export async function watchProgramCopy(atPress: PressScreen, read: () => PressScreen, waitMs: number): Promise<boolean> {
+  if (pressCopied(atPress, read())) return true
+  if (!hasHighlight(atPress.rows)) return false
+  const end = performance.now() + waitMs
+  while (performance.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, PROGRAM_COPY_POLL_MS))
+    if (pressCopied(atPress, read())) return true
+  }
+  return false
 }
 
 // Strip the control characters that let pasted clipboard text ESCAPE the paste
@@ -278,7 +440,9 @@ export function contextMenuClickRow(
 // for a click outside the screen. A PASTE whose click is not on the input area
 // becomes MENU; COPY (a selection) and MENU are unchanged.
 // No buffer to read means no input area: MENU (fails closed). `menuKey` is the
-// event's shiftKey (decideContextMenuAction's first rule).
+// event's shiftKey (decideContextMenuAction's first rule), `press` what the
+// program does on this press itself (programPress), `highlighted` whether it
+// drew something selected when the button went down (hasHighlight).
 export function resolveContextMenuIntent(
   term: {
     getSelection: () => string
@@ -295,10 +459,12 @@ export function resolveContextMenuIntent(
   classicMode: boolean,
   clickRow: number | null,
   menuKey = false,
-): { action: 'copy' | 'paste' | 'menu'; mouseTracking: boolean; bracketedPaste: boolean } {
+  press: ProgramPress = 'nothing',
+  highlighted = false,
+): { action: ContextMenuAction; mouseTracking: boolean; bracketedPaste: boolean } {
   const mouseTracking = isMouseTracking(term)
   const hasSelection = !!term.getSelection()
-  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking, menuKey })
+  let action = decideContextMenuAction({ hasSelection, classicMode, mouseTracking, menuKey, press, highlighted })
   if (action === 'paste') {
     const buf = term.buffer?.active
     // Bounded here: xterm's getLine on its ring can hand back a stale row for

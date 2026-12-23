@@ -2,7 +2,7 @@
 // that lost its machine. The changelog guard checks only that CHANGELOG.md is in sync; the known issues
 // Ask Conductor reads have no guard, and drift silently. This pins the lines this lane and its carries
 // added: Disconnected with Reconnect, the Not restarted notice that now leaves, the Mac paste reason, and
-// the known issues that ship with a workaround (Restart to Update on a tab that had ended, Mac paste).
+// the known issues that ship with a workaround (Mac paste; the Restart to Update entry of beta.40 is gone, see below).
 import { describe, it, expect } from 'vitest'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -43,14 +43,20 @@ describe('the 2.1.3-beta.40 changelog lines of a tab that lost its machine', () 
 })
 
 describe('the known issues that ship with a workaround', () => {
-  it('Restart to Update on a tab on another machine that had ended (issue 806)', () => {
-    expect(known).toMatch(/Restart to Update on a tab on another machine that had ended \(from 2\.1\.3-beta\.40\)/)
-    expect(known).toMatch(/once the tab runs again, press Restart on it/)
+  // Lane PARI42 PR 4 (2.1.3-beta.42, issue 806): a Restart on a tab with no link now ends the program its machine still keeps, so
+  // Restart to Update applies the update there too. The known issue beta.40 shipped with is gone; the beta.40 changelog stays.
+  it('no longer lists Restart to Update on a tab on another machine that had ended (issue 806 is fixed)', () => {
+    expect(known).not.toMatch(/Restart to Update on a tab on another machine that had ended/)
+    expect(known).not.toMatch(/once the tab runs again, press Restart on it/)
   })
 
-  it('image paste into a tab on a Mac names the notice the tab shows (issue 813), and still the workaround', () => {
-    expect(known).toMatch(/Image paste into a tab on a Mac you added is not available yet\./)
-    expect(known).toMatch(/Image paste not available here, with Not on Macs yet under it \(from 2\.1\.3-beta\.40/)
+  // Lane MACP41 (2.1.3-beta.42, issue 813): the Mac took no picture in beta.40 and said so with Not on Macs yet. Now it
+  // takes pictures, and the known issue says how far that was tried; the beta.40 warning above stays as that release said it.
+  it('image paste into a tab on a Mac says how far it was tried, what an old holder says, and the workaround (issue 813)', () => {
+    expect(known).toMatch(/Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only\./)
+    expect(known).not.toMatch(/Not on Macs yet/)
+    expect(known).toMatch(/Image paste not available here, with restart tab under it/)
+    expect(known).toMatch(/was run in the app's tests on an Apple silicon Mac with macOS 26/)
     expect(known).toMatch(/copy the picture to that Mac another way/)
   })
 })

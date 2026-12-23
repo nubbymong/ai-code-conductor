@@ -126,6 +126,16 @@ describe('Status Line tab, usage bar toggles (usage track MP6)', () => {
     expect(labelsOf('usage-bars-footer-codex')).toEqual(['5h', 'Weekly'])
   })
 
+  it('the labels still on their way: the waiting part, a column that says Loading your current usage limits, in place of the toggles', async () => {
+    knownLabels.mockImplementationOnce(() => new Promise(() => {}))
+    await open('claude')
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = card('settings-limits-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Loading your current usage limits')
+  })
+
   it('Codex alone (Claude Code off): only the Codex card, and nothing of Claude Code is asked for', async () => {
     await open('codex')
     expect(knownLabels).not.toHaveBeenCalled()

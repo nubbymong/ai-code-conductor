@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, dash, ksh and zsh where present, as the login shell, and bash, zsh and sh as the shell a post-connect command opens; small stand-in nix, nix-shell, poetry, pipenv, scl and CLI scripts written to a temporary folder) and sends SIGINT to a process group. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 4): a CLI tab whose post-connect command opens a shell of the closed table (nix develop,
  * nix-shell, poetry shell, pipenv shell, scl enable, a plain bash, zsh or sh) has the CLI made that shell's own command
@@ -40,7 +41,7 @@
  * the stop guard dropped (the SIGINT row on bash); the `set +a` guard dropped (the BASH_FUNC row); the folder not entered
  * (the folder row).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -197,7 +198,7 @@ interface Run {
 function runOpens(o: Run): Promise<Ended & { argv: string[] }> {
   const m: RemoteMachineRecord = { ...POSIX_RECORD, home: base, shell: o.other ? '/usr/bin/nu' : o.sh, ...(o.other ? { shellIsSh: false } : {}) }
   const spec = remoteLaunchSpec(
-    m, { program: cli, args: CLI_ARGS, env: o.env ?? {}, clipStandIn: o.standIn === true }, o.terminal ?? {}, o.remotePath ?? '~/work', 80, 24,
+    m, { program: cli, args: CLI_ARGS, env: o.env ?? {}, ...(o.standIn === true ? { pictures: 'programs' as const } : {}) }, o.terminal ?? {}, o.remotePath ?? '~/work', 80, 24,
     o.standIn === true ? sess : undefined, { command: o.command, name: 'Claude Code' },
   )
   expect(spec.argv).toEqual([o.other ? '/bin/sh' : o.sh, '-il', '-c', POST_CONNECT_OPENS_WRAPPER, m.shell])
@@ -406,7 +407,7 @@ describe('a login shell of fish or the csh family: a command that opens a shell 
   it.each(['/usr/bin/fish', '/bin/tcsh', '/bin/csh', '/usr/bin/csh'])('%s', (shell) => {
     const m: RemoteMachineRecord = { ...POSIX_RECORD, home: '/home/dev', shell, shellIsSh: false }
     for (const command of ['nix develop', 'cd /srv && bash', 'poetry shell', 'zsh', 'scl enable rh-python38 bash', 'su - app', 'tmux attach -t main']) {
-      expect(() => remoteLaunchSpec(m, { program: '/usr/bin/claude', args: [], env: {}, clipStandIn: false }, {}, '~/work', 80, 24, undefined, { command, name: 'Claude Code' }), command).toThrow(/opens a shell/)
+      expect(() => remoteLaunchSpec(m, { program: '/usr/bin/claude', args: [], env: {} }, {}, '~/work', 80, 24, undefined, { command, name: 'Claude Code' }), command).toThrow(/opens a shell/)
     }
   })
 })
@@ -415,7 +416,7 @@ describe('a command the table does not take is refused at the launch, on every s
   it('su, sudo -i, ssh, a tmux attach, a pipe into a shell and a shell outside the table throw, and nothing is built for the helper to start', () => {
     const m: RemoteMachineRecord = { ...POSIX_RECORD, home: '/home/dev', shell: '/bin/bash' }
     for (const command of ['su - app', 'sudo -i', 'cd /srv && ssh inner', 'tmux attach -t main', 'echo x | bash', 'fish', 'nix develop; echo done']) {
-      expect(() => remoteLaunchSpec(m, { program: '/usr/bin/claude', args: [], env: {}, clipStandIn: false }, {}, '~/work', 80, 24, undefined, { command, name: 'Claude Code' }), command).toThrow(/opens a shell/)
+      expect(() => remoteLaunchSpec(m, { program: '/usr/bin/claude', args: [], env: {} }, {}, '~/work', 80, 24, undefined, { command, name: 'Claude Code' }), command).toThrow(/opens a shell/)
     }
   })
 })

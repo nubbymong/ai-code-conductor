@@ -129,7 +129,10 @@ const SCREENS: { name: string; marker: string; own: string; open: () => Promise<
       setup.getDefaultDataDir.mockImplementation(() => new Promise<string>(() => { /* still reading */ }))
       await act(async () => { root.render(h(SetupDialog, { onComplete: vi.fn() })) })
       await settle()
-      expect(document.body.textContent).toContain('Loading...')
+      expect(document.body.textContent).toContain('Loading')
+      expect(byTest('setup-loading-wait'), 'the waiting cover').not.toBeNull()
+      expect(byTest('setup-loading-wait')!.getAttribute('data-wait-form')).toBe('cover')
+      expect(byTest('setup-loading-wait')!.querySelector('output')!.textContent).toBe('Loading')
     },
   },
   {

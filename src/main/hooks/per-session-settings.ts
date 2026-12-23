@@ -8,6 +8,7 @@ import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
 import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
+import { ASK_TOOL_PERMISSIONS, CANVAS_TOOL_PERMISSIONS, sessionSettings } from './session-settings'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -80,34 +81,6 @@ export interface WriteSessionSettingsOptions {
 }
 
 /**
- * Canvas tools that may skip the approval prompt.
- *
- * ONLY the two READS, and only because they read CCC's own state: the snapshot
- * of a page this app rendered, and the notes the user wrote in this app's own
- * UI. Neither takes a path or any other argument that widens what it can touch.
- *
- * `canvas_render` is deliberately NOT here. It accepts `htmlPath`, an absolute
- * path the MODEL supplies, read with the app's privileges. Pre-allowing it
- * removed the last human gate on that read — adversarial review (2026-08-14)
- * drove it to a private key with no prompt and nothing on screen. The read is
- * now confined to the session's project directory (resolveInsideCanvasRoot),
- * but confinement and prompt-suppression should not land in the same change:
- * the prompt costs one keypress per render and it is the thing that would have
- * caught that. The UX problem it was added for — a 37 KB document flooding the
- * approval prompt — is already fixed by `htmlPath` being one line.
- */
-// 2.1.3-beta.31: canvas_inbox too. It takes no argument but
-// the session the connection is bound to, and lists that session's own canvas
-// decisions not yet with the agent, so the agent can always pull one.
-const CANVAS_TOOL_PERMISSIONS = ['mcp__conductor__canvas_snapshot', 'mcp__conductor__canvas_review', 'mcp__conductor__canvas_inbox']
-
-// 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the read-only
-// app_state tool, pre-allowed for an Ask Conductor launch alone (the only
-// session it is offered to, ask-conductor/app-state-tool.ts). It takes no
-// argument and changes nothing; every other session's file stays as it was.
-const ASK_TOOL_PERMISSIONS = ['mcp__conductor__app_state']
-
-/**
  * The sessions whose latest launch got no status line from the app: the
  * Status line switch was off (no resourcesDir), the command could not be set
  * up, the deployed script failed its launch check, or the settings file was
@@ -170,21 +143,9 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     /* shared settings may not exist yet (fresh install) -- start empty */
   }
 
-  // Clone every top-level key from shared so injectHooks can overlay the
-  // `hooks` key without dropping the user's outputStyle, permissions, etc.
-  const sesCfg: Record<string, unknown> = { ...shared }
-
-  // v1.5.12: opt-in disable of CC's dynamic workflows feature. Overrides any
-  // existing value in the shared settings.json -- the CCC toggle is the
-  // authoritative source for newly spawned sessions. Set to undefined would
-  // leave the shared value alone, which is what we want for the off path.
-  if (opts.disableWorkflows) {
-    sesCfg.disableWorkflows = true
-  }
-
-  // U2: deliver the statusLine PER-SESSION rather than via a global
-  // ~/.claude/settings.json write. Overrides any statusLine inherited from the
-  // shared clone so external `claude` runs outside CCC keep their native line.
+  // The app's status line, delivered PER-SESSION rather than via a global ~/.claude/settings.json write
+  // (sessionSettings overrides any statusLine inherited from the shared clone, so external `claude` runs outside CCC keep their
+  // native line).
   //
   // Local unification (harmonise-remote): deliver by a loopback POST to the conductor MCP server, per-session HMAC in
   // the query. The only gate is the server having bound
@@ -198,6 +159,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // getLocalSessionStatusUrlPath. A write failure leaves `urlFile` empty, so the
   // command carries no argv[3] at all and the bridge degrades to the status-file
   // delivery — never a fallback that would put the URL back on the command line.
+  let statusLine: Record<string, unknown> | undefined
   if (opts.resourcesDir) {
     // The Claude package's statusline helpers, through the registered
     // provider (WP2 PR 4: no deep import into the package).
@@ -214,11 +176,11 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     } else {
       removeLocalSessionStatusUrl(sessionId)
     }
-    const statusLine = claude.statuslineSetting?.(opts.resourcesDir, sessionId, urlFile || undefined)
-    if (statusLine) {
-      sesCfg.statusLine = statusLine
+    const setting = claude.statuslineSetting?.(opts.resourcesDir, sessionId, urlFile || undefined)
+    if (setting) {
+      statusLine = setting as Record<string, unknown>
       appStatusLine = true
-    } else if (statusLine === null) {
+    } else if (setting === null) {
       // The command would carry a folder path the shell reads as more than a
       // path: the app's status line is not set up (statusline-command.ts).
       // The user's own statusLine from the shared clone stays, as it does
@@ -227,25 +189,10 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
     }
   }
 
-  // Union the canvas tools into permissions.allow, preserving everything the
-  // user already has there. Shape-defensive: a malformed permissions value in
-  // the shared file is left exactly as it was (never "repaired" into shape).
-  if (opts.allowCanvasTools) {
-    const allowTools = isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS
-    const permissions = sesCfg.permissions
-    if (permissions === undefined) {
-      sesCfg.permissions = { allow: [...allowTools] }
-    } else if (permissions && typeof permissions === 'object' && !Array.isArray(permissions)) {
-      const perm = { ...(permissions as Record<string, unknown>) }
-      const allow = Array.isArray(perm.allow) ? perm.allow : perm.allow === undefined ? [] : null
-      if (allow !== null) {
-        const merged = [...allow]
-        for (const tool of allowTools) if (!merged.includes(tool)) merged.push(tool)
-        perm.allow = merged
-        sesCfg.permissions = perm
-      }
-    }
-  }
+  // The canvas tools unioned into permissions.allow (an Ask Conductor session's own read-only tool beside them): the same
+  // function a session on another machine is given its settings by (session-settings.ts), so a setting added there reaches both.
+  const allowTools = opts.allowCanvasTools ? (isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS) : []
+  const sesCfg = sessionSettings(shared, { workflowsOff: !!opts.disableWorkflows, statusLine, allowTools })
 
   const sesPath = getLocalSessionSettingsPath(sessionId)
   // The launch reports usage only when the app's status line is set AND the

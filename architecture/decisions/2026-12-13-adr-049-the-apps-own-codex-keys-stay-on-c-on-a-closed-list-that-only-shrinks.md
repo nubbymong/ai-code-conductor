@@ -10,6 +10,15 @@
   the 0.177.x file. The decision is unchanged; the line it names moved, with
   the conformance control, Sentinel's words and the record
   (`tests/fixtures/cli-config-routes.json` legacyFrom).
+- Added to: 2026-12-22 (2.1.3-beta.42, #852). A twentieth key,
+  `approvals_reviewer`: a named permissions choice says at the launch who
+  answers Codex's questions, and a new session on Default says none. No
+  flag sets it to the user (`--approve-for-me` sets `auto_review` only, with
+  the sandbox and the approval policy), and it is on the legacy list (read
+  at rust-v0.175.0, 0.177.1, 0.177.4 and 0.179.0). Also one exception to
+  decision point 4: a launch that carries none of the app's `-c` keys gets
+  `--no-daemon` where the CLI's version is known to be 0.156.0 or later, so
+  that it runs embedded, with the environment of its own tab.
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
@@ -51,6 +60,9 @@ profile. Every key is on the legacy list at 0.177.4. The record is
 3. **The app's own keys are never written into an account's `config.toml`.**
    No managed block, no per-launch file in the account folder, here or on
    another machine.
+   Dated 2026-12-22 (ADR-068, #846): the user's own settings are written into an
+   added account's `config.toml` by the settings part. Those are the user's
+   keys, not the app's, so this rule stands as it was.
 4. **No version gate.** The launch line is the same at every supported
    version. A route that exists only from a version newer than the floor is
    taken when the floor reaches it, not earlier for some versions.
@@ -71,4 +83,41 @@ profile. Every key is on the legacy list at 0.177.4. The record is
   the other readings of the question; each needs its own decision.
 - A launch with none of the app's keys (no effort, tools off, hooks off, not
   on Windows) is not forced embedded. Only `--no-daemon` would do it, and it
-  waits for the floor in point 5.
+  waits for the floor in point 5. Replaced 2026-12-22: it gets `--no-daemon`
+  where the version is known to take it (Added to, above).
+
+## Amendment, 22 Dec 2026 (2.1.3-beta.42, #845): the warning from 0.179.0
+
+From 0.179.0 Codex says once a launch that `-c` is deprecated for the keys
+that now have a flag or a setting of their own. A session with an effort
+(`model_reasoning_effort`) or a named permissions choice
+(`approvals_reviewer`) shows it as a warning count under its prompt, which F2
+reads; `codex exec` says it of `agents.enabled` in the background runs. The
+keys still apply. A session's two keys stay on `-c`; the routes that were read:
+
+- A flag on `codex`, `codex resume` or `codex fork`: no effort option at
+  0.153.4, 0.155.1, 0.179.0 or 0.180.0-alpha.21, and no flag that names the
+  user as the reviewer.
+- `--profile`: the findings above stand.
+- `config.toml`, the account's or the project's: not per tab, and rule 3.
+- A Codex home for each tab: loses its sign-in, its conversations and the
+  trust of its hooks.
+- An environment variable or a defaults file: neither exists.
+- An app server request once the tab is up: needs an app server of the app's
+  own behind every tab, here and on other machines.
+- Typing `/model --reasoning=<level>` once ready: only from 0.164.0 (two ways
+  to start a tab), and it waits behind the start-up screens.
+
+**What lifts it:** an effort flag on the interactive `codex` (and one for the
+reviewer), at which the line moves by rule 4.
+
+**Rule 4, made exact:** a background run whose Codex version the app has read
+may use a flag from the version that has it. A session's line stays one for
+all versions until its flag exists.
+
+**The net:** the conformance run starts every launch line the app builds and
+fails on a warning that names a key or a flag of that run and is not on the
+reviewed list (`ALLOWED_APP_WARNINGS`, codex-conformance-lib.ts): the two
+keys above on a session and `agents.enabled` on a background run, from
+0.179.0, each required to be seen where the run passes it. On the real TUI it
+reads the count and what F2 says of it.

@@ -75,9 +75,9 @@ describe('transcripts-worker follow (LG1)', () => {
     const send = (m: ToTranscriptsWorker | { type: 'follow'; on: boolean }): void => fake.post(m as ToTranscriptsWorker)
     /** The posts that stored lines (a tail that starts posts one too, with count 0). */
     const stored = (): number => out.filter((m) => m.type === 'new-messages' && m.count > 0).length
-    /** The tails that started: the one-time build's `built` notice is a count 0 post too (it starts at ready now), and is not one. */
+    /** The tails that started: the one-time build's `built` notice and its `building` count are count 0 posts too, and are not one. */
     const starts = (): Extract<FromTranscriptsWorker, { type: 'new-messages' }>[] =>
-      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0 && !m.built)
+      out.filter((m): m is Extract<FromTranscriptsWorker, { type: 'new-messages' }> => m.type === 'new-messages' && m.count === 0 && !m.built && !m.building)
     return { worker, out, beats, send, stored, starts }
   }
   type H = ReturnType<typeof makeWorker>
@@ -96,7 +96,9 @@ describe('transcripts-worker follow (LG1)', () => {
     it('opened with no open runs it has no timer once its one-time clean-up and build have run, and posts no health in 30 minutes', () => {
       const h = makeWorker()
       h.send({ type: 'open', dbPath })
-      expect(h.out.at(-1)).toEqual({ type: 'ready' })
+      // (the open is a job the process tells: ready, then its done)
+      expect(h.out.at(-2)).toEqual({ type: 'ready' })
+      expect(h.out.at(-1)).toEqual({ type: 'done', job: 'open' })
       pass(13_000) // the clean-up step (10 s after ready) and the conversation build (12 s) run and end on a new file
       expect(vi.getTimerCount()).toBe(0)
       const atStart = h.beats.length

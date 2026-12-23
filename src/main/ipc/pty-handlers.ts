@@ -1,9 +1,12 @@
-import { ipcMain, BrowserWindow, app } from 'electron'
+import { ipcMain, BrowserWindow, app, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
+import { partOf } from '../sessions/session-directory'
+import { noteUserKeys } from '../sessions/run-input'
+import type { LaunchedRunPart } from '../providers/types'
+import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
@@ -37,12 +40,11 @@ import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setRe
 import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
-import type { SshRuntime, DetachedRemoteLiveness, HostPingResult, DetachedRemote, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
-import { detachedDestinationAgrees, normalizeSshPort, type SshDestinationSource } from '../../shared/detached-destination'
+import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
+import { detachedDestinationAgrees, normalizeSshPort } from '../../shared/detached-destination'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../shared/remote-names'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
-import { pingHost } from '../host-ping'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
 import { codexSessionGuidance } from '../canvas/codex-guidance'
 import { appWindowSender } from './trusted-sender'
@@ -469,6 +471,16 @@ export const spawnOptionsSchema = z.object({
   // that tab before anything starts (local-sign-in-tab's
   // assertSignInTabAccountActive).
   localAccountSignIn: z.literal(true).optional(),
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach. The window sends it for a start that must never
+  // launch a program on a machine: a press on a left-running card, a Re-attach, and the start that follows a helper update
+  // the app's own try ran (renderer/utils/attachOnly.ts). Main reads it as "this start attaches to the session its machine
+  // keeps for this tab, or says there is none, and starts nothing" (remote-helper/index.ts startThroughHelper,
+  // session.ts RemoteDriver.attachOnly). It can only TAKE a start's rights away, never add one, so the door is strict: a
+  // literal `true` (false, a string or a number is refused, not read as absent), only with `ssh` and the tab's kept mark
+  // (`remoteVia`: a tab its machine keeps), and never with a Terminal only or partner tab, or a sign-in tab of either kind:
+  // none of them has a kept session to attach to. A route that is not a kept one (a container and its step, a tab under
+  // tmux) is refused in main (index.ts), where the route is known.
+  attachOnly: z.literal(true).optional(),
   // Session kind flag: an Ask Conductor one-shot. Used only to keep a watchdog
   // off that ephemeral surface (#266 MAJOR-5); no spawn coordinate.
   isAsk: z.boolean().optional(),
@@ -582,6 +594,19 @@ export const spawnOptionsSchema = z.object({
   // launch.
   accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
+  // 2.1.3-beta.42 (lane REACH41, PR 4): see `attachOnly` above. One issue, on the field.
+  if (opts && opts.attachOnly === true) {
+    const why = !opts.ssh
+      ? 'it is for a tab on another machine'
+      : opts.remoteVia !== 'helper'
+        ? 'it is for a tab its machine keeps (the kept mark)'
+        : opts.shellOnly === true || opts.plainTerminal === true
+          ? 'a Terminal only tab keeps no session to attach to'
+          : opts.remoteAccountSignIn === true || opts.localAccountSignIn === true
+            ? 'a sign-in tab starts a program, it does not attach'
+            : null
+    if (why) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `attachOnly is refused: ${why}`, path: ['attachOnly'] })
+  }
   // The words' rule, against the kind of machine
   // the launch runs on (a drive path is a folder of the session's own on a Mac or Linux
   // machine: the request's remote OS here is the resolved one, as the spawn
@@ -616,21 +641,10 @@ export const spawnOptionsSchema = z.object({
 // boundary contract is unit-tested against the real schema.
 export const sessionIdSchema = z.string().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/, 'session id has invalid characters')
 
-// SSH Persistent (resume liveness) input. `configId` matches the credential-key
-// charset (the config's own id); `sessionIds` are bounded and each is a CCC id.
-// The ids are never interpolated into the remote command — safeSid sanitizes them
-// for LOCAL name matching — so this schema is a bound/DoS guard, and the
-// argv-injection defence lives at buildSshExecArgs (host/user from the saved
-// config only).
 // A saved config's own id (CSPRNG hex from shared/id.ts) and the credential-key
 // charset. One definition, shared by every handler that turns a renderer-named
 // configId into a keychain read + an ssh exec, so they cannot drift apart.
 const configIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z0-9]+$/, 'configId has invalid characters')
-
-const checkDetachedLiveSchema = z.object({
-  configId: configIdSchema,
-  sessionIds: z.array(sessionIdSchema).max(64),
-})
 
 // SSH_END_REMOTE input, in two shapes (Phase 3.5).
 //
@@ -654,107 +668,6 @@ const endRemoteSchema = z.union([
   sessionIdSchema,
   z.object({ sessionId: sessionIdSchema, configId: configIdSchema.optional(), restart: z.literal(true).optional() }),
 ])
-
-// SSH Persistent (resume liveness, tier 1) input. A bound/DoS guard only — the
-// authoritative host validation is isValidPingHost inside host-ping.ts (charset,
-// leading-dash, length), which runs before any spawn and is what the unit tests
-// assert against. Both layers reject; neither sanitises-and-continues.
-const pingHostSchema = z.object({ host: z.string().min(1).max(255) })
-
-/**
- * The hosts `ssh:pingHost` will probe: the host of some SAVED SSH config, and
- * nothing else (adversarial review, 2026-09-01 — MAJOR/DoS).
- *
- * The charset gate (isValidPingHost) proves a host is safe to put in an argv.
- * It does not answer whether this app has any business dialling it, and the
- * pre-fix handler took the host straight off the renderer — so a compromised
- * renderer had an unauthenticated outbound probe primitive: ICMP echo plus a
- * TCP:22 knock at any address that passes a charset, i.e. an internal port
- * scanner and a beacon, driven from the user's machine and their network
- * position.
- *
- * The trust rule is not new; it is the one both SSH siblings on this channel
- * already apply. `ssh:endRemote` and `ssh:checkDetachedLive` resolve host, user
- * and port ONLY from `readConfig('configs')` — the renderer names an id and
- * never a destination. Ping is keyed by HOST rather than by config id (several
- * configs share one box and one echo serves them all), so it cannot take an id;
- * matching the SET of saved hosts is the same rule expressed for that key.
- *
- * Case-insensitive, because DNS is and the same box may be saved as `Pi.local`
- * in one config and `pi.local` in another. Fails CLOSED on a missing or
- * malformed configs file: an empty allowlist means nothing is probed, which
- * costs a pill and never a packet.
- */
-function savedSshPingHosts(): Set<string> {
-  const out = new Set<string>()
-  const configs = readConfig('configs')
-  if (!Array.isArray(configs)) return out
-  for (const entry of configs) {
-    if (!entry || typeof entry !== 'object') continue
-    const cfg = entry as { sessionType?: unknown; sshConfig?: { host?: unknown } | null }
-    if (cfg.sessionType !== 'ssh') continue
-    const host = cfg.sshConfig?.host
-    if (typeof host === 'string' && host.length > 0) out.add(host.toLowerCase())
-  }
-  return out
-}
-
-/**
- * Concurrency ceiling for tier-1 pings, counted across every caller.
- *
- * `pingHost` spawns `ping.exe`/`ping` — a real process, per call — and the
- * pre-fix handler had no bound at all: a renderer loop was thousands of live
- * subprocesses, which is a local DoS on the user's own machine well before it
- * is anything else. Eight is comfortably above the legitimate load (the
- * scheduler pings one DISTINCT HOST per 90s tick; a fleet of eight boxes left
- * running is already an unusual registry) and far below the level at which
- * process creation hurts.
- */
-const PING_MAX_IN_FLIGHT = 8
-
-/**
- * In-flight probes, keyed by lowercased host — the dedupe half of the bound.
- *
- * Two callers asking about the same box get the SAME probe rather than two
- * subprocesses, which is both cheaper and more correct (they cannot disagree
- * about one host at one instant). Only when eight DISTINCT hosts are already in
- * flight does the ninth get refused, so the cap can never be reached by
- * hammering one host.
- */
-const pingInFlightByHost = new Map<string, Promise<HostPingResult>>()
-
-/** Test seam: the module-level in-flight map outlives a single handler call. */
-export function _resetPingInFlightForTest(): void {
-  pingInFlightByHost.clear()
-}
-
-/**
- * #54: is `sessionId` recorded in the persisted resume registry at a DIFFERENT
- * destination than `ssh` (the saved config, as it is now) reaches? The main-side
- * twin of the renderer's `matchDetachedRemotes` rule, applied where the config
- * id becomes a host to dial: a renderer that names a config whose destination
- * was edited after the session was left running must not have main probe, or
- * kill, on the NEW host under the OLD session's name. A session the registry
- * does not know is not checked -- there is nothing to compare, and the guard is
- * strictly additive to the config-only trust rule. Callers checking several
- * sessions pass one `registry` read so the file is parsed once, not per id.
- *
- * Threat model, stated plainly (adversarial pass on #598): the registry is the
- * renderer's OWN persisted state, so this guards against a STALE or EDITED
- * config -- the user changed where a saved config points after leaving a
- * session running on it -- not against a hostile renderer, which could name any
- * host it likes through pty:spawn regardless. What stays true against any
- * caller is the credential rule below: the secret dialled is always the named
- * config's own, never another config's.
- */
-function recordedDestinationMoved(
-  sessionId: string,
-  ssh: SshDestinationSource,
-  registry: readonly DetachedRemote[] = readDetachedRemotesRegistry(),
-): boolean {
-  const entry = registry.find((e) => e.sessionId === sessionId)
-  return !!entry && !detachedDestinationAgrees(entry, ssh)
-}
 
 /** P4.1 review A-2: the realm ownership of the account a launch prepared, from
  *  the accounts snapshot (its `external` flag is the realm's ownership);
@@ -849,15 +762,28 @@ export const PROMPT_BUTTON_MAX_CHARS = 100_000
 const promptSubmitSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
   text: z.string().min(1).max(PROMPT_BUTTON_MAX_CHARS),
+  /** #853: the number the preload hears "waiting" back by. */
+  waitId: z.number().int().positive().optional(),
 }).strict()
 
 /** 2.1.3-beta.25 plan phase 3: `pty:submitCommand`'s
- *  payload: the session and one of the two CLI commands the status strip and
- *  the command bar type (CliBarCommand), exactly; strict. */
+ *  payload: the session and a command line; strict. Which lines are typed is
+ *  the session's package's own list (session-input submitCliCommand,
+ *  controlLine): this only bounds what is handed to it. */
 const cliCommandSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-  command: z.enum(['/compact', '/model']),
+  command: z.string().min(1).max(200),
+  waitId: z.number().int().positive().optional(),
 }).strict()
+
+/** #853: tells the window that the text of its call `waitId` waits for a turn
+ *  to end, for a call that asked to be told. */
+function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [() => void] | [] {
+  if (waitId === undefined) return []
+  return [() => {
+    try { if (!e.sender.isDestroyed()) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId) } catch { /* the window is going */ }
+  }]
+}
 
 /** #333: Settings, Custom Commands, "Prompt buttons": type only when the
  *  saved settings say exactly 'type'; anything else sends (the default). */
@@ -1004,12 +930,28 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // or started here. Anything else answers `gone`. The manager is imported
   // at the press (as pty-manager already loaded it), so these handlers do not
   // load it, and node-pty with it, by themselves.
+  // 2.1.3-beta.42 (REACH41 PR 5): and the press on a left-running card names the card's id; main resolves it from the cards it read
+  // from its own saved state to a machine this app has added (remote-helper/cards-note.ts pressCard), and an id it did not hand out
+  // answers `gone`. The window names no machine, address or command.
   ipcMain.handle(IPC.PTY_RECONNECT_HELD, async (e, id: unknown): Promise<HandReconnect> => {
     if (!fromApp(e)) return 'gone'
     if (typeof id !== 'string' || id.length === 0 || id.length > 200) return 'gone'
     const { getSessionHelper } = await import('../session-helper/manager')
-    return getSessionHelper()?.reconnectTab(id) ?? 'gone'
+    // This computer's own held tabs first; a tab of another machine is the owner's (remote-helper pressRemoteTab): it only attaches
+    // or says what the tab's own control is, and starts nothing.
+    const local = getSessionHelper()?.reconnectTab(id) ?? 'gone'
+    return local !== 'gone' ? local : pressRemoteTab(id)
   })
+
+  // 2.1.3-beta.42 (lane REACH41, PR 3): the machines tabs wait for and the tabs that wait, were taken, ended or never launched, to the
+  // app's window only, on change only (shared/reach-view.ts); one read for a window that reloaded. Tab ids and words go, with ONE exception: PR 6's `changed`, this computer's own two
+  // addresses towards a machine that is out (shown in this window only, never in a log and never to a machine; shared/reach-view.ts).
+  setRemoteReachSink((view) => {
+    const win = getWindow()
+    if (!win || win.isDestroyed()) return
+    win.webContents.send(IPC.REMOTE_REACH, view)
+  })
+  ipcMain.handle(IPC.REMOTE_REACH_READ, (e) => (fromApp(e) ? remoteReachView() : null))
 
   // WP2 PR 4, P4.3 (row 53): a question for a LIVE Ask session on Codex,
   // typed through the run screen and its submit primitive (session-input
@@ -1041,26 +983,42 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // window only; the text is never logged. Since 2.1.3-beta.22 (ADR-032)
   // it carries no image path: the image branch was the
   // path route's, deleted with it, and a payload naming one is refused.
+  /** #853: how each running prompt call that may wait is taken back, by the
+   *  number its sender gave it. */
+  const takeBacks = new Map<number, () => void>()
+  ipcMain.on(IPC.PTY_SUBMIT_DROP, (e, waitId: unknown) => {
+    if (fromApp(e) && typeof waitId === 'number') takeBacks.get(waitId)?.()
+  })
   ipcMain.handle(IPC.PTY_SUBMIT_PROMPT, async (e, args: unknown): Promise<PromptButtonResult> => {
     if (!fromApp(e)) return { outcome: 'not-sent', reason: 'session-gone' }
     const parsed = promptSubmitSchema.safeParse(args)
     if (!parsed.success) return { outcome: 'not-sent', reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
-    return submitPrompt(parsed.data.sessionId, parsed.data.text, promptButtonMode())
+    const { sessionId, text, waitId } = parsed.data
+    const [waiting] = tellWaiting(e, waitId)
+    if (waitId === undefined) return submitPrompt(sessionId, text, promptButtonMode())
+    let wanted = true
+    const takeBack = (): void => { wanted = false }
+    takeBacks.set(waitId, takeBack)
+    try {
+      return await submitPrompt(sessionId, text, promptButtonMode(), waiting, () => wanted)
+    } finally {
+      if (takeBacks.get(waitId) === takeBack) takeBacks.delete(waitId)
+    }
   })
 
-  // 2.1.3-beta.25 plan phase 3: Compact (the status
-  // strip) or the model pill (the command bar) on a Codex session on another
-  // machine through the session helper: main types the command by the run
-  // screen's rule, reading the holder's screen there (session-input
-  // submitCliCommand), never as a raw write. The app's window only; only
-  // /compact and /model; a partner terminal's id is refused (it runs no CLI).
+  // 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from the
+  // status strip or the command bar: main types it by the run screen's rule,
+  // reading the run's screen (its pane here, its holder's on another machine;
+  // session-input submitCliCommand), never as a raw write. The app's window
+  // only; only the lines the session's package lists; a partner terminal's id
+  // is refused (it runs no CLI).
   ipcMain.handle(IPC.PTY_SUBMIT_COMMAND, async (e, args: unknown): Promise<SubmitTextResult> => {
     if (!fromApp(e)) return { delivered: false, reason: 'session-gone' }
     const parsed = cliCommandSchema.safeParse(args)
     if (!parsed.success) return { delivered: false, reason: 'refused-text' }
     if (isPartnerPtyId(parsed.data.sessionId)) return { delivered: false, reason: 'session-gone' }
-    return submitCliCommand(parsed.data.sessionId, parsed.data.command)
+    return submitCliCommand(parsed.data.sessionId, parsed.data.command, ...tellWaiting(e, parsed.data.waitId))
   })
 
   // The body of pty:spawn. `claim` holds the one-at-a-time gate's ticket for this
@@ -1078,6 +1036,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     remoteAccountSignIn?: true
     /** A sign-in tab on this computer (spawnOptionsSchema.localAccountSignIn). */
     localAccountSignIn?: true
+    /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (spawnOptionsSchema.attachOnly). */
+    attachOnly?: true
     ssh?: RendererSSHOptions
     shellOnly?: boolean
     /** A Terminal only tab or a partner terminal (spawnOptionsSchema.plainTerminal). */
@@ -1117,7 +1077,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     codexOptions?: {
       model?: string
       reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-      permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+      permissionsPreset: import('../../shared/types').CodexPermissionsPreset
+      /** #852: what a conversation this start resumes is given (CodexOptions). */
+      resumePermissions?: 'standard'
       /** P3.11 (row 62): checked by the schema (codexExtraArgsProblem). */
       extraArgs?: string
     }
@@ -1730,33 +1692,34 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // `target.cwd`, i.e. transcript content, so registering it would have
       // laundered the same model-chosen path through a different file (second
       // pass, 2026-08-15). Only the configured directory may become a served root.
-      if (!options?.ssh) {
-        // Canvas continuity: stamp this session's work identity so it can find
-        // (and resume) work stranded by a previous session of the same
-        // conversation / project (the VM "repush" bug, 2026-08-14). LOCAL
-        // sessions only — an SSH session's cwd names a path on the REMOTE
-        // machine. These stamps LABEL a canvas (ordering, the resume list, the
-        // audit line); they never authorize a read.
-        noteSessionSpawnForCanvas(sessionId, {
-          cwd: options?.resume?.cwd ?? options?.cwd,
-          resumeUuid: options?.resume?.uuid,
-          // The config's display name, for the Testing pack's generated title
-          // (M3). A label like the two above it: it names a run for the user and
-          // authorizes nothing.
-          configLabel: options?.configLabel,
-          // The config's STABLE id (M4). It is what lets the Library resolve the
-          // config's CURRENT name at read time, so renaming a config renames
-          // every row rather than leaving frozen labels behind. A lookup key into
-          // the user's own configs.json — never a serving or authorization key,
-          // and the canvas layer re-checks its shape before recording it.
-          configId: options?.configId,
-          // The ACCOUNT this session runs, for the audit line. Only the profile's
-          // DISPLAY NAME is ever resolved from it (never the email), and only for
-          // a profile session — see accountDisplayNameFor. Display metadata: the
-          // account decides nothing about a canvas (ADR-017).
-          profileId: options?.profileId,
-        })
-      }
+      // Canvas continuity: stamp this session's work identity so it can find
+      // (and resume) work stranded by a previous session of the same
+      // conversation / project (the VM "repush" bug, 2026-08-14). The folder
+      // and the conversation are LOCAL sessions' only — an SSH session's cwd
+      // names a path on the REMOTE machine, so it is left out (2.1.3-beta.42,
+      // PARI42 PR 6, D48: the rest — the config's name and id and the
+      // account — is stamped for both, so the canvas work of a session on
+      // another machine is named as a local one's is). These stamps LABEL a
+      // canvas (ordering, the resume list, the audit line); they never
+      // authorize a read.
+      noteSessionSpawnForCanvas(sessionId, {
+        ...(options?.ssh ? {} : { cwd: options?.resume?.cwd ?? options?.cwd, resumeUuid: options?.resume?.uuid }),
+        // The config's display name, for the Testing pack's generated title
+        // (M3). A label like the two above it: it names a run for the user and
+        // authorizes nothing.
+        configLabel: options?.configLabel,
+        // The config's STABLE id (M4). It is what lets the Library resolve the
+        // config's CURRENT name at read time, so renaming a config renames
+        // every row rather than leaving frozen labels behind. A lookup key into
+        // the user's own configs.json — never a serving or authorization key,
+        // and the canvas layer re-checks its shape before recording it.
+        configId: options?.configId,
+        // The ACCOUNT this session runs, for the audit line. Only the profile's
+        // DISPLAY NAME is ever resolved from it (never the email), and only for
+        // a profile session — see accountDisplayNameFor. Display metadata: the
+        // account decides nothing about a canvas (ADR-017).
+        profileId: options?.profileId,
+      })
 
       // WP2 PR 4, P4.3 (row 53): every Ask Conductor launch reads the help
       // folder as exactly the app's own files. A Codex session may write there
@@ -1869,9 +1832,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.
-      const launched = options?.provider === 'codex' && !options?.shellOnly && resolvedOptions?.codexOptions
-        ? { codexPreset: resolvedOptions.codexOptions.permissionsPreset }
-        : undefined
+      // #852: the chosen preset, also where a resumed conversation is given other
+      // rights on top of it, here or on another machine. None for a session this
+      // computer's helper kept for the tab, which launched nothing: the tab keeps
+      // what it had. A start on another machine is answered the chosen preset.
+      const chosen = options?.provider === 'codex' && !options?.shellOnly && claim.keptAtStart !== true ? resolvedOptions?.codexOptions : undefined
+      // #847: with it, the version of the CLI the launch resolved here (a session on a machine is told by its driver).
+      const cliVersion = claim.keptAtStart !== true && !options?.shellOnly ? (partOf(sessionId)?.part as LaunchedRunPart | undefined)?.cliVersion : undefined
+      const launched = chosen || cliVersion !== undefined ? { ...(chosen ? { codexPreset: chosen.permissionsPreset } : {}), ...(cliVersion !== undefined ? { cliVersion } : {}) } : undefined
       // P3.6: what the terminal says when the conversation did not come
       // along whole, from what the launch actually did (it resumed that
       // conversation, from a copy already in the account, or started anew).
@@ -1922,6 +1890,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (isDebugModeEnabled()) {
       logUserInput(sessionId, data, 'inputBar')
     }
+    // #853: what the app typed is never typed again once the user has pressed a key since.
+    noteUserKeys(sessionId, data)
     writePty(sessionId, data)
   })
 
@@ -2015,7 +1985,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   // own sign-in, and nothing else is ended here:
   //  1. the session helper's own tab attached to its session under tmux (endRemoteTmuxTab, by the tab's standing);
   //  2. a session an earlier build (or an Under tmux tab's Leave running) left under tmux with NO tab open, named by the
-  //     Remote Resumable card's Remove with the saved config's id: the machine is the added one that config reaches (never
+  //     Left running card's Remove with the saved config's id: the machine is the added one that config reaches (never
   //     a host the renderer names), refused where the app has no record of that session left running, or the config now
   //     reaches a different destination than the record's (#54), and answered 'no-target' where that machine is not added (the window then says how to end it by hand).
   // The invoke is ORDER-SENSITIVE: nothing may yield (no await) before case 1's question is answered, or the renderer's pty
@@ -2046,104 +2016,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return endLeftTmuxSession({ host: s.host, port: normalizeSshPort(s.port), username: s.username }, sessionId)
   })
 
-  // SSH Persistent (resume liveness): is a set of left-running sessions (the
-  // ones the session helper keeps, asked through its list mode) still alive on
-  // a config's host? The connection target is built
-  // ENTIRELY from the SAVED config named by `configId` (host/user/port) with the
-  // password from that config's keychain slot — never from the renderer, which
-  // supplies only the config id and the candidate session ids. The ids reach the
-  // remote host only through the helper's own list mode, and only the ids of a
-  // session the helper keeps (see the rule below).
-  // Fail-open: an unknown/non-SSH config, or any exec failure, returns
-  // 'unverified' (not "dead"), so a host that is merely asleep is never mistaken
-  // for a wiped session.
-  ipcMain.handle(IPC.SSH_CHECK_DETACHED_LIVE, async (_event, payload: unknown): Promise<DetachedRemoteLiveness> => {
-    const { configId, sessionIds } = checkDetachedLiveSchema.parse(payload)
-    const saved = findSavedConfig(readConfig('configs'), configId)
-    if (!saved || saved.sessionType !== 'ssh' || !saved.sshConfig) {
-      return { outcome: 'unverified', liveSessionIds: [] }
-    }
-    const s = saved.sshConfig
-    // #54: never ask host B about a session that was left on host A. The
-    // renderer does not file such a probe any more (matchDetachedRemotes
-    // excludes a retargeted entry), so this is the main-side backstop: one
-    // queried session recorded elsewhere makes the WHOLE answer 'unverified'
-    // (fail-open -- nothing is pruned, nothing is probed on the wrong host)
-    // rather than a 'verified' list that would read the missing id as dead.
-    const registry = readDetachedRemotesRegistry()
-    if (sessionIds.some((id) => recordedDestinationMoved(id, s, registry))) {
-      logWarn(`[ssh] checkDetachedLive answered unverified for config ${configId}: a queried session is recorded at a different destination than the config reaches now`)
-      return { outcome: 'unverified', liveSessionIds: [] }
-    }
-    // 2.1.3-beta.19 section 1.2: a session the session helper keeps (a 'helper' entry) is asked of its machine's list
-    // mode, one exec. 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path's second check, tmux over a connection of its
-    // own, is deleted with the path and is NOT rebuilt (a tmux that could not reach its server read as "none run", and
-    // a check with no press must not take the sign-in's retry: review round 2). So a session an earlier build left
-    // under tmux (any id the helper does not keep) is never asked after and can never be read as gone: with no id the
-    // answer is verified and empty; with ids but none the helper keeps it is 'unverified' and nothing is asked; with
-    // some, the list is asked for the kept ids only, 'unverified' if it did not answer, else 'verified' with the ids
-    // it names plus every other id (fail-open: nothing is pruned on a guess; the End and the update's own handling
-    // of such a session stay).
-    if (sessionIds.length === 0) return { outcome: 'verified', liveSessionIds: [] }
-    const kept = new Set(registry.filter((e) => e.mux === 'helper').map((e) => e.sessionId))
-    const keptIds = sessionIds.filter((id) => kept.has(id))
-    if (keptIds.length === 0) return { outcome: 'unverified', liveSessionIds: [] }
-    const listed = await remoteHelperLiveness({ username: s.username, host: s.host, port: Number(s.port) }, keptIds)
-    if (listed.outcome !== 'verified') return { outcome: 'unverified', liveSessionIds: [] }
-    return { outcome: 'verified', liveSessionIds: [...listed.liveSessionIds, ...sessionIds.filter((id) => !kept.has(id))] }
-  })
-
-  // SSH Persistent (resume liveness, TIER 1): is a host answering at all? No ssh,
-  // no auth, no credential read — one ICMP echo with a TCP:22 fallback. The
-  // renderer supplies the host because the reachability tier is keyed by HOST,
-  // not by config (several configs share one box, and one ping serves them all);
-  // nothing here is interpolated into a shell, and host-ping.ts refuses anything
-  // outside its strict charset before a process is spawned.
-  //
-  // TWO BOUNDS on top of that charset gate (adversarial review, 2026-09-01):
-  //
-  //  1. SCOPE. The host must be the host of some SAVED SSH config — the same
-  //     trust rule ssh:endRemote and ssh:checkDetachedLive already apply, which
-  //     resolve their destination from `readConfig('configs')` and never from
-  //     the payload. Without it a compromised renderer owns an outbound probe
-  //     primitive (ICMP + a TCP:22 knock at any charset-valid address) running
-  //     from the user's machine and network position. An unlisted host is
-  //     answered — not thrown at — because the caller is the reachability
-  //     scheduler and a throw there is an unhandled rejection every tick; the
-  //     `reason` names why so a log can tell it apart from a dead host.
-  //
-  //  2. CAP. `pingHost` spawns a real `ping` process per call and had no bound,
-  //     so a renderer loop was thousands of live subprocesses. Probes are
-  //     deduped by host (two callers asking about one box share one probe) and
-  //     the number of DISTINCT hosts in flight is capped; over the cap the call
-  //     is answered `busy` rather than spawning. Demote-only semantics make both
-  //     refusals safe: a not-reachable answer costs a pill, never data.
-  //
-  // See savedSshPingHosts / PING_MAX_IN_FLIGHT above.
-  ipcMain.handle(IPC.SSH_PING_HOST, async (_event, payload: unknown): Promise<HostPingResult> => {
-    const { host } = pingHostSchema.parse(payload)
-    const key = host.toLowerCase()
-    if (!savedSshPingHosts().has(key)) {
-      logWarn(`[host-ping] refused a host that is not in any saved SSH config — never spawned`)
-      return { host, reachable: false, via: 'none', reason: 'host-not-in-configs' }
-    }
-    const existing = pingInFlightByHost.get(key)
-    if (existing) return existing
-    if (pingInFlightByHost.size >= PING_MAX_IN_FLIGHT) {
-      return { host, reachable: false, via: 'none', reason: 'busy' }
-    }
-    // pingHost never throws by contract; the catch is the belt for a future
-    // regression, so one bad probe cannot leave a permanent entry in the map.
-    const probe = pingHost(host).catch((): HostPingResult => ({
-      host, reachable: false, via: 'none', reason: 'probe-failed',
-    }))
-    pingInFlightByHost.set(key, probe)
-    try {
-      return await probe
-    } finally {
-      pingInFlightByHost.delete(key)
-    }
-  })
+  // 2.1.3-beta.42 (REACH41 PR 5): ssh:checkDetachedLive and ssh:pingHost are gone. The window asked main, at the word of the renderer, to
+  // dial a machine (a list read over ssh) or to ping a host; the cards now read what main says of each machine (the one reach view,
+  // remote-helper/reach.ts), and a press names a card main read from its own saved state (PTY_RECONNECT_HELD, by the card's id).
 }
 
 /** beta.34 S2.1.2: whether each of this module's

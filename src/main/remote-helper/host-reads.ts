@@ -11,19 +11,27 @@
  * 1.2's attach path calls it; the label and the bars' source are set again at
  * each attach."
  *
- * The two execs run side by side. A host read that fails fails the start, as
+ * The execs run side by side. A host read that fails fails the start, as
  * before. The account read never does: the account is display text only, and
  * a read that did not answer says so on the tab instead. Its answer is the
  * host's and untrusted: one line of at most 1 KiB with no control character,
  * or nothing; the app's display gate (session-signals/status-post.ts
  * sanitiseRemoteAccountEmail) decides what of it is shown.
  *
+ * 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): a holder from before the limits read is never asked over its connection, so for such a
+ * holder alone the installed helper's field mode (0.5.0 or newer) is asked for the same copy (`usageLimits`,
+ * readLimitsCopyOnHost). Only an attach reaches such a holder, and which holder answered is known only once it has, so the
+ * session asks after the attach (session.ts askLimits) and the start waits for nothing: one more ssh call at such an attach, and
+ * none anywhere else. A copy that did not answer, or does not read, is none.
+ *
  * This file imports nothing of Electron.
  */
 import type { RemoteHostField, RemoteHostFile } from '../providers/types'
 import type { RemoteAccountNotShown } from '../../shared/types'
+import { HELPER_LIMITS_FIELD_KEY, HELPER_LIMITS_VERSION, HELPER_SIGN_IN_ACCOUNT, HELPER_SIGN_IN_API_KEY, readLimitsObject, type HelperLimitsReport } from '../../shared/helper-limits'
+import { compareVersions } from '../../shared/version-order'
 import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
-import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, reachOf, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
 import { hostReadsInput, hostReadsOf } from './session-files'
 import { hostFlavour } from './host-flavour'
 import { windowsLoadedExec } from './scripts-windows'
@@ -41,6 +49,9 @@ export type HostAccountRead = { account: string } | { notShown: RemoteAccountNot
 export interface HostStartReads {
   files: RemoteHostFile[]
   account?: HostAccountRead
+  /** PARI42 PR 8 (D15): the word for how the CLI is signed in, or null, from a read that may still be out: the start hands it to
+   *  the tab once it stands (session.ts tellSignInMethod), and nothing waits for it. Absent: no read was made. */
+  signInMethod?: Promise<'apiKey' | 'account' | null>
 }
 
 /** Where a start's reads are made, and where the account read goes. */
@@ -51,7 +62,11 @@ export interface HostReadsContext {
   log: (message: string) => void
   /** The tab's status line and header (signals.ts RemoteSignals.account):
    *  told the account read at every start that read one. */
-  signals?: { account(read: HostAccountRead, options?: RemoteLaunchPlan['options']): void }
+  signals?: {
+    account(read: HostAccountRead, options?: RemoteLaunchPlan['options']): void
+    /** PARI42 PR 8 (D15): how the machine's CLI is signed in, told after the account. */
+    signInMethod?(method: 'apiKey' | 'account'): void
+  }
 }
 
 /** The most standard output a host read's exec keeps: every file at its
@@ -104,14 +119,78 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   const r = await runScript(ctx.runner, target, 'reads', sent.values, { stdin: sent.stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
-  if (failed) throw new Error(`${host} could not be reached: ${failed}`)
+  // How far ssh got rides with the error (2.1.3-beta.42): a start that did not reach the machine waits for it and attaches (session.ts).
+  if (failed) throw Object.assign(new Error(`${host} could not be reached: ${failed}`), { reach: reachOf(r) ?? undefined, missed: r.signInMissed })
   const result = readScriptResult(r.stdout, nonce)
   if (!result) throw new Error(`${host} did not answer the session helper's read of the session's settings files`)
   // The machine's own script refused: it ANSWERED, so a tab started again over a lost link is not still lost (session.ts launchWithReads reads `answered`).
   if (!result.ok) throw Object.assign(new Error(`the session's settings files on ${host} were not read: ${refusalText(result.refused)}; press Check on the Machines page`), { answered: true as const })
   const answer = hostReadsOf(result, plan.reads)
-  for (const s of answer.skipped) ctx.log(`[remote-helper] ${sid}: ${s.read.from} ${s.read.path} on ${host} was not read (${s.why}), so nothing it sets is in the session's settings`)
+  for (const s of answer.skipped) ctx.log(`[remote-helper] ${sid}: ${s.read.from} ${s.read.path} on ${host} was not read (${s.why})`)
   return answer.files
+}
+
+/** One `field` exec: what the helper's field mode printed after the launcher's hash line, or why there is nothing. */
+async function fieldExec(ctx: HostReadsContext, target: SshTarget, file: string, key: string): Promise<{ stdout: string; nonce: string } | { why: string }> {
+  const m = ctx.machine
+  const nonce = newNonce()
+  // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table and the hash its launchers check.
+  const r = await runScript(ctx.runner, target, 'field', [nonce, m.did, ctx.installId, m.helper.folder, launchHash(m), file, key], { host: scriptHostOf(m) })
+  if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
+  const failed = sshFailure(r)
+  if (failed) return { why: `${m.host} could not be reached: ${failed}` }
+  // The launcher's refusal (scripts.ts EXISTING, before its
+  // hash line) is named, as a Check names it.
+  const launch = launchFailure(r.stdout, nonce, {
+    hash: (state) => `the session helper file did not pass its hash check (${state})`,
+    refused: (why) => `the session helper did not start: ${why}`,
+    noAnswer: 'the session helper did not answer',
+  })
+  if (launch) return { why: launch }
+  // The field mode exits 0 with its answer; any other exit (2: a helper with no field mode) is no answer.
+  if (r.code !== 0) return { why: `the session helper's field read exited ${exitText(r)}` }
+  return { stdout: r.stdout, nonce }
+}
+
+/** PARI42 PR 8: the copy of the limits through the installed helper's field mode, for a holder that cannot be asked over its
+ *  connection. Never throws: null when the installed helper is older than the read or there is none to read, the latter with one
+ *  log line. */
+export async function readLimitsCopyOnHost(ctx: HostReadsContext, file: string, sid: string): Promise<{ report: HelperLimitsReport; at: number } | null> {
+  if (compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) < 0) return null
+  const target: SshTarget = { host: ctx.machine.host, port: ctx.machine.port, user: ctx.machine.user }
+  const none = (why: string): null => {
+    ctx.log(`[remote-helper] ${sid}: the copy of the limits on ${ctx.machine.host} was not read (${why})`)
+    return null
+  }
+  const problem = hostFieldProblem({ file, key: HELPER_LIMITS_FIELD_KEY })
+  if (problem) return none(`its provider's file cannot be asked for: ${problem}`)
+  try {
+    const r = await fieldExec(ctx, target, file, HELPER_LIMITS_FIELD_KEY)
+    if ('why' in r) return none(r.why)
+    const report = readLimitsObject(afterHashLine(r.stdout, r.nonce).replace(/\r?\n$/, ''))
+    return report ? { report, at: Date.now() } : none('its answer does not read')
+  } catch (err) {
+    return none((err as Error).message)
+  }
+}
+
+/** PARI42 PR 8 (D15): the word the helper gives for how the CLI is signed in. Never throws: null when there is none, with one
+ *  log line when the read did not answer. */
+async function readSignInMethod(ctx: HostReadsContext, target: SshTarget, field: RemoteHostField, sid: string): Promise<'apiKey' | 'account' | null> {
+  const none = (why: string): null => {
+    ctx.log(`[remote-helper] ${sid}: how the CLI on ${ctx.machine.host} is signed in was not read (${why})`)
+    return null
+  }
+  const problem = hostFieldProblem(field)
+  if (problem) return none(`its provider's file cannot be asked for: ${problem}`)
+  try {
+    const r = await fieldExec(ctx, target, field.file, field.key)
+    if ('why' in r) return none(r.why)
+    const word = afterHashLine(r.stdout, r.nonce).replace(/\r?\n$/, '')
+    return word === HELPER_SIGN_IN_API_KEY || word === HELPER_SIGN_IN_ACCOUNT ? word : null
+  } catch (err) {
+    return none((err as Error).message)
+  }
 }
 
 /** The account field, through the helper's field mode (the `field` exec). Never throws: a read that did not answer is `not-read`, with one log line. */
@@ -124,23 +203,9 @@ async function readAccountField(ctx: HostReadsContext, target: SshTarget, field:
   const problem = hostFieldProblem(field)
   if (problem) return notRead(`its provider's account field cannot be asked for: ${problem}`)
   try {
-    const nonce = newNonce()
-    // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table and the hash its launchers check.
-    const r = await runScript(ctx.runner, target, 'field', [nonce, m.did, ctx.installId, m.helper.folder, launchHash(m), field.file, field.key], { host: scriptHostOf(m) })
-    if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
-    const failed = sshFailure(r)
-    if (failed) return notRead(`${m.host} could not be reached: ${failed}`)
-    // The launcher's refusal (scripts.ts EXISTING, before its
-    // hash line) is named, as a Check names it.
-    const launch = launchFailure(r.stdout, nonce, {
-      hash: (state) => `the session helper file did not pass its hash check (${state})`,
-      refused: (why) => `the session helper did not start: ${why}`,
-      noAnswer: 'the session helper did not answer',
-    })
-    if (launch) return notRead(launch)
-    // The field mode exits 0 with its answer; any other exit (2: a helper with no field mode) is no answer.
-    if (r.code !== 0) return notRead(`the session helper's field read exited ${exitText(r)}`)
-    const answer = fieldAnswerOf(r.stdout, nonce)
+    const r = await fieldExec(ctx, target, field.file, field.key)
+    if ('why' in r) return notRead(r.why)
+    const answer = fieldAnswerOf(r.stdout, r.nonce)
     if ('bad' in answer) return notRead('its answer does not read')
     if ('none' in answer) return { notShown: 'no-account' }
     return { account: answer.value }
@@ -154,7 +219,9 @@ async function readAccountField(ctx: HostReadsContext, target: SshTarget, field:
  * (plan.reads) and its account field, side by side. Throws, saying why, when
  * the host files could not be read (the start fails, as before). The account
  * read goes to `ctx.signals` once both are in, so the tab's label and the
- * source of its weekly bars are set again at every start.
+ * source of its weekly bars are set again at every start. How the CLI is
+ * signed in is read beside them and waited for by nothing: its promise is
+ * handed back for the start to use once it stands.
  */
 export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunchPlan, sid: string): Promise<HostStartReads> {
   const target: SshTarget = { host: ctx.machine.host, port: ctx.machine.port, user: ctx.machine.user }
@@ -167,11 +234,18 @@ export async function readHostForStart(ctx: HostReadsContext, plan: RemoteLaunch
   }
   const files = readHostFiles(ctx, target, plan, sid)
   const account = field ? readAccountField(ctx, target, field, sid) : Promise.resolve(undefined)
-  // Both settle before either is used, so a failed host read leaves no exec running behind the start.
+  // PARI42 PR 8 (D15): how the CLI is signed in, from an installed helper new enough to say. It never holds the start: one more
+  // ssh call that runs on beside it, bounded by its own time limit, and whose answer the start hands on once it stands.
+  let methodField: RemoteHostField | null = null
+  if (ctx.signals?.signInMethod && compareVersions(ctx.machine.helper.version, HELPER_LIMITS_VERSION) >= 0) {
+    try { methodField = plan.via.signInMethodField?.(plan.options, ctx.machine) ?? null } catch { methodField = null }
+  }
+  const method = methodField ? readSignInMethod(ctx, target, methodField, sid) : undefined
+  // Both settle before either is used, so a failed host read leaves neither running behind the start.
   const [filesDone, accountRead] = await Promise.all([files.then((f) => ({ ok: true as const, f }), (err: unknown) => ({ ok: false as const, err })), account])
   if (!filesDone.ok) throw filesDone.err
   if (accountRead) {
     try { ctx.signals?.account(accountRead, plan.options) } catch { /* the app's own */ }
   }
-  return accountRead ? { files: filesDone.f, account: accountRead } : { files: filesDone.f }
+  return { files: filesDone.f, ...(accountRead ? { account: accountRead } : {}), ...(method ? { signInMethod: method } : {}) }
 }

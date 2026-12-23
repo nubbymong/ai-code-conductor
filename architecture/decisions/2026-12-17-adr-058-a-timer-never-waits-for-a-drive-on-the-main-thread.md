@@ -148,3 +148,38 @@ timer starts waits.
   others. One thread per drive keeps a stall on its own drive.
 - **Falling back to a main-thread read when the thread is refused.** That is the call
   this decision removes.
+
+## Amendment, 2.1.3-beta.42 (lane GITS42, #826): a start nobody waits for holds the thread too, and a press counts as well as a timer
+
+**What the first version left out.** Its rule forbids a timer to "start a program and wait for it", and its title says
+"a drive or a program". It did not say that a start nobody waits for holds the thread too, and the last line of
+"What this does not cover" excluded "a program started by something the user pressed. The rule is for timers." On
+beta.41 one start of git.exe held the window 14.1 s and another 22.5 s, and the 37.3 s start of git in the freeze
+records above is the same defect. A program's start is made on the thread that
+asks for it, and the call returns when the system has made the process: when the drive that holds git.exe, or the
+folder git runs in, does not answer, the thread waits with it. A press does not make that shorter. The window is as
+held for a user who has just pressed a button as for a timer's tick, and the user cannot press anything else
+while it is.
+
+**The rule, as it now stands.** Neither a timer nor a press makes the main thread wait for a drive or for a start of
+a program. Work the user is waiting for may take as long as it takes, but it takes it somewhere else and the window
+goes on answering; what the user sees while it is out is a state of the work (nothing yet, the last answer kept), not
+a window that does not move.
+
+**What is done for git in this pull request.** git is started on the file thread (job `git`, a lane `git:<drive of
+the working folder>` of its own, beside the lane `run:<drive>` of the access-list program and `whoami`, so one
+held start does not hold the others). The three readers of the GitHub panel (the address, the Local Git state, the
+branch) and the resume picker's list of worktrees go through it (`src/main/git-on-file-thread.ts`). Every platform
+takes the same path. When the thread refuses (64 waiting, the quit, a thread that cannot start), fails or does not
+answer, the caller is told "git said nothing" (`GitNotAnswered`, or no list for the picker) and git is NOT started
+on the main thread instead: that is the call this decision removes, for a program as for a file. Each caller keeps
+the answer it had for git saying nothing: no address, the branch it had, the Local Git section's last state, no
+picker candidates. The same question asked while it is out joins it, and the Local Git section's look of five
+runs is joined whole, one look per working folder (`github/session/local-git-look.ts`), so a look that is still out
+at the next 15 s poll is not queued behind itself. `tests/unit/architecture/git-off-main-thread.test.ts` fails when a file
+under `src/main` starts git.
+
+**What it does not cover.** The one start of git left on the main thread is a review's diff (`review-diff.ts`): the
+user cancels it, and a thread that is blocked in one synchronous start cannot be told to end it. It needs a start in
+the worker that is not synchronous and a message that ends it; that is a later pull request. The other programs the
+main thread still starts on a press or at the start are listed in the lane's fragment.

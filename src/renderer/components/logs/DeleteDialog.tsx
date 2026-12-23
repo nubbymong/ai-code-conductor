@@ -9,6 +9,7 @@ import { useRef } from 'react'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useOnChange } from '../../stores/paneOcclusionStore'
+import { WaitEdge } from '../ui/Waiting'
 import type { DeleteConversationResult } from '../../../shared/logs-conversations'
 
 /** Why a Delete came back without a deletion: it is live, or it could not be done. */
@@ -45,7 +46,10 @@ export function DeleteDialog({ all, name, busy, failed, onConfirm, onCancel }: {
         </DialogBody>
         <DialogFooter>
           <DialogButton ref={cancelRef} onClick={onCancel} disabled={busy}>Cancel</DialogButton>
-          <DialogButton variant="danger-solid" onClick={onConfirm} disabled={busy} testId="logs-delete-confirm">{all ? 'Delete all' : 'Delete'}</DialogButton>
+          <DialogButton variant="danger-solid" onClick={onConfirm} disabled={busy} className="relative overflow-hidden" testId="logs-delete-confirm">
+            {all ? 'Delete all' : 'Delete'}
+            {busy && <WaitEdge word="Deleting" showWord={false} appearAfterMs={0} testId="logs-delete-wait" />}
+          </DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

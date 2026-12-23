@@ -148,7 +148,7 @@ describe('a Codex session on another machine: the note in its own words', () => 
     draw()
     expect(note()?.textContent).toBe('Model limits: not available')
     const title = note()!.getAttribute('title')!
-    expect(title).toBe('Not available: the limits by model are read on this computer, which holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
+    expect(title).toBe('Not available: this computer holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.')
     expect(bars()).toEqual(['5h rate limit used', 'Weekly rate limit used'])
   })
 
@@ -173,7 +173,7 @@ describe('a Codex session on another machine: the note in its own words', () => 
     }
     helperTab({ rateLimitCurrent: 30, usageBuckets: [], remoteUsageNotShown: 'own-sign-in' })
     draw()
-    expect(note()!.getAttribute('title')).toBe('Not available: this machine uses its own sign-in. The weekly limits by model and the extra usage are read on this computer, which does not hold the account this tab runs as.')
+    expect(note()!.getAttribute('title')).toBe('Not available: this machine uses its own sign-in. This computer does not hold the account this tab runs as.')
   })
 })
 
@@ -614,5 +614,23 @@ describe('the Restart of a tab on another machine (2.1.3-beta.34)', () => {
     expect(container.querySelector('[data-testid="remote-restart"]')).toBeNull()
     expect(container.querySelectorAll('button[title="Restart session"]')).toHaveLength(1)
     expect(container.querySelector('[data-testid="strip-reconnect"]')).toBeNull()
+  })
+})
+
+// PARI42 PR 8 (D15): a machine whose Codex pays by API key has no limits to show, as a local key account has none: nothing waits
+// for them and nothing says they are missing.
+describe('the limit meters of a tab whose machine\'s sign-in pays by API key (PARI42 PR 8)', () => {
+  const pending = () => container.querySelector('[data-testid="statusline-pending"]')
+  it('waits for the limits of a sign-in with an account', () => {
+    helperTab({ provider: 'codex', signInMethod: 'account' })
+    draw()
+    expect(pending()).not.toBeNull()
+  })
+
+  it('waits for none of a sign-in with an API key', () => {
+    helperTab({ provider: 'codex', signInMethod: 'apiKey' })
+    draw()
+    expect(pending()).toBeNull()
+    expect(bars()).toEqual([])
   })
 })

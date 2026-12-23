@@ -1,0 +1,795 @@
+// #861: neither assistant sends an event when a permission is given, so an
+// approved command that still runs would read Needs you until it ends. A
+// question also ends once the session's screen shows it no longer does: read
+// only while one is open and something can have ended it (a key into the
+// session, or an event that names no answer), at the next output, at most once
+// in 500 ms. The reading is a member of the assistant's package.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+
+vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => null }))
+vi.mock('../../../src/main/pty-manager', () => ({ getActivePtySessionIds: () => [] }))
+vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn() }))
+vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
+
+const { routeAttentionEvent, startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
+const { questionScreenKey, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { emitSessionOutput } = await import('../../../src/main/session-output')
+const { walkCleanup } = await import('../../../src/main/sessions/release-table')
+const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+const { CodexProvider } = await import('../../../src/main/providers/codex')
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
+const screens = await import('../shared/claude-screens')
+const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
+import type { AttentionFacts } from '../../../src/main/attention-source'
+import type { ScreenQuestionReading } from '../../../src/main/providers/types'
+import type { HookEvent } from '../../../src/shared/hook-types'
+
+const SID = 'screen-1'
+const TURN = 't-1'
+const Q: ScreenQuestionReading = { shows: 'question' }
+const GONE: ScreenQuestionReading = { shows: 'none', composer: true }
+const NEITHER: ScreenQuestionReading = { shows: null }
+
+let clock = 0
+const ev = (event: string, o: { agent?: string; call?: string; tool?: string; turn?: string | null } = {}): HookEvent => {
+  const turn = o.turn === null ? undefined : o.turn
+  const payload = { ...(o.tool ? { tool_name: o.tool } : {}), ...(o.call ? { tool_use_id: o.call } : {}), ...(turn ? { turn_id: turn } : {}), ...(o.agent ? { agent_id: o.agent } : {}) }
+  return { sessionId: SID, event: event as HookEvent['event'], ...(o.tool ? { toolName: o.tool } : {}), ...(o.agent ? { agentId: o.agent } : {}), payload, ts: ++clock }
+}
+
+const win = { webContents: { send: () => {} }, isDestroyed: () => false }
+/** The session's terminal draws something, as the app's one output pipeline sends it. */
+const draw = (): void => { emitSessionOutput(win, SID, 'x') }
+const later = (ms = QUESTION_READ_DELAY_MS + 50): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+/** Draws, then lets the read that follows happen. */
+const drawn = async (): Promise<void> => { draw(); await later() }
+
+function session(facts: AttentionFacts) {
+  let reading: ScreenQuestionReading | null = null
+  let reads = 0
+  let mark = false
+  let slow = 0
+  let busy = false
+  const opts = {
+    assistantOf: () => facts,
+    push: (_s: string, on: boolean) => { mark = on },
+    readScreen: async () => {
+      reads++
+      if (busy) draw()
+      const seen = reading
+      if (slow) await new Promise((r) => setTimeout(r, slow))
+      return seen
+    },
+    setTimer: () => 0 as unknown as ReturnType<typeof setTimeout>,
+    clearTimer: () => {},
+  }
+  return {
+    send: (...events: HookEvent[]) => { for (const e of events) routeAttentionEvent(e, opts) },
+    shows: (r: ScreenQuestionReading | null) => { reading = r },
+    /** Each read from now on takes this long (a far machine). */
+    takes: (ms: number) => { slow = ms },
+    /** The terminal draws during every read from now on. */
+    drawsWhileRead: () => { busy = true },
+    reads: () => reads,
+    marked: () => mark,
+    key: (data = '1') => questionScreenKey(SID, data),
+  }
+}
+
+const ASSISTANTS: Array<[name: string, facts: AttentionFacts, turn: string | null]> = [
+  ['Claude Code', new ClaudeProvider(), null],
+  ['Codex', new CodexProvider(), TURN],
+]
+
+beforeEach(() => { vi.useFakeTimers(); clock = 0 })
+afterEach(() => { _resetAttentionSourceForTest(); vi.useRealTimers() })
+
+describe.each(ASSISTANTS)('a question ends once the screen no longer shows it: %s', (_name, facts, turn) => {
+  const asks = (call: string, agent?: string): HookEvent[] => [
+    ev('PreToolUse', { agent, tool: 'Bash', call, turn }),
+    ev('PermissionRequest', { agent, tool: 'Bash', turn }),
+  ]
+
+  it('an approved command still running: the mark goes with the question, not with the command', async () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    s.shows(Q)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('the question is read once when it comes, and then only after a key or an event, at the next output', async () => {
+    const s = session(facts)
+    await drawn()
+    s.key()
+    await drawn()
+    expect(s.reads()).toBe(0)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await later()
+    expect(s.reads(), 'read when it comes, whether or not more is drawn').toBe(1)
+    await drawn()
+    await drawn()
+    expect(s.reads(), 'nothing can have ended it').toBe(1)
+    s.key()
+    await later(5_000)
+    expect(s.reads(), 'a key alone reads nothing: the next output does').toBe(1)
+    for (let i = 0; i < 4; i++) { draw(); await later(100) }
+    await later()
+    expect(s.reads(), 'at most one read in 500 ms').toBe(2)
+    await drawn()
+    expect(s.reads(), 'the screen said: a question').toBe(2)
+  })
+
+  it('a screen that has not yet shown the question ends nothing', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    await drawn()
+    s.key()
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await drawn()
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('an event that names no answer brings a read: another agent\'s, a Stop with an agent still at work, a SubagentStop', async () => {
+    for (const event of [ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }), ev('SubagentStop', { agent: 'a2' }), { ...ev('Stop', { turn }), payload: { background_tasks: [{ type: 'workflow' }] } }]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.shows(Q)
+      s.send(...asks('c1', 'a1'))
+      await drawn()
+      s.shows(GONE)
+      s.send(event)
+      await drawn()
+      expect(s.marked(), event.event).toBe(false)
+    }
+  })
+
+  it('with two questions, one screen without one may be the moment between them: one more reading, on its own, ends them', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    await drawn()
+    s.shows(GONE)
+    s.key()
+    draw()
+    await later()
+    expect(s.marked(), 'one screen without a question').toBe(true)
+    const reads = s.reads()
+    await later()
+    expect(s.marked(), 'a second one, with nothing new drawn').toBe(false)
+    expect(s.reads()).toBe(reads + 1)
+  })
+
+  it('the second question shows after the first is answered: the mark stands, and goes when it is answered too', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    await drawn()
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    s.shows(Q)
+    await drawn()
+    expect(s.marked()).toBe(true)
+    const reads = s.reads()
+    await later(5_000)
+    expect(s.reads(), 'one more reading, not a timer that repeats').toBe(reads)
+    s.shows(GONE)
+    s.key()
+    await drawn()
+    await later()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('three questions answered one after the other: the mark stands at the second and the third, and goes with the last', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'), ...asks('c3', 'a3'))
+    await drawn()
+    for (const next of ['the second', 'the third']) {
+      // The one answered leaves the screen before the next is drawn.
+      s.shows(GONE)
+      s.key('\r')
+      await drawn()
+      s.shows(Q)
+      await drawn()
+      expect(s.marked(), next).toBe(true)
+    }
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    await later()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a question that comes between the two readings, drawn after the second, is read at the next output', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    s.send(...asks('c3', 'a3'))
+    // The second reading ends the first two: the third is not on the screen yet.
+    await later()
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    await later()
+    // At its answer, not at the end of a key's own reads.
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a screen that says neither, and no reading, keep the mark and are read again', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    s.shows(NEITHER)
+    s.key()
+    await drawn()
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.shows(GONE)
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a screen that says neither is read ten times at most for each key or event, and still ends the question', async () => {
+    for (const ms of [20, 200]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.takes(ms)
+      /** The reads in a minute of a screen that draws ten times a second. */
+      const minute = async (): Promise<number> => {
+        const from = s.reads()
+        for (let i = 0; i < 600; i++) { draw(); await later(100) }
+        return s.reads() - from
+      }
+      s.shows(NEITHER)
+      s.send(...asks('c1', 'a1'))
+      expect(await minute(), `${ms} ms, a question nobody touches`).toBe(10)
+      expect(await minute(), `${ms} ms, and then none`).toBe(0)
+      s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+      expect(await minute(), `${ms} ms, after an event`).toBe(10)
+      // The question is seen, then something else is drawn over it.
+      s.shows(Q)
+      s.key('\x1b[B')
+      await drawn()
+      await later()
+      s.shows(NEITHER)
+      s.key('\x0f')
+      expect(await minute(), `${ms} ms, after a key`).toBe(10)
+      expect(s.marked()).toBe(true)
+      s.shows(GONE)
+      s.key('\r')
+      await drawn()
+      await later()
+      expect(s.marked()).toBe(false)
+    }
+  })
+
+  it('a screen that gives no reading is read ten times at most for each key or event, also while it keeps drawing', async () => {
+    const s = session(facts)
+    /** The reads in a minute of a screen that draws ten times a second. */
+    const minute = async (): Promise<number> => {
+      const from = s.reads()
+      for (let i = 0; i < 600; i++) { draw(); await later(100) }
+      return s.reads() - from
+    }
+    s.shows(null)
+    s.send(...asks('c1', 'a1'))
+    expect(await minute(), 'a question nobody touches').toBe(10)
+    expect(await minute(), 'and then none').toBe(0)
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    expect(await minute(), 'after an event').toBe(10)
+    s.key('\x0f')
+    expect(await minute(), 'after a key').toBe(10)
+    expect(s.marked()).toBe(true)
+    // The screen can be read again: a key finds the question, the next one its answer.
+    s.shows(Q)
+    s.key('\x1b[B')
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    await later()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a read that gave nothing after the answer is asked again, with nothing more drawn', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    s.shows(null)
+    s.key('\r')
+    draw()
+    await later()
+    s.shows(GONE)
+    await later(2_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a session whose screen gives no reading keeps the rule of its events, and is not read for ever', async () => {
+    const s = session(facts)
+    s.send(...asks('c1'))
+    await later(60_000)
+    const reads = s.reads()
+    expect(reads).toBeLessThanOrEqual(8)
+    await later(60_000)
+    expect(s.reads()).toBe(reads)
+    expect(s.marked()).toBe(true)
+  })
+
+  it('once the screen has ended the last question, a key brings no reading', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    expect(s.marked()).toBe(false)
+    const reads = s.reads()
+    for (let i = 0; i < 10; i++) { s.key(); await drawn() }
+    expect(s.reads()).toBe(reads)
+  })
+
+  it('something drawn while the screen is read is read in turn, also where that read still showed the question', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await drawn()
+    s.takes(200)
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    draw()
+    await later(600)
+    // The read is out, and shows the question; the answered screen is drawn meanwhile.
+    s.shows(GONE)
+    draw()
+    await later(2_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a reading asked before a question came does not count as having shown it', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await later(600)
+    // The first one's read is out; the second comes, and the first one's call ends.
+    s.send(...asks('c2', 'a2'), ev('PostToolUse', { agent: 'a1', tool: 'Bash', call: 'c1', turn }))
+    s.shows(GONE)
+    await later(5_000)
+    expect(s.marked(), 'the second one has not been on the screen').toBe(true)
+  })
+
+  it('a screen that keeps drawing while it is read brings one more read for each key or event, not one after every read', async () => {
+    for (const ms of [20, 100, 200]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.takes(ms)
+      s.drawsWhileRead()
+      s.shows(Q)
+      s.send(...asks('c1', 'a1'))
+      /** The reads in a minute of a screen that draws ten times a second. */
+      const minute = async (): Promise<number> => {
+        const from = s.reads()
+        for (let i = 0; i < 600; i++) { draw(); await later(100) }
+        return s.reads() - from
+      }
+      expect(await minute(), `${ms} ms, a question nobody touches`).toBe(2)
+      s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+      expect(await minute(), `${ms} ms, after an event`).toBe(2)
+      // A key brings its reads of the next two seconds, then the one more.
+      s.key('\x1b[B')
+      expect(await minute(), `${ms} ms, after a key`).toBeLessThanOrEqual(6)
+      expect(await minute(), `${ms} ms, and then none`).toBe(0)
+      expect(s.marked()).toBe(true)
+    }
+  })
+
+  it('a key gives that one more read again: an answer drawn during a later read is read', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await later(600)
+    // Drawn during the first read: the one more, and it is used up.
+    draw()
+    await later(2_000)
+    s.key('\x1b[B')
+    await later(2_500)
+    draw()
+    await later(600)
+    // This read is out and shows the question; the answered screen is drawn meanwhile.
+    s.shows(GONE)
+    draw()
+    await later(1_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('the reads a key brings do not use up that one more: an answer drawn during the last of them is read', async () => {
+    const s = session(facts)
+    s.takes(400)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    /** The terminal draws ten times a second, for so long. */
+    const busy = async (ms: number): Promise<void> => { for (let t = 0; t < ms; t += 100) { draw(); await later(100) } }
+    await busy(3_000)
+    const before = s.reads()
+    s.key('\r')
+    for (let i = 0; i < 50 && s.reads() < before + 3; i++) await busy(100)
+    expect(s.reads(), 'the third read after the key is out').toBe(before + 3)
+    // It shows the question; the answered screen is drawn while it is out.
+    s.shows(GONE)
+    await busy(3_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('an event that comes while the screen is being read is followed by a read at the next output', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await drawn()
+    s.takes(200)
+    s.send(ev('PreToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    draw()
+    await later(600)
+    s.send(ev('PostToolUse', { agent: 'a2', tool: 'Read', call: 'r1', turn }))
+    await later(200)
+    s.shows(GONE)
+    draw()
+    await later(1_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('for two seconds after a key a screen still showing the question is read again at the next output, and no longer', async () => {
+    for (const [wait, stays] of [[0, false], [2_500, true]] as const) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.shows(Q)
+      s.send(...asks('c1'))
+      await drawn()
+      s.key('\r')
+      await later(wait)
+      // The key's answer is not on the screen yet (a slow link).
+      await drawn()
+      s.shows(GONE)
+      await drawn()
+      expect(s.marked(), `${wait} ms after the key`).toBe(stays)
+    }
+  })
+
+  it('a question never seen is read ten times at most, also on a screen that draws while it is read', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    for (let i = 0; i < 200; i++) { draw(); await later(100) }
+    expect(s.reads()).toBe(10)
+    expect(s.marked()).toBe(true)
+    s.send(ev('SubagentStop', { agent: 'a9' }))
+    draw()
+    await later(1_000)
+    expect(s.reads(), 'something else happened').toBe(11)
+  })
+
+  it('the run ending takes its watch with it', async () => {
+    const s = session(facts)
+    s.shows(Q)
+    s.send(...asks('c1'))
+    await drawn()
+    walkCleanup(new Proxy({}, { get: () => () => {} }) as never, SID)
+    s.key()
+    await drawn()
+    expect(s.reads()).toBe(1)
+  })
+})
+
+// #861: a question answered before any read showed it (Esc in its first half
+// second) is read for on its own after that key, so it does not stand until the
+// approved command ends, or for ever.
+describe.each(ASSISTANTS)('a key while a question has not been seen on the screen: %s', (_name, facts, turn) => {
+  const asks = (call: string, agent?: string): HookEvent[] => [
+    ev('PreToolUse', { agent, tool: 'Bash', call, turn }),
+    ev('PermissionRequest', { agent, tool: 'Bash', turn }),
+  ]
+
+  it('Esc 300 ms after the question: the screen is read on its own, and the mark goes within about 3.5 s', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    await later(300)
+    s.key('\x1b')
+    await later(3_200)
+    expect(s.marked()).toBe(false)
+    expect(s.reads()).toBeLessThanOrEqual(6)
+    const reads = s.reads()
+    await later(10_000)
+    expect(s.reads()).toBe(reads)
+  })
+
+  it('a key typed just as the question comes, the question drawn a second later: the mark stays, and the usual rule holds', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    s.key('y')
+    await later(1_000)
+    s.shows(Q)
+    await later(1_000)
+    const reads = s.reads()
+    await later(5_000)
+    expect(s.marked()).toBe(true)
+    expect(s.reads(), 'seen: no more reads on their own').toBe(reads)
+    s.shows(GONE)
+    s.key('\r')
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a reading that says nothing (a hidden tab with no helper) or neither keeps the mark, after six reads and no more', async () => {
+    for (const says of [null, NEITHER]) {
+      _resetAttentionSourceForTest()
+      const s = session(facts)
+      s.shows(says)
+      s.send(...asks('c1'))
+      await later(400)
+      s.key('y')
+      await later(60_000)
+      expect(s.marked(), JSON.stringify(says)).toBe(true)
+      expect(s.reads(), JSON.stringify(says)).toBe(6)
+    }
+  })
+
+  it('a later key starts those reads again', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    s.key('y')
+    await later(2_500)
+    s.key('y')
+    await later(2_000)
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await later(1_500)
+    expect(s.marked()).toBe(true)
+  })
+
+  it('a question asked after the key is not ended by that key\'s reads', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1', 'a1'))
+    s.key('\r')
+    await later(1_000)
+    s.send(...asks('c2', 'a2'))
+    await later(3_000)
+    expect(s.marked()).toBe(true)
+    s.send(ev('PostToolUse', { agent: 'a2', tool: 'Bash', call: 'c2', turn }))
+    expect(s.marked(), 'only the first one had ended').toBe(false)
+  })
+
+  it('two questions answered before any read showed either both end with those reads', async () => {
+    const s = session(facts)
+    s.shows(GONE)
+    s.send(...asks('c1', 'a1'), ...asks('c2', 'a2'))
+    s.key('\r')
+    s.key('\r')
+    await later(3_600)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a reading asked before the key says nothing of a question raised since: that key\'s reads go on', async () => {
+    const s = session(facts)
+    s.takes(200)
+    s.shows(Q)
+    s.send(...asks('c1', 'a1'))
+    await later(600)
+    // The first one's read is out; the second comes and is answered before it is ever drawn.
+    s.send(...asks('c2', 'a2'))
+    s.key('\x1b')
+    s.shows(GONE)
+    await later(8_000)
+    expect(s.marked()).toBe(false)
+  })
+
+  it('a key that comes while the last of those reads is out has its own reads', async () => {
+    const s = session(facts)
+    s.takes(50)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    await later(400)
+    s.key('y')
+    // The sixth read after that key is out now.
+    await later(2_870)
+    s.key('y')
+    await later(60)
+    expect(s.marked()).toBe(true)
+    s.shows(Q)
+    await later(5_000)
+    expect(s.marked()).toBe(true)
+  })
+
+  it('on a slow link the reads after a key stop once three seconds have passed', async () => {
+    const s = session(facts)
+    s.takes(2_000)
+    s.shows(GONE)
+    s.send(...asks('c1'))
+    s.key('\x1b')
+    await later(12_000)
+    expect(s.marked()).toBe(false)
+    expect(s.reads()).toBe(2)
+  })
+})
+
+describe('a focus report is no key', () => {
+  it('leaves the watch as it was', async () => {
+    const s = session(new ClaudeProvider())
+    s.shows(Q)
+    s.send(ev('PermissionRequest', { tool: 'Bash' }))
+    await drawn()
+    s.key('\x1b[I')
+    s.key('\x1b[O')
+    await drawn()
+    expect(s.reads()).toBe(1)
+  })
+})
+
+describe('each package reads its own screen', () => {
+  const row = (text: string) => ({ text, typed: text })
+  const G = String.fromCharCode(0x203a)
+  const D = String.fromCharCode(0xb7)
+  const COMPOSER = [`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`]
+  const APPROVAL = ['  Would you like to run the following command?', '  $ rm x', `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '  Press enter to confirm or esc to cancel']
+  const FOLDER = ['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`]
+
+  it('Codex, on the screen it reads for the run', async () => {
+    const codex = new CodexProvider()
+    const screen = codex.runScreen
+    screen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    const read = async (rows: string[]): Promise<ScreenQuestionReading | null> => {
+      screen.feed(SID, '\x1b[2J\x1b[H' + rows.join('\r\n'))
+      const got = screen.readQuestion!(SID)
+      await vi.advanceTimersByTimeAsync(10)
+      return got
+    }
+    expect(await read(APPROVAL)).toEqual({ shows: 'question' })
+    expect(await read(COMPOSER)).toEqual({ shows: 'none', composer: true })
+    expect(await read(FOLDER)).toEqual({ shows: 'question', unhooked: true })
+    expect(await read([...COMPOSER, '  a row under it', '  and another'])).toEqual({ shows: null, composer: true })
+    expect(await read(['just some text'])).toEqual({ shows: null })
+    screen.close(SID)
+    expect(await screen.readQuestion!(SID)).toBeNull()
+  })
+
+  const held = (rows: Array<{ text: string; typed: string }>, cut = false) => async () => ({ cols: 120, rows: rows.length, cut, title: null, lines: rows })
+
+  it('Claude Code, on the holder\'s screen where a helper holds the run', async () => {
+    const screen = new ClaudeProvider().runScreen!
+    expect(await screen.readQuestion!(SID, held(screens.TOOL_QUESTION))).toEqual({ shows: 'question' })
+    expect(await screen.readQuestion!(SID, held(screens.READY))).toEqual({ shows: 'none', composer: true })
+    expect(await screen.readQuestion!(SID, held([row('nothing of it')]))).toEqual({ shows: null })
+    expect(await screen.readQuestion!(SID, held(screens.READY, true))).toBeNull()
+    expect(await screen.readQuestion!(SID, async () => { throw new Error('gone') })).toBeNull()
+  })
+
+  it('Claude Code, else on the session\'s own terminal view, asked as its other reads are', async () => {
+    const screen = new ClaudeProvider().runScreen!
+    let answer: { ok: boolean; reason?: string } | null = null
+    const asked: string[] = []
+    setClaudeMarkerSender((ask) => {
+      asked.push(ask.mode)
+      if (!answer) return false
+      const reply = answer
+      queueMicrotask(() => resolveClaudeMarkerAnswer({ requestId: ask.requestId, ...reply }))
+      return true
+    })
+    try {
+      answer = { ok: true }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: 'none', composer: true })
+      answer = { ok: false, reason: 'not at the prompt (why: blocking-words (20 rows read, 0 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: 'question' })
+      answer = { ok: false, reason: 'not at the prompt (why: no-prompt-box (20 rows read, 0 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: null })
+      answer = { ok: false, reason: 'not at the prompt (why: no-rows (0 rows read, 0 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toBeNull()
+      answer = null
+      expect(await screen.readQuestion!(SID)).toBeNull()
+      expect(new Set(asked)).toEqual(new Set(['read']))
+    } finally { setClaudeMarkerSender(null) }
+  })
+})
+
+describe('the app\'s wiring', () => {
+  it('a new run of a CLI that asks before its hooks is read at its output until its composer is seen', async () => {
+    const codex = new CodexProvider()
+    let mark = false
+    let reads = 0
+    startAttentionSource({
+      assistantOf: () => codex,
+      push: (_s, on) => { mark = on },
+      readScreen: async (id) => { reads++; return codex.runScreen.readQuestion!(id) },
+      screenRuns: (sink) => codex.runScreen.onRun!(sink),
+    })
+    const G = String.fromCharCode(0x203a)
+    const D = String.fromCharCode(0xb7)
+    const show = async (rows: string[]): Promise<void> => {
+      emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + rows.join('\r\n'), { screen: codex.runScreen })
+      await later(2_000)
+    }
+    const open = (): void => codex.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    open()
+    await show(['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`])
+    expect(mark).toBe(true)
+    await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
+    expect(mark).toBe(false)
+    const n = reads
+    questionScreenKey(SID, 'h')
+    await show([`${G} Explain this codebase`, '', `  gpt-6-astra medium ${D} /work/project`])
+    expect(reads, 'nothing more is read after the composer, keys or not').toBe(n)
+    codex.runScreen.close(SID)
+  })
+
+  it('a new run is still read at its output while its screen gives no reading', async () => {
+    let reads = 0
+    let runs!: (sessionId: string, open: boolean) => void
+    startAttentionSource({
+      assistantOf: () => new CodexProvider(),
+      push: () => {},
+      readScreen: async () => { reads++; return null },
+      screenRuns: (sink) => { runs = sink },
+    })
+    runs(SID, true)
+    for (let i = 0; i < 600; i++) { draw(); await later(100) }
+    expect(reads).toBeGreaterThan(50)
+    runs(SID, false)
+  })
+
+  it('a new run whose composer is seen at once is not read again for the keys of its first prompt', async () => {
+    const codex = new CodexProvider()
+    let reads = 0
+    startAttentionSource({
+      assistantOf: () => codex,
+      push: () => {},
+      readScreen: async (id) => { reads++; return codex.runScreen.readQuestion!(id) },
+      screenRuns: (sink) => codex.runScreen.onRun!(sink),
+    })
+    const show = async (): Promise<void> => {
+      emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + [`${String.fromCharCode(0x203a)} Explain this codebase`, '', `  gpt-6-astra medium ${String.fromCharCode(0xb7)} /work/project`].join('\r\n'), { screen: codex.runScreen })
+      await later(2_000)
+    }
+    codex.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+    await show()
+    const n = reads
+    for (let i = 0; i < 10; i++) { questionScreenKey(SID, 'h'); await show() }
+    expect(reads).toBe(n)
+    codex.runScreen.close(SID)
+  })
+})
+
+// The way round the guide gives for a mark left by a permission decided with no
+// question shown: a key that does nothing else in either CLI. A letter could
+// answer a question, so it says when.
+describe('the way round the guide gives for a mark with no question on the screen', () => {
+  it('is a letter typed and deleted, with no question up, and names no key that leaves the session', () => {
+    const known = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
+    expect(known).toContain('Workaround: with no question on the screen, type a letter in the tab and delete it; the mark goes a few seconds later.')
+    expect(known).not.toMatch(/left arrow/i)
+  })
+})

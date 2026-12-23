@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real ssh sessions, the session helper and a real Claude Code sign-in against the CI runner's own sshd. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * Fact F11 of plan 2.1.3-beta.32 (section 3.8, decisions D49 and D50), lane
  * L11 step L11.1, the capture run: the bytes of the sign-in address in a
@@ -33,7 +34,7 @@
  * absolute path of the real Claude Code on the machine) and B32_CAPTURE_OUT.
  * The facts are read from what it writes by tests/integration/b32-capture-facts.capture.ts.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 import { createRequire } from 'module'

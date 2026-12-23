@@ -110,6 +110,21 @@
    "how": "app-path",
    "reason": "Windows only: the session helper the installer put beside the app (resources/helper, bundledHelperPath), by its full path and only when that file exists, arguments as a list, no shell, a 10 s bound (runHelperFile). Once at start-up, its console-hosts mode, with a pid and a creation time of digits read strictly from the app's own record: it ends the console hosts the run before left. Once a terminal's program has ended on the ConPTY built into Windows, and no sooner than 6 s after that terminal's start, its end-console-host mode (console-host-end.ts), with two times of digits the app took itself around that start, widened by 50 ms on each side: it ends each console host made then that is 6 s old and that no running process made no earlier than it still has as its console host. The helper starts nothing and exits."
   },
+  "src/main/detached-start-worker.cjs :: cp.spawn(file": {
+   "count": 1,
+   "how": "app-path",
+   "reason": "The start of the update's installer, off the main thread (2.1.3-beta.42, WAIT42 PR 5, #823): the installer the updater downloaded and checked, by its full path, or on Linux the updated AppImage by its full path, or on macOS only the system's open, which is the one program of this site started by NAME (it is looked up on the path) and not by a full path, with the downloaded disk image as its one argument. The program and its arguments are the worker data main made the thread with (detached-start.ts, from update-handlers.ts and nowhere else); the file listens for no message and reads no command line, refuses anything that is not a program and strings, starts it detached with no shell and stdin, stdout and stderr ignored, and with the app's own environment."
+  },
+  "src/main/detached-start.ts :: spawn(file": {
+   "count": 1,
+   "how": "app-path",
+   "reason": "The same start made on the main thread, only for a worker thread that could not be made or ended before it took the start (never after: that would be a second Setup): the installer the updater downloaded and checked by its full path, or on Linux the updated AppImage by its full path, or on macOS only the system's open, started by NAME (looked up on the path) with the downloaded disk image as its one argument, no shell, detached, nothing attached, waited for up to 3 s for its own word."
+  },
+  "src/main/file-thread-worker.cjs :: childProcess.spawnSync(program": {
+   "count": 1,
+   "how": "full-path",
+   "reason": "The file thread's git job (2.1.3-beta.42, GITS42, #826), so git's start is not made on the main thread: git only (git.exe on Windows by file name, case folded; git elsewhere), by an absolute path (on Windows a drive or a share; the main process found it in PATH's fully qualified folders, and the worker checks that it is absolute and named git), at most 64 string arguments of at most 4096 characters each, a time limit of 1 to 120 s, stdout and stderr bounded to 1 KiB to 16 MiB each, no shell, no window, stdin closed, an environment of string values the job carries, and on Windows NoDefaultCurrentDirectoryInExePath=1 whatever the job carried, so nothing git starts by name comes from the working folder. A job for any other program (the run job's two included), a relative path or an argument that is not a string is refused before anything starts. Main-process callers reach it only through src/main/git-on-file-thread.ts, which never starts git itself when the thread refuses."
+  },
   "src/main/file-thread-worker.cjs :: require('node:child_process').spawnSync(program": {
    "count": 1,
    "how": "system-folder",
@@ -125,11 +140,6 @@
    "how": "full-path",
    "reason": "gh for the GitHub panel's sign-in, started as ghStartCommand says: on Windows gh.exe by the full path found in PATH's fully qualified folders, the child's own lookup kept to them; none found starts nothing. Elsewhere gh by name."
   },
-  "src/main/github/session/repo-detector.ts :: spawn(git": {
-   "count": 1,
-   "how": "full-path",
-   "reason": "git by the full path findGit finds in PATH's fully qualified folders, with NoDefaultCurrentDirectoryInExePath; no git there refuses."
-  },
   "src/main/gui-exe-runner.ts :: execFile(taskkill": {
    "count": 1,
    "how": "system-folder",
@@ -140,13 +150,10 @@
    "how": "full-path",
    "reason": "The program the user's own command names, as resolveExecutable finds it the way the session's PowerShell would: a bare name in PATH's folders only, a path the user wrote against the working folder."
   },
-  "src/main/host-ping.ts :: execFileImpl(pingBinary(platform)": {
+  "src/main/host-ping.ts :: run(program": {
    "count": 1,
-   "how": "by-name",
-   "programs": [
-    "ping"
-   ],
-   "reason": "ping by name (ping.exe on Windows) for an SSH host's reachability check, argv only, no shell. A system program, not one of those the Windows lookup promise names (the Feature Guide's, which the inventory test reads)."
+   "how": "system-folder",
+   "reason": "The one echo of a failed try (REACH41 PR 6): Windows starts the system folder's own ping.exe by its full path (systemTool, which throws and starts nothing without a plain SystemRoot); macOS and Linux start the system's ping by name. The host went through isValidPingHost first, an IPv6 address and this computer's own are never pinged, the argv is fixed (buildPingArgs) with the host last, no shell, a time-out, a bounded output and the owner's abort signal."
   },
   "src/main/ipc/cli-handlers.ts :: execFile handed to promisify(": {
    "count": 1,
@@ -182,21 +189,6 @@
    "count": 1,
    "how": "not-windows",
    "reason": "macOS and Linux only: the user's login shell for the setup terminal, which types claude by name."
-  },
-  "src/main/ipc/update-handlers.ts :: spawn('open'": {
-   "count": 1,
-   "how": "not-windows",
-   "reason": "macOS only: the system's open shows the downloaded disk image in Finder."
-  },
-  "src/main/ipc/update-handlers.ts :: spawn(installerPath": {
-   "count": 1,
-   "how": "app-path",
-   "reason": "The installer the updater downloaded and checked, by its full path."
-  },
-  "src/main/ipc/update-handlers.ts :: spawn(linuxLaunchPath": {
-   "count": 1,
-   "how": "not-windows",
-   "reason": "Linux only: the updated AppImage by its full path."
   },
   "src/main/legacy-version-manager.ts :: execFile handed to promisify(": {
    "count": 1,
@@ -337,11 +329,6 @@
    "count": 2,
    "how": "full-path",
    "reason": "ssh for remote step 1's one-shot execs (runScript) and the bridge exec (openScriptStream), 2.1.3-beta.17 A2: the runner's sshPath(), which main gives as sshProgram() (remote-machines-handlers.ts): on Windows ssh.exe by the full path found in PATH's fully qualified folders (ssh-program.ts; none found: sshProgram throws, nothing starts and the exec fails); elsewhere ssh by name. Arguments as a list with no shell: fixed options, the askpass options of a password sign-in (askpass.ts), for a machine with a key file of its own -i <path> (one argument, checked by keyFileProblem: no dash first, no % or ${, one plain line; the file is never opened by the app) and -o IdentitiesOnly=yes (2.1.3-beta.32, step L5.5), -p, -l, --, the target and one fixed /bin/sh -c script command whose values are each pattern-checked first (scripts.ts), and an allow-listed environment (sshEnv)."
-  },
-  "src/main/resume-picker-worktrees.ts :: execFile(git": {
-   "count": 1,
-   "how": "full-path",
-   "reason": "git for the picker's worktree list by the full path found in PATH's fully qualified folders (pickerGitLookup), with NoDefaultCurrentDirectoryInExePath; none found lists nothing."
   },
   "src/main/review-diff.ts :: execFile(git": {
    "count": 1,

@@ -11,14 +11,16 @@ const STABLE_MS = 5 * 60_000
 
 interface Kid { t: FakeTranscriptsWorkerTransport; exit: () => void; kills: number }
 
-function harness(opts: { maxRestarts?: number; stableResetMs?: number; killExits?: boolean } = {}) {
-  const { killExits = false, ...supOpts } = opts
+function harness(opts: { maxRestarts?: number; stableResetMs?: number; killExits?: boolean; bufferCapBytes?: number; answers?: boolean } = {}) {
+  const { killExits = false, answers = true, ...supOpts } = opts
   const kids: Kid[] = []
   const emitted: Array<{ channel: string; payload: unknown }> = []
   const fork = vi.fn((): ForkedTranscriptsWorker => {
     const t = new FakeTranscriptsWorkerTransport()
     const kid: Kid = { t, exit: () => {}, kills: 0 }
     kids.push(kid)
+    // WAIT42 PR 4: a worker that is up answers a ping, as the real one does (the supervisor asks a quiet one every 30 s)
+    t.onWorker((m) => { if (answers && m.type === 'ping') t.emitToMain({ type: 'pong' }) })
     return { transport: t, kill: () => { kid.kills++; if (killExits) kid.exit() }, onExit: (cb: () => void) => { kid.exit = cb }, pid: () => 4242 }
   })
   const sup = new LogSupervisor({
@@ -156,12 +158,12 @@ describe('logging service: a replaced worker\'s late ready', () => {
     expect(h.health().state).toBe('restarting')
     expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open'])
     expect(h.emitted).toEqual([])
-    vi.advanceTimersByTime(STABLE_MS + 10)
+    vi.advanceTimersByTime(STABLE_MS + 10) // (worker 3 never says ready: at 2 minutes it is named not answering and is sent pings, which the last check leaves out)
     expect(h.health().restartCount).toBe(2)
     expect(h.sup.getDiagnosticsSnapshot().log.map((l) => l.code)).not.toContain('budget-restored')
     h.ready()                                         // the current worker's own ready is taken
     expect(h.health().state).toBe('listening')
-    expect(h.last().t.workerMessages.map((m) => m.type)).toEqual(['open', 'run-end'])
+    expect(h.last().t.workerMessages.map((m) => m.type).filter((t) => t !== 'ping')).toEqual(['open', 'run-end'])
   })
 
   it('after crashes: a replaced worker\'s late ready is sent no follow word; the current worker\'s own ready is (LG1)', () => {
@@ -182,7 +184,7 @@ describe('logging service: a replaced worker\'s late ready', () => {
     h.ready()
     expect(h.sup.manualRestart('logging')).toEqual({ ok: true })
     h.kids[0].t.emitToMain({ type: 'ready' })
-    expect(h.health().state).toBe('starting')
+    expect(h.health().state).toBe('restarting') // from the press to ready (WAIT42 PR 4)
     await expect(h.sup.query('runs', {})).rejects.toThrow('not available')
     h.ready()
     expect(h.health().state).toBe('listening')
@@ -203,7 +205,7 @@ describe('logging service: a fork that fails', () => {
     expect(h.health().state).toBe('crashed')
     expect(h.health().lastError?.message).toBe('fork failed: no fork')
     expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'fork-failed', message: 'logging worker could not be forked: no fork',
+      level: 'error', code: 'fork-failed', message: 'transcripts worker could not be forked: no fork',
     })
     vi.advanceTimersByTime(300)
     expect(h.fork).toHaveBeenCalledTimes(3)
@@ -218,7 +220,7 @@ describe('logging service: a fork that fails', () => {
     h.last().exit()
     expect(h.health().lastError?.message).toBe('worker exited')
     expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
-      level: 'error', code: 'crashed', message: 'logging worker exited unexpectedly',
+      level: 'error', code: 'crashed', message: 'transcripts worker exited unexpectedly',
     })
   })
 })
@@ -243,5 +245,73 @@ describe('logging service: once degraded, nothing from the dead worker is taken'
     const after = h.sup.getDiagnosticsSnapshot()
     expect(after.services).toEqual(before.services)
     expect(after.log).toEqual(before.log)
+  })
+})
+
+// 2.1.3-beta.42 (#824, review finding): the Services overlay draws the service's event log lines and the
+// errors of its queries as they are written, and the row above them already says Transcripts. So the lines
+// say transcripts worker and indexing, never logging.
+describe('the transcripts service says Transcripts and Indexing in what the Services overlay draws (#824)', () => {
+  let h: ReturnType<typeof harness> | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
+  const lines = () => h!.sup.getDiagnosticsSnapshot().log.map((l) => l.message)
+
+  it('the lines of a worker that starts, crashes, comes back and keeps running', () => {
+    h = harness()
+    h.ready()
+    h.last().exit()
+    vi.advanceTimersByTime(300)
+    h.ready()
+    vi.advanceTimersByTime(STABLE_MS)
+    expect(lines()).toEqual([
+      'transcripts worker forked (restart 0)',
+      'transcripts worker ready (DB open)',
+      'transcripts worker exited unexpectedly',
+      'transcripts worker forked (restart 1)',
+      'transcripts worker ready (DB open)',
+      'transcripts worker stable; restart budget restored',
+    ])
+  })
+
+  it('the line of a worker that is given up on says indexing is degraded, and that runs will not be recorded', () => {
+    h = harness({ maxRestarts: 1 })
+    h.ready()
+    h.last().exit(); vi.advanceTimersByTime(300); h.ready()
+    h.last().exit(); vi.advanceTimersByTime(5000)
+    expect(h.health().state).toBe('degraded')
+    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
+      level: 'error', code: 'degraded',
+      message: 'transcripts worker failed to recover after 1 restarts; indexing degraded (runs will not be recorded)',
+    })
+  })
+
+  it('the line of a buffer that overflowed while the worker was down', () => {
+    h = harness({ bufferCapBytes: 600 })
+    for (const id of ['a', 'b', 'c']) h.sup.runStart({ sessionId: id } as never)
+    expect(h.sup.getDiagnosticsSnapshot().log.at(-1)).toMatchObject({
+      level: 'warn', code: 'buffer-overflow', message: 'while-down buffer exceeded 600B: dropped 1 oldest message(s)',
+    })
+  })
+
+  it('the errors of a query: the worker is not there, it ran out of time, it exited with the query in flight, the app is quitting', async () => {
+    h = harness()
+    await expect(h.sup.query('k', {})).rejects.toThrow('transcripts worker not available (state=starting)')
+    h.ready()
+    const slow = expect(h.sup.query('k', {}, 50)).rejects.toThrow('transcripts query timed out after 50ms (kind=k)')
+    vi.advanceTimersByTime(40)
+    // the worker is alive, only slow to answer this one: a word of any kind, so the supervisor does not name it silent
+    h.last().t.emitToMain({ type: 'health', inFlight: 0, tailing: 0, messagesTotal: 0, dbBytes: 0 })
+    vi.advanceTimersByTime(20)
+    await slow
+    const inFlight = expect(h.sup.query('k', {}, 5000)).rejects.toThrow('transcripts worker exited')
+    h.last().exit()
+    await inFlight
+    vi.advanceTimersByTime(300)
+    h.ready()
+    const quitting = expect(h.sup.query('k', {}, 5000)).rejects.toThrow('transcripts supervisor is shutting down')
+    h.sup.shutdown()
+    await quitting
+    await expect(h.sup.query('k', {})).rejects.toThrow('transcripts supervisor is shutting down')
   })
 })

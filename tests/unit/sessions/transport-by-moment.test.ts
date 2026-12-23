@@ -53,7 +53,7 @@ vi.mock('../../../src/main/remote-helper/session', async (importOriginal) => {
     readonly replacesKept: boolean
     readonly pasteStandIn = false
     readonly imagePasteKey = undefined
-    readonly pasteByDataControl = false
+    readonly pasteByPngOnly = false
     readonly pasteNotAvailable = undefined
     readonly pid = 0
     readonly process = 'ssh'

@@ -7,14 +7,15 @@
 // Earlier fold, which is the Dates grouping (a day, then a month, at a press).
 //
 // While the reader searches, the same list shows the matches in place of the groups.
-// Every state is a few words in its own place (LogState) or grey bars (Skeleton).
+// Every state is a few words in its own place (LogState) or the waiting part (components/ui/Waiting.tsx).
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Chip } from '../accounts/Contexts'
 import { ColourChip } from '../rows/RowParts'
 import { HarnessPill, harnessName } from '../sidebar/Badges'
 import { MachineGlyph } from '../MachineMark'
 import LogState from './LogState'
-import Skeleton from './Skeleton'
+import { WaitColumn, WaitEdge } from '../ui/Waiting'
+import { restartLogging, type LoggingNow } from '../../lib/logging-service'
 import {
   ageOf, countOf, FIRST_ROWS, groupLabel, isFresh, MORE_ROWS, projectWords, shortDate, splitMarks, timeOf,
 } from './list-words'
@@ -32,9 +33,10 @@ import type { ConversationBy, ConversationGroup, ConversationRow, PlacedHit } fr
 export type ListState =
   | { kind: 'loading' }
   | { kind: 'failed'; build?: boolean }
-  | { kind: 'ready'; by: ConversationBy; building: boolean; groups: ConversationGroup[] }
+  /** `done` and `total`: while it builds, the runs taken in of the runs the file had (the part says them in sessions). */
+  | { kind: 'ready'; by: ConversationBy; building: boolean; groups: ConversationGroup[]; done?: number; total?: number }
 
-/** What the search shows: its matches (`more`: there are more than it shows), a failure, or grey bars (the typing has not stopped, or the one-time build has not ended). */
+/** What the search shows: its matches (`more`: there are more than it shows), a failure, or the waiting line (the typing has not stopped, or the one-time build has not ended). */
 export interface SearchView { hits: PlacedHit[] | 'failed' | null; more?: boolean }
 
 /** The place of a match the reader picked. */
@@ -199,7 +201,7 @@ function GroupSection({ by, group, label, now, version, openId, onOpen, onRows, 
   const left = rows ? group.count - rows.length : 0
   const body: ReactNode = !open ? null
     : failed ? <LogState words="Could not load" action="Retry" onAction={() => setAgain((n) => n + 1)} />
-    : rows === null ? <Skeleton />
+    : rows === null ? <div className="lg-edge lg-edge--wait"><WaitEdge word="Loading" testId="logs-group-wait" /></div>
     : (
       <>
         <div className={by === 'recent' && group.key === 'live' ? 'lg-tray' : 'lg-rows'}>
@@ -233,10 +235,12 @@ export function focusListItem(list: HTMLElement | null, which: 'first' | 'last')
   return true
 }
 
-export function ConversationList({ by, onBy, list, search, now, version, openId, picked, onOpen, onOpenHit, onRows, onRetry, onRetrySearch, accountName, listRef }: {
+export function ConversationList({ by, onBy, list, logging = 'unread', search, now, version, openId, picked, onOpen, onOpenHit, onRows, onRetry, onRetrySearch, accountName, listRef }: {
   by: ConversationBy
   onBy: (by: ConversationBy) => void
   list: ListState
+  /** WAIT42 PR 4: how Transcripts stands (the Services row's state). A silent or restarting one is said in place of the list. */
+  logging?: LoggingNow
   /** The matches in place of the groups while the reader searches; null when not. */
   search: SearchView | null
   /** The page's clock: the age of a live row, Today and Yesterday. */
@@ -270,7 +274,7 @@ export function ConversationList({ by, onBy, list, search, now, version, openId,
   let body: ReactNode
   if (search) {
     const hits = search.hits
-    body = hits === null ? <Skeleton />
+    body = hits === null ? <WaitColumn word="Searching" testId="logs-search-wait" />
       : hits === 'failed' ? <LogState words="Search failed" action="Retry" onAction={onRetrySearch} />
       : hits.length === 0 ? <LogState words="No matches" />
       : (
@@ -281,8 +285,38 @@ export function ConversationList({ by, onBy, list, search, now, version, openId,
           {hits.map((h) => <Hit key={`${h.runId}:${h.idx}`} hit={h} current={!!picked && picked.runId === h.runId && picked.idx === h.idx} onOpen={onOpenHit} />)}
         </section>
       )
-  } else if (list.kind === 'loading' || (list.kind === 'ready' && list.building)) {
-    body = <Skeleton />
+  } else if (logging === 'not-answering' || logging === 'restarting' || list.kind === 'loading' || (list.kind === 'ready' && list.building)) {
+    // One wait of the list, in one place. Silent: whole and amber, with Restart. Restarting: the light travels. Building: the count in
+    // sessions, with the groups the answer holds beneath it. Reading: Loading.
+    const building = list.kind === 'ready' && list.building && logging !== 'not-answering' && logging !== 'restarting'
+    body = (
+      <>
+        <WaitColumn
+          key={logging === 'restarting' ? 'restarting' : 'waiting'}
+          word={logging === 'not-answering' ? 'Transcripts not answering' : logging === 'restarting' ? 'Restarting transcripts' : list.kind === 'ready' ? 'Building list' : 'Loading'}
+          state={logging === 'not-answering' ? 'not-answering' : undefined}
+          action={logging === 'not-answering' ? { label: 'Restart', onClick: restartLogging } : undefined}
+          done={building ? list.done : undefined}
+          total={building ? list.total : undefined}
+          unit="sessions"
+          testId="logs-list-wait"
+        />
+        {building && list.groups.map((g) => (
+          <GroupSection
+            key={`${list.by}:${g.key}`}
+            by={list.by}
+            group={g}
+            label={groupLabel(list.by, g, now, accountName)}
+            now={now}
+            version={version}
+            openId={openId}
+            onOpen={onOpen}
+            onRows={onRows}
+            onEarlier={() => onBy('dates')}
+          />
+        ))}
+      </>
+    )
   } else if (list.kind === 'failed') {
     body = <LogState words="Could not load" action="Retry" onAction={onRetry} />
   } else if (list.groups.length === 0) {

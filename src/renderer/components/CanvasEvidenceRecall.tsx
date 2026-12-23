@@ -4,6 +4,7 @@ import { stampChips, trailLineParts } from '../canvas/canvas-state-stamp'
 import { trailClockTime } from '../../shared/canvas-review-serialize'
 import { PAGE_REPORTED_MARK, PAGE_REPORTED_TITLE } from '../canvas/page-reported'
 import { DismissButton } from './ui/DismissButton'
+import { WaitColumn } from './ui/Waiting'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /**
@@ -258,17 +259,19 @@ export function CanvasEvidenceRecall({
             >
               {shot ? (
                 <img src={shot} alt="" className="block w-full h-auto" />
+              ) : shot === undefined ? (
+                <div className="flex items-center justify-center min-h-[220px] px-4">
+                  <div className="w-full max-w-[280px]"><WaitColumn word="Loading the saved screen" testId="canvas-recall-wait" /></div>
+                </div>
               ) : (
                 <div
                   className="flex items-center justify-center text-[11px] min-h-[220px] px-4 text-center"
                   style={{ color: 'var(--text-muted)' }}
                   data-testid="canvas-recall-no-shot"
                 >
-                  {shot === undefined
-                    ? 'Loading the saved screen…'
-                    : note?.evidence
-                      ? 'The saved screen for this note could not be read.'
-                      : 'No screen was saved with this note.'}
+                  {note?.evidence
+                    ? 'The saved screen for this note could not be read.'
+                    : 'No screen was saved with this note.'}
                 </div>
               )}
               {/* The drawing, laid back over the shot at the box it was drawn

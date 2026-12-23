@@ -500,6 +500,14 @@ async function openAllSessions(expected, { stepMs = 1200, timeoutSec = 180 } = {
   return { cards, terminals: s ? s.terminals : null, runningTab: s ? s.runningTab : null }
 }
 
+/**
+ * Whether the Restoring cover (2.1.3-beta.42, WAIT42 PR 7) is on the page now: the restore reading's end for a build that has one. A build
+ * with no cover never has it, and the reading then ends when every session is back (run-matrix.cjs doRestore). Read only.
+ */
+async function coverState(p = port()) {
+  return withPage((cdp) => evaluate(cdp, `!!document.querySelector('[data-testid="restoring-overlay"]')`), p)
+}
+
 /** The page's state now (a short connection). */
 async function state(p = port()) { return withPage((cdp) => pageState(cdp), p) }
 
@@ -546,7 +554,7 @@ async function pageOpen(view, selector, { timeoutSec = 30, press = undefined } =
   }, p, open)
 }
 
-module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, state, installReactHook, installBridge, traceWindow, layersOf, holdSwitch, TRACE_CATEGORIES, sleep }
+module.exports = { Cdp, getJson, appPage, evaluate, measureWindow, holdFocus, focusState, heapAfterGc, pageHeapAfterGc, profile, reducedMotionAB, pageOpen, resume, openAllSessions, coverState, state, installReactHook, installBridge, traceWindow, layersOf, holdSwitch, TRACE_CATEGORIES, sleep }
 
 if (require.main === module) {
   const argv = process.argv.slice(2)

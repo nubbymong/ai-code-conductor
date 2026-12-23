@@ -5,6 +5,15 @@
 // design lives in TerminalView (this component is only shown when a gate was
 // genuinely requested). Mouse + keyboard; Enter launches with the selection.
 //
+// 2.1.3-beta.42 (lane ASKS41, #820): a RESUMED session's dialog has two
+// buttons that do two things, Not now and Launch. Launch starts the session
+// on the account shown. Not now, and Escape, start NOTHING: the tab stays,
+// not started, with its conversation, its saved account and its place, and
+// asks again when it is started (the store's notNow, TerminalView's branch).
+// "Keep this session's account" is gone: it started the session on the
+// account Launch starts it on, so two buttons did one thing. A new session's
+// dialog is as it was: Cancel closes the new tab.
+//
 // 2.1.3-beta.38 (lane PICKA38): the accounts are the approved Switch account
 // v3 rows (9 Dec 2026), on the one menu part, in place of a native dropdown:
 // the account control draws the selected account's row, and opens the
@@ -39,6 +48,8 @@ import {
 
 /** The label over the account control, and its menu's name. */
 const ACCOUNT = 'Account'
+/** Not now's hover on a resume: what it does and when it asks again. */
+const NOT_NOW_HOVER = 'Keep the tab without starting it. It asks again when you start it.'
 /** A resume whose account cannot be used: its state, in place of a row. */
 const OWN_STATE = { gone: 'Account removed', inactive: 'Account inactive', none: 'No saved account' } as const
 
@@ -59,9 +70,10 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
   const pending = useAccountGateStore((s) => s.queue[0] ?? null)
   const resolveChoice = useAccountGateStore((s) => s.resolveChoice)
   const cancelChoice = useAccountGateStore((s) => s.cancelChoice)
-  // #446: on a RESTORED session (the 'ask' resume path) Cancel keeps the
-  // session and continues under its saved account — it does NOT discard the
-  // tab the way it does for a brand-new launch — so the button says so.
+  const notNow = useAccountGateStore((s) => s.notNow)
+  // #446: a RESTORED session (the 'ask' resume path) is never discarded the
+  // way a brand-new launch's tab is: its two answers are Not now (the tab
+  // stays, nothing starts) and Launch, and it has no Cancel.
   const isRestore = useAccountGateStore((s) => s.restored.includes(pending?.sessionId ?? ''))
   const profiles = useAccountProfilesStore((s) => s.profiles)
   // Only active accounts are selectable at launch: an inactive account has been
@@ -110,12 +122,13 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
       onSelect={setSelected}
       onLaunch={launch}
       onCancel={cancelChoice}
+      onNotNow={notNow}
     />
   )
 }
 
 /** The dialog for the tab at the head of the queue. */
-function StartSession({ pending, isRestore, selectable, selected, onSelect, onLaunch, onCancel }: {
+function StartSession({ pending, isRestore, selectable, selected, onSelect, onLaunch, onCancel, onNotNow }: {
   pending: PendingAccountGate
   isRestore: boolean
   /** The accounts a start may pick (AccountLaunchGate's selectableProfiles). */
@@ -123,7 +136,10 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
   selected: string
   onSelect: (id: string) => void
   onLaunch: () => void
+  /** A new session's Cancel: its tab closes. */
   onCancel: () => void
+  /** A resumed session's Not now: nothing starts, the tab stays. */
+  onNotNow: () => void
 }) {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
@@ -186,8 +202,13 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
   const onControlKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      onLaunch()
-    } else if (e.key === 'Escape') {
+      // A key held down on the last dialog's button answers that session, and
+      // this dialog opens with the focus here: its repeats answer nothing, so
+      // one press starts one session (as the Escape of onDialogKey).
+      if (!e.repeat) onLaunch()
+    } else if (e.key === 'Escape' && !isRestore) {
+      // A new session: Cancel, as it was. A resume's Escape is the dialog's
+      // own (onDialogKey), wherever the focus is inside it.
       e.preventDefault()
       onCancel()
     } else if (e.key === ' ' || e.key === 'ArrowDown') {
@@ -196,8 +217,19 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
     }
   }
 
+  // A resume's Escape is Not now, from any control in the dialog. Not while the
+  // account menu is open (its Escape closes it), and not a key held down: one
+  // press answers this session, never the ones waiting behind it.
+  const onDialogKey = (e: React.KeyboardEvent) => {
+    if (!isRestore || e.key !== 'Escape' || menuAt !== null) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.repeat) return
+    onNotNow()
+  }
+
   return (
-    <DialogOverlay z="z-[60]" dim={0.5}>
+    <DialogOverlay z="z-[60]" dim={0.5} onKeyDown={onDialogKey}>
       <DialogPanel width="w-[420px]" ariaLabel="Choose account for this session">
         <DialogHeader
           title={isRestore ? 'Resume session' : 'Start session'}
@@ -266,18 +298,15 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
         </DialogBody>
 
         <DialogFooter>
-          <DialogButton
-            variant="secondary"
-            onClick={onCancel}
-            testId="account-launch-cancel"
-            title={!isRestore
-              ? "Don't launch; close this session tab"
-              : own?.gone
-                ? 'Keep the tab without starting it. Its account is no longer set up here.'
-                : 'Start it on the account it last ran on'}
-          >
-            {!isRestore ? 'Cancel' : own?.gone ? 'Not now' : "Keep this session's account"}
-          </DialogButton>
+          {isRestore ? (
+            <DialogButton variant="secondary" onClick={onNotNow} testId="account-launch-not-now" title={NOT_NOW_HOVER}>
+              Not now
+            </DialogButton>
+          ) : (
+            <DialogButton variant="secondary" onClick={onCancel} testId="account-launch-cancel" title="Don't launch; close this session tab">
+              Cancel
+            </DialogButton>
+          )}
           <DialogButton
             variant="primary"
             onClick={onLaunch}

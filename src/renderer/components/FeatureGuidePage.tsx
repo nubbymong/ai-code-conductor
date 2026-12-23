@@ -477,7 +477,7 @@ function Overview({
   const quick: { id: TrainingSection; label: string; desc: string }[] = [
     { id: 'getting-started', label: 'Getting started', desc: 'Configs, accounts' },
     { id: 'integrations', label: 'Integrations', desc: 'Codex, agents, canvas' },
-    { id: 'admin', label: 'Admin & data', desc: 'Tokenomics, memory, logs' },
+    { id: 'admin', label: 'Admin & data', desc: 'Tokenomics, memory, transcripts' },
     { id: 'productivity', label: 'Productivity', desc: 'Panes, sketch, snap' },
   ]
   return (

@@ -156,8 +156,9 @@ const isExists = (err: unknown): boolean => (err as NodeJS.ErrnoException | null
 /**
  * `carriesStartFrom`: whether a harness's launch keeps the opening text of a Start from this (a launch that does
  * not drops it, and the new tab opens empty); logs2-handlers.ts answers it from the harness packages' own declaration.
+ * `mayHaveFullAccess`: the harness's reading of a conversation's file (#852), none where it reads none.
  */
-export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow: () => BrowserWindow | null, carriesStartFrom: (provider: string) => boolean = () => false): void {
+export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow: () => BrowserWindow | null, carriesStartFrom: (provider: string) => boolean = () => false, mayHaveFullAccess: (provider: string, file: string) => Promise<boolean> | undefined = () => undefined): void {
   const placeOf = async (conversationId: number): Promise<ConversationPlace | null> => ((await query('conversation-place', { conversationId }))[0] as ConversationPlace | undefined) ?? null
 
   const harnessNamer = (names: Record<string, string> | undefined) => (provider: string | undefined): string => {
@@ -334,7 +335,7 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
 
   /** A folder of its own for one Export all inside `parent`: named of the day, a number added when that name is taken. */
   async function makeExportFolder(parent: string): Promise<string> {
-    const stem = `Logs ${dayKey(Date.now())}`
+    const stem = `Transcripts ${dayKey(Date.now())}`
     for (let n = 1; ; n++) {
       const folder = resolve(parent, n === 1 ? stem : `${stem} (${n})`)
       if (!isInside(parent, folder)) throw new Error('export folder outside the chosen one')
@@ -394,7 +395,11 @@ export function registerLogs2Actions(handle: HandleFn, query: QueryFn, getWindow
     if (uuid && newest) {
       try { fileThere = (await fsp.stat(newest.path)).isFile() } catch { /* gone */ }
     }
-    if (fileThere) return { ...base, fileThere }
+    if (fileThere) {
+      // the press asked: the new tab knows nothing of what it is handed, so main says what the harness reads of it
+      const fullAccess = wantText && newest ? await mayHaveFullAccess(place.provider, newest.path) : undefined
+      return { ...base, fileThere, ...(fullAccess === undefined ? {} : { fullAccess }) }
+    }
     // the file is gone: a new tab can open with its words only on a harness whose launch keeps them (the head is told, and reads nothing)
     const canStartFrom = carriesStartFrom(place.provider)
     if (!wantText || !canStartFrom) return { ...base, fileThere, canStartFrom }

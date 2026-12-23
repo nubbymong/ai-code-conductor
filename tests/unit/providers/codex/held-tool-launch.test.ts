@@ -136,6 +136,15 @@ describe('a held Codex launch in its relay form (2.1.3-beta.11, plan section B2)
     expect(codexHeldToolLaunch(SID, launch, PLAIN_RELAY, 'linux')).toEqual({ refused: 'cmd-line' })
   })
 
+  // 2.1.3-beta.42 (#852): what the list adds to a conversation it resumes is part of that line.
+  it('the resume list\'s line is measured with the words it adds to a resumed conversation', () => {
+    const b = built('C:\\bin\\codex.exe', 'win32', 'standard')
+    const picker = ['C:\\res\\scripts\\codex-resume-picker.js', ...b.args]
+    const launch = (words: string[]) => ({ file: 'C:\\node\\node.exe', args: picker, env: { ...b.env, CCC_CODEX_EXECUTABLE: 'C:\\npm\\codex.cmd', CCC_CODEX_RESUME_WORDS: JSON.stringify(words) } })
+    expect(codexHeldToolLaunch(SID, launch([]), PLAIN_RELAY, 'win32')).toHaveProperty('args')
+    expect(codexHeldToolLaunch(SID, launch(['x'.repeat(CMD_EXE_LINE_MAX)]), PLAIN_RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
+  })
+
   it('the resume list: its flags handed to an npm launcher are rewritten only when that line\'s rule carries them; handed to codex.exe, as a list', () => {
     const b = built('C:\\bin\\codex.exe', 'win32', 'standard')
     // As spawn.ts builds the picker's launch: node, the script, then the flags.

@@ -507,6 +507,8 @@ const runsCargoBuild = (s: Step) => CARGO_BUILD.test(s.run ?? '')
  *  runner still makes a PE. */
 const buildsNoWindowsProgram = (name: string, job: Job, s: Step): boolean => {
   if (/--target[\s=]+\S*windows/i.test(s.run ?? '')) return false
+  // A build for a Linux or an Apple target makes an ELF or a Mach-O program, whichever system builds it (2.1.3-beta.42, lane MACP41, stage 3: the Windows to Linux probe builds the static Linux helper on a Windows runner).
+  if (/--target[\s=]+\S*(linux|apple-darwin)/i.test(s.run ?? '')) return true
   const runsOn = typeof job['runs-on'] === 'string' ? job['runs-on'] : ''
   return /mac|linux/i.test(name) || /runner\.os == '(macOS|Linux)'/.test(s.if ?? '') || /^(ubuntu|macos)-/i.test(runsOn)
 }
@@ -629,6 +631,9 @@ describe('every Windows build of the shipped helper is checked right after it is
     expect(buildsNoWindowsProgram('build', { 'runs-on': 'windows-2025' }, at('cargo build --release'))).toBe(false)
     expect(buildsNoWindowsProgram('build', { 'runs-on': '${{ matrix.os }}' }, at('cargo build --release'))).toBe(false)
     expect(buildsNoWindowsProgram('build', { 'runs-on': '${{ matrix.os }}' }, at('cargo build --release', "runner.os == 'Linux'"))).toBe(true)
+    // The Windows to Linux probe builds the static Linux helper on a Windows runner: an ELF, nothing to check; a Windows target on any runner is still checked.
+    expect(buildsNoWindowsProgram('remote-helper-e2e-wsl', { 'runs-on': 'windows-2025' }, at('cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper'))).toBe(true)
+    expect(buildsNoWindowsProgram('remote-helper-e2e-wsl', { 'runs-on': 'windows-2025' }, at('cargo build --locked --release --target x86_64-pc-windows-msvc --bin aicc-helper'))).toBe(false)
   })
 
   it('ci.yml Snap e2e: after the release build, before the app is built and run', () => {

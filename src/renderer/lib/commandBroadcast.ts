@@ -33,7 +33,7 @@
  *
  * 2.1.3-beta.21, plan block 7: any send-a-prompt button
  * that is not a broadcast button can go to all sessions once, from its
- * right-click menu ("Send to all sessions…"): the same chooser, send path and
+ * right-click menu ("Broadcast…"): the same chooser, send path and
  * note, by `oneOffBroadcastBlocker`, the rule below without its Global line.
  * The button's own option does not change.
  *
@@ -50,26 +50,56 @@
  * stays with Send again, to the sessions it can help, until it is answered
  * (`broadcastNote`, `resendIdsOf`).
  *
+ * 2.1.3-beta.42 (lane ASKS41, #819): a broadcast goes to all, local or remote
+ * sessions. A session is REMOTE when its agent runs on another machine
+ * (`sessionCapabilities(s).mainRunsOn`, the reading the chooser's machine badge
+ * already uses), LOCAL otherwise: `sessionSide` is the one place that says it,
+ * and every other rule below asks it. The side only picks which sessions get a
+ * broadcast: what a session receives, and how, is the same for both (the
+ * owner, 2026-12-20: a remote session does exactly what a local one does).
+ * A saved button names its side in `broadcastTo` (`savedBroadcastSide`); the
+ * answer is filtered again at the press by the sessions picked AND the side
+ * chosen (`liveBroadcastPick`), so a session that changed side or ended in
+ * between gets nothing, and a side is never widened to all.
+ *
+ * 2.1.3-beta.42 (#853): a session whose assistant takes no text just now
+ * (its turn runs, and this text cannot go into it) keeps the text and sends it
+ * when the turn ends. It is not a miss: it is counted as waiting, what the
+ * other sessions did is said at once, and the whole count is said again once
+ * every session has answered (`broadcastPrompt`'s `later`).
+ *
  * No React and no store here, so the rules are testable on their own.
  */
 import type { Session } from '../stores/sessionStore'
 import type { CustomCommand } from '../stores/commandStore'
-import type { PromptButtonResult } from '../../shared/types'
+import type { PromptButtonResult, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { sessionCapabilities } from './session-capabilities'
 import {
-  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sentAndTyped, sentTo, someSentWithout, typedInto,
+  RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, sessionsWord, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
 import { SHOWS_IN_WORDS } from './shows-in-words'
+import { tabMachine, type WhereTab } from '../utils/tabWhere'
+import type { HostMachineRef } from '../utils/hostAccounts'
+import { stripSpoofableText } from '../../shared/safe-text'
 
-/** The option's name in the button's edit dialog. */
-export const BROADCAST_OPTION_LABEL = 'Send to every open session'
+/** The option's name in the button's edit dialog (the row's name, since
+ *  2.1.3-beta.42: it was "Send to every open session"). */
+export const BROADCAST_OPTION_LABEL = 'Broadcast'
 
 /** What the pill on a broadcast button says to a tooltip and a screen reader:
  *  a press asks, All or the sessions you pick (#413). */
 export const BROADCAST_PILL_LABEL = 'Sends to every open session, or the ones you pick'
+
+/** The same for a button saved for one side (#819): on this computer, or on
+ *  another machine. */
+export function broadcastPillLabel(side: BroadcastSide): string {
+  return side === 'local' ? 'Sends to every open session on this computer, or the ones you pick'
+    : side === 'remote' ? 'Sends to every open session on another machine, or the ones you pick'
+      : BROADCAST_PILL_LABEL
+}
 
 /** The fields of a session that decide whether a broadcast reaches it. */
 export type BroadcastSession = Pick<Session, 'id' | 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind' | 'ptyExited' | 'neverStarted'>
@@ -99,6 +129,53 @@ export function broadcastTargets(sessions: readonly BroadcastSession[]): string[
   return ids
 }
 
+/** Which sessions a broadcast covers: every one, the ones whose agent runs on
+ *  this computer, or the ones whose agent runs on another machine. */
+export type BroadcastSide = 'all' | 'local' | 'remote'
+
+/** The sides, in the order the switch draws them. */
+export const BROADCAST_SIDES: readonly BroadcastSide[] = Object.freeze(['all', 'local', 'remote'] as const)
+
+/** The two halves a session is on. */
+export type SessionSide = Exclude<BroadcastSide, 'all'>
+
+/** The side words, as the switch and the button dialog say them. */
+export const BROADCAST_SIDE_WORDS: Readonly<Record<BroadcastSide, string>> = Object.freeze({ all: 'All', local: 'Local', remote: 'Remote' })
+
+/** The side a session is on: where its agent runs. THE one place that says it:
+ *  nothing else decides local or remote for a broadcast. */
+export function sessionSide(session: Pick<BroadcastSession, 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind'>): SessionSide {
+  return sessionCapabilities(session).mainRunsOn
+}
+
+/** Whether `side` covers a session on `on`. */
+function covers(side: BroadcastSide, on: SessionSide): boolean {
+  return side === 'all' || side === on
+}
+
+/** The sessions one broadcast press goes to on `side`, by id, in tab order,
+ *  each once: `broadcastTargets` kept to the side. */
+export function broadcastTargetsOn(sessions: readonly BroadcastSession[], side: BroadcastSide): string[] {
+  const byId = new Map<string, BroadcastSession>()
+  for (const s of sessions) if (s && typeof s.id === 'string' && !byId.has(s.id)) byId.set(s.id, s)
+  return broadcastTargets(sessions).filter((id) => covers(side, sessionSide(byId.get(id)!)))
+}
+
+/** How many sessions each side covers now. `listed`: only those the chooser
+ *  listed when it opened, so a tab opened since is not counted. */
+export function broadcastCounts(sessions: readonly BroadcastSession[], listed?: readonly string[]): Record<BroadcastSide, number> {
+  const wanted = listed ? new Set(listed) : null
+  const byId = new Map<string, BroadcastSession>()
+  for (const s of sessions) if (s && typeof s.id === 'string' && !byId.has(s.id)) byId.set(s.id, s)
+  const counts: Record<BroadcastSide, number> = { all: 0, local: 0, remote: 0 }
+  for (const id of broadcastTargets(sessions)) {
+    if (wanted && !wanted.has(id)) continue
+    counts.all += 1
+    counts[sessionSide(byId.get(id)!)] += 1
+  }
+  return counts
+}
+
 /** #413: one line of the broadcast chooser's list. */
 export interface BroadcastChoice {
   id: string
@@ -106,12 +183,15 @@ export interface BroadcastChoice {
   name: string
   /** What the session's agent is called on screen (provider-names.ts). */
   agent: string
-  /** The host an SSH session runs on, or null for a session on this computer. */
+  /** The machine an SSH session runs on, by the name the user gave it (else
+   *  its address), or null for a session on this computer. */
   machine: string | null
+  /** Which side the session is on (`sessionSide`). */
+  side: SessionSide
 }
 
 /** The fields of a session the chooser shows. */
-export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'label' | 'customName'>>
+export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'label' | 'customName' | 'remoteDid'>>
 
 /**
  * #413: the chooser's list. Of the sessions it listed when it opened
@@ -119,8 +199,11 @@ export type BroadcastChoiceSession = BroadcastSession & Partial<Pick<Session, 'l
  * session that ends while the chooser is up drops out of it; one opened since
  * is not added, so All answers what the chooser showed. A terminal-only tab,
  * Ask Conductor and an ended tab are never listed (`isBroadcastTarget`).
+ * #819: a session on another machine is named by the machine's own name, the
+ * name the user gave it, as the Memory page and the Transcripts button name it
+ * (`tabMachine`); the address only for a machine not added.
  */
-export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], listed: readonly string[]): BroadcastChoice[] {
+export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], listed: readonly string[], machines: readonly HostMachineRef[] = []): BroadcastChoice[] {
   const wanted = new Set(listed)
   const byId = new Map<string, BroadcastChoiceSession>()
   for (const s of sessions) if (s && typeof s.id === 'string' && !byId.has(s.id)) byId.set(s.id, s)
@@ -133,10 +216,16 @@ export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], li
       id,
       name: s.customName?.trim() || s.label || id,
       agent: caps.agent ? PROVIDER_NAMES[caps.agent] : '',
-      machine: caps.mainRunsOn === 'remote' ? (caps.remoteHost || 'SSH') : null,
+      machine: caps.mainRunsOn === 'remote' ? (stripSpoofableText(tabMachine(s as unknown as WhereTab, machines), 120) || 'SSH') : null,
+      side: caps.mainRunsOn,
     })
   }
   return choices
+}
+
+/** The rows of the chooser's list that `side` covers, in the order given. */
+export function choicesOnSide(choices: readonly BroadcastChoice[], side: BroadcastSide): BroadcastChoice[] {
+  return choices.filter((c) => covers(side, c.side))
 }
 
 /**
@@ -154,11 +243,13 @@ export function chooserStartPick(listed: readonly string[]): string[] {
  * #413: the sessions a chooser's answer goes to, read at the press: of the
  * ids picked, those a broadcast still reaches now, in tab order, each once.
  * A session that ended, or stopped being an agent tab, while the chooser was
- * up gets nothing.
+ * up gets nothing. #819: nor does one that is no longer on the side chosen
+ * (`side`, All when none is given): the side is read again here, never taken
+ * from the answer alone.
  */
-export function liveBroadcastPick(sessions: readonly BroadcastSession[], picked: readonly string[]): string[] {
+export function liveBroadcastPick(sessions: readonly BroadcastSession[], picked: readonly string[], side: BroadcastSide = 'all'): string[] {
   const wanted = new Set(picked)
-  return broadcastTargets(sessions).filter((id) => wanted.has(id))
+  return broadcastTargetsOn(sessions, side).filter((id) => wanted.has(id))
 }
 
 /** The fields of a button that decide whether it can go to every session. */
@@ -174,14 +265,14 @@ const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open sess
 export const BROADCAST_BLOCKED = Object.freeze({ notAPrompt: NOT_A_PROMPT, notGlobal: NOT_GLOBAL, hasArguments: HAS_ARGUMENTS } as const)
 export type BroadcastBlocked = (typeof BROADCAST_BLOCKED)[keyof typeof BROADCAST_BLOCKED]
 
-/** Send to all's refusal in words, by the reason broadcastBlocker names (its
+/** Broadcast's refusal in words, by the reason broadcastBlocker names (its
  *  sentence is the hover): the button dialog's hint and the right-click menu's
  *  refused item say it in these words, once. Keyed on the reason, never on its
  *  wording. */
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
   [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
   [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
-  // A state, not a requirement: it sits under Send to all sessions… beside
+  // A state, not a requirement: it sits under Broadcast… beside
   // a live Run with arguments…, where No arguments would read as untrue.
   [BROADCAST_BLOCKED.hasArguments]: 'Has arguments',
 })
@@ -215,8 +306,8 @@ export function broadcastBlocker(cmd: BroadcastFields): BroadcastBlocked | null 
 
 /**
  * 2.1.3-beta.21, plan block 7: why this button's prompt
- * cannot go to all sessions ONCE, from its right-click menu's "Send to all
- * sessions…", or null when it can. broadcastBlocker without its Global line,
+ * cannot go to all sessions ONCE, from its right-click menu's "Broadcast…",
+ * or null when it can. broadcastBlocker without its Global line,
  * so a Session prompt can go too: nothing is stored, and the bar the button
  * shows on does not change. The button's own option is neither read nor
  * changed here.
@@ -225,6 +316,16 @@ export function oneOffBroadcastBlocker(cmd: BroadcastFields): BroadcastBlocked |
   if (!isAgentPrompt(cmd)) return NOT_A_PROMPT
   if (hasArguments(cmd)) return HAS_ARGUMENTS
   return null
+}
+
+/** #819: the side a saved button sends to, read off the record as it is on
+ *  disk (`broadcastTo`): Local or Remote when the button names it, else All,
+ *  for any other value, for a button saved before, and for a button that does
+ *  not broadcast (a record with the option off, or that is no longer a simple
+ *  prompt, is not read). A press never writes it back. */
+export function savedBroadcastSide(cmd: BroadcastFields & Pick<CustomCommand, 'broadcast'> & { broadcastTo?: unknown }): BroadcastSide {
+  if (!isBroadcastButton(cmd)) return 'all'
+  return cmd.broadcastTo === 'local' || cmd.broadcastTo === 'remote' ? cmd.broadcastTo : 'all'
 }
 
 /** Whether a plain press of this button is a broadcast press (it asks, All or
@@ -258,11 +359,24 @@ export interface BroadcastTally {
    *  not the prompt, its why word (`missCauseOf`): a question on the screen,
    *  the prompt not found and vim mode are counted apart from busy and
    *  ended. */
-  missed: Record<MissCause, number>
+  /** `maybe-sent` is there only once a session's answer was that. */
+  missed: Record<Exclude<MissCause, 'maybe-sent'>, number> & { 'maybe-sent'?: number }
   /** The sessions that got nothing, each with its cause, in the order sent:
    *  Send again reaches those whose cause it can change (`resendIdsOf`). */
   misses: BroadcastMiss[]
+  /** #853: the sessions whose text waits for their turn to end. */
+  waits: string[]
 }
+
+/** What a session has answered so far: its answer, or that it waits. */
+export type BroadcastAnswer = PromptButtonResult | 'waiting'
+
+/** #853: one broadcast, session by session. Send again writes its answers into
+ *  the same record; its toast is its own (`origin`), and `told` is what that
+ *  last said. */
+export interface Broadcast { origin: string; answers: Map<string, BroadcastAnswer>; told: string }
+let broadcasts = 0
+export const newBroadcast = (): Broadcast => ({ origin: `broadcast:${++broadcasts}`, answers: new Map(), told: '' })
 
 /** One session that got nothing, and why. */
 export interface BroadcastMiss {
@@ -271,9 +385,21 @@ export interface BroadcastMiss {
 }
 
 /** No session missed yet. */
-const noMisses = (): Record<MissCause, number> => ({
-  busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
+const noMisses = (): BroadcastTally['missed'] => ({
+  busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
 })
+
+/** #853: what was in the way of a text not sent, by the why word of a
+ *  session that takes a text into a running turn. */
+const WHY_CAUSE: Readonly<Record<SubmitNotSentWhy, MissCause>> = {
+  working: 'working', 'text-at-prompt': 'text-at-prompt', starting: 'starting', unreadable: 'not-found',
+}
+
+/** The why word of an answer, or null for none this window knows. */
+export function submitNotSentWhyOf(result: unknown): SubmitNotSentWhy | null {
+  const why = !!result && typeof result === 'object' ? (result as { why?: unknown }).why : null
+  return typeof why === 'string' && Object.prototype.hasOwnProperty.call(WHY_CAUSE, why) ? why as SubmitNotSentWhy : null
+}
 
 /** A Claude Code screen that was not its prompt, by its why word. */
 const SCREEN_CAUSE: Readonly<Record<ClaudeNotReadyWhy, MissCause>> = {
@@ -297,8 +423,13 @@ const SCREEN_CAUSE: Readonly<Record<ClaudeNotReadyWhy, MissCause>> = {
 export function missCauseOf(result: PromptButtonResult): MissCause | null {
   if (result && (result.outcome === 'sent' || result.outcome === 'typed' || result.outcome === 'dropped')) return null
   if (!result || result.outcome !== 'not-sent') return 'ended'
+  // Written before the answer: whatever stopped it, it may be there already.
+  if (result.typed === true) return 'maybe-sent'
   switch (result.reason) {
-    case 'busy-timeout': return 'busy'
+    case 'busy-timeout': {
+      const why = submitNotSentWhyOf(result)
+      return why ? WHY_CAUSE[why] : 'busy'
+    }
     case 'session-gone': return 'ended'
     case 'prompt-on-screen': {
       const why = claudeNotReadyWhyOf((result as { why?: unknown }).why)
@@ -331,12 +462,13 @@ export function leftOutOf(result: PromptButtonResult): number {
 /** Count each session's answer. An answer the bar cannot read counts as the
  *  session gone, as a single press reads a failed bridge. `ids`: the session
  *  each answer is from, in the same order, for `misses`. */
-export function tallyBroadcast(results: readonly PromptButtonResult[], ids: readonly string[] = []): BroadcastTally {
-  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), misses: [] }
+export function tallyBroadcast(results: readonly BroadcastAnswer[], ids: readonly string[] = []): BroadcastTally {
+  const t: BroadcastTally = { total: results.length, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: noMisses(), misses: [], waits: [] }
   results.forEach((r, i) => {
+    if (r === 'waiting') { t.waits.push(ids[i] ?? ''); return }
     const cause = missCauseOf(r)
     if (cause !== null) {
-      t.missed[cause] += 1
+      t.missed[cause] = (t.missed[cause] ?? 0) + 1
       if (ids[i] !== undefined) t.misses.push({ id: ids[i], cause })
       return
     }
@@ -368,7 +500,18 @@ export interface BroadcastNote {
 
 /** How many sessions got nothing. */
 export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
-  return Object.values(t.missed).reduce((a, b) => a + b, 0)
+  return Object.values(t.missed).reduce((a, b) => a + (b ?? 0), 0)
+}
+
+/** #853: the assistant the waiting sessions run, by its name, or "agents"
+ *  where they are not all the same one. */
+export function waitingName(sessions: readonly BroadcastSession[], ids: readonly string[]): string {
+  const names = new Set<string>()
+  for (const s of sessions) {
+    const agent = s && ids.includes(s.id) ? sessionCapabilities(s).agent : null
+    if (agent) names.add(PROVIDER_NAMES[agent])
+  }
+  return names.size === 1 ? [...names][0]! : 'agents'
 }
 
 /**
@@ -385,17 +528,31 @@ export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
  * them (RESENDABLE_CAUSES), else error: nothing on their screens can change
  * it. No session to send to: "No open agent session". Null when there is
  * nothing to say: every session dropped the press as a repeat, as a single
- * press says nothing then.
+ * press says nothing then. #853: while a session's text waits for its turn
+ * to end, "Waiting for <name>" with what the others did beside it, or, beside
+ * a miss, how many wait. `name`: the waiting sessions' assistant.
  */
-export function broadcastNote(t: BroadcastTally): BroadcastNote | null {
+export function broadcastNote(t: BroadcastTally, name = 'agents'): BroadcastNote | null {
   if (t.total === 0) return { text: TOAST_WORDS.noSession, tone: 'info' }
   if (t.repeats === t.total) return null
   const missed = missedCount(t)
+  const waiting = t.waits.length
   if (missed > 0) {
     const hint = [missHint(t.missed)]
+    if (waiting) hint.push(`${waiting} waiting`)
     if (t.leftOut) hint.push(someSentWithout(t.leftOut, t.leftOutChars))
-    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => t.missed[c] > 0 && RESENDABLE_CAUSES.has(c))
-    return { text: notDeliveredTo(missed), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+    const resendable = (Object.keys(t.missed) as MissCause[]).some((c) => (t.missed[c] ?? 0) > 0 && RESENDABLE_CAUSES.has(c))
+    // A session that may already have it is not one it was "not delivered" to.
+    const none = missed - (t.missed['maybe-sent'] ?? 0)
+    if (none === 0 && !waiting && !t.leftOut) return { text: TOAST_WORDS.mayBeSent, hint: sessionsWord(missed), tone: 'error' }
+    return { text: none === 0 ? TOAST_WORDS.mayBeSent : notDeliveredTo(none), hint: hint.join(', '), tone: resendable ? 'needs' : 'error' }
+  }
+  if (waiting) {
+    const done: string[] = []
+    if (t.sent) done.push(`${t.sent} sent`)
+    if (t.typed) done.push(`${t.typed} typed`)
+    const words = waiting === 1 ? waitingFor(name) : waitingForMany(waiting, name)
+    return done.length ? { text: words, hint: done.join(', '), tone: 'info' } : { text: words, tone: 'info' }
   }
   const text = t.sent > 0 && t.typed > 0 ? sentAndTyped(t.sent, t.typed) : t.typed > 0 ? typedInto(t.typed) : sentTo(t.sent)
   const beside: string[] = []
@@ -442,7 +599,7 @@ export function announcementText(draft: string): string | null {
 }
 
 /** Main's prompt path for one session, as the preload exposes it. */
-export type SubmitPrompt = (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
+export type SubmitPrompt = (args: { sessionId: string; text: string }, onWaiting?: () => void) => Promise<PromptButtonResult>
 
 const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
 
@@ -451,22 +608,38 @@ const GONE: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
  * at once: main keeps one queue per session, so one busy session holds up only
  * itself. `before` runs for each session just before its send (the bar drops
  * the wheel's tmux scrollback belief there: main leaves copy-mode itself).
- * Answers with the count of what each session's own path did.
+ * Answers with the count of what each session's own path did. #853: with
+ * `later`, a session whose text waits for its turn to end is counted as
+ * waiting at once, and `later` gets the whole count when every one has
+ * answered; without it the answer waits for them all. Both counts are read
+ * from `answers`, the broadcast's record, as it is then.
  */
 export async function broadcastPrompt(
   text: string,
   sessionIds: readonly string[],
   submit: SubmitPrompt,
   before?: (sessionId: string) => void,
+  later?: (tally: BroadcastTally) => void,
+  answers: Map<string, BroadcastAnswer> = new Map(),
 ): Promise<BroadcastTally> {
   const ids = Array.from(new Set(sessionIds))
-  const results = await Promise.all(ids.map((sessionId) => {
+  const tally = (): BroadcastTally => tallyBroadcast([...answers.values()], [...answers.keys()])
+  const sends = ids.map((sessionId) => {
+    answers.set(sessionId, 'waiting')
+    let waits = (): void => {}
+    const waiting = new Promise<'waiting'>((resolve) => { waits = () => resolve('waiting') })
+    let answer: Promise<PromptButtonResult>
     try {
       before?.(sessionId)
-      return Promise.resolve(submit({ sessionId, text })).catch(() => GONE)
+      answer = Promise.resolve(later ? submit({ sessionId, text }, waits) : submit({ sessionId, text })).catch(() => GONE)
     } catch {
-      return Promise.resolve(GONE)
+      answer = Promise.resolve(GONE)
     }
-  }))
-  return tallyBroadcast(results, ids)
+    void answer.then((a) => answers.set(sessionId, a))
+    return { answer, first: Promise.race<BroadcastAnswer>([answer, waiting]) }
+  })
+  await Promise.all(sends.map((s) => s.first))
+  const now = tally()
+  if (later && now.waits.length) void Promise.all(sends.map((s) => s.answer)).then(() => later(tally()))
+  return now
 }

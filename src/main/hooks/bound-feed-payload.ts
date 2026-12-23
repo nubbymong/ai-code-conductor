@@ -83,7 +83,7 @@ export function boundPayloadForFeed(
     if (byteLength(truncated) <= maxBytes) return truncated
   } catch { /* fall through to the stub */ }
   const stub: OversizePayloadStub = {
-    note: 'payload too large for feed history — full detail in Logs',
+    note: 'payload too large for feed history — full detail in Transcripts',
     originalBytes: Number.isFinite(originalBytes) ? originalBytes : null,
   }
   return stub as unknown as Record<string, unknown>

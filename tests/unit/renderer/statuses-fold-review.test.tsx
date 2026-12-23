@@ -87,6 +87,8 @@ let container: HTMLDivElement
 let root: Root
 const handlers: { diagnostics?: (s: DiagnosticsSnapshot) => void } = {}
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+// A closed overlay stays mounted for its 200 ms fade and then goes: data-open false and no panel both mean closed (a loaded
+// runner can stall a test past the fade), so a read of data-open that finds no panel is read as false.
 const ux = (id: string) => container.querySelector(`[data-ux-id="${id}"]`) as HTMLElement | null
 const button = () => q('status-button') as HTMLButtonElement
 const flyout = () => q('status-flyout')
@@ -210,7 +212,7 @@ describe('Escape in an overlay gives focus back to something that is still on th
     await press(q('status-sentinel')!)
     expect(q('sentinel-panel')).not.toBeNull()
     await key(q('sentinel-panel')!, 'Escape')
-    expect(q('sentinel-panel')?.getAttribute('data-open')).toBe('false')
+    expect(q('sentinel-panel')?.getAttribute('data-open') ?? 'false').toBe('false')
     expect(document.activeElement).toBe(button())
   })
 

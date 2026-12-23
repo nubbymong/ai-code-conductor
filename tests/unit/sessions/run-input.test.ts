@@ -31,6 +31,8 @@ import { join } from 'path'
 const h = vi.hoisted(() => ({
   /** Every line logged, in order. */
   logs: [] as string[],
+  /** What the screen's question read was told of, in order: a tab's id and what went in. */
+  questionKeys: [] as Array<[string, string]>,
   /** What the CLI setup terminal was given. */
   cliSetup: [] as string[],
 }))
@@ -64,6 +66,10 @@ vi.mock('electron', () => ({
   app: { getPath: () => process.env.TEMP ?? '/tmp' },
 }))
 vi.mock('node-pty', () => ({ spawn: () => { const p = new FakePty(); ptys.push(p); return p } }))
+vi.mock('../../../src/main/question-watch', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/question-watch')>()
+  return { ...real, questionScreenKey: (sid: string, data: string) => { h.questionKeys.push([sid, data]); real.questionScreenKey(sid, data) } }
+})
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   const keep = (...args: unknown[]): void => { h.logs.push(args.map(String).join(' ')) }
@@ -96,9 +102,9 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 
 const { _setRootsForTest, getProfileConfigDir } = await import('../../../src/main/account-profiles')
 const { spawnPty, killPty, writePty, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
-const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
+const { sessionStoresForTest, lifecycleCore } = await import('../../../src/main/sessions/launch-bindings')
 const { currentRun } = await import('../../../src/main/sessions/session-directory')
-const { repeatOf } = await import('../../../src/main/sessions/run-input')
+const { repeatOf, noteUserKeys, userKeysOf } = await import('../../../src/main/sessions/run-input')
 const consumers = await import('../../../src/main/profile-consumers')
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
@@ -439,14 +445,16 @@ describe('H6: such a write is dropped at once and logged by its size, never held
 // replacement) must let it go itself. Before the move the kill's cleanup emptied the tab's stores; a run object whose
 // exit is never reported (plan 1.5 H2) is kept by its listeners, and would keep the user's last submitted line with it.
 describe('a run that is not its tab\'s process any more lets go of its input', () => {
-  const EMPTY = { launchPending: false, pending: [], lastSubmit: null }
+  const EMPTY = { launchPending: false, pending: [], lastSubmit: null, userKeys: 0 }
   const lateDrops = (): string[] => h.logs.filter((l) => l.includes('held write(s)') && l.includes(id))
 
   it('killed inside the 300 ms: its held writes and last submit go at the kill, and its timer has nothing left to drop', () => {
     spawnPty(win, id, WITH_LINE)
     const run = currentRun(id)!
     writePty(id, 'lost\r')
-    expect(run.input, 'held while the line is queued').toEqual({ launchPending: true, pending: ['lost\r'], lastSubmit: { data: 'lost\r', at: expect.any(Number) } })
+    expect(run.input, 'held while the line is queued').toEqual({ launchPending: true, pending: ['lost\r'], lastSubmit: { data: 'lost\r', at: expect.any(Number) }, userKeys: 0 })
+    noteUserKeys(id, 'lost\r')
+    expect(run.input.userKeys, 'the key is counted before the drop').toBe(1)
     killPty(id, { reason: 'close' })
     expect(run.input, 'let go at the kill').toEqual(EMPTY)
     vi.advanceTimersByTime(400)
@@ -500,5 +508,22 @@ describe('the repeat check on its own (sessions/run-input.ts repeatOf)', () => {
     expect(repeatOf(input, 'go\n', 1_301), 'another line').toBeNull()
     for (const keystroke of ['g', '\r', '\n', '\x1b[A', 'go']) expect(repeatOf(input, keystroke, 1_302), JSON.stringify(keystroke)).toBeNull()
     expect(input.lastSubmit, 'a keystroke is never the last submit').toEqual({ data: 'go\n', at: 1_301 })
+  })
+})
+
+// 2.1.3-beta.42: a key of the user's and the app's own typing, as the Needs you question read (#861) and the count of the
+// user's keys (#853) see them. The count is the window's channel's (pty:write); the question read is writePty's.
+describe('a write into a tab, and what main\'s Codex door types', () => {
+  it('a write into a tab is told to the screen\'s question read and is no key of the user\'s by itself; the door\'s writer goes straight into the process and is told to neither', () => {
+    const proc = startTerminal()
+    h.questionKeys.length = 0
+    writePty(id, 'y')
+    expect(h.questionKeys).toEqual([[id, 'y']])
+    expect(userKeysOf(id)).toBe(0)
+    // The writer a Codex run's screen is opened with, and so the one the app types through.
+    lifecycleCore().codexRunWriters(proc as never).write('typed by the app')
+    expect(proc.written.at(-1)).toBe('typed by the app')
+    expect(h.questionKeys).toEqual([[id, 'y']])
+    expect(userKeysOf(id)).toBe(0)
   })
 })

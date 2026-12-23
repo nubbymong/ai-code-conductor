@@ -229,6 +229,7 @@ beforeEach(async () => {
     getWindow: () => current as never,
     loadSessions: async () => [],
     saveSessions: async () => {},
+    isRemoteTab: () => false,
   })
   for (let i = 0; i < 20; i++) await Promise.resolve()
   h.calls.length = 0

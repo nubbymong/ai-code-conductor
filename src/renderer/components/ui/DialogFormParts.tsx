@@ -128,20 +128,40 @@ export interface KindItem {
 
 /** The kind switch: a radio group of segments, one lit, the arrow keys moving
  *  between the ones that can be picked. `at` is the lit one's place, for a
- *  switch of a fixed three. */
-export function KindSwitch({ label, items, value, onPick, testId, uxId }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string }) {
+ *  switch of a fixed three. The lit segment holds the tab stop; when it is off
+ *  (a choice with nothing to pick, as the broadcast chooser's Remote with no
+ *  remote session open) the first one that is on holds it, so the keyboard
+ *  still has a way in, and an arrow key goes to the first or the last one that
+ *  is on. `compact` (2.1.3-beta.42, the button dialog's Broadcast row): the
+ *  switch of a row, 22 px high and a fixed width, beside the row's name; its
+ *  focus ring is the full-strength inset one (styles.css .cb-kind--row).
+ *  `onEnter` (2.1.3-beta.42, #819, review finding 1): a switch that sits
+ *  beside a primary button (Announce's box) answers an Enter on one of its
+ *  segments with that button, as a radio in a form does, and keeps the browser
+ *  from pressing the segment again; a held key, or Enter with Shift, Alt, Ctrl
+ *  or Meta, answers nothing (as the box's own field). Space and the
+ *  arrow keys still pick. Without it the switch hears no Enter, as before. */
+export function KindSwitch({ label, items, value, onPick, testId, uxId, compact, className, onEnter }: { label: string; items: readonly KindItem[]; value: string; onPick: (key: string) => void; testId?: string; uxId?: string; compact?: boolean; className?: string; onEnter?: () => void }) {
+  const stop = (items.find((i) => i.key === value && !i.disabled) ?? items.find((i) => !i.disabled))?.key
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' && onEnter && e.target instanceof Element && e.target.closest('[role="radio"]')) {
+      e.preventDefault()
+      // Enter with a modifier answers nothing, as the box's field does: Shift+Enter
+      // there is "new line", so it must not send half a message from a segment.
+      if (!e.repeat && !e.nativeEvent.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) onEnter()
+      return
+    }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
     const open = items.filter((i) => !i.disabled)
     if (open.length === 0) return
-    const at = Math.max(0, open.findIndex((i) => i.key === value))
-    const next = open[(at + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length]
+    const here = open.findIndex((i) => i.key === value)
+    const next = here === -1 ? open[e.key === 'ArrowRight' ? 0 : open.length - 1] : open[(here + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length]
     onPick(next.key)
     e.currentTarget.querySelector<HTMLElement>(`[data-kind="${next.key}"]`)?.focus()
   }
   return (
-    <div className="cb-kind" role="radiogroup" aria-label={label} data-kind={value} data-at={Math.max(0, items.findIndex((i) => i.key === value))} onKeyDown={onKey} data-testid={testId} data-ux-id={uxId}>
+    <div className={`${compact ? 'cb-kind cb-kind--row' : 'cb-kind'}${className ? ` ${className}` : ''}`} role="radiogroup" aria-label={label} data-kind={value} data-at={Math.max(0, items.findIndex((i) => i.key === value))} onKeyDown={onKey} data-testid={testId} data-ux-id={uxId}>
       {items.map((i) => (
         <button
           key={i.key}
@@ -150,7 +170,7 @@ export function KindSwitch({ label, items, value, onPick, testId, uxId }: { labe
           aria-checked={value === i.key}
           aria-disabled={i.disabled || undefined}
           disabled={i.disabled}
-          tabIndex={value === i.key ? 0 : -1}
+          tabIndex={stop === i.key ? 0 : -1}
           title={i.title}
           className="cb-seg focus-ring"
           onClick={() => onPick(i.key)}

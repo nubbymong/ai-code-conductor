@@ -6,7 +6,7 @@ import {
   emptyRegistry, parseRegistryDoc, checkRegistryInvariants, REGISTRY_SCHEMA_VERSION,
   createIdentity, updateIdentity, createGroup, renameGroup, deleteGroup,
   linkAccountIdentity, unlinkAccountIdentity, beginAccountSetup, commitAccountSetup, normaliseLabel, FRIENDLY_NAME_MAX,
-  recordAccountPlan, reconcileLegacyAccounts, findIdentity, ID_PREFIX, setAccountLifecycle,
+  recordAccountPlan, reconcileLegacyAccounts, findIdentity, ID_PREFIX, setAccountLifecycle, setAccountSettingsChoice,
 } from '../../src/shared/providers'
 import type { ProviderRegistryDoc } from '../../src/shared/providers'
 
@@ -209,6 +209,30 @@ describe('the registry document (design 6.1, 6.4)', () => {
     const parsed = parseRegistryDoc(JSON.parse(JSON.stringify(doc)))
     expect(parsed).toEqual({ ok: true, doc })
     expect(parseRegistryDoc(emptyRegistry())).toEqual({ ok: true, doc: emptyRegistry() })
+  })
+
+  it('keeps the settings groups an account leaves out, and refuses a list that is not plain ids', () => {
+    let doc = ok(setAccountSettingsChoice(withCodexAccount(), acct(1), 'tools', false, 20))
+    expect(doc.accounts[0]).toMatchObject({ settingsLeftOut: ['tools'], updatedAt: 20 })
+    expect(parseRegistryDoc(JSON.parse(JSON.stringify(doc)))).toEqual({ ok: true, doc })
+    // The same answer again changes nothing.
+    expect(ok(setAccountSettingsChoice(doc, acct(1), 'tools', false, 30))).toBe(doc)
+    doc = ok(setAccountSettingsChoice(doc, acct(1), 'tools', true, 40))
+    expect(doc.accounts[0]).not.toHaveProperty('settingsLeftOut')
+    expect(setAccountSettingsChoice(doc, acct(9), 'tools', false, 50)).toMatchObject({ ok: false, code: 'not-found' })
+    for (const bad of ['', 'Tools', 'a b', 'x'.repeat(33)]) expect(setAccountSettingsChoice(doc, acct(1), bad, false, 50), bad).toMatchObject({ ok: false, code: 'invalid-value' })
+    for (const bad of [[], 'tools', ['a', 'a'], ['A'], [1], Array.from({ length: 9 }, (_, i) => `c${i}`)]) {
+      const raw = JSON.parse(JSON.stringify(withCodexAccount()))
+      raw.accounts[0].settingsLeftOut = bad
+      expect(parseRegistryDoc(raw), JSON.stringify(bad)).toMatchObject({ ok: false, reason: 'invalid' })
+    }
+  })
+
+  it('reads a document of the schema before the settings choices, and writes it as the current one', () => {
+    const raw = { ...JSON.parse(JSON.stringify(withCodexAccount())), schemaVersion: 4 }
+    expect(parseRegistryDoc(raw)).toMatchObject({ ok: true, doc: { schemaVersion: REGISTRY_SCHEMA_VERSION } })
+    // An older build must read a document holding a choice as newer, never drop it on its next write.
+    expect(REGISTRY_SCHEMA_VERSION).toBe(5)
   })
 
   it('a newer schema is reported as such, never guessed at (design 14: recovery mode)', () => {

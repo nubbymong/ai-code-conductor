@@ -4,6 +4,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
 import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
+import { markAttachOnly } from '../utils/attachOnly'
 import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
@@ -196,8 +197,17 @@ export interface LaunchSessionOptions {
   reconnect?: boolean
   /** 2.1.3-beta.19 section 1.2: the session is kept by the session helper on
    *  this machine (a 'helper' entry's device id): the tab is marked, so its
-   *  spawn attaches to it and never takes the usual SSH path. */
+   *  spawn attaches to it and never takes the usual SSH path. 2.1.3-beta.42
+   *  (REACH41 PR 4): and it can only attach (utils/attachOnly.ts). */
   keptOn?: string
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 5), with `keptOn`: the press may START the session's program again, on its conversation (Continue on a
+   * card that reads Ended: its session is over on the machine). Without it the start can only attach (utils/attachOnly.ts). Only the
+   * user's own press on an Ended card sets it.
+   */
+  mayLaunch?: true
+  /** #852: the yes or no of full access the tab starts with (a card's, or a resume from the Logs page). */
+  fullAccessGiven?: boolean
   /** The Logs page (LOGS40): the conversation this tab carries on, by the id of its newest file and the folder
    *  it ran in. Read by TerminalView at the first spawn only, as a restored tab's target is. */
   resume?: { uuid: string; cwd: string }
@@ -207,7 +217,7 @@ export interface LaunchSessionOptions {
 }
 
 /** What a launch from the Logs page adds to a plain launch of a config: the conversation to resume, or the words to open with. */
-export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom'>
+export type LaunchOpening = Pick<LaunchSessionOptions, 'resume' | 'startFrom' | 'fullAccessGiven'>
 
 /**
  * Build the Session object for a config launch, or `null` when the config is
@@ -287,6 +297,10 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // here makes the resumed spawn a reconnect — attach reattaches the live claude,
   // and if the remote session is gone the fresh-create branch adds `--continue`.
   if (opts?.reconnect) session.sshReachedClaudeRunning = true
+  // #852: a tab made from a card or by Re-attach (a reconnect) with no saved yes or no starts with a yes: on Default its
+  // starts then ask for Standard. Only a tab whose harness holds options for the conversation keeps one.
+  const given = opts?.fullAccessGiven ?? (opts?.reconnect && session.codexOptions ? true : undefined)
+  if (given !== undefined) session.fullAccessGiven = given
   if (opts?.keptOn && session.sessionType === 'ssh') {
     session.remoteVia = 'helper'
     session.remoteDid = opts.keptOn
@@ -319,6 +333,10 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && !session.resumeUuid && !session.askPrompt) {
       markSessionForResumePicker(session.id)
     }
+    // 2.1.3-beta.42 (lane REACH41, PR 4): a start that brings back a session its machine keeps (a Re-attach on the Machines page, a
+    // press on a left-running card: the only two that pass `keptOn`) can only attach: the spawn that follows carries `attachOnly`
+    // (utils/attachOnly.ts), so a machine that no longer holds the session says so and never starts a new one in its place.
+    if (opts?.keptOn && session.remoteVia === 'helper' && opts.mayLaunch !== true) markAttachOnly(session.id)
     addSession(session)
     return session.id
   }, [addSession])

@@ -14,15 +14,21 @@
  *    (which would run again on every return of focus) and no one-shot (a chip
  *    or a tint that appears while the user watches from another window must be
  *    seen).
+ * The waiting part (WAIT42, #823) is the one thing that keeps moving while the
+ * window is shown without focus: someone who waits often looks from another
+ * window. Its two loops are WAIT_LOOPS, a list of their own; none is in the
+ * `unfocused` rule, and the `hidden` rule, which reaches every element, pauses
+ * them with everything else.
  * Each rule's check is shown red against its mutant: the two rules merged into
- * one pause (v1), and the pending meter put under `unfocused`.
+ * one pause (v1), the pending meter put under `unfocused`, and a part's loop put
+ * under it.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import {
-  ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS, WINDOW_MOTION_ATTR,
-  FRAME_FOCUS_RECHECK_MS, SETTLE_MS, readWindowMotion, startWindowMotion,
+  ALLOWED_LOOPS, ASKING_SIGNALS, PROGRESS_SIGNALS, TAILWIND_LOOPS, WAIT_LOOPS, WINDOW_MOTION_ATTR,
+  FRAME_FOCUS_RECHECK_MS, SETTLE_MS, onWindowShown, readWindowMotion, startWindowMotion,
 } from '../../../src/renderer/lib/windowMotion'
 import { injectAttentionStyles } from '../../../src/renderer/utils/injectAttentionStyles'
 
@@ -114,7 +120,8 @@ function windowRuleProblems(css: string, others: Iterable<string> = otherSheets(
     const want = new Set([...Object.keys(ALLOWED_LOOPS), ...TAILWIND_LOOPS, ...Object.keys(ASKING_SIGNALS)])
     for (const s of want) if (!named.has(s)) problems.push(`the unfocused rule does not name ${s}`)
     for (const s of named) {
-      if (Object.prototype.hasOwnProperty.call(PROGRESS_SIGNALS, s)) problems.push(`the unfocused rule names a progress signal: ${s}`)
+      if (Object.prototype.hasOwnProperty.call(WAIT_LOOPS, s)) problems.push(`the unfocused rule names a wait loop: ${s}`)
+      else if (Object.prototype.hasOwnProperty.call(PROGRESS_SIGNALS, s)) problems.push(`the unfocused rule names a progress signal: ${s}`)
       else if (!want.has(s)) problems.push(`the unfocused rule names ${s}, which is no allow-listed loop and no asking signal`)
     }
   }
@@ -164,6 +171,47 @@ describe('the two window rules in styles.css (#555, D15, D58)', () => {
     const out = windowRuleProblems(mutant).join('\n')
     expect(out).toMatch(/does not name \.footer-update-pulse/)
     expect(out).toMatch(/does not name \.rr-host-check/)
+  })
+
+  it('the waiting part\'s two loops run while the window is shown, focused or not, and stop only when it is hidden (WAIT_LOOPS)', () => {
+    const wait = Object.keys(WAIT_LOOPS)
+    expect(wait).toEqual(['.wt-light', '.wt-d i'])
+    const named = rules(STYLES).find((r) => r.selectors.some((s) => s.startsWith(UNFOCUSED)))!.selectors.map((s) => s.slice(UNFOCUSED.length).trim())
+    for (const s of wait) {
+      // Not in the unfocused rule, and not in the other lists either: a loop of one list only.
+      expect(named, s).not.toContain(s)
+      expect(Object.keys(ALLOWED_LOOPS), s).not.toContain(s)
+      expect(Object.keys(ASKING_SIGNALS), s).not.toContain(s)
+      expect(Object.keys(PROGRESS_SIGNALS), s).not.toContain(s)
+      // Each is set in the stylesheet, for ever.
+      const decl = rules(STYLES).filter((r) => r.selectors.includes(s)).map((r) => r.decls.get('animation') ?? '').join(' ')
+      expect(decl, s).toMatch(/\binfinite\b/)
+    }
+    // Hidden costs nothing: the hidden rule reaches every element, so it reaches the part's loops, and nothing of the part's sets `animation-play-state` over it.
+    expect(windowRuleProblems(STYLES)).toEqual([])
+    const hidden = rules(STYLES).find((r) => r.selectors.some((s) => s.startsWith(HIDDEN)))!
+    expect(hidden.decls.get('animation-play-state')).toBe('paused')
+    expect(hidden.selectors.some((s) => /:not\(#[\w-]+\)$/.test(s))).toBe(true)
+    for (const r of rules(STYLES)) {
+      if (r.selectors.some((s) => wait.some((w) => s.includes(w))) && !r.selectors.some((s) => s.startsWith(HIDDEN))) {
+        expect(r.decls.has('animation-play-state'), r.selectors.join(', ')).toBe(false)
+      }
+    }
+  })
+
+  it('red: a wait loop put under the unfocused rule, where the part would stop when another window has the focus', () => {
+    const mutant = STYLES.replace(
+      "html[data-window-motion='unfocused'] .browser-page-waiting {",
+      "html[data-window-motion='unfocused'] .browser-page-waiting,\nhtml[data-window-motion='unfocused'] .wt-light {",
+    )
+    expect(mutant).not.toBe(STYLES)
+    expect(windowRuleProblems(mutant).join('\n')).toMatch(/the unfocused rule names a wait loop: \.wt-light/)
+  })
+
+  it('red: the hidden rule taken out, where the part would run in a window nobody sees', () => {
+    const mutant = STYLES.replace(/html\[data-window-motion='hidden'\] :not\(#window-motion-none\),/, "html[data-window-motion='hidden'] .nothing,")
+    expect(mutant).not.toBe(STYLES)
+    expect(windowRuleProblems(mutant).join('\n')).toMatch(/the hidden rule reaches every element/)
   })
 
   it('red: a pause written anywhere else (another sheet)', () => {
@@ -336,5 +384,35 @@ describe('the page\'s mark (#555, L1.1)', () => {
     focused = true
     vi.advanceTimersByTime(FRAME_FOCUS_RECHECK_MS)
     expect(mark()).toBeNull()
+  })
+})
+
+describe('the window shown again after a hidden spell (WAIT42: the part reads its seconds from the clock again)', () => {
+  it('calls each listener once when the page goes from hidden to shown, never for a blur, and a stopped listener no more', () => {
+    stop = startWindowMotion()
+    const on = vi.fn()
+    const off = onWindowShown(on)
+    focused = false
+    window.dispatchEvent(new Event('blur'))
+    focused = true
+    window.dispatchEvent(new Event('focus'))
+    expect(on).not.toHaveBeenCalled()
+    visibility = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(on).not.toHaveBeenCalled()
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(on).toHaveBeenCalledTimes(1)
+    // The settle read that follows finds no change and says nothing.
+    vi.useFakeTimers()
+    document.dispatchEvent(new Event('visibilitychange'))
+    vi.advanceTimersByTime(SETTLE_MS)
+    expect(on).toHaveBeenCalledTimes(1)
+    off()
+    visibility = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+    visibility = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(on).toHaveBeenCalledTimes(1)
   })
 })

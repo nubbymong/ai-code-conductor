@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (node running tests/live/windows-host-accounts.mjs, which starts the ssh program its hosts file names once per account and writes an askpass helper). [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * The Windows host legs' sign-in step (tests/live/windows-host-accounts.mjs;
  * plan 2.1.3-beta.30, step L7.2), when its ssh program cannot be started.
@@ -14,7 +15,7 @@
  * on standard error. Nothing here reaches a host: the hosts file names an
  * ssh program that does not exist, in a folder of this test's own.
  */
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

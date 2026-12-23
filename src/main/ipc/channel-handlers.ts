@@ -9,9 +9,11 @@ import { getCapabilityDiagnostics, forceTier } from '../channel-capability'
 import type { LedgerRecord } from '../../shared/channel-types'
 
 // main -> renderer push helpers (broadcast to all windows)
-export function pushAttention(sessionId: string, needsAttention: boolean): void {
+// `question` (#861): what waits is a question, which looking at the tab does not
+// answer; left out for a finished turn waiting for the next prompt.
+export function pushAttention(sessionId: string, needsAttention: boolean, question?: boolean): void {
   for (const w of BrowserWindow.getAllWindows()) {
-    try { w.webContents.send(IPC.CHANNELS_ATTENTION, { sessionId, needsAttention }) } catch { /* destroyed */ }
+    try { w.webContents.send(IPC.CHANNELS_ATTENTION, { sessionId, needsAttention, ...(needsAttention && question ? { question: true } : {}) }) } catch { /* destroyed */ }
   }
 }
 export function pushLedgerEvent(record: LedgerRecord): void {

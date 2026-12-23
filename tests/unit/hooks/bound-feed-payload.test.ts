@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { boundPayloadForFeed } from '../../../src/main/hooks/bound-feed-payload'
 
 const isStub = (p: Record<string, unknown>): boolean =>
-  typeof p.note === 'string' && p.note.includes('full detail in Logs')
+  typeof p.note === 'string' && p.note.includes('full detail in Transcripts')
 
 describe('boundPayloadForFeed', () => {
   it('passes a small payload through unchanged', () => {

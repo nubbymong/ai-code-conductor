@@ -67,6 +67,7 @@ const { useCanvasStore } = await import('../../../src/renderer/stores/canvasStor
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { resolveCanvasXrayMode } = await import('../../../src/renderer/canvas/xray-mode')
+const { waitDeadlinesLeft } = await import('../../../src/renderer/components/ui/Waiting')
 
 const SID = 'session-1'
 const STATE: CanvasState = {
@@ -116,6 +117,9 @@ interface Handlers {
 
 let container: HTMLDivElement
 let root: Root
+/** Every pane a test mounted: one test mounts a second over a first, and each must be unmounted, or the first one's wait keeps its
+ *  timer past the file's window and throws there ("window is not defined", after every case has passed). */
+const mounted: Array<{ root: Root; container: HTMLDivElement }> = []
 
 function handlers(): Handlers {
   return (createChannel.mock.calls[0][0] as { handlers: Handlers }).handlers
@@ -172,6 +176,7 @@ async function renderPane(mode?: CanvasXrayMode): Promise<void> {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  mounted.push({ root, container })
   await act(async () => {
     root.render(<AgentCanvasPane sessionId={SID} />)
   })
@@ -203,8 +208,13 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
-  await act(async () => root.unmount())
-  container.remove()
+  for (const m of mounted.splice(0)) {
+    await act(async () => m.root.unmount())
+    m.container.remove()
+  }
+  // A test that leaves a pane mounted leaves its waiting part's moments registered with the one timer (components/ui/Waiting.tsx), and
+  // the timer can fire after this file's page is gone: "window is not defined" (#836). Red here, at the test that left it.
+  expect(waitDeadlinesLeft(), 'a waiting part is still mounted after the test: its moments are still registered with the one timer').toBe(0)
 })
 
 describe('x-ray ON — what shipped', () => {

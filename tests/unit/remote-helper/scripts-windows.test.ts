@@ -89,6 +89,8 @@ const REVIEW_Q = windowsInputValue('C:\\work\\proj\npaths\nsrc/a.ts\nREADME.md\n
 /** Each table script's values: sample ones, and its longest. */
 const VALUES: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, 'claude,tool'],
+  // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs, three values only.
+  setup: [N, D, I],
   install: [N, D, I, '1024', 'aicc-helper.exe', K], commit: [N, D, I, F, K], discard: [N, D, I, K],
   version: [N, D, I, F, H], selftest: [N, D, I, F, H], remove: [N, D, I], list: [N, D, I, F, H],
   // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher.
@@ -98,12 +100,14 @@ const VALUES: Record<WindowsScriptName, string[]> = {
   hold: [N, D, I, F, H, X, 'tab-1', 'away'], anchor: [N, D, I, F, H, X, 'tab-1'], bridge: [N, D, I, F, H, X],
   unsession: [N, D, I, X], sweep: [N, D, I, F],
   run: [N, D, I, F, H, '330'], cliread: [N, D, I, F, H, 'TOOL_HOME'], files: [N, D, I, X, 'settings.json:120,mcp.json:64'],
+  // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the four files `files` wrote flat.
+  plugin: [N, D, I, X, 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
   // Lane L8 part 1's fix round: a loaded script's one value, its input (C3).
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
   // Lane L8 part 2: the field read (G1) and the account scripts (L8.1), these three loaded.
   field: [N, D, I, F, H, '.aicc/accounts/p1/.claude.json', 'oauthAccount.emailAddress'],
   accounts: [N, D, I, F, H, ...ACCOUNTS_OWN],
-  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'eyJhIjoxfQo'],
+  account: [N, D, I, 'p1', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', '8', 'any', 'eyJhIjoxfQo'],
   signout: [N, D, I, 'list', 'p1,p2', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
   // 2.1.3-beta.33: a switched conversation's journals, loaded.
   journals: [N, D, I, '.claude', 'C--work-proj', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
@@ -112,6 +116,7 @@ const VALUES: Record<WindowsScriptName, string[]> = {
 }
 const LONGEST: Record<WindowsScriptName, string[]> = {
   probe: [N, D, I, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'x'.repeat(15)}`).join(',')],
+  setup: [N, D, I],
   install: [N, D, I, '999999999', 'OpenConsole.exe', K], commit: [N, D, I, LONG_F, K], discard: [N, D, I, K],
   version: [N, D, I, LONG_F, H], selftest: [N, D, I, LONG_F, H], remove: [N, D, I], list: [N, D, I, LONG_F, H],
   tools: [N, D, I, LONG_F, H],
@@ -121,12 +126,14 @@ const LONGEST: Record<WindowsScriptName, string[]> = {
   run: [N, D, I, LONG_F, H, '900'], cliread: [N, D, I, LONG_F, H, `C${'O'.repeat(63)}`],
   // Exactly WINDOWS_FILES_LAYOUT_MAX characters (review NIT, lane L8 part 1's fix round): the first name is one longer.
   files: [N, D, I, LONG_X, Array.from({ length: 4 }, (_, i) => `${'abcd'[i]}${'n'.repeat(i === 0 ? 29 : 28)}:999999999`).join(',')],
+  // The four names the script takes, with the longest session.
+  plugin: [N, D, I, LONG_X, 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
   // A loaded script's command is its loader, the same length for any input.
   reads: [N, D, I, READS_Q], reviewread: [N, D, I, REVIEW_Q],
   // The longest field file and key the Windows `field` takes (WINDOWS_FIELD_FILE_MAX, WINDOWS_FIELD_KEY_MAX).
   field: [N, D, I, LONG_F, H, `a${'f'.repeat(89)}/b${'f'.repeat(88)}`, `a${'k'.repeat(47)}.b${'k'.repeat(46)}`],
   accounts: [N, D, I, LONG_F, H, ...ACCOUNTS_OWN],
-  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', '-'],
+  account: [N, D, I, `p${'1'.repeat(127)}`, 'refresh', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'a'.repeat(64), '-'],
   signout: [N, D, I, 'list', Array.from({ length: 64 }, (_, i) => `p${String(i).padStart(127, '0')}`).join(','), `C${'O'.repeat(63)}`, `c${'l'.repeat(63)}`, Array.from({ length: 8 }, () => `w${'o'.repeat(63)}`).join(',')],
   journals: [N, D, I, `c${'h'.repeat(127)}`, `C${'-'.repeat(254)}`, '7399B534-0D3C-4B55-9F2A-0123456789AB', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
   // The longest container name (255) and the longer engine word.
@@ -367,11 +374,12 @@ describe('the table and the sh table', () => {
     const later = Object.keys(WINDOWS_LATER)
     expect([...WINDOWS_SCRIPT_NAMES, ...later].sort()).toEqual([...SCRIPT_NAMES].sort())
     for (const n of WINDOWS_SCRIPT_NAMES) expect(later, n).not.toContain(n)
-    // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1); its L8.3 needs neither
-    // paste stand-in script (a Windows machine takes a picture through its clipboard), and the two say so.
+    // A plan step: lane L8 part 2 added the field read and the account scripts (L8.1). Lane MACP41 (stage 6, 2.1.3-beta.42) took the
+    // two paste stand-in scripts out of the sh table (the holder makes what a picture needs), so no script is left for later.
     // 2.1.3-beta.39 (containers under machines, PR 4): the container script has its Windows entry (Docker Desktop's engine).
-    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
-    for (const [n, why] of Object.entries(WINDOWS_LATER)) expect(why, n).toBe('none needed: a Windows machine takes a picture through its clipboard (L8.3)')
+    expect(Object.keys(WINDOWS_LATER)).toEqual([])
+    expect(SCRIPT_NAMES).not.toContain('standin')
+    expect(SCRIPT_NAMES).not.toContain('wlsock')
     expect(WINDOWS_SCRIPT_NAMES).toContain('container')
     for (const n of ['field', 'accounts', 'account', 'signout']) expect(WINDOWS_SCRIPT_NAMES, n).toContain(n)
     // Part 2 (L5.3, L5.5) has its entries.
@@ -391,6 +399,8 @@ describe('the dispatcher: the table by the machine\'s flavour', () => {
     for (const [n, why] of Object.entries(WINDOWS_LATER)) {
       expect(() => hostScriptCommand(n as never, [N, D, I], { flavour: 'windows' }), n).toThrow(`remote-helper script ${n} has no Windows script in this build (${why})`)
     }
+    // None is left for later since stage 6 of lane MACP41, so a name the sh table lacks is the case that is left.
+    expect(() => hostScriptCommand('standin' as never, [N, D, I], { flavour: 'windows' })).toThrow('remote-helper script standin has no Windows script in this build (unknown)')
   })
 
   it('a Windows machine gets the Windows command, and the status by its outer shell\'s carrier with the exec\'s nonce', () => {
@@ -437,15 +447,19 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // Its fix round: cliread's folder goes on every path (review MINOR 6), files replaces in one step (review NIT 7).
       cliread: ['548938b11ed65515ce43333cdcb227bf16517764461b5c2fa135651fcdc5a8e4', 'f106ffaf4b2d27e5ebf140f780503da9b7534650d59681ad6651dbc9ebeabbd1'],
       files: ['5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634', '5ab8e906e52149b82a4ee20b1d317cf4e5fefce80fd6ec795e88f14feb3a2634'],
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files `files` wrote flat; it starts no helper, so both forms are one text.
+      plugin: ['823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2', '823fc12a95c0561f1bda326daacf7ffddfc63815d004bc49f87f3fe4853291b2'],
       // Its fix round (review MAJOR 1): the loader, whose `J` pins the loaded text too.
-      reads: ['adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453', 'adab2d61556579ad501ba44b8242f6b8aebe2f7ccd571eacf64db58803fab453'],
+      // 2.1.3-beta.42 (SETC42 PR 4): a file that is there and cannot be opened or read is skipped as `mode`, never read as empty.
+      reads: ['4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f', '4fbb1b57e24f9878ed1d7c97692fbb9619d4071efa384c8cb727efb7ad3b0b7f'],
       // Its fix round (review MAJOR 2): a review's read, loaded too.
       reviewread: ['0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd', '0ed52ad158b8792fbabf65b084b09d361c6549c8568ee7d106734c5f9a0c6edd'],
       // Lane L8 part 2: the field read (part 1's open point G1) and the account scripts (step L8.1), these three loaded.
       field: ['929aa3587761a23db8bc57e2cdc68c436a1e5d7328ca9e22aebe287a11182950', '5fb55de0be2f9fe86924a078a6d1bfe2d774d22a35b5636ca52e1c26e296f5dd'],
       accounts: ['a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6', 'a0b7518f43135c98e30caf42157781dbc9610d3eb2bee2047fda03075b105ef6'],
       // Its fix round (review MAJOR): each shared file a copy, its hash recorded beside it; its NIT round: a copy that fails refuses as `cannot-copy`.
-      account: ['22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a', '22f479a4d609b13577a39c0ddb958008c6ef978dd42d43617497d6aa1522940a'],
+      // 2.1.3-beta.42 (SETC42 PR 4, ADR-068): the settings file is written or removed only while it is still what was read (`YH`, AiccWas).
+      account: ['9c209a3b6d0e021e7841ef428784e9a82732f43a0c790664623a4f3cdef176ea', '9c209a3b6d0e021e7841ef428784e9a82732f43a0c790664623a4f3cdef176ea'],
       // Its fix round (review MINOR): a .cmd path refused as the host launch refuses it.
       signout: ['36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803', '36d1ea9ea69cdd55bbac40ef35d178ec71b2fff058861914b65b7aa0744bf803'],
       // 2.1.3-beta.32 (plan D34): the tools mode, through the launcher as version is.
@@ -459,6 +473,9 @@ describe('part 2\'s scripts (L5.3, L5.5)', () => {
       // The review's fix: a state the engine cannot read is no-container (as the sh table's), checked by the read's exit.
       // 2.1.3-beta.39 (lane CPC39): one more fact line, `mac 0` (a Windows machine is never a Mac).
       container: ['2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71', '2fd15a5d59d90d6a7aa3abc6e67ffbc922ba0ef8d177c7f73c71403b38ce3f71'],
+      // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs (the sshd service's start type and whether it runs, powercfg's sleep and hibernate timeouts); it starts no helper, so both forms are one text.
+      // Its review round: the sshd process count, the hibernate timer, and powercfg run by one function for both.
+      setup: ['463be0779cc27552ef268cccbda83483ff35e5fa858985963b8e59e4a1dad2ba', '463be0779cc27552ef268cccbda83483ff35e5fa858985963b8e59e4a1dad2ba'],
     }
     expect(Object.keys(pinned).sort()).toEqual(WINDOWS_SCRIPT_NAMES.filter((n) => n !== 'probe').sort())
     for (const [n, [one, two]] of Object.entries(pinned)) {
@@ -976,6 +993,16 @@ describe('loaded scripts (C3): the fixed loader, and the text it runs', () => {
     expect(lines[at('AiccOne ($ix-1)')]).toContain("if($k -ceq 'home'){$bs=$h;$hm=1}elseif($k -ceq 'cwd'){$bs=$w}elseif($k -ceq 'checkout'){$bs=$ck}")
     // The profile folder by the enum, never by its name as a string (WP1's profile-home guard).
     expect(textOf('reads')).toContain('[Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)')
+  })
+
+  it('a file that is there and cannot be opened or read is said to be there, as the sh table says it, never read as an empty one', () => {
+    const one = textOf('reads').split('\n').find((l) => l.startsWith('function AiccOne('))!
+    expect(one).toContain("}finally{$s.Dispose()}}catch{$y='mode'}};")
+    // A count that fails is no count: GNU wc prints 0 for a read that failed, and 0 bytes would match no hex.
+    expect(scriptText('reads')).toContain('[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=;')
+    // ...and there, a size that cannot be told, or bytes that are not that many, are said the same way.
+    expect(scriptText('reads')).toContain('[ -n "$n" ] || { sk $j mode; return 0; }')
+    expect(scriptText('reads')).toContain('[ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }')
   })
 
   // Lane L8 part 1's fix round (review MAJOR 2): a review's read, the sh

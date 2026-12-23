@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   isControlReportOnly,
   decideContextMenuAction,
@@ -17,7 +17,17 @@ import {
   isCopyChord,
   shouldHandleTerminalPaste,
   isOrdinaryEditable,
+  programPress,
+  pressIsTheApps,
+  isClipboardWrite,
+  hasHighlight,
+  highlightRemoved,
+  pressCopied,
+  watchProgramCopy,
+  PROGRAM_COPY_WAIT_MS,
 } from '../../../src/renderer/utils/terminalInput'
+import { codexDescriptor } from '../../../src/renderer/providers/codex'
+import { claudeDescriptor } from '../../../src/renderer/providers/claude'
 import * as S from '../shared/claude-screens'
 
 describe('isControlReportOnly', () => {
@@ -74,8 +84,9 @@ describe('decideContextMenuAction', () => {
 
   it('non-classic + no selection → menu, never the old unconditional paste', () => {
     // The old "always paste" assumed CC's copy-on-select had already copied.
-    // Nothing in CCC handles OSC 52, so that premise was false — the menu
-    // gives an explicit Paste one click away instead.
+    // Nothing in CCC handled OSC 52 then, and a program's own clipboard calls
+    // are not seen at all, so that premise was false: the menu gives an
+    // explicit Paste one click away instead.
     expect(decide({ classicMode: false })).toBe('menu')
   })
 
@@ -93,6 +104,228 @@ describe('decideContextMenuAction', () => {
     }
     expect(decide({ hasSelection: true, menuKey: false })).toBe('copy')
     expect(decide({ menuKey: false })).toBe('paste')
+  })
+})
+
+// 2.1.3-beta.42 (#854): a program that keeps its own selection copies and pastes on its own
+// right press. The app must not do a second thing on the same click.
+describe('decideContextMenuAction: the program acts on the press', () => {
+  const decide = (over: Partial<Parameters<typeof decideContextMenuAction>[0]> = {}) =>
+    decideContextMenuAction({ hasSelection: false, classicMode: true, mouseTracking: true, ...over })
+
+  it('leaves the click to a program that copies and pastes, when nothing was drawn selected at the press', () => {
+    expect(decide({ press: 'copies-and-pastes' })).toBe('leave')
+    expect(decide({ press: 'copies-and-pastes', highlighted: false })).toBe('leave')
+    expect(decide({ press: 'copies-and-pastes', classicMode: false })).toBe('leave')
+  })
+
+  // With something drawn selected the program may copy it, or ignore this press
+  // (on its prompt, outside the pane that holds the selection): no click may
+  // end with nobody doing anything.
+  it('opens the menu unless the press copied, where something was drawn selected, even if the program also pastes', () => {
+    expect(decide({ press: 'copies-and-pastes', highlighted: true })).toBe('menu-unless-copied')
+    expect(decide({ press: 'copies-and-pastes', highlighted: true, classicMode: false })).toBe('menu-unless-copied')
+    expect(decide({ press: 'nothing', highlighted: true })).toBe('menu')
+    expect(decide({ highlighted: true, mouseTracking: false })).toBe('paste')
+  })
+
+  it('opens the menu after a press only where no copy is seen, for a program that only copies', () => {
+    expect(decide({ press: 'copies' })).toBe('menu-unless-copied')
+    expect(decide({ press: 'copies', classicMode: false })).toBe('menu-unless-copied')
+  })
+
+  it('keeps Shift and an app selection as they were, whatever the program does', () => {
+    for (const press of ['copies', 'copies-and-pastes'] as const) {
+      expect(decide({ press, menuKey: true })).toBe('menu')
+      expect(decide({ press, hasSelection: true })).toBe('copy')
+    }
+  })
+
+  it('changes nothing while the program does not track the mouse, or does neither', () => {
+    for (const press of ['nothing', 'copies', 'copies-and-pastes'] as const) {
+      expect(decide({ press, mouseTracking: false })).toBe('paste')
+      expect(decide({ press, mouseTracking: false, classicMode: false })).toBe('menu')
+    }
+    expect(decide({ press: 'nothing' })).toBe('menu')
+    expect(decide()).toBe('menu')
+  })
+})
+
+describe('programPress: what the assistant\'s own right press does, from what its package declares', () => {
+  const fact = codexDescriptor.rightPress
+  const here = (version: string | undefined, platform: string, over: { modified?: boolean } = {}) =>
+    programPress(fact, { version, platform, anotherMachine: false, ...over })
+
+  it('copies and pastes on this computer on Windows and Linux from 0.158.0', () => {
+    for (const platform of ['win32', 'linux']) {
+      expect(here('0.158.0', platform)).toBe('copies-and-pastes')
+      expect(here('0.179.0', platform)).toBe('copies-and-pastes')
+    }
+  })
+
+  it('only copies on a version between 0.156.0 and 0.158.0, and on macOS at any such version', () => {
+    expect(here('0.156.0', 'win32')).toBe('copies')
+    expect(here('0.157.1', 'linux')).toBe('copies')
+    expect(here('0.158.0', 'darwin')).toBe('copies')
+    expect(here('0.179.0', 'darwin')).toBe('copies')
+  })
+
+  it('does nothing for an older version', () => {
+    expect(here('0.155.1', 'win32')).toBe('nothing')
+    expect(here('0.153.4', 'linux')).toBe('nothing')
+  })
+
+  // A tab a start brought back has no version read: the run may well copy on
+  // this press, so the app watches for it, as on another machine. It does not
+  // take it to paste: an empty press may then do both until a restart.
+  it('only copies, as far as the app knows, on a version it has not read', () => {
+    for (const platform of ['win32', 'linux', 'darwin']) {
+      expect(here(undefined, platform)).toBe('copies')
+      expect(here('', platform)).toBe('copies')
+      expect(here('unknown', platform)).toBe('copies')
+    }
+    expect(here(undefined, 'win32', { modified: true })).toBe('copies')
+  })
+
+  it('only copies on a press with Ctrl, Alt or Meta held, which pastes nothing', () => {
+    expect(here('0.160.0', 'win32', { modified: true })).toBe('copies')
+    expect(here('0.155.1', 'win32', { modified: true })).toBe('nothing')
+  })
+
+  it('only copies on another machine, whatever version this computer has: nothing there pastes this computer\'s clipboard', () => {
+    for (const version of [undefined, '0.155.1', '0.160.0']) {
+      expect(programPress(fact, { version, platform: 'win32', anotherMachine: true })).toBe('copies')
+    }
+  })
+
+  it('does nothing for an assistant that declares no such fact', () => {
+    expect(claudeDescriptor.rightPress).toBeUndefined()
+    expect(programPress(undefined, { version: '9.9.9', platform: 'win32', anotherMachine: false })).toBe('nothing')
+    expect(programPress(undefined, { platform: 'win32', anotherMachine: true })).toBe('nothing')
+  })
+})
+
+describe('pressIsTheApps: a right press the app takes is kept from a program that acts on it', () => {
+  const term = (selection: string, mode = 'any') => ({ getSelection: () => selection, modes: { mouseTrackingMode: mode } })
+  const press = (over: { button?: number; shiftKey?: boolean } = {}) => ({ button: 2, shiftKey: false, ...over })
+
+  it('takes Shift and an app selection from a program that acts, while it tracks the mouse', () => {
+    for (const act of ['copies', 'copies-and-pastes'] as const) {
+      expect(pressIsTheApps(press({ shiftKey: true }), term(''), act)).toBe(true)
+      expect(pressIsTheApps(press(), term('picked'), act)).toBe(true)
+    }
+  })
+
+  it('leaves a plain press, another button, a program that does nothing and no tracking to xterm', () => {
+    expect(pressIsTheApps(press(), term(''), 'copies')).toBe(false)
+    expect(pressIsTheApps(press({ button: 0, shiftKey: true }), term('picked'), 'copies')).toBe(false)
+    expect(pressIsTheApps(press({ shiftKey: true }), term('picked'), 'nothing')).toBe(false)
+    expect(pressIsTheApps(press({ shiftKey: true }), term('picked', 'none'), 'copies')).toBe(false)
+  })
+})
+
+describe('the signs that a press copied', () => {
+  const rows = (...r: Array<[string, string?]>) => r.map(([text, inverse]) => ({ text, ...(inverse === undefined ? {} : { inverse }) }))
+
+  it('reads an OSC 52 write, and not a query', () => {
+    expect(isClipboardWrite('c;aGVsbG8=')).toBe(true)
+    expect(isClipboardWrite('p;aGVsbG8=')).toBe(true)
+    expect(isClipboardWrite(';aGVsbG8=')).toBe(true)
+    expect(isClipboardWrite('c;?')).toBe(false)
+    expect(isClipboardWrite('c;')).toBe(false)
+    expect(isClipboardWrite('aGVsbG8=')).toBe(false)
+  })
+
+  it('knows when anything is drawn highlighted', () => {
+    expect(hasHighlight(rows(['a row', ''], ['other']))).toBe(false)
+    expect(hasHighlight(rows(['a row', '    '], ['other', 'oth']))).toBe(true)
+  })
+
+  it('sees a highlight taken off a row whose text is unchanged', () => {
+    const before = rows(['$ one two', '  one    '], ['below', ''])
+    expect(highlightRemoved(before, rows(['$ one two', ''], ['below', '']))).toBe(true)
+    // Part of it gone counts too.
+    expect(highlightRemoved(before, rows(['$ one two', '  o'], ['below']))).toBe(true)
+  })
+
+  it('does not count a highlight that stays, one that grows, or a row that changed under it', () => {
+    const before = rows(['$ one two', '  one'])
+    expect(highlightRemoved(before, before)).toBe(false)
+    expect(highlightRemoved(before, rows(['$ one two', '  one two']))).toBe(false)
+    expect(highlightRemoved(before, rows(['a new line', '']))).toBe(false)
+    expect(highlightRemoved(before, [])).toBe(false)
+    expect(highlightRemoved(rows(['plain']), rows(['plain']))).toBe(false)
+  })
+
+  it('counts either sign: a clipboard write, or the highlight gone', () => {
+    const lit = rows(['copy me', 'copy'])
+    const off = rows(['copy me', ''])
+    expect(pressCopied({ writes: 0, rows: lit }, { writes: 1, rows: lit })).toBe(true)
+    expect(pressCopied({ writes: 3, rows: lit }, { writes: 3, rows: off })).toBe(true)
+    expect(pressCopied({ writes: 3, rows: lit }, { writes: 3, rows: lit })).toBe(false)
+  })
+})
+
+describe('watchProgramCopy: how long the menu waits for a sign', () => {
+  const lit = [{ text: 'copy me', inverse: 'copy' }]
+  const off = [{ text: 'copy me', inverse: '' }]
+  const at = { writes: 0, rows: lit }
+
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  const run = (promise: Promise<boolean>) => {
+    const out: { done: boolean; copied?: boolean } = { done: false }
+    void promise.then((copied) => { out.done = true; out.copied = copied })
+    return out
+  }
+
+  it('answers at once when the sign is already there', async () => {
+    const out = run(watchProgramCopy(at, () => ({ writes: 1, rows: lit }), 400))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(out).toEqual({ done: true, copied: true })
+  })
+
+  it('answers at once, no copy, when nothing was drawn selected at the press', async () => {
+    const out = run(watchProgramCopy({ writes: 0, rows: off }, () => ({ writes: 0, rows: off }), 400))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(out).toEqual({ done: true, copied: false })
+  })
+
+  it('answers when the sign comes, and no copy when the wait runs out', async () => {
+    let writes = 0
+    const came = run(watchProgramCopy(at, () => ({ writes, rows: lit }), 400))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(came.done).toBe(false)
+    writes = 1
+    await vi.advanceTimersByTimeAsync(50)
+    expect(came).toEqual({ done: true, copied: true })
+    const none = run(watchProgramCopy(at, () => ({ writes: 0, rows: lit }), 400))
+    await vi.advanceTimersByTimeAsync(375)
+    expect(none.done).toBe(false)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(none).toEqual({ done: true, copied: false })
+  })
+
+  // The wait is bounded by the clock, not by a count of timer rounds: on a busy
+  // computer a 25 ms timer comes late, and a counted wait ran well past the
+  // time the menu is said to wait at most.
+  it('ends when its time is up, however late the timers come', async () => {
+    let clock = 0
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    try {
+      // Every read of the screen comes 100 ms after the last, not 25.
+      const out = run(watchProgramCopy(at, () => { clock += 100; return at }, 400))
+      await vi.advanceTimersByTimeAsync(150)
+      expect(out).toEqual({ done: true, copied: false })
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('waits longer for a machine than for this computer, and neither by more than a second', () => {
+    expect(PROGRAM_COPY_WAIT_MS.anotherMachine).toBeGreaterThan(PROGRAM_COPY_WAIT_MS.here)
+    expect(PROGRAM_COPY_WAIT_MS.anotherMachine).toBeLessThanOrEqual(1000)
   })
 })
 
@@ -186,6 +419,12 @@ describe('resolveContextMenuIntent (the term.modes and buffer wiring)', () => {
           },
     }
   }
+
+  it('hands on whether the program drew something selected at the press', () => {
+    const tracking = fakeTerm({ mouseTrackingMode: 'any' })
+    expect(resolveContextMenuIntent(tracking, true, CURSOR, false, 'copies-and-pastes').action).toBe('leave')
+    expect(resolveContextMenuIntent(tracking, true, CURSOR, false, 'copies-and-pastes', true).action).toBe('menu-unless-copied')
+  })
 
   it('maps a mouse-tracking terminal (no selection) to the menu, not a paste', () => {
     expect(resolveContextMenuIntent(fakeTerm({ mouseTrackingMode: 'any' }), true, CURSOR).action).toBe('menu')

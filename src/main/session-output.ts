@@ -30,6 +30,8 @@
  *     decides what a feed does: one that reads no screen does nothing, one
  *     that reads its holder's screen parses nothing);
  *  7. the send.
+ * With step 6, one call of the registered screen watch (question-watch.ts,
+ * #861): a look at whether the session is watched; its read happens later.
  *
  * A feed's throw (step 5 or 6) is the feed's own: the chunk still reaches the
  * window. The bytes sent, their order and their timing are each caller's as
@@ -65,6 +67,14 @@ export type SessionOutputWatchdogFeed = (sessionId: string, data: string) => voi
  *  Until a feed is registered nothing is fed, as with no Watchdog. */
 let watchdogFeed: SessionOutputWatchdogFeed | null = null
 
+/** Registered by question-watch.ts as it loads, so this module loads nothing
+ *  more (#861): told of each chunk a session's terminal shows. */
+let screenWatch: ((sessionId: string) => void) | null = null
+
+export function setSessionOutputScreenWatch(watch: ((sessionId: string) => void) | null): void {
+  screenWatch = watch
+}
+
 /** Registers the Watchdog's feed, and gives back the one it replaces (so a
  *  test can put it back). */
 export function setSessionOutputWatchdog(feed: SessionOutputWatchdogFeed | null): SessionOutputWatchdogFeed | null {
@@ -98,9 +108,8 @@ export interface SessionOutputRoute {
    *  fed or sent. Set by a run whose `prepare` answers queries in main: a
    *  chunk that held only an answered query is not output. Unset (the usual
    *  SSH path's sentinel strip), the empty chunk is still counted and sent,
-   *  as it was before this pipeline: the renderer stamps a tab's activity
-   *  from every chunk it gets (activeStore), so dropping it would change
-   *  when an SSH tab reads as active. */
+   *  as it was before this pipeline. The renderer's working mark no longer
+   *  counts an empty chunk (activeStore, #860). */
   readonly dropEmpty?: boolean
   /** The run's screen, as its provider's package reads it
    *  (SessionProvider.runScreen). Absent: a tab that runs no provider's CLI
@@ -155,6 +164,7 @@ export function emitSessionOutput(
     if (route.screen) {
       try { route.screen.feed(sessionId, data) } catch { /* the package's own; the chunk still goes */ }
     }
+    try { screenWatch?.(sessionId) } catch { /* the watch's own; the chunk still goes */ }
   }
   win.webContents.send(ptyDataChannel(sessionId), data)
   return data

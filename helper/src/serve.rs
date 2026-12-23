@@ -120,7 +120,7 @@
 //! Hook kinds (from 2.1.3-beta.18): a `term.launch` may declare the hook kinds
 //! its session takes (`hookKinds`); a `hook.event` of any other kind is then
 //! `bad-field`. A launch that declares none, and a holder not yet launched,
-//! take the nine the app injects into a Claude Code session, as before.
+//! take those the app injects into a Claude Code session.
 //!
 //! The status line (capability `status`, from 2.1.3-beta.18): any connection
 //! that acked `status` may post the session's status (`status.set`, answered
@@ -221,12 +221,15 @@
 //! another step holds it, the session has no figure that time. It is
 //! read-only, as the report is.
 
+use crate::codex_status;
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::health;
 use crate::hello::{self, Hello, PROTO_VERSIONS};
 use crate::holder::{lock, HookEvent, HookQueue, Holder, Stamp};
 use crate::json::Value;
+use crate::limits;
 use crate::paste::{self, Upload};
+use crate::picture;
 use crate::pids;
 use crate::pty::SpawnOptions;
 use crate::request::{self, Allowed, Launch, Refusal, Request, MAX_MCP_TO_APP};
@@ -282,14 +285,27 @@ pub const APP_CAP: &str = "app";
 /// and an ack of it changes nothing.
 #[cfg(target_os = "linux")]
 pub const WAYLAND_CAP: &str = crate::wayland::CAP;
-/// The capability that says the holder puts a picture `file.put` stored on
-/// its window station's clipboard, where its CLI reads it (from
-/// 2.1.3-beta.30, Windows only; plan step L4.6, ADR-032 R1 and PR4;
-/// `hostclip.rs`). An app reads it from the hello and takes a tab's image
-/// paste only from a holder that offers it; it need not ack it, and an ack
-/// of it changes nothing.
-#[cfg(windows)]
-pub const CLIPBOARD_CAP: &str = crate::hostclip::CAP;
+/// The capability that says the holder's system part of the session's
+/// picture is complete (from helper 0.5.0, lane MACP41; `picture.rs`):
+/// `file.stored` then means the picture is where the session's assistant
+/// reads it (a Mac's holder keeps the turn on a shared clipboard; a Windows
+/// holder has put it on its window station's clipboard, and removed the
+/// file). An app reads it from the hello and may drop its own choice by
+/// system; it need not ack it, and an ack of it changes nothing. Offered on a
+/// Mac, from stage 4 on Windows, where it took the place of `clipboard`
+/// (2.1.3-beta.30 to beta.41), and from stage 6 on Linux, where it took the
+/// place of `wayland` (2.1.3-beta.25 to beta.41).
+pub const PICTURE_CAP: &str = picture::CAP;
+/// The one capability each system offers for its own part of the picture,
+/// at the same place in `HOLDER_CAPS` on every system: `picture` on all three
+/// of them since stage 6 (Linux offered `wayland` there before, the Codex
+/// socket). The helper is built for those three systems only, and
+/// `picture::OFFERED` is true on exactly those (a build for any other system
+/// stops here, so it never claims what it cannot do).
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+pub const SYSTEM_CAP: &str = PICTURE_CAP;
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+compile_error!("the helper is built for Linux, macOS and Windows: another system has no part in picture.rs and no capability of its own in HOLDER_CAPS");
 /// The capability that allows the session's sudo asks (from 2.1.3-beta.26;
 /// `sudo.rs`): `sudo.ask` from a connection that acked it
 /// without `local` (the asker mode's), passed to the connection attached to
@@ -311,6 +327,11 @@ pub const HEALTH_CAP: &str = health::CAP;
 /// acked it, with or without `local`, answered `usage.report`. It is
 /// read-only: it changes nothing in the session.
 pub const USAGE_CAP: &str = usage::CAP;
+/// The capability that allows the limits read (from helper 0.5.0, PARI42 PR
+/// 8; `limits.rs`): `limits.read` from a connection that acked it, with or
+/// without `local`, answered `limits.report`. It is read-only: it changes
+/// nothing in the session.
+pub const LIMITS_CAP: &str = limits::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -326,25 +347,25 @@ pub const USAGE_CAP: &str = usage::CAP;
 /// for the session's pictures, on every system; the app acks it only on the
 /// connection of a helper tab on a remote machine. From 2.1.3-beta.24 it
 /// offers `app` after it: it takes `appPid` in a launch and an attach
-/// (`APP_CAP`). From 2.1.3-beta.25, on Linux only, it offers `wayland` last:
-/// it takes `wayland` in a launch (`WAYLAND_CAP`). From 2.1.3-beta.26 it
+/// (`APP_CAP`). From 2.1.3-beta.25 to beta.41, on Linux only, it offered
+/// `wayland` last: it took `wayland` in a launch (`WAYLAND_CAP`; the launch's
+/// member is still read, and an app of before still sends it). From 2.1.3-beta.26 it
 /// offers `sudo` last, on every system: the session's sudo asks (`SUDO_CAP`).
-/// From 2.1.3-beta.30, on Windows only, it offers `clipboard` where Linux
-/// offers `wayland`, before `sudo`: it puts a stored picture on its window
-/// station's clipboard (`CLIPBOARD_CAP`). From 2.1.3-beta.31 it offers
+/// From 2.1.3-beta.30 to beta.41, on Windows only, it offered `clipboard`
+/// where Linux offers `wayland`, before `sudo`: it put a stored picture on its
+/// window station's clipboard. From 2.1.3-beta.31 it offers
 /// `inbox` last, on every system: the session's canvas decisions
 /// (`INBOX_CAP`); the hook mode acks it beside `hooks`
 /// (`hook::INBOX_ACK_CAPS`). From helper 0.3.0 (2.1.3-beta.32) it offers
 /// `health` last, on every system: the holder's own report (`HEALTH_CAP`);
 /// no helper mode acks it. From helper 0.4.0 (2.1.3-beta.36) it offers
 /// `usage` last, on every system: the usage read (`USAGE_CAP`); no helper
-/// mode acks it.
-#[cfg(target_os = "linux")]
-pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, WAYLAND_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
-#[cfg(windows)]
-pub const HOLDER_CAPS: [&str; 15] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, CLIPBOARD_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
-#[cfg(not(any(target_os = "linux", windows)))]
-pub const HOLDER_CAPS: [&str; 14] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP];
+/// mode acks it. From helper 0.5.0 (lane MACP41) one list serves every
+/// system: the system's own capability (`SYSTEM_CAP`: `picture` on a Mac,
+/// from its stage 4 on Windows and from its stage 6 on Linux) is at index 10,
+/// before `sudo`, and it offers `limits` last, the limits read
+/// (`LIMITS_CAP`); no helper mode acks it.
+pub const HOLDER_CAPS: [&str; 16] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -386,6 +407,21 @@ pub const TOUCH_EVERY_TEST: Duration = Duration::from_secs(2);
 pub const TOUCH_EVERY: Duration = if cfg!(debug_assertions) { TOUCH_EVERY_TEST } else { TOUCH_EVERY_RELEASE };
 /// How long an end waits for a launch in progress to put its holder in place.
 const LAUNCH_WAIT: Duration = Duration::from_secs(30);
+/// The longest the end of a session waits for the store's lock before it
+/// removes its record without it (#833): half the app's 10 s for a reply
+/// (`REPLY_TIMEOUT_MS`). The end's other waits (a launch in progress, a picture
+/// writer, a program that ignores the hang-up, output an attached connection
+/// does not read) come before it and are on top of it, so with those and a lock
+/// that stays held the answer can still pass the app's 10 s. Every other use of
+/// the lock waits `store::LOCK_WAIT`, but a record's write back
+/// (`WRITE_BACK_LOCK_WAIT`).
+const END_LOCK_WAIT: Duration = Duration::from_secs(5);
+/// The longest the write back of a record (`restore_record`) waits for the
+/// store's lock: it holds the record meanwhile, and an end asked then waits for
+/// the record before its own `END_LOCK_WAIT`, so the two stay inside the app's
+/// time for a reply (#833).
+#[cfg(unix)]
+const WRITE_BACK_LOCK_WAIT: Duration = Duration::from_secs(4);
 /// How often the clock looks whether the app process that launched a clock
 /// holder still runs, while nobody is attached (`AppProcess`): once it is
 /// gone, the holder ends at most this much later than its away time after
@@ -593,14 +629,20 @@ impl Conn {
     }
 
     fn send_error(&self, re: Option<u64>, code: &str, text: &str) -> io::Result<()> {
+        self.send_error_why(re, code, text, None)
+    }
+
+    /// An `error`, with the closed word `why` after its text when it has one
+    /// (only `no-reader` does).
+    fn send_error_why(&self, re: Option<u64>, code: &str, text: &str, why: Option<&str>) -> io::Result<()> {
         // Counted whether or not the write goes through: the report says
         // how often the holder refused or gave up, not what the app read.
         self.errors.fetch_add(1, Ordering::SeqCst);
-        self.send_json(hello::error_message(re, code, text))
+        self.send_json(hello::error_message_why(re, code, text, why))
     }
 
     fn refuse(&self, r: &Refusal) -> io::Result<()> {
-        self.send_error(r.re, r.code, &r.text)
+        self.send_error_why(r.re, r.code, &r.text, r.why)
     }
 
     /// Terminal bytes on channel 1, at most 64 KiB a frame.
@@ -639,7 +681,7 @@ struct State {
     /// The program's exit code (if it has one), once the session has ended.
     ended: Option<Option<i32>>,
     /// The hook kinds the session takes, as its launch declared them
-    /// (`hookKinds`), from the moment a launch is taken; None: the nine.
+    /// (`hookKinds`), from the moment a launch is taken; None: the app's own.
     hook_kinds: Option<Vec<String>>,
     /// The session's launch asked for its inbox (`inbox`, from
     /// 2.1.3-beta.31), from the moment the launch is taken.
@@ -897,6 +939,19 @@ struct Serve {
     paste_dir: Option<PathBuf>,
     /// One picture at a time for the session.
     paste_slot: paste::Slot,
+    /// The turn on the account's clipboard, where one is shared (a Mac;
+    /// `picture.rs`, from helper 0.5.0): its lock is in the run folder, and
+    /// its clock step is the clock thread's.
+    turn: Arc<picture::Turn>,
+    /// What the system made for the session's reader at launch (`prepare`):
+    /// the closed word `no-reader` carries when it could not be made. Taken
+    /// alone, never with another lock held.
+    picture_why: Mutex<Option<picture::Why>>,
+    /// How the session's assistant reads a picture (the launch's `pictures`),
+    /// kept for the one rule that depends on it (Linux: a session that reads
+    /// the clipboard itself, through the socket, takes a PNG only). Taken
+    /// alone, never with another lock held.
+    picture_reader: Mutex<Option<picture::Reader>>,
     /// The app process that keeps a clock holder past its away time
     /// (`AppProcess`): set by the launch that started its program with an
     /// `appPid`, and set again by each attach taken that names one
@@ -928,6 +983,11 @@ struct Serve {
     /// When the holder began serving: the start of the steady clock a usage
     /// report's `at` counts from (`usage.rs`, from helper 0.4.0).
     began: Instant,
+    /// The look at a Codex session's file while a turn runs
+    /// (`codex_status::Watch`, from helper 0.5.0): set by a launch that asked
+    /// for its status from that file. Taken alone, never with another lock
+    /// held.
+    turn_watch: Mutex<Option<codex_status::Watch>>,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -964,6 +1024,37 @@ impl Drop for Forwarding {
 enum Flow {
     Continue,
     Close,
+}
+
+/// A build with debug assertions only, the one `cargo test` runs: an attach
+/// waits here, after its reply and replay and before its connection takes hook
+/// events and tool streams, while the file `AICC_HELPER_ATTACH_GATE` names is
+/// there (30 s at the most), so a test can act in that gap (#842). A release
+/// build does nothing, whatever the environment says.
+fn debug_attach_gate() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Some(gate) = std::env::var_os("AICC_HELPER_ATTACH_GATE").map(PathBuf::from) else {
+        return;
+    };
+    let until = Instant::now() + Duration::from_secs(30);
+    while gate.exists() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A build with debug assertions only, the one `cargo test` runs: an end makes
+/// the file `AICC_HELPER_END_SIGN` names just before it removes its record, so
+/// a test can act while the end is in that removal (#833). A release build does
+/// nothing, whatever the environment says.
+fn debug_end_sign() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    if let Some(sign) = std::env::var_os("AICC_HELPER_END_SIGN") {
+        let _ = std::fs::write(sign, b"");
+    }
 }
 
 fn reply(t: &str, re: u64, more: Vec<(&str, Value)>) -> Value {
@@ -1172,6 +1263,8 @@ struct Asked {
     health: bool,
     /// `usage` (from helper 0.4.0): the usage read.
     usage: bool,
+    /// `limits` (from helper 0.5.0): the limits read.
+    limits: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1179,7 +1272,7 @@ struct Asked {
 /// them. Returns what the ack allowed (`local`, `hooks`, `mcp`, `screen`), and
 /// what else it asked for (`Asked`).
 fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
-    let bad = |code: &'static str, text: &str| Err(Refusal { code, re: None, text: text.to_string() });
+    let bad = |code: &'static str, text: &str| Err(Refusal { code, re: None, text: text.to_string(), why: None });
     match v.get("t").and_then(Value::as_str) {
         Some("hello.ack") => {}
         Some(_) => return bad(request::CODE_UNKNOWN_TYPE, "the first message must be hello.ack"),
@@ -1217,6 +1310,7 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
             inbox: seen.contains(&INBOX_CAP),
             health: seen.contains(&HEALTH_CAP),
             usage: seen.contains(&USAGE_CAP),
+            limits: seen.contains(&LIMITS_CAP),
         },
     ))
 }
@@ -1468,19 +1562,19 @@ impl Serve {
         let asked = {
             let st = lock(&self.state);
             if st.attached.as_ref().map(|a| a.id) != Some(conn.id) {
-                return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string() });
+                return Err(Refusal { code: request::CODE_NOT_CONNECTED, re, text: "only the connection attached to the terminal uses the session's inbox".to_string(), why: None });
             }
             st.inbox
         };
         if !asked {
-            return Err(Refusal { code: request::CODE_BAD_FIELD, re, text: "this session's launch did not ask for the inbox".to_string() });
+            return Err(Refusal { code: request::CODE_BAD_FIELD, re, text: "this session's launch did not ask for the inbox".to_string(), why: None });
         }
         let answer = {
             let mut items = lock(&self.inbox);
             match frame {
                 inbox::AppFrame::Put { id, key, line } => {
                     if items.put(&key, &line).is_err() {
-                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string() });
+                        return Err(Refusal { code: request::CODE_BUSY, re, text: "the session's inbox holds 32 items; take one back first".to_string(), why: None });
                     }
                     inbox::state_message(Some(id), &items)
                 }
@@ -1926,7 +2020,7 @@ impl Serve {
             _ => None,
         };
         match refused {
-            Some((code, text)) => Err(Refusal { code, re: None, text: text.to_string() }),
+            Some((code, text)) => Err(Refusal { code, re: None, text: text.to_string(), why: None }),
             None => Ok(req),
         }
     }
@@ -2023,12 +2117,28 @@ impl Serve {
         while lock(&self.state).launching && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+        // A writer this holder started is ended and waited for before the
+        // process goes, so the turn the system frees at its end is never
+        // freed under a writer that could still write (`picture.rs`).
+        self.turn.end_writers(Duration::from_secs(2));
         let code = self.holder().and_then(|h| h.end());
         // The output the program gave up before its end goes out first. A
         // connection too slow for that loses the rest of it.
         let deadline = Instant::now() + transport::WRITE_TIMEOUT + Duration::from_secs(1);
         while self.forwarders.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
+        }
+        // The record goes before anyone is told the session ended (#833): the
+        // app removes the session's folder once it hears, and keeps it while
+        // the record is there. The store's lock is waited for at most
+        // `END_LOCK_WAIT`, and the record is removed without it after that.
+        // Done before `ended` is set, so a `term.end` that comes meanwhile
+        // waits in `enders` and is answered with the rest.
+        {
+            // A change being written finishes first, and none follows (`ending`).
+            let _record = lock(&self.record);
+            debug_end_sign();
+            store::remove_within(&self.opts.store, &self.opts.sid, std::process::id(), END_LOCK_WAIT);
         }
         let (enders, attached) = {
             let mut st = lock(&self.state);
@@ -2072,11 +2182,6 @@ impl Serve {
                 drop(live);
                 told.push(a);
             }
-        }
-        {
-            // A change being written finishes first, and none follows (`ending`).
-            let _record = lock(&self.record);
-            store::remove(&self.opts.store, &self.opts.sid, std::process::id());
         }
         self.listener.remove();
         #[cfg(unix)]
@@ -2122,6 +2227,11 @@ impl Serve {
             // (`health::SAMPLE_EVERY`): this process's CPU time and memory.
             // The meter's lock is taken alone.
             self.health.tick();
+            // A Codex turn running: its session file looked at (`codex_status`).
+            self.codex_look();
+            // The picture's turn lapses 30 s after `file.stored` unless the
+            // app ended it (`picture.rs`).
+            self.turn.tick(Instant::now());
             // A clock holder nobody is attached to: once a second, does that
             // app process still run? Looked at outside both locks: the app
             // lock is held only to copy the process, the state lock only to
@@ -2186,6 +2296,40 @@ impl Serve {
         }
     }
 
+    /// While a Codex turn runs, look at its session file every
+    /// `codex_status::LOOK_EVERY`, and post what it says when its size
+    /// changed, and once more after the turn's `Stop`. The file is read on a
+    /// thread of its own, so a slow disk never holds the clock.
+    fn codex_look(self: &Arc<Self>) {
+        let due = match lock(&self.turn_watch).as_mut() {
+            Some(watch) => watch.due(Instant::now()),
+            None => None,
+        };
+        let Some((named, turn)) = due else { return };
+        let started = lock(&self.record).started;
+        let serve = Arc::clone(self);
+        let looked = thread::Builder::new().spawn(move || {
+            let len = codex_status::file_len(&named);
+            let read = lock(&serve.turn_watch).as_mut().is_some_and(|watch| watch.looked_at(len));
+            if read {
+                if let Some(status) = codex_status::status_of(&named, Some(started), codex_status::Look::Whole) {
+                    // Posted under the watch's lock, and only while no Stop and no
+                    // new turn has come since the look was taken: each posts a
+                    // newer status, which this one must not follow.
+                    let watch = lock(&serve.turn_watch);
+                    if watch.as_ref().is_some_and(|watch| watch.still(turn)) {
+                        let _ = serve.post_status(status);
+                    }
+                }
+            }
+        });
+        if looked.is_err() {
+            if let Some(watch) = lock(&self.turn_watch).as_mut() {
+                watch.looked_at(None);
+            }
+        }
+    }
+
     /// Mark the endpoint as used now (`Listener::touch`): the socket bound
     /// again, if there is one, else the first. The data-control socket's
     /// short name in the run folder, when it has one, is marked with it.
@@ -2244,15 +2388,16 @@ impl Serve {
 
     /// Write the record back if it is gone (list mode removes a record whose
     /// socket it cannot find). Under the record's lock, then the store's (the
-    /// order an end takes them in); a record another holder wrote meanwhile
-    /// is left alone.
+    /// order an end takes them in), waiting for the store's up to
+    /// `WRITE_BACK_LOCK_WAIT`; a record another holder wrote meanwhile is left
+    /// alone.
     #[cfg(unix)]
     fn restore_record(&self) {
         let mut rec = lock(&self.record);
         if self.ending.load(Ordering::SeqCst) {
             return;
         }
-        let _store = match store::lock(&self.opts.store) {
+        let _store = match store::lock_within(&self.opts.store, WRITE_BACK_LOCK_WAIT) {
             Ok(l) => l,
             Err(_) => return,
         };
@@ -2389,7 +2534,7 @@ impl Serve {
     /// refusal comes before a byte is taken.
     fn begin_put(&self, conn: &Conn, put: paste::Put) -> Result<Upload, Refusal> {
         let re = Some(put.id);
-        let refused = |code: &'static str, text: &str| Refusal { code, re, text: text.to_string() };
+        let refused = |code: &'static str, text: &str| Refusal { code, re, text: text.to_string(), why: None };
         {
             let st = lock(&self.state);
             if st.ending {
@@ -2403,8 +2548,58 @@ impl Serve {
             }
         }
         let dir = self.paste_dir.as_deref().ok_or_else(|| refused(frame::CODE_IO, "the session's picture folder cannot be named"))?;
+        if picture::OFFERED {
+            // The picture's own system part (`picture.rs`): ready (`no-reader`,
+            // `signed-out`), then the session's slot.
+            let prepared = *lock(&self.picture_why);
+            picture::ready(re, prepared)?;
+            // Linux: the socket Codex reads serves a PNG only, so a session that reads the clipboard itself
+            // takes no JPEG, said before a byte (the app sends one only for a PNG over the cap, and says "too large").
+            if picture::KEEPS && *lock(&self.picture_reader) == Some(picture::Reader::Clipboard) && matches!(paste::picture_name(&put.name), Some((_, paste::Kind::Jpeg))) {
+                return Err(refused(request::CODE_WRONG_TYPE, "this session's assistant reads a PNG only"));
+            }
+        }
         let slot = self.paste_slot.take().ok_or_else(|| refused(request::CODE_BUSY, "a picture is being sent in this session already: one at a time"))?;
+        if picture::UNNAMED {
+            // A Mac: the turn on the account's clipboard (`busy`), then an
+            // upload that never has a name.
+            let ticket = self.turn.take(conn.id, put.id)?;
+            return Upload::begin_unnamed(put, dir, slot, ticket);
+        }
         Upload::begin(put, dir, slot)
+    }
+
+    /// The last byte of a picture is in: stored in its folder (Linux today),
+    /// or, where the holder keeps no name for it (a Mac), put on the
+    /// clipboard by the writer, which is waited for and counted so the turn is
+    /// not freed under it, or (Windows) stored for its writer, which puts it
+    /// on the clipboard and is waited for and counted the same way, and then
+    /// removed. The answer to the `file.put`, and with a Mac's the turn's
+    /// ticket, which the caller settles once the answer is written
+    /// (`picture_chunk`).
+    fn finish_upload(&self, u: Upload) -> Result<(Value, Option<picture::Ticket>), Refusal> {
+        let id = u.id;
+        if picture::UNNAMED {
+            let turn = &self.turn;
+            return u
+                .finish_unnamed(|file, kind| {
+                    let guard = turn.writer();
+                    picture::deliver(file, kind, &guard)
+                })
+                .map(|d| (paste::stored_message(id, &d.sha), d.ticket));
+        }
+        if picture::KEEPS {
+            // Linux: the file stays where the session's scripts and socket read it, after its first bytes
+            // were checked against its name's type; nothing is delivered and nothing is removed here.
+            return u.finish_kept().map(|sha| (paste::stored_message(id, &sha), None));
+        }
+        if picture::OFFERED {
+            // The guard lives until the file is removed: the holder's end
+            // stops the writer and waits for this to be over.
+            let guard = self.turn.writer();
+            return u.finish_removed(|path| picture::deliver_stored(path, &guard)).map(|sha| (paste::stored_message(id, &sha), None));
+        }
+        u.finish().map(|sha| (paste::stored_message(id, &sha), None))
     }
 
     /// One chunk of the picture `conn` is sending: raw bytes on the paste
@@ -2431,10 +2626,7 @@ impl Serve {
         let answer = match taken {
             Ok(false) => return Flow::Continue,
             Ok(true) => match upload.take() {
-                Some(u) => {
-                    let id = u.id;
-                    u.finish().map(|sha| paste::stored_message(id, &sha))
-                }
+                Some(u) => self.finish_upload(u),
                 None => return Flow::Continue,
             },
             Err(r) => {
@@ -2444,8 +2636,21 @@ impl Serve {
             }
         };
         match answer {
-            Ok(stored) => {
-                let _ = conn.send_json(stored);
+            Ok((stored, ticket)) => {
+                // The turn is kept for the key only when the app can have got
+                // `file.stored`: it is settled after the answer is written, by
+                // whether it was. A link cut meanwhile means no key and no
+                // `file.done` will come, so the turn ends with the writer. A
+                // `file.done` of this connection is read after this returns,
+                // so it cannot come before the turn is settled.
+                let sent = conn.send_json(stored).is_ok();
+                if let Some(ticket) = ticket {
+                    if sent {
+                        ticket.stored(Instant::now());
+                    } else {
+                        ticket.failed(Instant::now());
+                    }
+                }
                 Flow::Continue
             }
             Err(r) => {
@@ -2471,7 +2676,7 @@ impl Serve {
             Some(f) => f,
             None => return,
         };
-        let (allowed, pictures, asks_sudo, asks_health, asks_usage) = match &first.body {
+        let (allowed, pictures, asks_sudo, asks_health, asks_usage, asks_limits) = match &first.body {
             Body::Json(v) if first.channel == 0 => match check_ack(v) {
                 Ok((allowed, asked)) => {
                     conn.away.store(asked.away, Ordering::SeqCst);
@@ -2482,7 +2687,7 @@ impl Serve {
                     // `inbox` beside `local`: the inbox frames, while it is
                     // the attached connection (`inbox_app`).
                     conn.inbox.store(asked.inbox && allowed.local, Ordering::SeqCst);
-                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health, asked.usage)
+                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health, asked.usage, asked.limits)
                 }
                 Err(r) => {
                     let _ = conn.refuse(&r);
@@ -2570,6 +2775,26 @@ impl Serve {
                         let _ = conn.send_error(None, frame::CODE_BAD_FRAME, "a control message off channel 0");
                         return;
                     }
+                    // The app's word that a picture's turn may end (`file.done`,
+                    // from helper 0.5.0): no answer. It counts only from the
+                    // connection that sent the picture, for that picture
+                    // (`Turn::done`), and where there is no turn it changes
+                    // nothing. Without `paste` acked it is a type the
+                    // connection does not allow, below.
+                    if pictures && v.get("t").and_then(Value::as_str) == Some(picture::DONE) {
+                        match picture::parse_done(&v) {
+                            Ok(put) => {
+                                self.turn.done(conn.id, put, Instant::now());
+                            }
+                            Err(r) => {
+                                let _ = conn.refuse(&r);
+                                if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                    return;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     // A picture (`paste`): its request is read here, since its
                     // upload is this connection's own. Without `paste` acked
                     // it is a type the connection does not allow, below.
@@ -2641,6 +2866,26 @@ impl Serve {
                         }
                         continue;
                     }
+                    // The limits read (`limits`, helper 0.5.0, PARI42 PR 8):
+                    // read here, only on a connection that acked `limits`,
+                    // with or without `local`. It is read and answered before
+                    // the next frame of this connection is read, so a
+                    // connection has one read in flight at most.
+                    if asks_limits && t == Some(limits::READ) {
+                        match limits::parse_read(&v) {
+                            Ok((id, file)) => {
+                                let answer = limits::read(&file);
+                                let _ = conn.send_json(limits::report_message(id, limits::now_ms(), &answer));
+                            }
+                            Err(r) => {
+                                let _ = conn.refuse(&r);
+                                if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                    return;
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     // The session's canvas decisions (`inbox`, 2.1.3-beta.31):
                     // the app's `inbox.put`, `inbox.take` and `inbox.list` are
                     // read here, only on a connection that acked `inbox`
@@ -2669,7 +2914,7 @@ impl Serve {
                         continue;
                     }
                     // A hook event is read against the kinds the session's
-                    // launch declared (the nine when it declared none).
+                    // launch declared (the app's own when it declared none).
                     let declared = if v.get("t").and_then(Value::as_str) == Some("hook.event") { lock(&self.state).hook_kinds.clone() } else { None };
                     match request::parse_in_session(&v, allowed, declared.as_deref()).and_then(|req| self.admit(conn, req)) {
                         Ok(req) => {
@@ -2737,6 +2982,9 @@ impl Serve {
                 // connection that ends without saying it printed them puts
                 // them back (`disconnected`), and so does a session that is
                 // ending, which queues nothing.
+                if let Some(watch) = lock(&self.turn_watch).as_mut() {
+                    watch.hook(&kind, &payload, Instant::now());
+                }
                 let may_offer = conn.inbox.load(Ordering::SeqCst) && inbox::is_main_turn_end(&kind, &payload);
                 let offer = if may_offer { self.offer_inbox(conn) } else { Vec::new() };
                 match self.post_hook(kind, payload, bytes, spent) {
@@ -2884,12 +3132,37 @@ impl Serve {
             st.hook_kinds = l.hook_kinds.clone();
             st.inbox = l.inbox;
         }
-        // A launch that asked for the data-control socket: the socket made and
-        // served first, and the two variables in the program's environment.
+        // What this system makes for the session's reader (`pictures`): on
+        // Linux, for a program reader, the stand-in's scripts (and with
+        // `programs-path` `bin` first on the program's PATH).
+        #[allow(unused_mut)]
+        let mut env = l.env;
+        // The store is kept on Linux only (the data-control socket and the scripts are named from it).
         #[cfg(target_os = "linux")]
-        let (env, wayland) = self.launch_env(l.env, l.wayland);
+        let store = self.store_path.as_deref();
         #[cfg(not(target_os = "linux"))]
-        let env = l.env;
+        let store = None;
+        #[allow(unused_mut)]
+        let mut why = picture::prepare(l.pictures, store, &self.opts.sid, &mut env);
+        // A launch that asked for the data-control socket, or whose assistant
+        // reads the clipboard itself (`pictures` `clipboard`, which is given
+        // the same socket): the socket made and served first, and the two
+        // variables in the program's environment. The reply names `wayland`
+        // only for a launch that asked for it; a clipboard reader's socket
+        // that could not be made is the reason the session has no pictures.
+        #[cfg(target_os = "linux")]
+        let (env, wayland) = {
+            let clipboard = l.pictures == Some(picture::Reader::Clipboard);
+            let (env, word) = self.launch_env(env, l.wayland || clipboard);
+            if clipboard {
+                why = word.and_then(picture::Why::from_word);
+            }
+            (env, if l.wayland { word } else { None })
+        };
+        *lock(&self.picture_why) = why;
+        *lock(&self.picture_reader) = l.pictures;
+        // A Codex session's file is watched while its turns run.
+        *lock(&self.turn_watch) = codex_status::Watch::new(&env, l.own_env.is_some());
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {
@@ -3074,6 +3347,7 @@ impl Serve {
             if conn.send_json(reply("term.attached", id, more)).is_err() || conn.send_terminal(&attachment.replay.bytes).is_err() {
                 return Flow::Close;
             }
+            debug_attach_gate();
             // The hook events go to this attach from here: the hook pump
             // writes the waiting ones, and each new one, after the reply and
             // its replay, under this gate.
@@ -3326,6 +3600,11 @@ pub fn run(opts: Options) -> io::Result<()> {
     // finds it the same whatever its working folder.
     let store_path = std::path::absolute(&opts.store).ok();
     let paste_dir = store_path.as_deref().and_then(|s| paste::folder_of(s, &opts.sid));
+    // The account's run folder, where the picture turn's lock lives.
+    #[cfg(unix)]
+    let turn_dir = transport::run_dir();
+    #[cfg(not(unix))]
+    let turn_dir = PathBuf::new();
     let serve = Arc::new(Serve {
         opts,
         nonce,
@@ -3358,6 +3637,9 @@ pub fn run(opts: Options) -> io::Result<()> {
         forwarders: AtomicUsize::new(0),
         paste_dir,
         paste_slot: paste::Slot::new(),
+        turn: picture::Turn::new(turn_dir),
+        picture_why: Mutex::new(None),
+        picture_reader: Mutex::new(None),
         app: Mutex::new(None),
         #[cfg(target_os = "linux")]
         store_path,
@@ -3367,6 +3649,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         inbox: Mutex::new(inbox::Inbox::new()),
         health: meter,
         began: Instant::now(),
+        turn_watch: Mutex::new(None),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -3421,15 +3704,19 @@ mod tests {
         assert_eq!(HOLDER_CAPS[..10].to_vec(), vec!["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app"]);
         // From 2.1.3-beta.25 a holder on Linux offers `wayland` after them,
         // from 2.1.3-beta.30 one on Windows `clipboard` there instead, from
-        // 2.1.3-beta.26 one on every system `sudo` after that, from
-        // 2.1.3-beta.31 `inbox` after it, from helper 0.3.0 `health` after
-        // that, and from helper 0.4.0 `usage` last.
+        // helper 0.5.0 one on a Mac `picture` there and, from its stage 4, one
+        // on Windows `picture` there too (one list, one place:
+        // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
+        // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
+        // `health` after that, from helper 0.4.0 `usage` and from helper
+        // 0.5.0 `limits` last.
+        // From helper 0.5.0, stage 6, Linux offers `picture` there too.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["wayland", "sudo", "inbox", "health", "usage"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["clipboard", "sudo", "inbox", "health", "usage"]);
-        #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["sudo", "inbox", "health", "usage"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits"]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -3490,7 +3777,7 @@ mod tests {
         // Everything a holder offered before the status line.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false }))
         );
         // Without `screen` the title is not asked for: no read can be made.
         assert_eq!(acked_title("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"title\"]}"), Ok((Allowed { local: true, hooks: false, mcp: false, screen: false, status: false }, false)));
@@ -3510,7 +3797,7 @@ mod tests {
         // Everything a holder offered before the session's pictures.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false }))
         );
         // Every ack from before it: no status.
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}").map(|a| a.status), Ok(false));
@@ -3532,7 +3819,7 @@ mod tests {
         // A helper tab on a remote machine: everything a holder offers.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\",\"paste\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false, health: false, usage: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false, health: false, usage: false, limits: false }))
         );
         assert_eq!(asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"paste\"]}"), Ok(true));
         // Every ack from before it, and a session on this computer's: none.
@@ -3699,11 +3986,11 @@ mod tests {
 
     #[test]
     fn the_largest_event_fits_a_frame_once_launched_and_one_byte_more_is_too_large() {
-        // The longest of the nine, and the longest kind a launch may declare.
+        // The longest of the app's own, and the longest kind a launch may declare.
         let nine = *request::HOOK_KINDS.iter().max_by_key(|k| k.len()).expect("a kind");
         let declared_kind = "K".repeat(request::MAX_HOOK_KIND_CHARS);
         let declared = vec![declared_kind.clone()];
-        for (kind, kinds, around) in [(nine, None, 105), (declared_kind.as_str(), Some(declared.as_slice()), 153)] {
+        for (kind, kinds, around) in [(nine, None, 107), (declared_kind.as_str(), Some(declared.as_slice()), 153)] {
             let head = format!("{{\"hook_event_name\":\"{kind}\",\"prompt\":\"");
             let payload_of = |bytes: usize| format!("{head}{}\"}}", "x".repeat(bytes - head.len() - 2));
             // The most a hook.event may carry, sent on with the longest seq
@@ -3859,12 +4146,12 @@ mod tests {
     #[test]
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
-        #[cfg(not(any(target_os = "linux", windows)))]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
         }
@@ -3875,50 +4162,63 @@ mod tests {
     /// allows nothing more; no helper mode acks it. Elsewhere it is not
     /// offered, so an ack of it is refused.
     #[test]
-    fn wayland_is_offered_last_on_linux_only_and_an_ack_of_it_changes_nothing() {
+    fn wayland_is_offered_by_no_system_any_more_and_an_ack_of_it_is_refused() {
+        // From helper 0.5.0 (lane MACP41, stage 6) a Linux holder offers `picture` where it offered `wayland`;
+        // a launch's `wayland` member is still read (a kept app's), but the capability is not offered.
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
         #[cfg(target_os = "linux")]
-        {
-            let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS[10], WAYLAND_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 15);
-            assert_eq!(WAYLAND_CAP, "wayland");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            assert!(!HOLDER_CAPS.contains(&"wayland"));
-            assert!(ack.is_err(), "an ack of a capability not offered was taken");
-        }
+        assert_eq!(WAYLAND_CAP, "wayland");
+        assert_eq!(HOLDER_CAPS.len(), 16);
+        assert!(!HOLDER_CAPS.contains(&"wayland"), "a holder still offers wayland: {HOLDER_CAPS:?}");
+        assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&"wayland"));
         }
     }
 
     /// `clipboard` (2.1.3-beta.30; plan step L4.6, carried in lane L8 part 2)
-    /// is offered after `app`, on Windows only: a holder there puts a stored
-    /// picture on its window station's clipboard (`hostclip.rs`), and the app
-    /// takes a Windows tab's image paste only from a holder that offers it.
-    /// An ack of it is taken and allows nothing more; no helper mode acks it.
-    /// Elsewhere it is not offered, so an ack of it is refused.
+    /// was offered after `app`, on Windows only, by a holder that put a
+    /// stored picture on its window station's clipboard. From helper 0.5.0
+    /// (lane MACP41, stage 4) a Windows holder offers `picture` there instead,
+    /// and no system offers `clipboard` any more: an ack of it is refused. (An
+    /// app still takes a holder kept from before as it did: by its offer.)
     #[test]
-    fn clipboard_is_offered_on_windows_only_and_an_ack_of_it_changes_nothing() {
+    fn clipboard_is_offered_by_no_system_any_more_and_an_ack_of_it_is_refused() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"clipboard\"]}");
-        #[cfg(windows)]
+        assert!(!HOLDER_CAPS.contains(&"clipboard"), "a holder still offers clipboard: {HOLDER_CAPS:?}");
+        assert!(ack.is_err(), "an ack of a capability not offered was taken");
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&"clipboard"));
+        }
+    }
+
+    /// `picture` (helper 0.5.0, lane MACP41) is offered in the system's own
+    /// place of the one list (`SYSTEM_CAP`), on a Mac and on Windows (from its
+    /// stage 4) in this build: a Mac's holder keeps the turn on the account's
+    /// clipboard and takes the picture by `file.put` with no name, a Windows
+    /// holder stores it under its name for its writer and removes it once the
+    /// writer has ended. An ack of it is taken and allows nothing more; no
+    /// helper mode acks it. Elsewhere it is not offered, so an ack of it is
+    /// refused.
+    #[test]
+    fn picture_is_offered_on_every_system_in_its_place_and_an_ack_of_it_changes_nothing() {
+        let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
+        assert_eq!(PICTURE_CAP, "picture");
+        assert_eq!(HOLDER_CAPS.len(), 16);
+        assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-            assert_eq!(HOLDER_CAPS[10], CLIPBOARD_CAP);
-            assert_eq!(HOLDER_CAPS.len(), 15);
-            assert_eq!(CLIPBOARD_CAP, "clipboard");
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false })));
+            assert_eq!(HOLDER_CAPS[10], PICTURE_CAP);
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false })));
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
-            assert!(!HOLDER_CAPS.contains(&"clipboard"));
+            assert!(!HOLDER_CAPS.contains(&"picture"));
             assert!(ack.is_err(), "an ack of a capability not offered was taken");
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
-            assert!(!caps.contains(&"clipboard"));
+            assert!(!caps.contains(&"picture"));
         }
     }
 
@@ -3929,12 +4229,12 @@ mod tests {
     /// type, and no other helper mode acks it.
     #[test]
     fn sudo_is_offered_before_inbox_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 4], SUDO_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 5], SUDO_CAP);
         assert_eq!(SUDO_CAP, "sudo");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false, limits: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false, limits: false })));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&SUDO_CAP));
@@ -3950,11 +4250,11 @@ mod tests {
     /// client sees no change. No other helper mode acks it.
     #[test]
     fn inbox_is_offered_before_health_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], INBOX_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 4], INBOX_CAP);
         assert_eq!(INBOX_CAP, "inbox");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
-        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true, health: false, usage: false };
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true, health: false, usage: false, limits: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"inbox\"]}"), Ok((local, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"inbox\"]}"), Ok((both, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok((both, Asked::default())));
@@ -3972,11 +4272,11 @@ mod tests {
     /// for nothing, so an older app sees no change. No helper mode acks it.
     #[test]
     fn health_is_offered_before_usage_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], HEALTH_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], HEALTH_CAP);
         assert_eq!(HEALTH_CAP, "health");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
-        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: true, usage: false };
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: true, usage: false, limits: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"health\"]}"), Ok((local, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"health\"]}"), Ok((none, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
@@ -3992,14 +4292,14 @@ mod tests {
         }
     }
 
-    /// `usage` (helper 0.4.0, plan 2.1.3-beta.36 lane SVB) is offered last,
-    /// on every system: the usage read. An ack of it, with `local` or
+    /// `usage` (helper 0.4.0, plan 2.1.3-beta.36 lane SVB) is offered on
+    /// every system, last until `limits` came after it: the usage read. An ack of it, with `local` or
     /// without, is asked for and allows nothing else; an ack without it asks
     /// for nothing, so an older app sees no change, and its read is a type the
     /// connection does not allow (a close). No helper mode acks it.
     #[test]
-    fn usage_is_offered_last_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&USAGE_CAP));
+    fn usage_is_offered_before_limits_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], USAGE_CAP);
         assert_eq!(USAGE_CAP, "usage");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4014,6 +4314,30 @@ mod tests {
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&USAGE_CAP));
+        }
+    }
+
+    /// `limits` (helper 0.5.0, PARI42 PR 8) is offered last, on every system:
+    /// the limits read. An ack of it, with `local` or without, is asked for
+    /// and allows nothing else; an ack without it asks for nothing, and its
+    /// read is then a type the connection does not allow (a close). No helper
+    /// mode acks it.
+    #[test]
+    fn limits_is_offered_last_and_its_ack_is_asked_for() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&LIMITS_CAP));
+        assert_eq!(LIMITS_CAP, "limits");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let none = Allowed::default();
+        let asked = Asked { limits: true, ..Asked::default() };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"limits\"]}"), Ok((local, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"limits\"]}"), Ok((none, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"limits\",\"limits\"]}"), Err(request::CODE_BAD_FIELD));
+        let read = crate::json::parse(b"{\"t\":\"limits.read\",\"id\":2,\"file\":\".claude.json\"}").unwrap();
+        for allowed in [local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
+            assert_eq!(request::parse_allowed(&read, allowed).unwrap_err().code, request::CODE_UNKNOWN_TYPE);
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&LIMITS_CAP));
         }
     }
 

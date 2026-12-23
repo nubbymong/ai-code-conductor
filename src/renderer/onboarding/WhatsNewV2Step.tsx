@@ -43,7 +43,7 @@ export interface WhatsNewItem {
    *  to Codex lifts it (named in that phase's entry of
    *  docs/wp2/completion-plan.md: Agent Canvas P4.1, Ask Conductor and the
    *  guide line P4.3; P4.7 lifted it from Insights; P3.6 lifted it from Switch mid-session,
-   *  P3.10 from Session Watchdog). SSH Persistent and Remote Resumable keep it, as the
+   *  P3.10 from Session Watchdog). SSH Persistent and Left running keep it, as the
    *  remote resume page does: the persistent remote session wraps the
    *  remote claude command, and the only agent an SSH session runs in
    *  this release is Claude Code. */
@@ -132,7 +132,7 @@ const SECTIONS_21: WhatsNewSection[] = [
       { since: '2.1.0-rc.1', title: 'One row.', desc: 'The tools and your command buttons sit in a single row under the terminal.', seeIt: 'oneRow' },
       { since: '2.1.0-rc.3', title: 'Two-mode panel.', desc: 'Saved configs and Running sessions each get a tab, with Quick Start pins — and the panel resizes.', seeIt: 'panel' },
       { since: '2.1.0-rc.12', title: 'Multi Spawn.', desc: 'Mark a config to run several copies at once; everything else is safe from a stray double launch.', seeIt: 'multiSpawn' },
-      { since: '2.1.0-rc.12', title: 'Remote Resumable.', desc: 'A persistent SSH session you left running waits at the foot of Running, one click from where you were.', seeIt: 'remoteResume', needsClaude: true },
+      { since: '2.1.0-rc.12', title: 'Left running.', desc: 'A persistent SSH session you left running waits at the foot of Running, one click from where you were.', seeIt: 'remoteResume', needsClaude: true },
       { since: '2.1.0-rc.12', title: 'Marks you can read.', desc: 'SSH, SSH Persistent and container sessions each wear their own mark, everywhere they appear.', seeIt: 'sidebarMarks' },
     ],
   },
@@ -288,13 +288,13 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.17', upgradeOnly: true, title: 'Remote sessions preview.', desc: 'A Claude Code SSH tab runs through the session helper on its machine, with its status line and tools.', needsClaude: true },
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Raspberry Pi and arm64 machines.', desc: 'Remote sessions run on arm64 Linux machines too, a Raspberry Pi included, and their tabs name their account.', needsClaude: true },
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'An SSH Persistent tab stays on its machine, kept by the session helper there, until you end it.', needsClaude: true },
-      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Send to all sessions.', desc: 'Right-click a prompt button: Send to all sessions sends one press to every session, or to the ones you pick.' },
+      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Broadcast.', desc: 'Right-click a prompt button: Broadcast sends one press to all, local or remote sessions, or those you pick.' },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Search and Compact view.', desc: 'A long sidebar list gets a Search; Compact view draws the sidebar at about half the height.' },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
       // 2.1.3-beta.34: the one Restart, the restore notice and the session name.
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'One Restart.', desc: 'Restart, at the right of every session\'s status line, replaces its update pill and Restart menu.' },
-      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A notice after an update.', desc: 'After Keep running, a notice says what came back; Start the rest starts every tab still waiting.' },
+      { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A notice after an update.', desc: 'After Keep running, a notice names a session that stopped in the update.' },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Tab name, session name.', desc: 'Claude Code starts with the tab\'s name, and /rename in it renames the tab.', needsClaude: true },
       // 2.1.3-beta.36: the second partner terminal and where a button runs.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'A partner on This computer.', desc: 'A session on another machine has a second partner terminal here; Partner opens a menu of the two.' },

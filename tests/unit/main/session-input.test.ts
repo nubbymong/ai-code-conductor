@@ -505,6 +505,13 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen' }])
   })
 
+  it('a question that may already be at the session is told to the dock as such', async () => {
+    await codexSession({ isAsk: true })
+    h.submitAnswer = { delivered: false, reason: 'prompt-on-screen', typed: true }
+    await handOffAskQuestion(fakeWin, SID, 'what now')
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen', typed: true }])
+  })
+
   it('the log names a question by its length only', async () => {
     await codexSession({ isAsk: true })
     const q = 'my project is called ORCHIDWORD'

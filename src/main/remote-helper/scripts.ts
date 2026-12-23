@@ -51,14 +51,17 @@
  * which removes none, so a folder a quit leaves goes, named, at the next
  * Check (at most SWEEP_SESSIONS_MAX a Check). From
  * 2.1.3-beta.21 (ADR-032) a session's folder may also hold `bin/` (0700), the
- * clipboard stand-in's two scripts the `files` script writes there
- * (CLIP_STAND_IN); it goes with the folder. From 2.1.3-beta.25
- * a start that attaches to a kept session reads whether
- * they are still there (`standin`, which writes nothing). From 2.1.3-beta.25
- * plan phase 5 (ADR-032 R4) a session's folder may also hold `wl`, the
- * session's private Wayland data-control socket, which the holder itself
- * makes for a launch that asks (Codex's); a start that attaches to a kept
- * session reads whether it is there (`wlsock`, which writes nothing).
+ * clipboard stand-in's two scripts; it goes with the folder (`unsession`).
+ * Until 2.1.3-beta.41 the `files` script wrote them there and a start that
+ * attached to a kept session read whether they were still there (`standin`);
+ * from 2.1.3-beta.42 (lane MACP41, stage 6) the session helper makes them
+ * itself, for a launch that names its CLI's way to read a picture
+ * (`pictures`), and this table has neither the writer nor the reader. From
+ * 2.1.3-beta.25 plan phase 5 (ADR-032 R4) a session's folder may also hold
+ * `wl`, the session's private Wayland data-control socket, which the holder
+ * itself makes for a launch that asks (from stage 6: a CLI that reads the
+ * clipboard itself, `pictures: 'clipboard'`); the table's own read of it
+ * (`wlsock`) went the same way.
  *
  * From 2.1.3-beta.20 (section 3, Sign in on this machine) each account
  * signed in on the machine has a folder of its own,
@@ -85,6 +88,7 @@
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
+import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** A container's id as the engines print it: 64 lower-case hex. */
@@ -339,7 +343,7 @@ export const HELPER_FOLDER_ERE = '[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.]+)?-[0-9
  *  left in place) that no kept session uses go. A kept session's CLI runs the
  *  helper by the path its launch wrote into the session's own folder
  *  (`sessions/<sid>/`: settings.json with the status line and the hooks,
- *  mcp.json, and the clipboard stand-in's scripts), so an earlier folder stays
+ *  mcp.json, and the clipboard stand-in's scripts, which the holder writes), so an earlier folder stays
  *  while the folder of any session whose holder has a record in the store
  *  names it: `grep -F` for `/helper/<folder>/`, and any answer but "not
  *  there" (a session folder that is missing or does not read included) keeps
@@ -441,8 +445,11 @@ const ONE_READ = [
   'sk() { r "f$1" skip "$2"; }',
   'one() { j=$1; x=$2; if [ $hm = 1 ]; then x=$x/$3; [ -e "$x" ] || return 0; [ -f "$x" ] || { sk $j type; return 0; }; else IFS=/; set -- $3; IFS=$o',
   'while [ $# -gt 0 ]; do x=$x/$1; shift; if [ -L "$x" ]; then sk $j link; return 0; fi; [ -e "$x" ] || return 0; if [ $# -gt 0 ]; then [ -d "$x" ] || { sk $j type; return 0; }; else [ -f "$x" ] || { sk $j type; return 0; }; fi; ow "$x"; e=$?; if [ $e = 1 ]; then sk $j owner; return 0; fi; if [ $e != 0 ]; then sk $j mode; return 0; fi; done; fi',
-  `n=$(wc -c < "$x"); n=$((n+0)); [ "$n" -le ${HOST_READ_MAX} ] || { sk $j size; return 0; }`,
-  'r "f$j" ok "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; }',
+  // A file there that cannot be read is said to be there, never read as an empty one: nor is one whose size cannot be
+  // told (a wc that fails told none: GNU wc prints 0 for a read that failed), or one whose read gave other than that
+  // many bytes (two hex digits each).
+  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=; [ -n "$n" ] || { sk $j mode; return 0; }; n=$((n+0)); [ "$n" -le ${HOST_READ_MAX} ] || { sk $j size; return 0; }`,
+  'set -- "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; [ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }; r "f$j" ok "$1"; }',
 ]
 
 /** 2.1.3-beta.19 section 3: a field read's file, a path
@@ -454,50 +461,17 @@ export const FIELD_KEY_RE = /^[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}){0,15}
 /** The most a field read answers: the helper's field mode prints at most 1 KiB. */
 export const FIELD_VALUE_MAX = 1024
 
-/**
- * 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15): the
- * clipboard stand-in's two scripts, `xclip` and `wl-paste`, which the `files`
- * script writes into the session's `bin/` folder (0700, each script 0700,
- * written to a staging name and moved over its own) when the launch asks for
- * them (`C` is `clip`). Each is two lines:
- *
- *   #!/bin/sh
- *   exec '<helper>' clip --store '<store>' --session '<sid>' --as <name> [--real '<path>'] -- "$@"
- *
- * `<helper>` is this build's helper (`G`, its folder) and `<store>` the store,
- * both built from `$HOME`; `--real` is the real tool of that name as `command
- * -v` finds it on the exec's PATH outside `bin/`, left out when there is none
- * or its path holds a single quote, a backslash or a control character. With
- * such a helper, store or `bin/` path no script is written. The script text
- * cannot hold the single quote, double quote and backslash those lines need
- * and the checks compare (section 4), so awk prints each by its code
- * (`printf("%c", n)`) and their bytes are checked first. A stand-in that
- * cannot be written is said (`clip <why>`) and fails nothing: the session
- * starts, and its image paste is not available. `clip ok` once both are in
- * place.
- */
-const CLIP_STAND_IN = [
-  'cb() { v="$"; q=$(LC_ALL=C awk -v f=%c "BEGIN{printf(f,39)}" </dev/null 2>/dev/null); w=$(LC_ALL=C awk -v f=%c "BEGIN{printf(f,34)}" </dev/null 2>/dev/null); b=$(LC_ALL=C awk -v f=%c "BEGIN{printf(f,92)}" </dev/null 2>/dev/null)',
-  '[ "$(printf "%s%s%s" "$q" "$w" "$b" | od -A n -t x1 | tr -d "[:space:]")" = 27225c ] || { r clip no-awk; return 0; }',
-  'case "$G" in */*|.*|"") r clip bad-helper-folder; return 0;; esac',
-  'P=$A/helper/$G/aicc-helper; Y=$A/store; B=$Q/bin',
-  'for x in "$P" "$Y" "$B"; do case "$x" in *"$q"*|*"$b"*|*[[:cntrl:]]*) r clip bad-path; return 0;; esac; done',
-  '[ -e "$B" ] || [ -L "$B" ] || mkdir "$B" || { r clip cannot-make-bin; return 0; }',
-  'pv "$B" || { r clip bin-not-private; return 0; }',
-  'for t in xclip wl-paste; do R=$(command -v "$t" 2>/dev/null); case "$R" in /*) ;; *) R=;; esac; case "$R" in "$B"/*|*"$q"*|*"$b"*|*[[:cntrl:]]*) R=;; esac; j=; [ -n "$R" ] && j=" --real $q$R$q"; W=$B/.$t.$N; if [ -d "$B/$t" ] && [ ! -L "$B/$t" ]; then r clip bin-file-is-a-folder; return 0; fi; { echo "#!/bin/sh"; echo "exec $q$P$q clip --store $q$Y$q --session $q$X$q --as $t$j -- $w${v}@$w"; } > "$W" || { rm -f -- "$W"; r clip cannot-write; return 0; }; chmod 700 "$W" || { rm -f -- "$W"; r clip cannot-set-mode; return 0; }; mv -f -- "$W" "$B/$t" || { rm -f -- "$W"; r clip cannot-place; return 0; }; done',
-  'r clip ok; }',
-  '[ "$C" = clip ] && cb',
-]
-
-/** The `files` script's stand-in value: `clip` writes the clipboard
- *  stand-in (CLIP_STAND_IN), `none` does not. */
-export const STAND_IN_RE = /^(clip|none)$/
-
 /** A session's files as the `files` script takes them: `<name>:<size>` for
  *  each, joined by commas, in the order their bytes follow on standard input.
  *  A name never starts with a dot (the script's staging names do). At most
  *  eight files. */
 export const FILES_LAYOUT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:(0|[1-9][0-9]{0,8})(,[A-Za-z0-9][A-Za-z0-9._-]{0,63}:(0|[1-9][0-9]{0,8})){0,7}$/
+
+/** 2.1.3-beta.42 (PARI42 PR 6, D45): the `plugin` script's value: the names of the plugin's files in the session folder, flat, as the
+ *  `files` script wrote them: any of the closed four (canvas/canvas-plugin-text.ts PLUGIN_TREE), comma-joined, at most four. No other
+ *  name is taken, here or in the script (its `case` has an arm for each of the four and refuses the rest). */
+const PLUGIN_NAME_ALTERNATIVES = PLUGIN_TREE.map(([flat]) => flat.split('.').join('\\.')).join('|')
+export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(?:${PLUGIN_NAME_ALTERNATIVES})){0,3}$`)
 
 // ── 2.1.3-beta.20 section 3: accounts signed in on the machine ────────────
 
@@ -523,6 +497,11 @@ export const ACCOUNT_IDS_RE = /^(-|[a-z0-9][a-z0-9-]{0,127}(?:,[a-z0-9][a-z0-9-]
  *  removed) or its size in bytes (at most 7 digits; the copy comes from a
  *  host read of at most HOST_READ_MAX bytes). */
 export const ACCOUNT_SETTINGS_RE = /^(keep|0|[1-9][0-9]{0,6})$/
+/** `account`'s word for the settings file the new text goes over, or that is
+ *  removed (ADR-068): the SHA-256 of the bytes the app read before it made
+ *  the new one, `-` for no file, `any` for a file that is the app's own
+ *  copy. A file that is not that one is left, and the script says so. */
+export const ACCOUNT_SETTINGS_HELD_RE = /^(any|-|[0-9a-f]{64})$/
 /** The marker line an account folder holds: the profile id and the install
  *  that made it (2.1.3-beta.20 fix round, MAJOR-1: two computers of one user
  *  may sign in on the same host login; each touches only its own folders). */
@@ -572,6 +551,45 @@ export const LOGIND_READS: readonly string[] = [
   'r logind-kill "$(loginctl show-session -p KillUserProcesses --value </dev/null 2>/dev/null)"',
   'r logind-exclude "$(loginctl show-session -p KillExcludeUsers --value </dev/null 2>/dev/null)"',
   'r linger "$(loginctl show-user "$(id -un)" -p Linger --value </dev/null 2>/dev/null)"',
+]
+
+/**
+ * 2.1.3-beta.42 (lane MACP41, stage 7): the setup script's reads, each only
+ * an ask (`launchctl print`, `pmset -g custom`, `loginctl show-session`): nothing is
+ * set, started, stopped or written. Each runs under `timeout 3` where there is
+ * a `timeout` (a Mac has none; the exec's own limit, REMOTE_SETUP_TIMEOUT_MS,
+ * ends a read that hangs there). A read that exits non-zero gives no value, so
+ * what it printed with that exit is not used. The host's words never reach the
+ * output as text: the desktop is its exit status (digits), the others are hex
+ * of one line, cut at 200, 128 and 64 bytes, or only the words `ok` and `Type=`
+ * and a type kept to the session types. `u` is the user's id (CHECKS). A Linux
+ * laptop's lid setting is not read. A Linux machine's reads (five, 15 seconds
+ * at the most, inside the exec's 20) are logind's two idle properties, whether
+ * both sleep targets are masked (`systemctl is-enabled`, which prints masked
+ * with an exit of 1, so its exit says nothing of the words; it is printed as
+ * digits only to tell a systemctl that is not there, 127, from one that gave no
+ * answer), whether the machine is a container (`systemd-detect-virt --container
+ * --quiet`: only its exit status, as digits; a container's logind says nothing
+ * of the machine it runs on) and the types of the sessions. A list the script
+ * cannot ask about whole gives no `ok` (the sessions are then not known, not
+ * none): more than sixteen ids, or one that is not letters and digits (such an
+ * id is never handed to a command; the list is read as far as a seventeenth
+ * line). What a host printed is passed on by `pt` (printf "%s" and a bare echo for the
+ * line end), never by echo of the text itself: an echo that reads backslash
+ * escapes would cut or split a user name such as `CORP\carol`, and this text
+ * holds no backslash for a printf format to carry the line end.
+ */
+export const SETUP_READS: readonly string[] = [
+  'W=command; command -v timeout >/dev/null 2>&1 && W="timeout 3"',
+  'pt() { printf "%s" "$1"; echo; }',
+  'os=$(uname -s)',
+  '[ "$os" = Darwin ] && { $W launchctl print "gui/$u" >/dev/null 2>&1 </dev/null; r setup-desktop $?; }',
+  '[ "$os" = Darwin ] && { p=$($W pmset -g custom 2>/dev/null </dev/null) || p=; r setup-pmset "$(pt "$p" | sed -n "/^AC Power:/,/^[^ ]/p" | grep "^ *sleep " | head -n 1 | head -c 200 | hx)"; }',
+  '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
+  '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); e=$?; r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; r setup-maskexit $e; }',
+  '[ "$os" = Linux ] && { $W systemd-detect-virt --container --quiet >/dev/null 2>&1 </dev/null; r setup-container $?; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(pt "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*!*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; pt "$t" | grep "^Type="; return 0; }',
+  '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]
 
 /** `hx`: standard input as one run of lower-case hex (the probe's system
@@ -839,6 +857,27 @@ const SPECS = {
       // `$` alone, so the PATH and the lookup expand in the login shell, not here.
       'v="$"',
       'case "${S##*/}" in bash|zsh|sh|dash|ksh|mksh|ash|yash) "$S" -ilc "echo AICC-RESULT $N il-path ${v}PATH; ' + ilCliReads('claude') + '; ' + ilCliReads('codex') + '" </dev/null 2>/dev/null;; esac',
+      'r end ok',
+    ]),
+  },
+  /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, read by a
+   * Check whose self-test passed (machines.ts readSetup; src/shared/machine-
+   * setup.ts says what each answer means): on a Mac, whether a desktop is
+   * signed in (the exit status of `launchctl print gui/<uid>`) and its sleep
+   * (the `sleep` line of the AC Power block of `pmset -g custom`: the adapter's, which is the
+   * setting the row's place names, not the power source in use now); on a Linux machine, logind's idle action.
+   * Read-only (SETUP_READS), as the probe's logind reads are, and its own exec
+   * so that a read that hangs ends this exec and not the probe. Only the
+   * Check's own user's reads, with the checks every script makes first.
+   */
+  setup: {
+    values: [],
+    text: join([
+      'N=$1; D=$2; I=$3',
+      ...CHECKS,
+      HEX,
+      ...SETUP_READS,
       'r end ok',
     ]),
   },
@@ -1133,18 +1172,18 @@ const SPECS = {
    *  the layout (FILES_LAYOUT_RE): the bytes follow in its order. All of them
    *  are read into a staging file first and checked for their size; each file
    *  is then cut from it into a staging name and moved over its own name.
-   *  2.1.3-beta.21: then, when `C` is `clip`, the clipboard stand-in's two
-   *  scripts into the session's `bin/` folder (CLIP_STAND_IN), naming the
-   *  helper in this build's folder `G`. */
+   *  Until 2.1.3-beta.41 a `clip` value then wrote the clipboard stand-in's
+   *  two scripts into the session's `bin/` folder; from 2.1.3-beta.42 (lane
+   *  MACP41, stage 6) the session helper writes them, so this script takes the
+   *  session and the layout only. */
   files: {
-    values: [SESSION, { name: 'file layout', re: FILES_LAYOUT_RE }, FOLDER, { name: 'clipboard stand-in', re: STAND_IN_RE }],
+    values: [SESSION, { name: 'file layout', re: FILES_LAYOUT_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; X=$4; L=$5; G=$6; C=$7',
+      'N=$1; D=$2; I=$3; X=$4; L=$5',
       ...CHECKS,
       ...EXISTING,
       'umask 077',
       `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
-      'case "$C" in clip|none) ;; *) no bad-stand-in;; esac',
       'S=$A/sessions; Q=$S/$X',
       '[ -e "$S" ] || [ -L "$S" ] || mkdir "$S" || no cannot-make-sessions-folder',
       'pv "$S" || no sessions-folder-not-private',
@@ -1158,55 +1197,38 @@ const SPECS = {
       '[ "$n" -eq "$z" ] || { rm -f -- "$T"; no short-upload; }',
       'p=0; for e in "$@"; do m=${e%%:*}; s=${e##*:}; F=$Q/.$m.$N; if [ -d "$Q/$m" ] && [ ! -L "$Q/$m" ]; then rm -f -- "$T"; no file-is-a-folder; fi; tail -c +$((p+1)) "$T" | head -c "$s" > "$F"; k=$(wc -c < "$F"); k=$((k+0)); if [ "$k" -ne "$s" ]; then rm -f -- "$F" "$T"; no short-file; fi; mv -f -- "$F" "$Q/$m" || { rm -f -- "$F" "$T"; no cannot-place; }; p=$((p+s)); done',
       'rm -f -- "$T"',
-      ...CLIP_STAND_IN,
       'r end ok',
     ]),
   },
-  /** 2.1.3-beta.25: whether the clipboard stand-in a
-   *  kept session's own launch wrote (`files`, CLIP_STAND_IN) is still in its
-   *  `bin/` folder, read when a start attaches to that session (an attach
-   *  writes no files). `clip ok` when the session's folder and its `bin/`
-   *  are private real folders of the user's, and `xclip` and `wl-paste`
-   *  there are each a regular file, not a link, the user may run, that
-   *  names this session; else `clip <why>`. Writes nothing. */
-  standin: {
-    values: [SESSION],
+  /** 2.1.3-beta.42 (PARI42 PR 6, D45): the session's plugin tree, from the files the `files` script wrote flat into the session's
+   *  folder: each of the names in `L` (PLUGIN_NAMES_RE: the closed four) is moved to its place under `plugin/` in that folder
+   *  (`.claude-plugin/plugin.json`, `skills/<name>/SKILL.md`), the folders made 0700 and checked private one by one (`pv`), the
+   *  file moved with `mv -f` over the one a Restart of the tab left (its mode stays the 0600 it was written with, the umask 077).
+   *  Every name is judged by the script's own `case` before anything is made or moved (an arm for each of the four, `*)` refuses:
+   *  no other name is made into a path), a name whose file is not a plain file of the folder, and a session folder that is not there
+   *  or not private are each refused by name. In the tree itself: a folder, or a link to one, where a file goes is refused
+   *  (`file-is-a-folder`, because `[ -d ]` follows the link); a link where a folder goes is refused (`plugin-folder-not-private`); a
+   *  link where a file goes, or a dangling one, is replaced by the move, since `rename` does not follow it, and the file lands in the
+   *  private 0700 tree. Nothing else is deleted: the whole folder, plugin/ with it, goes with the session (`unsession`, and `sweep`
+   *  for one left behind). Writes nothing outside the session's folder. */
+  plugin: {
+    values: [SESSION, { name: 'plugin files', re: PLUGIN_NAMES_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; X=$4',
+      'N=$1; D=$2; I=$3; X=$4; L=$5',
       ...CHECKS,
       ...EXISTING,
+      'umask 077',
       `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
-      'Q=$A/sessions/$X; B=$Q/bin',
-      'sn() { r clip "$1"; r end ok; exit 0; }',
-      'pv "$Q" || sn no-session-folder',
-      'pv "$B" || sn no-bin',
-      'for t in xclip wl-paste; do [ -f "$B/$t" ] && [ ! -L "$B/$t" ] && [ -x "$B/$t" ] || sn no-script; grep -q -F -e "$X" -- "$B/$t" 2>/dev/null || sn other-session; done',
-      'r clip ok',
-      'r end ok',
-    ]),
-  },
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): whether the data-control
-   *  socket a kept session's holder made for its launch (`wl` in the
-   *  session's folder, docs/remote/helper-protocol.md, the data-control
-   *  socket) is still there, read when a start attaches to that session (an
-   *  attach sends no launch, so no answer names it). `wl ok` when the
-   *  session's folder is a private real folder of the user's and `wl` in it
-   *  is a socket of the user's, not a link; else `wl <why>`. Writes nothing,
-   *  and never connects to the socket. */
-  wlsock: {
-    values: [SESSION],
-    text: join([
-      'N=$1; D=$2; I=$3; X=$4',
-      ...CHECKS,
-      ...EXISTING,
-      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
-      'Q=$A/sessions/$X; W=$Q/wl',
-      'sn() { r wl "$1"; r end ok; exit 0; }',
-      'pv "$Q" || sn no-session-folder',
-      'set -- $(ls -ldn "$W" 2>/dev/null)',
-      'case "$1" in srw-------|srw-------.) ;; s*) sn not-private;; l*) sn link;; "") sn no-socket;; *) sn not-a-socket;; esac',
-      '[ "$3" = "$u" ] || sn other-user',
-      'r wl ok',
+      'Q=$A/sessions/$X; R=$Q/plugin',
+      '[ -d "$Q" ] && [ ! -L "$Q" ] || no no-session-folder',
+      'pv "$Q" || no session-folder-not-private',
+      `pd() { case "$1" in ${PLUGIN_TREE.map(([flat, rel]) => `${flat}) d=${rel};;`).join(' ')} *) no bad-plugin-name;; esac; }`,
+      // Not `mk`: EXISTING's own function of that name checks the device folder's marker.
+      'mq() { [ -e "$1" ] || [ -L "$1" ] || mkdir "$1" || no cannot-make-plugin-folder; pv "$1" || no plugin-folder-not-private; }',
+      'o=$IFS; IFS=,; set -- $L; IFS=$o',
+      'for m in "$@"; do pd "$m"; done',
+      'mq "$R"',
+      'for m in "$@"; do pd "$m"; [ -f "$Q/$m" ] && [ ! -L "$Q/$m" ] || no plugin-file-missing; y=${d%/*}; case "$y" in */*) mq "$R/${y%%/*}";; esac; mq "$R/$y"; [ -d "$R/$d" ] && no file-is-a-folder; mv -f -- "$Q/$m" "$R/$d" || no cannot-place; done',
       'r end ok',
     ]),
   },
@@ -1294,8 +1316,13 @@ const SPECS = {
    *  folder in a link's place goes, and anything else in its place is left
    *  and reported (`own <name>`). Its settings copy `T`: `keep` leaves it,
    *  `0` removes it, a size reads exactly that many bytes from standard input
-   *  into a staging file moved over it (a link there is replaced, never
-   *  written through). Its sign-in files are the CLI's own, never written.
+   *  into a staging file moved over it. Either is done only while the file
+   *  there is still the one `V` names (ACCOUNT_SETTINGS_HELD_RE), compared
+   *  after the staging and right before the move or the removal: else the
+   *  staged file goes, nothing else changes, and the script says `settings
+   *  changed`. A link, a folder, or a file no tool here hashes is never the
+   *  file read; with `any` a link there is replaced, never written through.
+   *  Its sign-in files are the CLI's own, never written.
    *  The app names only its own accounts' profile ids here, so a folder with
    *  the marker of the builds before the install id was in it is this
    *  computer's: its marker is rewritten (`adopted old`). One with another
@@ -1304,9 +1331,9 @@ const SPECS = {
    *  computer's folder from an earlier install whose id was lost): then only
    *  its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
   account: {
-    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }],
+    values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }],
     text: join([
-      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}',
+      'N=$1; D=$2; I=$3; P=$4; M=$5; R=$6; L=$7; E=$8; T=$9; S=${10}; V=${11}',
       ...CHECKS,
       ...EXISTING,
       ...ACCOUNT_MARK,
@@ -1330,9 +1357,12 @@ const SPECS = {
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; [ -e "$G/$n" ] || [ -L "$G/$n" ] || mkdir "$G/$n" || no cannot-make-shared-folder; lk "$n"; done',
       'IFS=,; set -- $E; IFS=$o',
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; lk "$n"; done',
+      // `hz <file>`: its hash, in a shell of its own (HASH_OF_P sets `$P`, the account's id here, and the positionals).
+      'hz() ( P=$1', ...HASH_OF_P, 'echo "$x" )',
+      'was() { [ "$V" = any ] && return 0; [ -L "$1" ] && return 1; [ -e "$1" ] || { [ "$V" = - ]; return; }; [ -f "$1" ] && [ "$(hz "$1")" = "$V" ]; }',
       'Z=$Q/$T',
       'if [ -d "$Z" ] && [ ! -L "$Z" ]; then no settings-is-a-folder; fi',
-      'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$Z"; fi',
+      'if [ "$S" = keep ]; then :; elif [ "$S" -gt 0 ]; then W=$Q/.$T.$N; head -c "$S" > "$W" 2>/dev/null; k=$(wc -c < "$W"); k=$((k+0)); [ "$k" -eq "$S" ] || { rm -f -- "$W"; no short-upload; }; if was "$Z"; then mv -f -- "$W" "$Z" || { rm -f -- "$W"; no cannot-place; }; else rm -f -- "$W"; r settings changed; fi; elif was "$Z"; then rm -f -- "$Z"; else r settings changed; fi',
       'r end ok',
     ]),
   },

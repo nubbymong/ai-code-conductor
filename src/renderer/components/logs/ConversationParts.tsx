@@ -7,7 +7,7 @@ import { CardHarnessPill } from '../sidebar/Badges'
 import { getModelShort } from '../tokenomics/modelColors'
 import { AccountDot, MachineHeadMark } from './ConversationList'
 import LogState from './LogState'
-import Skeleton from './Skeleton'
+import { WaitColumn } from '../ui/Waiting'
 import { costOf, hoursOf, inProject, numOf, pathTail, projectWords, whenOf } from './list-words'
 import type { DetailState } from '../../hooks/useConversationFacts'
 import type { ConversationCost } from '../../hooks/useConversationFacts'
@@ -95,7 +95,7 @@ function Listed({ state, testId, empty, children }: {
 }) {
   return (
     <div className="lg-pane" data-testid={testId}>
-      {state.kind === 'loading' && <Skeleton />}
+      {state.kind === 'loading' && <WaitColumn word="Loading" testId="logs-part-wait" />}
       {state.kind === 'failed' && <LogState words="Could not load" action="Retry" onAction={state.retry} />}
       {state.kind === 'ready' && (empty(state) ? <LogState words="None" /> : children(state))}
     </div>

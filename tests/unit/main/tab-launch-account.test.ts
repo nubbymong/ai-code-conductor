@@ -5,7 +5,7 @@
 // later attach to the same kept session files the tab's usage under that
 // account:
 //  - a launch writes its entry, an attach reads it, the tab's end drops it;
-//  - ids and a time only: never an email;
+//  - ids, a time and a one-way digest of the address: never an email;
 //  - past 200 entries the oldest launch goes;
 //  - a file that cannot be read is not written over until it can be; a file
 //    from an older build, or a malformed entry, loads as nothing;
@@ -18,7 +18,7 @@ import * as os from 'os'
 import { join } from 'path'
 import {
   TAB_LAUNCH_ACCOUNTS_FILE, TAB_LAUNCH_MAX, _resetTabLaunchAccountsForTest, filesOnAgreement, forgetTabLaunch, initTabLaunchAccounts,
-  noteTabLaunch, setFilesOnAgreement, tabLaunchRecord,
+  launchAddressDigest, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord,
 } from '../../../src/main/remote-helper/tab-launch-account'
 
 const DID = '0123456789abcdef0123456789abcdef'
@@ -106,6 +106,25 @@ describe('bounded, and safe to load', () => {
       expect(tabLaunchRecord('tab-1')).toBeUndefined()
       expect(tabLaunchRecord('tab-2')).toBeUndefined()
     }
+  })
+
+  it('the address is kept as a one-way digest of its canonical form, and nothing else is written for it', () => {
+    const digest = launchAddressDigest(' Me@Example.com ')
+    expect(digest).toMatch(/^[0-9a-f]{64}$/)
+    expect(digest).toBe(launchAddressDigest('me@example.com'))
+    expect(digest).not.toBe(launchAddressDigest('you@example.com'))
+    noteTabLaunch('tab-1', DID, null, digest)
+    expect(tabLaunchRecord('tab-1')).toEqual({ machineId: DID, profileId: null, at: 1_000, addressDigest: digest })
+    expect(onDisk()).toEqual({ version: 1, tabs: [{ tabId: 'tab-1', machineId: DID, profileId: null, at: 1_000, addressDigest: digest }] })
+    // An address handed where the digest goes is never written.
+    noteTabLaunch('tab-2', DID, null, 'me@example.com')
+    expect(tabLaunchRecord('tab-2')).toEqual({ machineId: DID, profileId: null, at: 1_000 })
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/@/)
+    // A record on disk whose digest does not read keeps its account and no digest.
+    fs.writeFileSync(file, JSON.stringify({ version: 1, tabs: [{ tabId: 'tab-3', machineId: DID, profileId: 'acct-a', at: 1, addressDigest: 'me@example.com' }] }))
+    _resetTabLaunchAccountsForTest()
+    plug()
+    expect(tabLaunchRecord('tab-3')).toEqual({ machineId: DID, profileId: 'acct-a', at: 1 })
   })
 
   it('a file that cannot be read is not written over until it can be', () => {

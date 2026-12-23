@@ -1,7 +1,7 @@
 import React, { useRef } from 'react'
 import { Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
-import { cardConnOf, cardStateOf } from './cardState'
+import { cardConnOf, cardStateOf, cardWorking } from './cardState'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
 import { useActiveStore } from '../../stores/activeStore'
@@ -145,13 +145,14 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
     isAgentSession &&
     isAsleep({ silentSince, dismissedAt, needsAttention: needsAttention || session.needsAttention === true, now: Date.now() })
   // Active (owner call, 2026-08-27): the working mark while this agent
-  // session's PTY output is moving: the inverse of the moon. A still state
+  // session works (stores/activeStore.ts: about a minute of no output, or its
+  // turn's end, ends it): the inverse of the moon. A still state
   // (#555, plan 2.1.3-beta.32 D12): the mark holds; nothing loops. Precedence
   // ATTENTION > ACTIVE > SLEEP > idle. Agent sessions only, like the moon.
   // Lane L13, D52: a session whose sub-flows still run counts
   // as working too.
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id))
-  const working = isAgentSession && outputMoving && !asleep && !(needsAttention || session.needsAttention === true)
+  const working = cardWorking({ agent: isAgentSession, outputMoving, asleep, needsAttention: needsAttention || session.needsAttention === true })
   const state = cardStateOf(session, { needsAttention, working, asleep })
   const conn = cardConnOf(session)
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its

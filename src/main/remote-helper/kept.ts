@@ -31,7 +31,8 @@ import { reasonDataText } from '../../shared/machine-reason-words'
 import { launchFailure, launchHash, scriptHostOf, type RemoteMachineRecord } from './machines'
 import { hostHelperOs } from './host-flavour'
 import { LABEL_RE } from './scripts'
-import { afterHashLine, newNonce, notStartedLogLine, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import { afterHashLine, newNonce, notStartedLogLine, reachOf, runScript, sshFailure, type SshRunner } from './ssh-exec'
+import type { ReachState, SignInMissed } from '../../shared/machine-reach'
 import { keptSessionAccount, noteMachineListing } from '../session-accounts'
 
 /** 2.1.3-beta.30 (plan lane L6; L5's hand-off 1): the script host machine
@@ -51,8 +52,13 @@ export interface KeptDeps {
   log: (message: string) => void
 }
 
-/** One machine's sessions by list mode, or why they were not read. */
-export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string }
+/**
+ * One machine's sessions by list mode, or why they were not read.
+ * 2.1.3-beta.42 (lane REACH41, PR 1): a listing that failed in ssh itself also
+ * says how far it got (`how`, src/shared/machine-reach.ts); one the launcher or
+ * the helper failed on does not, the machine having been reached.
+ */
+export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; why: string; how?: ReachState; missed?: SignInMissed }
 
 /** List mode on machine `m` (scripts.ts `list`, the same exec Remove and a
  *  tab's start run), through the launcher's checks (machines.ts
@@ -60,20 +66,23 @@ export type KeptListing = { ok: true; sessions: HolderRecord[] } | { ok: false; 
  *  removes no session folder and no helper copy there (list mode drops only
  *  the store's records of holders that have ended, with their socket files,
  *  and the store's old temporary files). */
-export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<KeptListing> {
+export async function listKept(d: KeptDeps, m: RemoteMachineRecord, signal?: AbortSignal): Promise<KeptListing> {
   const target = { host: m.host, port: m.port, user: m.user }
   const nonce = newNonce()
   let r
   try {
     // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table and the hash
     // its launchers check (machines.ts launchHash).
-    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, launchHash(m)], { host: scriptHostOf(m) })
+    r = await runScript(d.runner, target, 'list', [nonce, m.did, d.installId, m.helper.folder, launchHash(m)], { host: scriptHostOf(m), ...(signal ? { signal } : {}) })
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }
   if (r.notStarted) d.log(notStartedLogLine(m.host, r.stderr))
   const failed = sshFailure(r)
-  if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+  if (failed) {
+    const how = reachOf(r)
+    return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(how ? { how } : {}), ...(r.signInMissed ? { missed: r.signInMissed } : {}) }
+  }
   const launch = launchFailure(r.stdout, nonce, {
     hash: (state) => `the session helper file on ${m.host} did not pass its hash check (${state}); press Check`,
     refused: (why) => `${m.host} did not start the session helper: ${why}`,
@@ -84,6 +93,30 @@ export async function listKept(d: KeptDeps, m: RemoteMachineRecord): Promise<Kep
   const listing = line ? readListing(line, hostHelperOs(m)) : null
   if (!listing) return { ok: false, why: `the session helper on ${m.host} did not list its sessions` }
   return { ok: true, sessions: listing.sessions }
+}
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3, review round): whether a machine still holds one SAVED session, with no start behind the question.
+ * The one function that answers it: the attach-only start of a tab (RemoteDriver.attachKept) reads it, and the Resume window asks it
+ * with nothing but a machine's record and a saved session's id (the helper's session id of the tab: remoteSessionId). It builds no tab,
+ * no launch and no driver and starts nothing on the machine (list mode reads, and removes no session). Three answers:
+ * - `held`: the machine lists it, kept until it is ended, with its program launched (a holder made and not yet launched in is not a
+ *   session to come back to); its record comes back, so an attach can use it;
+ * - `not-held`: the machine answered with its list and the session is not in it (or only as a holder that ends by a clock);
+ * - `not-reached`: no list came: `how` says how far ssh got when it did not reach the machine or lost it; with none, the machine answered
+ *   with something that is not a list (its helper did not run), and `answered` says so. Never read as `not-held`: a session that runs
+ *   there must not be said to be over.
+ */
+export type MachineHolds =
+  | { state: 'held'; record: HolderRecord }
+  | { state: 'not-held' }
+  | { state: 'not-reached'; why: string; how?: ReachState; missed?: SignInMissed; answered?: true }
+
+export async function machineHolds(d: KeptDeps, m: RemoteMachineRecord, sid: string, signal?: AbortSignal): Promise<MachineHolds> {
+  const l = await listKept(d, m, signal)
+  if (!l.ok) return { state: 'not-reached', why: l.why, ...(l.how !== undefined ? { how: l.how, ...(l.missed ? { missed: l.missed } : {}) } : { answered: true as const }) }
+  const found = l.sessions.find((x) => x.session === sid)
+  return found && untilEnded(found) && found.child !== 'waiting' ? { state: 'held', record: found } : { state: 'not-held' }
 }
 
 /** A listed session, as the machine's card shows it. The holder's label is

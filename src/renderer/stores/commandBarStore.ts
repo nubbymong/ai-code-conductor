@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { saveConfigDebounced, saveConfigNow } from '../utils/config-saver'
+import type { BroadcastSide } from '../lib/commandBroadcast'
 
 // Command-bar UI state lives outside CommandBar's local useState so the Claude
 // and Partner terminals (separate TerminalView + CommandBar instances per
@@ -63,6 +64,12 @@ interface CommandBarStore {
    *  app only, outside `state`, so it is never written to disk. */
   announceDraft: string
   setAnnounceDraft: (text: string) => void
+  /** 2.1.3-beta.42 (#819): the side Announce's switch is on, All, Local or
+   *  Remote. Beside the draft, for the same reason: it stays where it was
+   *  left while a draft is kept and starts on All when the box opens with an
+   *  empty one (CommandBar). This run of the app only, never written to disk. */
+  announceSide: BroadcastSide
+  setAnnounceSide: (side: BroadcastSide) => void
   hydrate: (state: Partial<CommandBarUiState> | Record<string, unknown>) => void
   isCollapsed: (sectionId: string) => boolean
   toggleSection: (sectionId: string) => void
@@ -121,6 +128,8 @@ export const useCommandBarStore = create<CommandBarStore>((set, get) => ({
   isLoaded: false,
   announceDraft: '',
   setAnnounceDraft: (text) => set((s) => (s.announceDraft === text ? s : { announceDraft: text })),
+  announceSide: 'all',
+  setAnnounceSide: (side) => set((s) => (s.announceSide === side ? s : { announceSide: side })),
 
   hydrate: (next) => set({ state: coerceCommandBarUi(next), isLoaded: true }),
 

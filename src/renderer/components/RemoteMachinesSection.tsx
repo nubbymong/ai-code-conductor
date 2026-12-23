@@ -13,6 +13,7 @@ import React, { useState } from 'react'
 import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
 import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
+import { REACH_FINAL_WORDS } from '../../shared/machine-reach'
 import { PROVIDER_NAMES } from '../provider-names'
 import { LineButton } from './rows/RowParts'
 import { RemoteCard } from './machines/Cards'
@@ -20,7 +21,8 @@ import { DotsButton, ItemMenu } from './ui/ItemMenu'
 import { otherMachinesMenu } from './machines/machineMenus'
 import { openGuideCard } from '../utils/openGuide'
 import type { ConnectionRow, HarnessRow, Reason } from './machines/Bars'
-import { MACHINE_CONTEXTS, type MachineContext, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
+import type { SetupModel } from '../../shared/machine-setup-rows'
+import { MACHINE_CONTEXTS, type MachineContext, type OwnerReading, type RemoteState, type RunningRow, contextCounts, inContext } from './machines/model'
 import { MOTION, ReasonLine } from './machines/parts'
 import { MACHINES_PAGE_WORDS as W } from './machines/words'
 
@@ -53,9 +55,13 @@ export function connectionRowsOf(m: Pick<RemoteMachineView, 'persistentCode' | '
  *  reason), or did not answer (when it last answered: "Last seen 08:15",
  *  the time as the page formats it; never seen: its last Check's reason).
  *  None while it is reachable. */
-export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null): Reason | null {
+export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null, owner?: OwnerReading): Reason | null {
   if (state === 'down' && seen) return { seen }
   if (state !== 'check' && state !== 'down') return null
+  // 2.1.3-beta.42 (REACH41 PR 7): a machine the owner stopped at Needs Check says the owner's own word for what it stopped at, not the
+  // record's last Check's reason; an owner reading with no word of its own leaves the record's.
+  const ownerWord = state === 'check' && owner?.state === 'needs-check' && owner.how !== undefined ? REACH_FINAL_WORDS[owner.how] : undefined
+  if (ownerWord) return { text: ownerWord }
   if (m.lastCheckCode) return { code: m.lastCheckCode, ...(m.lastCheckData ? { data: m.lastCheckData } : {}) }
   return m.lastCheck?.detail ? { data: m.lastCheck.detail } : { code: state === 'down' ? 'no-answer' : 'other-helper' }
 }
@@ -64,8 +70,12 @@ export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastC
 export interface OtherMachine {
   m: RemoteMachineView
   state: RemoteState
+  /** What main's owner of the tries says of it while it lists the machine (REACH41 PR 6): it decides the card's state and its context. */
+  owner?: OwnerReading
   rows: RunningRow[]
   accounts: number
+  /** What its last Check found missing (MACP41 stage 8): its card says how many; null where nothing is. */
+  setup?: SetupModel | null
 }
 
 /** The Feature Guide card How it works opens: the Machines card, which says
@@ -114,7 +124,7 @@ function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: bool
   )
 }
 
-export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onCheck, onRename, onAdd, addRef, onRefresh }: {
+export function OtherMachines({ state, readFailed, machines, context, onContext, oneColumn, current, lit = false, adding, now, onOpen, onOpenAccounts, onOpenSetup, onCheck, onRename, onAdd, addRef, onRefresh }: {
   state: RemoteMachinesState | null
   readFailed: boolean
   machines: readonly OtherMachine[]
@@ -130,6 +140,8 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
   now: number
   onOpen: (did: string) => void
   onOpenAccounts: (did: string) => void
+  /** A card's count of what it needs: opens its bar on Setup. */
+  onOpenSetup: (did: string) => void
   onCheck: (did: string) => void
   /** Renames it; false when main refused (the card puts the name back). */
   onRename: (did: string, name: string) => Promise<boolean>
@@ -152,8 +164,9 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
       </section>
     )
   }
-  const counts = contextCounts(state.machines)
-  const shown = machines.filter((x) => inContext(x.m, context))
+  const ownerOf = new Map(machines.map((x) => [x.m.did, x.owner] as const))
+  const counts = contextCounts(state.machines.map((m) => ({ reachable: m.reachable, checked: m.checked, owner: ownerOf.get(m.did) })))
+  const shown = machines.filter((x) => inContext(x.m, context, x.owner))
   // Section 3.4: Add cannot work where remote sessions do not exist on this
   // system, where the build carries no helper for other machines, or where
   // the list did not load. A state and one reason line then, and Add is not
@@ -219,10 +232,12 @@ export function OtherMachines({ state, readFailed, machines, context, onContext,
                   stepBack={lit && current !== x.m.did && x.state !== 'check' && x.state !== 'down'}
                   rows={x.rows}
                   accounts={x.accounts}
+                  setupCount={x.setup?.count ?? 0}
                   oneColumn={oneColumn}
                   now={now}
                   onOpen={() => onOpen(x.m.did)}
                   onOpenAccounts={() => onOpenAccounts(x.m.did)}
+                  onOpenSetup={() => onOpenSetup(x.m.did)}
                   onCheck={() => onCheck(x.m.did)}
                   onRename={(n) => onRename(x.m.did, n)}
                 />

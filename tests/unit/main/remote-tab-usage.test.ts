@@ -27,11 +27,44 @@ const reading = (over: Partial<AccountUsage> = {}): AccountUsage => ({
   buckets: [b({ resetsAt: PAST }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })], ...over,
 })
 
+describe('usageViewOf: extra usage says when it was read (PARI42 PR 2)', () => {
+  const CREDITS = { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true }
+  it('carries the time of the figure it was read with, and none when it is off', () => {
+    const view = usageViewOf(reading({ credits: CREDITS })) as { shown: boolean; extra?: unknown; extraAt?: number }
+    expect(view.shown).toBe(true)
+    expect(view.extra).toEqual({ enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 })
+    expect(view.extraAt).toBe(NOW - 3_600_000)
+    expect((usageViewOf(reading()) as { extraAt?: number }).extraAt).toBeUndefined()
+    // A figure whose own time is not a time adds none.
+    expect((usageViewOf(reading({ credits: CREDITS, fetchedAt: Number.NaN })) as { extraAt?: number }).extraAt).toBeUndefined()
+  })
+})
+
+// PARI42 PR 8: credits read at another time than the figure (creditsFetchedAt) are drawn, or said to be off, with their own.
+describe('usageViewOf: credits of their own time', () => {
+  const CREDITS = { currency: 'USD', used: 5, limit: 20, remaining: 15, enabled: true }
+  const OWN = NOW - 60_000
+  it('on: the block carries their time, not the figure\'s', () => {
+    const view = usageViewOf(reading({ credits: CREDITS, creditsFetchedAt: OWN })) as { extra?: unknown; extraAt?: number; extraOffAt?: number }
+    expect(view.extra).toEqual({ enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 })
+    expect(view.extraAt).toBe(OWN)
+    expect(view.extraOffAt).toBeUndefined()
+  })
+  it('off: said at their time', () => {
+    const view = usageViewOf(reading({ credits: { ...CREDITS, enabled: false }, creditsFetchedAt: OWN })) as { extra?: unknown; extraAt?: number; extraOffAt?: number }
+    expect(view.extra).toEqual(EXTRA_USAGE_OFF)
+    expect(view.extraAt).toBeUndefined()
+    expect(view.extraOffAt).toBe(OWN)
+  })
+})
+
 describe('usageViewOf: a stale reading', () => {
   it('from a source whose stale reading is the account\'s own: shown, each window past its reset kept with its reset time (no figure), never 0%', () => {
+    // Each window carries the figure's own time (the figure was read an hour before NOW).
+    const at = NOW - 3_600_000
     expect(usageViewOf(reading({ stale: true }), true)).toEqual({
       shown: true,
-      buckets: [b({ resetsAt: PAST }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })],
+      buckets: [b({ resetsAt: PAST, readingAt: at }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60, readingAt: at })],
       extra: EXTRA_USAGE_OFF,
     })
   })
@@ -64,6 +97,29 @@ describe('usageViewOf: a stale reading', () => {
       expect(usageViewOf(reading({ stale: true, buckets: [b({ percent: Number.NaN })] }), shown)).toEqual({ shown: false, why: 'no-reading' })
       expect(usageViewOf(null, shown)).toEqual({ shown: false, why: 'no-reading' })
     }
+  })
+})
+
+// PARI42 PR 2, D2/D3: a figure read three hours ago reaches a tab on a machine
+// with that time on every window that has none of its own (usageViewOf used to
+// drop the figure's time, so the strip drew an old figure as current).
+describe('usageViewOf: the time of the figure reaches every window', () => {
+  const THREE_HOURS_AGO = NOW - 3 * 3_600_000
+
+  it('a figure read three hours ago gives every window that time', () => {
+    const view = usageViewOf(reading({ fetchedAt: THREE_HOURS_AGO, buckets: [b({}), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })] }))
+    expect(view.shown && view.buckets.map((x) => x.readingAt)).toEqual([THREE_HOURS_AGO, THREE_HOURS_AGO])
+  })
+
+  it('a window with a time of its own keeps it; one without takes the figure\'s', () => {
+    const own = NOW - 5 * 3_600_000
+    const view = usageViewOf(reading({ fetchedAt: THREE_HOURS_AGO, stale: true, buckets: [b({}), b({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent: 7, readingAt: own })] }), true)
+    expect(view.shown && view.buckets.map((x) => x.readingAt)).toEqual([THREE_HOURS_AGO, own])
+  })
+
+  it('a figure whose time is not a time leaves the windows as they were', () => {
+    const view = usageViewOf(reading({ fetchedAt: Number.NaN }))
+    expect(view.shown && view.buckets.map((x) => x.readingAt)).toEqual([undefined, undefined])
   })
 })
 

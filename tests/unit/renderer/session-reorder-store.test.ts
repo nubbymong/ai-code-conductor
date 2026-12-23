@@ -88,10 +88,7 @@ describe('the order survives a save and a restore', () => {
 
     // A fresh start: the store is empty, the saved set comes back.
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: true })
-    const ok = await restoreSavedSessions(saved, { current: true }, {
-      probeGoneSessions: vi.fn(async () => [] as string[]),
-      pingAllDetachedHosts: vi.fn(async () => {}),
-    })
+    const ok = await restoreSavedSessions(saved, { current: true }, {})
     expect(ok).toBe(true)
     expect(ids()).toEqual(expected)
   })

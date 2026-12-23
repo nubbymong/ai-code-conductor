@@ -4,7 +4,7 @@ import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { CommandIcon } from '../command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
 import { chipHover, clusterTitle, effectiveKind, isShellCluster, type ClusterKind } from './layout'
-import { isBroadcastButton, BROADCAST_PILL_LABEL } from '../../lib/commandBroadcast'
+import { isBroadcastButton, savedBroadcastSide, broadcastPillLabel } from '../../lib/commandBroadcast'
 import { chipShowsHere, PLACE_WORDS } from '../../lib/command-place'
 import { CardGlyph } from '../sidebar/Badges'
 import type { CommandBand } from '../../lib/command-bands'
@@ -114,19 +114,23 @@ export function HereMark({ uxId, gone = false, corner = false }: {
  * asked for "a pill on the button to differenttae ... somehting subtle": a
  * small rounded tag in the bar's muted surface and text tones, a broadcast
  * mark and a tiny "all". The tooltip and the screen reader say what it means.
+ * 2.1.3-beta.42 (#819): a button saved for one side says "local" or "remote",
+ * so the pill never says all of a button that does not go to all.
  */
-export function BroadcastPill({ className }: { className?: string }) {
+export function BroadcastPill({ cmd, className }: { cmd: Parameters<typeof savedBroadcastSide>[0]; className?: string }) {
+  const side = savedBroadcastSide(cmd)
+  const label = broadcastPillLabel(side)
   return (
     <span
       role="img"
-      aria-label={BROADCAST_PILL_LABEL}
-      title={BROADCAST_PILL_LABEL}
+      aria-label={label}
+      title={label}
       className={`inline-flex items-center gap-[2px] rounded-full px-1 h-3 text-[8px] font-semibold leading-none border shrink-0 ${className ?? ''}`}
       style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
       data-testid="command-broadcast-pill"
     >
       <Mark d={Paths.broadcast} size={8} />
-      all
+      {side}
     </span>
   )
 }
@@ -290,7 +294,7 @@ function ChipMarks({ cmd }: { cmd: CustomCommand }) {
   const hasArgs = !!(cmd.defaultArgs?.length || cmd.lastCustomArgs?.length)
   return (
     <>
-      {isBroadcastButton(cmd) && <BroadcastPill />}
+      {isBroadcastButton(cmd) && <BroadcastPill cmd={cmd} />}
       {commandHoldsSecret(cmd) && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
       {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
       {hasArgs && (
@@ -340,7 +344,7 @@ function CornerMarks({ cmd, here, hereUxId }: { cmd: CustomCommand; here: boolea
  *  shows one (a far tab, chipHover). It is the chip's accessible description
  *  too, so a corner mark never carries a meaning the hover lacks. */
 function compactHover(cmd: CustomCommand, caps: SessionCapabilities): string {
-  return [cmd.label, isBroadcastButton(cmd) ? BROADCAST_PILL_LABEL : '', chipHover(cmd, caps)].filter(Boolean).join(' · ')
+  return [cmd.label, isBroadcastButton(cmd) ? broadcastPillLabel(savedBroadcastSide(cmd)) : '', chipHover(cmd, caps)].filter(Boolean).join(' · ')
 }
 
 /**

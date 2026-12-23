@@ -113,8 +113,9 @@
  */
 import { createHash } from 'crypto'
 import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
-import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
+import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
+import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -691,10 +692,13 @@ const W_OWN = `function AiccOw($p,$f){$e=1;try{if($f){$s=[IO.File]::GetAccessCon
  * the file are no link (`link`), each a folder but the last (`type`), and
  * each passes AiccOw (`owner`, `mode`). Either way the file must be a file
  * (`type`) of at most HOST_READ_MAX bytes, as its open stream reads it
- * (`size`; a link's own size is not its file's). A file that does not open
- * reads as no bytes, as the sh table's `od` gives none.
+ * (`size`; a link's own size is not its file's). A file that does not open or
+ * read is `mode`, as in the sh table. The sh table also compares the length
+ * it read with the size; here OpenRead lets no other process write the file
+ * while it is open, and one read of a local file of at most HOST_READ_MAX
+ * bytes returns them all.
  */
-const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=[int]([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$v=''}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
+const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=[int]([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$y='mode'}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
 
 /**
  * The checkout root (`$ck`) on Windows, the sh table's `cr` (scripts.ts
@@ -1022,6 +1026,41 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs, read by a Check
+   * whose self-test passed (machines.ts readSetup; src/shared/machine-setup.ts
+   * says what each answer means). Its own script, not two more lines of the
+   * probe, whose command has 19 characters of room under WINDOWS_SCRIPT_MAX.
+   *   - `setup-start`: the sshd service's `Start` value from the registry
+   *     (2 Automatic, 3 Manual, 4 Disabled), as hex; a read-only registry read.
+   *   - `setup-sshd`: how many processes named sshd are running, as a number
+   *     (an empty value when the read threw). The Start value is about the sshd
+   *     service whichever ssh server answered, so the app counts it only when
+   *     the service is running (review of stage 7).
+   *   - `setup-sleep` and `setup-hibernate`: the values of eight hex digits that
+   *     end the lines of `powercfg /query SCHEME_CURRENT <SUB_SLEEP> <setting>`
+   *     for STANDBYIDLE and HIBERNATEIDLE (the labels are the PC's language and
+   *     are not kept): the lowest, highest and step of the setting, then its AC
+   *     and DC values in seconds. powercfg is started by its full path in the
+   *     system folder, no shell, no window, its input closed, waited for 3
+   *     seconds at most and then ended; any failure leaves the line empty. Each
+   *     run is the function `AiccPower`. Nothing is changed: no /change, no
+   *     registry write, no service control. (Variable names are not case
+   *     sensitive in PowerShell: none here is n, d or i, which are the script's
+   *     own N, D and I.)
+   */
+  setup: {
+    values: [],
+    body: [
+      ...WINDOWS_OUT_HELPERS,
+      "AiccOut 'setup-start' (AiccHex ([Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\sshd', 'Start', '')))",
+      String.raw`function AiccPower([string] $g) { $m = @(); try { $s = [Diagnostics.ProcessStartInfo]::new([Environment]::SystemDirectory + '\powercfg.exe', '/query SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 ' + $g); $s.UseShellExecute = $false; $s.CreateNoWindow = $true; $s.RedirectStandardInput = $true; $s.RedirectStandardOutput = $true; $s.RedirectStandardError = $true; $x = [Diagnostics.Process]::Start($s); $x.StandardInput.Close(); $e = $x.StandardError.ReadToEndAsync(); $o = $x.StandardOutput.ReadToEndAsync(); if ($x.WaitForExit(3000) -and $o.Wait(1000)) { foreach ($h in [regex]::Matches($o.Result, '0x[0-9a-fA-F]{8}(?=\r?$)', [Text.RegularExpressions.RegexOptions]::Multiline)) { $m += $h.Value } } else { try { $x.Kill() } catch { } } } catch { }; $m -join ' ' }`,
+      "$q = ''; try { $q = [string] [Diagnostics.Process]::GetProcessesByName('sshd').Length } catch { }; AiccOut 'setup-sshd' $q",
+      "AiccOut 'setup-sleep' (AiccPower '29f6c1db-86da-48c5-9fdb-f2b67b1f44da')",
+      "AiccOut 'setup-hibernate' (AiccPower '9d7815a6-7ee4-497e-8888-515a05f02364')",
+      'AiccOut end ok',
+    ],
+  },
+  /**
    * Plan step L5.3, the upload: one exec for each of the row's three files
    * (`E`, its name), each `Z` bytes as base64 lines on standard input
    * (W_READER), into the staging folder `helper\.new-<K>\` (`K`, the first
@@ -1321,6 +1360,31 @@ const WINDOWS_SPECS = {
     ],
   },
   /**
+   * 2.1.3-beta.42 (PARI42 PR 6, D45): the sh table's `plugin`, the session's plugin tree, from the files `files` wrote flat into
+   * `sessions\<X>\`: each of the names in `L` (the closed four, PLUGIN_NAMES_RE) moved to its place under `plugin\` there
+   * (`.claude-plugin\plugin.json`, `skills\<name>\SKILL.md`), each folder made when missing and checked private (AiccPv: a
+   * real folder of the user's with no access given to another), the file moved over the one a Restart of the tab left in one
+   * step (Replace) or moved (Move). Every name is judged against the table below before anything is made or moved
+   * (`bad-plugin-name`; no other name is made into a path); a file that is not there (`plugin-file-missing`), a folder where a
+   * file goes (`file-is-a-folder`) and a session folder not there or not private are each refused. Nothing is deleted; the whole
+   * folder goes with the session (`unsession`, `sweep`). A script of its own, not a step of `files`: that one has 7 of the
+   * WINDOWS_SCRIPT_MAX characters free.
+   */
+  plugin: {
+    values: [W_SESSION, { name: 'plugin files', variable: 'L', re: PLUGIN_NAMES_RE }],
+    body: [
+      ...W_BASE,
+      W_EXISTING,
+      String.raw`$Q=$A+'\sessions\'+$X;if(![IO.Directory]::Exists($Q)){AiccNo 'no-session-folder'};if(!(AiccPv $Q)){AiccNo 'session-folder-not-private'}`,
+      `$h=@{${PLUGIN_TREE.map(([flat, rel]) => `'${flat}'='${rel.replace(/\//g, '\\')}'`).join(';')}}`,
+      String.raw`function AiccMk($f){$z=[IO.Directory]::CreateDirectory($f);if(!(AiccPv $f)){AiccNo 'plugin-folder-not-private'}}`,
+      "foreach($m in $L.Split(',')){if(!$h.ContainsKey($m)){AiccNo 'bad-plugin-name'}}",
+      String.raw`$R=$Q+'\plugin';AiccMk $R`,
+      String.raw`foreach($m in $L.Split(',')){$g=$h[$m];$y=$Q+'\'+$m;if(![IO.File]::Exists($y)){AiccNo 'plugin-file-missing'};$e=$g.Split('\');$w=$R;foreach($k in $e[0..($e.Length-2)]){$w+='\'+$k;AiccMk $w};$t=$R+'\'+$g;if([IO.Directory]::Exists($t)){AiccNo 'file-is-a-folder'};try{if([IO.File]::Exists($t)){[IO.File]::Replace($y,$t,[NullString]::Value)}else{[IO.File]::Move($y,$t)}}catch{AiccNo 'cannot-place'}}`,
+      "$o.WriteLine('AICC-RESULT '+$N+' end ok')",
+    ],
+  },
+  /**
    * Plan step L8.2 (lane L8 part 1's fix round, review MAJOR 1): the host
    * files a session's launch reads first, the sh table's `reads`, printed as
    * data and written nowhere. LOADED (C3). `Q` is the sh table's standard
@@ -1497,9 +1561,12 @@ const WINDOWS_SPECS = {
    * shared file. The shared folder must be the account's (or the
    * Administrators group's, fact F9). Its settings copy `FN`: `Z` is `keep` (left), `0`
    * (removed) or its size, whose bytes are `X` (base64url, checked against
-   * the size: `short-upload`), written to a staging file moved over it (a
-   * link there is removed first, never written through). Its sign-in files
-   * are the CLI's own, never written.
+   * the size: `short-upload`), written to a staging file moved over it. It
+   * is written or removed only while the file there is still the one `YH`
+   * names, as the sh table's (AiccWas, by AiccHb; `settings changed` when it
+   * is not, the staged file gone and nothing else touched). With `any` a link
+   * there is removed first, never written through. Its sign-in files are the
+   * CLI's own, never written.
    */
   account: {
     loaded: true,
@@ -1507,7 +1574,8 @@ const WINDOWS_SPECS = {
       { name: 'profile id', variable: 'K', re: ACCOUNT_PROFILE_RE }, { name: 'mode', variable: 'MD', re: /^(make|refresh|adopt)$/ },
       { name: 'home config folder', variable: 'RF', re: PLAIN_NAME_RE }, { name: 'linked folders', variable: 'L', re: PLAIN_NAMES_RE },
       { name: 'linked files', variable: 'E', re: PLAIN_NAMES_RE }, { name: 'settings file name', variable: 'FN', re: SETTINGS_NAME_RE },
-      { name: 'settings copy', variable: 'Z', re: ACCOUNT_SETTINGS_RE }, { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE },
+      { name: 'settings copy', variable: 'Z', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', variable: 'YH', re: ACCOUNT_SETTINGS_HELD_RE },
+      { name: 'settings bytes', variable: 'X', re: WINDOWS_SETTINGS_BYTES_RE },
     ],
     body: [
       W_OUT,
@@ -1526,8 +1594,10 @@ const WINDOWS_SPECS = {
       String.raw`foreach($nm in $L.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;if([int]([IO.FileInfo]$tg).Attributes -eq -1){try{$z1=[IO.Directory]::CreateDirectory($tg)}catch{AiccNo 'cannot-make-shared-folder'}};$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;if($at -ne -1 -and ($at -band 1024)){if([IO.Directory]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){AiccOut own $nm;$mn=0};if($mn -and !(AiccJn $ln $tg)){AiccNo 'cannot-link'}}`,
       String.raw`function AiccHb($by){[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($by)).Replace('-','').ToLower()}`,
       String.raw`foreach($nm in $E.Split(',')){$tg=$G+'\'+$nm;$ln=$qa+'\'+$nm;$rc=$qa+'\.aicc-copy.'+$nm;$at=[int]([IO.FileInfo]$ln).Attributes;$mn=1;$rh='';$hs='';$th='';$ty=[IO.File]::Exists($tg);if($ty){try{$bt=[IO.File]::ReadAllBytes($tg)}catch{AiccNo 'cannot-copy'};$th=AiccHb $bt};if($at -ne -1 -and ($at -band 1024)){if([IO.File]::Exists($ln)){$mn=0}else{try{if($at -band 16){[IO.Directory]::Delete($ln)}else{[IO.File]::Delete($ln)}}catch{AiccNo 'cannot-relink'}}}elseif($at -ne -1 -and ($at -band 16)){try{[IO.Directory]::Delete($ln)}catch{AiccOut own $nm;$mn=0}}elseif($at -ne -1){$ra=[int]([IO.FileInfo]$rc).Attributes;if($ra -ne -1 -and !($ra -band 1040)){try{$rh=[IO.File]::ReadAllText($rc)}catch{}};try{$hs=AiccHb ([IO.File]::ReadAllBytes($ln))}catch{$hs='-'};if($hs -cne $th -and $hs -cne $rh){AiccOut own $nm;$mn=0}};if($mn){$hv=[IO.File]::Exists($ln);if($ty){if(!$hv -or $hs -cne $th){$sw=$rc+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if($hv){[IO.File]::Replace($sw,$ln,[NullString]::Value)}else{[IO.File]::Move($sw,$ln)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-copy'}};if($rh -cne $th){$ra=[int]([IO.FileInfo]$rc).Attributes;try{if($ra -ne -1 -and ($ra -band 1024)){[IO.File]::Delete($rc)};[IO.File]::WriteAllText($rc,$th)}catch{AiccNo 'cannot-copy'}}}elseif($hv){try{[IO.File]::Delete($ln);[IO.File]::Delete($rc)}catch{AiccNo 'cannot-relink'}}}}`,
+      // The file at $p is still the one the app read (`YH`, the sh table's `was`): a link, a folder and a file that cannot be read never are.
+      String.raw`function AiccWas($p){$ok=$YH -ceq 'any';if(!$ok){$pa=[int]([IO.FileInfo]$p).Attributes;if($pa -eq -1){$ok=$YH -ceq '-'}elseif(!($pa -band 1040)){try{$ok=(AiccHb ([IO.File]::ReadAllBytes($p))) -ceq $YH}catch{}}};$ok}`,
       String.raw`$sf=$qa+'\'+$FN;if([IO.Directory]::Exists($sf)){AiccNo 'settings-is-a-folder'}`,
-      String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}else{try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}}`,
+      String.raw`if($Z -cne 'keep'){if([long]$Z -gt 0){$bt=[byte[]]@();if($X -cne '-'){try{$tx=$X.Replace('-','+').Replace('_','/');$tx+='='*((4-$tx.Length%4)%4);$bt=[Convert]::FromBase64String($tx)}catch{}};if($bt.Length -ne [long]$Z){AiccNo 'short-upload'};$sw=$qa+'\.'+$FN+'.'+$N;try{[IO.File]::WriteAllBytes($sw,$bt);if(AiccWas $sf){$at=[int]([IO.FileInfo]$sf).Attributes;if($at -ne -1 -and ($at -band 1024)){[IO.File]::Delete($sf)};if([IO.File]::Exists($sf)){[IO.File]::Replace($sw,$sf,[NullString]::Value)}else{[IO.File]::Move($sw,$sf)}}else{[IO.File]::Delete($sw);AiccOut settings changed}}catch{try{[IO.File]::Delete($sw)}catch{};AiccNo 'cannot-place'}}elseif(AiccWas $sf){try{[IO.File]::Delete($sf)}catch{AiccNo 'cannot-remove-settings'}}else{AiccOut settings changed}}`,
       'AiccOut end ok',
     ],
   },
@@ -1704,11 +1774,10 @@ export type WindowsScriptName = keyof typeof WINDOWS_SPECS & ScriptName
  *  starts. */
 export const WINDOWS_LATER: Readonly<Record<Exclude<ScriptName, WindowsScriptName>, string>> = Object.freeze({
   // Lane L8 part 2 added accounts, account and signout (step L8.1) and field
-  // (its open point G1, with the helper's step L4.11). Its step L8.3 needs
-  // neither paste stand-in script: a Windows machine's holder puts each
-  // picture on that machine's clipboard (hostclip.rs), where both CLIs read it.
-  standin: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
-  wlsock: 'none needed: a Windows machine takes a picture through its clipboard (L8.3)',
+  // (its open point G1, with the helper's step L4.11). Lane MACP41 (stage 6,
+  // 2.1.3-beta.42) took the two paste stand-in scripts (`standin`, `wlsock`)
+  // out of the sh table: the holder makes what a picture needs, so every
+  // script of the sh table has its Windows script and none is left for later.
 })
 
 /** Every script the Windows table has, in its order. */

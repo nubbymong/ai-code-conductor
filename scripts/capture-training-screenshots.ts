@@ -1077,11 +1077,11 @@ async function main() {
     await window.waitForTimeout(600)
     await capture(window, 'step-memory.jpg', 'Memory Visualiser')
 
-    // Step 7: Logs (no historical sessions seeded — empty state still shows
+    // Step 7: Transcripts (no historical sessions seeded — empty state still shows
     // the chrome which is what we want for the tour shot)
-    await clickNav(window, 'Logs')
+    await clickNav(window, 'Transcripts')
     await window.waitForTimeout(800)
-    await capture(window, 'step-logs.jpg', 'Logs page')
+    await capture(window, 'step-logs.jpg', 'Transcripts page')
 
     // Step 8: Settings, Accounts (P4.11): the Providers card with Claude Code
     // and Codex on and found, the fictional Claude accounts, and the Codex

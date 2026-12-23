@@ -4,15 +4,17 @@ import { REMOTE_ROUTE_NOTE_MAX } from '../shared/remote-machines'
 import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
+import { readReachView, type ReachView } from '../shared/reach-view'
 import { readLinkRetryWord, type LinkRetryWord } from '../shared/link-retry'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
-import { REMOTE_PLAN_MODE_WHYS, type RemotePlanModeWhy } from '../shared/types'
+import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
+import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
@@ -48,13 +50,31 @@ import type {
 import type {
   AccountsSnapshot, AccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView, SignInOutputEvent, BeginSetupRequest, SignInRequest, SignInAgainRequest, SignInAgainResult,
   CompleteSetupRequest, LogoutRequest, SetLifecycleRequest, UpdateIdentityRequest, SecretDeposit, KnownAuthState, ProviderId,
-  ResolveConflictRequest, SetReviewerDefaultRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
+  ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../shared/providers'
 
 function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
   const handler = (_: unknown, data: T) => cb(data)
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
+}
+
+/** 2.1.3-beta.42 (#853): the calls of pty:submitPrompt and pty:submitCommand
+ *  that asked to be told their text waits for a turn to end, by the number
+ *  each sent with it, until the call ends. One listener, added at the first
+ *  such call: a broadcast makes one call per session. */
+const submitWaits = new Map<number, () => void>()
+let submitWaitSeq = 0
+let hearsSubmitWaits = false
+function invokeSubmit<T>(channel: string, args: object, onWaiting?: (drop: () => void) => void): Promise<T> {
+  if (!onWaiting) return ipcRenderer.invoke(channel, args)
+  if (!hearsSubmitWaits) {
+    hearsSubmitWaits = true
+    ipcRenderer.on(IPC.PTY_SUBMIT_WAITING, (_e, id: number) => submitWaits.get(id)?.())
+  }
+  const waitId = ++submitWaitSeq
+  submitWaits.set(waitId, () => onWaiting(() => ipcRenderer.send(IPC.PTY_SUBMIT_DROP, waitId)))
+  return ipcRenderer.invoke(channel, { ...args, waitId }).finally(() => { submitWaits.delete(waitId) })
 }
 
 /**
@@ -133,6 +153,22 @@ export interface ElectronAPI {
   appIsDev: () => Promise<boolean>
   /** Command buttons v1 (ADR-040): this computer's home folder, or null. */
   appHomeDir: () => Promise<string | null>
+  /** The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5): main tells it one way, before the step's work starts, and the
+   *  cover says it. `on` hands a subscriber the last step that parsed at once, then each new one; `forget` drops the kept one (a close
+   *  that ended with the app staying must not open the next cover on its last word). A step that does not parse is dropped here. */
+  steps: {
+    on: (cb: (step: AppStep) => void) => () => void
+    forget: () => void
+  }
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. Only the
+   *  splash reads it; a value that is not a boolean is not sent. */
+  appReady: (restoring: boolean) => void
+  /** The splash (WAIT42 PR 6): `gone` is true once main has said the splash's window is destroyed (a latch, never false again in this page);
+   *  `onGone` calls back once at that word, at once when it has been said already, and hands back a way to stop listening. */
+  splash: {
+    gone: () => boolean
+    onGone: (cb: () => void) => () => void
+  }
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now; null when main does not answer. */
   agentTools: {
@@ -227,6 +263,8 @@ export interface ElectronAPI {
     // for the path route only (ADR-032).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
+    /** #854 (ADR-069): write the text a program in a terminal sent for the clipboard, once the window's rule has taken it. False where main refused it. */
+    writeProgramCopy: (text: string) => Promise<boolean>
   }
   /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): the image paste key (or
    *  the text paste chord with no text on the clipboard) was pressed in a
@@ -254,6 +292,8 @@ export interface ElectronAPI {
       remoteAccountSignIn?: true
       /** A sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
       localAccountSignIn?: true
+      /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach to the session its machine keeps for this tab, never launching one (a strict `true`: the spawn door refuses any other value, and it needs ssh and the kept mark). */
+      attachOnly?: true
       ssh?: {
         host: string
         port: number
@@ -307,7 +347,7 @@ export interface ElectronAPI {
       codexOptions?: {
         model?: string
         reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-        permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+        permissionsPreset: import('../shared/types').CodexPermissionsPreset
         /** P3.11 (row 62): extra CLI arguments; main checks them. */
         extraArgs?: string
       }
@@ -321,7 +361,7 @@ export interface ElectronAPI {
        *  account (ADR-041 decision 8). Main honours it only while that
        *  account is the provider default in its own registry. */
       accountFromDefault?: boolean
-    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean } | void>
+    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
      *  pane; main types it by one rule and reads the Send or Type it only
@@ -356,9 +396,9 @@ export interface ElectronAPI {
      *  reads the notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
-     *  Codex session's Plan mode /plan on another machine; only one of
-     *  RemotePlanModeWhy's words reaches the callback. */
-    onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
+     *  Codex session's Plan mode /plan; only one of PlanModeWhy's words
+     *  reaches the callback. */
+    onPlanModeNote: (sessionId: string, callback: (why: PlanModeWhy) => void) => () => void
     /** 2.1.3-beta.30: why this SSH tab's start started
      *  nothing (from 2.1.3-beta.38, the remote cutover; until 2.1.3-beta.39 it
      *  also said why a start took the usual SSH path), as one line led by the reason's key
@@ -380,6 +420,10 @@ export interface ElectronAPI {
      *  (lib/linkRetry.ts). One channel for every tab; only a word
      *  readLinkRetryWord reads reaches the callback. */
     onLinkRetry: (callback: (word: LinkRetryWord) => void) => () => void
+    /** 2.1.3-beta.42: the machines tabs wait for and the tabs that wait, were taken, ended or never launched, on change (shared/reach-view.ts). */
+    onRemoteReach: (callback: (view: ReachView) => void) => () => void
+    /** The same view once, for a window that reloaded; the empty view when main sends nothing it can read. */
+    readRemoteReach: () => Promise<ReachView>
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off. Only the tab's id goes; its terminal
      *  attaches again to the session its holder kept, and nothing is ended
@@ -408,12 +452,12 @@ export interface ElectronAPI {
     /** One-shot query of the current flow state, used to recover from
      * a missed initial push (renderer subscribes after main has already
      * emitted). */
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }>
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
     /** Subscribe to flow-state changes for a session. A tab through the
      *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -428,13 +472,6 @@ export interface ElectronAPI {
      *  host is never named here, and neither is the tmux session. Resolves
      *  with what End did once its exec finishes (SshEndRemoteResult). */
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../shared/types').SshEndRemoteResult>
-    /** SSH Persistent (resume liveness): ask main whether a config's
-     *  left-running sessions (the ones the session helper keeps, asked through
-     *  its list mode) are still alive on the host. */
-    checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../shared/types').DetachedRemoteLiveness>
-    /** SSH Persistent (resume liveness, tier 1): is a host answering at all?
-     *  ICMP + TCP:22 fallback, no ssh/auth. Demote-only — see host-ping.ts. */
-    pingHost: (payload: { host: string }) => Promise<import('../shared/types').HostPingResult>
   }
   statusline: {
     onUpdate: (callback: (data: StatuslineData) => void) => () => void
@@ -861,6 +898,10 @@ export interface ElectronAPI {
   }
   shell: {
     openExternal: (url: string) => Promise<void>
+    /** A link clicked in a terminal (MACU42 pull request 1): the address and the
+     *  terminal's id, nothing else. Main decides (http and https only; an address
+     *  of this computer printed on another machine opens nothing). */
+    openTerminalLink: (url: string, sessionId: string) => Promise<import('../shared/terminal-link').TerminalLinkAnswer>
   }
   /** WP2: the provider-neutral Accounts surface. Opaque ids in, views out;
    *  an API key goes only through sendSecret, one way, bound to a handle. */
@@ -904,6 +945,7 @@ export interface ElectronAPI {
     reconcileSignIn: (accountId: string) => Promise<AccountsResult<{ state: KnownAuthState }>>
     resolveConflict: (req: ResolveConflictRequest) => Promise<AccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
+    setSettingsChoice: (req: SetSettingsChoiceRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
@@ -942,7 +984,7 @@ export interface ElectronAPI {
     killSwitch: (p: unknown) => Promise<unknown>
     onLedgerEvent: (cb: (r: unknown) => void) => () => void
     rendererReady: () => Promise<unknown>
-    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean }) => void) => () => void
+    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   setup: {
     isComplete: () => Promise<boolean>
@@ -993,6 +1035,8 @@ export interface ElectronAPI {
      *  caller must not present defaults as saved settings in the latter case. */
     getConfig: () => Promise<{ config: { enabled?: boolean; browser: 'chrome' | 'edge'; debugPort: number; mcpPort?: number; url?: string; headless?: boolean } | null; generation: number; readFailed: boolean }>
     onStatusChanged: (callback: (data: { connected: boolean; browser: string; mcpPort: number }) => void) => () => void
+    /** 2.1.3-beta.42 (#787): the sessions the window draws working, sent when that list changes; a page one of them holds keeps Vision's browser. */
+    sessionsAtWork: (ids: string[]) => void
   }
   legacyVersion: {
     fetchVersions: () => Promise<string[]>
@@ -1062,7 +1106,7 @@ export interface ElectronAPI {
       endSession: (did: string, sid: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       endTab: (sessionId: string, did?: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** The tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
-      restartProgram: (sessionId: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      restartProgram: (sessionId: string, mark?: false) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.20 section 3 (Sign in on this machine): each machine's accounts as its last read found them (no exec). */
       accounts: () => Promise<import('../shared/host-accounts').HostAccountsState>
       /** Sign out of one account on one machine (Q5: the machine's own sign-in only with confirmMachineOwn). */
@@ -1199,12 +1243,12 @@ interface GitHubBridge {
   oauthCancel: (flowId: string) => Promise<{ ok: boolean }>
   reauthProfile: (profileId: string) => Promise<import('../shared/github-types').ReauthResult>
   ghcliDetect: () => Promise<{ ok: boolean; users: string[] }>
-  repoDetect: (cwd: string) => Promise<{ ok: boolean; slug: string | null }>
+  repoDetect: (cwd: string, sessionId: string) => Promise<{ ok: boolean; slug: string | null; notRead?: boolean }>
   updateSessionConfig: (
     sessionId: string,
     patch: unknown,
   ) => Promise<{ ok: boolean; error?: string }>
-  getLocalGit: (cwd: string) => Promise<{ ok: boolean; state: unknown }>
+  getLocalGit: (cwd: string, sessionId: string) => Promise<{ ok: boolean; state: unknown; notRead?: boolean }>
   syncNow: (sessionId: string) => Promise<{ ok: boolean }>
   syncFocusedNow: () => Promise<{ ok: boolean }>
   syncPause: () => Promise<{ ok: boolean }>
@@ -1241,9 +1285,61 @@ interface GitHubBridge {
   onAiUsageUpdate: (cb: (payload: unknown) => void) => () => void
 }
 
+// The steps of a close or an update (2.1.3-beta.42, WAIT42 PR 5): listened to from the preload's own start, so a step main sent before the
+// cover was drawn is not lost. Only the last one that parsed is kept; a step that does not parse is dropped here, as main never sends one.
+// Nothing goes back: this side never sends on the channel.
+let lastAppStep: AppStep | null = null
+const appStepListeners = new Set<(step: AppStep) => void>()
+// The splash (2.1.3-beta.42, WAIT42 PR 6): its end comes on the same channel as the step splash-gone, and is kept apart from the steps of a
+// close or an update, so a cover opened later is never given it as its last word. It latches: once gone, it is gone for good in this page.
+let splashIsGone = false
+const splashGoneListeners = new Set<() => void>()
+ipcRenderer.on(IPC.APP_STEP, (_event: unknown, raw: unknown) => {
+  const step = appStepFrom(raw)
+  if (step === null) return
+  if (step.step === 'splash-gone') {
+    if (splashIsGone) return
+    splashIsGone = true
+    for (const cb of [...splashGoneListeners]) {
+      try { cb() } catch { /* as below */ }
+    }
+    splashGoneListeners.clear()
+    return
+  }
+  lastAppStep = step
+  for (const cb of [...appStepListeners]) {
+    try { cb(step) } catch { /* a page's own bug never keeps another subscriber from the step */ }
+  }
+})
+
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
   appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
+  appReady: (restoring) => {
+    // One boolean, one way: the splash reads it to end itself. Anything that is not a boolean is not sent.
+    if (typeof restoring === 'boolean') ipcRenderer.send(IPC.APP_READY, restoring)
+  },
+  splash: {
+    gone: () => splashIsGone,
+    onGone: (cb) => {
+      if (splashIsGone) {
+        try { cb() } catch { /* a page's own bug stays its own */ }
+        return () => undefined
+      }
+      splashGoneListeners.add(cb)
+      return () => { splashGoneListeners.delete(cb) }
+    },
+  },
+  steps: {
+    on: (cb) => {
+      appStepListeners.add(cb)
+      if (lastAppStep !== null) {
+        try { cb(lastAppStep) } catch { /* as above */ }
+      }
+      return () => { appStepListeners.delete(cb) }
+    },
+    forget: () => { lastAppStep = null },
+  },
   agentTools: {
     inUse: () => ipcRenderer.invoke(IPC.AGENT_TOOLS_IN_USE),
   },
@@ -1314,7 +1410,8 @@ const electronAPI: ElectronAPI = {
     openFolder: () => ipcRenderer.invoke(IPC.DIALOG_OPEN_FOLDER)
   },
   clipboard: {
-    readText: () => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT)
+    readText: () => ipcRenderer.invoke(IPC.CLIPBOARD_READ_TEXT),
+    writeProgramCopy: (text: string) => ipcRenderer.invoke(IPC.CLIPBOARD_WRITE_PROGRAM_COPY, text)
   },
   paste: {
     imageKey: (press: PasteKeyPress) => ipcRenderer.invoke(IPC.PASTE_IMAGE_KEY, press),
@@ -1335,8 +1432,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.PTY_SPAWN, sessionId, options),
     write: (sessionId, data) =>
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
-    submitPrompt: (args: { sessionId: string; text: string }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_PROMPT, args),
-    submitCommand: (args: { sessionId: string; command: CliBarCommand }) => ipcRenderer.invoke(IPC.PTY_SUBMIT_COMMAND, args),
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
+    submitCommand: (args: { sessionId: string; command: CliBarCommand }, onWaiting?: () => void) => invokeSubmit<SubmitTextResult>(IPC.PTY_SUBMIT_COMMAND, args, onWaiting),
     resize: (sessionId, cols, rows) =>
       ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows),
     kill: (sessionId, reason) => (reason === 'restart' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, 'restart') : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
@@ -1347,7 +1444,7 @@ const electronAPI: ElectronAPI = {
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
-      if (typeof why === 'string' && (REMOTE_PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as RemotePlanModeWhy)
+      if (typeof why === 'string' && (PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as PlanModeWhy)
     }),
     onUsualPathNote: (sessionId, callback) => onChannel(ptyUsualPathNoteChannel(sessionId), (note: unknown) => {
       if (typeof note === 'string' && note.length > 0 && note.length <= REMOTE_ROUTE_NOTE_MAX) callback(note)
@@ -1363,6 +1460,11 @@ const electronAPI: ElectronAPI = {
       const word = readLinkRetryWord(raw)
       if (word) callback(word)
     }),
+    onRemoteReach: (callback) => onChannel(IPC.REMOTE_REACH, (raw: unknown) => {
+      const view = readReachView(raw)
+      if (view) callback(view)
+    }),
+    readRemoteReach: async () => readReachView(await ipcRenderer.invoke(IPC.REMOTE_REACH_READ)) ?? { machines: [], waiting: [], taken: [], ended: [], notMade: [] },
     reconnectHeld: async (sessionId) => readHeldReconnectAnswer(await ipcRenderer.invoke(IPC.PTY_RECONNECT_HELD, sessionId)),
   },
   ptyIntegrity: {
@@ -1384,14 +1486,11 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => ipcRenderer.invoke(IPC.SSH_END_REMOTE, target),
-    checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) =>
-      ipcRenderer.invoke(IPC.SSH_CHECK_DETACHED_LIVE, payload),
-    pingHost: (payload: { host: string }) => ipcRenderer.invoke(IPC.SSH_PING_HOST, payload),
   },
   statusline: {
     onUpdate: (callback) => onChannel(IPC.STATUSLINE_UPDATE, callback),
@@ -1708,7 +1807,8 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.VISION_SAVE_CONFIG, config, generation),
     getConfig: () => ipcRenderer.invoke(IPC.VISION_GET_CONFIG),
     onStatusChanged: (callback: (data: { connected: boolean; browser: string; mcpPort: number }) => void) =>
-      onChannel(IPC.VISION_STATUS_CHANGED, callback)
+      onChannel(IPC.VISION_STATUS_CHANGED, callback),
+    sessionsAtWork: (ids: string[]) => ipcRenderer.send(IPC.VISION_SESSIONS_AT_WORK, ids),
   },
   cloudAgent: {
     dispatch: (params: import('../shared/types').CloudAgentDispatchParams) =>
@@ -1776,8 +1876,9 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_END_SESSION, did, sid),
       endTab: (sessionId: string, did?: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_END_TAB, sessionId, did),
-      restartProgram: (sessionId: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
-        ipcRenderer.invoke(IPC.MACHINES_REMOTE_RESTART_PROGRAM, sessionId),
+      // `false`: the Restart did not go, so the mark the action took is taken back (the only second argument that reaches main).
+      restartProgram: (sessionId: string, mark?: false): Promise<import('../shared/remote-machines').RemoteActionResult> =>
+        mark === false ? ipcRenderer.invoke(IPC.MACHINES_REMOTE_RESTART_PROGRAM, sessionId, false) : ipcRenderer.invoke(IPC.MACHINES_REMOTE_RESTART_PROGRAM, sessionId),
       accounts: (): Promise<import('../shared/host-accounts').HostAccountsState> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ACCOUNTS),
       accountSignOut: (req: import('../shared/host-accounts').HostSignOutRequest): Promise<import('../shared/host-accounts').HostSignOutResult> =>
@@ -1855,6 +1956,7 @@ const electronAPI: ElectronAPI = {
   },
   shell: {
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),
+    openTerminalLink: (url: string, sessionId: string) => ipcRenderer.invoke(IPC.SHELL_OPEN_TERMINAL_LINK, url, sessionId),
   },
   providerAccounts: {
     snapshot: () => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SNAPSHOT),
@@ -1898,6 +2000,7 @@ const electronAPI: ElectronAPI = {
       identityId: req.identityId, field: req.field, providerId: req.providerId, legacyId: req.legacyId, keep: req.keep,
     }),
     setReviewerDefault: (req) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT, { providerId: req.providerId, accountId: req.accountId }),
+    setSettingsChoice: (req) => ipcRenderer.invoke(IPC.PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE, { accountId: req.accountId, choice: req.choice, on: req.on }),
     // A private per-call reply channel (main checks its exact shape,
     // PROVIDER_USAGE_RESULT_RE), subscribed before the invoke and removed when
     // the stream ends, so overlapping streams never cross.
@@ -1931,10 +2034,10 @@ const electronAPI: ElectronAPI = {
     oauthCancel: (flowId) => ipcRenderer.invoke(IPC.GITHUB_OAUTH_CANCEL, flowId),
     reauthProfile: (profileId) => ipcRenderer.invoke(IPC.GITHUB_REAUTH_PROFILE, profileId),
     ghcliDetect: () => ipcRenderer.invoke(IPC.GITHUB_GHCLI_DETECT),
-    repoDetect: (cwd) => ipcRenderer.invoke(IPC.GITHUB_REPO_DETECT, cwd),
+    repoDetect: (cwd, sessionId) => ipcRenderer.invoke(IPC.GITHUB_REPO_DETECT, cwd, sessionId),
     updateSessionConfig: (sessionId, patch) =>
       ipcRenderer.invoke(IPC.GITHUB_SESSION_CONFIG_UPDATE, sessionId, patch),
-    getLocalGit: (cwd) => ipcRenderer.invoke(IPC.GITHUB_LOCALGIT_GET, cwd),
+    getLocalGit: (cwd, sessionId) => ipcRenderer.invoke(IPC.GITHUB_LOCALGIT_GET, cwd, sessionId),
     syncNow: (sessionId) => ipcRenderer.invoke(IPC.GITHUB_SYNC_NOW, sessionId),
     syncFocusedNow: () => ipcRenderer.invoke(IPC.GITHUB_SYNC_FOCUSED_NOW),
     notifyFocusChanged: (sessionId: string | null) =>
@@ -1993,7 +2096,7 @@ const electronAPI: ElectronAPI = {
     killSwitch: (p: unknown) => ipcRenderer.invoke(IPC.CHANNELS_KILL_SWITCH, p),
     onLedgerEvent: (cb: (r: unknown) => void) => onChannel(IPC.CHANNELS_LEDGER_EVENT, cb),
     rendererReady: () => ipcRenderer.invoke(IPC.CHANNELS_RENDERER_READY),
-    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean }) => void) =>
+    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) =>
       onChannel(IPC.CHANNELS_ATTENTION, cb),
   },
 }

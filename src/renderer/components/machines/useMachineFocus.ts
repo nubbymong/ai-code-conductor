@@ -11,6 +11,7 @@
 // panel connects to nothing until the user presses Connect, and installs
 // nothing until they press Install in its consent.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { MACHINE_SETUP_WORDS, type SetupNeedId } from '../../../shared/machine-reason-words'
 
 export interface MachineFocus {
   did: string | null
@@ -19,6 +20,8 @@ export interface MachineFocus {
   addConfig?: string
   /** Open the Add panel with nothing in it. */
   add?: true
+  /** 2.1.3-beta.42 (MACP41 stage 9): with `did`, open that machine's bar at Setup and light this row once. */
+  need?: SetupNeedId
 }
 
 /** The window event that asks for the Machines page (a tab's Install, or a
@@ -32,14 +35,17 @@ export interface OpenMachinesDetail {
   did?: string
   /** 2.1.3-beta.39 (the config editor's Add machine): the Add panel, with nothing in it. */
   add?: true
+  /** 2.1.3-beta.42 (MACP41 stage 9, a tab's notice): with `did`, its Setup row to light. */
+  need?: SetupNeedId
 }
 
 /** The detail of an OPEN_MACHINES_EVENT, read: a config id of the saved
- *  config id shape, or none. */
+ *  config id shape, or none; a need of the setup words, or none. */
 export function openMachinesDetailOf(e: Event): OpenMachinesDetail {
   const d = (e as CustomEvent).detail as Record<string, unknown> | undefined
   const ok = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v)
-  return { ...(d && ok(d.addConfig) ? { addConfig: d.addConfig } : {}), ...(d && ok(d.did) ? { did: d.did } : {}), ...(d && d.add === true ? { add: true as const } : {}) }
+  const need = (v: unknown): v is SetupNeedId => typeof v === 'string' && Object.prototype.hasOwnProperty.call(MACHINE_SETUP_WORDS, v)
+  return { ...(d && ok(d.addConfig) ? { addConfig: d.addConfig } : {}), ...(d && ok(d.did) ? { did: d.did } : {}), ...(d && d.add === true ? { add: true as const } : {}), ...(d && need(d.need) ? { need: d.need } : {}) }
 }
 
 export interface MachineFocusControl {
@@ -66,10 +72,10 @@ export function useMachineFocus(showMachines: () => void): MachineFocusControl {
   // A tab's Install: the Add panel for its config (OPEN_MACHINES_EVENT).
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const { addConfig, did, add } = openMachinesDetailOf(e)
+      const { addConfig, did, add, need } = openMachinesDetailOf(e)
       setFocus((f) => {
         const seq = (f?.seq ?? 0) + 1
-        return addConfig ? { did: null, seq, addConfig } : add ? { did: null, seq, add } : { did: did ?? null, seq }
+        return addConfig ? { did: null, seq, addConfig } : add ? { did: null, seq, add } : { did: did ?? null, seq, ...(did && need ? { need } : {}) }
       })
       show.current()
     }

@@ -40,11 +40,11 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
-  codexPastedContentShown, codexFooterModels, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexCommandTyped,
+  codexPastedContentShown, codexFooterModels, codexFooterReading, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { codexComposerState } from '../renderer/codex-screen-readings'
 import { submitToCodexComposer, TAKE_BACK_KEY, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
-import { typeIntoCodexComposer, StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, type CodexComposerDeps } from '../../../src/renderer/lib/codexComposer'
 
 const DIR = resolve(__dirname, '../../../helper/fixtures/screens')
 /** The last screen of a corpus recording, and the title its output last set. */
@@ -179,11 +179,13 @@ describe('what the count check still refuses (C7)', () => {
       'a count of 0': hintAndCount('? for shortcuts', count(1).replace(' 1 ', ' 0 ')),
       'no warning sign': hintAndCount('? for shortcuts', count(1).replace(WARN, '!')),
       'junk between': `  ? for shortcuts${' '.repeat(36)}junk${' '.repeat(38)}${WARN} 1 warning ${DOT} f2 to view`,
-      'the queue hint and the count': hintAndCount('tab to queue message', count(1)),
       'a hint not recorded': hintAndCount('f7 for shortcuts', count(1)),
     })) {
       expect(readCodexScreen(idle(plain(text))).screen, what).toBe('unrecognised')
     }
+    // 2.1.3-beta.42: beside a hint a turn draws, the row reads busy, as the hint says.
+    expect(readCodexScreen(idle(plain(hintAndCount('tab to queue message', count(1))))).screen).toBe('busy')
+    expect(readCodexScreen(idle(plain(hintAndCount(`${ARROW} for agents ${DOT} esc to interrupt`, count(1))))).screen).toBe('busy')
     // No space between the hint and the count (at the right edge all the same).
     expect(readCodexScreen(idle(at(`  ? for shortcuts${WARN} 1 warning ${DOT} f2 to view`, W - 1))).screen).toBe('unrecognised')
     // Not at the right edge, where the reader knows the row's width.
@@ -222,6 +224,99 @@ describe('what the count check still refuses (C7)', () => {
     const popup = [blank(), plain(`${P} /compact`), blank(), plain('  /compact  summarize the conversation'), plain(count(1))]
     expect(codexCommandTyped(popup, '/compact')).toBe(false)
     expect(codexCommandTyped(popup.slice(0, -1), '/compact')).toBe(true)
+  })
+})
+
+// 2.1.3-beta.42 (#845): from 0.179.0 a tab with an effort shows the warning
+// count all the time, so a pane under 58 columns meets the rows Codex draws
+// when the row under the footer does not fit. These screens are made by HAND
+// from Codex's own layout (bottom_pane/chat_composer/passive_hints.rs at
+// rust-v0.179.0; the panel from tui/src/app/snapshots, warnings_page), not
+// recorded: the conformance job reads the count at 50 columns on the real
+// Codex. The row gives up the shortcuts hint first, keeps "<- for agents", and
+// below 40 columns shortens the count to "<sign> N . f2".
+describe('a pane under 58 columns (2.1.3-beta.42, #845)', () => {
+  const sized = (text: string, width: number, typed: string = text): ScreenLine => ({ text, typed, inverse: '', width, end: text.length })
+  const long = (n: number): string => `${WARN} ${n} warning${n === 1 ? '' : 's'} ${DOT} f2 to view`
+  const short = (n: number): string => `${WARN} ${n} ${DOT} f2`
+  const AGENTS_ALONE = `${ARROW} for agents`
+  const ALL = `${AGENTS_ALONE} ${DOT} ? for shortcuts`
+  /** The row under the footer: `left` at its indent, `right` ending `off` cells from the edge. */
+  const under = (width: number, left: string, right: string | null, off = 1): ScreenLine => {
+    const head = `  ${left}`
+    return sized(right === null ? head : `${head}${' '.repeat(width - off - head.length - right.length)}${right}`, width)
+  }
+  const footer = (width: number): ScreenLine => sized(`  gpt-5.5 medium ${DOT} ~\\w`, width)
+  /** Codex draws its placeholder cut to the pane: whole from 27 columns. */
+  const composer = (width: number): ScreenLine => sized(`${P} Ask Codex to do anything`.slice(0, width - 1), width, P)
+  const idle = (width: number, last: ScreenLine): ScreenLine[] => [blank(), composer(width), blank(), footer(width), last]
+  const SPINNER = `${String.fromCharCode(0x280b)} work`
+  const models = codexFooterModels(['gpt-5.5'], { unlisted: true })
+
+  const SHAPES: ReadonlyArray<readonly [string, number, ScreenLine]> = [
+    ['57 columns, 1 warning', 57, under(57, AGENTS_ALONE, long(1))],
+    ['40 columns, 1 warning', 40, under(40, AGENTS_ALONE, long(1))],
+    ['58 columns, 2 warnings', 58, under(58, AGENTS_ALONE, long(2))],
+    ['41 columns, 2 warnings', 41, under(41, AGENTS_ALONE, long(2))],
+    ['39 columns, the short count', 39, under(39, AGENTS_ALONE, short(1))],
+    ['24 columns, the short count', 24, under(24, AGENTS_ALONE, short(1))],
+    ['32 columns, no count', 32, under(32, AGENTS_ALONE, null)],
+    ['58 columns with everything (the control)', 58, under(58, ALL, long(1))],
+  ]
+
+  it.each(SHAPES)('%s: ready and empty, the footer\'s model and effort read, busy while a turn runs', (_name, width, last) => {
+    const lines = idle(width, last)
+    expect(readCodexScreen(lines, models).screen).toBe('ready')
+    // Under 27 columns the placeholder is cut, and the reader takes the cut
+    // words for a draft (nothing is then typed over it): the composer's
+    // content rule, not this row's.
+    if (width >= 27) {
+      expect(readCodexScreen(lines, models).text).toBe('')
+      expect(codexComposerDraft(lines, models)).toBe('')
+    }
+    expect(codexFooterReading(lines, models)).toEqual({ model: 'gpt-5.5', level: 'medium', planMode: false })
+    expect(readCodexScreen(lines, models, { title: SPINNER }).screen).toBe('busy')
+  })
+
+  it('a draft over the short count alone is read and confirmed as typed', () => {
+    for (const width of [39, 24]) {
+      const lines = [blank(), sized(`${P} hello there`, width), blank(), footer(width), under(width, '', short(1))]
+      expect(codexTextTyped(lines, 'hello there', models), String(width)).toBe(true)
+      expect(readCodexScreen(lines, models), String(width)).toEqual({ screen: 'ready', text: 'hello there' })
+    }
+  })
+
+  it('still refused: the short count with another key, off the edge, without a key, or alone under an empty prompt', () => {
+    const draftOver = (last: ScreenLine): ScreenLine[] => [blank(), sized(`${P} hello there`, 39), blank(), footer(39), last]
+    for (const [what, last] of Object.entries({
+      'another key': under(39, AGENTS_ALONE, short(1).replace('f2', 'f3')),
+      'off the edge': under(39, AGENTS_ALONE, short(1), 3),
+      'at the edge itself': under(39, AGENTS_ALONE, short(1), 0),
+      'the number alone': under(39, AGENTS_ALONE, `${WARN} 1`),
+      'a count of 0': under(39, AGENTS_ALONE, short(0)),
+      'the agents label off the footer\'s indent': sized(`    ${AGENTS_ALONE}`, 39),
+    })) {
+      expect(readCodexScreen(idle(39, last), models).screen, what).toBe('unrecognised')
+    }
+    expect(codexTextTyped(draftOver(under(39, '', short(1).replace('f2', 'f3'))), 'hello there', models)).toBe(false)
+    expect(codexTextTyped(draftOver(under(39, '', short(1), 3)), 'hello there', models)).toBe(false)
+    expect(readCodexScreen(idle(39, under(39, '', short(1))), models).screen).toBe('unrecognised')
+    expect(codexComposerDraft(idle(39, under(39, '', short(1))), models)).toBeNull()
+  })
+
+  it('the panel F2 opens has no prompt: not ready, no draft, and nothing confirmed as typed', () => {
+    const panel: ScreenLine[] = [
+      ...Array.from({ length: 10 }, (_, i) => plain(`Earlier transcript row ${12 + i}`)),
+      blank(), blank(),
+      plain(`  Warnings ${DOT} 1 of 1 ${DOT} Warning`), blank(),
+      plain('  Example warning'), plain('  Full diagnostic with remediation.'),
+      blank(), blank(), blank(),
+      plain(`  k keep & next ${DOT} esc dismiss & close ${DOT} ${String.fromCharCode(0x2303)}o copy`),
+    ]
+    expect(readCodexScreen(panel, models)).toEqual({ screen: 'no-prompt', text: '' })
+    expect(codexComposerDraft(panel, models)).toBeNull()
+    expect(codexTextTyped(panel, 'Example warning', models)).toBe(false)
+    expect(codexCommandTyped(panel, '/compact', models)).toBe(false)
   })
 })
 
@@ -289,29 +384,5 @@ describe('a press with the count: composer-submit over the recorded screens (C7)
     const r = await submitToCodexComposer(DRAFT, s.deps, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.writes.map((w) => w.data)).toEqual([DRAFT, TAKE_BACK_KEY])
-  })
-})
-
-describe("the renderer's typing with the count (C7)", () => {
-  it('types into the idle composer, then Enter once the text shows over the count alone', () => {
-    const idle = recorded('codex-windows-bundled-after-reply').lines
-    const typedScreen = recorded('codex-windows-bundled-warning-draft').lines
-    let screen = idle
-    const writes: string[] = []
-    const timers: Array<() => void> = []
-    const deps: CodexComposerDeps = {
-      readScreen: () => screen,
-      currentRun: () => ({ createdAt: 1000, spawnToken: 7 }),
-      write: (_id, d) => { writes.push(d); if (d === DRAFT) screen = typedScreen },
-      setTimeout: (fn) => { timers.push(fn); return timers.length },
-      clearTimeout: () => {},
-      pending: new Set<string>(),
-      startupDone: new StartupDoneRuns(),
-    }
-    const r = typeIntoCodexComposer('s1', DRAFT, deps)
-    expect(r.typed).toBe(true)
-    expect(CODEX_SUBMIT_DELAY_MS).toBeGreaterThan(0)
-    timers.shift()?.()
-    expect(writes).toEqual([DRAFT, '\r'])
   })
 })

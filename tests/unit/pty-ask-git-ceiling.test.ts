@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { gitOk, installGitStandIn } from '../helpers/git-threads'
 
 const PROFILE = 'profile-askceil-0001'
 const h = vi.hoisted(() => ({
@@ -41,20 +42,15 @@ vi.mock('node-pty', () => ({ spawn: (_file: string, _args: unknown, opts: { env:
     onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }),
     write() {}, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
 } }))
-// The git child the worktree listing starts: recorded, answered with nothing.
-// Any other child is recorded and refused, never started: nothing in this
-// file runs a program on this machine (afterEach checks there was none).
+// The git the worktree listing runs is started on the file thread (GITS42): a stand-in for it records the run and
+// answers with nothing (installGitStandIn, below). Any child here is recorded and refused, never started: nothing
+// in this file runs a program on this machine (afterEach checks there was none), and git is never one of them.
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
-  const execFile = ((file: string, args: string[], opts: { env: Record<string, string | undefined>; cwd: string }, cb?: (e: Error | null, out: string) => void) => {
-    if (!Array.isArray(args) || !args.includes('worktree')) {
-      h.otherChildren.push(String(file))
-      setImmediate(() => cb?.(new Error('no other program is started in this test'), ''))
-      return { unref() {}, on() {}, kill() {} }
-    }
-    h.gitCalls.push({ file, args: [...args], env: { ...opts.env }, cwd: opts.cwd })
-    setImmediate(() => cb?.(null, ''))
-    return { unref() {}, on() {} }
+  const execFile = ((file: string, _args: string[], _opts: unknown, cb?: (e: Error | null, out: string) => void) => {
+    h.otherChildren.push(String(file))
+    setImmediate(() => cb?.(new Error('no other program is started in this test'), ''))
+    return { unref() {}, on() {}, kill() {} }
   }) as unknown as typeof real.execFile
   return { ...real, execFile, default: { ...real, execFile } }
 })
@@ -126,6 +122,7 @@ const envValue = (env: Record<string, string | undefined>, name: string): string
   Object.entries(env).find(([k]) => (process.platform === 'win32' ? k.toUpperCase() === name.toUpperCase() : k === name))?.[1]
 
 const GIT = path.resolve(os.tmpdir(), 'ccc-picker-git-stand-in', process.platform === 'win32' ? 'git.exe' : 'git')
+let gitStandIn: { restore(): void } | null = null
 let help = ''
 const SIDS = ['askceil-ask', 'askceil-plain']
 
@@ -137,8 +134,14 @@ beforeEach(() => {
   h.ptyEnvs = []; h.gitCalls = []; h.otherChildren = []; h.providerEnv = {}
   // The picker's git, as the lookup by the picker's rule finds it.
   _setPickerGitLookupForTest(async () => GIT)
+  // The file thread's git lane: the run is recorded as the old child-process call was, and answered with nothing.
+  gitStandIn = installGitStandIn((job) => {
+    h.gitCalls.push({ file: job.program, args: [...job.args], env: { ...job.env }, cwd: job.file })
+    return gitOk('')
+  })
 })
 afterEach(() => {
+  gitStandIn?.restore()
   for (const id of SIDS) { try { killPty(id) } catch { /* not started */ } }
   _setPickerGitLookupForTest(null)
   fs.rmSync(h.root, { recursive: true, force: true })

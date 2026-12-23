@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts the real powershell.exe, pwsh.exe, Git for Windows' bash.exe, git.exe, fsutil.exe and cmd.exe, which read the account's profile folder and make folders in its local application data folder. [CI] Windows legs only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * Lane L8 part 1's fix round (review MINOR 3): the Windows table's scripts
  * that this lane wrote or changed (`files`, `cliread`, and the loaded `reads`
@@ -22,17 +23,18 @@
  * Node (its three files' launch hash the one the script is given), which
  * runs a small script in place of the run mode and says what it was given.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn, spawnSync } from 'child_process'
 import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import {
-  WINDOWS_COMMAND_PREFIX, WINDOWS_HELPER_FILES, WINDOWS_STATUS_MARKER,
-  windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
+  WINDOWS_COMMAND_PREFIX, WINDOWS_HELPER_FILES, WINDOWS_PRIVATE_DROP, WINDOWS_PRIVATE_LEFT, WINDOWS_STATUS_MARKER,
+  buildWindowsScript, windowsCommandOf, windowsLaunchHash, windowsLoadedExec, windowsLoadedHash, windowsLoadedText, windowsScriptCommand, windowsScriptSpec, windowsScriptText,
   windowsUploadLines, type WindowsScriptName,
 } from '../../../src/main/remote-helper/scripts-windows'
+import { PLUGIN_FLAT_NAMES, PLUGIN_TREE, pluginFlatFiles } from '../../../src/main/canvas/canvas-plugin-text'
 import { helperHookCommand, helperHookCommandForPowerShell, helperStatusCommand, type HelperHookTarget } from '../../../src/main/hooks/helper-hook-commands'
 
 const WIN = process.platform === 'win32'
@@ -51,7 +53,11 @@ interface Ran { code: number | null; stdout: string; stderr: string }
 
 /** One exec: the command the app sends, started with no shell, with `stdin`. */
 function ps(name: WindowsScriptName, values: readonly string[], stdin: Buffer | string = '', form: 1 | 2 = 1, cwd?: string): Promise<Ran> {
-  const command = windowsScriptCommand(name, values, form)
+  return psCommand(windowsScriptCommand(name, values, form), stdin, cwd)
+}
+
+/** One exec of a command the app's builder made, or one made from a script text on purpose (a value the app would not send). */
+function psCommand(command: string, stdin: Buffer | string = '', cwd?: string): Promise<Ran> {
   expect(command.startsWith(WINDOWS_COMMAND_PREFIX)).toBe(true)
   const args = command.slice('powershell.exe '.length).split(' ')
   return new Promise((resolve, reject) => {
@@ -157,6 +163,124 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       expect(results(folder, folder.n), said(folder)).toEqual(['end refused file-is-a-folder'])
       expect(statusOf(folder, folder.n), said(folder)).toBe(0)
     }, 120_000)
+  })
+
+  // ── plugin (2.1.3-beta.42, PARI42 PR 6, D45) ──────────────────────────────
+  describe('plugin: the session\'s plugin tree, from the files the files script wrote flat', () => {
+    const sessionDir = (): string => path.join(A, 'sessions', SESSION)
+    const ALL = PLUGIN_FLAT_NAMES.join(',')
+    const FILES: Array<[string, string]> = [['settings.json', '{}\n'], ...pluginFlatFiles('text').map((f): [string, string] => [f.name, f.content])]
+    const upload = (files: Array<[string, string]>): Promise<Ran & { n: string }> => {
+      const n = nonce()
+      const layout = files.map(([name, c]) => `${name}:${Buffer.byteLength(c)}`).join(',')
+      return ps('files', [n, DID, INSTALL, SESSION, layout], windowsUploadLines(Buffer.concat(files.map(([, c]) => Buffer.from(c, 'utf8'))))).then((r) => Object.assign(r, { n }))
+    }
+    const plugin = (names: string, sid = SESSION): Promise<Ran & { n: string }> => {
+      const n = nonce()
+      return ps('plugin', [n, DID, INSTALL, sid, names]).then((r) => Object.assign(r, { n }))
+    }
+
+    it('moves the four into plugin\\ with their text, the flat names gone; run again it replaces them; the session\'s end takes the tree with the folder', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload(FILES)
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      const r = await plugin(ALL)
+      expect(results(r, r.n), said(r)).toEqual(['end ok'])
+      expect(statusOf(r, r.n), said(r)).toBe(0)
+      for (const [flat, rel] of PLUGIN_TREE) {
+        expect(fs.readFileSync(path.join(sessionDir(), 'plugin', ...rel.split('/')), 'utf8')).toBe(FILES.find(([n]) => n === flat)![1])
+        expect(fs.existsSync(path.join(sessionDir(), flat)), `${flat} is moved`).toBe(false)
+      }
+      expect(fs.readdirSync(sessionDir()).sort()).toEqual(['plugin', 'settings.json'])
+      const newer = FILES.map(([n, c]): [string, string] => (n === 'sk-plan.md' ? [n, `${c}more\n`] : [n, c]))
+      const again = await upload(newer)
+      expect(results(again, again.n), said(again)).toEqual(['end ok'])
+      const second = await plugin(ALL)
+      expect(results(second, second.n), said(second)).toEqual(['end ok'])
+      expect(fs.readFileSync(path.join(sessionDir(), 'plugin', 'skills', 'canvas-plan', 'SKILL.md'), 'utf8')).toBe(newer.find(([n]) => n === 'sk-plan.md')![1])
+      const n = nonce()
+      const end = await ps('unsession', [n, DID, INSTALL, SESSION])
+      expect(results(end, n), said(end)).toEqual(['end ok'])
+      expect(fs.existsSync(sessionDir())).toBe(false)
+    }, 180_000)
+
+    it('a name outside the closed four is not sent at all (the value\'s pattern), and moves nothing; a missing file, a folder in a file\'s place and no session folder are each said', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload([...FILES, ['evil.md', 'x']])
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      // The Windows command is not built for a name outside the four (the sh script's own refusal of one is tried in plugin-folder-sh.test.ts).
+      for (const names of ['evil.md', 'plugin.json,evil.md', 'settings.json']) expect(() => windowsScriptCommand('plugin', [nonce(), DID, INSTALL, SESSION, names], 1), names).toThrow()
+      for (const flat of ['evil.md', 'settings.json', 'plugin.json']) expect(fs.existsSync(path.join(sessionDir(), flat)), flat).toBe(true)
+      expect(fs.existsSync(path.join(sessionDir(), 'plugin'))).toBe(false)
+      fs.rmSync(path.join(sessionDir(), 'sk-vision.md'))
+      const missing = await plugin('sk-vision.md')
+      expect(results(missing, missing.n), said(missing)).toEqual(['end refused plugin-file-missing'])
+      fs.mkdirSync(path.join(sessionDir(), 'plugin', '.claude-plugin', 'plugin.json'), { recursive: true })
+      const folder = await plugin('plugin.json')
+      expect(results(folder, folder.n), said(folder)).toEqual(['end refused file-is-a-folder'])
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const none = await plugin(ALL)
+      expect(results(none, none.n), said(none)).toEqual(['end refused no-session-folder'])
+    }, 180_000)
+
+    // Found by the review of the pull request: the sh script's test tries a link where a folder of the tree goes, the Windows one did
+    // not, and nothing here read the access list of the tree the script makes. A junction is a reparse point: AiccPv refuses it, so
+    // the script says the folder is not private and writes nothing through it. The same order of the tree as the script makes it:
+    // plugin\, then each name's folders from the outside in.
+    const TREE_FOLDERS = ['plugin', ...new Set(PLUGIN_TREE.flatMap(([, rel]) => { const parts = rel.split('/').slice(0, -1); return parts.map((_, i) => `plugin\\${parts.slice(0, i + 1).join('\\')}`) }))]
+
+    it('a junction where plugin\\ or a folder of its tree goes is refused as not private, and nothing is written through it', async () => {
+      expect(TREE_FOLDERS.length, TREE_FOLDERS.join(' ')).toBeGreaterThanOrEqual(4)
+      for (const [i, place] of TREE_FOLDERS.entries()) {
+        fs.rmSync(sessionDir(), { recursive: true, force: true })
+        const up = await upload(FILES)
+        expect(results(up, up.n), said(up)).toEqual(['end ok'])
+        const outside = path.join(root, `plugin-outside-${i}`)
+        fs.mkdirSync(outside, { recursive: true })
+        const at = path.join(sessionDir(), place)
+        fs.mkdirSync(path.dirname(at), { recursive: true })
+        fs.symlinkSync(outside, at, 'junction')
+        const r = await plugin(ALL)
+        expect(results(r, r.n), `${place}: ${said(r)}`).toEqual(['end refused plugin-folder-not-private'])
+        expect(statusOf(r, r.n), said(r)).toBe(0)
+        expect(fs.readdirSync(outside), `${place}: nothing is written through the junction`).toEqual([])
+      }
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 240_000)
+
+    it('the tree it makes is private: each folder of it passes the access-list check the script itself makes (AiccPv\'s two patterns over its SDDL)', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload(FILES)
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      const r = await plugin(ALL)
+      expect(results(r, r.n), said(r)).toEqual(['end ok'])
+      const folders = TREE_FOLDERS.map((p) => path.join(sessionDir(), p))
+      for (const p of folders) expect(fs.statSync(p).isDirectory(), p).toBe(true)
+      const read = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', "[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;foreach($p in $env:AICC_TREE.Split('|')){([IO.DirectoryInfo]$p).GetAccessControl().GetSecurityDescriptorSddlForm(6)}"], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AICC_TREE: folders.join('|') } })
+      const [sid, ...sddl] = read.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '')
+      expect(sddl.length, `${read.stdout} ${read.stderr}`).toBe(folders.length)
+      for (const [i, one] of sddl.entries()) {
+        const left = one.split(sid).join('LA').replace(new RegExp(WINDOWS_PRIVATE_DROP, 'g'), '')
+        expect(new RegExp(WINDOWS_PRIVATE_LEFT).test(left), `${folders[i]} is not private: ${one}`).toBe(true)
+      }
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
+
+    it('the script\'s own table refuses a name outside the four when the value is let through (the app\'s pattern is not the only gate); nothing is made or moved', async () => {
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+      const up = await upload([...FILES, ['evil.md', 'x']])
+      expect(results(up, up.n), said(up)).toEqual(['end ok'])
+      const spec = windowsScriptSpec('plugin')
+      const loose = { ...spec, values: [...spec.values.slice(0, -1), { ...spec.values[spec.values.length - 1], re: /^[a-z.,-]+$/ }] }
+      for (const names of ['evil.md', `${ALL},evil.md`, 'settings.json']) {
+        const n = nonce()
+        const r = await psCommand(windowsCommandOf(buildWindowsScript('plugin', loose, [n, DID, INSTALL, SESSION, names])))
+        expect(results(r, n), `${names}: ${said(r)}`).toEqual(['end refused bad-plugin-name'])
+        expect(fs.existsSync(path.join(sessionDir(), 'plugin')), names).toBe(false)
+      }
+      for (const flat of PLUGIN_FLAT_NAMES) expect(fs.existsSync(path.join(sessionDir(), flat)), `${flat} is not moved`).toBe(true)
+      fs.rmSync(sessionDir(), { recursive: true, force: true })
+    }, 180_000)
   })
 
   // ── cliread ───────────────────────────────────────────────────────────────
@@ -413,7 +537,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       })
     }
     const fieldLines = (r: Ran, n: string): string[] => r.stdout.split(/\r?\n/).filter((l) => l.startsWith(`AICC-FIELD ${n} `) || l.startsWith('{')).map((l) => l.replace(`AICC-FIELD ${n} `, ''))
-    const accountVals = (n: string, id: string, mode: string, settings = 'keep', bytes = '-'): string[] => [n, DID, INSTALL, id, mode, CONF, 'projects,memory', 'CLAUDE.md', 'settings.json', settings, bytes]
+    const accountVals = (n: string, id: string, mode: string, settings = 'keep', bytes = '-', held = 'any'): string[] => [n, DID, INSTALL, id, mode, CONF, 'projects,memory', 'CLAUDE.md', 'settings.json', settings, held, bytes]
     const withCli = (): NodeJS.ProcessEnv => {
       const env: NodeJS.ProcessEnv = { ...process.env }
       for (const k of Object.keys(env)) if (k.toLowerCase() === 'path') delete env[k]
@@ -548,6 +672,51 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
         }
       }
     }, 180_000)
+
+    it('account: the settings file is written or removed only while it is still what was read (ADR-068)', async () => {
+      const id = ID('held')
+      const dir = path.join(accountsDir(), id)
+      try {
+        const made = nonce()
+        const r = await sandboxed('account', accountVals(made, id, 'make'))
+        expect(results(r, made), said(r)).toEqual(['end ok'])
+        const file = path.join(dir, 'settings.json')
+        const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+        const now = (): string | null => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
+        /** One refresh writing `text` (null: removing), over a file that must still be `held`. */
+        const write = async (held: string, text: string | null = 'new\n'): Promise<string[]> => {
+          const n = nonce()
+          const bytes = text === null ? null : Buffer.from(text)
+          const ran = await sandboxed('account', accountVals(n, id, 'refresh', bytes ? String(bytes.length) : '0', bytes ? bytes.toString('base64url') : '-', held))
+          expect(statusOf(ran, n), said(ran)).toBe(0)
+          expect(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('.settings.json.'))).toEqual([])
+          return results(ran, n)
+        }
+        // A file expected and none there; then none expected and none there.
+        expect(await write(sha('old\n'))).toEqual(['settings changed', 'end ok'])
+        expect(now()).toBeNull()
+        expect(await write('-')).toEqual(['end ok'])
+        expect(now()).toBe('new\n')
+        // Over one expected absent, or another than the one read: left as it is. Over the one read: written.
+        fs.writeFileSync(file, 'old\n')
+        expect(await write('-')).toEqual(['settings changed', 'end ok'])
+        expect(await write(sha('other\n'))).toEqual(['settings changed', 'end ok'])
+        expect(now()).toBe('old\n')
+        expect(await write(sha('old\n'))).toEqual(['end ok'])
+        expect(now()).toBe('new\n')
+        // A removal, as a write: only what was read.
+        expect(await write(sha('old\n'), null)).toEqual(['settings changed', 'end ok'])
+        expect(now()).toBe('new\n')
+        expect(await write(sha('new\n'), null)).toEqual(['end ok'])
+        expect(now()).toBeNull()
+      } finally {
+        // Its folder goes, each link first as a link: Remove's list below names every folder left here.
+        if (fs.existsSync(dir)) {
+          for (const e of fs.readdirSync(dir)) if (fs.lstatSync(path.join(dir, e)).isSymbolicLink()) fs.rmdirSync(path.join(dir, e))
+          fs.rmSync(dir, { recursive: true, force: true })
+        }
+      }
+    }, 240_000)
 
     it('accounts: the machine\'s own, then each folder with this install\'s marker through the field mode; an earlier build\'s marked old, another install\'s elsewhere and not read', async () => {
       fs.mkdirSync(path.join(accountsDir(), P2))

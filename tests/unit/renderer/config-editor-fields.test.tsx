@@ -119,7 +119,7 @@ describe('FIELDS (c): the rows and groups each harness draws on each place', () 
     }
   })
 
-  it('Index logs is a row of each agent harness, and Auto memory only where its member draws it', () => {
+  it('Index transcripts is a row of each agent harness, and Auto memory only where its member draws it', () => {
     for (const id of PROVIDER_IDS) {
       const form = tryGetRendererProvider(id)!.configForm!
       expect(rowsFor(id, 'local').has('session-logs')).toBe(true)
@@ -140,7 +140,7 @@ describe('FIELDS (d): the one line of each group', () => {
     const d = draftOf({ multi: true, copies: 2, pinned: true, groupId: 'maps', termArgs: '' })
     const s = summaries(d, names)
     expect(s.permissions).toBe(tryGetRendererProvider(PROVIDER_IDS[0])!.configForm!.permissions.find((p) => p.value === d.values[PROVIDER_IDS[0]].permission)!.label)
-    expect(s.session).toBe('Multi spawn ×2 · logs indexed · Quick Start pin')
+    expect(s.session).toBe('Multi spawn ×2 · transcripts indexed · Quick Start pin')
     expect(s.organise).toBe('Group: Maps')
   })
 

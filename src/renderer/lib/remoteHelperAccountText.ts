@@ -14,6 +14,7 @@ export const REMOTE_ACCOUNT_NOT_SHOWN_LABEL = 'Account not available'
 export const REMOTE_ACCOUNT_NOT_SHOWN_TITLE: Readonly<Record<RemoteAccountNotShown, string>> = {
   'no-account': 'This tab runs through the session helper on its machine. Claude Code there names no account in its ~/.claude.json (for example, it is not signed in, or it signed in with a token), so none is shown.',
   'not-read': 'This tab runs through the session helper on its machine. The helper there did not answer the account read, so no account is shown. Press Check on the Machines page.',
+  'other-account': 'This tab runs through the session helper on its machine. The session it attached to was started on another account than the one named there now, so none is shown.',
 }
 
 /** The strip's note in place of the per-model weekly bars and extra usage:
@@ -22,7 +23,7 @@ export const REMOTE_ACCOUNT_NOT_SHOWN_TITLE: Readonly<Record<RemoteAccountNotSho
 export const REMOTE_USAGE_NOT_SHOWN_TEXT: Readonly<Record<RemoteUsageNotShown, { label: string; title: string }>> = {
   'own-sign-in': {
     label: 'Model limits: not available',
-    title: 'Not available: this machine uses its own sign-in. The weekly limits by model and the extra usage are read on this computer, which does not hold the account this tab runs as.',
+    title: 'Not available: this machine uses its own sign-in. This computer does not hold the account this tab runs as.',
   },
   'no-reading': {
     label: 'Model limits: not available',
@@ -38,7 +39,7 @@ export const REMOTE_USAGE_NOT_SHOWN_TEXT: Readonly<Record<RemoteUsageNotShown, {
 const CODEX_REMOTE_USAGE_NOT_SHOWN_TEXT: Readonly<Record<RemoteUsageNotShown, { label: string; title: string }>> = {
   'own-sign-in': {
     label: 'Model limits: not available',
-    title: 'Not available: the limits by model are read on this computer, which holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.',
+    title: 'Not available: this computer holds no reading of the account this tab runs as on its machine. The 5-hour and weekly bars beside it are Codex\'s own, from that machine.',
   },
   'no-reading': {
     label: 'Model limits: not available',

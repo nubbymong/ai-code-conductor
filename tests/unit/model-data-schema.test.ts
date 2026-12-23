@@ -58,7 +58,7 @@ describe('the bundled file', () => {
   // set "revision" in the file to today's date (YYYYMMDD, higher than the
   // one pinned), then pin the new revision and the digest the failure prints.
   it('its revision is raised with every edit (the content is pinned beside the revision)', () => {
-    const PINNED = { revision: 20261214, digest: '61a67290406a5c665ea3bce5b51c1f5eb66a01b939742be6878aa7139994a42b' }
+    const PINNED = { revision: 20261222, digest: '966e17a1df015f7141dcc25fef39b512ca72b3cd48804de4cdb38c8ff8d3026f' }
     const { revision, ...content } = bundledJson as Loose
     const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex')
     expect({ revision, digest }, 'resources/model-registry.json changed: raise its "revision" to today\'s date, then pin the new revision and digest here').toEqual(PINNED)
@@ -292,14 +292,14 @@ describe('a fetched file is held to a strict shape', () => {
   })
 
   // Review finding: a model the build does not ship could carry a pattern
-  // the bundled file has on one of its own entries ('opus', which Opus 5.5
+  // the bundled file has on one of its own entries ('opus', which Opus 5.6
   // holds for every Opus name not listed). The file's models come first in
   // the joined list, so every such name was read, and priced, as the new one.
   const NEW_OPUS = { id: 'claude-opus-6', patterns: ['opus-6'], family: 'opus', label: 'Opus 6', fallbackPricing: { input: 99, output: 99, cacheRead: 99, cacheWrite: 99 } }
   it.each([
-    ['its family\'s own', { ...NEW_OPUS, patterns: ['opus-6', 'opus'] }, 'claude-opus-5-5'],
-    ['the same text, held to the start of the name', { ...NEW_OPUS, patterns: ['^opus'] }, 'claude-opus-5-5'],
-    ['another family\'s', { ...NEW_MODEL, patterns: ['fable-6', 'sonnet'] }, 'claude-sonnet-5-5'],
+    ['its family\'s own', { ...NEW_OPUS, patterns: ['opus-6', 'opus'] }, 'claude-opus-5-6'],
+    ['the same text, held to the start of the name', { ...NEW_OPUS, patterns: ['^opus'] }, 'claude-opus-5-6'],
+    ['another family\'s', { ...NEW_MODEL, patterns: ['fable-6', 'sonnet'] }, 'claude-sonnet-5-6'],
     ['a listed version\'s', { ...NEW_MODEL, patterns: ['fable-5-1'] }, 'claude-fable-5-1'],
     ['the other assistant\'s, without its hold on the start', { id: 'gpt-7', patterns: ['gpt-'], family: 'codex', label: 'GPT-7' }, 'codex-family'],
   ])('a new model with a pattern the build already has on another entry (%s) is refused, and the reason names that entry', (_what, model, keeper) => {
@@ -309,7 +309,7 @@ describe('a fetched file is held to a strict shape', () => {
   it('when the build has the pattern on two entries, the reason names the first: the one a name reaches', () => {
     const twice = file((f) => { f.models.find((m: Loose) => m.id === 'claude-opus-4-5').patterns.push('opus') }) as unknown as ModelRegistry
     const r = validateModelData(file((f) => { f.models.unshift({ ...NEW_OPUS, patterns: ['opus'] }) }), twice)
-    expect(r).toEqual({ ok: false, reason: 'models: claude-opus-6 has a pattern the build already has on claude-opus-5-5' })
+    expect(r).toEqual({ ok: false, reason: 'models: claude-opus-6 has a pattern the build already has on claude-opus-5-6' })
   })
 
   it('a new model with a pattern of its own is taken with its dated id, and a name no entry lists stays with the build\'s entry and its price', () => {
@@ -317,18 +317,18 @@ describe('a fetched file is held to a strict shape', () => {
     expect(r.ok ? 'ok' : r.reason).toBe('ok')
     const merged = mergeModelData(bundled, r.ok ? r.data : null, '2026-11-14')
     expect(resolveModelInfo(merged, 'claude-opus-6')).toMatchObject({ id: 'claude-opus-6', matchKind: 'exact', label: 'Opus 6' })
-    const shippedPrice = bundled.models.find((m) => m.id === 'claude-opus-5-5')?.fallbackPricing
+    const shippedPrice = bundled.models.find((m) => m.id === 'claude-opus-5-6')?.fallbackPricing
     // The new model is its exact id (and its aliases), and its own id with a
     // date after it (2.1.3-beta.4): the build alone puts that name on the
     // entry with the family's plain pattern, at that entry's price.
-    expect(resolveModelInfo(bundled, 'claude-opus-6-20270101')).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern', fallbackPricing: shippedPrice })
+    expect(resolveModelInfo(bundled, 'claude-opus-6-20270101')).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern', fallbackPricing: shippedPrice })
     expect(resolveModelInfo(merged, 'claude-opus-6-20270101')).toMatchObject({ id: 'claude-opus-6', matchKind: 'prefix', label: 'Opus 6', fallbackPricing: NEW_OPUS.fallbackPricing })
     // Any other name the build already places, a partner platform's form of
     // the new id among them, stays where the build has it: the file never
     // moves one (tests/unit/model-data-resolution-rule.test.ts).
     for (const name of ['anthropic.claude-opus-6-v1:0', 'anthropic.claude-opus-9-v1:0', 'Opus 9 (1M context)']) {
       const info = resolveModelInfo(merged, name)
-      expect(info, name).toMatchObject({ id: 'claude-opus-5-5', matchKind: 'pattern' })
+      expect(info, name).toMatchObject({ id: 'claude-opus-5-6', matchKind: 'pattern' })
       expect(info.fallbackPricing, name).toEqual(shippedPrice)
     }
     // A shipped model keeps every pattern the bundled file gives it.
@@ -344,7 +344,7 @@ describe('a fetched file is held to a strict shape', () => {
   const HIGH_PRICE = { input: 99, output: 99, cacheRead: 99, cacheWrite: 99 }
   it.each([
     ['Fable 5.3 with its [1m] and dated names', { id: 'claude-fable-5-3', patterns: ['fable-5-3'], aliases: ['claude-fable-5-3[1m]', 'claude-fable-5-3-20270101'], family: 'fable', label: 'Fable 5.3', fallbackPricing: HIGH_PRICE }],
-    ['Opus 5.6', { id: 'claude-opus-5-6', patterns: ['opus-5-6'], family: 'opus', label: 'Opus 5.6', fallbackPricing: HIGH_PRICE }],
+    ['Opus 5.7', { id: 'claude-opus-5-7', patterns: ['opus-5-7'], family: 'opus', label: 'Opus 5.7', fallbackPricing: HIGH_PRICE }],
     ['a Codex model after the shipped gpt-5.5', { id: 'gpt-5.5-pro', patterns: [], family: 'codex', label: 'GPT-5.5 Pro' }],
     ['Opus 6 with an alias that starts with its id', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-6[1m]'], family: 'opus', label: 'Opus 6', fallbackPricing: HIGH_PRICE }],
     ['Opus 6 with an alias that starts with its id and has a date-like tail only by length, not after a shipped id', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-6-x-20260101'], family: 'opus', label: 'Opus 6', fallbackPricing: HIGH_PRICE }],
@@ -385,12 +385,12 @@ describe('a fetched file is held to a strict shape', () => {
   })
 
   it.each([
-    ['the family alias', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['opus'], family: 'opus', label: 'Opus 6' }, 'claude-opus-5-5'],
+    ['the family alias', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['opus'], family: 'opus', label: 'Opus 6' }, 'claude-opus-5-6'],
     ['a shipped [1m] alias', { id: 'claude-fable-5-3', patterns: ['fable-5-3'], aliases: ['fable[1m]'], family: 'fable', label: 'Fable 5.3' }, 'claude-fable-5-2'],
     ['a shipped id', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-4-8'], family: 'opus', label: 'Opus 6' }, 'claude-opus-4-8'],
     ['a shipped dated id', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-4-8-20260101'], family: 'opus', label: 'Opus 6' }, 'claude-opus-4-8'],
-    ['a name the build reaches by a pattern that does not start with the new id', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-latest-x'], family: 'opus', label: 'Opus 6' }, 'claude-opus-5-5'],
-    ['a name that only contains the new id, not starts with it', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['x-claude-opus-6'], family: 'opus', label: 'Opus 6' }, 'claude-opus-5-5'],
+    ['a name the build reaches by a pattern that does not start with the new id', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-latest-x'], family: 'opus', label: 'Opus 6' }, 'claude-opus-5-6'],
+    ['a name that only contains the new id, not starts with it', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['x-claude-opus-6'], family: 'opus', label: 'Opus 6' }, 'claude-opus-5-6'],
     ['a shipped dated id that starts with the new id', { id: 'claude-opus-4', patterns: ['opus-4'], aliases: ['claude-opus-4-7-20260101'], family: 'opus', label: 'Opus 4' }, 'claude-opus-4-7'],
     ['a shipped [1m] name that starts with the new id', { id: 'claude-opus-4', patterns: ['opus-4'], aliases: ['claude-opus-4-7[1m]'], family: 'opus', label: 'Opus 4' }, 'claude-opus-4-7'],
     ['another shipped dated id that starts with the new id', { id: 'claude-haiku-4', patterns: ['haiku-4'], aliases: ['claude-haiku-4-5-20251001'], family: 'haiku', label: 'Haiku 4' }, 'claude-haiku-4-5'],
@@ -406,7 +406,7 @@ describe('a fetched file is held to a strict shape', () => {
     ['a name written with hyphens that starts with the shipped id, and with the new id once its dot is read as a hyphen', { id: 'claude-opus-4.8-f', patterns: [], aliases: ['claude-opus-4-8-fast-x'], family: 'opus', label: 'Opus 4.8 F' }, 'claude-opus-4-8-fast'],
     ['a name that carries on from a shipped id written with a dot, on a new id that is that id written with a hyphen', { id: 'gpt-5-5', patterns: [], aliases: ['gpt-5.5-x'], family: 'codex', label: 'GPT-5-5' }, 'gpt-5.5'],
     ['the same on a new id that is only the start of that shipped id written with a hyphen', { id: 'gpt-5-6', patterns: [], aliases: ['gpt-5.6-sol-x'], family: 'codex', label: 'GPT-5-6' }, 'gpt-5.6-sol'],
-    ['another model\'s name written with a dot, which the new id does not start either way', { id: 'claude-opus-5-7', patterns: [], aliases: ['claude-opus-5.6'], family: 'opus', label: 'Opus 5.7' }, 'claude-opus-5'],
+    ['another model\'s name written with a dot, which the new id does not start either way', { id: 'claude-opus-5-7', patterns: [], aliases: ['claude-opus-5.9'], family: 'opus', label: 'Opus 5.7' }, 'claude-opus-5'],
     // An alias that does not start with its model's id is refused for the
     // entry the build has the name on, as before: here the catch-all one,
     // though the name spells a shipped model with a hyphen for its dot.
@@ -438,13 +438,13 @@ describe('a fetched file is held to a strict shape', () => {
   // inside the date. The rules take such an id.)
   it.each([
     ['its id is a shipped id written with a dot', { id: 'claude-opus-4.7', patterns: [], family: 'opus', label: 'Opus 4.7' }, 'claude-opus-4-7'],
-    ['its id is the newest shipped id of its family written with a dot', { id: 'claude-opus-5.5', patterns: [], family: 'opus', label: 'Opus 5.5' }, 'claude-opus-5-5'],
+    ['its id is the newest shipped id of its family written with a dot', { id: 'claude-opus-5.6', patterns: [], family: 'opus', label: 'Opus 5.6' }, 'claude-opus-5-6'],
     ['its id is a shipped dated id written with a dot', { id: 'claude-opus-4.7-20260101', patterns: [], family: 'opus', label: 'Opus 4.7 (dated)' }, 'claude-opus-4-7'],
     ['its id is a shipped id written with a dot, one that starts with another shipped id', { id: 'claude-fable-5.2', patterns: [], family: 'fable', label: 'Fable 5.2' }, 'claude-fable-5-2'],
     ['its id is that shipped id\'s dated id written with a dot', { id: 'claude-fable-5.2-20260101', patterns: [], family: 'fable', label: 'Fable 5.2 (dated)' }, 'claude-fable-5-2'],
     ['an alias is a shipped id written with a dot, on a model whose id is not its start', { id: 'claude-opus-6', patterns: ['opus-6'], aliases: ['claude-opus-4.7'], family: 'opus', label: 'Opus 6' }, 'claude-opus-4-7'],
     ['an alias is a shipped id written with a dot, and starts with the new id', { id: 'claude-opus-4.', patterns: [], aliases: ['claude-opus-4.7'], family: 'opus', label: 'Opus 4' }, 'claude-opus-4-7'],
-    ['an alias is the newest shipped id of its family written with a dot, and starts with the new id', { id: 'claude-opus-5.', patterns: [], aliases: ['claude-opus-5.5'], family: 'opus', label: 'Opus 5' }, 'claude-opus-5-5'],
+    ['an alias is the newest shipped id of its family written with a dot, and starts with the new id', { id: 'claude-opus-5.', patterns: [], aliases: ['claude-opus-5.6'], family: 'opus', label: 'Opus 5' }, 'claude-opus-5-6'],
     ['an alias is a shipped dated id written with a dot, and starts with the new id', { id: 'claude-opus-4.7-2026', patterns: [], aliases: ['claude-opus-4.7-20260101'], family: 'opus', label: 'Opus 4.7 2026' }, 'claude-opus-4-7'],
     ['an alias is a shipped [1m] name written with a dot, and starts with the new id', { id: 'claude-opus-4.', patterns: [], aliases: ['claude-opus-4.7[1m]'], family: 'opus', label: 'Opus 4' }, 'claude-opus-4-7'],
     // The alias starts with the new id, and so does the shipped id once both
@@ -468,7 +468,7 @@ describe('a fetched file is held to a strict shape', () => {
 
   it('every shipped model with a two-part version, written with a dot, is refused as a new model\'s id and as an alias, dated or not', () => {
     const twoPart = bundled.models.filter((m) => m.id.startsWith('claude-') && /\d-\d/.test(m.id))
-    expect(twoPart.length).toBe(13)
+    expect(twoPart.length).toBe(15)
     for (const m of twoPart) {
       const dotted = m.id.replace(/(\d)-(\d)/, '$1.$2')
       for (const id of [dotted, `${dotted}-20260101`]) {
@@ -646,13 +646,13 @@ describe('a fetched file is held to a strict shape', () => {
   // for a full model name, so the file is built here): the id and the alias
   // rules both refuse it, even for an alias that starts with the new id.
   it('the id or alias of a new model that a shipped entry has as an alias is refused, and the reason names that entry', () => {
-    const withAliases = (extra: string[]) => file((f) => { f.models.find((m: Loose) => m.id === 'claude-opus-5-5').aliases.push(...extra) }) as unknown as ModelRegistry
+    const withAliases = (extra: string[]) => file((f) => { f.models.find((m: Loose) => m.id === 'claude-opus-5-6').aliases.push(...extra) }) as unknown as ModelRegistry
     const add = (model: Loose) => file((f) => { f.models.unshift(model) })
     const own = { id: 'claude-opus-7', patterns: ['opus-7'], family: 'opus', label: 'Opus 7' }
     // Its id is a shipped alias.
-    expect(validateModelData(add(own), withAliases(['claude-opus-7']))).toEqual({ ok: false, reason: 'models: claude-opus-7 has a name the build already places on claude-opus-5-5' })
+    expect(validateModelData(add(own), withAliases(['claude-opus-7']))).toEqual({ ok: false, reason: 'models: claude-opus-7 has a name the build already places on claude-opus-5-6' })
     // One of its aliases is a shipped alias that starts with its own id.
-    expect(validateModelData(add({ ...own, aliases: ['claude-opus-7[1m]'] }), withAliases(['claude-opus-7[1m]']))).toEqual({ ok: false, reason: 'models: claude-opus-7 has a name the build already places on claude-opus-5-5' })
+    expect(validateModelData(add({ ...own, aliases: ['claude-opus-7[1m]'] }), withAliases(['claude-opus-7[1m]']))).toEqual({ ok: false, reason: 'models: claude-opus-7 has a name the build already places on claude-opus-5-6' })
     // Without those aliases in the build, both are taken.
     expect(validateModelData(add({ ...own, aliases: ['claude-opus-7[1m]'] }), bundled).ok).toBe(true)
   })

@@ -10,7 +10,7 @@ import {
   canonicaliseEmail,
 } from '../../shared/account-chip-color'
 import { resolveIdentityColor, type IdentityColorKey } from '../../shared/identity-colors'
-import { RateLimitBar, RateLimitBarPending, RateLimitBarNoReading, RateLimitNotReported } from './terminal/RateLimitBar'
+import { RateLimitBarPending, RateLimitNotReported, WindowMeter } from './terminal/RateLimitBar'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageBucket } from '../../shared/usage-types'
@@ -22,8 +22,11 @@ import {
 } from '../stores/providerAccountsStore'
 import { usesCodex } from '../onboarding/provider-choice'
 import { PROVIDER_NAMES } from '../provider-names'
-import { sessionProviderAccount } from '../utils/accountChip'
+import { sessionCountedAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
+import { useRenderEvery } from '../hooks/useRenderEvery'
+import { limitAgeTick, timedWindow } from '../lib/limitWindows'
+import { readingTimeOf, windowShown } from '../../shared/usage-labels'
 import { ProviderMark } from './sidebar/Badges'
 import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, ragFor, type RagState } from './usage-dots'
 
@@ -50,13 +53,15 @@ export interface LiveAccount {
  * rateLimitCurrent/Weekly fields so pre-usageBuckets sessions still show 5h/Weekly.
  */
 function sessionUsageBuckets(s: Session): UsageBucket[] {
-  if (s.usageBuckets && s.usageBuckets.length > 0) return s.usageBuckets
+  // Each window carries the time of its session's last status where it has
+  // none of its own (PARI42 PR 2), so the footer says how old a limit is.
+  if (s.usageBuckets && s.usageBuckets.length > 0) return s.usageBuckets.map((b) => timedWindow(b, s))
   const out: UsageBucket[] = []
   if (typeof s.rateLimitCurrent === 'number') {
-    out.push({ key: '5h', label: '5h', group: 'session', percent: s.rateLimitCurrent, resetsAt: s.rateLimitCurrentResets ?? '', severity: 'normal' })
+    out.push(timedWindow({ key: '5h', label: '5h', group: 'session', percent: s.rateLimitCurrent, resetsAt: s.rateLimitCurrentResets ?? '', severity: 'normal' } as UsageBucket, s))
   }
   if (typeof s.rateLimitWeekly === 'number') {
-    out.push({ key: 'weekly', label: 'Weekly', group: 'weekly', percent: s.rateLimitWeekly, resetsAt: s.rateLimitWeeklyResets ?? '', severity: 'normal' })
+    out.push(timedWindow({ key: 'weekly', label: 'Weekly', group: 'weekly', percent: s.rateLimitWeekly, resetsAt: s.rateLimitWeeklyResets ?? '', severity: 'normal' } as UsageBucket, s))
   }
   return out
 }
@@ -161,7 +166,9 @@ const SAME_WINDOW_MS = 10 * 60_000
  * reset has passed (an idle session's old window must not hide the current
  * one, D2 would then show no reading at all); percentages are compared only
  * within the same window (worst case, so a stale tick never reads low); of
- * two different windows, the later one.
+ * two different windows, the later one. At an equal percent of one window, the
+ * reading whose time is known, then the newest (PARI42 PR 2): the footer says
+ * the age of the reading it draws, never of whichever session came first.
  */
 export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number): boolean {
   const prevPast = bucketPastReset(prev, now)
@@ -170,7 +177,14 @@ export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number):
   const pt = Date.parse(prev.resetsAt)
   const nt = Date.parse(next.resetsAt)
   if (Number.isFinite(pt) && Number.isFinite(nt) && Math.abs(nt - pt) > SAME_WINDOW_MS) return nt > pt
-  return next.percent > prev.percent
+  if (next.percent !== prev.percent) return next.percent > prev.percent
+  // An equal percent of one window: the reading whose time is known, then the
+  // newest, so an idle session listed first never decides the age (PARI42,
+  // as windowsDrawn does; the same rule for the time).
+  const prevAt = readingTimeOf(prev, now)
+  const nextAt = readingTimeOf(next, now)
+  if (Number.isFinite(nextAt) !== Number.isFinite(prevAt)) return Number.isFinite(nextAt)
+  return Number.isFinite(nextAt) && nextAt > prevAt
 }
 
 /** One provider account's sessions in an identity's group. `reported`: a
@@ -241,7 +255,10 @@ function identityOf(snapshot: AccountsSnapshot | null, account: AccountView | un
  * registry, or no profile for the email) it is keyed by the email, exactly as
  * before. A session with no email is skipped, as before. A session of any
  * other provider (Codex) is grouped by the registry account it runs under,
- * else that provider's default account; with neither, it is skipped.
+ * else that provider's default account; with neither, it is skipped. One that
+ * runs on another machine is grouped by the account its record names (the
+ * folder it runs in there), and skipped on the machine's own sign-in, as a
+ * Claude Code one with no email is (sessionCountedAccount).
  *
  * Per provider, per bucket label, the current window's WORST-CASE (max)
  * utilisation (preferBucket) across the identity's live sessions, whichever
@@ -305,10 +322,9 @@ export function liveIdentityUsage(
       identity = identityOf(snapshot, account)
       key = identity ? `identity:${identity.id}` : `email:${canon}`
     } else {
-      // The account it runs under, else the provider default; none for a
-      // session on another machine, which runs on that machine's own sign-in
-      // (2.1.3-beta.25 phase 2), so it is counted under no account of this computer.
-      account = sessionProviderAccount({ provider: providerId, providerAccountId: s.providerAccountId, sessionType: s.sessionType }, snapshot)
+      // The account it runs under, else the provider default; a session on another machine under the account its record names, none
+      // on the machine's own sign-in (2.1.3-beta.42, D37: one counting rule, as a Claude Code session on a machine is counted).
+      account = sessionCountedAccount({ provider: providerId, providerAccountId: s.providerAccountId, sessionType: s.sessionType }, snapshot)
       identity = identityOf(snapshot, account)
       if (!account || !identity) continue
       key = `identity:${identity.id}`
@@ -642,14 +658,26 @@ function providerNameOf(providerId: ProviderId, snapshot: AccountsSnapshot | nul
   return providerView(snapshot, providerId)?.displayName ?? PROVIDER_NAMES[providerId]
 }
 
-/** A reset time as the pill tooltips say it ("5h -- reset 3:10 pm, no reading since"). */
-function pastLine(b: UsageBucket): string {
-  return `${b.label} ${DASH} reset ${formatResetTime(b.resetsAt)}, no reading since`
+/** How old a window's figure is, as the strip says it ("3h old"); none when it was read lately or its time is not known. */
+function ageOf(b: UsageBucket, now: number): string | undefined {
+  const shown = windowShown(b, now)
+  return shown.kind === 'aged' ? shown.age : undefined
 }
 
-/** The same for a dot's own title, as drawn ("5h reset 3:10 pm, no reading since"). */
+/** A dot's own title for one window: its label, its figure and, when old, its age. */
+function dotLine(b: UsageBucket, now: number): string {
+  const age = ageOf(b, now)
+  return `${b.label} ${Math.round(b.percent)}%${age ? ` ${age}` : ''}`
+}
+
+/** A reset time as the pill tooltips say it ("5h -- Not read, reset 3:10 pm"). */
+function pastLine(b: UsageBucket): string {
+  return `${b.label} ${DASH} Not read, reset ${formatResetTime(b.resetsAt)}`
+}
+
+/** The same for a dot's own title, as drawn ("5h Not read, reset 3:10 pm"). */
 function pastDotLine(b: UsageBucket): string {
-  return `${b.label} reset ${formatResetTime(b.resetsAt)}, no reading since`
+  return `${b.label} Not read, reset ${formatResetTime(b.resetsAt)}`
 }
 
 function tooltip(
@@ -686,6 +714,9 @@ function tooltip(
       // a supplement to a visible bar.
       const parts = [b.label]
       if (opts?.withPercent) parts.push(`${Math.round(b.percent)}%`)
+      // An old figure says how old it is here too (PARI42 PR 2).
+      const age = ageOf(b, now)
+      if (age) parts.push(age)
       // A plain pill keeps its text as it always was; the others say the time.
       if (b.resetsAt) parts.push(`resets ${a.plain ? b.resetsAt : formatResetTime(b.resetsAt)}`)
       if (parts.length > 1) lines.push(parts.join(` ${DASH} `))
@@ -831,7 +862,7 @@ function groupContent(
         {summary.usage ? (
           <UsageDot
             rag={ragFor(summary.usage.worst.percent)}
-            title={summary.usage.windows.map((b) => `${b.label} ${Math.round(b.percent)}%`).join(` ${MIDDOT} `)}
+            title={summary.usage.windows.map((b) => dotLine(b, opts.now)).join(` ${MIDDOT} `)}
             label={`Usage ${RAG_WORD[ragFor(summary.usage.worst.percent)]} ${DASH} worst is ${summary.usage.worst.label} at ${Math.round(summary.usage.worst.percent)}%`}
           />
         ) : pastWindows.length > 0 ? (
@@ -844,7 +875,7 @@ function groupContent(
             <UsageDot
               key={b.key}
               rag={ragFor(b.percent)}
-              title={`${b.label} ${Math.round(b.percent)}%`}
+              title={dotLine(b, opts.now)}
               label={`${b.label} ${RAG_WORD[ragFor(b.percent)]} at ${Math.round(b.percent)}%`}
             />
           ),
@@ -852,11 +883,7 @@ function groupContent(
       </>
     )
   }
-  const meters = shown.map((b) =>
-    past(b)
-      ? <RateLimitBarNoReading key={b.key} label={b.label} resetsAt={b.resetsAt} compact={compact} />
-      : <RateLimitBar key={b.key} label={b.label} pct={b.percent} resets={b.resetsAt || undefined} compact={compact} />,
-  )
+  const meters = shown.map((b) => <WindowMeter key={b.key} label={b.label} bucket={b} now={opts.now} compact={compact} />)
   // The credits after the meters, where the strip has them (in dots mode
   // they are in the pill's tooltip: the dots carry no text).
   return credits ? <>{meters}{credits}</> : meters
@@ -1181,6 +1208,13 @@ export default function MultiAccountStatusline() {
     return out
   }, [sessions])
   useRenderAtNextReset(resets)
+  // PARI42 PR 2: the age on a limit moves while nothing else changes: the
+  // footer draws again once a minute while it shows a window whose time moves
+  // (a meter's age, or the age in a dot's title), and starts no timer with none.
+  const ageWindows = identities.flatMap((i) => i.groups.flatMap((g) => shownBuckets(g, hidden)))
+  useRenderEvery(limitAgeTick(ageWindows, now))
+  // An age on a meter changes its width, as a window past its reset does; a dot's title does not.
+  const ageSignature = minimal ? '' : ageWindows.map((b) => { const w = windowShown(b, now); return w.kind === 'aged' ? w.age : '' }).join(',')
 
   // What a pill SHOWS decides its width: the denylist, minimal mode, the
   // pending placeholder and a window past its reset all change it without
@@ -1188,7 +1222,7 @@ export default function MultiAccountStatusline() {
   const pastSignature = identities.map((i) => i.groups.map((g) => g.buckets.filter((b) => bucketPastReset(b, now)).length).join('.')).join(',')
   // The credits and a report with no window change it too (CXF38 part 2).
   const reportSignature = identities.map((i) => i.groups.map((g) => `${g.reported ? 'r' : ''}${g.credits ?? ''}`).join('.')).join(',')
-  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}|${reportSignature}`
+  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}|${reportSignature}|${ageSignature}`
   const { layout, rootRef, pillRef } = useMeasuredFooterRows(identities, contentSignature)
   const { rows, overflow } = layout
 

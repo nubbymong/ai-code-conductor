@@ -11,7 +11,7 @@
 import React from 'react'
 import * as fs from 'fs'
 import * as path from 'path'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { act, Activity } from 'react'
 
@@ -33,6 +33,7 @@ vi.mock('../../../../src/renderer/stores/accountProfilesStore', () => ({
 }))
 
 import OpenConversation from '../../../../src/renderer/components/logs/OpenConversation'
+import { composeRendererProviders } from '../../../../src/renderer/providers'
 import { useConfigStore } from '../../../../src/renderer/stores/configStore'
 import { useTokenomicsStore } from '../../../../src/renderer/stores/tokenomicsStore'
 import { useSessionStore } from '../../../../src/renderer/stores/sessionStore'
@@ -676,5 +677,39 @@ describe('Rename: an inline field on the title', () => {
     await act(async () => { field(c)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true })); await wait(20) })
     expect(renameConversation).not.toHaveBeenCalled()
     expect(field(c)).not.toBeNull()
+  })
+})
+
+// #852: the new tab knows nothing of the conversation it is handed, so the
+// press says what main read of it. Last in the file: it composes the harnesses.
+describe('Resume of a conversation that may have had full access', () => {
+  beforeAll(() => {
+    composeRendererProviders()
+    Object.assign(useSettingsStore.getState().settings, { codexEnabled: true })
+  })
+  const press = async (preset: string, fullAccess?: boolean) => {
+    useConfigStore.setState({ configs: [{ id: 'cfg-x', label: 'Codex', workingDirectory: '/work/alpha', color: '#fff', sessionType: 'local', provider: 'codex', codexOptions: { permissionsPreset: preset } }] as any })
+    resumeTarget.mockImplementation(async () => ({ ...TARGET, configId: 'cfg-x', provider: 'codex', ...(fullAccess === undefined ? {} : { fullAccess }) }))
+    const c = await mount()
+    launch.mockClear()
+    await click(resume(c))
+    return launch.mock.calls[0][1]
+  }
+  const RESUME = { uuid: UUID_NEW, cwd: '/work/alpha' }
+
+  it('on Default, the tab of one that may have had it starts with a yes, and the tab of one that had not with a no', async () => {
+    expect(await press('default', true)).toEqual({ resume: RESUME, fullAccessGiven: true })
+    expect(await press('default', false)).toEqual({ resume: RESUME, fullAccessGiven: false })
+  })
+
+  it('on a named choice too, the tab keeps what was read of the conversation, so a later Default goes on as Standard', async () => {
+    for (const preset of ['unrestricted', 'read-only', 'standard']) {
+      expect(await press(preset, true), preset).toEqual({ resume: RESUME, fullAccessGiven: true })
+      expect(await press(preset, false), preset).toEqual({ resume: RESUME, fullAccessGiven: false })
+    }
+  })
+
+  it('says nothing of it where main read none', async () => {
+    expect(await press('default')).toEqual({ resume: RESUME })
   })
 })

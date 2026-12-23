@@ -2,13 +2,13 @@ import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useSessionStore, Session } from '../stores/sessionStore'
 import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
-import { refreshAllDetachedLiveness } from '../stores/livenessStore'
+import { listenForReach } from '../stores/reachStore'
 import { useCommandStore } from '../stores/commandStore'
 import { commandSecretKeys } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
+import { useAccountAuthStore } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
 import ConfigEditor, { type ConfigEditorLaunchAck } from './ConfigEditor'
 import { grantLaunchAcknowledgement } from '../stores/launchAckStore'
@@ -37,14 +37,14 @@ import GroupBlock from './sidebar/GroupBlock'
 import SessionSectionHeader from './sidebar/SessionSectionHeader'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
-import { cardStateOf, groupFlagsOf } from './sidebar/cardState'
+import { attentionShown, cardStateOf, groupFlagsOf } from './sidebar/cardState'
 import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
 import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, startingConfigIds } from './sidebar/savedConfigsView'
 import AskConductorDock from './sidebar/AskConductorDock'
 import QuickStartPanel from './sidebar/QuickStartPanel'
 import MultiSpawnPopover from './sidebar/MultiSpawnPopover'
-import RemoteResumableSection from './sidebar/RemoteResumableSection'
+import LeftRunningSection from './sidebar/LeftRunningSection'
 import { resolveDefaultPanelTab, resolveSidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, launchableInGroup, launchableInSection, type PanelTab } from './sidebar/sessionsPanelState'
 import FirstRunCard from './FirstRunCard'
 import ColourMigrationNotice from './ColourMigrationNotice'
@@ -57,6 +57,8 @@ import { useHelloCodexStore } from '../onboarding/hello-codex-open'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSwitchAccount } from '../hooks/useSwitchAccount'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
+import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
+import { claudeCodeMenuState } from '../utils/cliSignIn'
 import { switchAccountItems } from '../utils/switchAccountItems'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useTokenomicsStore } from '../stores/tokenomicsStore'
@@ -145,19 +147,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const { configs, groups, sections, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, addSection, renameSection, removeSection, toggleSectionCollapsed, moveGroupToSection, moveConfigToSection, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
   const appMeta = useAppMetaStore((s) => s.meta)
   const updateAppMeta = useAppMetaStore((s) => s.update)
-  // SSH Persistent (resume liveness): refresh the amber re-attachable counters
-  // when the config list is present and the detached registry has entries —
-  // once, plus again whenever a NEW remote is left running (count increases).
-  // No poll: the store's own in-flight guard dedupes concurrent probes.
-  const detachedCount = useDetachedRemotesStore((s) => s.entries.length)
+  // SSH Persistent (resume liveness): the amber re-attachable counters read what main says of the cards (the one view, heard once for
+  // the app). Nothing is probed from here, and no count of entries starts a read.
   const detachedEntries = useDetachedRemotesStore((s) => s.entries)
-  const prevDetachedCount = useRef(0)
-  useEffect(() => {
-    if (detachedCount > prevDetachedCount.current) {
-      void refreshAllDetachedLiveness(useConfigStore.getState().configs)
-    }
-    prevDetachedCount.current = detachedCount
-  }, [detachedCount])
+  useEffect(() => { listenForReach() }, [])
   const showFirstRunCard = configs.length === 0 && !appMeta.hasCreatedFirstConfig && !appMeta.firstRunCardDismissed && !tourActive
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
@@ -419,7 +412,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // Per-session instance ordinal (#454), same input array as the counts so the
   // two always agree. Only same-config 2+ instances get a number.
   const sessionOrdinals = useMemo(() => sessionInstanceOrdinals(sessions), [sessions])
-  // SSH Persistent (Phase 3): the ids that are live RIGHT NOW. Remote Resumable
+  // SSH Persistent (Phase 3): the ids that are live RIGHT NOW. Left running
   // must never offer an entry whose session is already open — resuming reuses
   // the id, so it would collide with a running tile. Over ALL sessions (the Ask
   // session included): "is this id taken?" is not a per-view question.
@@ -487,6 +480,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // 2.1.3-beta.20 section 5 (frame 3): a tab through the session helper
   // switches too, its list marking each account's sign-in on its machine.
   const menuHelper = useHelperTabHost(menuSession)
+  const cliMachines = useCliSignInMachines()
   const menuSwitchItems = switchAccountItems(menuSession, { profiles: accountProfiles, aliases: accountAliases, snapshot: accountsSnapshot }, menuHelper.host)
   const canSwitchAccount = canSwitchAccountForSession({ provider: menuSession?.provider, isSsh: !!menuSession?.sshConfig, viaHelper: menuHelper.viaHelper, shellOnly: !!menuSession?.shellOnly, profileCount: accountProfiles.length, providerAccountCount: menuSwitchItems.length })
   const switchMenuAccount = useSwitchAccount(menuSession)
@@ -1416,7 +1410,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // the cards it holds need you and how many carry an alert, each as its card
   // would say it. Asked only while the heading is closed.
   const flagsOf = (list: readonly Session[]): GroupFlags => groupFlagsOf(list.map((s) => cardStateOf(s, {
-    needsAttention: !!s.needsAttention && !(activeSessionId === s.id && currentView === 'sessions'),
+    needsAttention: attentionShown(s, activeSessionId === s.id && currentView === 'sessions'),
     working: false,
     asleep: false,
   })))
@@ -1428,7 +1422,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         key={session.id}
         session={session}
         isActive={activeSessionId === session.id && currentView === 'sessions'}
-        needsAttention={!!session.needsAttention && !(activeSessionId === session.id && currentView === 'sessions')}
+        needsAttention={attentionShown(session, activeSessionId === session.id && currentView === 'sessions')}
         isRenaming={renamingSessionId === session.id}
         renameValue={sessionRenameValue}
         renameRef={sessionRenameRef}
@@ -2126,13 +2120,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         )}
       </div>
 
-      {/* SSH Persistent (Phase 3) — Remote Resumable, docked at the BOTTOM of
+      {/* SSH Persistent (Phase 3), named Left running (2.1.3-beta.42), docked at the BOTTOM of
           the Running tab under Active Sessions. A sibling of the session
           scroller (which owns the flex-1), so it pins to the bottom rather than
           scrolling with the list. Renders nothing when the registry is empty.
           Mounted only while this tab is, which is also what arms/disarms the
           tier-1 host pings. */}
-      <RemoteResumableSection
+      <LeftRunningSection
         liveSessionIds={liveSessionIds}
         onRevealSession={(id) => {
           setActiveSession(id)
@@ -2187,6 +2181,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         // made Claude's items act on another account there (claude-web-targets).
         const actionProfileId = claudeWebActionProfileId(s, primaryProfileId, accountProfiles)
         const codexWebId = codexWebActionAccountId(s, accountsSnapshot)
+        const claudeMenu = claudeCodeMenuState(s, actionProfileId ? authByProfile[actionProfileId] : null, claudeOffForMenu, cliMachines)
         return (
           <SessionContextMenu
             x={sessionContextMenu.x}
@@ -2242,8 +2237,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               // remote session, else the session's own (#269 primary fallback).
               !!actionProfileId && authByProfile[actionProfileId]?.web === 'active'
             }
-            codeSignedIn={!!actionProfileId && (s.provider ?? 'claude') === 'claude' && authByProfile[actionProfileId]?.cliAuthed === true}
-            codeNotChecked={actionProfileId ? claudeCodeNotChecked(authByProfile[actionProfileId], claudeOffForMenu) ?? undefined : undefined}
+            // 2.1.3-beta.42 (PARI42 PR 5, D7): whether it reads "Signed in" is where the session runs: this computer's state for a
+            // session here, the machine's last read for one on a machine (cliSignInOf), the one rule the header's part reads.
+            codeSignedIn={claudeMenu.codeSignedIn}
+            codeNotChecked={claudeMenu.codeNotChecked}
             onOpenArtifacts={
               actionProfileId
                 ? () => {

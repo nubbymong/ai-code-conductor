@@ -45,6 +45,7 @@ import { machineCliVersion } from '../utils/hostProviderAccounts'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { restartPicksConversation } from '../utils/launchAccount'
+import { tryGetRendererProvider } from '../providers/core'
 import {
   RESTART_WORDS,
   hasReconnect,
@@ -60,7 +61,7 @@ import {
   type WaitingUpdate,
   type WarningChip,
 } from '../lib/restartControl'
-import { runRestart, tellSession } from '../lib/restartRun'
+import { dropWaitingTell, runRestart, tellSession } from '../lib/restartRun'
 
 /** How often the shown tab's screen is read for its harness's update notice
  *  and its background tasks. */
@@ -193,10 +194,17 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const brings = asIs ? null : update
   // CXF38 part 2 (2.1.3-beta.38): the warning's Pick a conversation choice,
   // where the header's caret was: a harness whose plain Restart opens no
-  // list, on a tab its machine does not keep (that Restart opens again the
-  // session the machine keeps, so there is nothing to pick).
-  const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
-  const offerPick = harness && session.kind !== 'ask' && !restartPicksConversation(session.provider) && !keptOnMachine
+  // list. 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): and on a tab on another
+  // machine through the session helper, for both assistants, kept there or
+  // not: its Restart ends the CLI there first (main is asked, then the tab
+  // restarts: lib/remoteProgramRestart.ts), so even a tab its machine keeps
+  // has a list to open. The plain Restart carries no pick: it resumes the
+  // conversation by its id.
+  // Whether a harness lists its conversations on a machine is its descriptor's word, never its name (remoteConversationList): on a tab
+  // on a machine that word alone decides, so the name check that decides it on this computer (restartPicksConversation) lets no
+  // harness through there whatever its descriptor says.
+  const listsOnMachine = tryGetRendererProvider(provider)?.remoteConversationList === true
+  const offerPick = harness && session.kind !== 'ask' && (kind === 'remote' ? listsOnMachine : !restartPicksConversation(session.provider))
   const btnRef = useRef<HTMLButtonElement>(null)
   const latestSession = useRef(session)
   latestSession.current = session
@@ -214,6 +222,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   const restartNow = (withUpdate: boolean) => {
     const pick = warning?.pick === true
     close(false)
+    // The restart goes on; it does not wait for a heads-up that does (#853).
+    dropWaitingTell(sessionId)
     void runRestart({
       sessionId,
       kind,
@@ -280,8 +290,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
           told={told}
           danger={working}
           onTell={tell}
-          onCancel={() => close(true)}
-          onDismiss={() => close(false)}
+          onCancel={() => { dropWaitingTell(sessionId); close(true) }}
+          onDismiss={() => { dropWaitingTell(sessionId); close(false) }}
           onRestart={() => restartNow(!asIs)}
         />
       )}

@@ -30,7 +30,7 @@ import type { RemoteToolRow } from './remote-helper/remote-tools'
 import {
   REVIEW_TIMEOUT_MS, TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX, formatTimeoutForMessage, reviewArgsSchema, buildClaudePrompt, buildCodexPrompt, chooseCodexReview, chooseClaudeReview, claudeReviewEnvironment, codexRanOn, claudeRanOn, codexReviewChoiceText, claudeReviewChoiceText, MAX_REVIEWS_PER_SESSION, reviewsInFlight, type ReviewArgs, type ReviewToolResult, type ReviewMaterial, type ReviewPick, type ReviewPickResult,
 } from './review-request'
-import { REMOTE_REVIEW_NOT_ENABLED, remoteReviewOffered, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewHost } from './codex-review-remote'
+import { REMOTE_REVIEW_NOT_ENABLED, remoteReviewOffered, runRemoteCodexReview, type RemoteReviewDeps, type RemoteReviewHost, type RemoteReviewProof } from './codex-review-remote'
 import { REMOTE_CLAUDE_REVIEW_NOT_ENABLED, remoteClaudeReviewOffered, runRemoteClaudeReview } from './claude-review-remote'
 
 /** `ranOn` null: the reviewer never started, so the footer names no model. */
@@ -499,7 +499,7 @@ export function registerCodexReviewTool(
 ): void {
   server.tool(
     'codex_review',
-    'Get a Codex code review on a change. Use when the user asks for a "Codex review" or "second opinion". The mode arg picks scope: "working" for uncommitted changes to tracked files (no extra arg), "range" for a git revision range (provide range, e.g. "HEAD~1..HEAD"), "paths" for specific files (provide paths). Optional focus directs Codex\'s attention. Runs on the Codex reviewer account (Accounts), and cannot run commands or read or change files: it reviews what the request carries (the diff, or for "paths" the named files\' content; 512 KB at most), with the project\'s AGENTS.md if there is one, which Codex loads itself. Optional model and effort choose the Codex model and the reasoning effort it runs on: each lists the values it takes, and any other value is refused with that list; unset, it runs on the reviewer account\'s default model at medium effort. Returns the review markdown plus a footer naming the model and the effort it ran on and where each came from (caller or default), and its token usage, so you can self-govern usage. The Conductor session id is resolved automatically from the MCP connection -- no need to pass it.',
+    'Get a Codex code review on a change. Use when the user asks for a "Codex review" or "second opinion". The mode arg picks scope: "working" for uncommitted changes to tracked files (no extra arg), "range" for a git revision range (provide range, e.g. "HEAD~1..HEAD"), "paths" for specific files (provide paths). Optional focus directs Codex\'s attention. Runs on the Codex reviewer account (Accounts), and cannot run commands or read or change files: it reviews what the request carries (the diff, or for "paths" the named files\' content; 512 KB at most), with the AGENTS.md files Codex loads itself, where there are any: the reviewer account\'s (the user\'s own instructions, unless that account has its own) and the project\'s. Optional model and effort choose the Codex model and the reasoning effort it runs on: each lists the values it takes, and any other value is refused with that list; unset, it runs on the reviewer account\'s default model at medium effort. Returns the review markdown plus a footer naming the model and the effort it ran on and where each came from (caller or default), and its token usage, so you can self-govern usage. The Conductor session id is resolved automatically from the MCP connection -- no need to pass it.',
     reviewToolShape(zMod, RANGE_TEXT, codexReviewChoiceText((deps.registry ?? getRegistry)())),
     // SECURITY (adversarial review, #188): trust ONLY the transport-bound
     // session id; a prompt-injected session could otherwise pass ANOTHER
@@ -581,9 +581,10 @@ function runningAppRemoteDeps(host: RemoteReviewHost | null): RemoteReviewDeps |
 }
 
 /** Whether a registered remote tab's connection is offered codex_review: its
- *  machine's record names Codex (its last Check found it there). */
-export function remoteCodexReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost): boolean {
-  return remoteReviewOffered(target, host)
+ *  machine's record names Codex (its last Check found it there) and a review is
+ *  proven on that kind of machine (codex-review-remote.ts remoteReviewOffered). */
+export function remoteCodexReviewOffered(target: RemoteReviewTarget | null, host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost, proven?: RemoteReviewProof): boolean {
+  return remoteReviewOffered(target, host, proven)
 }
 
 /**
@@ -663,9 +664,10 @@ export function remoteClaudeReviewReady(
   target: RemoteReviewTarget | null,
   host: Pick<RemoteReviewHost, 'machine'> | null = remoteReviewHost,
   launchRefusal: (providerId: ProviderId) => ProviderLaunchRefusal | null = providerProbeRefusal,
+  proven?: RemoteReviewProof,
 ): boolean {
   if (launchRefusal('claude') !== null) return false
-  return remoteClaudeReviewOffered(target, host)
+  return remoteClaudeReviewOffered(target, host, proven)
 }
 
 /**

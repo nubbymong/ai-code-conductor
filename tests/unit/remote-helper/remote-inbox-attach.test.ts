@@ -101,7 +101,7 @@ function host(holder: FakeHolder): void {
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -126,7 +126,7 @@ function hostKept(holder: FakeHolder): void {
         const sessions = holder.launch && !holder.ended ? [record()] : []
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
       }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -211,7 +211,7 @@ function hostKeptSeq(id: string): { holders: FakeHolder[]; current: () => FakeHo
         const sessions = current().launch && !current().ended ? [record()] : []
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions, removed: 0, skipped: 0 })}\n` }
       }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (current().ended ? null : current().connect()),

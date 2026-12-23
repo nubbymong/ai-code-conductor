@@ -22,13 +22,14 @@ import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
-import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
-import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
+import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperRunFacts, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
+import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
 import { getAuthMethod } from '../account-web/session-store'
 import { isValidProfileId } from '../../shared/profile-id'
+import { forgetAccountSettingsPlace } from '../managed-launch-state'
 import type { HostAccountsState, HostAdoptResult, HostSignOutResult } from '../../shared/host-accounts'
 import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { REMOTE_MEMORY_TIMEOUT_MS } from '../memory-remote'
@@ -41,6 +42,8 @@ import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelp
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, bundledHostHelperPaths, hostHelperRow, hostHelperRowById, manifestSha256ForHost, type HostPair } from '../remote-helper/manifest'
 import { EXEC_TIMEOUT_MS, nodeSshRunner, sshEnv } from '../remote-helper/ssh-exec'
+import { pingOnce } from '../host-ping'
+import { addressToward } from '../remote-helper/reach-address'
 import { AskpassBroker, machineThenConfigsPassword, sshConfigReader, windowsShortPath } from '../remote-helper/askpass'
 import { askpassCopyFolder, askpassCopyMaker } from '../remote-helper/askpass-copy'
 import { secureScriptFoldersRule } from '../owner-only-folders'
@@ -84,23 +87,34 @@ import { keptFileIo } from '../kept-file-io'
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
+  runFacts: (appPtyId, facts) => noteHelperRunFacts(appPtyId, facts),
   began: (appPtyId) => beginHelperHooks(appPtyId),
   letGo: (appPtyId) => endHelperHooks(appPtyId),
   event: (appPtyId, e) => helperHookEvent(appPtyId, e, { remote: true }),
-  serve: (appPtyId, provider, link) => {
+  serve: (appPtyId, provider, link, opts) => {
     // The record a credential would make, with none made or handed out: the
     // stream comes through the tab's holder, and serveToolStream checks no credential.
     recordHeldToolSession(appPtyId, provider)
-    return serveToolStream(appPtyId, link)
+    return opts?.toolsChanged === true ? serveToolStream(appPtyId, link, { toolsChanged: true }) : serveToolStream(appPtyId, link)
   },
   // 2.1.3-beta.19 section 3: the account each start read
   // on the host: the tab's label, and its weekly bars and extra usage from
   // this computer's own reading of that account, through the provider
   // package's usage source (none: nothing is looked up).
-  account: (appPtyId, read, usage) => setHelperAccount(appPtyId, read, usage),
+  account: (appPtyId, read, usage, binding) => setHelperAccount(appPtyId, read, usage, binding),
+  // PARI42 PR 8: the machine's saved copy of the limits, for the tab's strip and its account's filing.
+  limits: (appPtyId, report, receivedAt) => noteHelperLimits(appPtyId, report, receivedAt),
+  signInMethod: (appPtyId, method) => noteHelperSignInMethod(appPtyId, method),
+  // 2.1.3-beta.42 (PARI42 PR 5, D8): the account a /login inside the session signed the tab in as, once its machine was read
+  // (remote-helper/sign-in-notice.ts): the tab and its kept launch take it.
+  moved: (appPtyId, read, usage, machineId) => moveHelperAccount(appPtyId, read, usage, machineId),
   // Launch or attach, on which machine: a launch keeps the account it read
   // as the tab's; an attach files under the account kept for its launch.
   started: (appPtyId, kind, machineId) => noteHelperStart(appPtyId, kind, machineId),
+  // A link that came back: the windows its holder sends again are held back
+  // as an attach's are, until a status with other windows comes.
+  relinked: (appPtyId) => noteHelperRelinked(appPtyId),
+  noReading: (appPtyId) => noteHelperNoReading(appPtyId),
   // The tab's run is over: its hook state goes, as a held session's does
   // (session-helper/app-wiring.ts), so a Restart's feed starts empty; and its
   // account and usage source (the account its launch was on stays kept while
@@ -332,12 +346,15 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
       // A machine off the list goes with what the app keeps of it: its
-      // accounts' last read, and (2.1.3-beta.31) the app's
+      // accounts' last read, the lines its starts left on an account's
+      // details (2.1.3-beta.42), and (2.1.3-beta.31) the app's
       // record of the sessions it ran there, so a session left running there
       // stops counting its account as In use. The list calls this as it
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did) },
+      // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did) },
+      checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
       reviewer: codexRemoteReview,
@@ -380,6 +397,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // input module's door.
       typeFirstCommand: (id, command, o) => submitFirstCommand(id, command, o),
       registry: readDetachedRemotesRegistry,
+      // 2.1.3-beta.42 (REACH41 PR 6): the one echo of an outage and this computer's address towards a machine: the app's own wiring gives
+      // them, so no test that plugs the remote helper in starts a process or resolves a name (remote-helper/index.ts).
+      reachPing: pingOnce,
+      reachAddress: addressToward,
       // 2.1.3-beta.20 section 3.1.4: a sign-in tab names its account's email to the
       // CLI's sign-in, by the account's own method (fix round, MINOR-5), as a sign-in
       // on this computer does (account-web/claude-cli-auth.ts claudeAuthCommand).
@@ -621,11 +642,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   // Restart Claude Code, or Codex, on its machine: the tab's
   // next Restart ends its CLI there and launches it again on its conversation.
   // Nothing is ended here; the renderer's Restart follows an ok.
-  ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown): Promise<RemoteActionResult> => {
+  // 2.1.3-beta.42 (PARI42 PR 4, D5): `mark` only as `false` takes the mark back (the Restart did not go); anything else is the action.
+  ipcMain.handle(IPC.MACHINES_REMOTE_RESTART_PROGRAM, async (event, sessionId: unknown, mark?: unknown): Promise<RemoteActionResult> => {
     if (!trusted(event)) { logWarn('[machines] remote restart refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     if (!machines) return refuse(REMOTE_NOT_AVAILABLE)
     if (typeof sessionId !== 'string' || !APP_SESSION_ID_RE.test(sessionId)) return refuse(NOT_A_TAB)
-    return codedRemote(restartRemoteProgram(sessionId))
+    return codedRemote(restartRemoteProgram(sessionId, mark !== false))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_REMOVE, async (event, did: unknown, opts: unknown): Promise<RemoteActionResult> => {

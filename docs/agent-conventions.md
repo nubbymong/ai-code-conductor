@@ -221,6 +221,68 @@ npm run test:e2e     # Playwright
 - Commit messages: imperative subject, explain the *why*; end with the
   `Co-Authored-By:` trailer when authored with an assistant.
 
+## Feature map
+
+The app is mapped as layer > feature > element in `src/shared/feature-map` (ADR-065), and
+`tests/unit/architecture/feature-map.test.ts` judges it against the code. An element is one thing a user
+can see or touch: a button, a menu item, a pill, a dot, a count, a field, a switch, a hover, a notice, a
+shortcut, a drag handle.
+
+- **You change a screen element, you change its map element in the same PR.** The judge reads every site in
+  `src/renderer` (`tests/unit/architecture/renderer-scan.ts`). A file's count of sites not on the map is in
+  `NOT_YET.elements`; it is exact and only goes down. A new site fails, and the judge says so: the count
+  never rises, so map the new element. It names the features that list the file, prints an entry per site that
+  has a test id (an id stub, the anchor, the kinds the scan derived, a slot for what an action does, for
+  states and for the hover), every one of them, and lists the line of every site that has none, which wants a
+  `data-testid` first. A count that falls is lowered to the
+  number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide card,
+  tour step or knowledge section adds its node, or the rest of that list rises above its ceiling
+  (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
+- **The anchor is the test id the element already has** (`data-testid`, or a menu entry's `testId`). Add no
+  second attribute. An element with no test id gets one in the PR that maps its layer. A menu item is
+  `{ menu, item }` (item `*` for rows the data draws), a shortcut `{ shortcut }`, a fixed key
+  `{ chord, file }`, a page `{ page }`, a Settings row `{ setting }`. A test id that ends in `*` is a prefix
+  (a template such as `tab-extra-args-mark-${kind}`), and no other element may claim an id it covers.
+- **The kinds are a closed list of nine**, and an element may carry several. Seven are derived from the code,
+  and the judge fails an element that lacks one its site shows: `action` (a click or press; a double-click is
+  the same element's second gesture, written in its `does`), `choice` (a switch, option, select, ticked menu
+  item), `input` (a field you type in), `hover` (a `title` or a hover card), `status` (shows a state by itself
+  and changes without you), `context` (a right-click), `drag`. Two are declared: `key` (backed by a shortcut)
+  and `notice` (appears unasked). A menu is an element with no kind of its own and its items as children, one
+  for each literal entry id its function writes (the function is named in `menu-inventory.ts`).
+- **A state is named once, in `states.ts`**: an id, the word the user reads and what it means in a few words.
+  A word is listed once, so one word means one thing everywhere. Where the app draws the word from a table
+  (`CARD_STATE_SAY`, `LINK_WORDS`, `TOAST_WORDS`), name the table and each state's key in `says`, and add the
+  table to `TABLES` in `feature-map-world.ts`; the judge compares the table's word with the vocabulary's.
+  Every status and choice lists its states.
+- **Names are as the user sees them**: an action is one to three words. Every hover says what it shows. No two
+  keys of a layer are one key.
+- **Links live in the map.** A feature links the knowledge section (or one paragraph of it, by its opening
+  words), the guide cards and the tour steps that explain it; a tip names its node with its `map` field (a
+  tip's id never changes: a user's saved usage is keyed by it). `app-knowledge.ts` is not edited for the map.
+  A link by paragraph is `{ section, starts, covers }`: `covers` quotes the words of that paragraph that explain
+  the feature, so a reader can see whether they do, and the judge fails the link when the paragraph no longer
+  begins with `starts` or says `covers`. It cannot tell whether the words you chose are about the feature: read
+  them.
+- **Say what each thing does.** Every name, `where`, state meaning and layer name is non-blank, and an action
+  (a menu item included) has a `does`. A slot of the printed entry (`<as seen>`, `<what it does>`,
+  `<what it shows>`) left as it is counts as blank: paste the entry, then fill it. A state a table has no word for is `null` in `says.keys`.
+- **What the scan sees.** A site is an intrinsic element a user can touch or read, with the props it writes and
+  the ones it spreads from an object the same file holds (`{...common}`, `{...handlers(x)}`, an inline
+  object); a role or type a condition decides is read in every value it can result in. A `summary` is a site.
+  A spread name is read in the function the element is in first, then those around it, then the file; a name
+  written inside an object that is spread (a function's own local const, a local function it calls) is read from
+  where that object is written, not from where the element is.
+  One gap is known: a spread of a prop the file receives (`{...rest}`) cannot be read from here. No site is
+  missed because of it today: `ColourChip` (rows/RowParts.tsx) takes only `aria-hidden` and `aria-label` in its
+  rest, and the callers of `TrayRow` (machines/parts.tsx) pass only `style` and `data-` attributes. `TrayRow`
+  would become a site if a caller passed a handler or a title, and five sites spread a received prop that may add
+  a kind (KeepRunningDialog, rows/RowParts, sidebar/Badges, ui/Dialog, ui/NoticeDialogParts). The walk of the
+  running app is what will close it.
+- `npm run feature-map:page` draws the map as one page at `.ccc-canvas/feature-map/index.html`; the release
+  sweep renders it on the Agent Canvas, and its "nothing explains it" report is the list of elements that need
+  a tip or a line of guide text.
+
 ## Documentation protocol (CARP)
 
 - **Running log:** add a dated fragment under `CONTEXT.d/` for your work (see

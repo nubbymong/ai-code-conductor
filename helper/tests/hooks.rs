@@ -624,7 +624,7 @@ fn a_hook_run_that_cannot_pass_its_event_on_exits_0_and_says_nothing() {
 
     // What came on standard input is not an event this session takes:
     // nothing, not JSON, not an object, a kind its holder (launched with no
-    // hookKinds, so the nine) does not take, a name given twice, or over
+    // hookKinds, so the app's own) does not take, a name given twice, or over
     // 4 MiB. The hook mode sends the other kind on (its own check is the
     // kind's shape alone) and the holder refuses it.
     let over = format!("{{\"hook_event_name\":\"Stop\",\"x\":\"{}\"}}", "x".repeat(4 * 1024 * 1024));
@@ -632,7 +632,7 @@ fn a_hook_run_that_cannot_pass_its_event_on_exits_0_and_says_nothing() {
         ("nothing", Vec::new()),
         ("not JSON", b"not json".to_vec()),
         ("not an object", b"[\"Stop\"]".to_vec()),
-        ("another kind", event_input("PermissionRequest", "").into_bytes()),
+        ("another kind", event_input("PreCompact", "").into_bytes()),
         ("a name given twice", event_input("Stop", ",\"hook_event_name\":\"PreToolUse\"").into_bytes()),
         ("over 4 MiB", over.into_bytes()),
     ] {
@@ -827,10 +827,10 @@ fn a_hook_run_against_a_holder_that_never_answers_ends_by_its_deadline() {
     assert_eq!(hello::parse_ack(&ack), Some((1, ["core", "local", "hooks", "inbox"].iter().map(|c| c.to_string()).collect::<Vec<String>>())), "{}", ack.to_json());
 
     // A holder from before the inbox (2.1.3-beta.8 to beta.30): no `inbox`
-    // in its hello (nor `health` or `usage`, which came after it), and the
+    // in its hello (nor `health`, `usage` or `limits`, which came after it), and the
     // ack is the three.
     let sid = "hooks-mute-0003";
-    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox" && *c != "health" && *c != "usage").collect();
+    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox" && *c != "health" && *c != "usage" && *c != "limits").collect();
     let read = stand_in(&store_dir, sid, Some(&before[..]));
     let ran = hook_to(&store_dir, sid, input.as_bytes());
     assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
@@ -958,7 +958,7 @@ fn no_hook_event_follows_term_exit_and_the_next_attach_gets_what_came_after() {
 
 /// Six kinds a launch may declare for a CLI other than Claude Code (section 5
 /// of the 2.1.3-beta.18 plan declares these for a held session):
-/// PermissionRequest, not one of the nine, among them.
+/// PermissionRequest among them.
 const DECLARED_SIX: [&str; 6] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop"];
 
 #[test]
@@ -994,21 +994,22 @@ fn the_kinds_a_launch_declares_decide_which_hook_events_its_holder_takes() {
     }
     end(&declared.0);
 
-    // A holder launched without hookKinds takes the nine, as before:
-    // Notification is passed on and PermissionRequest is dropped.
+    // A holder launched without hookKinds takes the app's own kinds:
+    // Notification is passed on and PreCompact, not among them, is dropped.
     let sid = "hooks-kinds-02";
     let nine = Held(hold(&store_dir, sid));
     let mut app = App::connect(&nine.0, &ACK_CAPS);
     launch(&mut app, &work);
     attach(&mut app);
-    for input in [&permission, &notification] {
+    let other = event_input("PreCompact", "");
+    for input in [&other, &notification] {
         let ran = hook_to(&store_dir, sid, input.as_bytes());
         assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
     }
     let event = app.events(1).remove(0);
     assert_eq!((num(&event, "seq"), event.get("kind").and_then(Value::as_str)), (Some(1), Some("Notification")), "{}", event.to_json());
     if let Some(m) = app.next(Duration::from_secs(1)) {
-        panic!("PermissionRequest reached the app through a holder that declared no kinds: {}", m.to_json());
+        panic!("PreCompact reached the app through a holder that declared no kinds: {}", m.to_json());
     }
     end(&nine.0);
 }
@@ -1265,7 +1266,7 @@ fn a_launch_asks_for_the_inbox_and_a_connection_that_did_not_ack_it_sends_none_o
     let held = Held(hold(&store_dir, sid));
     let mut app = App::connect(&held.0, &ACK_CAPS);
     let caps: Vec<&str> = app.client.hello.caps.iter().map(String::as_str).collect();
-    assert_eq!(caps[caps.len().saturating_sub(3)..].to_vec(), vec!["inbox", "health", "usage"], "{caps:?}");
+    assert_eq!(caps[caps.len().saturating_sub(4)..].to_vec(), vec!["inbox", "health", "usage", "limits"], "{caps:?}");
     for bad in [Value::uint(1), Value::Bool(false), Value::str("true"), Value::Null] {
         let refused = launch_answer(&mut app, &work, vec![("inbox", bad.clone())]);
         assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "inbox {}: {}", bad.to_json(), refused.to_json());

@@ -72,6 +72,10 @@
  *   section and the Ungrouped loose row are measured equal in the Saved shot,
  *   with the same mutant, under the pointer, and in the compact view.
  *
+ * - left-running-default.png, left-running-light.png, left-running-narrow.png, left-running-compact.png, left-running-window.png and
+ *   left-running-end.png (2.1.3-beta.42, REACH41 PR 7): the Left running group with one card of each state, in a second app of its own (the
+ *   last describe of this file), against the approved "Machine setup and Left running" v1, section 2.
+ *
  * Four Claude Code tabs are restored from a seeded session list, each on a
  * stand-in for the CLI first on the app's PATH (as window-motion.spec.ts
  * does). Their model, effort and account are sent as main sends them
@@ -571,13 +575,17 @@ test.describe('The sidebar, beside mockup v8', () => {
 
     // 2.1.3-beta.40 (PAGE39 PR 2; the review of it, finding 14): the strip with
     // two pinned pages, the page tab and More tabs, in the built app. The main
-    // column is held to 760px, as a stand-in for a window at its 1280px minimum
-    // with the sidebar at its widest, so the session tabs do not all fit and
+    // column is held to 797px, as a stand-in for a window at its 1280px minimum
+    // with the sidebar at its widest (a little wide, see below), so the session tabs do not all fit and
     // More tabs counts the rest. (860px was the stand-in while every page tab
     // was 136px wide; with the pinned tabs as wide as their names the first CI
     // read at 860px was Insights 106px, Logs 89px, the page tab 136px, and the
-    // session tabs all fit, so More tabs was off.) Then 540px: the pinned tabs
-    // give way first. Every page is closed again for the shots after.
+    // session tabs all fit, so More tabs was off. Then Logs became Transcripts,
+    // a pinned tab 126px wide and 37px wider, the three tabs and their gaps took
+    // 374px of the 373.5px that is half this strip, and the pinned names gave
+    // way at the first stand-in, 760px: 797px leaves the session tabs the same room
+    // as before.) Then 540px: the pinned tabs give way first. Every page is closed
+    // again for the shots after.
     const main = page().locator('main').first()
     const pageTab = (v: string) => page().locator(`[data-testid="tab-pages"] [data-testid="page-tab"][data-page="${v}"]`)
     const rail = (v: string) => page().locator(`aside [data-tour="nav-${v}"]`)
@@ -589,7 +597,7 @@ test.describe('The sidebar, beside mockup v8', () => {
       await page().getByTestId('page-tab-menu-pin').click()
       await expect(pageTab(v)).toHaveAttribute('aria-label', /, pinned$/)
     }
-    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '760px' })
+    await main.evaluate((el) => { (el as HTMLElement).style.maxWidth = '797px' })
     await pin('insights')
     await pin('logs')
     await rail('tokenomics').click()
@@ -625,7 +633,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     const wide = await readPages()
     record('page-tabs', wide)
     expect(wide.pinned).toEqual([true, true, false])
-    expect(wide.names).toEqual(['Insights, pinned', 'Logs, pinned', 'Tokenomics'])
+    expect(wide.names).toEqual(['Insights, pinned', 'Transcripts, pinned', 'Tokenomics'])
     // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
     expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
     // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so
@@ -844,5 +852,230 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(running.row).toBe(24)
     expect(oneEdge(compactEdges), JSON.stringify(compactEdges)).toBe(true)
     await side().screenshot({ path: path.join(OUT, 'sidebar-compact.png'), animations: 'disabled' })
+  })
+})
+
+// ── Left running: the group and its cards (REACH41 PR 7) ─────────────────────
+
+/**
+ * 2.1.3-beta.42, lane REACH41, PR 7 (the review of the first run: no shot showed the Left running group, so the card, its tones, its Next try
+ * line, its cap and the container queries that take the harness mark and the next try away had only been read by jsdom, which applies none of
+ * the stylesheet). The approved "Machine setup and Left running" v1, section 2: one card of each state the card draws, shot in the built app
+ * with its real stylesheet at the default width, light, at the floor of the sidebar's width, and compact:
+ *
+ * - left-running-default.png, left-running-light.png, left-running-narrow.png and left-running-compact.png: the Running tab with nothing
+ *   running and the five cards, newest first: Ready (the cap Open), Checking (no cap, the dot breathes), Unreachable (Next try, no cap),
+ *   Needs Check (no cap) and Ended (the hollow dot, the cap Continue). The group keeps to half the sidebar's height, so on the runner's
+ *   window the list is cut and these show its first cards only: left-running-end.png is the list scrolled to its end, with the Ended card
+ *   whole. left-running-window.png is the whole window, for the title bar's Statuses, where the Unreachable and Needs Check machines that
+ *   only these cards wait on are news.
+ *
+ * Main holds no machine here (nothing is tried, nothing changes by itself): the app's list of machines is a stand-in for main's answer to
+ * machines:remote:state, and each card's state is pushed as main pushes it (remote:reach), again before each shot. It is a second app of its
+ * own, so the shots of the sidebar above are read with no card beside them.
+ */
+const LEFT_MACHINES = [
+  { did: 'a'.repeat(32), name: 'build-box', kind: 'ubuntu' },
+  { did: 'b'.repeat(32), name: 'mac-studio', kind: 'macos' },
+  { did: 'c'.repeat(32), name: 'garage-pi', kind: 'pi' },
+  { did: 'd'.repeat(32), name: 'rocky-box', kind: 'rocky' },
+] as const
+/** The cards, newest first (the order they are drawn in), each on a machine of the list above and on a saved config of its own. */
+const LEFT_CARDS = [
+  { id: 'left-e2e-ready', config: 'lr-cfg-ready', label: 'Pi-Miner', machine: 0, key: 'slate-blue', minutes: 12, state: 'ready', word: 'Ready' },
+  { id: 'left-e2e-checking', config: 'lr-cfg-checking', label: 'Nightly build', machine: 1, key: 'pink', minutes: 25, state: 'checking', word: 'Checking' },
+  { id: 'left-e2e-unreachable', config: 'lr-cfg-unreachable', label: 'Docs site', machine: 2, key: 'indigo', minutes: 70, state: 'unreachable', word: 'Unreachable' },
+  { id: 'left-e2e-needs-check', config: 'lr-cfg-needs-check', label: 'Deploy', machine: 3, key: 'lavender', minutes: 190, state: 'needs-check', word: 'Needs Check' },
+  { id: 'left-e2e-ended', config: 'lr-cfg-ended', label: 'Old refactor', machine: 0, key: 'rose', minutes: 600, state: 'ended', word: 'Ended' },
+] as const
+
+/** The saved configs the cards pair with, and the cards themselves: a state with no tab to restore and five helper cards. */
+function seedLeft(dataDir: string): void {
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  const ssh = (c: (typeof LEFT_CARDS)[number]) => ({ host: LEFT_MACHINES[c.machine].name, port: 22, username: 'dev', remotePath: '~/work' })
+  fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(LEFT_CARDS.map((c) => ({
+    id: c.config, label: c.label, workingDirectory: '~/work', color: '', identityColorKey: c.key, sessionType: 'ssh', provider: 'claude', sshConfig: ssh(c),
+  })), null, 2))
+  const now = Date.now()
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({
+    sessions: [], activeSessionId: null, savedAt: now,
+    detachedRemotes: LEFT_CARDS.map((c) => ({
+      sessionId: c.id, configId: c.config, ...ssh(c), mux: 'helper', did: LEFT_MACHINES[c.machine].did, label: c.label, detachedAt: now - c.minutes * 60_000,
+    })),
+  }, null, 2))
+  // The Allow Multi Spawn page is shown once when a start finds saved configs; marked as offered, as the seed above does.
+  const metaFile = path.join(config, 'app-meta.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
+}
+
+/** What main answers to machines:remote:state: the four machines, by the names the Machines page would give them. */
+const leftMachinesState = (): Record<string, unknown> => ({
+  available: true,
+  bundled: { ok: false, why: 'a stand-in for the shot' },
+  candidates: [],
+  machines: LEFT_MACHINES.map((m) => ({
+    did: m.did, kind: m.kind, os: 'Linux', arch: 'x86-64', reachable: true, label: m.name, name: m.name, target: `dev@${m.name}:22`, checked: true,
+    lastCheck: { at: Date.now(), ok: true }, hostName: m.name, customName: false, helperVersion: '0.3.0', inUse: 0,
+  })),
+})
+
+/** What main pushes (remote:reach) for the five cards: Ready and Ended are the cards' own, and the other three are their machines'. */
+const leftView = (): Record<string, unknown> => {
+  const now = Date.now()
+  const did = (i: number): string => LEFT_MACHINES[i].did
+  return {
+    machines: [
+      { did: did(1), state: 'checking', since: now },
+      // Next try 4 min, for the length of a shot (a card says whole minutes, rounded up).
+      { did: did(2), state: 'unreachable', how: 'silent', since: now - 5 * 60_000, nextAt: now + 3 * 60_000 + 50_000 },
+      { did: did(3), state: 'needs-check', how: 'sign-in', since: now - 20 * 60_000 },
+    ],
+    waiting: [], taken: [], ended: [], notMade: [],
+    cards: { ready: [LEFT_CARDS[0].id], ended: [LEFT_CARDS[4].id] },
+  }
+}
+
+test.describe('Left running, beside the approved "Machine setup and Left running" v1 (section 2)', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner')
+
+  const states = (): Promise<(string | undefined)[]> => page().locator('[data-testid="left-running-state"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.lr))
+  const texts = (id: string): Promise<string[]> => page().locator(`[data-testid="${id}"]`).evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()))
+
+  /** The view is pushed until the cards read as it says (the section's own first read of main's view can land after a push). */
+  async function pushLeft(): Promise<void> {
+    const want = LEFT_CARDS.map((c) => c.state)
+    let got: (string | undefined)[] = []
+    for (let i = 0; i < 10; i++) {
+      await send('remote:reach', leftView())
+      await page().waitForTimeout(400)
+      got = await states()
+      if (JSON.stringify(got) === JSON.stringify(want)) return
+    }
+    throw new Error(`the five cards did not read as main pushed them: ${JSON.stringify(got)}`)
+  }
+  const shootSide = async (name: string): Promise<void> => {
+    await page().mouse.move(900, 500)
+    await page().waitForTimeout(500)
+    await aside().screenshot({ path: path.join(OUT, name), animations: 'disabled' })
+  }
+
+  test.beforeAll(async () => {
+    test.setTimeout(150_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    ctx = await launchIsolatedApp({ seedExtra: seedLeft })
+    // Main holds no machine: it is asked for the list once, here, and answers with the four.
+    await ctx.app.evaluate(({ ipcMain }, state) => {
+      ipcMain.removeHandler('machines:remote:state')
+      ipcMain.handle('machines:remote:state', () => state)
+    }, leftMachinesState())
+    const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+    const win = await ctx.app.browserWindow(ctx.page)
+    // As tall as the display allows, up to 1000. The group keeps to half the sidebar's height, so on the runner's 720 px window the list of
+    // cards is cut all the same: left-running-end.png shows its end.
+    await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(1000, area.height) })
+    // The app read its list of machines at its start (and kept it): opening the Machines page reads it again, so the stand-in's four are the
+    // ones the cards name, as the Machines page does. The page is closed again, as the page tabs' test above closes its own.
+    await ctx.page.locator('aside [data-tour="nav-machines"]').click()
+    const machinesTab = ctx.page.locator('[data-testid="tab-pages"] [data-testid="page-tab"][data-page="machines"]')
+    await expect(machinesTab).toHaveAttribute('aria-current', 'page', { timeout: 15_000 })
+    await ctx.page.waitForTimeout(1_500)
+    await machinesTab.click()
+    await ctx.page.keyboard.press('Control+w')
+    await expect(ctx.page.getByTestId('tab-pages')).toHaveCount(0, { timeout: 10_000 })
+    await ctx.page.locator('[data-testid="panel-tab-running"]').click()
+    await expect(ctx.page.getByTestId('left-running-card')).toHaveCount(LEFT_CARDS.length, { timeout: 45_000 })
+    await expect(ctx.page.getByTestId('left-running-machine'), 'the cards name no machine: the app did not take the stand-in\'s list').toHaveCount(LEFT_CARDS.length, { timeout: 15_000 })
+  })
+
+  test.afterAll(async () => {
+    await closeIsolatedApp(ctx)
+    ctx = undefined
+  })
+
+  test('the group, the five states, their words, their machines and their caps, at the default width and in light', async () => {
+    await pushLeft()
+    const head = await texts('left-running-header')
+    expect(head[0], JSON.stringify(head)).toContain('Left running')
+    expect(await texts('left-running-count')).toEqual([String(LEFT_CARDS.length)])
+    expect(await texts('left-running-state')).toEqual(LEFT_CARDS.map((c) => c.word))
+    // Each card names its machine as the Machines page does (never a user name, never an address).
+    expect(await texts('left-running-machine')).toEqual(LEFT_CARDS.map((c) => LEFT_MACHINES[c.machine].name))
+    // The cap says what a press does where it does something of its own: Open on Ready, Continue on Ended.
+    expect(await texts('left-running-cap')).toEqual(['Open', 'Continue'])
+    const next = await texts('left-running-next')
+    expect(next, JSON.stringify(next)).toHaveLength(1)
+    expect(next[0]).toMatch(/^Next try [34] min$/)
+    // Only Checking breathes, and Ended's dot is the hollow one.
+    const dots = await page().locator('[data-testid="left-running-dot"]').evaluateAll((els) => els.map((e) => ({ breathes: e.classList.contains('rr-host-check'), hollow: e.hasAttribute('data-hollow') })))
+    expect(dots.map((d) => d.breathes)).toEqual([false, true, false, false, false])
+    expect(dots.map((d) => d.hollow)).toEqual([false, false, false, false, true])
+    const tones = await page().locator('[data-testid="left-running-state"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tone))
+    expect(tones).toEqual(['success', 'neutral', 'danger', 'warning', 'neutral'])
+    const harness = await page().locator('[data-testid="left-running-harness"]').count()
+    // Whether the list of cards is cut by the half of the sidebar the group keeps to (the shot is read for it).
+    const list = await page().getByTestId('left-running-cards').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
+    record('left-running', { words: await texts('left-running-state'), machines: await texts('left-running-machine'), caps: await texts('left-running-cap'), next, tones, dots, harness, list })
+    expect(harness).toBe(LEFT_CARDS.length)
+    await shootSide('left-running-default.png')
+    // The whole window, for the title bar's Statuses (the Unreachable and Needs Check machines that only these cards wait on).
+    await page().screenshot({ path: path.join(OUT, 'left-running-window.png'), animations: 'disabled' })
+    record('left-running-statuses', { machines: await texts('status-out-machine'), words: await texts('status-out-machine-state'), sessions: await texts('status-out-session-name') })
+    // The list scrolled to its end, for the Ended card: whole inside the list, its dot hollow, its cap Continue. Back to the top after it.
+    const cardList = page().getByTestId('left-running-cards')
+    await cardList.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    const last = await cardList.evaluate((el) => {
+      const card = [...el.querySelectorAll('[data-testid="left-running-card"]')].pop() as HTMLElement
+      const box = card.getBoundingClientRect()
+      const view = el.getBoundingClientRect()
+      return {
+        cutAbove: Math.floor(Math.max(0, view.top - box.top)),
+        cutBelow: Math.floor(Math.max(0, box.bottom - view.bottom)),
+        word: card.querySelector('[data-testid="left-running-state"]')?.textContent ?? null,
+        hollow: card.querySelector('[data-testid="left-running-dot"]')?.hasAttribute('data-hollow') ?? null,
+        cap: card.querySelector('[data-testid="left-running-cap"]')?.textContent ?? null,
+      }
+    })
+    record('left-running-end', last)
+    expect(last, JSON.stringify(last)).toEqual({ cutAbove: 0, cutBelow: 0, word: 'Ended', hollow: true, cap: 'Continue' })
+    await shootSide('left-running-end.png')
+    await cardList.evaluate((el) => { el.scrollTop = 0 })
+    const was = await page().evaluate(() => document.documentElement.dataset.theme ?? 'dark')
+    await page().evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    await pushLeft()
+    await shootSide('left-running-light.png')
+    await page().evaluate((t) => { document.documentElement.dataset.theme = t }, was)
+  })
+
+  test('at the floor of the sidebar the harness mark and the next try give way (the container queries of the card)', async () => {
+    await pushLeft()
+    await aside().evaluate((el) => { (el as HTMLElement).style.width = '200px' })
+    await page().waitForTimeout(600)
+    const seen = await page().evaluate(() => {
+      const shown = (sel: string): boolean[] => [...document.querySelectorAll(sel)].map((e) => getComputedStyle(e).display !== 'none')
+      const card = document.querySelector('[data-testid="left-running-card"]') as HTMLElement
+      return { cardWidth: Math.round(card.getBoundingClientRect().width), pill: shown('.lr-card .hpill'), next: shown('.lr-card .lr-next') }
+    })
+    record('left-running-narrow', seen)
+    // The floor is narrower than 200 px in the card: the mark is gone from every card, whatever the next try does.
+    expect(seen.cardWidth, JSON.stringify(seen)).toBeLessThan(200)
+    expect(seen.pill.some(Boolean), JSON.stringify(seen)).toBe(false)
+    await shootSide('left-running-narrow.png')
+  })
+
+  test('the compact view: the cards keep their rows', async () => {
+    await aside().evaluate((el) => { (el as HTMLElement).style.removeProperty('width') })
+    await page().mouse.move(900, 500)
+    await side().locator('.side-top').click({ button: 'right', position: { x: 3, y: 3 } })
+    const item = page().getByTestId('menu-compact-view')
+    await expect(item).toHaveAttribute('aria-checked', 'false')
+    await item.click()
+    await expect(side()).toHaveAttribute('data-density', 'compact', { timeout: 5_000 })
+    await expect(side()).not.toHaveAttribute('data-swapping', /.*/, { timeout: 5_000 })
+    await pushLeft()
+    expect(await texts('left-running-state')).toEqual(LEFT_CARDS.map((c) => c.word))
+    await shootSide('left-running-compact.png')
   })
 })

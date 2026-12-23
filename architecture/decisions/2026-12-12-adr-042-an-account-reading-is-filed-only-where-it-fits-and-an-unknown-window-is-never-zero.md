@@ -61,8 +61,11 @@ plan, and nothing acted on that day.
    an account change, so a start on another account does not replay them.
    A tab's launch account is recorded by profile id
    (`tab-launch-accounts.json`, at most 200), so an attach files under the
-   account the session was launched on; an attach with no record files only
-   frames that agree. The record is dropped when the session ends, not when
+   account the session was launched on, unless that account has since been
+   signed in as another one here (the record keeps a one-way digest of the
+   launch's address, and the tab is named by no other address where no account
+   here is the session's); an attach with no record files only frames that
+   agree. The record is dropped when the session ends, not when
    the tab only lets go of a kept session (its link stayed down): a Restart
    attaches to it again.
 

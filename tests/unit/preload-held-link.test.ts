@@ -84,9 +84,11 @@ describe('the shapes (shared/held-link.ts)', () => {
     expect(readHeldLinkWord(undefined)).toBeNull()
   })
 
-  it('reads an answer: started and linked as they are, anything else gone', () => {
+  it('reads an answer: started, linked, ended and restart as they are, anything else gone', () => {
     expect(readHeldReconnectAnswer('started')).toBe('started')
     expect(readHeldReconnectAnswer('linked')).toBe('linked')
-    for (const other of ['gone', 'restart', undefined, null, 1]) expect(readHeldReconnectAnswer(other)).toBe('gone')
+    expect(readHeldReconnectAnswer('ended')).toBe('ended')
+    expect(readHeldReconnectAnswer('restart')).toBe('restart')
+    for (const other of ['gone', 'Restart', 'ended ', '', undefined, null, 1, {}, ['restart']]) expect(readHeldReconnectAnswer(other)).toBe('gone')
   })
 })

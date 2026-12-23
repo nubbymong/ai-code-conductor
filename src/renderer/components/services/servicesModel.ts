@@ -11,13 +11,14 @@
  * a reason line is data (the words main or the system gave) or one of
  * D57's lines (src/shared/machine-reason-words.ts).
  */
-import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER } from '../../../shared/service-health'
+import { SERVICE_ID, HELPER_HEALTH_RECONNECT_MS, HELPER_HEALTH_THIS_COMPUTER, VISION_BROWSER_WORD, VISION_BROWSER_HINT } from '../../../shared/service-health'
 import type {
   AppUsage, HelperHealthEvent, HelperHealthMachine, MachineUsage, UsageFigure, HelperHealthSnapshot, ServiceHealth, ServiceId, ServiceLogEntry,
 } from '../../../shared/service-health'
 import type { HeldSession, HelperState, MachineStatus } from '../../../shared/machines'
 import { machineShownName } from '../../../shared/container-rows'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
+import type { ReachViewState } from '../../../shared/reach-view'
 import { thisComputerKind, type MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
@@ -131,11 +132,17 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'starting': return { tone: 'busy', word: 'starting' }
     case 'restarting': return { tone: 'busy', word: 'restarting' }
     case 'degraded': return { tone: 'needs', word: 'degraded' }
+    // WAIT42 PR 4: a process that is up and says nothing (it hangs). Not down: it is still there, and Restart fixes it.
+    case 'not-answering': return { tone: 'needs', word: 'not answering' }
     case 'crashed': return { tone: 'needs', word: 'down' }
     case 'stopped':
       if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
       return { tone: 'off', word: isSwitchable(s) ? 'off' : 'stopped' }
-    default: return { tone: 'busy', word: String(s.state) }
+    default: {
+      // Every state has its case: a new one fails typecheck here. A row read from an older or newer main says its own word.
+      const unknown: never = s.state
+      return { tone: 'busy', word: String(unknown) }
+    }
   }
 }
 
@@ -205,6 +212,11 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
       ? { k: 'Jank', v: `${s.mainLoopStallsLastMin}/${s.childLoopStallsLastMin}`, title: 'Stalls in the last minute: app / child', hot: s.mainLoopStallsLastMin + s.childLoopStallsLastMin > 0 }
       : { k: 'Jank', v: String(s.mainLoopStallsLastMin), title: 'Stalls in the last minute: app', hot: s.mainLoopStallsLastMin > 0 })
   }
+  // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): a word, still, with no
+  // tone of its own: Idle is a normal state, not a fault, and a row that is down says why in its reason.
+  if (s.id === SERVICE_ID.mcp && s.browser !== undefined) {
+    out.push({ k: 'Browser', v: VISION_BROWSER_WORD[s.browser], title: VISION_BROWSER_HINT[s.browser] })
+  }
   const m = s.measured
   if (m) {
     const cells: Figure[] = []
@@ -226,6 +238,8 @@ export function serviceReason(s: ServiceHealth): string | null {
   // 2.1.3-beta.34): how many times its process exited before it gave up on
   // it, the first start and each restart.
   if (isHooksFallback(s)) return hooksFallbackReason(s.restartCount)
+  // WAIT42 PR 4: a silent process: when it last said anything (never a crash's last error, which is not why this row needs you).
+  if (s.state === 'not-answering') return typeof s.silentSince === 'number' && Number.isFinite(s.silentSince) ? `No answer since ${clockText(s.silentSince)}` : null
   return s.lastError ? reasonDataText(s.lastError.message) : null
 }
 
@@ -369,6 +383,10 @@ export interface HelperCardsInput {
    *  (endedTabsByMachine), by its device id: a link that was given up on
    *  leaves its tab so, and the machine reads lost while one is there. */
   endedTabs?: ReadonlyMap<string, number>
+  /** 2.1.3-beta.42 (REACH41 PR 3): where main's owner of the tries stands with each machine tabs wait for (reachStatesOf), by its
+   *  device id. Where it has a word for a machine the card says it: Checking while a try runs or tabs reconnect (a card has no
+   *  link, so never Reconnecting), Unreachable, Needs Check. A machine it has no word for reads as before. */
+  reach?: ReadonlyMap<string, ReachViewState>
   /** The registry's Session helper row: live (main pushes it at each change
    *  of the helper), so This computer's state follows it; the status adds
    *  the reason, the system and the version. */
@@ -407,6 +425,11 @@ export function waitStarts(prev: ReadonlyMap<string, number>, snap: HelperHealth
     if (v.inUse > 0 && (holders.get(v.did) ?? 0) === 0) out.set(v.did, prev.get(v.did) ?? snap.capturedAt)
   }
   return out
+}
+
+/** Each machine's state main's owner reports (shared/reach-view.ts), by its device id, for helperCards' `reach`. */
+export function reachStatesOf(machines: ReadonlyArray<{ did: string; state: ReachViewState }>): Map<string, ReachViewState> {
+  return new Map(machines.map((m) => [m.did, m.state] as const))
 }
 
 /** What endedTabsByMachine reads of a tab in the session store. */
@@ -579,7 +602,11 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     // The loss itself, whatever the card says: see HelperCardModel.linkLost.
     const linkLost = snap !== null && holders === 0 && typeof m?.lostAt === 'number' && seenOf(v) <= m.lostAt && (input.endedTabs?.get(v.did) ?? 0) > 0
     const waitFrom = Math.max(seen, snap?.since ?? 0, input.waitingSince?.get(v.did) ?? 0)
-    const state: ItemState = !v.reachable ? { tone: 'needs', word: 'unreachable' }
+    const owned = input.reach?.get(v.did)
+    const state: ItemState = owned === 'needs-check' ? { tone: 'needs', word: 'needs check' }
+      : owned === 'unreachable' ? { tone: 'needs', word: 'unreachable' }
+      : owned === 'checking' || owned === 'reconnecting' ? { tone: 'busy', word: 'checking' }
+      : !v.reachable ? { tone: 'needs', word: 'unreachable' }
       : !v.checked ? { tone: 'needs', word: 'needs check' }
       : waiting ? (at - waitFrom < HELPER_HEALTH_RECONNECT_MS ? { tone: 'busy', word: 'reconnecting' } : { tone: 'needs', word: 'unreachable' })
       : gaveUp ? { tone: 'needs', word: 'unreachable' }

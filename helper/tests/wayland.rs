@@ -1126,7 +1126,9 @@ fn a_launch_that_asks_gets_its_socket_and_the_bus_guard_and_reads_the_sessions_p
     let sid = "wl-holder-01";
     let held = Held(hold(&folder, sid));
     let mut app = App::connect(&held.0);
-    assert!(app.client.hello.caps.iter().any(|c| c == "wayland"), "the hello offers no wayland: {:?}", app.client.hello.caps);
+    // From stage 6 of lane MACP41 a Linux holder offers `picture` where it offered `wayland`; a launch's `wayland` member is still read (an app of before).
+    assert!(app.client.hello.caps.iter().any(|c| c == "picture"), "the hello offers no picture: {:?}", app.client.hello.caps);
+    assert!(!app.client.hello.caps.iter().any(|c| c == "wayland"), "the hello still offers wayland: {:?}", app.client.hello.caps);
     let launched = launch(&mut app, &folder.0, true);
     assert_eq!(launched.get("wayland").and_then(Value::as_str), Some("ok"), "{}", launched.to_json());
     let socket = folder.session(sid).join("wl");

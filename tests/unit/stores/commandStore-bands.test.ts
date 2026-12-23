@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
+vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(() => Promise.resolve(true)), saveConfigDebounced: vi.fn() }))
 
 const { useCommandStore, bandMembers } = await import('../../../src/renderer/stores/commandStore')
 const { saveConfigNow } = await import('../../../src/renderer/utils/config-saver')
@@ -243,5 +243,90 @@ describe('Selected configs (2.1.3-beta.38): a config\'s delete', () => {
     expect(body).toMatch(/forgetConfig\(configId\)/)
     expect(body).not.toMatch(/removeCommand\(/)
     expect(body).not.toMatch(/c\.configId === configId/)
+  })
+})
+
+// 2.1.3-beta.42 (lane ASKS41, #819): a broadcast button's saved side. The
+// field is `broadcastTo`, 'local' or 'remote', absent for all; one reader
+// (lib/commandBroadcast savedBroadcastSide) and every path that copies or
+// rewrites a button below. Not in this build: an export or import of buttons
+// (Settings > Commands lists none; commands.json is the one carrier, read
+// whole by hydrateStores), and a copy of a config's buttons with the config.
+describe('a broadcast button\'s saved side (#819): every path that writes or copies a button', () => {
+  const payload = (): CustomCommand[] => vi.mocked(saveConfigNow).mock.calls.filter((c) => c[0] === 'commands').at(-1)![1] as CustomCommand[]
+  /** What commands.json would hold: the saved list as JSON, read back. */
+  const onDisk = (id: string): Record<string, unknown> => (JSON.parse(JSON.stringify(payload())) as Array<Record<string, unknown>>).find((c) => c.id === id)!
+
+  it('add: a new button that names its side is saved and read back with it', () => {
+    useCommandStore.getState().addCommand(cmd('n1', { broadcast: true, broadcastTo: 'remote' }))
+    expect(onDisk('n1')).toMatchObject({ broadcast: true, broadcastTo: 'remote' })
+  })
+
+  it('edit (the dialog\'s save merges): a new side replaces the old, and all (absent) removes it from the saved file', () => {
+    useCommandStore.getState().updateCommand('g1', { broadcast: true, broadcastTo: 'local' })
+    expect(onDisk('g1')).toMatchObject({ broadcast: true, broadcastTo: 'local' })
+    useCommandStore.getState().updateCommand('g1', { broadcast: true, broadcastTo: 'remote' })
+    expect(onDisk('g1').broadcastTo).toBe('remote')
+    useCommandStore.getState().updateCommand('g1', { broadcast: true, broadcastTo: undefined })
+    expect(onDisk('g1')).not.toHaveProperty('broadcastTo')
+    expect(onDisk('g1').broadcast).toBe(true)
+  })
+
+  it('an edit of something else leaves the side as it was', () => {
+    useCommandStore.getState().updateCommand('g1', { broadcast: true, broadcastTo: 'remote' })
+    useCommandStore.getState().updateCommand('g1', { label: 'Renamed', color: '#A6E3A1' })
+    expect(onDisk('g1')).toMatchObject({ label: 'Renamed', broadcast: true, broadcastTo: 'remote' })
+  })
+
+  it('a move within the Global band keeps the side; a drag only reorders', () => {
+    useCommandStore.getState().updateCommand('g2', { broadcast: true, broadcastTo: 'local' })
+    useCommandStore.getState().moveCommand('g2', 'g1', 'global')
+    expect(onDisk('g2')).toMatchObject({ broadcast: true, broadcastTo: 'local' })
+  })
+
+  it('a move to the Session band ends the option and its side together, and a move back does not bring either back unasked', () => {
+    useCommandStore.getState().updateCommand('g2', { broadcast: true, broadcastTo: 'remote' })
+    useCommandStore.getState().moveCommand('g2', null, 'config', 'cfg')
+    expect(onDisk('g2')).not.toHaveProperty('broadcast')
+    expect(onDisk('g2')).not.toHaveProperty('broadcastTo')
+    useCommandStore.getState().moveCommand('g2', null, 'global')
+    expect(onDisk('g2')).not.toHaveProperty('broadcast')
+    expect(onDisk('g2')).not.toHaveProperty('broadcastTo')
+  })
+
+  it('a move of another button never touches this one\'s side', () => {
+    useCommandStore.getState().updateCommand('g1', { broadcast: true, broadcastTo: 'remote' })
+    useCommandStore.getState().moveCommand('g3', null, 'config', 'cfg')
+    expect(onDisk('g1')).toMatchObject({ broadcast: true, broadcastTo: 'remote' })
+  })
+
+  describe('load: commands.json read by hydrateStores', () => {
+    const saves: Array<{ key: string; data: unknown }> = []
+    beforeEach(() => {
+      saves.length = 0
+      ;(globalThis as any).window.electronAPI = {
+        config: { save: vi.fn((key: string, data: unknown) => { saves.push({ key, data }); return Promise.resolve(true) }) },
+      }
+    })
+
+    it('a stored side loads as stored, an unknown value is kept as it is for the reader to refuse, and nothing is written', async () => {
+      const { hydrateStores } = await import('../../../src/renderer/utils/configHydration')
+      const { savedBroadcastSide } = await import('../../../src/renderer/lib/commandBroadcast')
+      const base = { prompt: 'review the diff', scope: 'global', kind: 'prompt', target: 'claude', broadcast: true }
+      hydrateStores({
+        commands: [
+          { ...base, id: 'a', label: 'A', order: 0, broadcastTo: 'remote' },
+          { ...base, id: 'b', label: 'B', order: 1, broadcastTo: 'local' },
+          { ...base, id: 'c', label: 'C', order: 2 },
+          { ...base, id: 'd', label: 'D', order: 3, broadcastTo: 'both' },
+          { ...base, id: 'e', label: 'E', order: 4, broadcastTo: ['remote'] },
+        ],
+        commandBarUi: { upgradeReviewVersion: 1 },
+      })
+      await Promise.resolve()
+      expect(saves.filter((s) => s.key === 'commands')).toEqual([])
+      const loaded = useCommandStore.getState().commands
+      expect(loaded.map((c) => savedBroadcastSide(c))).toEqual(['remote', 'local', 'all', 'all', 'all'])
+    })
   })
 })

@@ -21,7 +21,9 @@ on:
   # snap_e2e, remote_helper_e2e; snap_e2e_paste adds the Snap spec's clipboard
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
-  # set (plan 2.1.3-beta.30, step L7.1), the claude-conformance job when
+  # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
+  # (2.1.3-beta.42, lane REACH41, PR 1), vision-browser-probe when
+  # vision_browser_probe is set (2.1.3-beta.42, lane MACU42, PR 2), the claude-conformance job when
   # claude_rc_version is set, the Windows test parts and the Windows build and
   # native tests when windows_tests is set, the macOS and Linux Test jobs when
   # posix_tests is set, the release/* test installer with
@@ -82,7 +84,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check and the crash keepers check in the same built app; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -101,8 +103,18 @@ on:
         type: boolean
         required: false
         default: false
+      remote_helper_wsl:
+        description: 'Run the Windows to Linux probe (remote-helper-e2e-wsl, lane MACP41, issue 813) on windows-2025: the app on Windows, a Linux machine in the Windows Subsystem for Linux (WSL version 1 first) on the same runner, and the paste check of tests/live/remote-paste.live.ts from one to the other; it needs no other job, no other job needs it'
+        type: boolean
+        required: false
+        default: false
+      vision_browser_probe:
+        description: 'Run the Vision browser probe (vision-browser-probe, lane MACU42) on GitHub''s macOS, Windows and Ubuntu runners: Chrome started the way the app starts Vision''s browser, headless with a profile folder of its own; how many processes it is and how much memory they hold, bare and with one session''s page, and that nothing is left once it is ended; on macOS also whether the system lists it as an app, what open -a "Google Chrome" does while it runs, and what is left of it when the user''s own Chrome is quit, for the program started directly, open -n -g -j and Microsoft Edge; the table is printed in the job summary and uploaded; it needs no other job, no other job needs it'
+        type: boolean
+        required: false
+        default: false
       remote_host_facts:
-        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary'
+        description: 'Measure the first-hour Windows host facts of plan 2.1.3-beta.30 (remote-host-facts, section 6, step L7.1): on windows-2025 and windows-11-arm a localhost sshd and throwaway accounts set up on the runner, then each fact read over ssh under each outer shell, and F21 (Electron''s storage and a secret service) on ubuntu-latest; each leg uploads its journal and sums it up in its job summary. 2.1.3-beta.42 (lane REACH41, PR 1): on those three and one macOS runner too, what ssh and the app''s own ping say for each way a machine is out of reach (facts F23 and F24), each made on the runner itself and taken away at its end'
         type: boolean
         required: false
         default: false
@@ -144,7 +156,7 @@ on:
         required: false
         default: false
       perf_builds:
-        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39 and candidate (this run''s own installer: needs windows_installer too)'
+        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39, 2.1.3-beta.41 and candidate (this run''s own installer: needs windows_installer too)'
         type: string
         required: false
         default: '2.1.2,2.1.3-beta.39'
@@ -652,8 +664,20 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run typecheck
 
+      # #839: the native tests write their databases to TEMP, on the runner's
+      # system disk unless told otherwise. They get the runner's own temp
+      # folder (the next step's env, that step only). Printed first: how long 50
+      # small flushed writes take in the old folder and in the new one, so a red
+      # test can be read beside what the disks did just before.
+      - name: Time flushed writes in the old and the new temp folder
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${{ runner.temp }}"
+
       - name: Unit tests (native / SQLite under Electron-as-Node)
         if: steps.scope.outputs.suite != 'false'
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm run test:unit:native
 
       - name: Build
@@ -1362,6 +1386,12 @@ jobs:
   # downloaded from its release and refused unless its SHA-256 is the one
   # pinned here. A session kept across the update is not held by these jobs;
   # each says so.
+  # 2.1.3-beta.42 (WAIT42 PR 5): four of the ten jobs (the ones named "started
+  # as the app does") start the new Setup the way the app's own updater now
+  # does, silent with its one flag and no kind of install, over an older
+  # install made per user or for all users (windows-install-check update
+  # --updater). A silent Setup draws no wizard: the pages are held by the
+  # guard test, not by these jobs, and each job's line says so.
   release-windows-update:
     name: Update ${{ matrix.path }} on ${{ matrix.os }}
     needs: [release-windows-installer]
@@ -1412,6 +1442,38 @@ jobs:
             before: x64
             arch: x64
             seed: tests/fixtures/upgrade/beta-latest
+          # 2.1.3-beta.42 (WAIT42 PR 5): the new Setup started the way the app's own updater starts it (silent, with its one flag and no kind of
+          # install; scripts/ci/windows-install-check.mjs update --updater), over an older install made for this user or for every user: it lands
+          # in the same folder, leaves one uninstall record, the recorded data and resources folders and the shortcuts as they were. A silent
+          # Setup draws no wizard, so the pages are held by the guard test and read by the owner on the first real update after this release.
+          - path: beta.29 x64 to x64, started as the app does, per user
+            os: windows-2025
+            from: beta29
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+          - path: beta.29 x64 to x64, started as the app does, all users
+            os: windows-2025
+            from: beta29
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+          - path: beta.29 x64 to arm64, started as the app does, per user
+            os: windows-11-arm
+            from: beta29
+            before: x64
+            arch: arm64
+            scope: per-user
+            updater: 'yes'
+          - path: arm64 to arm64, started as the app does, all users
+            os: windows-11-arm
+            from: new
+            before: arm64
+            arch: arm64
+            scope: per-machine
+            updater: 'yes'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -1444,6 +1506,8 @@ jobs:
           BEFORE: ${{ matrix.before }}
           ARCH: ${{ matrix.arch }}
           SEED: ${{ matrix.seed }}
+          SCOPE: ${{ matrix.scope }}
+          UPDATER: ${{ matrix.updater }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
@@ -1470,7 +1534,10 @@ jobs:
           }
           $seed = @()
           if ($env:SEED) { $seed = @('--seed', $env:SEED) }
-          node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed
+          $mode = @()
+          if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }
+          if ($env:UPDATER -eq 'yes') { $mode += '--updater' }
+          node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The required check `Test (windows-2025)`, for the Windows suite jobs above
@@ -1736,6 +1803,44 @@ jobs:
 
       - name: No run of the CLI touched the runner's own Codex home
         if: ${{ !cancelled() }}
+        run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
+      # 2.1.3-beta.42 (#854): the app leaves a right click to a Codex that acts
+      # on the press itself (src/renderer/utils/terminalInput.ts). What it says
+      # Codex does is proven here: select a word, press the right button, and
+      # see the copy by the app's own rule. The minimum and pinned versions
+      # above have no such press, so the newest version the app supports is
+      # installed beside them, on the pinned leg of each OS. These steps come
+      # after the leg's own checks, so a failure here hides none of them.
+      - name: Resolve the newest supported Codex for the right press check
+        id: press
+        if: ${{ !cancelled() && matrix.cli == 'pinned' }}
+        run: node tests/integration/codex-conformance-ci.mjs version max-tested
+
+      - name: Install the newest supported Codex for the right press check
+        id: press_install
+        if: ${{ !cancelled() && steps.press.outcome == 'success' }}
+        shell: bash
+        env:
+          CODEX_VERSION: ${{ steps.press.outputs.version }}
+          PREFIX: ${{ runner.temp }}/codex-press
+          NPM_CACHE: ${{ runner.temp }}/npm-codex-cache
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+
+      - name: Locate the CLI of the right press check
+        id: press_bin
+        if: ${{ !cancelled() && steps.press_install.outcome == 'success' }}
+        run: node tests/integration/codex-conformance-ci.mjs bin "${{ runner.temp }}/codex-press"
+
+      - name: "A right press on the real Codex: its own selection is copied"
+        if: ${{ !cancelled() && steps.press_bin.outcome == 'success' }}
+        env:
+          CCC_CODEX_PRESS_BIN: ${{ steps.press_bin.outputs.bin }}
+          CCC_CODEX_PRESS_VERSION: ${{ steps.press.outputs.version }}
+        run: npx vitest run tests/integration/codex-right-press.test.ts
+
+      - name: The right press check did not touch the runner's own Codex home
+        if: ${{ !cancelled() && steps.press_bin.outcome == 'success' }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
       - name: Upload the help captures and the run report
@@ -2030,7 +2135,8 @@ jobs:
   # to 75 (95 with the path route's third group). The Accounts layout check
   # (two hooks and three tests, each at the config's 30 s: 2.5 min) and the
   # window motion check (a start hook bound 150 s, two tests bound 180 s and
-  # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
+  # a close hook at 30 s: 9 min; its third test, 120 s, is counted further
+  # down) were not in that sum; each adds its slots,
   # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
   # rounded up). Raised for those slots, never to answer
   # a red run. The tab toast check (a start hook bound 150 s, five tests, two
@@ -2108,14 +2214,37 @@ jobs:
   # 162 = 253.8, rounded up). The Services spec's tenth test (2.1.3-beta.40, QUITTIME40:
   # the user's Close all in a second app, bound 120 s: 2 min) makes the checks 164, so
   # 209, 242 and 256 (45 + 164 = 209; 45 + 3.5 + 29 + 164 = 241.5, rounded up; 45 + 46.8 +
-  # 164 = 255.8, rounded up).
+  # 164 = 255.8, rounded up). The window motion spec's third test (2.1.3-beta.42, WAIT42
+  # PR 3: the waiting part's two loops, bound 120 s: 2 min) makes the checks 166, so
+  # 211, 244 and 258 (45 + 166 = 211; 45 + 3.5 + 29 + 166 = 243.5, rounded up; 45 + 46.8 +
+  # 166 = 257.8, rounded up). The Logs spec's fifth test (2.1.3-beta.42, WAIT42 PR 4: a job's busy
+  # reaches main while its 50 s call runs, in an app of its own, bound 180 s: 3 min) makes the checks 169,
+  # so 214, 247 and 261 (45 + 169 = 214; 45 + 3.5 + 29 + 169 = 246.5, rounded up; 45 + 46.8 + 169 =
+  # 260.8, rounded up). The sidebar spec's second describe (2.1.3-beta.42, REACH41 PR 7: the Left running
+  # group in an app of its own, a start hook of 150 s, three tests and a close hook at the config's) takes its
+  # slots from 6.5 min to 11, so the checks are 175 min, and 220, 253 and 267 (45 + 175 = 220; 45 + 3.5 + 29 +
+  # 175 = 252.5, rounded up; 45 + 46.8 + 175 = 266.8, rounded up). The tab toast spec's sixth test (2.1.3-beta.42, MACP41 stage 9:
+  # Nobody signed in there, its Open Machines and the page it opens, bound 60 s: 1 min) makes the checks 176, so 221, 254 and 268
+  # (45 + 176 = 221; 45 + 3.5 + 29 + 176 = 253.5, rounded up; 45 + 46.8 + 176 = 267.8, rounded up).
+  # The session restore check (2.1.3-beta.42, WAIT42 PR 7: it ran in no job before; a start hook bound 120 s, a close hook
+  # bound 60 s and four tests bound 90 s, the fourth the update's way: 9 min) makes the checks 185, so 230, 263 and 277 (45 +
+  # 185 = 230; 45 + 3.5 + 29 + 185 = 262.5, rounded up; 45 + 46.8 + 185 = 276.8, rounded up). The first launch check
+  # (2.1.3-beta.42, WAIT42 PR 7: it ran in no job either; a start hook, a close hook and five tests, each at the config's 30 s:
+  # 3.5 min) makes the checks 188.5, so 234, 266 and 281 (45 + 188.5 = 233.5, rounded up; 45 + 3.5 + 29 + 188.5 = 266; 45 +
+  # 46.8 + 188.5 = 280.3, rounded up). The two other specs of an update that read the new order of its start-up pages
+  # (2.1.3-beta.42, WAIT42 PR 7; neither ran in a job before): the upgrade's Codex question (three groups, each a start hook,
+  # a close hook and a test bound 120 s: 9 min) and the stamped-ahead release notes (a start hook bound 120 s, a close hook
+  # and four tests: 4.5 min) make the checks 202, so 247, 280 and 294 (45 + 202 = 247; 45 + 3.5 + 29 + 202 = 279.5, rounded
+  # up; 45 + 46.8 + 202 = 293.8, rounded up). The Codex right press check (2.1.3-beta.42, #854: a start hook of 150 s, two tests
+  # of 90 s each and a close hook of 60 s: 6.5 min) makes the checks 208.5, so 254, 286 and 301 (45 + 208.5 = 253.5, rounded up;
+  # 45 + 3.5 + 29 + 208.5 = 286; 45 + 46.8 + 208.5 = 300.3, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 256 || inputs.snap_e2e_paste == 'probe' && 242 || 209 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 301 || inputs.snap_e2e_paste == 'probe' && 286 || 254 }}
     permissions:
       contents: read
     strategy:
@@ -2288,7 +2417,9 @@ jobs:
       # Plan 2.1.3-beta.32, L1.5 (facts F2 and
       # F3): the window's motion in the same built app, eight working tabs on
       # a CLI stand-in, part 1 focused and part 2 shown without focus, each
-      # with its mutant in the same run, whatever the checks above answered.
+      # with its mutant in the same run, and part 3 (2.1.3-beta.42, the waiting
+      # part: its loops run with another window in front and stop only when the
+      # window is hidden), whatever the checks above answered.
       # Same rules: retries off, and a retried or flaky test fails the job.
       # Its readings go into the folder that is uploaded.
       - name: Run the window motion check
@@ -2305,6 +2436,28 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/window-motion-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42, WAIT42 PR 6 (the splash, #825): the one spec that starts the
+      # built app with the splash forced on and the app's window shown (every other
+      # spec pins it off): two windows, the app's address carrying splash=1, nothing
+      # that waits drawn in the app's window under the splash, the splash ending of
+      # itself at its own time (5.2 s; 1.6 s in the still form a runner with animation off is given), well before its 15 s backstop, and the word that it is gone.
+      # No graphics card is read. Same rules: retries off, and a retried or flaky test
+      # fails the job.
+      - name: Run the forced splash check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/splash-forced-report.json
+          SPLASH_FORCED_RESULTS: ${{ runner.temp }}/snap-e2e/splash-forced-results
+        run: npx playwright test tests/e2e/splash-forced.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$SPLASH_FORCED_RESULTS"
+
+      - name: Fail a forced splash run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/splash-forced-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # Plan 2.1.3-beta.32, lane L19: the tab
@@ -2618,6 +2771,82 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/crash-keepers-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # 2.1.3-beta.42, WAIT42 PR 7 (every session back behind one cover): the
+      # restore after a hard crash, a corrupt file recovered from its mirror,
+      # one with no mirror, and the update's way (a set saved for an update by
+      # an older version reopens with nothing asked), in the built app. No job
+      # ran this spec before. Same rules: retries off, and a retried or flaky
+      # test fails the job.
+      - name: Run the session restore check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/session-restore-report.json
+          RESTORE_RESULTS: ${{ runner.temp }}/snap-e2e/session-restore-results
+        run: npx playwright test tests/e2e/session-restore.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$RESTORE_RESULTS"
+
+      - name: Fail a session restore run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/session-restore-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, in the
+      # built app: the resume prompt first, then the release notes and the
+      # pages after them, one surface at a time. No job ran this spec before.
+      # Same rules: retries off, and a retried or flaky test fails the job.
+      - name: Run the first launch check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/first-launch-report.json
+          FIRST_LAUNCH_RESULTS: ${{ runner.temp }}/snap-e2e/first-launch-results
+        run: npx playwright test tests/e2e/first-launch-whats-new.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$FIRST_LAUNCH_RESULTS"
+
+      - name: Fail a first launch run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/first-launch-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42, WAIT42 PR 7: after an update the one question about
+      # Codex comes before the release notes. The upgrade spec walks it for a
+      # Claude-only, a Codex-only and a dual upgrader (WP1.60's upgrade row),
+      # and the stamped-ahead spec reads the notes with it answered. No job
+      # ran either before. Same rules: retries off, and a retried or flaky
+      # test fails the job.
+      - name: Run the upgrade Codex question check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
+          UPGRADE_QUESTION_RESULTS: ${{ runner.temp }}/snap-e2e/upgrade-question-results
+        run: npx playwright test tests/e2e/codex-reconfirm-upgrade.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$UPGRADE_QUESTION_RESULTS"
+
+      - name: Fail an upgrade Codex question run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Run the stamped-ahead notes check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
+          STAMPED_AHEAD_RESULTS: ${{ runner.temp }}/snap-e2e/stamped-ahead-results
+        run: npx playwright test tests/e2e/whats-new-stamped-ahead.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$STAMPED_AHEAD_RESULTS"
+
+      - name: Fail a stamped-ahead notes run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       # 2.1.3-beta.38 (lane PICKM38): the strip at the default 1280 by 768
       # window, measured in the same built app from the strip's own classes
       # (session-strip-layout.ts), with the controls every harness has now:
@@ -2638,6 +2867,25 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/session-strip-1280-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.42 (#854): one right click does one thing in a Codex tab,
+      # in the same built app, with a fake Codex that tracks the mouse and
+      # draws a selection in reverse video. Same rules: retries off, and a
+      # retried or flaky test fails the job.
+      - name: Run the Codex right press check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/codex-right-press-report.json
+          RIGHT_PRESS_RESULTS: ${{ runner.temp }}/snap-e2e/codex-right-press-results
+        run: npx playwright test tests/e2e/codex-right-press.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$RIGHT_PRESS_RESULTS"
+
+      - name: Fail a Codex right press run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/codex-right-press-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.40 (lane QSTALL40, issue 808, round 2): the dumps were looked
@@ -3471,6 +3719,16 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_CONFIG_DIR: ${{ steps.home.outputs.config }}
         run: npx vitest run tests/integration/claude-cli-conformance.test.ts
 
+      # #861: Needs you from the real CLI's own hooks, through the app's gateway
+      # and its rule: a permission question of the main agent, Esc at one, and
+      # one of a background agent. Windows only: it drives a pseudo-terminal
+      # with node-pty's prebuilt binaries, with no rebuild.
+      - name: A permission question holds Needs you until it is answered
+        if: matrix.os == 'windows-2025'
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/claude-question-attention.test.ts
+
   # QWARN40: the quit types no answer to Claude Code's own question about
   # background work, against the real CLI. With a background shell, a Monitor, a
   # background agent or a scheduled task running, `/exit` does not end Claude Code:
@@ -3730,6 +3988,96 @@ jobs:
           tail -n 5 "$FACTS_OUT/f12-x64-node-npm.log"
           F12_INSTALLED="$installed" F12_REPORT="$FACTS_OUT/f12-x64-node-vitest.json" node tests/live/remote-host-facts.mjs f12-node
 
+      # 2.1.3-beta.42 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
+      # app's own ping say when a machine is out of reach. Each scenario is a
+      # step of its own with its own time limit, makes its condition on this
+      # runner (a listener of its own, a firewall rule or route of its own, its
+      # own sshd), prints one AICC-REACH line, and takes what it made away.
+      # Nothing here reaches a machine that is not this runner or an address
+      # reserved for documentation (192.0.2.0/24).
+      - name: Name the readings folder and the hosts file for the reach steps
+        if: '!cancelled()'
+        shell: pwsh
+        run: |
+          "FACTS_OUT=$env:RUNNER_TEMP\remote-host-facts" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "REACH_HOSTS=$env:RUNNER_TEMP\remote-host-facts\windows-hosts.json" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 'F23 name: a name that cannot exist'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach name
+
+      - name: 'F23 closed: a port nothing listens on'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach closed
+
+      - name: 'F23 silent: an address nobody answers (a documentation address)'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach silent
+
+      - name: 'F23 accept-close: a listener that accepts and closes'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach accept-close
+
+      - name: 'F23 accept-reset: a listener that accepts and resets'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach accept-reset
+
+      - name: 'F23 accept-silent: a listener that accepts and says nothing'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach accept-silent
+
+      - name: 'F23 firewall-block: an outbound Windows Firewall block'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach firewall-block
+
+      - name: 'F23 wrong-key: a key the sshd on this runner does not know'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach wrong-key
+
+      - name: 'F23 jump-closed: a jump through the sshd on this runner to a closed port'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach jump-closed
+
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd processes stopped)'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs reach cut-close
+
+      - name: 'F24, F25 and F26: the app''s own ping, its one answer and this computer''s address on this system'
+        if: '!cancelled()'
+        timeout-minutes: 6
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs ping
+
+      # 2.1.3-beta.42 (lane MACP41, stage 7): fact F25, what the Check's setup script reads on this system (a Mac's desktop sign-in and
+      # sleep, a Windows PC's ssh start and sleep, a Linux machine's idle action), run as the app runs it: as a process of the job and
+      # through this runner's own sshd, with the raw words of each tool beside the state read from them, and the time of the probe and
+      # of the setup exec. It only asks, and changes nothing on the runner.
+      - name: 'F25: what the Check''s setup script reads on this system'
+        if: '!cancelled()'
+        timeout-minutes: 10
+        shell: pwsh
+        run: node tests/live/remote-host-facts.mjs setup
+
       - name: Keep the sshd log beside the journal
         if: always()
         shell: pwsh
@@ -3812,6 +4160,142 @@ jobs:
           echo "with the GNOME keyring: $with"
           F21_WITHOUT="$without" F21_WITH="$with" node tests/live/remote-host-facts.mjs f21
 
+      # 2.1.3-beta.42 (lane REACH41, PR 1): facts F23 and F24, what ssh and the
+      # app's own ping say when a machine is out of reach. Each scenario is a
+      # step of its own with its own time limit, makes its condition on this
+      # runner (a listener of its own, a firewall rule or route of its own, its
+      # own sshd), prints one AICC-REACH line, and takes what it made away.
+      # Nothing here reaches a machine that is not this runner or an address
+      # reserved for documentation (192.0.2.0/24).
+      - name: Provision an sshd on this runner, and its hosts file
+        if: '!cancelled()'
+        shell: bash
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          SSHD_DIR: ${{ runner.temp }}/reach-sshd
+        run: |
+          set -uo pipefail
+          mkdir -p "$FACTS_OUT" "$SSHD_DIR"
+          echo "FACTS_OUT=$FACTS_OUT" >> "$GITHUB_ENV"
+          sudo apt-get install -y -q openssh-server netcat-openbsd iptables iproute2 lsof || true
+          me=$(whoami)
+          # sshd with UsePAM no refuses the password-locked runner account: give it a
+          # made-up password, masked first and never used (password sign-in stays off).
+          pw=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+          echo "::add-mask::$pw"
+          printf '%s:%s\n' "$me" "$pw" | sudo chpasswd
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          ssh-keygen -t ed25519 -N '' -f "$SSHD_DIR/hostkey" -q
+          printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $SSHD_DIR/hostkey" "PidFile $SSHD_DIR/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding yes" "UsePAM no" "StrictModes no" "LogLevel VERBOSE" > "$SSHD_DIR/sshd_config"
+          sudo mkdir -p /run/sshd
+          sudo "$(command -v sshd)" -t -f "$SSHD_DIR/sshd_config" && sudo "$(command -v sshd)" -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd.log"
+          for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
+          ssh-keyscan -t ed25519 -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+          if [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' 2>/dev/null | tail -n 1)" = SSHD_UP ]; then
+            printf '{ "host": "127.0.0.1", "port": 2222, "ssh": "ssh", "sshdPid": "%s", "accounts": [ { "role": "standard", "user": "%s", "key": "%s" } ] }\n' "$SSHD_DIR/sshd.pid" "$me" "$HOME/.ssh/id_ed25519" > "$FACTS_OUT/reach-hosts.json"
+            echo "REACH_HOSTS=$FACTS_OUT/reach-hosts.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no sshd of this runner's own answered, so the scenarios that sign in are recorded as not made"
+            sudo cat "$SSHD_DIR/sshd.log" 2>/dev/null | tail -n 20 || true
+          fi
+
+      - name: 'F23 name: a name that cannot exist'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach name
+
+      - name: 'F23 closed: a port nothing listens on'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach closed
+
+      - name: 'F23 silent: an address nobody answers (a documentation address)'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach silent
+
+      - name: 'F23 accept-close: a listener that accepts and closes'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-close
+
+      - name: 'F23 accept-reset: a listener that accepts and resets'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-reset
+
+      - name: 'F23 accept-silent: a listener that accepts and says nothing'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-silent
+
+      - name: 'F23 route-unreachable: a route marked unreachable'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-unreachable
+
+      - name: 'F23 route-prohibit: a route marked prohibit'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-prohibit
+
+      - name: 'F23 firewall-drop: an outbound rule that drops'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach firewall-drop
+
+      - name: 'F23 firewall-reject: an outbound rule that rejects'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach firewall-reject
+
+      - name: 'F23 no-network: a network namespace with no network'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach no-network
+
+      - name: 'F23 unused-address: an unused address on a network the runner made'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach unused-address
+
+      - name: 'F23 wrong-key: a key the sshd on this runner does not know'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach wrong-key
+
+      - name: 'F23 jump-closed: a jump through the sshd on this runner to a closed port'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach jump-closed
+
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd process killed)'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        run: node tests/live/remote-host-facts.mjs reach cut-close
+
+      - name: 'F23 cut-silent: the sshd port dropped after the sign-in'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        run: node tests/live/remote-host-facts.mjs reach cut-silent
+
+      - name: 'F24, F25 and F26: the app''s own ping, its one answer and this computer''s address on this system'
+        if: '!cancelled()'
+        timeout-minutes: 6
+        run: node tests/live/remote-host-facts.mjs ping
+
+      # 2.1.3-beta.42 (lane MACP41, stage 7): fact F25, what the Check's setup script reads on this system (a Mac's desktop sign-in and
+      # sleep, a Windows PC's ssh start and sleep, a Linux machine's idle action), run as the app runs it: as a process of the job and
+      # through this runner's own sshd, with the raw words of each tool beside the state read from them, and the time of the probe and
+      # of the setup exec. It only asks, and changes nothing on the runner.
+      - name: 'F25: what the Check''s setup script reads on this system'
+        if: '!cancelled()'
+        timeout-minutes: 10
+        run: node tests/live/remote-host-facts.mjs setup
+
       - name: Sum up the facts journal in the job summary
         if: always()
         env:
@@ -3824,6 +4308,157 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: remote-host-facts-linux-x64
+          path: ${{ runner.temp }}/remote-host-facts
+          if-no-files-found: warn
+          retention-days: 14
+
+  # 2.1.3-beta.42 (lane REACH41, PR 1): the same reach facts (F23, F24) on the
+  # one macOS runner the helper table has an entry for, macos-15. Nothing here
+  # is a gate: it only reads, on the runner itself, what ssh and the app's own
+  # ping say for each way a machine is out of reach, and the macOS texts differ
+  # from Linux's (BSD ssh build, BSD route and ping). Every route, network
+  # device, listener and sshd it makes is the runner's own and is gone at its
+  # end; it reaches no machine that is not this runner or an address reserved
+  # for documentation (192.0.2.0/24).
+  remote-host-facts-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_host_facts == true
+    name: Remote host facts (macos-arm64)
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      FACTS_LEG: macos-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Provision an sshd on this runner, and its hosts file
+        shell: bash
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+          SSHD_DIR: ${{ runner.temp }}/reach-sshd
+        run: |
+          set -uo pipefail
+          me=$(whoami)
+          mkdir -p ~/.ssh "$FACTS_OUT" "$SSHD_DIR" && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          ssh-keygen -t ed25519 -N '' -f "$SSHD_DIR/hostkey" -q
+          up=no
+          for pam in yes no; do
+            printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $SSHD_DIR/hostkey" "PidFile $SSHD_DIR/sshd.pid" "AuthorizedKeysFile $HOME/.ssh/authorized_keys" "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PubkeyAuthentication yes" "AllowTcpForwarding yes" "UsePAM $pam" "StrictModes no" "LogLevel VERBOSE" > "$SSHD_DIR/sshd_config"
+            sudo /usr/sbin/sshd -t -f "$SSHD_DIR/sshd_config" || continue
+            sudo /usr/sbin/sshd -f "$SSHD_DIR/sshd_config" -E "$SSHD_DIR/sshd-$pam.log" || continue
+            for i in $(seq 1 20); do nc -z 127.0.0.1 2222 && break; sleep 0.5; done
+            ssh-keyscan -t ed25519 -p 2222 127.0.0.1 >> ~/.ssh/known_hosts 2>/dev/null
+            if [ "$(ssh -o BatchMode=yes -o ConnectTimeout=10 -p 2222 "$me@127.0.0.1" 'echo SSHD_UP' 2>/dev/null | tail -n 1)" = SSHD_UP ]; then up=yes; break; fi
+            sudo kill "$(cat "$SSHD_DIR/sshd.pid" 2>/dev/null)" 2>/dev/null || true
+            sleep 1
+          done
+          { echo "FACTS_OUT=$FACTS_OUT"; } >> "$GITHUB_ENV"
+          if [ "$up" = yes ]; then
+            printf '{ "host": "127.0.0.1", "port": 2222, "ssh": "ssh", "sshdPid": "%s", "accounts": [ { "role": "standard", "user": "%s", "key": "%s" } ] }\n' "$SSHD_DIR/sshd.pid" "$me" "$HOME/.ssh/id_ed25519" > "$FACTS_OUT/reach-hosts.json"
+            echo "REACH_HOSTS=$FACTS_OUT/reach-hosts.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no sshd of this runner's own answered, so the scenarios that sign in are recorded as not made"
+          fi
+
+      - name: 'F23 name: a name that cannot exist'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach name
+
+      - name: 'F23 closed: a port nothing listens on'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach closed
+
+      - name: 'F23 silent: an address nobody answers (a documentation address)'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach silent
+
+      - name: 'F23 accept-close: a listener that accepts and closes'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-close
+
+      - name: 'F23 accept-reset: a listener that accepts and resets'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-reset
+
+      - name: 'F23 accept-silent: a listener that accepts and says nothing'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach accept-silent
+
+      - name: 'F23 route-reject: a route that rejects'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-reject
+
+      - name: 'F23 route-blackhole: a route that drops'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach route-blackhole
+
+      - name: 'F23 unused-address: an unused address on a network the runner made'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach unused-address
+
+      - name: 'F23 wrong-key: a key the sshd on this runner does not know'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach wrong-key
+
+      - name: 'F23 jump-closed: a jump through the sshd on this runner to a closed port'
+        if: '!cancelled()'
+        timeout-minutes: 3
+        run: node tests/live/remote-host-facts.mjs reach jump-closed
+
+      - name: 'F23 cut-close: the link cut after the sign-in (its sshd process killed)'
+        if: '!cancelled()'
+        timeout-minutes: 4
+        run: node tests/live/remote-host-facts.mjs reach cut-close
+
+      - name: 'F24, F25 and F26: the app''s own ping, its one answer and this computer''s address on this system'
+        if: '!cancelled()'
+        timeout-minutes: 6
+        run: node tests/live/remote-host-facts.mjs ping
+
+      # 2.1.3-beta.42 (lane MACP41, stage 7): fact F25, what the Check's setup script reads on this system (a Mac's desktop sign-in and
+      # sleep, a Windows PC's ssh start and sleep, a Linux machine's idle action), run as the app runs it: as a process of the job and
+      # through this runner's own sshd, with the raw words of each tool beside the state read from them, and the time of the probe and
+      # of the setup exec. It only asks, and changes nothing on the runner.
+      - name: 'F25: what the Check''s setup script reads on this system'
+        if: '!cancelled()'
+        timeout-minutes: 10
+        run: node tests/live/remote-host-facts.mjs setup
+
+      - name: Sum up the facts journal in the job summary
+        if: always()
+        env:
+          FACTS_OUT: ${{ runner.temp }}/remote-host-facts
+        run: node tests/live/remote-host-facts.mjs summary
+
+      - name: Upload the facts journal and the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-host-facts-macos-arm64
           path: ${{ runner.temp }}/remote-host-facts
           if-no-files-found: warn
           retention-days: 14
@@ -4939,6 +5574,8 @@ jobs:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
           REMOTE_APP_PASSWORD_PORT: '2223'
           REMOTE_APP_PASSWORD_FILE: ${{ runner.temp }}/app-e2e/password
+          # 2.1.3-beta.42 (lane REACH41, PR 2): the key sshd's folder (its sshd_config and sshd.pid, made above): E3b stops that sshd under the kept tab and starts it again.
+          REMOTE_APP_SSHD_DIR: ${{ runner.temp }}/sshd
           # 2.1.3-beta.39: the upgrade spec's container config starts in this container (the container check's own, still running).
           REMOTE_UPGRADE_CONTAINER: aicc-e2e-probe
           REMOTE_APP_SECRET_SERVICE: gnome-keyring
@@ -5382,9 +6019,14 @@ jobs:
         working-directory: helper
         env:
           TARGET: ${{ matrix.target }}
+        # Both downloads are tried up to three times: one that fails on the
+        # network does not fail the entry.
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustup target add "$TARGET"
+          for attempt in 1 2 3; do
+            { rustup show active-toolchain || rustup toolchain install; } && rustup target add "$TARGET" && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 15
+          done
           rustc --version
 
       # As the Helper job's macOS build of the entry's row (helper-darwin):
@@ -5756,6 +6398,79 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-opens-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
+      # Lane MACP41, stage 3 (issue 813): a second account on this Mac that
+      # nobody signs in to at the desktop, for the paste check's last case (the
+      # helper answers `signed-out`, the tab says so, nothing is typed). Made
+      # as a person's Mac would have one: a local account with a home folder and
+      # the job's own key, no login at the screen. It has no password, so it can
+      # be signed in to by key only. The step that always runs after the paste
+      # check takes it away again; the runner ends with the job in any case.
+      # The macos-arm64 entry only (the paste check's entry).
+      - name: Make a second account nobody signs in to at the desktop (macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          PORT: ${{ steps.sshd.outputs.port }}
+        run: |
+          set -euo pipefail
+          me=$(whoami); u=aiccnodesk
+          uid=$(dscl . -list /Users UniqueID | awk 'BEGIN { m = 600 } $2 > m && $2 < 60000 { m = $2 } END { print m + 1 }')
+          for kv in "UniqueID $uid" 'PrimaryGroupID 20' 'UserShell /bin/zsh' 'RealName AICCnodesktop' "NFSHomeDirectory /Users/$u"; do sudo dscl . -create "/Users/$u" ${kv%% *} "${kv#* }"; done
+          sudo createhomedir -c -u "$u" >/dev/null 2>&1 || sudo mkdir -p "/Users/$u"
+          sudo install -d -o "$u" -g staff -m 700 "/Users/$u/.ssh"
+          sudo install -o "$u" -g staff -m 600 ~/.ssh/id_ed25519.pub "/Users/$u/.ssh/authorized_keys"
+          # The job's sshd reads the runner's own authorized_keys (AuthorizedKeysFile, an absolute path) as the account that signs in, so this
+          # throwaway account must be able to read that public-key file: a runner's public key only, never its private one.
+          chmod 711 ~/.ssh && chmod 644 ~/.ssh/authorized_keys
+          if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then sudo dseditgroup -o edit -a "$u" -t user com.apple.access_ssh; fi
+          sudo dscacheutil -flushcache
+          log="$RUNNER_TEMP/second-ssh.log"
+          said=$(ssh -v -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new -p "$PORT" "$u@127.0.0.1" 'echo SECOND_UP' 2>"$log" | tail -n 1 || true)
+          [ "$said" = SECOND_UP ] || { echo "::error::the second account does not answer over ssh"; tail -n 25 "$log"; exit 1; }
+          echo "the second account answers over ssh; the desktop's user is $(stat -f%Su /dev/console)"
+
+      # Lane MACP41, stage 3 (issue 813): a picture into a Claude Code tab and
+      # a Codex tab on this Mac through the session helper, by the assistants'
+      # own paste (tests/live/remote-paste.live.ts, its header): Alt+V and Snap,
+      # a link cut between two pastes, two tabs at once on this account (the
+      # pasteboard is this account's, shared by its tabs), and the account with
+      # no desktop. The real Claude Code and Codex the job installed, against
+      # P11's model stand-in, the picture the model gets compared by its
+      # pixels. After the restart check and the real-shell rows (never beside
+      # them: all use the account's ~/.aicc and the env file the rc file reads),
+      # before the password sshd and the real app. The macos-arm64 entry only: the Intel entry installs no
+      # real assistant, so its pictures are the helper tests' (the device
+      # check's paste case, the Helper job's pasteboard tests), and its summary
+      # line says so.
+      - name: Run the clipboard paste check on the machine (real Claude Code 2.1.332 and real Codex 0.157.1, macos-arm64 entry)
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+          REMOTE_PASTE_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_PASTE_CODEX: ${{ runner.temp }}/rh-codex/bin/codex
+          REMOTE_PASTE_NO_DESKTOP: aiccnodesk
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-paste.json"
+
+      - name: Fail the paste check when no test ran, or one did not pass
+        if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-paste.json
+        run: node scripts/ci/vitest-ran.mjs "$REPORT"
+
+      - name: Take the second account away again (macos-arm64 entry, always)
+        if: ${{ always() && matrix.leg == 'macos-arm64' }}
+        shell: bash
+        run: |
+          chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys
+          sudo dscl . -delete /Users/aiccnodesk 2>/dev/null || true
+          sudo rm -rf /Users/aiccnodesk 2>/dev/null || true
+          dscl . -read /Users/aiccnodesk >/dev/null 2>&1 && echo "::warning::the second account is still there" || echo "the second account is gone"
+
       # Plan 2.1.3-beta.30, steps L7.6 and L7.9, on
       # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
@@ -6041,11 +6756,12 @@ jobs:
             row 'tmux re-attach step real-shell rows (sh family and tmux, lane LEG39)' vitest-tmux-reattach-real-shell.json
             row 'machine step real-shell rows (sh family, lane CPC39)' vitest-machine-step-real-shell.json
             row 'opens-a-shell real-shell rows (sh family, lane LEG39 PR 4)' vitest-opens-real-shell.json
+            if [ "$LEG" = macos-arm64 ]; then row 'paste check (real Claude Code and Codex; Alt+V, Snap, a cut link, two tabs at once, an account with no desktop)' vitest-paste.json; else echo '- paste check: not on this entry (the macos-arm64 entry only: this Intel entry installs no real assistant, so no assistant is driven here and no paste is shown by a placeholder; its pictures are the helper tests)'; fi
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
             if [ "$LEG" = macos-arm64 ]; then row 'password check' vitest-password.json; else echo '- password check: not on this entry (the macos-arm64 entry only)'; fi
-            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the paste check (its stand-in is Linux only), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
+            echo '- not on a Mac entry: the review check (unproven on a Mac by design, plan decision D14), the sudo and container check (it needs Docker), the logind check (not a macOS thing), the no-CLI check (both vendors ship macOS builds)'
             if [ "$LEG" = macos-arm64 ]; then echo "- not on a Mac entry: the packaged, signed app's own Keychain item in a user's login keychain (the app check's item is made and read by the npm Electron under Playwright, in a keychain of the run's; the packaged app's stays with the pre-stable pass on a real Mac)"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -6419,6 +7135,34 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
         run: node scripts/ci/vitest-ran.mjs $env:REPORT
 
+      # Lane MACP41, stage 3 (issue 813): a picture into a Claude Code tab and
+      # a Codex tab on this Windows machine through the session helper, by the
+      # assistants' own paste (tests/live/remote-paste.live.ts, its header):
+      # Alt+V and Snap, a link cut between two pastes, and two tabs at once on
+      # the standard account. The real Claude Code 2.1.332 and Codex 0.157.1 the
+      # job installed (Codex by its npm shim, named by path), against P11's model
+      # stand-in; the assistant's own placeholder is what each test claims, and
+      # the picture the model gets is compared by its pixels. After the restart
+      # check (never beside it: both use the account's ~/.aicc and the model
+      # stand-in's forwarder), before the password check. Both entries.
+      - name: Run the clipboard paste check on the Windows host (real Claude Code 2.1.332 and real Codex 0.157.1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
+          REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
+          REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
+          REMOTE_PASTE_CLAUDE: ${{ steps.claudebin.outputs.bin }}
+          REMOTE_PASTE_CODEX: C:\aicc-e2e\codex\codex.cmd
+        run: npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"
+
+      - name: Fail the paste check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-paste.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
       # Plan step L7.9 (lane L7 part 2b's fix round): E10 on windows-x64, the
       # password check against the set-up's password-only port, the app's own
       # Windows helper as the askpass program. Its passphrase case's key is
@@ -6708,7 +7452,7 @@ jobs:
           }
           $emu = Join-Path $env:REMOTE_HELPER_OUT 'x64-helper-under-emulation.json'
           if (Test-Path -LiteralPath $emu) { $lines += "- the x64 helper under emulation: $(Get-Content -Raw -LiteralPath $emu | ConvertFrom-Json | ConvertTo-Json -Compress)" }
-          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'), @('vitest-restart-git-hidden-apostrophe.json', 'the restart check with Git hidden as the apostrophe-profile account (F10, lane L7 part 2f)'), @('vitest-restart-git-bash-apostrophe.json', 'the restart check with Git there as the apostrophe-profile account (F10 in Git Bash, lane L7 part 2f, fix round)'))) {
+          foreach ($n in @(@('vitest-restart.json', 'the restart check (E9, F11)'), @('vitest-paste.json', 'the paste check (real Claude Code and Codex: Alt+V, Snap, a cut link, two tabs at once)'), @('vitest-password.json', 'the password check (E10)'), @('vitest-restart-git-hidden.json', 'the restart check with Git hidden (F10)'), @('vitest-restart-git-hidden-apostrophe.json', 'the restart check with Git hidden as the apostrophe-profile account (F10, lane L7 part 2f)'), @('vitest-restart-git-bash-apostrophe.json', 'the restart check with Git there as the apostrophe-profile account (F10 in Git Bash, lane L7 part 2f, fix round)'))) {
             $f = Join-Path $env:REMOTE_HELPER_OUT $n[0]
             if (Test-Path -LiteralPath $f) { $v = Get-Content -Raw -LiteralPath $f | ConvertFrom-Json; $lines += "- $($n[1]): $($v.numPassedTests) of $($v.numTotalTests) passed" }
           }
@@ -7380,6 +8124,346 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Lane MACP41, stage 3 (issue 813): the Windows to Linux probe. A job of its
+  # own, started by its own dispatch input only, that no other job needs and
+  # that needs no other job, so it never holds the legs above: the app on
+  # Windows (this runner, windows-2025) and a Linux machine in the Windows
+  # Subsystem for Linux on the same runner, which the app reaches over ssh as
+  # it reaches any machine. Why on one runner: a hosted runner cannot reach
+  # another one, and WSL version 1 shares this PC's own network address, which
+  # the paste check's model stand-in (it listens on this computer's loopback)
+  # needs. It answers one question: do paste and Snap into a Claude Code tab and
+  # a Codex tab (tests/live/remote-paste.live.ts, the same file the three
+  # jobs above run) work from a Windows app to the Linux of WSL?
+  #   - WSL version 1 is tried first (no virtual machine). Version 2 would be
+  #     taken only if 1 cannot run the helper, and every reading of it would
+  #     name the known fault beside it: GitHub confirms that setting WSL 2 up
+  #     freezes about 1 to 2 of 100 jobs, and only a JOB time limit ends one
+  #     (actions/runner-images #14938, open). This job's limit is 30 minutes
+  #     for that reason. The readings say which version ran.
+  #   - What it downloads is pinned, each with its checksum, checked before
+  #     it is used: Ubuntu 24.04's WSL image of 23 April 2024 (SHA-256), and
+  #     the tarballs of Claude Code 2.1.332's Linux package and Codex 0.157.1's
+  #     launcher and Linux package, by their npm integrity (SHA-512). The ssh
+  #     server comes from the distribution's own package archive, through its
+  #     own signed index (the image has the client only).
+  #   - It builds the static Linux helper here, on Windows, with the toolchain's
+  #     own rust-lld as its linker (no cross compiler is downloaded), as
+  #     helper/.cargo/config.toml does for its 32-bit ARM target.
+  #   - Hosted runner only, read permissions, no secret, no real account: the
+  #     assistants talk to P11's model stand-in. The runner is a throwaway.
+  # The job is a probe: it records, in its summary and its readings, how far
+  # each stage got, and a red job is a reading, not a break of anything else.
+  remote-helper-e2e-wsl:
+    if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_wsl == true
+    name: Windows app to a Linux machine in WSL (probe)
+    runs-on: windows-2025
+    # Short on purpose: WSL 2's set-up can freeze a job, and only this limit ends one.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # The machine's leg, for the live file (tests/live/host-tools.ts): a
+      # Linux x86-64 one, though the app runs on Windows.
+      REMOTE_HELPER_ROW: linux-x64
+      REMOTE_HELPER_ARCH: x86_64
+      REMOTE_HELPER_TARGET: x86_64-unknown-linux-musl
+      REMOTE_HELPER_RC_FILE: '~/.bashrc'
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+      # WSL's own tool writes UTF-16 unless told: this makes it write UTF-8.
+      WSL_UTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # The readings' folder, named for every later step (a job's own env cannot name the runner's temp folder).
+      - name: Name the readings folder
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'remote-helper-e2e'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          "REMOTE_HELPER_OUT=$out" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the pinned Rust toolchain and the musl target
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add x86_64-unknown-linux-musl
+          rustc --version
+
+      # The static Linux helper, built on Windows: musl, so it runs on any Linux
+      # of the architecture, linked by the toolchain's own rust-lld. The helper
+      # goes where a dev run of the app reads it (target/helper-linux-musl), and
+      # the manifest lists what is there (--only-present), as the Linux job's does.
+      - name: Build the static Linux helper on Windows
+        shell: bash
+        working-directory: helper
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper
+          mkdir -p target/helper-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/
+          ls -l target/helper-linux-musl/aicc-helper
+
+      - name: Write the helper's manifest as for the installer
+        shell: bash
+        run: node scripts/write-helper-manifest.mjs --only-present
+
+      # The runner's own ssh key (the app's ssh takes it by default); the public
+      # half goes to the distribution's account in the next step.
+      - name: Make the runner's ssh key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          [ -e ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N '' -f ~/.ssh/id_ed25519 -q
+          test -s ~/.ssh/id_ed25519.pub
+
+      # The pinned distribution and WSL version 1. The version the distribution
+      # really has is read back from `wsl -l -v` and kept in the readings.
+      - name: Fetch the pinned distribution, check its SHA-256, import it as WSL version 1
+        shell: pwsh
+        env:
+          DISTRO_URL: https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+          DISTRO_SHA256: 8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force -Path $env:REMOTE_HELPER_OUT | Out-Null
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          Say '## WSL on this runner'
+          Say ((& wsl.exe --version 2>&1 | Out-String).Trim())
+          Say ((& wsl.exe --status 2>&1 | Out-String).Trim())
+          $file = Join-Path $env:RUNNER_TEMP 'distro.rootfs.tar.gz'
+          Invoke-WebRequest -UseBasicParsing -Uri $env:DISTRO_URL -OutFile $file
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          Say "distribution sha256: $got"
+          if ($got -ne $env:DISTRO_SHA256) { throw "the distribution's SHA-256 is $got, not the pinned $($env:DISTRO_SHA256)" }
+          & wsl.exe --set-default-version 1 2>&1 | ForEach-Object { Say "$_" }
+          New-Item -ItemType Directory -Force -Path 'C:\wsl\probe' | Out-Null
+          & wsl.exe --import probe 'C:\wsl\probe' $file --version 1 2>&1 | ForEach-Object { Say "$_" }
+          if ($LASTEXITCODE -ne 0) {
+            Say 'import with --version 1 was refused; importing with the default version (set to 1 above)'
+            & wsl.exe --import probe 'C:\wsl\probe' $file 2>&1 | ForEach-Object { Say "$_" }
+            if ($LASTEXITCODE -ne 0) { throw 'wsl --import failed' }
+          }
+          $list = (& wsl.exe -l -v 2>&1 | Out-String)
+          Say $list
+          $version = ([regex]::Match($list, '(?m)^\s*\*?\s*probe\s+\w+\s+(\d)\s*$')).Groups[1].Value
+          Say "WSL version of the distribution: $version"
+          if ($version -ne '1') { throw "the distribution is WSL version $version, not 1 (WSL 2 is the fallback, and is not taken until WSL 1 says no)" }
+          Remove-Item -LiteralPath $file -Force
+
+      # The pinned assistants: npm's own tarballs, fetched from the registry by
+      # their address and checked against the integrity the registry published
+      # for each version (SHA-512, base64). The Linux packages hold the native
+      # programs; nothing of Anthropic's or OpenAI's runs at install time.
+      - name: Fetch the pinned Claude Code and Codex tarballs and check their integrity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $dir = Join-Path $env:RUNNER_TEMP 'probe-pkgs'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          $pins = @(
+            @{ name = 'claude.tgz'; url = 'https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.332.tgz'; integrity = 'sha512-f4JWhzwYutJIHScC7/dYOPX6s28tt7ZADhsOi8zwOHq5fFPEuUeChh2NMfinSg0GrUckYxaeebC4h0DqiKzLcw==' },
+            @{ name = 'codex.tgz'; url = 'https://registry.npmjs.org/@openai/codex/-/codex-0.157.1-linux-x64.tgz'; integrity = 'sha512-Eac8XlC0nCXSeUjDU9l8yLJ6P9evv1mO+AnvILoNwlegBC7B3AVXqJ05QcMhQX7RcJ3Lk2618ykCb2X2ui8VAQ==' }
+          )
+          foreach ($p in $pins) {
+            $file = Join-Path $dir $p.name
+            Invoke-WebRequest -UseBasicParsing -Uri $p.url -OutFile $file
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $got = 'sha512-' + [Convert]::ToBase64String([Security.Cryptography.SHA512]::HashData($bytes))
+            "$($p.name): $got" | Tee-Object -FilePath $log -Append
+            if ($got -ne $p.integrity) { throw "$($p.name) has integrity $got, not the pinned $($p.integrity)" }
+          }
+
+      - name: Set the distribution up as a machine (ssh server, account, assistants)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          # A Windows path as WSL 1 sees it: the drive under /mnt.
+          function ToWsl([string]$p) { $p = (Resolve-Path -LiteralPath $p).Path; '/mnt/' + $p.Substring(0, 1).ToLowerInvariant() + ($p.Substring(2) -replace '\\', '/') }
+          $script = ToWsl (Join-Path $env:GITHUB_WORKSPACE 'helper/probes/b41-wsl-setup.sh')
+          $key = ToWsl (Join-Path $env:USERPROFILE '.ssh/id_ed25519.pub')
+          $claude = ToWsl (Join-Path $env:RUNNER_TEMP 'probe-pkgs/claude.tgz')
+          $codex = ToWsl (Join-Path $env:RUNNER_TEMP 'probe-pkgs/codex.tgz')
+          $out = & wsl.exe -d probe -u root -- sh $script $key probe 2223 $claude $codex 2>&1 | Out-String
+          Say $out.Trim()
+          if ($LASTEXITCODE -ne 0) { throw "the set-up inside the distribution failed (exit $LASTEXITCODE)" }
+          $claudeBin = (& wsl.exe -d probe -u root -- cat /opt/probe/claude.path | Out-String).Trim()
+          $codexBin = (& wsl.exe -d probe -u root -- cat /opt/probe/codex.path | Out-String).Trim()
+          "CLAUDE_BIN=$claudeBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CODEX_BIN=$codexBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # The distribution's ssh server, held in the foreground by its own wsl.exe
+      # (WSL 1 ends an instance's background processes when its last session
+      # ends), on the loopback; then one ssh sign-in by the runner's key, and the
+      # two assistants' own versions read through it.
+      - name: Start its ssh server and sign in by key
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          $sshdOut = Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd.log'
+          $exitFile = Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd-exit.txt'
+          # The ssh server is held by a pwsh that writes when the wsl.exe under it ends, and with what exit code.
+          $hold = "('started ' + (Get-Date -Format o)) | Out-File -LiteralPath '$exitFile'; & wsl.exe -d probe -u root -- /usr/sbin/sshd -D -e -f /etc/ssh/sshd_config.probe 2>> '$sshdOut'; ('ended ' + (Get-Date -Format o) + ' exit ' + `$LASTEXITCODE) | Out-File -LiteralPath '$exitFile' -Append"
+          $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hold))
+          $proc = Start-Process -FilePath 'pwsh' -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $enc) -PassThru -WindowStyle Hidden
+          "SSHD_WSL_PID=$($proc.Id)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $up = $false
+          foreach ($i in 1..60) {
+            $c = [Net.Sockets.TcpClient]::new()
+            try { $c.Connect('127.0.0.1', 2223); $up = $true } catch { } finally { $c.Dispose() }
+            if ($up) { break }
+            if ($proc.HasExited) { break }
+            Start-Sleep -Milliseconds 500
+          }
+          if (-not $up) { Say (Get-Content -Raw -LiteralPath $sshdOut -ErrorAction SilentlyContinue); throw 'the distribution''s ssh server did not answer on 127.0.0.1:2223' }
+          $said = & ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new -p 2223 probe@127.0.0.1 'echo SSHD_UP; uname -srm; id -un' 2>&1 | Out-String
+          Say $said.Trim()
+          if ($said -notmatch 'SSHD_UP') { Say (Get-Content -Raw -LiteralPath $sshdOut -ErrorAction SilentlyContinue); throw 'the runner''s key does not sign in to the distribution' }
+          foreach ($p in @($env:CLAUDE_BIN, $env:CODEX_BIN)) {
+            $v = & ssh -o BatchMode=yes -p 2223 probe@127.0.0.1 "'$p' --version" 2>&1 | Out-String
+            Say "$p --version: $($v.Trim())"
+          }
+          Say ('the ssh program the app will take: ' + (Get-Command ssh).Source)
+          # One ssh session that writes a heartbeat in the distribution until it ends.
+          Start-Process -FilePath 'ssh' -ArgumentList @('-o', 'BatchMode=yes', '-p', '2223', 'probe@127.0.0.1', '/opt/probe/hb.sh') -WindowStyle Hidden | Out-Null
+          Say "the ssh server is up at $(Get-Date -Format o)"
+          $hosts = @{ host = '127.0.0.1'; user = 'probe'; port = 2223 } | ConvertTo-Json -Compress
+          Set-Content -LiteralPath (Join-Path $env:REMOTE_HELPER_OUT 'hosts.json') -Value $hosts -Encoding utf8
+
+      # Two readings taken before the check, so a failure of the check can be told
+      # apart: that the distribution reaches a listener on this side by the loopback
+      # (WSL 1 shares the Windows network), and that one turn of Claude Code against
+      # that listener leaves the distribution's ssh server standing.
+      - name: Probe the distribution before the check (loopback to this side, one run of Claude Code)
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          function Test-Sshd { $c = [Net.Sockets.TcpClient]::new(); try { $c.Connect('127.0.0.1', 2223); $true } catch { $false } finally { $c.Dispose() } }
+          Say "ssh server answers before: $(Test-Sshd)"
+          $srv = Start-Process -FilePath 'node' -ArgumentList @('-e', "require('http').createServer((q,s)=>s.end('PONG')).listen(47822,'127.0.0.1')") -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $loop = @'
+          exec 3<>/dev/tcp/127.0.0.1/47822 && printf 'GET / HTTP/1.0\r\n\r\n' >&3 && cat <&3 | tail -n 1
+          '@
+          $said = & ssh -o BatchMode=yes -p 2223 probe@127.0.0.1 $loop 2>&1 | Out-String
+          Say "loopback from the distribution to a listener on this side: $($said.Trim())"
+          $turn = @'
+          timeout 90 env ANTHROPIC_BASE_URL=http://127.0.0.1:47822 ANTHROPIC_API_KEY=probe CLAUDE_CONFIG_DIR=/tmp/probe-claude '__CLAUDE__' -p hello 2>&1 | tail -n 6; echo "exit=${PIPESTATUS[0]}"
+          '@
+          $turn = $turn.Replace('__CLAUDE__', $env:CLAUDE_BIN)
+          $said = & ssh -o BatchMode=yes -p 2223 probe@127.0.0.1 $turn 2>&1 | Out-String
+          Say "one run of Claude Code against that listener: $($said.Trim())"
+          Say "ssh server answers after: $(Test-Sshd)"
+          Say ((& wsl.exe -l -v 2>&1 | Out-String).Trim())
+          Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+
+      # The same live file as the three jobs above: paste and Snap into a Claude
+      # Code tab and a Codex tab, a link cut between two pastes, two tabs at once.
+      # Here the app is Node on Windows and the machine is the Linux of WSL.
+      - name: Run the clipboard paste check on the machine (real Claude Code 2.1.332 and real Codex 0.157.1, from a Windows app to WSL)
+        shell: pwsh
+        env:
+          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
+          REMOTE_HELPER_BIN: helper/target/helper-linux-musl/aicc-helper
+          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
+        run: |
+          # The assistants' paths inside the distribution, read by the set-up step.
+          $env:REMOTE_PASTE_CLAUDE = $env:CLAUDE_BIN
+          $env:REMOTE_PASTE_CODEX = $env:CODEX_BIN
+          npx vitest run --config vitest.live.config.ts tests/live/remote-paste.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-paste.json"
+
+      - name: Fail the paste check when no test ran, or one did not pass
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-paste.json
+        run: node scripts/ci/vitest-ran.mjs $env:REPORT
+
+      # What the machine looked like when the check ended: its state, whether the ssh
+      # server stands, what runs in it, its kernel log, and any log of the helper.
+      - name: Read the machine after the check
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          function Say([string]$t) { $t | Tee-Object -FilePath $log -Append }
+          function Test-Sshd { $c = [Net.Sockets.TcpClient]::new(); try { $c.Connect('127.0.0.1', 2223); $true } catch { $false } finally { $c.Dispose() } }
+          Say '## after the check'
+          Say "ssh server answers: $(Test-Sshd)"
+          Say "the wsl.exe that holds the ssh server: $(if (Get-Process -Id ([int]$env:SSHD_WSL_PID) -ErrorAction SilentlyContinue) { 'still running' } else { 'ended' })"
+          Say ((& wsl.exe -l -v 2>&1 | Out-String).Trim())
+          $look = @'
+          echo "up: $(cat /proc/uptime 2>&1)"; echo '-- heartbeat, last seconds'; tail -n 3 /tmp/hb.log 2>&1; cat /tmp/hb.last 2>&1 | head -45; echo '-- now'; ps -eo pid,ppid,etime,stat,cmd 2>&1 | head -40; echo '-- kernel log'; dmesg 2>&1 | tail -15; echo '-- logs'; find /home/probe /tmp /var/log -maxdepth 3 -name '*.log' 2>/dev/null | head -20
+          '@
+          Say ((& wsl.exe -d probe -u root -- sh -c $look 2>&1 | Out-String).Trim())
+          Say "read at $(Get-Date -Format o)"
+          Say ('the pwsh that holds the ssh server wrote: ' + ((Get-Content -Raw -LiteralPath (Join-Path $env:REMOTE_HELPER_OUT 'wsl-sshd-exit.txt') -ErrorAction SilentlyContinue) -replace '\s+', ' '))
+          try {
+            $ev = Get-WinEvent -FilterHashtable @{ LogName = 'System'; StartTime = (Get-Date).AddMinutes(-40) } -ErrorAction Stop | Where-Object { $_.ProviderName -match 'Lxss|WSL|Service Control Manager' -or $_.Message -match 'Lxss|WSL' } | Select-Object -First 15 | ForEach-Object { "$($_.TimeCreated.ToString('o')) $($_.ProviderName): $(($_.Message -split "`n")[0])" }
+            Say ('system events about the subsystem: ' + ($ev -join ' | '))
+          } catch { Say "system events: none read ($($_.Exception.Message))" }
+
+      - name: Put the probe's readings in the job's summary
+        if: always()
+        shell: pwsh
+        run: |
+          $lines = @('### Windows app to a Linux machine in WSL: the probe', '')
+          $log = Join-Path $env:REMOTE_HELPER_OUT 'wsl-probe.txt'
+          if (Test-Path -LiteralPath $log) { $lines += '```'; $lines += (Get-Content -LiteralPath $log | Select-Object -Last 80); $lines += '```' } else { $lines += '- no readings: the job stopped before its first stage' }
+          $paste = Join-Path $env:REMOTE_HELPER_OUT 'vitest-paste.json'
+          if (Test-Path -LiteralPath $paste) {
+            $r = Get-Content -Raw -LiteralPath $paste | ConvertFrom-Json
+            $lines += "- paste check: $($r.numPassedTests) passed of $($r.numTotalTests) tests"
+            foreach ($f in $r.testResults) { foreach ($t in $f.assertionResults) { $lines += "  - $($t.status): $($t.title)" } }
+          } else { $lines += '- paste check: no report (it did not run, or ended before its report was written)' }
+          $lines -join "`n" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      # Always: end the ssh server's wsl.exe and take the distribution away.
+      - name: Stop the distribution
+        if: always()
+        shell: pwsh
+        run: |
+          if ($env:SSHD_WSL_PID) { Stop-Process -Id ([int]$env:SSHD_WSL_PID) -Force -ErrorAction SilentlyContinue }
+          & wsl.exe --terminate probe 2>&1 | Out-Null
+          & wsl.exe --unregister probe 2>&1 | Out-Null
+          & wsl.exe -l -v 2>&1 | Out-String | Write-Output
+          # wsl.exe -l -v exits 1 when no distribution is left, which is what this step wants: it is not a failure.
+          exit 0
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: remote-helper-e2e-wsl
+          path: |
+            ${{ runner.temp }}/remote-helper-e2e
+          if-no-files-found: warn
+          retention-days: 14
+
   # 2.1.3-beta.39 (lane LEG39, PR 5): the older askpass rule, probed on a real
   # OpenSSH older than 8.4 (Ubuntu 20.04's 8.2p1, in a container) against a
   # password sshd on this runner: with no terminal attached and DISPLAY set, an
@@ -7411,6 +8495,53 @@ jobs:
       - name: Probe the older askpass rule on OpenSSH 8.2
         shell: bash
         run: bash scripts/ci/askpass-older-ssh-probe.sh
+
+  # 2.1.3-beta.42 (lane MACU42, PR 2): what Vision's browser costs while it
+  # runs, and, on macOS, what it does to the user's own Google Chrome. Chrome is
+  # started the way the app starts it (headless, its own profile folder, the
+  # program itself), on the runner's own copy, and read: processes and memory
+  # bare and with one session's page, that nothing is left once it is ended, and
+  # on macOS the three questions of the plan (listed as an app, what
+  # `open -a "Google Chrome"` does, what is left when the user's own Chrome is
+  # quit) for each way of starting it. It runs ONLY on a dispatch that names
+  # `vision_browser_probe`: evidence for the fragment, not a check a PR waits
+  # for. It starts the runner's own browser and reads its own processes, and
+  # nothing of anyone's (the script, scripts/ci/vision-browser-probe.mjs, says
+  # what it reads); the actions are pinned by commit.
+  # tests/unit/scripts/vision-browser-probe.test.ts evaluates its condition and
+  # holds the script to recorded output.
+  vision-browser-probe:
+    name: Vision browser (probe, ${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' && inputs.vision_browser_probe == true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-2025, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Probe Vision's browser
+        shell: bash
+        run: node scripts/ci/vision-browser-probe.mjs "$RUNNER_TEMP/vision-probe"
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vision-browser-probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/vision-probe
+          if-no-files-found: warn
+          retention-days: 14
 
   # PR numbers (ADR-030, SDLC table): on every pull request, a short table in the
   # job summary - how long is src/main/pty-manager.ts against its cap (the live

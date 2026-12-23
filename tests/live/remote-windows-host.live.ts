@@ -113,7 +113,13 @@ import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
+import { hostActions, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
+import { drawnFromLimits } from './drawn-limits'
+import { readHostForStart, readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
+import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
+import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
+import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
+import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
@@ -123,6 +129,8 @@ import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperD
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
+import { PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
+import { accountSidOf, notPrivateFolders, pluginProofReads } from './plugin-proof'
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
 import { listKept } from '../../src/main/remote-helper/kept'
@@ -859,12 +867,14 @@ function plainTab(r: Round, id: string, postCommand?: string, partnerFolder?: st
 }
 
 /** Types `line` each second until the tab prints `want` (a line typed as a
- *  signal lands may be dropped by the console). */
+ *  signal lands may be dropped by the console). A wait that runs out says what
+ *  it wanted and the end of what the tab printed, so the answer it got is in
+ *  the report. */
 async function askUntil(t: Tab, line: string, want: string, what: string, ms = 30_000): Promise<void> {
   const deadline = Date.now() + ms
   while (!t.text().includes(want)) {
     if (t.exit() !== undefined) throw new Error(`the tab ended (exit ${t.exit()}) before ${what}`)
-    if (Date.now() > deadline) throw new Error(`no answer: ${what}`)
+    if (Date.now() > deadline) throw new Error(`no answer: ${what}; wanted ${JSON.stringify(want)}, the tab printed last ${JSON.stringify(t.text().slice(-600))}`)
     t.pty.write(`${line}\r`)
     await new Promise((res) => setTimeout(res, 1000))
   }
@@ -1294,18 +1304,67 @@ async function partnerOn(r: Round, shell: ShellId): Promise<void> {
   ran('E6', r.name)
 }
 
+// ---------------------------------------------------------------- the machine's copy of the limits (PARI42 PR 8)
+
+/** A made-up copy of the limits in the account's profile, read there both ways (the installed helper's field mode, which is
+ *  an older holder's path, and the holder's limits read over a tab's connection) and followed to what the strip draws. The
+ *  account's own `.claude.json` is never read or written here. */
+async function limitsCopyOn(r: Round): Promise<void> {
+  const m: RemoteMachineRecord = { ...r.m, claudePath: fakeCli, check: { at: Date.now(), ok: true } }
+  const file = 'aicc-e2e-limits.json'
+  const uuid = '00000000-0000-4000-8000-000000000001'
+  const fetched = Date.now() - 60_000
+  const doc = JSON.stringify({ oauthAccount: { accountUuid: uuid, emailAddress: 'e2e@example.com' }, cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resets_at: '2030-03-17T17:46:40Z', severity: 'normal', scope: { model: { display_name: 'E2E' } } }] } } })
+  const copy = { at: fetched, accountUuid: uuid, limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resetsAt: '2030-03-17T17:46:40Z', severity: 'normal', model: 'E2E' }], extra: null }
+  const account = { uuid, email: 'e2e@example.com' }
+  const actions = hostActions({ os: 'Windows' } as Parameters<typeof hostActions>[0])
+  const put = onHost(r.a, [actions.putFile(`${m.home}\\${file}`, '', doc).command])
+  expect(put.out.toString('utf8'), put.err).toContain('PUT-OK')
+  const id = `e2e-${r.name}-limits`
+  try {
+    // The installed helper's field mode, by the app's own read (the version here is the build's, so it is named as 0.5.0).
+    const older = await readLimitsCopyOnHost({ runner, machine: { ...m, helper: { ...m.helper, version: '0.5.0' } }, installId: r.machines.installId(), log }, file, id)
+    note(`${r.name}-limits-field`, older?.report ?? null)
+    expect([older?.report.copy, older?.report.account], logs.slice(-5).join('\n')).toEqual([copy, account])
+    // The holder's limits read, over a tab's own connection.
+    const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    const plan = remoteLaunchOf(via, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+    inUse = 1
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    try {
+      await until('the copy of the limits', () => got.limits.some((l) => l.id === id))
+      const sent = got.limits.find((l) => l.id === id)!.report
+      note(`${r.name}-limits-read`, sent)
+      expect([sent.copy, sent.account]).toEqual([copy, account])
+      // Followed to what the strip draws: the made-up window by its name, with the time it was read; its reset, further ahead
+      // than a week, is left out.
+      const drawn = await drawnFromLimits(id, sent, account.email)
+      note(`${r.name}-limits-drawn`, drawn)
+      expect(drawn.usageBuckets).toEqual([expect.objectContaining({ key: 'weekly_scoped:E2E', label: 'E2E', percent: 10, resetsAt: '', readingAt: expect.any(Number) })])
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+    await untilHost(`${id}'s folder to go`, () => existsThere(r.a, plan.helper.folder), (v) => v === 'none')
+  } finally {
+    onHost(r.a, [actions.removeFromHome(file)])
+  }
+}
+
 // ---------------------------------------------------------------- E8, E11 and a project folder (lane L7 part 2b's fix round)
 
 type StatusLine = Parameters<RemoteSignalDeps['status']>[1]
 type HookEvent = Parameters<RemoteSignalDeps['event']>[1]
 /** What reached the app's side, by tab, as the device check keeps it. */
-const got = { status: [] as Array<{ id: string; line: StatusLine }>, events: [] as Array<{ id: string; e: HookEvent }>, served: [] as Array<{ id: string; provider: string }> }
+const got = { status: [] as Array<{ id: string; line: StatusLine }>, events: [] as Array<{ id: string; e: HookEvent }>, served: [] as Array<{ id: string; provider: string }>, limits: [] as Array<{ id: string; report: HelperLimitsReport }> }
 /** The app's side of a tab, with no Electron: a status strip and a hook sink
  *  that keep what they are given, and a tool host that answers each call
  *  with the tab and provider its stream was served for and the word sent. */
 const signals: RemoteSignalDeps = {
   toolsServed: () => true,
   status: (id, line) => { got.status.push({ id, line }) },
+  limits: (id, report) => { got.limits.push({ id, report }) },
   event: (id, e) => { got.events.push({ id, e }) },
   serve: (id, provider, link) => {
     got.served.push({ id, provider })
@@ -1402,6 +1461,41 @@ async function parityOn(r: Round): Promise<void> {
     if (!fs.existsSync(GIT_BASH)) throw new Error(`${GIT_BASH} is not on this runner: Claude Code on Windows runs its status line and hook commands with it`)
     const cmd = sessionFiles(r, plan.helper.folder)
     seen.commands = { status: cmd.status, stop: cmd.hook('Stop'), conductor: cmd.conductor }
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree in the session's own folder, made by the machine's `plugin` script from the
+    // files the `files` exec wrote flat: each file's text as the app built it, each folder of the tree a real folder owned as the
+    // session's own is (the script itself refuses one that is not private), the four flat names gone; and the CLI was started with
+    // --plugin-dir on that folder (the fake CLI's own argument list). The tree goes with the folder.
+    {
+      // Each read is its own ssh call, none longer than cmd.exe takes (tests/live/plugin-proof.ts).
+      const proof = pluginProofReads(TOOLS, plan.helper.folder)
+      const { folders: treeFolders, files: treeFiles, flat } = proof
+      const texts = new Map<string, string | null>()
+      const kinds = new Map<string, 'file' | 'dir' | 'none'>()
+      const owners = new Map<string, { readonly owner: string; readonly sddl: string }>()
+      let accountSid = ''
+      for (const part of proof.reads) {
+        const read = onHost(r.a, part.body)
+        expect(read.status, `${part.tool}: ${read.err}`).toBe(0)
+        if (part.tool === 'account') accountSid = accountSidOf(read.out)
+        for (const [k, v] of TOOLS.readText(read.out)) texts.set(k, v)
+        for (const [k, v] of TOOLS.readExists(read.out)) kinds.set(k, v)
+        for (const [k, v] of TOOLS.readOwnerAndAccess(read.out)) owners.set(k, v)
+      }
+      note(`${r.name}-plugin`, { folders: treeFolders.map((p) => [p, kinds.get(p)]), flat: flat.map((p) => [p, kinds.get(p)]), owners: Object.fromEntries(owners) })
+      const built = pluginFlatFiles('text')
+      for (const [i, [flatName]] of PLUGIN_TREE.entries()) expect(texts.get(treeFiles[i]), treeFiles[i]).toBe(built.find((f) => f.name === flatName)!.content)
+      for (const p of treeFolders) { expect(kinds.get(p), p).toBe('dir'); expect(owners.get(p)?.owner, p).toBe(owners.get(proof.session)?.owner) }
+      // Private as the script itself holds a folder of the tree to be (its two patterns over the list, the account's id taken as LA), not only owned as the session's folder is.
+      expect(notPrivateFolders(accountSid, owners, treeFolders), 'each folder of the tree is private: no one else is let in').toEqual([])
+      for (const p of treeFiles) expect(kinds.get(p), p).toBe('file')
+      for (const p of flat) expect(kinds.get(p), `${p} was moved`).toBe('none')
+      t.pty.write('argv\r')
+      await until('the CLI\'s own argument list', () => /argv \d+: /.test(t.text()))
+      const argvAsked = (/argv \d+: ([0-9a-f,]*)/.exec(t.text())?.[1] ?? '').split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
+      const planned = plan.first.args[plan.first.args.indexOf('--plugin-dir') + 1]
+      expect(planned, 'the launch names the plugin folder').toBe(proof.plugin)
+      expect(argvAsked[argvAsked.indexOf('--plugin-dir') + 1], 'the CLI was started with --plugin-dir on the session\'s own plugin folder').toBe(planned)
+    }
     // Lane L7 part 2f: a helper whose path holds an apostrophe (the
     // apostrophe-profile round): the commands give the mark in double quotes,
     // the form Git Bash and PowerShell each read (helper-hook-commands.ts).
@@ -1479,6 +1573,7 @@ async function parityOn(r: Round): Promise<void> {
     await closeTab(t, id)
   }
   await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  await untilHost(`${id}'s folder to go`, () => existsThere(r.a, plan.helper.folder), (v) => v === 'none')
   ran('E8', r.name)
 }
 
@@ -1649,6 +1744,71 @@ afterAll(() => {
   }
 })
 
+/** 2.1.3-beta.42 (ADR-068, #846): the user's own Codex settings of the machine reach an account's folder there through the
+ *  app's reads and account scripts, on a stand-in Codex home of the run's own (never the account's ~/.codex): written only
+ *  over the file that was read. */
+async function codexSettingsOn(r: Round): Promise<void> {
+  const tag = newNonce().slice(0, 8)
+  const id = `acct-${tag}${newNonce().slice(0, 8)}`
+  const home = `.aicc-e2e-${tag}`
+  const ctx = { runner, installId: r.machines.installId(), log }
+  const via = { ...CODEX_REMOTE_ACCOUNTS, links: { ...CODEX_REMOTE_ACCOUNTS.links, home }, profiles: async () => [{ id, name: 'E2E Codex' }] }
+  const folder = accountFolder(r.m, id)
+  const standIn = `${r.m.home}\\${home}`
+  const theirs = `${standIn}\\config.toml`
+  const mine = `${folder}\\config.toml`
+  const put = (file: string, text: string): void => {
+    const done = onHost(r.a, [`[IO.File]::WriteAllBytes(${psLiteral(file)}, [Convert]::FromBase64String('${Buffer.from(text).toString('base64')}'))`])
+    expect(done.status, done.err).toBe(0)
+  }
+  const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+  const shaThere = (file: string): string | undefined => {
+    const got = onHost(r.a, TOOLS.sha256([file]))
+    expect(got.status, got.err).toBe(0)
+    return TOOLS.readSha256(got.out).get(file)
+  }
+  const plan = { via, options: { cwd: r.m.home }, reads: [userSettingsReadOf(via)!, accountSettingsReadOf(via, r.m, folder)!] } as unknown as RemoteLaunchPlan
+  const compose = async () => {
+    const got = await readHostForStart({ runner, machine: r.m, installId: r.machines.installId(), log }, plan, remoteSessionId(`e2e-cx-${tag}`))
+    return accountSettingsMergeOf(via, r.m, id, got.files, [])!
+  }
+  const textOf = (m: Awaited<ReturnType<typeof compose>>): string => {
+    if ('refused' in m.merge || m.merge.text === null) throw new Error(`nothing was composed: ${JSON.stringify('refused' in m.merge ? m.merge.words : 'no change')}`)
+    return m.merge.text
+  }
+  const write = (text: string, held: string) => prepareAccountFolder(ctx, r.m, via, id, 'refresh', text, held)
+  try {
+    const made = await prepareAccountFolder(ctx, r.m, via, id, 'make', 'keep')
+    expect(made, JSON.stringify(made)).toMatchObject({ ok: true })
+    put(theirs, 'model = "e2e-model"\n')
+    // No file of the account's: held is `-`, and the merge goes in.
+    const first = await compose()
+    expect(first.held).toBe('-')
+    expect(textOf(first)).toContain('model = "e2e-model"')
+    expect(await write(textOf(first), first.held)).not.toHaveProperty('settingsChanged')
+    expect(shaThere(mine)).toBe(sha(textOf(first)))
+    // `-` again is refused now that the file is there.
+    expect(await write('x = 1\n', '-')).toMatchObject({ ok: true, settingsChanged: true })
+    expect(shaThere(mine)).toBe(sha(textOf(first)))
+    // The account's own value wins, written over the bytes read; a file changed after the read is left as it is.
+    put(mine, 'model = "own"\n')
+    put(theirs, 'model = "e2e-model"\nhide_agent_reasoning = true\n')
+    const second = await compose()
+    expect(second.held).toBe(sha('model = "own"\n'))
+    put(mine, 'model = "changed"\n')
+    expect(await write(textOf(second), second.held)).toMatchObject({ ok: true, settingsChanged: true })
+    expect(shaThere(mine)).toBe(sha('model = "changed"\n'))
+    const third = await compose()
+    expect(await write(textOf(third), third.held)).not.toHaveProperty('settingsChanged')
+    expect(shaThere(mine)).toBe(sha(textOf(third)))
+    expect(textOf(third)).toContain('model = "changed"')
+    expect(textOf(third)).toContain('hide_agent_reasoning = true')
+  } finally {
+    await signOutOnMachine(ctx, r.m, via, { profileId: id }).catch(() => undefined)
+    onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(standIn)})) { [IO.Directory]::Delete(${psLiteral(standIn)}, $true) }`])
+  }
+}
+
 describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   it('1. is the leg\'s Windows system: each account with a key signs in by it, and the host answers the leg\'s architecture', () => {
     const seen: Record<string, unknown> = {}
@@ -1802,6 +1962,14 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
         it(`E8 parity with the fake CLI under ${SHELLS[shell].name}: a status line, a hook event and a tool call each reach this side once, and the program sees plan C11's names`, async () => {
           await parityOn(round())
         }, 300_000)
+        if (shell === 'cmd') {
+          it(`the machine's copy of the limits under ${SHELLS[shell].name}: a made-up file read by the field mode and by the holder's limits read over a tab's connection, and followed to the drawn fields`, async () => {
+            await limitsCopyOn(round())
+          }, 300_000)
+          it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
+            await codexSettingsOn(round())
+          }, 300_000)
+        }
         it(`E11 the scrollback reading under ${SHELLS[shell].name}: the bundled console keeps every scrolled line, the system console as the control`, async () => {
           await scrollbackOn(round())
         }, 300_000)

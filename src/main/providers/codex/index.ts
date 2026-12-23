@@ -9,10 +9,11 @@ import type { ProviderPackage, ProviderPricingOperations, RealmRef } from '../co
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
+import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
-import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard } from './session-screen'
+import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, noteCodexRecordRights, readCodexQuestion, onCodexRun } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
 import type { CodexScreenPrimitives } from './run-screen-doors'
@@ -20,7 +21,7 @@ import { detectCodexUi } from './ui-detection'
 import { watchAndClaimRollout, removeCodexPickFolder } from './telemetry'
 import { warmCodexResume } from './rollout-lookup'
 import { deployCodexResumePickerScript } from './resume-picker'
-import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, removeKeptCodexHookFolder, prepareCodexHookFolders, preparedCodexHookRoot, codexPlainWrapperDir, codexLocalAppData, codexHookCommand, CODEX_HOOK_EVENTS } from './hooks'
+import { deployCodexHookScripts, writeCodexHookFile, removeCodexHookFile, removeKeptCodexHookFolder, prepareCodexHookFolders, preparedCodexHookRoot, codexPlainWrapperDir, codexLocalAppData, codexHookCommand, CODEX_HOOK_EVENTS, CODEX_QUESTION_TOOLS, CODEX_OWN_PRE_WINDOW_MS, CODEX_IDLE_ATTENTION_MS } from './hooks'
 import type { SecureHookFolders } from './hooks'
 import { rewriteKeptCodexHookFile } from './kept-hooks'
 import { CODEX_PINNED_CLI_VERSION, CODEX_MIN_SUPPORTED_VERSION, CODEX_MAX_TESTED_VERSION } from './cli-contract'
@@ -163,6 +164,10 @@ const CODEX_RUN_SCREEN: SessionRunScreen = {
   feed: (sessionId, data) => feedCodexScreen(sessionId, data),
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
+  noteRights: (sessionId, rights) => noteCodexRecordRights(sessionId, rights),
+  // #861: Codex asks about its folder before any hook, so its screen is read from a run's open.
+  readQuestion: (sessionId) => readCodexQuestion(sessionId),
+  onRun: (sink) => onCodexRun(sink),
   ...CODEX_SCREEN_PRIMITIVES,
   ...codexDoorMembers(CODEX_SCREEN_PRIMITIVES),
   // A held terminal's lone Enter typed while it was detached goes this long
@@ -277,8 +282,8 @@ export class CodexProvider implements SessionProvider {
     // ADR-023: a conversation carried into this realm counts only from the carry on.
     const marks = this.carryMarks
     const allowanceAfter = marks ? (rolloutPath: string): number | null => marks.cutoff(sessionsDir, codexRolloutIdFromName(rolloutPath)) : undefined
-    const watch = opts.resumeId || opts.pickFile || opts.onClaim || opts.onRelease || opts.onShared || opts.onRollout || allowanceAfter
-      ? watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance, { resumeId: opts.resumeId, resumePath: opts.resumePath, pickFile: opts.pickFile, pickFolder: opts.pickFolder, ...(opts.picked ? { picked: opts.picked } : {}), onClaim: opts.onClaim, onRelease: opts.onRelease, onShared: opts.onShared, onRollout: opts.onRollout, ...(allowanceAfter ? { allowanceAfter } : {}) })
+    const watch = opts.resumeId || opts.pickFile || opts.onClaim || opts.onRelease || opts.onShared || opts.onRollout || opts.rights || allowanceAfter
+      ? watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance, { resumeId: opts.resumeId, resumePath: opts.resumePath, pickFile: opts.pickFile, pickFolder: opts.pickFolder, ...(opts.picked ? { picked: opts.picked } : {}), onClaim: opts.onClaim, onRelease: opts.onRelease, onShared: opts.onShared, onRollout: opts.onRollout, ...(opts.rights ? { rights: opts.rights } : {}), ...(allowanceAfter ? { allowanceAfter } : {}) })
       : watchAndClaimRollout(sessionId, opts.cwd, opts.spawnTimestamp, onUpdate, sessionsDir, onAllowance)
     if (!live) return watch
     // The realm's live figure lasts while one of its sessions still reports.
@@ -328,6 +333,18 @@ export class CodexProvider implements SessionProvider {
    *  its forwarder runs the session helper's hook mode named in its
    *  environment, and the holder takes these kinds only. */
   readonly heldHookKinds: readonly string[] = CODEX_HOOK_EVENTS
+
+  /** #855: a question Codex asks the user raises Needs you (attention-source.ts). */
+  readonly questionTools: readonly string[] = CODEX_QUESTION_TOOLS
+
+  /** #861: what Needs you's one rule must know of Codex's hooks. Its prompt
+   *  events come from its user alone, and an approval on the screen takes the
+   *  keyboard, so a prompt sent means no question is up. */
+  readonly attentionHooks = Object.freeze({
+    ownCallWindowMs: CODEX_OWN_PRE_WINDOW_MS,
+    waitingMarkAfterTurnMs: CODEX_IDLE_ATTENTION_MS,
+    promptIsAlwaysTheUsers: true,
+  })
 
   async deployResumePickerScript(resourcesDir: string): Promise<void> {
     // Two steps, each tried whatever the other did (a failed picker deploy
@@ -651,7 +668,7 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
 }
 
 /** S2.7.3, the harness contract: what Codex owes the app, against the one
- *  checklist (src/shared/providers/harness.ts, 19 items), item by item at each
+ *  checklist (src/shared/providers/harness.ts, 20 items), item by item at each
  *  place: this package's own members (and its window's, `descriptor.<path>`; the
  *  realm folders, the launch and the usage port as the composition root wires
  *  them; Sentinel reads its supported range and its analysis runner from the
@@ -669,6 +686,7 @@ const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
 const CODEX_RUNNING_MODEL: HarnessCell = { gap: 'runningModelAndReasoning' }
 const CODEX_REALM: HarnessCell = { members: ['realmFolders.prepare', 'launch.prepare'] }
 const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
+const CODEX_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
 const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
@@ -677,13 +695,17 @@ const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'revi
 const CODEX_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place. */
 const CODEX_MODEL_EFFORT: HarnessCell = { members: ['descriptor.modelControl'] }
+/** The mode the session runs in, shown and changed in it: the window part's mode control, the same at every place. */
+const CODEX_MODE: HarnessCell = { members: ['descriptor.modeControl'] }
 /** An image reaches the program by its own clipboard paste (ADR-032): the rule the paste module reads for a tab on
  *  this computer, held or not. A tab on a machine does not take that rule: the paste module hands it to the app's
- *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and data-control
- *  socket come from the remote launch. The route serves a Linux host and a Windows host and no other, so on a macOS
- *  machine there is no way to paste a picture: the cell at helperThere is that gap, pinned in the conformance test. */
+ *  remote route (paste/helper-route.ts) before it reads the provider's rule, and the route's key and the way the CLI
+ *  reads a picture (`pictures`, and on Linux the data-control socket) come from the remote launch; the key is then
+ *  pressed through the run screen's own clipboard member (which reads the placeholder). Lane MACP41 (2.1.3-beta.42):
+ *  one request serves every machine the app adds, a Mac's too, so the gap this cell held for a macOS machine
+ *  (`pictureOnMacMachine`) is closed. */
 const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
-const CODEX_IMAGE_PASTE_ON_MACHINE: HarnessCell = { gap: 'pictureOnMacMachine' }
+const CODEX_IMAGE_PASTE_ON_MACHINE: HarnessCell = { members: ['session.remoteLaunch.launch', 'session.runScreen.clipboard'] }
 /** Sign in: the account's sign-in status, sign-in and sign-out in its realm, and the window's methods. */
 const CODEX_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'] }
 export const CODEX_HARNESS: HarnessClaim = {
@@ -715,11 +737,14 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch'] },
     },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    // An added account takes the user's own config.toml, on this computer and on a machine (#846); ADR-068.
+    settings: { local: CODEX_SETTINGS_HERE, helperHere: CODEX_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
+    mode: { local: CODEX_MODE, helperHere: CODEX_MODE, helperThere: CODEX_MODE },
     signIn: { local: CODEX_SIGN_IN, helperHere: CODEX_SIGN_IN, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
     tokenomics: { members: ['pricing', 'session.ingestSessionTelemetry'] },
     switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
-    resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf'] } },
+    resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumeArgs'] } },
     sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
   },
 }
@@ -788,9 +813,11 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     ambientAuthVariables: codexAmbientAuthVariables,
     ownedLaunchVariables: codexOwnedLaunchVariables,
     enablement: CODEX_ENABLEMENT,
-    // No `managedLaunch`: the app writes no Codex settings file today, so it
-    // has nothing to sanitise, and no CLI floor has been established. Both
-    // land with the Codex adapter slice.
+    // No `managedLaunch`: the app writes no Codex settings file of its own, so it
+    // has nothing to sanitise, and no CLI floor has been established. The keys
+    // it brings into the account's config.toml, the CLI's own file, are the
+    // settings part's.
+    settings: CODEX_SETTINGS,
     setup: {
       discover,
       installRecipes: codexInstallRecipes,

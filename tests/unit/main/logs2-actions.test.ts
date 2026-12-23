@@ -92,9 +92,9 @@ let dir: string
 let project: string
 const win = { isDestroyed: () => false, webContents: { send: vi.fn(), mainFrame: { name: 'main' } } }
 /** The actions registered as logs2-handlers.ts does: `carries` says whether a harness's launch keeps the opening text of a Start from this. */
-function register(carries: (provider: string) => boolean): void {
+function register(carries: (provider: string) => boolean, reads?: (provider: string, file: string) => Promise<boolean> | undefined): void {
   handlers.clear()
-  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any, carries)
+  registerLogs2Actions((ch, fn) => { handlers.set(ch, fn as (...a: any[]) => any) }, fakeQuery as any, () => win as any, carries, reads)
 }
 const invoke = (ch: string, ...args: any[]) => handlers.get(ch)!({}, ...args)
 
@@ -156,6 +156,22 @@ describe('Resume: what a new tab needs', () => {
     const target = await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })
     expect(target).not.toHaveProperty('startText')
     expect(reads()).toEqual([])
+  })
+
+  it('the press also says whether the conversation last had full access, by the resume list\'s own reading, where its harness reads that', async () => {
+    const list = require('../../../scripts/lib/codex-resume-picker-lib.js') as { mayHaveFullAccess(file: string): boolean | Promise<boolean> }
+    register(() => true, (provider, file) => (provider === 'codex' ? Promise.resolve(list.mayHaveFullAccess(file)) : undefined))
+    const file = join(dir, 'a.jsonl')
+    const turn = (sandbox: string) => JSON.stringify({ type: 'turn_context', payload: { sandbox_policy: { type: sandbox } } }) + '\n'
+    fake.places.set(1, place({ provider: 'codex' }))
+    for (const [written, fullAccess] of [[turn('danger-full-access'), true], [turn('workspace-write'), false], ['{}\n', true]] as const) {
+      writeFileSync(file, written)
+      expect((await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })).fullAccess, written).toBe(fullAccess)
+    }
+    // the head's own read asks for nothing of it, and a harness that reads none says none
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).not.toHaveProperty('fullAccess')
+    fake.places.set(1, place())
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1, text: true })).not.toHaveProperty('fullAccess')
   })
 
   it('nothing that crosses is a path of a file or a folder of the owner but the folder the conversation lives in', async () => {
@@ -773,7 +789,7 @@ describe('Export all', () => {
     expect(readdirSync(dir).sort()).toEqual(before)
     // the picked folder holds that one folder, named of the day the export was made, and the files are in it
     expect(made()).toHaveLength(1)
-    expect(made()[0]).toMatch(/^Logs \d{4}-\d{2}-\d{2}$/)
+    expect(made()[0]).toMatch(/^Transcripts \d{4}-\d{2}-\d{2}$/)
     const files = readdirSync(inside())
     expect(files).toHaveLength(TITLES.length)
     for (const f of files) {
@@ -791,7 +807,7 @@ describe('Export all', () => {
     expect(await invoke(IPC.LOGS2_EXPORT, { all: true, format: 'markdown' })).toEqual({ written: TITLES.length })
     expect(made()).toHaveLength(2)
     const second = made().find((f) => f !== first)!
-    expect(second).toMatch(/^Logs \d{4}-\d{2}-\d{2} \(2\)$/)
+    expect(second).toMatch(/^Transcripts \d{4}-\d{2}-\d{2} \(2\)$/)
     // the same names as the first: none of them is numbered again for the files that are already in the picked folder
     expect(readdirSync(join(target, second)).sort()).toEqual(readdirSync(join(target, first)).sort())
     expect(readFileSync(join(target, first, '2026-12-14 Plain title.md'), 'utf8')).toBe('mine')

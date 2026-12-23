@@ -6,8 +6,7 @@ import { execFile } from 'child_process'
 import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handlers'
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
-import type { ConductorToolSwitches } from './conductor-tools'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexLoopbackToolEntries, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexLoopbackToolEntries, codexResumeRights, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
 import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
@@ -21,7 +20,7 @@ import { CODEX_MODEL_MAX, CODEX_MODEL_RE, CODEX_EFFORTS, CODEX_PRESETS } from '.
 import { defineSpawnPart } from '../spawn-part'
 import type { CodexOptions } from '../../../shared/types'
 // 2.1.3-beta.25: moved to session-flags.ts unchanged; named here as before.
-export { CONDUCTOR_TOOL_TIMEOUT_SEC, CODEX_DAEMON_AUTO_START_OFF, codexDaemonAutoStartOffArgs, CODEX_PREALLOWED_TOOLS, codexToolApprovalArg, codexPresetApprovedTools } from './session-flags'
+export { CONDUCTOR_TOOL_TIMEOUT_SEC, CODEX_DAEMON_AUTO_START_OFF, codexDaemonAutoStartOffArgs, CODEX_PREALLOWED_TOOLS, codexToolApprovalArg } from './session-flags'
 // CXSB (2.1.3-beta.35): the Windows sandbox choice, named here beside the launch.
 export { codexWindowsSandboxChoice, codexWindowsSandboxArgs } from './session-flags'
 import { logInfo, logWarn } from '../../debug-logger'
@@ -527,6 +526,9 @@ export function codexHookDataDir(): string | null {
  *  open tabs of this app are on (comma-separated ids), and how many it
  *  carries at most. */
 export const CODEX_OPEN_ELSEWHERE_ENV = 'CCC_CODEX_OPEN_ELSEWHERE'
+/** What the resume picker adds to a conversation it resumes, as a JSON list
+ *  (scripts/lib/codex-resume-picker-lib.js resumeWords reads it). */
+export const CODEX_RESUME_WORDS_ENV = 'CCC_CODEX_RESUME_WORDS'
 export const CODEX_OPEN_ELSEWHERE_MAX = 64
 
 /** A value that must reach cmd.exe exactly as written holds no control character. */
@@ -790,8 +792,9 @@ export interface CodexSpawnPart {
   askProjectDocMaxBytes?: number
   /** Codex (CXSB, 2.1.3-beta.35): what the launch's Windows sandbox is
    *  chosen from (CodexWindowsSandboxFacts). Set by main only, on every local
-   *  launch; `windows` false off Windows. Absent: the builder gives no
-   *  choice (a test's launch; main always sets it). */
+   *  launch; `windows` false off Windows. Its `version` is read on every
+   *  system: the --no-daemon flag depends on it (2.1.3-beta.42). Absent: the
+   *  builder gives no choice (a test's launch; main always sets it). */
   codexSandbox?: {
     readonly windows: boolean
     readonly version?: string | null
@@ -814,9 +817,12 @@ const CODEX_WINDOW_PART = z.object({
     // The list lives with the sanitizer, which drops exactly what this rejects (P3.8).
     reasoningEffort: z.enum(CODEX_EFFORTS).optional(),
     // P3.8 (L2; round 2, PM1): 'plan' launches read-only, as 'read-only' does,
-    // then Codex's own /plan is typed into its first ready prompt (renderer,
-    // lib/codexComposer.ts).
+    // then main types Codex's own /plan into its first ready prompt
+    // (session-input/first-command.ts).
     permissionsPreset: z.enum(CODEX_PRESETS),
+    // 2.1.3-beta.42 (#852): the one choice the window may ask for on a resumed
+    // conversation (CodexOptions.resumePermissions); never a wider one.
+    resumePermissions: z.literal('standard').optional(),
     // P3.11 (row 62): the extraArgs field for Codex -- the same cap and
     // charset, plus Codex's own refusals (the flags the app sets, the account,
     // provider and endpoint settings, and a word Codex reads as a command);
@@ -859,7 +865,7 @@ export function buildCodexSpawn(opts: SpawnOptions): ProviderSpawnCommand {
   // codexWindowsSandboxChoice), chosen once here, given on every route below
   // and answered as `codexWindowsSandbox`, so what the launch records is what
   // it gave.
-  const sandboxChoice = codexWindowsSandboxChoice(part.codexOptions?.permissionsPreset ?? '', part.codexSandbox)
+  const sandboxChoice = codexWindowsSandboxChoice(part.codexSandbox)
   const built = { ...buildCodexSpawnCommand(opts, part, sandboxChoice), codexWindowsSandbox: sandboxChoice }
   const q = opts.askPrompt
   let shown: string[] = built.args
@@ -927,14 +933,9 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   // keep the built-in tools off until they can. Port 0 (server unbound)
   // behaves identically.
   const tools = readConductorToolSwitches()
-  const spawnSettings: ConductorToolSwitches = { conductorToolsEnabled: tools.master, conductorTools: tools.switches ?? {} }
   const conductorOn = tools.master
   const mcpPort = conductorOn ? getConductorMcpPort() : 0
   const viaCmdExe = win32 && /\.(cmd|bat)$/i.test(executable)
-  // WP2 PR 4, P4.1: where the per-preset approvals sit in `flags`, so a
-  // cmd.exe line that would be too long can drop them (and only them).
-  let presetKeysAt = -1
-  let presetKeyArgs: string[] = []
   if (mcpPort > 0) {
     // cccSessionId is the ONLY query param, so the URL stays free of `&` — a
     // second param would be a cmd.exe command separator on the win32 .cmd-shim
@@ -945,13 +946,9 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     // (GHSA-q83v-phcc-hgv4); Codex's tools are install-global, but the token
     // still cannot claim another session's id.
     flags.push(...codexLoopbackToolEntries(mcpPort, opts.sessionId))
-    // The tool timeout, the two tools every preset runs without asking, then
-    // the preset's own (codexConductorToolFlags says why each).
-    const conductorTail = codexConductorToolFlags(co.permissionsPreset, spawnSettings)
-    flags.push(...conductorTail.fixed)
-    presetKeyArgs = conductorTail.presetKeys
-    presetKeysAt = flags.length
-    flags.push(...presetKeyArgs)
+    // The tool timeout, then the tools every permissions choice runs without
+    // asking (codexConductorToolFlags says why each).
+    flags.push(...codexConductorToolFlags())
     // The canvas and browser skills are not on this line: they are in the
     // account's own skills folder (section 10 question 5, answered C;
     // src/main/canvas/codex-guidance.ts), which Codex lists on every route.
@@ -1060,11 +1057,24 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     }
   }
 
-  // Section B1F: the app's own `-c` keys run Codex embedded; say
-  // so with the server's auto-start off, so Codex does not also warn about
-  // it on the hint row. Last of the app's flags, before the user's, on every
-  // route below (the picker and a held launch keep it as it is).
-  flags.push(...codexDaemonAutoStartOffArgs(flags, co.extraArgs))
+  // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
+  // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
+  // sessions folder, and the CLI starts in the directory the conversation ran
+  // in when that still holds (resolveCodexResume). It bypasses the picker, as
+  // Claude's exact resume does. A miss falls back to the picker or a fresh
+  // start, never to another account's conversation.
+  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
+
+  // Section B1F: a session of the app runs Codex embedded; with an app `-c`
+  // that already does so, the server's auto-start goes off too, so Codex does
+  // not warn about it on the hint row (codexDaemonAutoStartOffArgs). Last of
+  // the app's flags, before the user's, on every route below (the picker and a
+  // held launch keep it as it is).
+  // #852: the words a resumed conversation gets on top (codexResumeRights).
+  // They count where they are sure to be on the line, an exact resume; the
+  // list adds them only to a pick that takes them.
+  const resumeRights = codexResumeRights(co)
+  flags.push(...codexDaemonAutoStartOffArgs(resumed ? [...resumeRights, ...flags] : flags, co.extraArgs, part.codexSandbox?.version))
 
   // P3.11 (row 62): the user's extra CLI arguments, after every flag the app
   // sets (so none of the app's arguments can become the value of one of
@@ -1078,30 +1088,6 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     flags.push(...codexExtraArgWords(co.extraArgs))
   }
 
-  // WP2 PR 4, P4.1: cmd.exe takes a line under CMD_EXE_LINE_MAX characters.
-  // Were the per-preset approvals to take this launch's line past it, they
-  // alone are left off, with a log line, and the session still launches;
-  // nothing else is dropped. Those keys exist only under Unrestricted, which
-  // launches with no approval prompts, so without them those tools are
-  // refused, not asked about (review RVMFIX-2); canvas_snapshot and
-  // canvas_review keep theirs. `prefix`: what goes before the flags on that
-  // line (an exact resume's `resume <id>`).
-  const fitCmdLine = (prefix: string[]): string[] => {
-    if (!viaCmdExe || presetKeyArgs.length === 0 || presetKeysAt < 0) return flags
-    let line: string
-    try { line = codexCmdExeTarget(executable, [...prefix, ...flags], env).commandLine } catch { return flags }
-    if (line.length < CMD_EXE_LINE_MAX) return flags
-    logWarn(`[codex-spawn] ${opts.sessionId}: the per-preset tool approvals are left off this launch: with them its cmd.exe line would be ${line.length} characters (cmd.exe takes under ${CMD_EXE_LINE_MAX}); its conductor tools other than canvas_snapshot and canvas_review are refused (this preset runs without approval prompts)`)
-    return [...flags.slice(0, presetKeysAt), ...flags.slice(presetKeysAt + presetKeyArgs.length)]
-  }
-
-  // P3.5 (rows 34, 35): an exact resume, as Claude's `claude --resume <uuid>`
-  // (resolveResumeLaunch): the conversation's rollout must be in THIS realm's
-  // sessions folder, and the CLI starts in the directory the conversation ran
-  // in when that still holds (resolveCodexResume). It bypasses the picker, as
-  // Claude's exact resume does. A miss falls back to the picker or a fresh
-  // start, never to another account's conversation.
-  const resumed = part.resume ? resolveCodexResume(part.resume, { sessionsDir: launch.sessionsDir, configuredCwd: opts.cwd ?? '', sessionId: opts.sessionId }) : null
   // Ask's conversation list stays inside its help folder (every route: the
   // CLI, and the picker with the git it runs, inherit this environment):
   // git stops at the parent of the folder the launch starts in (askGitCeiling)
@@ -1119,7 +1105,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     if (!CODEX_CONVERSATION_ID_RE.test(resumed.resumeId)) {
       throw new Error('Cannot resume the Codex conversation: its id is not a conversation id.')
     }
-    const args = ['resume', resumed.resumeId, ...fitCmdLine(['resume', resumed.resumeId])]
+    const args = ['resume', resumed.resumeId, ...resumeRights, ...flags]
     const cwd = resumed.cwd || undefined
     // Where it starts: the conversation's folder, else the configured one.
     refuseCmdExeNetworkFolder(viaCmdExe, cwd ?? opts.cwd)
@@ -1155,9 +1141,12 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
       // line may resume a conversation (`resume <id>` before the flags). The
       // picker itself (node) starts in any folder; where it would start the
       // npm launcher in a network folder, it refuses that with the reason.
-      const pickerFlags = fitCmdLine(['resume', '00000000-0000-0000-0000-000000000000'])
-      if (viaCmdExe) codexCmdExeTarget(executable, pickerFlags, env)
+      if (viaCmdExe) codexCmdExeTarget(executable, ['resume', '00000000-0000-0000-0000-000000000000', ...resumeRights, ...flags], env)
       const pickerEnv = { ...env }
+      // #852: what the picker adds to a conversation it resumes; a new one it
+      // starts gets `flags` alone. Never one this app inherited.
+      dropVariable(pickerEnv, CODEX_RESUME_WORDS_ENV, win32)
+      if (resumeRights.length > 0) setOwned(pickerEnv, CODEX_RESUME_WORDS_ENV, JSON.stringify(resumeRights), win32)
       setOwned(pickerEnv, 'CCC_CODEX_EXECUTABLE', executable, win32)
       // P3.5 (rows 32, 38): where the picker records each decision it makes,
       // so the status line and the tab follow what the session runs: a file
@@ -1194,7 +1183,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
       // rather than that it is no longer available. Codex never gets it.
       const openElsewhere = (part.codexOpenElsewhere ?? []).filter((id) => typeof id === 'string' && CODEX_CONVERSATION_ID_RE.test(id)).slice(0, CODEX_OPEN_ELSEWHERE_MAX)
       if (openElsewhere.length > 0) setOwned(pickerEnv, CODEX_OPEN_ELSEWHERE_ENV, openElsewhere.join(','), win32)
-      return { cmd: nodeExe, args: [pickerScript, ...pickerFlags], env: pickerEnv, ...(pickFile && pickFolder ? { pickFile, pickFolder } : {}), hooksInstalled }
+      return { cmd: nodeExe, args: [pickerScript, ...flags], env: pickerEnv, ...(pickFile && pickFolder ? { pickFile, pickFolder } : {}), hooksInstalled }
     }
     // Fallthrough: picker missing, or no node to run it: spawn codex directly.
   }
@@ -1205,7 +1194,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     // every character cmd.exe interprets); main types it through the run screen.
     // Never in a folder cmd.exe cannot start in (it would start elsewhere).
     refuseCmdExeNetworkFolder(viaCmdExe, opts.cwd)
-    const target = codexCmdExeTarget(executable, fitCmdLine([]), env)
+    const target = codexCmdExeTarget(executable, flags, env)
     return { cmd: target.cmd, args: [], commandLine: target.commandLine, env, hooksInstalled }
   }
   // WP2 PR 4, P4.3 (PB4): on the direct route an Ask question is the launch's

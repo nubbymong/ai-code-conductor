@@ -30,7 +30,8 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { branchFromHead, branchOf } from '../../../src/main/github/session/branch-from-head'
 import type { FileThreads } from '../../../src/main/file-thread'
-import type { RunGit } from '../../../src/main/github/session/repo-detector'
+import { defaultGitRun, type RunGit } from '../../../src/main/github/session/repo-detector'
+import { isGitNotAnswered } from '../../../src/main/github/session/git-not-answered'
 
 let root = ''
 const mk = (rel: string): string => { const d = join(root, rel); mkdirSync(d, { recursive: true }); return d }
@@ -242,6 +243,15 @@ describe('branchOf: the answer the GitHub handlers want', () => {
     const failing: FileThreads = { submit: (_job, done) => { done({ kind: 'error', name: 'EIO' }); return true }, shutdown: () => {} }
     await expect(branchOf(join(root, 'r'), () => git('other\n'), failing)).rejects.toThrow(/did not answer/)
     expect(calls).toEqual([]) // no program start on the main thread
+  })
+
+  it('the ask-git case, with the app\'s own runner and a file thread that refuses: branchOf throws as git saying nothing, and no git is started here', async () => {
+    head('r', 'ref: refs/heads/.invalid\n')
+    const sent: unknown[] = []
+    const refusing: FileThreads = { submit: (job) => { sent.push(job); return false }, shutdown: () => {} }
+    const run = () => defaultGitRun({ platform: 'linux', env: { PATH: '/usr/bin' }, isFile: (p) => p === '/usr/bin/git', threads: () => refusing })
+    await expect(branchOf(join(root, 'r'), run)).rejects.toSatisfy(isGitNotAnswered)
+    expect(sent.filter((j) => (j as { kind?: string }).kind === 'git')).toHaveLength(1)
   })
 
   it('the handlers use it for both reads and keep their old answers when it throws', () => {

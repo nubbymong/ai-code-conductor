@@ -244,11 +244,22 @@ describe('the help folder is compared by its real path, then its exact spelling 
 
   // On a case-sensitive volume no other spelling of the same folder exists:
   // skipped there (visibly), the stand-in case-sensitive case below runs.
-  it.skipIf(!CASELESS)('[host] the resources setting spelled in other letters (the same folder on this volume): Codex resumes, in the folder the rebuild returned', () => {
+  // #867: on Windows Codex starts in the folder's real spelling, elsewhere as the setting spells it. Codex compares the
+  // recorded folder with the running one by their real paths (rust-v0.153.4, 0.155.1 and 0.179.0:
+  // tui/src/session_resume.rs cwds_differ, utils/path-utils paths_match_after_normalization), so it asks nothing.
+  it.skipIf(!CASELESS)('[host] the resources setting spelled in other letters (the same folder on this volume): Codex resumes it, started in the folder as Codex is given it', () => {
     const setting = otherCase(help)
-    codex({ cwd: setting, isAsk: true, resume: { uuid: CODEX_ID, cwd: help } })
-    expect(h.built[0].resume).toEqual({ uuid: CODEX_ID, cwd: setting })
-    expect(h.spawns[0].cwd).toBe(setting)
+    const started = process.platform === 'win32' ? help : setting
+    // Kept under either spelling, by an earlier version (the setting's) or by the start (the disk's).
+    for (const [n, recorded] of [help, setting].entries()) {
+      codex({ cwd: setting, isAsk: true, resume: { uuid: CODEX_ID, cwd: recorded } })
+      expect(h.built[n * 2].resume, recorded).toEqual({ uuid: CODEX_ID, cwd: setting })
+      expect(h.spawns[n * 2].cwd, recorded).toBe(started)
+      // The tab keeps the folder it started in; a Restart takes the two spellings for one folder.
+      codex({ cwd: setting, isAsk: true })
+      expect(h.built[n * 2 + 1].resume, recorded).toEqual({ uuid: CODEX_ID, cwd: setting })
+      expect(h.spawns[n * 2 + 1].cwd, recorded).toBe(started)
+    }
   })
 
   it.skipIf(!CASELESS)('[host] Claude Code the same: a Restart resumes its conversation', async () => {

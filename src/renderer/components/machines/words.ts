@@ -25,6 +25,12 @@ export const MACHINES_PAGE_WORDS = Object.freeze({
   noMatch: 'No machines match',
   // The bar's sections.
   running: 'Running',
+  // 2.1.3-beta.42 (MACP41 stage 8): a machine's Setup section, and its quiet line of what works.
+  setup: 'Setup',
+  works: 'Works',
+  // What a screen reader hears where the eye sees a chevron between two steps of a path, and a dot between two names in Works.
+  afterStep: ', then ',
+  betweenNames: ', ',
   vmsAndContainers: 'VMs and containers',
   // VMs and containers when the reading found none of them installed.
   noTools: 'None found',
@@ -100,6 +106,11 @@ export function accountsCountText(n: number): string {
 /** The accounts fold's count in the bar: "13 signed in". */
 export function signedInCountText(n: number): string {
   return `${n} signed in`
+}
+
+/** The count on a machine's card of what it needs: "2 to set up". */
+export function setUpCountText(n: number): string {
+  return `${n} to set up`
 }
 
 /** The sessions pill on a card: "4 sessions". */

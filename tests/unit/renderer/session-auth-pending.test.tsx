@@ -258,6 +258,17 @@ describe('a tab through the session helper: its account from its start\'s read',
     expect(pill?.getAttribute('title')).toContain('Press Check on the Machines page')
   })
 
+  it('an attach to a session started on another account says so, and names none of the launch profile\'s', async () => {
+    ssh(HELPER)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-ssh', name: 'Work', accountEmail: 'remote@x.com' } as any] })
+    render(sshNoIdentity({ profileId: 'profile-ssh', remoteAccountNotShown: 'other-account' }))
+    await settle()
+    const pill = q('[data-testid="session-pill-account-not-available"]') as HTMLElement | null
+    expect(pill?.textContent).toBe('Account not available')
+    expect(pill?.getAttribute('title')).toContain('started on another account')
+    expect(q('[data-testid="session-pill-account"]')).toBeNull()
+  })
+
   it('before its start\'s read lands, the loading pills: the read comes before the session starts', async () => {
     ssh(HELPER)
     render(sshNoIdentity())
@@ -328,15 +339,16 @@ describe('a tab through the session helper: its pills say what they read (text s
   }
   const title = (id: string) => (q(`[data-testid="${id}"]`) as HTMLElement | null)?.getAttribute('title')
 
-  it('the helper tab: the connection pill says a dropped link comes back; the account pill names the config field; the sign-in pills are this computer\'s', async () => {
+  it('the helper tab: the connection pill says a dropped link comes back; the account pill names the config field; claude.ai is this computer\'s and Claude Code is the machine\'s read', async () => {
     ssh(HELPER)
     mapped()
     render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
     await settle()
-    expect(title('ssh-connection-pill')).toBe('Remote session over SSH through the session helper on its machine: a dropped connection comes back within two minutes with what you missed; closing the tab ends it.')
+    expect(title('ssh-connection-pill')).toBe('Remote session over SSH through the session helper on its machine: a dropped connection comes back within about 95 seconds with what you missed; closing the tab ends it.')
     expect(title('session-pill-account')).toBe("Remote Claude account: remote@x.com (the account Claude Code's config names on the remote host)")
     expect(title('session-pill-claudeai')).toBe('claude.ai web session for this account on this computer')
-    expect(title('session-pill-claudecode')).toBe('Claude Code sign-in for this account on this computer; the remote machine signs in by itself')
+    // 2.1.3-beta.42 (PARI42 PR 5, D7): Claude Code's part is the machine's own read, and no machine of this computer's is read here.
+    expect(title('session-pill-claudecode')).toBe('Claude Code sign-in on its machine was not read')
   })
 
   it('today\'s SSH tab keeps its connection words; a local tab keeps its sign-in words', async () => {
@@ -344,7 +356,7 @@ describe('a tab through the session helper: its pills say what they read (text s
     mapped()
     render(sshNoIdentity({ accountEmail: 'remote@x.com' }))
     await settle()
-    expect(title('ssh-connection-pill')).toBe('Remote session over SSH; a dropped connection ends it and reconnecting resumes via --continue.')
+    expect(title('ssh-connection-pill')).toBe('Remote session over SSH; a dropped connection ends it.')
     act(() => { root.unmount() })
     root = createRoot(container)
     useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })

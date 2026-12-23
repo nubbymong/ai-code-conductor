@@ -39,7 +39,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 
 const screen = await import('../../../src/main/providers/codex/session-screen')
-const { TAKE_BACK_KEY } = await import('../../../src/main/providers/codex/composer-submit')
+const { TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, PASTE_START, PASTE_END, TURN_ENTER } = await import('../../../src/main/providers/codex/composer-submit')
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
 const { readCodexScreen, readXtermScreen, codexTitleBusy } = await import('../../../src/shared/codex-screen')
 const { logInfo } = await import('../../../src/main/debug-logger')
@@ -308,4 +308,505 @@ describe('5. a submission through the holder', () => {
     expect(sent).toEqual([NOTE, '\r'])
     expect(infos()).toContain(`[codex-submit] ${PANE}: delivered, ${NOTE.length} code points; the rule read main's own pane`)
   })
+})
+
+// ── 6. a spinner title left standing (lane MACP41 stage 3) ───────────────────
+// The Windows legs of the picture check (runs 50574675586 and 50587885101) showed a Codex session idle at its empty
+// composer whose title was one spinner frame, set after the turn's end and followed by no output at all: read as busy
+// for the six minutes the check waited. A spinner title is a turn running only while the session keeps SETTING its
+// title (src/shared/codex-screen.ts createCodexTitleWatch): a turn that runs sets it again every few hundred
+// milliseconds, a frame left standing is never set again. The clock is the last title set, not the last output: the
+// screen Codex draws after the app's key (its placeholder, the text) is output too, and counting that made the first
+// mend undo itself at the first key (the fix round's recheck).
+describe('6. a spinner title left standing', () => {
+  /** The clock a title's age is read from, jumped forward; real time goes on, so the waits end as they do. */
+  function skewClock(): { jump: (ms: number) => void; restore: () => void } {
+    const real = Date.now.bind(Date)
+    let skew = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+    return { jump: (ms) => { skew += ms }, restore: () => spy.mockRestore() }
+  }
+  const limit = async (): Promise<number> => (await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS
+
+  it('holds a submission back while a title was set a moment ago, and lets it go once the limit has passed with none set', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = SPIN
+      // The run opened a moment ago: the title is a turn running.
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      // Well under the limit (real time goes on while a submission waits, so the margin is a few seconds): still a turn running.
+      clock.jump((await limit()) - 6_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      // Past it, with no title set since: the frame is stale, and the screen (ready) says what the session is.
+      clock.jump(9_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+      expect(codex.submitted).toEqual([NOTE])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 20_000)
+
+  it('a title set again makes it count again', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = SPIN
+      clock.jump((await limit()) + 5_000)
+      // A spinner frame of a turn that runs: the session gives output, so the title is its busy sign again.
+      screen.feedCodexScreen(SID, `\x1b]0;${SPIN}\x07`)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 20_000)
+
+  it('a run opened a moment ago counts its time from its opening, so a title a session on another machine is reattached with is not read as stale at once, before any output comes', async () => {
+    const clock = skewClock()
+    try {
+      const holder = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+      holder.write(READY)
+      // A run on another machine: the holder's screen from its open. Nothing is fed: no chunk has come yet.
+      screen.openCodexScreen(SID, { cols: 100, rows: 30, write: () => {}, current: () => true, clamp: clampAnsiChunk, remote: { read: () => answerOf(holder, SPIN), models: () => null } })
+      const shot = await screen.readCodexScreenOnce(SID)
+      expect(shot?.title).toBe(SPIN)
+      holder.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+
+  // The review of fix round 3: a session the app takes back after it was away is timed from its run's opening (the clock starts
+  // there, and the first read stamps nothing: it has no earlier title to differ from), not from the first time the app reads its
+  // title. So a run opened with a spinner title the output never showed, whose first read comes after the limit, reads none.
+  it.each(['a held run', 'a run on another machine'] as const)('%s opened with a spinner title the output never showed: its first read, after the limit, gives no title (counted from its opening, not from that read)', async (kind) => {
+    const clock = skewClock()
+    try {
+      const holder = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+      holder.write(READY)
+      screen.openCodexScreen(SID, {
+        cols: 100, rows: 30, write: () => {}, current: () => true, clamp: clampAnsiChunk,
+        ...(kind === 'a held run' ? { held: () => () => answerOf(holder, SPIN) } : { remote: { read: () => answerOf(holder, SPIN), models: () => null } }),
+      })
+      screen.feedCodexScreen(SID, READY) // output that sets no title
+      clock.jump((await limit()) + 1_000)
+      const shot = await screen.readCodexScreenOnce(SID)
+      expect(shot?.title).toBeNull()
+      holder.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+
+  it('reads a title that is not a spinner as it is, however long it has stood', async () => {
+    const clock = skewClock()
+    try {
+      const codex = heldCodex(SID)
+      codex.state.title = 'work'
+      clock.jump((await limit()) * 40)
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe('work')
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+})
+
+// ── 7. a title the app's own typing does not bring back (the fix round's recheck) ──
+// The recheck's fake Codex: the holder's screen is a headless terminal; each key and each typed text is drawn into it a
+// moment later, and what is drawn is ALSO fed through feedCodexScreen, as the remote helper's output path feeds a tab's
+// output (emitSessionOutput). The title stands at one spinner frame since the turn ended and nothing sets it again. Real
+// Codex sets no title as it draws a picture's placeholder or a typed text (the recorded stream of run 50587885101 sets
+// none between the first paste's key and the start of its turn).
+const KEY = '\u0016'
+const SENTENCE = 'I just pasted an image, please view it.'
+const SPIN_B = `${String.fromCharCode(0x2819)} work`
+
+function pictureCodex(sessionId: string) {
+  const sent: string[] = []
+  const submitted: string[] = []
+  let composer = ''
+  let images = 0
+  const state = { title: '' }
+  const term = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+  const redraw = (): void => {
+    const frame = composer ? draw(`${P} ${composer}`) : READY
+    term.write(frame)
+    // The tab's output, fed to the run as the app's output path does.
+    screen.feedCodexScreen(sessionId, frame)
+  }
+  screen.openCodexScreen(sessionId, {
+    cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk,
+    held: () => () => answerOf(term, state.title),
+    write: (data) => {
+      sent.push(data)
+      if (data === KEY) { images++; composer += `${composer && !composer.endsWith(' ') ? ' ' : ''}[Image #${images}] ` }
+      else if (data === '\r' || data === TURN_ENTER) { if (composer) submitted.push(composer); composer = ''; images = 0 }
+      else if (data === TAKE_BACK_KEY) { composer = ''; images = 0 }
+      // The door's typing into a turn: a Backspace, the text as one paste (in one write or each in its own), then its Enter.
+      else if (data.startsWith(TAKE_BACK_JOIN_KEY) || data.startsWith(PASTE_START)) {
+        if (data.startsWith(TAKE_BACK_JOIN_KEY)) composer = composer.slice(0, -1)
+        composer += data.split(TAKE_BACK_JOIN_KEY).join('').split(PASTE_START).join('').split(PASTE_END).join('')
+      }
+      else composer += data
+      setTimeout(redraw, 20)
+    },
+  })
+  term.write(READY)
+  screen.feedCodexScreen(sessionId, READY)
+  return { sent, submitted, state, composer: () => composer, dispose: () => term.dispose() }
+}
+
+describe('7. a stale spinner title, then the app\'s own key and text', () => {
+  /** The clock the title's age is read from, jumped forward; real time goes on, so the waits end as they do. */
+  function skewClock(): { jump: (ms: number) => void; restore: () => void } {
+    const real = Date.now.bind(Date)
+    let skew = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+    return { jump: (ms) => { skew += ms }, restore: () => spy.mockRestore() }
+  }
+  const limit = async (): Promise<number> => (await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS
+
+  it('a picture with its sentence goes whole: the placeholder drawn after the key is not a title set, so the stale frame stays set aside, and nothing is left typed and unsent', async () => {
+    const clock = skewClock()
+    try {
+      const codex = pictureCodex(SID)
+      codex.state.title = SPIN
+      clock.jump((await limit()) + 3_000)
+      // Under the limit the picture's own wait is 10 s in the app; here 4 s of real time stand for it, under the 15 s the first mend counted from the key.
+      const result = await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 5_000, placeholderWaitMs: 4_000 })
+      expect(result).toEqual({ outcome: 'sent' })
+      expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r'])
+      expect(codex.submitted).toEqual([`[Image #1]  ${SENTENCE}`])
+      expect(codex.composer()).toBe('')
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
+
+  it('a text is delivered the same way: typed, shown, Enter, and never taken back', async () => {
+    const clock = skewClock()
+    try {
+      const codex = pictureCodex(SID)
+      codex.state.title = SPIN
+      clock.jump((await limit()) + 3_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+      expect(codex.sent).toEqual([NOTE, '\r'])
+      expect(codex.submitted).toEqual([NOTE])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
+
+  it('the same title still holds both back while it stands under the limit', async () => {
+    const codex = pictureCodex(SID)
+    codex.state.title = SPIN
+    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 900, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
+    expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    expect(codex.sent).toEqual([])
+    codex.dispose()
+  }, 15_000)
+})
+
+// 2.1.3-beta.42 (#859): the recorded end of a turn on Windows: the title at rest, one spinner frame, and no more.
+describe('7. a turn that ends on one lone frame', () => {
+  const OSC = (title: string): string => `\x1b]0;${title}\x07`
+  const ended = (): ReturnType<typeof pictureCodex> => {
+    const codex = pictureCodex(SID)
+    screen.feedCodexScreen(SID, `${OSC('work')}${OSC(SPIN)}`)
+    codex.state.title = SPIN
+    return codex
+  }
+
+  it('a picture asked right away goes whole within its own 5 s wait', async () => {
+    const codex = ended()
+    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 5_000, placeholderWaitMs: 4_000 })).toEqual({ outcome: 'sent' })
+    expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r'])
+    codex.dispose()
+  }, 30_000)
+
+  // #853 with #859: a message Codex would take in a turn goes the same soon after one. On Windows, where a digit can
+  // read as keys, it waits until the lone frame has stood its 2 seconds; on the others it is typed into the turn the
+  // frame looks like ("/", then Backspace and the text as one paste). The system is set for each case, so every rule
+  // runs wherever the tests do.
+  const inTurn = (text: string): string[] => ['/', `${TAKE_BACK_JOIN_KEY}${PASTE_START}${text}${PASTE_END}`, TURN_ENTER]
+  it.each([
+    ['win32', 'plain words', NOTE], ['win32', 'words with a digit', 'run step 2'],
+    ['linux', 'plain words', NOTE], ['darwin', 'plain words', NOTE],
+  ])('on %s, a message the door takes while Codex works, %s, is sent once within its own 5 s wait', async (system, _what, text) => {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: system, configurable: true })
+    try {
+      const codex = ended()
+      // The door does not count a turn's time in its wait, so the 5 s of the name are held here, on the clock.
+      const began = performance.now()
+      expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
+      expect(performance.now() - began).toBeLessThan(5_000)
+      expect(codex.sent).toEqual(system === 'win32' ? [text, '\r'] : inTurn(text))
+      expect(codex.submitted).toEqual([text])
+      expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
+      codex.dispose()
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
+  }, 30_000)
+
+  it('a wait too short for it gives up, and the log says a spinner title stood alone, with no word of the screen', async () => {
+    const codex = ended()
+    expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 300, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
+    expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 300 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+    const gaveUp = infos().filter((l) => l.includes('the wait for a ready prompt gave up'))
+    expect(gaveUp).toHaveLength(2)
+    for (const line of gaveUp) {
+      expect(line).toMatch(/gave up: a spinner title, set \d+\.\d s ago, one frame after a title at rest; /)
+      expect(line).not.toContain('Tip')
+    }
+    expect(codex.sent).toEqual([])
+    codex.dispose()
+  }, 30_000)
+})
+
+describe('7. a turn that really runs is never read as idle', () => {
+  function skewClock(): { jump: (ms: number) => void; restore: () => void } {
+    const real = Date.now.bind(Date)
+    let skew = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+    return { jump: (ms) => { skew += ms }, restore: () => spy.mockRestore() }
+  }
+  const OSC = (title: string, end = '\x07'): string => `\x1b]0;${title}${end}`
+
+  it('its spinner set every second, for six minutes of moved clock: every read is the spinner, and nothing is typed', async () => {
+    const clock = skewClock()
+    try {
+      const codex = pictureCodex(SID)
+      for (let s = 1; s <= 360; s++) {
+        clock.jump(1_000)
+        // The frame changes, as a running spinner does; the holder's title follows.
+        codex.state.title = s % 2 ? SPIN : SPIN_B
+        screen.feedCodexScreen(SID, `${OSC(codex.state.title)}`)
+        expect((await screen.readCodexScreenOnce(SID))?.title, `at ${s} s`).toBe(codex.state.title)
+      }
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
+
+  it('also when its titles are the only output, and the same glyph is set twice running (the holder\'s title is the same at every read)', async () => {
+    const clock = skewClock()
+    try {
+      const codex = pictureCodex(SID)
+      codex.state.title = SPIN
+      for (let s = 1; s <= 150; s++) {
+        clock.jump(2_000)
+        // Ended by ST this time, and split in two chunks at a different byte each round.
+        const whole = `${OSC(SPIN, '\x1b\\')}`
+        const cut = 1 + (s % (whole.length - 1))
+        screen.feedCodexScreen(SID, whole.slice(0, cut))
+        screen.feedCodexScreen(SID, whole.slice(cut))
+        expect((await screen.readCodexScreenOnce(SID))?.title, `at ${s * 2} s`).toBe(SPIN)
+      }
+      expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 900, placeholderWaitMs: 1_000 })).toEqual({ outcome: 'busy' })
+      expect(codex.sent).toEqual([])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
+
+  it('a turn that then stops is read as idle once its title has stood for the limit', async () => {
+    const clock = skewClock()
+    try {
+      const codex = pictureCodex(SID)
+      codex.state.title = SPIN
+      clock.jump(60_000)
+      screen.feedCodexScreen(SID, OSC(SPIN))
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe(SPIN)
+      clock.jump(((await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS) + 1_000)
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBeNull()
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+
+  it('a title set where the app saw no output (the holder\'s own title changes between two reads) counts as set', async () => {
+    const clock = skewClock()
+    try {
+      const codex = pictureCodex(SID)
+      codex.state.title = SPIN
+      const limit = (await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe(SPIN)
+      clock.jump(limit - 2_000)
+      codex.state.title = SPIN_B
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe(SPIN_B)
+      clock.jump(limit - 2_000)
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe(SPIN_B)
+      clock.jump(4_000)
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBeNull()
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+
+  it('a read that fails in between is no title and does not make the next read of the same title count as new', async () => {
+    // The behaviour, not one guard: every reader returns before it asks for the title when the settle gave no screen, so the guard
+    // beside title() in session-screen.ts is the second line and this test does not reach it alone.
+    const clock = skewClock()
+    try {
+      const holder = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+      holder.write(READY)
+      let failing = false
+      screen.openCodexScreen(SID, { cols: 100, rows: 30, write: () => {}, current: () => true, clamp: clampAnsiChunk, remote: { read: () => (failing ? Promise.reject(new Error('the connection closed')) : answerOf(holder, SPIN)), models: () => null } })
+      const limit = (await import('../../../src/shared/codex-screen')).CODEX_TITLE_STALE_MS
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBe(SPIN)
+      clock.jump(limit + 1_000)
+      failing = true
+      expect(await screen.readCodexScreenOnce(SID)).toBeNull()
+      failing = false
+      expect((await screen.readCodexScreenOnce(SID))?.title).toBeNull()
+      holder.dispose()
+    } finally {
+      clock.restore()
+    }
+  })
+})
+
+// ── 8. a second paste and a second message after a turn that ended on a spinner frame (fix round 3) ──
+// The recheck of fix round 2: the clock stamped a title that differed from the one read last, even when the output had
+// shown that title being set. After a first paste the last title the app had read was the one from that moment; the turn
+// then ran and ended on one spinner frame (Codex sets none after it); minutes later the next paste read a different
+// title, counted it as set just now, and held the tab busy for 15 s, where the door waits 5 s: 'busy', and for a
+// message 'busy-timeout'. The clock holds the moment the title was SET: the output knows it, and a read only helps where
+// the output never showed the change (src/shared/codex-screen.ts createCodexTitleWatch, by the title's text).
+// The fake Codex: each key and typed text is drawn a moment later and fed through feedCodexScreen as the tab's output is;
+// Enter sends the composer; the test then runs the turn (`turn`), which sets its title a frame at a time in the output
+// and ends on a frame, and nothing sets it after. The turn runs after the door's last look, as the recheck's did.
+type Mode = 'held' | 'remote' | 'pane'
+const MODES: ReadonlyArray<[string, Mode]> = [
+  ['a held run (the holder\'s screen on this computer)', 'held'],
+  ['a run on another machine (its holder\'s screen)', 'remote'],
+  ['main\'s own pane', 'pane'],
+]
+
+function turnCodex(sessionId: string, mode: Mode) {
+  const sent: string[] = []
+  const submitted: string[] = []
+  let composer = ''
+  let images = 0
+  // The title a holder's screen carries; main's own pane carries its own, from the output.
+  const state = { title: '' }
+  const term = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
+  const redraw = (): void => {
+    const frame = composer ? draw(`${P} ${composer}`) : READY
+    term.write(frame)
+    screen.feedCodexScreen(sessionId, frame)
+  }
+  const opts = {
+    cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk,
+    write: (data: string) => {
+      sent.push(data)
+      if (data === KEY) { images++; composer += `${composer && !composer.endsWith(' ') ? ' ' : ''}[Image #${images}] ` }
+      else if (data === '\r') { if (composer) submitted.push(composer); composer = ''; images = 0 }
+      else if (data === TAKE_BACK_KEY) { composer = ''; images = 0 }
+      else composer += data
+      setTimeout(redraw, 20)
+    },
+  }
+  if (mode === 'held') screen.openCodexScreen(sessionId, { ...opts, held: () => () => answerOf(term, state.title) })
+  else if (mode === 'remote') screen.openCodexScreen(sessionId, { ...opts, remote: { read: () => answerOf(term, state.title), models: () => null } })
+  else screen.openCodexScreen(sessionId, opts)
+  term.write(READY)
+  screen.feedCodexScreen(sessionId, READY)
+  let last = ''
+  return {
+    sent, submitted,
+    /** The title the turn ended on. */
+    lastFrame: () => last,
+    /** The turn Codex runs after Enter: its spinner, a frame a moment, the title set in the output each time and ended on the last frame. */
+    turn: async (frames = 5): Promise<void> => {
+      for (let i = 0; i < frames; i++) {
+        last = i % 2 ? SPIN_B : SPIN
+        state.title = last
+        screen.feedCodexScreen(sessionId, `\x1b]0;${last}\x07`)
+        await wait(25)
+      }
+      // The turn is over; the prompt is back. Nothing sets the title again.
+      redraw()
+      await wait(60)
+    },
+    dispose: () => term.dispose(),
+  }
+}
+
+describe('8. a second paste and a second message into a tab the app has typed into already', () => {
+  /** The clock a title's age is read from, jumped forward; real time goes on, so the waits end as they do. */
+  function skewClock(): { jump: (ms: number) => void; restore: () => void } {
+    const real = Date.now.bind(Date)
+    let skew = 0
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew)
+    return { jump: (ms) => { skew += ms }, restore: () => spy.mockRestore() }
+  }
+
+  it.each(MODES)('%s: a second picture a minute after a turn that ended on a spinner frame goes whole, the key once', async (_name, mode) => {
+    const clock = skewClock()
+    try {
+      const codex = turnCodex(SID, mode)
+      expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 5_000, placeholderWaitMs: 4_000 })).toEqual({ outcome: 'sent' })
+      await codex.turn()
+      expect(codexTitleBusy(codex.lastFrame()), 'the turn ended on a spinner frame').toBe(true)
+      clock.jump(60_000)
+      // The door's wait is 5 s in the app; here 1.5 s of real time stand for it: a title counted from this look would hold it for 15 s.
+      expect(await screen.submitCodexClipboard(SID, KEY, SENTENCE, { readyWaitMs: 1_500, placeholderWaitMs: 4_000 })).toEqual({ outcome: 'sent' })
+      expect(codex.sent).toEqual([KEY, ` ${SENTENCE}`, '\r', KEY, ` ${SENTENCE}`, '\r'])
+      expect(codex.submitted).toEqual([`[Image #1]  ${SENTENCE}`, `[Image #1]  ${SENTENCE}`])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
+
+  it.each(MODES)('%s: a second message a minute after a turn that ended on a spinner frame is delivered, the text once', async (_name, mode) => {
+    const clock = skewClock()
+    try {
+      const codex = turnCodex(SID, mode)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+      await codex.turn()
+      expect(codexTitleBusy(codex.lastFrame()), 'the turn ended on a spinner frame').toBe(true)
+      clock.jump(60_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 1_500 })).toEqual({ delivered: true })
+      expect(codex.sent).toEqual([NOTE, '\r', NOTE, '\r'])
+      expect(codex.submitted).toEqual([NOTE, NOTE])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
+
+  it.each(MODES)('%s: the turn that has just ended is still a turn running: nothing is typed under it, and the same title a minute on is not', async (_name, mode) => {
+    const clock = skewClock()
+    try {
+      const codex = turnCodex(SID, mode)
+      await codex.turn()
+      // The last frame was set a moment ago.
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 900 })).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.sent).toEqual([])
+      clock.jump(60_000)
+      expect(await screen.submitCodexText(SID, NOTE, { readyWaitMs: 1_500 })).toEqual({ delivered: true })
+      expect(codex.sent).toEqual([NOTE, '\r'])
+      codex.dispose()
+    } finally {
+      clock.restore()
+    }
+  }, 30_000)
 })

@@ -51,14 +51,14 @@ const ALLOWED: Record<string, string> = {
     'consistency: closes a confirmation a run starting made moot, whenever the run is going',
   'components/InsightsPage.tsx#InsightsPage:setParsed+setCurrentKpis+setPreviousKpis+setLoading+setHelpOpen':
     'a quiet re-read of the drawn report, kept by the drawnRunId ref: the same run keeps what the reader has open',
-  'components/MachinesPage.tsx#MachinesPage:openBar':
+  'components/MachinesPage.tsx#MachinesPage:openBar+setArrival+setSetupAsked+closeBar':
     'once per focus request: the focused ref keeps a request already served',
   'components/MachinesPage.tsx#MachinesPage:setBar':
     'closes the bar of a machine that is gone; nothing to close when it is there',
   'components/MachinesPage.tsx#MachinesPage:setRemoving+setJustPassed':
     'the Remove question and the passed flag end with the bar; a left page cleared them at its hide (the active effect above)',
-  'components/MachinesPage.tsx#MachinesPage:setToast+setRemoving':
-    'keyed on active: runs at the first step of a hide (the page is left) and when it returns; a left page has no Remove question or toast',
+  'components/MachinesPage.tsx#MachinesPage:setToast+setRemoving+setArrival':
+    'keyed on active: runs at the first step of a hide (the page is left) and when it returns; a left page has no Remove question, toast or row still to be lit',
   'components/PageHost.tsx#PageHost:setSettled':
     'the two-step hide itself: the one effect that must run at the hide and the show',
   'components/SettingsPage.tsx#CheckForUpdatesField:setInstalling':

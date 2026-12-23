@@ -233,11 +233,11 @@ const LOCAL_TAB: Parts = { note: false, copilot: false }
 
 /** The strip's controls as drawn markup (change 8), in place of a box of a given width. */
 interface Controls { html: string }
-/** A session's controls with its Permissions pill and its Model and Effort
+/** A session's controls with its mode pill and its Model and Effort
  *  controls (2.1.3-beta.38), and their note when `note`. */
 const pillControls = (note: boolean): Controls => ({
   html: `<div class="${STRIP_CONTROLS_CLASS}">` +
-    `<select class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill><option>standard</option></select>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">Standard</button>` +
     `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">GPT-6-Astra</button>` +
     `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">Extra high</button>` +
     (note ? `<span class="${STRIP_PILL_NOTE_WRAP_CLASS}"><span class="${STRIP_PILL_NOTE_CLASS}" data-probe-pill-note>Restart session to apply</span></span>` : '') +
@@ -254,7 +254,7 @@ const LOCAL_TAB_WITH_COPILOT: Parts = { note: false, copilot: true }
  * its meters waiting as the smoke's were; or the working
  * session's row and readings with that level in it.
  */
-type Shape = 'smoke' | 'working' | 'level' | 'working-level'
+type Shape = 'smoke' | 'working' | 'level' | 'working-level' | 'working-aged'
 
 /** The strip at 1280x768 in the release smoke: 1280 less the 256 px sidebar. */
 const STRIP_WIDTH = 1024
@@ -285,6 +285,8 @@ interface Reading {
   clipTop: number; clipBottom: number
   /** Each reset text's drawn and whole widths (none for waiting meters). */
   resets: Array<{ client: number; scroll: number }>
+  /** Each age beside a figure ("3h old", PARI42 PR 2): its drawn and whole widths and its right edge (none for a figure read lately). */
+  ages: Array<{ client: number; scroll: number; right: number }>
   /** How far the telemetry scrolled once the chip's button took the focus (0 where it has no chip, and where it cannot scroll). */
   zoneScrollOnFocus: number
   /**
@@ -312,13 +314,22 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
     host.style.cssText = `position:fixed;left:0;bottom:0;width:${stripWidth}px;z-index:99999;`
     const weekly = (label: string) => (label === 'Weekly' ? ' data-probe-weekly' : '')
     const weeklyPct = (label: string) => (label === 'Weekly' ? ' data-probe-weekly-pct' : '')
-    // RateLimitBarPending's markup.
+    // The waiting meters of the release smoke's row, with the "--%" the app drew
+    // then. This is the spec's CALIBRATION, kept as the smoke measured it: the
+    // controls' width (smokeControls) is chosen from this row, and the working
+    // rows' exact placements below (which figures drop at 1024 px) are pinned to
+    // that width. RateLimitBarPending no longer draws the "--%" (PARI42 PR 2); a
+    // narrower waiting meter only gives the row more room than this one, so
+    // this row is the stricter one, and taking the text out here moved the
+    // controls' width by two meters' worth and dropped the cost of both
+    // working rows (the Snap job's run on the first tip of this change).
     const waiting = (label: string) =>
       `<span class="flex items-center gap-1.5"${weekly(label)}><span class="text-subtext0 opacity-60">${label}:</span>` +
       `<span class="inline-block bg-surface1 rounded-sm" style="width:64px;height:6px"></span>` +
       `<span class="text-subtext0 tabular-nums opacity-60"${weeklyPct(label)}>--%</span></span>`
     // RateLimitBar's markup with a reading and its reset time, before fix round 10 and now.
-    const live = (label: string, pct: string, at: string) =>
+    // An age beside the figure (WindowMeter, PARI42 PR 2) is its own item that keeps its width.
+    const live = (label: string, pct: string, at: string, age?: string) =>
       c.bar === 'old'
         ? `<span class="flex items-center gap-1.5"${weekly(label)}><span class="text-subtext0">${label}:</span>` +
           `<span class="inline-block bg-surface1 rounded-sm overflow-hidden" style="width:64px;height:6px"></span>` +
@@ -327,6 +338,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
         : `<span class="flex items-center gap-1.5"${weekly(label)}><span class="text-subtext0 shrink-0">${label}:</span>` +
           `<span class="inline-block bg-surface1 rounded-sm overflow-hidden shrink-0" style="width:64px;height:6px"></span>` +
           `<span class="text-subtext0 tabular-nums shrink-0"${weeklyPct(label)}>${pct}</span>` +
+          (age ? `<span class="tabular-nums shrink-0" style="color:var(--text-muted)" data-probe-age>${age}</span>` : '') +
           `<span class="${resetWrap}"><span class="${reset}" data-probe-reset>resets ${at}</span></span></span>`
     // The cost, the lines changed and the duration as SessionStatusStrip
     // draws them: in their give box, after its empty first
@@ -366,9 +378,11 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
         : shape === 'working-level'
           ? figureAndContext('258k / 400k', ' (1.0m)', '64%') + figures('API eq $12.5159', '+152', '-38', '2h 14m')
           : figureAndContext('250.3k / 1.0m', null, '25%') + figures('API eq $12.5159', '+152', '-38', '2h 14m')
-    const meters = `<span class="${c.meters}">${shape === 'working' || shape === 'working-level'
-      ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
-      : waiting('5h') + waiting('Weekly')}</span>`
+    const meters = `<span class="${c.meters}">${shape === 'working-aged'
+      ? live('5h', '12%', '3:00 pm', '3h old') + live('Weekly', '34%', 'Nov 30 10:00 am', '3h old')
+      : shape === 'working' || shape === 'working-level'
+        ? live('5h', '12%', '3:00 pm') + live('Weekly', '34%', 'Nov 30 10:00 am')
+        : waiting('5h') + waiting('Weekly')}</span>`
     // The Copilot meter's separator and AiUsageChip's markup with a reading and a cap set
     // (CXF38, 2.1.3-beta.38: the chip reads GitHub Copilot, as AiUsageChip now draws it).
     const copilot = parts.copilot
@@ -458,6 +472,7 @@ async function measure(c: Classes, shape: Shape, stripWidth: number, controls: n
         ? { shown: win.top >= give.top - 0.5 && win.bottom <= give.bottom + 0.5 && win.right <= give.right + 0.5, hidden: win.top >= give.bottom - 0.5 && getComputedStyle(giveEl as HTMLElement).overflowY === 'clip', left: win.left }
         : null,
       resets: [...host.querySelectorAll('[data-probe-reset]')].map((el) => ({ client: (el as HTMLElement).clientWidth, scroll: (el as HTMLElement).scrollWidth })),
+      ages: [...host.querySelectorAll('[data-probe-age]')].map((el) => ({ client: (el as HTMLElement).clientWidth, scroll: (el as HTMLElement).scrollWidth, right: (el as HTMLElement).getBoundingClientRect().right })),
       figures: { cost: seen('[data-probe-cost]')!, added: seen('[data-probe-added]')!, removed: seen('[data-probe-removed]'), duration: seen('[data-probe-duration]')! },
       edges,
       pillNote: (() => { const el = host.querySelector('[data-probe-pill-note]') as HTMLElement | null; return el ? { client: el.clientWidth, scroll: el.scrollWidth } : null })(),
@@ -655,6 +670,27 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(roomy.trackWidth).toBe(64)
     expect(roomy.rowScroll).toBeLessThanOrEqual(roomy.rowClient + 1)
     expect(roomy.weeklyRight).toBeLessThanOrEqual(roomy.noteLeft + 0.5)
+
+    // The same row with an age beside each figure ("3h old", PARI42 PR 2). It
+    // is its own item that keeps its width, so what gives way is the reset
+    // texts, and the Weekly "%" still ends before the note. (Inside this test,
+    // not one of its own: the Snap job's time is the sum of the specs' slots,
+    // snap-e2e-job.test.ts.)
+    const aged = await measure(NOW, 'working-aged', STRIP_WIDTH, controls)
+    expect(aged.ages, 'one age beside each figure').toHaveLength(2)
+    for (const a of aged.ages) {
+      expect(a.client, 'an age has a width').toBeGreaterThan(0)
+      expect(a.scroll, 'an age is drawn whole').toBeLessThanOrEqual(a.client + 1)
+      expect(a.right, 'an age ends inside the telemetry').toBeLessThanOrEqual(aged.zoneRight + 0.5)
+    }
+    expect(aged.weeklyPctRight, 'with ages, the Weekly "%" ends before the note').toBeLessThanOrEqual(aged.noteLeft + 0.5)
+    expect(aged.weeklyPctRight, 'with ages, the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(aged.zoneRight + 0.5)
+    expect(aged.noteWidth, 'with ages, the note keeps a width to see and hover').toBeGreaterThan(0)
+    for (const r of aged.resets) expect(r.scroll, 'with ages, a reset text gave way').toBeGreaterThan(r.client + 1)
+    const agedRoomy = await measure(NOW, 'working-aged', 1600, 200)
+    for (const a of agedRoomy.ages) expect(a.scroll).toBeLessThanOrEqual(a.client + 1)
+    for (const r of agedRoomy.resets) expect(r.scroll).toBeLessThanOrEqual(r.client + 1)
+    expect(agedRoomy.weeklyRight).toBeLessThanOrEqual(agedRoomy.noteLeft + 0.5)
   })
 
   test('a local tab with the Copilot meter: the meter gives way first, before the reset texts and the text row', async () => {
@@ -838,7 +874,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
   })
 })
 
-test.describe("a session's Permissions pill and its Model and Effort controls in the strip's controls (change 8; 2.1.3-beta.38)", () => {
+test.describe("a session's mode pill and its Model and Effort controls in the strip's controls (change 8; 2.1.3-beta.38)", () => {
   test("a pill's note gives way first: while it keeps a width the telemetry gives nothing, and the pills and buttons stay whole", async () => {
     test.setTimeout(120_000)
     // A width sweep, a working session's row: wherever the note keeps 1 px or

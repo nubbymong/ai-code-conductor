@@ -3,7 +3,7 @@
 // The Machines page's other machines (2.1.3-beta.32, lane L6;
 // the approved mockup "Accounts and Machines" v3): each machine a
 // tile, two to a row and one under 600 px of list; its state in a word
-// (Reachable, Not reachable, Checking; Needs Check as its one Check pill);
+// (Reachable, Unreachable, Checking; Needs Check as its one Check pill);
 // the contexts in place of the filter bar, each with its count above 0; its
 // stamps; its name renamed in place; and its bar (Needs Check, Name and
 // Address, Running, VMs and containers as of its last Check, Accounts,
@@ -84,7 +84,7 @@ describe('the other machines\' cards', () => {
     expect(document.body.textContent).toContain('2 machines · 0 sessions running')
   })
 
-  it('each state in its word: Needs Check is its own Check pill; Not reachable dims its mark; a Check that runs reads Checking', async () => {
+  it('each state in its word: Needs Check is its own Check pill; Unreachable dims its mark; a Check that runs reads Checking', async () => {
     let checked: () => void = () => {}
     const f = install({ remote: remoteState([ONE, CHECK, DOWN]) })
     f.remote.check.mockImplementation(() => new Promise((r) => { checked = () => r({ ok: true, message: '' }) }))
@@ -96,7 +96,7 @@ describe('the other machines\' cards', () => {
     expect(inCard(ONE.did, 'remote-machine-check')).toBeNull()
     expect(inCard(DOWN.did, 'remote-machine-check')).toBeNull()
     expect(card(DOWN.did)?.querySelector('[data-testid="machine-mark"]')?.getAttribute('data-dim')).toBe('true')
-    expect(visible(inCard(DOWN.did, 'remote-machine-state'))).toBe('Not reachable')
+    expect(visible(inCard(DOWN.did, 'remote-machine-state'))).toBe('Unreachable')
     await click(inCard(CHECK.did, 'remote-machine-check'))
     expect(f.remote.check).toHaveBeenCalledWith(CHECK.did)
     expect(visible(inCard(CHECK.did, 'remote-machine-state'))).toBe('Checking')
@@ -108,11 +108,11 @@ describe('the other machines\' cards', () => {
     expect(toastText()).toBe('Checked')
   })
 
-  it('the contexts: All, Reachable, Needs Check, Not reachable, each with its count above 0; a context with none reads No machines match', async () => {
+  it('the contexts: All, Reachable, Needs Check, Unreachable, each with its count above 0; a context with none reads No machines match', async () => {
     install({ remote: remoteState([ONE, TWO, CHECK]) })
     await mount(page())
     const counts = ['all', 'reachable', 'check', 'down'].map((k) => visible($(`machines-context-${k}`)))
-    expect(counts).toEqual(['All 3', 'Reachable 2', 'Needs Check 1', 'Not reachable'])
+    expect(counts).toEqual(['All 3', 'Reachable 2', 'Needs Check 1', 'Unreachable'])
     expect($('machines-context-down-count')).toBeNull()
     expect($('machines-context-all')?.getAttribute('aria-selected')).toBe('true')
     await click($('machines-context-check'))
@@ -263,12 +263,12 @@ describe('another machine\'s bar', () => {
     await mount(page())
     await click(card(DOWN.did))
     expect(visible($('machines-bar-title'))).toBe('old-nas')
-    expect(visible($('machines-bar-state'))).toBe('Not reachable')
+    expect(visible($('machines-bar-state'))).toBe('Unreachable')
     expect($('machines-bar-lead')?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('red')
     expect(($('machines-bar-name') as HTMLInputElement).value).toBe('old-nas')
     expect(visible($('machines-bar-address'))).toBe('Address admin@old-nas.lan:2222')
-    // Section 3.4: Not reachable, when it last answered, Check.
-    expect(visible($('machines-bar-needs-check'))).toBe('Not reachable Last seen just now Check')
+    // Section 3.4: Unreachable, when it last answered, Check.
+    expect(visible($('machines-bar-needs-check'))).toBe('Unreachable Last seen just now Check')
     expect($('machines-bar-needs-check-line')?.querySelector('[data-copy="data"]')?.textContent).toBe('just now')
     expect(visible($('machines-bar-running-empty'))).toBe('No sessions')
     expect(visible($('machines-bar-connection-persistent-off'))).toBe('SSH Persistent Off')
@@ -317,7 +317,7 @@ describe('another machine\'s bar', () => {
     await click(card(DOWN.did))
     await click(await pick($('machines-bar-menu'), 'remove'))
     await click($('machines-remove-question-confirm'))
-    expect(visible($('machines-remove-question-line'))).toBe('Not reachable: its helper stays there')
+    expect(visible($('machines-remove-question-line'))).toBe('Unreachable: its helper stays there')
     expect(visible($('machines-remove-question-confirm'))).toBe('Remove anyway')
     expect(document.activeElement).toBe($('machines-remove-question-keep'))
     await click($('machines-remove-question-confirm'))
@@ -384,7 +384,10 @@ describe('another machine\'s bar', () => {
   })
 
   it('VMs and containers: a reading from today says no age; one its Check could not read says Not read; none installed says None found', async () => {
-    install({ remote: remoteState([{ ...ONE, tools: { at: Date.now() - 60_000, tools: [tool({ tool: 'docker' })] } }, { ...TWO, tools: undefined }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'podman', installed: false })] } }]) })
+    // A minute ago, but never before this morning: the wording counts calendar days, so a minute ago is yesterday
+    // in the first minute after midnight (a CI run found this at 00:00 UTC).
+    const oneMinuteAgoToday = Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 60_000)
+    install({ remote: remoteState([{ ...ONE, tools: { at: oneMinuteAgoToday, tools: [tool({ tool: 'docker' })] } }, { ...TWO, tools: undefined }, { ...DOWN, tools: { at: Date.now(), tools: [tool({ tool: 'podman', installed: false })] } }]) })
     await mount(page())
     await click(card(ONE.did))
     expect(visible($('machines-bar-tools'))).toBe('VMs and containers Docker')

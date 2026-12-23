@@ -181,6 +181,9 @@ import { useSentinelStore } from '../../../src/renderer/stores/sentinelStore'
 import { PageCloseScope, TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { SNIPPET_MARK_CLOSE as C, SNIPPET_MARK_OPEN as O } from '../../../src/shared/logs-conversations'
 
+// Real waits: `wait`, `mount` and `click` below run on real timers, and so do most tests of this file, WAIT42 PR 4's other tests
+// among them (short waits: 20 to 60 ms, and the 330 ms the search's debounce takes). The list's build refreshes every 2 s, so the
+// two tests that wait for that (mountOnFakeClock, further down) run on a fake clock and wait for nothing.
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const roots: Array<() => void> = []
 const mount = async (el: React.ReactElement) => {
@@ -263,9 +266,9 @@ describe('GlobalLogsView: the conversations', () => {
     expect(openTitle(container)).toBe('Live one')
   })
 
-  it('the head: Logs, the count, a labelled search field and a More menu: Export all, Logging settings, a rule, Delete all', async () => {
+  it('the head: Logs, the count, a labelled search field and a More menu: Export all, Transcripts settings, a rule, Delete all', async () => {
     const { container } = await mount(<GlobalLogsView />)
-    expect(container.textContent).toContain('Logs')
+    expect(container.textContent).toContain('Transcripts')
     expect(byId(container, 'logs-count')?.textContent).toBe('4 conversations')
     const box = searchBox(container)
     expect(box.placeholder).toBe('Search')
@@ -275,17 +278,17 @@ describe('GlobalLogsView: the conversations', () => {
     await click(more)
     expect(menuItem('Delete all')).toBeTruthy()
     const rows = Array.from(byId(document.body, 'logs-menu')!.querySelectorAll('[role="menuitem"], [role="separator"]')).map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim()))
-    expect(rows).toEqual(['Export all', 'Logging settings', '---', 'Delete all'])
+    expect(rows).toEqual(['Export all', 'Transcripts settings', '---', 'Delete all'])
   })
 
-  it('Logging settings opens Settings on General at the Logs group (the app:openSettings link), and closes the menu', async () => {
+  it('Transcripts settings opens Settings on General at the Logs group (the app:openSettings link), and closes the menu', async () => {
     const { container } = await mount(<GlobalLogsView />)
     const heard: unknown[] = []
     const listen = (e: Event) => { heard.push((e as CustomEvent).detail) }
     window.addEventListener('app:openSettings', listen)
     try {
       await click(container.querySelector('[data-testid="logs-more"]')!)
-      await click(menuItem('Logging settings')!)
+      await click(menuItem('Transcripts settings')!)
     } finally {
       window.removeEventListener('app:openSettings', listen)
     }
@@ -324,6 +327,14 @@ describe('GlobalLogsView: the conversations', () => {
     expect(conversationsFn).toHaveBeenCalledWith({ by: 'recent', key: dayKey(OLD_TS), limit: 5 })
     expect(old.querySelectorAll('[data-testid="log-conversation"]')).toHaveLength(1)
     expect(fold.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('an open group whose rows are on their way shows the waiting line in its place: an edge that says Loading', async () => {
+    groupsFn.mockResolvedValue({ building: false, groups: [{ key: dayKey(TODAY_TS), name: null, count: 3, live: 0, lastTs: TODAY_TS }] })
+    conversationsFn.mockImplementation(() => new Promise(() => {}))
+    const { container } = await mount(<GlobalLogsView />)
+    await act(async () => { await wait(330) })
+    { const w = container.querySelector('[data-testid="logs-group-wait"]')!; expect(w.getAttribute('data-wait-form')).toBe('edge'); expect(w.querySelector('output')!.textContent).toBe('Loading') }
   })
 
   it('a group shows its newest five and a More fold with the rest; More reads the page after the last row', async () => {
@@ -396,12 +407,29 @@ describe('GlobalLogsView: the conversations', () => {
 })
 
 describe('GlobalLogsView: states', () => {
-  it('while the build runs: grey bars, no spinner, no words', async () => {
+  it('while the build runs: the waiting line (the part draws nothing for its first 300 ms)', async () => {
     groupsFn.mockResolvedValue({ building: true, groups: [] })
     const { container } = await mount(<GlobalLogsView />)
-    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-list-wait"]')).toBeTruthy()
     expect(container.textContent).not.toMatch(/No conversations yet|Loading|loading|Could not load/)
+    await act(async () => { await wait(330) })
+    { const w = container.querySelector('[data-testid="logs-list-wait"]')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('output')!.textContent).toBe('Building list') }
+    { const w = container.querySelector('[data-testid="logs-page-wait"]')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('output')!.textContent).toBe('Loading') }
     expect(container.querySelector('[data-testid="chat-transcript"]')).toBeFalsy()
+  })
+
+  it('while the list is first read: the waiting line says Loading (its other word, Building list, is the build above)', async () => {
+    groupsFn.mockImplementation(() => new Promise(() => {}))
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-list-wait"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-list-wait"] .wt-light')).toBeNull()
+    expect(container.textContent).not.toMatch(/No conversations yet|Loading|Could not load/)
+    await act(async () => { await wait(330) })
+    const w = container.querySelector('[data-testid="logs-list-wait"]')!
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.querySelector('.wt-light')).not.toBeNull()
+    expect(w.querySelector('output')!.textContent).toBe('Loading')
+    expect(container.querySelector('[data-testid="logs-page-wait"] output')!.textContent).toBe('Loading')
   })
 
   it('when the build ends the list is read again and opens on the latest', async () => {
@@ -444,10 +472,10 @@ describe('GlobalLogsView: states', () => {
     expect(live.textContent).toContain('Live one')
   })
 
-  it('logging off: "Logging is off" and Turn on, which saves the setting', async () => {
+  it('logging off: "Indexing is off" and Turn on, which saves the setting', async () => {
     loggingEnabled = false
     const { container } = await mount(<GlobalLogsView />)
-    expect(container.textContent).toContain('Logging is off')
+    expect(container.textContent).toContain('Indexing is off')
     expect(groupsFn).not.toHaveBeenCalled()
     await click(button(container, 'Turn on')!)
     expect(updateSettings).toHaveBeenCalledWith({ loggingEnabled: true })
@@ -609,6 +637,18 @@ describe('GlobalLogsView: the page\'s Export all, a rename, and the places Resum
     expect(arg.names.claude).toBe('Claude')
     // the count of what it wrote (the mock answers 3), which stays until it is dismissed or the next press
     expect(byId(container, 'logs-flash')?.textContent).toBe('3 saved')
+  })
+
+  it('while Export all runs the line runs along the head, at once, and says Exporting to a reader alone; the menu says nothing of it', async () => {
+    exportConversation.mockReturnValueOnce(new Promise(() => {}))
+    const { container } = await mount(<GlobalLogsView />)
+    await click(container.querySelector('[data-testid="logs-more"]')!)
+    await click(menuItem('Export all')!)
+    const w = container.querySelector('[data-testid="logs-export-wait"]')!
+    expect(w.getAttribute('data-wait-form')).toBe('edge')
+    expect(w.querySelector('.wt-light')).not.toBeNull()
+    expect(w.querySelector('output')!.className).toMatch(/\bsr-only\b/)
+    expect(w.querySelector('output')!.textContent).toBe('Exporting')
   })
 
   it('Export all says how many it saved with thousands apart, and the count stays (the clock does not take it)', async () => {
@@ -1051,13 +1091,15 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     title: 'Finished yesterday', live: false, snippet: `a ${O}needle${C} here`, ...over,
   })
 
-  it('a search typed while the build runs is not read: grey bars, never "No matches"; it is read when the build ends', async () => {
+  it('a search typed while the build runs is not read: the waiting line, never "No matches"; it is read when the build ends', async () => {
     groupsFn.mockResolvedValueOnce({ building: true, groups: [] })
     search.mockResolvedValue([hit()])
     const { container } = await mount(<GlobalLogsView />)
     await typeInto(searchBox(container), 'needle')
     expect(search).not.toHaveBeenCalled()
-    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-search-wait"]')).toBeTruthy()
+    await act(async () => { await wait(330) })
+    { const w = container.querySelector('[data-testid="logs-search-wait"]')!; expect(w.getAttribute('data-wait-form')).toBe('column'); expect(w.querySelector('output')!.textContent).toBe('Searching') }
     expect(container.textContent).not.toContain('No matches')
     // the build ends: the list is read again, and the search with it
     await act(async () => { push({ sessionId: '', configId: null, count: 0, built: true }); await wait(40) })
@@ -1080,11 +1122,11 @@ describe('GlobalLogsView: while the one-time build runs, and when it fails', () 
     expect(container.textContent).toContain('No matches')
   })
 
-  it('a build that stopped on an error is "Could not load" with Retry, not grey bars for good; Retry builds again', async () => {
+  it('a build that stopped on an error is "Could not load" with Retry, not the waiting line for good; Retry builds again', async () => {
     groupsFn.mockResolvedValueOnce({ building: true, failed: true, groups: [] })
     const { container } = await mount(<GlobalLogsView />)
     expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent' }) // a plain read never asks for a new build
-    expect(container.querySelector('[data-testid="logs-list"] .lg-skel')).toBeFalsy()
+    expect(container.querySelector('[data-testid="logs-list"] [data-testid="logs-list-wait"]')).toBeFalsy()
     expect(container.querySelector('[data-testid="logs-state"]')?.textContent).toContain('Could not load')
     await click(button(container, 'Retry')!)
     expect(groupsFn).toHaveBeenLastCalledWith({ by: 'recent', retry: true })
@@ -1708,5 +1750,163 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
     expect(conversationFn).toHaveBeenLastCalledWith({ conversationId: 3 })
     expect(chip(container, 'tools').textContent).toBe('Tools')
     expect(facts(container)).toEqual([])
+  })
+})
+
+// WAIT42 PR 4 (#823): the list says how far the build is, and the page says when Transcripts does not answer.
+// The state is the Services row's own (the title bar's feed reads it from main's push); the page asks for nothing new.
+import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
+import type { ServiceHealth } from '../../../src/shared/service-health'
+import { createInitialHealth } from '../../../src/shared/service-health'
+
+describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
+  const buildingAnswer = (done: number, total: number) => ({ ...recentGroups(), building: true, done, total })
+  /** The page mounted with its timers on a fake clock (mount() waits on real ones): `tick` moves it, and no test waits for the refresh. */
+  const mountOnFakeClock = async (el: React.ReactElement) => {
+    // the waiting part reads the clock for the moments it changes at, so Date moves with the timers
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    roots.push(() => { root.unmount(); container.remove(); vi.useRealTimers() })
+    await act(async () => { root.render(el) })
+    await tick(40)
+    return { container }
+  }
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+  it('while the list builds: Building list, the count in sessions, and the groups it has beneath it', async () => {
+    groupsFn.mockResolvedValue(buildingAnswer(339, 1380))
+    const { container } = await mount(<GlobalLogsView />)
+    await act(async () => { await wait(330) })
+    const w = container.querySelector('[data-testid="logs-list-wait"]')!
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.querySelector('output')!.textContent).toBe('Building list')
+    expect(w.querySelector('[data-wait-number]')!.textContent).toBe('339 of 1,380 sessions')
+    // the groups the answer holds are listed under it, in the list, and the line is the one wait of the page's list
+    expect(allById(container, 'log-group').length).toBeGreaterThan(0)
+    expect(container.querySelectorAll('[data-testid="logs-list-wait"]')).toHaveLength(1)
+    expect(w.compareDocumentPosition(allById(container, 'log-group')[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('a push of the build\'s count moves the number at once, and the list is read again at the refresh', async () => {
+    groupsFn.mockResolvedValue(buildingAnswer(339, 1380))
+    const { container } = await mountOnFakeClock(<GlobalLogsView />)
+    await tick(330)
+    const reads = groupsFn.mock.calls.length
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 800, total: 1380 } }); await vi.advanceTimersByTimeAsync(20) })
+    expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('800 of 1,380 sessions')
+    expect(groupsFn.mock.calls.length).toBe(reads)
+    groupsFn.mockResolvedValue(buildingAnswer(900, 1380))
+    // just short of the refresh nothing is read again; at it the list is
+    await tick(LIST_REFRESH_MS - 100)
+    expect(groupsFn.mock.calls.length).toBe(reads)
+    await tick(160)
+    expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+    expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('900 of 1,380 sessions')
+  })
+
+  // The worker's real shape while it builds: the groups read so far, each with its count now (transcripts-db.ts conversationGroups).
+  it('a group appears as soon as the list has read it, its count rises at the next read, and it opens as it does once built', async () => {
+    const earlier = (count: number) => ({ building: true, done: count, total: 1380, groups: [{ key: 'earlier', name: null, count, live: 0, lastTs: OLD_TS }] })
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent' ? earlier(215) : { building: true, done: 215, total: 1380, groups: [] }))
+    const { container } = await mountOnFakeClock(<GlobalLogsView />)
+    await tick(330)
+    const countOfEarlier = () => byId(container, 'log-group-earlier')?.querySelector('.lg-c')?.textContent
+    expect(countOfEarlier()).toBe('215')
+    expect(container.querySelector('[data-testid="logs-list-wait"] [data-wait-number]')!.textContent).toBe('215 of 1,380 sessions')
+    groupsFn.mockImplementation(async ({ by }: { by: string }) => (by === 'recent' ? earlier(400) : { building: true, done: 400, total: 1380, groups: [] }))
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, building: { done: 400, total: 1380 } }); await vi.advanceTimersByTimeAsync(LIST_REFRESH_MS + 60) })
+    expect(countOfEarlier()).toBe('400')
+    // it opens as it does once built: Earlier is the way to Dates
+    await act(async () => { byId(container, 'log-group-earlier')!.click(); await vi.advanceTimersByTimeAsync(30) })
+    expect(groupsFn).toHaveBeenLastCalledWith({ by: 'dates' })
+  })
+
+  it('a list that is built carries no count, and a failed build keeps its Retry', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    groupsFn.mockResolvedValue({ building: true, failed: true, groups: [] })
+    await act(async () => { push({ sessionId: '', configId: null, count: 0, conversationId: null, built: true }); await wait(40) })
+    expect(container.textContent).toContain('Could not load')
+    expect(button(container, 'Retry')).toBeTruthy()
+  })
+})
+
+describe('GlobalLogsView: Transcripts not answering (WAIT42 PR 4)', () => {
+  const logging = (state: ServiceHealth['state'], over: Partial<ServiceHealth> = {}): ServiceHealth =>
+    ({ ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state, pid: 4242, ...over })
+  const say = async (state: ServiceHealth['state'], over: Partial<ServiceHealth> = {}) => {
+    await act(async () => { useTitleStatusStore.setState({ snap: { capturedAt: 1, services: [logging(state, over)], log: [] } }); await wait(20) })
+  }
+  const restart = vi.fn().mockResolvedValue({ ok: true })
+  beforeEach(() => {
+    restart.mockClear()
+    ;(globalThis as any).window.electronAPI.serviceHealth = { restart }
+  })
+  afterEach(() => { useTitleStatusStore.setState({ snap: null }) })
+
+  it('says Transcripts not answering in the amber line, whole, with one action: Restart', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    const w = container.querySelector('[data-testid="logs-list-wait"]') as HTMLElement
+    expect(w.getAttribute('data-wait-form')).toBe('column')
+    expect(w.getAttribute('data-s')).toBe('stuck')
+    expect(w.querySelector('output')!.textContent).toBe('Transcripts not answering')
+    // drawn at once (a known state), with no light travelling
+    expect(w.querySelector('[data-testid="wait-action"]')!.textContent).toBe('Restart')
+    // the page's other waits and failures are not said beside it
+    expect(container.querySelector('[data-testid="logs-page-wait"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/Could not load|No conversations yet|Building list/)
+    expect(allById(container, 'log-group')).toHaveLength(0)
+  })
+
+  it('Restart restarts Transcripts and nothing else', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    await click(container.querySelector('[data-testid="logs-list-wait"] [data-testid="wait-action"]')!)
+    expect(restart).toHaveBeenCalledTimes(1)
+    expect(restart).toHaveBeenCalledWith('logging')
+  })
+
+  it('after the press it says Restarting transcripts, the light travelling, with no action', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    await say('restarting')
+    await act(async () => { await wait(330) })
+    const w = container.querySelector('[data-testid="logs-list-wait"]') as HTMLElement
+    expect(w.getAttribute('data-s')).toBe('work')
+    expect(w.querySelector('output')!.textContent).toBe('Restarting transcripts')
+    expect(w.querySelector('[data-testid="wait-action"]')).toBeNull()
+    expect(w.querySelector('.wt-light')).not.toBeNull()
+  })
+
+  it('when it listens again the list is read again and the groups come back', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    expect(allById(container, 'log-group')).toHaveLength(0)
+    const reads = groupsFn.mock.calls.length
+    await say('restarting')
+    await say('listening')
+    await act(async () => { await wait(60) })
+    expect(groupsFn.mock.calls.length).toBeGreaterThan(reads)
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    expect(allById(container, 'log-group').length).toBeGreaterThan(0)
+  })
+
+  it('a service that listens, or is not read yet, changes nothing of the page', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    await say('listening')
+    expect(container.querySelector('[data-testid="logs-list-wait"]')).toBeNull()
+    expect(allById(container, 'log-group').length).toBeGreaterThan(0)
+  })
+
+  it('chips and search stay usable beside it', async () => {
+    const { container } = await mount(<GlobalLogsView />)
+    await say('not-answering', { silentSince: 1_000 })
+    expect(button(container, 'Projects')).toBeTruthy()
+    expect(searchBox(container)).toBeTruthy()
+    expect((searchBox(container) as HTMLInputElement).disabled).toBe(false)
   })
 })

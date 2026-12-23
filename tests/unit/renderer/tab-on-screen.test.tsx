@@ -382,7 +382,7 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
       layer: <BroadcastChooser label="Review" listed={['s1', 's2']} pressedId="s1" onAnswer={onAnswer} />,
       acted: () => onAnswer.mock.calls.length,
     })
-    expect(onAnswer).toHaveBeenCalledWith(['s1', 's2'])
+    expect(onAnswer).toHaveBeenCalledWith({ ids: ['s1', 's2'], side: 'all' })
   })
 
   // 2.1.3-beta.38 (lane MENU38): the terminal's menu is the one menu part,

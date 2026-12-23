@@ -14,7 +14,7 @@ import { resolve } from 'node:path'
 
 import { ItemMenu, type MenuEntry } from '../../../src/renderer/components/ui/ItemMenu'
 import { configMenu, dockRowMenu, groupMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
-import { remoteResumableMenu } from '../../../src/renderer/components/sidebar/RemoteResumableSection'
+import { leftRunningMenu } from '../../../src/renderer/components/sidebar/LeftRunningSection'
 import { sessionMenu, type SessionMenuView } from '../../../src/renderer/components/sidebar/SessionContextMenu'
 import type { SwitchRow } from '../../../src/renderer/components/switch-account/model'
 
@@ -210,16 +210,20 @@ describe("the sidebar's other menus: each press runs its one handler", () => {
     expect(onHide).toHaveBeenCalledTimes(1)
   })
 
-  it('8 Resume and Remove; a refused Resume runs nothing', async () => {
-    const onResume = vi.fn(); const onRemove = vi.fn()
-    await mount(remoteResumableMenu({ config: 'paired', onResume, onRemove }))
-    await press('Resume')
-    await mount(remoteResumableMenu({ config: 'paired', onResume, onRemove }))
+  it('8 the card\'s own press and Remove, by state; a refused press runs nothing', async () => {
+    const onPress = vi.fn(); const onRemove = vi.fn()
+    await mount(leftRunningMenu({ config: 'paired', press: 'open', onPress, onRemove }))
+    await press('Open')
+    await mount(leftRunningMenu({ config: 'paired', press: 'open', onPress, onRemove }))
     await press('Remove')
-    await mount(remoteResumableMenu({ config: 'deleted', onResume, onRemove }))
-    await press('Resume')
-    expect(onResume).toHaveBeenCalledTimes(1)
+    await mount(leftRunningMenu({ config: 'deleted', press: 'open', onPress, onRemove }))
+    await press('Open')
+    expect(onPress).toHaveBeenCalledTimes(1)
     expect(onRemove).toHaveBeenCalledTimes(1)
+    // The words of the other presses: Continue (Ended), Try now (Unreachable, Needs Check); none while Checking.
+    expect(leftRunningMenu({ config: 'paired', press: 'continue', onPress, onRemove }).map((e: any) => e.label)).toEqual(['Continue', 'Remove'])
+    expect(leftRunningMenu({ config: 'paired', press: 'try', onPress, onRemove }).map((e: any) => e.label)).toEqual(['Try now', 'Remove'])
+    expect(leftRunningMenu({ config: 'paired', press: null, onPress, onRemove }).map((e: any) => e.label)).toEqual(['Remove'])
   })
 
   it('9 Config… and Section…', async () => {

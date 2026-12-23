@@ -165,19 +165,40 @@ describe('liveIdentityUsage (usage track MP5)', () => {
     }
   })
 
-  // 2.1.3-beta.25 plan phase 2: a Codex session on
-  // another machine runs on that machine's own sign-in, so it is counted under
-  // no account of this computer: not the default's, nor one a record names.
-  it('a Codex session on another machine is counted under no account of this computer', () => {
+  // 2.1.3-beta.42 (PARI42 PR 5, D37): one counting rule. A Claude Code session on another machine is counted under the account
+  // it runs on (its email names it); a Codex session on another machine is counted under the account it runs on too: the one its
+  // record names, in whose own folder there it runs. One that names none runs on the machine's own sign-in, which no account of
+  // this computer is (as a Claude Code one with no email), so it is counted under none: never the default's.
+  it('a Codex session on another machine is counted as a Claude Code one is: under the account it runs on, and under none on the machine\'s own sign-in', () => {
     const out = liveIdentityUsage([
       codex({ sessionType: 'ssh', usageBuckets: cxBuckets(90, 90) } as Partial<Session>),
-      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 70) } as Partial<Session>),
       claude('b@x.com', { rateLimitCurrent: 1 }),
     ], profiles, aliases, overrides, snapshot)
-    expect(out.map((i) => i.name)).toEqual(['Bravo'])
-    // The same session on this computer is the default's, as before.
+    expect(out.map((i) => i.name)).toEqual(['Bravo', 'Dee'])
+    const dee = out.find((i) => i.name === 'Dee')!
+    expect(dee.count).toBe(1)
+    expect(dee.groups.map((g) => g.providerId)).toEqual(['codex'])
+    expect(dee.groups[0].buckets.map((b) => [b.label, b.percent])).toEqual([['5h', 80], ['Weekly', 70]])
+    // Two sessions on one account, here and there, are one pill: the worst of the two (the rule of the footer, whichever the place).
+    const both = liveIdentityUsage([
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-3', usageBuckets: cxBuckets(80, 70) } as Partial<Session>),
+      codex({ sessionType: 'local', providerAccountId: 'cx-3', usageBuckets: cxBuckets(30, 90) } as Partial<Session>),
+    ], profiles, aliases, overrides, snapshot)
+    expect(both.map((i) => [i.name, i.count])).toEqual([['Dee', 2]])
+    expect(both[0].groups[0].buckets.map((b) => [b.label, b.percent])).toEqual([['5h', 80], ['Weekly', 90]])
+    // The same session on this computer, with no account named, is the default's, as before.
     const here = liveIdentityUsage([codex({ sessionType: 'local', usageBuckets: cxBuckets(90, 90) } as Partial<Session>)], profiles, aliases, overrides, snapshot)
     expect(here.map((i) => [i.name, i.count])).toEqual([['Ann', 1]])
+  })
+
+  it('a Codex session on another machine whose account this computer does not list, or lists as another provider\'s, is counted under none', () => {
+    const out = liveIdentityUsage([
+      codex({ sessionType: 'ssh', providerAccountId: 'cx-unlisted', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+      // A Claude Code account's id is not a Codex account's.
+      codex({ sessionType: 'ssh', providerAccountId: 'cl-1', usageBuckets: cxBuckets(80, 80) } as Partial<Session>),
+    ], profiles, aliases, overrides, snapshot)
+    expect(out).toEqual([])
   })
 
   it('two Codex accounts with nothing reported: "per token" only when both are; "no reading" when neither will report; none while one still may', () => {
@@ -475,7 +496,9 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
     const still = dee.querySelector('[data-testid="rate-limit-no-reading"]') as HTMLElement
     expect(still).not.toBeNull()
     expect(still.querySelector('.statusline-pending-track')).toBeNull()
-    expect(still.title).toMatch(/no reading since/)
+    // PARI42 PR 2: it says Not read, with no bar and no percent.
+    expect(still.title).toMatch(/Not read, reset /)
+    expect(still.textContent).toMatch(/Not read$/)
     expect(Array.from(dee.querySelectorAll('[role="progressbar"][aria-valuenow]')).map((b) => b.getAttribute('aria-valuenow'))).toEqual(['40'])
   })
 
@@ -583,11 +606,11 @@ describe('MultiAccountStatusline, one pill per identity (usage track MP5)', () =
   })
 
   // MP5 review S3: a dot's title in the drawn form, no dash.
-  it('a no-reading dot\'s title reads "5h reset <time>, no reading since"', () => {
+  it('a no-reading dot\'s title reads "5h Not read, reset <time>"', () => {
     settings({ footerAccountDisplay: 'dots' })
     const past = new Date(Date.now() - 60_000).toISOString()
     show([codex({ providerAccountId: 'cx-3', usageBuckets: [bucket('5h', 10, { key: 'codex/300:', resetsAt: past })] }), claude('b@x.com', { rateLimitCurrent: 1 })])
-    expect((pillOf('Dee').querySelector('[data-testid="account-usage-dot-no-reading"]') as HTMLElement).title).toBe(`5h reset ${formatResetTime(past)}, no reading since`)
+    expect((pillOf('Dee').querySelector('[data-testid="account-usage-dot-no-reading"]') as HTMLElement).title).toBe(`5h Not read, reset ${formatResetTime(past)}`)
   })
 
   it('two Codex accounts on one identity: one Codex group in the pill, its meters the worst case, its tooltip the method behind it', () => {
@@ -609,7 +632,198 @@ function hexToRgb(hex: string): string {
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
 }
 
+// PARI42 PR 2: the footer says how old each limit is, by the same rule as the strip.
+describe('the footer says how old each limit is', () => {
+  it('a window read three hours ago shows its age; one with no time of its own takes its session\'s', () => {
+    const read = Date.now() - 3 * 3_600_000
+    show([
+      claude('a@x.com', { usageReadAt: read, usageBuckets: [bucket('5h', 10), bucket('Weekly', 20), bucket('Fable', 30, { key: 'weekly:Fable', readingAt: Date.now() - 50 * 3_600_000 })] }),
+      claude('b@x.com', { usageReadAt: Date.now() - 1_000, rateLimitCurrent: 1, rateLimitWeekly: 2 }),
+    ])
+    const ann = pillOf('a@x.com')
+    expect(Array.from(ann.querySelectorAll('[data-testid="rate-limit-age"]')).map((e) => e.textContent)).toEqual(['3h old', '3h old', '2d old'])
+    expect(pillOf('b@x.com').querySelectorAll('[data-testid="rate-limit-age"]')).toHaveLength(0)
+  })
+
+  it('the pill\'s tooltip says the age of an old figure, and so do the dots\' own titles in dots mode; a figure read just now says none', () => {
+    const DASH = String.fromCharCode(0x2014)
+    const MIDDOT = String.fromCharCode(0xb7)
+    const sessions = () => [
+      claude('a@x.com', { usageReadAt: Date.now() - 3 * 3_600_000, usageBuckets: [bucket('5h', 10), bucket('Weekly', 20), bucket('Fable', 30, { key: 'weekly:Fable' })] }),
+      claude('b@x.com', { usageReadAt: Date.now() - 1_000, rateLimitCurrent: 1, rateLimitWeekly: 2 }),
+    ]
+    show(sessions())
+    const lines = pillOf('a@x.com').title.split('\n')
+    expect(lines.filter((l) => l.includes('3h old'))).toHaveLength(3)
+    expect(lines.find((l) => l.startsWith('5h'))).toContain(` ${DASH} 3h old`)
+    expect(pillOf('b@x.com').title).not.toContain('old')
+    act(() => root.render(null))
+    settings({ footerAccountDisplay: 'dots' })
+    show(sessions())
+    // A pill of dots is named by its alias.
+    const dots = Array.from(pillOf('Alpha').querySelectorAll('[data-testid="account-usage-dot"]')) as HTMLElement[]
+    expect(dots.map((d) => d.title)).toEqual([`5h 10% 3h old ${MIDDOT} Weekly 20% 3h old`, 'Fable 30% 3h old'])
+    expect(pillOf('Alpha').title).toContain(`5h ${DASH} 10% ${DASH} 3h old`)
+    expect(Array.from(pillOf('Bravo').querySelectorAll('[data-testid="account-usage-dot"]')).map((d) => (d as HTMLElement).title)).toEqual([`5h 1% ${MIDDOT} Weekly 2%`])
+  })
+
+  it('a footer of dots with a figure that has a time redraws once a minute, so the age in their titles moves', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const spy = vi.spyOn(globalThis, 'setInterval')
+    settings({ footerAccountDisplay: 'dots' })
+    show([claude('a@x.com', { usageReadAt: Date.now() - 9 * 60_000, usageBuckets: [bucket('5h', 10)] }), claude('b@x.com', { usageReadAt: Date.now(), rateLimitCurrent: 1 })])
+    expect(spy.mock.calls.filter((c) => c[1] === 60_000).length).toBe(1)
+    const title = () => (pillOf('Alpha').querySelector('[data-testid="account-usage-dot"]') as HTMLElement).title
+    expect(title()).toBe('5h 10%')
+    act(() => { vi.advanceTimersByTime(2 * 60_000) })
+    expect(title()).toBe('5h 10% 11m old')
+  })
+
+  it('at an equal percent of one window the known time wins, then the newest, whichever session is listed first', () => {
+    const n = Date.now()
+    const at = future(2)
+    const read = (ago: number) => bucket('Weekly', 40, { resetsAt: at, readingAt: n - ago })
+    const unknown = bucket('Weekly', 40, { resetsAt: at, timeUnknown: true })
+    expect(preferBucket(read(3 * 3_600_000), read(1_000), n)).toBe(true)
+    expect(preferBucket(read(1_000), read(3 * 3_600_000), n)).toBe(false)
+    expect(preferBucket(unknown, read(3 * 3_600_000), n)).toBe(true)
+    expect(preferBucket(read(3 * 3_600_000), unknown, n)).toBe(false)
+    // A higher percent still decides first, whatever the times.
+    expect(preferBucket(bucket('Weekly', 40, { resetsAt: at, readingAt: n - 1_000 }), bucket('Weekly', 41, { resetsAt: at, readingAt: n - 3 * 3_600_000 }), n)).toBe(true)
+    const idle = claude('a@x.com', { usageReadAt: n - 3 * 3_600_000, usageBuckets: [bucket('Weekly', 40, { resetsAt: at })] })
+    const busy = claude('a@x.com', { usageReadAt: n - 1_000, usageBuckets: [bucket('Weekly', 40, { resetsAt: at })] })
+    const stale = claude('a@x.com', { usageTimeUnknown: true, usageBuckets: [bucket('Weekly', 40, { resetsAt: at })] })
+    for (const sessions of [[idle, busy], [busy, idle], [stale, idle, busy], [idle, busy, stale], [busy, stale, idle]]) {
+      const out = liveIdentityUsage(sessions, profiles, aliases, overrides, snapshot, n)
+      expect(out[0].groups[0].buckets.map((b) => [b.percent, b.readingAt, b.timeUnknown])).toEqual([[40, n - 1_000, undefined]])
+    }
+  })
+
+  it('a footer with a limit on it redraws once a minute, so the age moves; one with none starts no such timer', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const spy = vi.spyOn(globalThis, 'setInterval')
+    show([claude('a@x.com', { usageReadAt: Date.now() - 9 * 60_000, rateLimitCurrent: 5 }), claude('b@x.com', { usageReadAt: Date.now(), rateLimitCurrent: 1 })])
+    expect(spy.mock.calls.filter((c) => c[1] === 60_000).length).toBe(1)
+    expect(container.querySelectorAll('[data-testid="rate-limit-age"]')).toHaveLength(0)
+    act(() => { vi.advanceTimersByTime(2 * 60_000) })
+    expect(Array.from(container.querySelectorAll('[data-testid="rate-limit-age"]')).map((e) => e.textContent)).toEqual(['11m old'])
+    spy.mockClear()
+    show([claude('a@x.com', {}), claude('b@x.com', {})])
+    expect(spy.mock.calls.filter((c) => c[1] === 60_000).length).toBe(0)
+  })
+})
+
+describe('the statusline subscription stamps the time a status came (PARI42 PR 2)', () => {
+  const run = (ticks: Array<Record<string, unknown>>) => {
+    let cb: ((d: unknown) => void) | null = null
+    ;(window as any).electronAPI = { statusline: { onUpdate: (fn: (d: unknown) => void) => { cb = fn; return () => { cb = null } } } }
+    act(() => { root.render(null) })
+    useSessionStore.setState({ sessions: [{ id: 's-time', label: 'a', status: 'idle', provider: 'claude' } as Session] })
+    const Host: React.FC = () => { useStatuslineSubscription('s-time'); return null }
+    act(() => { root.render(<Host />) })
+    for (const t of ticks) act(() => { cb!({ sessionId: 's-time', ...t }) })
+    return useSessionStore.getState().sessions[0] as Session & { usageReadAt?: number; usageTimeUnknown?: boolean }
+  }
+
+  it('a status with windows is stamped with the time it came', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    expect(run([{ rateLimitCurrent: 10 }]).usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
+  })
+
+  it('a status with none leaves the stamp as it was', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const first = Date.now()
+    vi.setSystemTime(first + 5 * 60_000)
+    expect(run([{ rateLimitCurrent: 10 }, { model: 'm' }, { usageBuckets: [] }]).usageReadAt).toBe(first + 5 * 60_000)
+    vi.setSystemTime(first + 99 * 60_000)
+    expect(useSessionStore.getState().sessions[0].usageReadAt).toBe(first + 5 * 60_000)
+  })
+
+  it('windows main marks as of a time not known are not stamped, and a later status with a time clears the mark', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const s = run([{ rateLimitCurrent: 10, windowsTimeUnknown: true }])
+    expect(s.usageReadAt).toBeUndefined()
+    expect(s.usageTimeUnknown).toBe(true)
+    const again = run([{ rateLimitCurrent: 10, windowsTimeUnknown: true }, { rateLimitCurrent: 12 }])
+    expect(again.usageTimeUnknown).toBeUndefined()
+    expect(again.usageReadAt).toBe(Date.parse('2026-12-20T12:00:00.000Z'))
+  })
+
+  it('extra usage is stamped with the time it came, or the time main says it was read; a status with none leaves the stamp', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const extra = { enabled: true, utilization: 25, usedUsd: 5, limitUsd: 20 }
+    const readAt = Date.now() - 3 * 3_600_000
+    expect((run([{ rateLimitExtra: extra }]) as { rateLimitExtraAt?: number }).rateLimitExtraAt).toBe(Date.now())
+    expect((run([{ rateLimitExtra: extra, rateLimitExtraAt: readAt }]) as { rateLimitExtraAt?: number }).rateLimitExtraAt).toBe(readAt)
+    expect((run([{ rateLimitExtra: extra, rateLimitExtraAt: readAt }, { model: 'm' }]) as { rateLimitExtraAt?: number }).rateLimitExtraAt).toBe(readAt)
+  })
+
+  it('a status that says when its reading was made is stamped with that time, and not with the time it came', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const wasAt = Date.now() - 20 * 3_600_000
+    // A resumed conversation's rollout is read from its start: the last reading in it can be a day old.
+    expect(run([{ rateLimitCurrent: 10, rateLimitsAt: wasAt }]).usageReadAt).toBe(wasAt)
+    // A window with no time of its own takes it when stored, and the session's own figures have none to take.
+    const withBuckets = run([{ usageBuckets: [bucket('5h', 10)], rateLimitsAt: wasAt }])
+    expect(withBuckets.usageBuckets!.map((b) => b.readingAt)).toEqual([wasAt])
+    expect(withBuckets.usageReadAt).toBeUndefined()
+    // Not a time: the time it came.
+    expect(run([{ rateLimitCurrent: 10, rateLimitsAt: 'soon' }]).usageReadAt).toBe(Date.now())
+  })
+
+  // The rule of a window's time (usage-labels.ts withWindowTime): its own time or mark first; the status's only for a
+  // window with none; and with no time of the status either, the mark that it is not known.
+  it('buckets main gave a time or a mark of their own keep it; buckets with neither take the time the status came, or the mark when that is not known', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const now = Date.now()
+    const times = (s: Session) => (s.usageBuckets ?? []).map((b) => [b.label, b.readingAt, b.timeUnknown])
+    const own = run([{ usageBuckets: [bucket('5h', 10, { readingAt: 5 }), bucket('Weekly', 20, { timeUnknown: true }), bucket('Fable', 30)] }])
+    expect(times(own)).toEqual([['5h', 5, undefined], ['Weekly', undefined, true], ['Fable', now, undefined]])
+    expect(own.usageReadAt).toBeUndefined()
+    expect(times(run([{ usageBuckets: [bucket('Fable', 30)], windowsTimeUnknown: true }]))).toEqual([['Fable', undefined, true]])
+  })
+
+  it('a later status\'s time is never laid over the windows of an earlier one: the windows stored at one time keep it, the session\'s own figures take the later', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-20T12:00:00.000Z'))
+    const first = Date.now()
+    let cb: ((d: unknown) => void) | null = null
+    ;(window as any).electronAPI = { statusline: { onUpdate: (fn: (d: unknown) => void) => { cb = fn; return () => { cb = null } } } }
+    act(() => { root.render(null) })
+    useSessionStore.setState({ sessions: [{ id: 's-later', label: 'a', status: 'idle', provider: 'claude' } as Session] })
+    const Host: React.FC = () => { useStatuslineSubscription('s-later'); return null }
+    act(() => { root.render(<Host />) })
+    act(() => { cb!({ sessionId: 's-later', usageBuckets: [bucket('Fable', 30)] }) })
+    vi.setSystemTime(first + 3 * 3_600_000)
+    act(() => { cb!({ sessionId: 's-later', rateLimitCurrent: 61 }) })
+    const s = useSessionStore.getState().sessions[0] as Session & { usageReadAt?: number }
+    expect(s.usageBuckets!.map((b) => b.readingAt)).toEqual([first])
+    expect(s.usageReadAt).toBe(first + 3 * 3_600_000)
+  })
+})
+
 // ------------------------------------------------ the statusline subscription --
+
+describe('a helper tab whose session is not on the account its machine names now', () => {
+  it('counts nothing under the address the start read once main says no account is named', () => {
+    let cb: ((d: unknown) => void) | null = null
+    ;(window as any).electronAPI = { statusline: { onUpdate: (fn: (d: unknown) => void) => { cb = fn; return () => { cb = null } } } }
+    useSessionStore.setState({ sessions: [{ id: 's-other', label: 'a', status: 'idle', provider: 'claude', sessionType: 'ssh', profileId: 'p2' } as Session] })
+    const Host: React.FC = () => { useStatuslineSubscription('s-other'); return null }
+    act(() => { root.render(<Host />) })
+    const count = () => liveIdentityUsage(useSessionStore.getState().sessions, profiles, aliases, overrides, snapshot)
+    act(() => { cb!({ sessionId: 's-other', accountEmail: 'b@x.com', rateLimitCurrent: 9 }) })
+    expect(count().map((i) => [i.email, i.count])).toEqual([['b@x.com', 1]])
+    act(() => { cb!({ sessionId: 's-other', remoteAccountNotShown: 'other-account', rateLimitCurrent: 9, rateLimitWeekly: 40 }) })
+    expect(count()).toEqual([])
+  })
+})
 
 describe('useStatuslineSubscription carries the reading time and D3 (usage track MP5)', () => {
   it('copies usageUnavailable onto the session', () => {

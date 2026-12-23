@@ -34,6 +34,7 @@ import { readCodexRolloutLine } from './logging/codex-rollout-normalizer'
 import { stripSpoofableText } from '../shared/safe-text'
 import { redactSecrets } from './hooks/hook-payload-redactor'
 import type { FileHandle } from 'node:fs/promises'
+import type { ProviderInsightsOperations } from './providers/core'
 import { promptDataBlock, promptDataMark, promptDataText } from './insights-cross-account'
 import type { InsightsData, KpiMetric } from '../shared/types'
 import {
@@ -146,17 +147,8 @@ export function isCodexInsightsRunFolder(cwd: string, runsParent: string | null,
   return api.basename(dir).startsWith(CODEX_INSIGHTS_RUN_PREFIX) && api.basename(api.dirname(dir)) === CODEX_INSIGHTS_RUNS_DIRNAME
 }
 
-/** The sandbox a turn ran in, from its turn_context: 'read-only', another
- *  mode, or null when the record does not say. */
-function sandboxOf(payload: Record<string, unknown>): string | null {
-  const sp = payload.sandbox_policy
-  if (typeof sp === 'string') return sp
-  if (isObject(sp)) {
-    const t = typeof sp.type === 'string' ? sp.type : typeof sp.mode === 'string' ? sp.mode : null
-    return t
-  }
-  return null
-}
+/** The sandbox a turn ran in, from its turn_context, as Codex's package reads its own record (its Insights port). */
+export type CodexTurnSandbox = ProviderInsightsOperations['turnSandbox']
 
 /** A tool output's text, and its own success flag when it carries one. */
 function outputOf(payload: Record<string, unknown>): { text: string; success?: boolean } {
@@ -281,7 +273,7 @@ const READER_TYPES = new Set(['function_call', 'custom_tool_call', 'local_shell_
  * `end` returns null for a session left out or one with no session_meta.
  * Never throws.
  */
-export function codexSessionReader(excluded: (cwd: string) => boolean): { push(line: string): boolean; end(): CodexSessionFacts | null } {
+export function codexSessionReader(excluded: (cwd: string) => boolean, turnSandbox: CodexTurnSandbox): { push(line: string): boolean; end(): CodexSessionFacts | null } {
   const s = emptyCodexSession()
   let meta = false
   let out = false
@@ -318,7 +310,7 @@ export function codexSessionReader(excluded: (cwd: string) => boolean): { push(l
     }
     if (!p) return true
     if (rec.type === 'turn_context') {
-      const mode = sandboxOf(p)
+      const mode = turnSandbox(p)
       if (mode) sawModes.push(mode)
       return true
     }
@@ -391,8 +383,8 @@ export function codexSessionReader(excluded: (cwd: string) => boolean): { push(l
 }
 
 /** codexSessionReader over lines already in hand. */
-export function codexSessionFromLines(lines: Iterable<string>, excluded: (cwd: string) => boolean): CodexSessionFacts | null {
-  const reader = codexSessionReader(excluded)
+export function codexSessionFromLines(lines: Iterable<string>, excluded: (cwd: string) => boolean, turnSandbox: CodexTurnSandbox): CodexSessionFacts | null {
+  const reader = codexSessionReader(excluded, turnSandbox)
   for (const line of lines) if (!reader.push(line)) break
   return reader.end()
 }
@@ -428,6 +420,7 @@ async function readSessionFile(
   maxBytes: number,
   maxLineBytes: number,
   excluded: (cwd: string) => boolean,
+  turnSandbox: CodexTurnSandbox,
   state: SessionsReadState,
 ): Promise<{ session: CodexSessionFacts | null; skippedLines: number; notTheFile: boolean; ownRun: boolean }> {
   let handle: FileHandle
@@ -443,7 +436,7 @@ async function readSessionFile(
     const out = excluded(cwd)
     ownRun = out && chunks <= 1
     return out
-  })
+  }, turnSandbox)
   let stream: fs.ReadStream | null = null
   let partial = ''
   let skipping = false
@@ -565,7 +558,7 @@ export interface CodexSessionsRead extends CodexWalkLinks {
   timedOut: boolean
 }
 
-type SessionsReadOpts = { runsParent: string | null; now?: number; windowDays?: number; maxSessions?: number; maxTotalBytes?: number; maxLineBytes?: number; timeLimitMs?: number }
+type SessionsReadOpts = { runsParent: string | null; turnSandbox: CodexTurnSandbox; now?: number; windowDays?: number; maxSessions?: number; maxTotalBytes?: number; maxLineBytes?: number; timeLimitMs?: number }
 
 /** Reads the account's recent sessions (see the module comment): newest
  *  first, each whole, until the next would pass what is left of the byte
@@ -625,14 +618,14 @@ async function readSessionsWithin(sessionsDir: string, opts: SessionsReadOpts, s
       // spends none of the limit, so its first chunk is read before the read
       // stops: an own run told there is passed over, and anything else stops
       // the read here, with what that chunk held set aside (not read).
-      const peek = await readSessionFile(f, Math.min(size, SESSION_READ_CHUNK_BYTES), maxLine, excluded, state)
+      const peek = await readSessionFile(f, Math.min(size, SESSION_READ_CHUNK_BYTES), maxLine, excluded, opts.turnSandbox, state)
       if (!peek.ownRun) break
       read++
       continue
     }
     budget -= size
     read++
-    const r = await readSessionFile(f, size, maxLine, excluded, state)
+    const r = await readSessionFile(f, size, maxLine, excluded, opts.turnSandbox, state)
     // One of the report's own earlier runs, told within its first chunk, is
     // left out there and spends none of the limit. One told only later is
     // left out too, but spends its full size like any other file.

@@ -31,6 +31,7 @@ import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { ExecCall, FakeAnswer } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
@@ -127,7 +128,7 @@ describe('a tab on a Windows machine: the hold\'s reading, and a session kept th
     const logs: string[] = []
     const spec = remoteLaunchSpec(m, CLI, {}, undefined, 80, 24)
     const pty = new RemoteHelperPty({
-      appPtyId: id, machine: m, installId: INSTALL, runner: ssh, spec, log: (l) => logs.push(l), reconnectDelaysMs: [10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      appPtyId: id, machine: m, installId: INSTALL, runner: ssh, spec, log: (l) => logs.push(l), reach: testReach({ runner: ssh, machine: m, installId: INSTALL, quickMs: [10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       ...(o.kind ? { kind: o.kind } : {}), onJobReading: (r) => told.push(r),
     })
     let out = ''

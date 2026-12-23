@@ -113,10 +113,10 @@ describe('a button folded into its band\'s overflow list (#399, #413)', () => {
     await clickFolded('p1', 'Resume', { shiftKey: true })
     expect(chooser()).not.toBeNull()
     expect(byTest('broadcast-chooser-title')!.textContent).toBe('Send "Resume" to')
-    expect(byTest('broadcast-chooser-all')!.textContent).toBe('All (2)')
+    expect(byTest('broadcast-chooser-send')!.textContent).toBe('Send (2)')
     expect(submitPrompt).not.toHaveBeenCalled()
     expect(ptyWrite).not.toHaveBeenCalled()
-    await act(async () => { byTest('broadcast-chooser-all')!.click(); await settle() })
+    await act(async () => { byTest('broadcast-chooser-send')!.click(); await settle() })
     expect(chooser()).toBeNull()
     expect(sentTo()).toEqual([
       { sessionId: 's-1', text: 'resume from the handoff' },

@@ -1,11 +1,15 @@
 import { useEffect } from 'react'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session, type SessionModeControl } from '../stores/sessionStore'
+import { tryGetRendererProvider } from '../providers/core'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import { statuslineRouter } from '../lib/sessionBroadcastRouter'
 import { statusContextReading } from '../components/terminal/contextPercent'
 import { autoCompactLevel, nextAutoCompactBounds } from '../components/terminal/autoCompactLevel'
 import { forgetSessionNamePickup, sessionNamePickup } from '../lib/sessionNamePickup'
 import { currentSpawnToken } from '../ptyTracker'
 import { allowanceCreditsOf } from '../components/accounts/usage-parts'
+import { withWindowTime } from '../../shared/usage-labels'
+import type { UsageBucket } from '../../shared/usage-types'
 
 /**
  * Subscribe to statusline API updates for a session.
@@ -32,6 +36,13 @@ export function useStatuslineSubscription(sessionId: string) {
       const context = statusContextReading(data, autoCompactLevel(bounds))
       if (context) Object.assign(updates, context, { autoCompactBounds: bounds })
       if (data.costUsd != null) updates.costUsd = data.costUsd
+      // #852: the resume list's word that the conversation picked may have had full access. Taken only as true, and kept.
+      if (data.fullAccessGiven === true) updates.fullAccessGiven = true
+      // 2.1.3-beta.42 (#847): the version of the CLI a run on another machine was started with, main's own; null clears it.
+      if (data.cliVersion !== undefined) updates.launchedCliVersion = data.cliVersion ?? undefined
+      // And what the session's record says it may do, main's own too (the sanitiser drops an object a payload names). One
+      // that says nothing ({}) clears the last.
+      if (data.rights !== undefined) updates.rights = data.rights.turn || data.rights.conv || data.rights.unknown ? data.rights : undefined
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort
       // Claude live effort (statusline effort.level) -- updates on mid-session /effort.
@@ -52,10 +63,33 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.rateLimitCurrentResets) updates.rateLimitCurrentResets = data.rateLimitCurrentResets
       if (data.rateLimitWeekly != null) updates.rateLimitWeekly = data.rateLimitWeekly
       if (data.rateLimitWeeklyResets) updates.rateLimitWeeklyResets = data.rateLimitWeeklyResets
-      if (data.rateLimitExtra) updates.rateLimitExtra = data.rateLimitExtra
+      // Its time too (PARI42 PR 2): the time main says it was read, else the time this status came.
+      if (data.rateLimitExtra) {
+        updates.rateLimitExtra = data.rateLimitExtra
+        updates.rateLimitExtraAt = typeof data.rateLimitExtraAt === 'number' && Number.isFinite(data.rateLimitExtraAt) ? data.rateLimitExtraAt : Date.now()
+      }
+      // The time of each window on screen (PARI42 PR 2), by the one rule of
+      // usage-labels.ts withWindowTime: a window keeps the time of its own (a
+      // limit's report, a frame's arrival, a kept read's), the mark of a time
+      // not known included; the time of the status as a whole (rateLimitsAt: a
+      // resumed conversation's last reading can be a day old; else the time it
+      // came) goes only to a window that has none of its own, and a status
+      // main marks as of a time not known (windowsTimeUnknown) gives such a
+      // window the mark. It is put on the buckets HERE, as they are stored,
+      // and not read later from the session: a later status's time is never
+      // laid over the windows of an earlier one. By the field and not by the
+      // provider.
+      const statusAt = data.windowsTimeUnknown === true ? undefined : typeof data.rateLimitsAt === 'number' && Number.isFinite(data.rateLimitsAt) ? data.rateLimitsAt : Date.now()
       // Dynamic usage buckets (limits[] discovery). Copy even when empty so a
       // bucket that disappeared upstream clears from the strip.
-      if (data.usageBuckets) updates.usageBuckets = data.usageBuckets
+      if (data.usageBuckets) updates.usageBuckets = data.usageBuckets.map((b: UsageBucket) => (b && typeof b === 'object' ? withWindowTime(b, statusAt) : b))
+      // The session's own 5-hour and weekly figures take the same time: the
+      // status's. Only a status that carries them is a reading of them (an
+      // account's fields alone are not).
+      if (data.rateLimitCurrent != null || data.rateLimitWeekly != null) {
+        if (statusAt === undefined) { updates.usageReadAt = undefined; updates.usageTimeUnknown = true }
+        else { updates.usageReadAt = statusAt; updates.usageTimeUnknown = undefined }
+      }
       // Usage track MP5: that nothing will report the allowance (D3), for the
       // multi-account footer and the strip. The mark is sent once, and a
       // reading can still arrive after it (the CLI's own
@@ -84,6 +118,9 @@ export function useStatuslineSubscription(sessionId: string) {
       // arrive clear it, as a reading clears usageUnavailable.
       if (data.usageBuckets != null && data.usageBuckets.length > 0) updates.remoteUsageNotShown = undefined
       else if (data.remoteUsageNotShown) updates.remoteUsageNotShown = data.remoteUsageNotShown
+      // 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding (main's own), for the header's sign-in state.
+      if (data.remoteAccountBinding) updates.accountBinding = data.remoteAccountBinding
+      if (data.remoteSignInMethod) updates.signInMethod = data.remoteSignInMethod
       // 2.1.3-beta.35 (CXSB): the sandbox screen main read on the run, or
       // none any more (null). Main's own: only its sends carry the object.
       if ('sandboxState' in data) updates.sandboxState = data.sandboxState ?? undefined
@@ -119,6 +156,11 @@ export function useStatuslineSubscription(sessionId: string) {
           updates.remoteAccountNotShown = data.remoteAccountNotShown
           updates.accountEmail = undefined
         }
+      }
+      // #847: a mode the record now says may be one the tab keeps for its next start (the harness's mode control).
+      if (data.rights !== undefined && prior) {
+        const mode = tryGetRendererProvider(prior.provider ?? DEFAULT_PROVIDER_ID)?.modeControl as SessionModeControl | undefined
+        Object.assign(updates, mode?.observed?.({ ...prior, ...(updates as Partial<Session>) }, prior) ?? {})
       }
       if (Object.keys(updates).length > 0) {
         updateSession(sessionId, updates)

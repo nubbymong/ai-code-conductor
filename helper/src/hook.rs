@@ -8,7 +8,7 @@
 //! standard input. The hook mode reads that to the end, keeping at most 4 MiB,
 //! takes `hook_event_name` (one plain word, `request::plain_word`: which
 //! kinds a session takes is its holder's to decide, from what the session's
-//! launch declared, or the nine the app injects into a Claude Code session
+//! launch declared, or those the app injects into a Claude Code session
 //! when it declared none; a payload that names a member twice is not an
 //! event, and an escaped lone surrogate reads as U+FFFD), cuts the payload to
 //! fit (`cut`), reads the session's record with the store's own
@@ -44,9 +44,10 @@
 //! as before.
 //!
 //! From 2.1.3-beta.25 (plan phase 3), for a Codex session whose launch set
-//! `AICC_HELPER_STATUS_FROM`, it also reads the end of Codex's one session
-//! file the event names and posts the session's status from it, as the
-//! status mode posts one, on a connection of its own (`codex_status.rs`).
+//! `AICC_HELPER_STATUS_FROM`, it also reads Codex's one session file the
+//! event names (the whole of it at a turn's edges, its end at every other
+//! event) and posts the session's status from it, as the status mode posts
+//! one, on a connection of its own (`codex_status.rs`).
 
 use crate::client::Client;
 use crate::frame::Body;
@@ -61,8 +62,16 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Everything, from the start to the holder's reply, within this.
+/// Everything, to the holder's reply, within this: the hook mode counts it
+/// from the start of its process (`budget`), the status mode from its own run.
 pub const DEADLINE: Duration = Duration::from_secs(2);
+/// The least the hook mode still has once it runs, however late its process
+/// started: time to reach a holder and, past `PRINT_MARGIN`, to print an
+/// offer. A hook run ends by `DEADLINE` after its process was born, or by this
+/// after it ran, whichever is later.
+const LEAST_BUDGET: Duration = Duration::from_millis(500);
+/// A birth longer ago than this is a clock that moved, not a slow start.
+const BIRTH_TOO_OLD: Duration = Duration::from_secs(60);
 /// The most of standard input kept: an event that is larger is lost.
 pub const MAX_STDIN: usize = 4 * 1024 * 1024;
 /// A payload over this, as compact JSON, is cut.
@@ -120,7 +129,7 @@ pub(crate) const RECHECK: Duration = Duration::from_millis(100);
 /// cannot watch (POLLNVAL; the poll(2) manual of macOS says so of devices, a
 /// terminal among them), which is read as before.
 pub fn run(args: &[String]) {
-    let deadline = Instant::now() + DEADLINE;
+    let deadline = deadline_from(born, store::now_ms, Instant::now);
     let args = args.to_vec();
     let (done_tx, done) = mpsc::channel::<()>();
     let worker = thread::Builder::new().spawn(move || {
@@ -130,6 +139,41 @@ pub fn run(args: &[String]) {
     if worker.is_ok() {
         wait_for_work(&done, deadline);
     }
+}
+
+/// The instant the hook mode may run until (`budget` from `born` and
+/// `now_ms`, counted from `instant`). The budget is worked out before the
+/// instant is read, so a pause between the two is not taken twice. The clocks
+/// are passed in so a test can say what each reads, and in which order they
+/// are asked.
+fn deadline_from(born: impl FnOnce() -> Option<u64>, now_ms: impl FnOnce() -> u64, instant: impl FnOnce() -> Instant) -> Instant {
+    let left = budget(born(), now_ms());
+    instant() + left
+}
+
+/// How long from now the hook mode may run: `DEADLINE` less the time since its
+/// process was born (`born_ms` and `now_ms`, milliseconds since 1970), so the
+/// time the process took to start comes out of the wait Claude Code sees
+/// (2.1.3-beta.42). Never less than `LEAST_BUDGET`. With no birth known, one
+/// after now, or one over `BIRTH_TOO_OLD` ago (the clock moved), all of
+/// `DEADLINE`. A wall clock moved between the birth and this read can so cut
+/// the time to `LEAST_BUDGET` or give all of `DEADLINE`: both are bounded,
+/// and that is accepted.
+fn budget(born_ms: Option<u64>, now_ms: u64) -> Duration {
+    match born_ms.and_then(|born| now_ms.checked_sub(born)).map(Duration::from_millis) {
+        Some(age) if age <= BIRTH_TOO_OLD => DEADLINE.saturating_sub(age).max(LEAST_BUDGET),
+        _ => DEADLINE,
+    }
+}
+
+/// When this process was born, where the system says (`pids::started_ms`:
+/// Windows and macOS; not Linux or another Unix). Windows stamps a process
+/// with its coarse clock, which may be up to 15.6 ms behind the precise one
+/// it is compared with, so a tick is added: a run never ends before
+/// `DEADLINE` after its start.
+fn born() -> Option<u64> {
+    let tick = if cfg!(windows) { 16 } else { 0 };
+    crate::pids::started_ms(std::process::id()).map(|ms| ms.saturating_add(tick))
 }
 
 /// The hook and status modes' main thread: wait for the work (`done`) until
@@ -147,17 +191,18 @@ pub(crate) fn wait_for_work(done: &mpsc::Receiver<()>, deadline: Instant) {
 
 /// The work; None wherever it stops, and the event is lost. From
 /// 2.1.3-beta.25 (plan phase 3): for a session whose launch asked for it, the
-/// session's status from Codex's session file too, read before the event
-/// goes and posted after it as the status mode posts one
-/// (`codex_status`, `status::post`); losing one loses nothing of the other.
+/// session's status from Codex's session file too, read after the event
+/// goes and posted as the status mode posts one (`codex_status`,
+/// `status::post`); losing one loses nothing of the other. The time of the
+/// conversation is counted from the holder's start (its record).
 fn deliver(args: &[String], deadline: Instant) -> Option<()> {
     let (store_dir, sid) = parse_args_or_env(args, from_env)?;
     let input = read_stdin_by(deadline)?;
     let (kind, payload) = event_from(&input)?;
-    let status = crate::codex_status::status_for_event(&payload, from_env);
+    let named = crate::codex_status::named_file(&payload, from_env);
     let rec = store::read(&store_dir, &sid)?.ok()?;
     let sent = send_event(&rec, &kind, payload, deadline);
-    if let Some(status) = status {
+    if let Some(status) = named.and_then(|named| crate::codex_status::status_at(&named, Some(rec.started), &kind)) {
         crate::status::post(&rec, status, deadline);
     }
     sent
@@ -780,7 +825,7 @@ mod tests {
 
     #[test]
     fn only_a_json_object_naming_a_plain_word_kind_is_an_event() {
-        // The nine, and any other plain word: which kinds a session takes is
+        // The app's own, and any other plain word: which kinds a session takes is
         // its holder's to decide (from 2.1.3-beta.18), so another CLI's
         // PermissionRequest is sent on to a holder whose launch declared it.
         let longest = "K".repeat(64);
@@ -1060,6 +1105,64 @@ mod tests {
         // at the door, and a small part of the 2 s.
         assert_eq!(PRINT_MARGIN, Duration::from_millis(250));
         assert!(PRINT_MARGIN >= RETRY_EVERY * 5 && PRINT_MARGIN * 8 <= DEADLINE);
+    }
+
+    #[test]
+    fn the_deadline_counts_from_the_process_s_birth() {
+        let now = 1_700_000_000_000;
+        // A process that took 600 ms to start has 1.4 s of its 2 s left.
+        assert_eq!(budget(Some(now - 600), now), Duration::from_millis(1400));
+        assert_eq!(budget(Some(now), now), DEADLINE);
+        // A start later than 1.5 s leaves the least a run is given, never none.
+        assert_eq!(LEAST_BUDGET, Duration::from_millis(500));
+        assert_eq!(budget(Some(now - 1500), now), LEAST_BUDGET);
+        assert_eq!(budget(Some(now - 1900), now), LEAST_BUDGET);
+        assert_eq!(budget(Some(now - 45_000), now), LEAST_BUDGET);
+        assert!(LEAST_BUDGET >= PRINT_MARGIN * 2);
+        // No birth read, a birth after now, and one long ago: all of it.
+        assert_eq!(budget(None, now), DEADLINE);
+        assert_eq!(budget(Some(now + 1), now), DEADLINE);
+        assert_eq!(budget(Some(now + 3_600_000), now), DEADLINE);
+        assert_eq!(budget(Some(now - 60_001), now), DEADLINE);
+        assert_eq!(budget(Some(now - 3 * 3_600_000), now), DEADLINE);
+        assert_eq!(budget(Some(0), now), DEADLINE);
+    }
+
+    /// The budget is worked out before the instant it counts from is read: a
+    /// pause between them (the birth's read, the wall clock's) would be taken
+    /// twice, and could leave less than `LEAST_BUDGET`.
+    #[test]
+    fn the_instant_is_read_after_the_birth_and_the_wall_clock() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let at = Instant::now();
+        let now = 1_700_000_000_000;
+        let until = deadline_from(
+            || {
+                asked.borrow_mut().push("born");
+                Some(now - 600)
+            },
+            || {
+                asked.borrow_mut().push("now");
+                now
+            },
+            || {
+                asked.borrow_mut().push("instant");
+                at
+            },
+        );
+        assert_eq!(until, at + Duration::from_millis(1400));
+        assert_eq!(*asked.borrow(), ["born", "now", "instant"]);
+    }
+
+    #[test]
+    fn this_process_s_birth_is_read_where_the_system_says_and_is_not_after_now() {
+        let now = store::now_ms();
+        if cfg!(any(windows, target_vendor = "apple")) {
+            let born = born().expect("this process's birth");
+            assert!(born <= now + 16, "born {born}, now {now}");
+        } else {
+            assert_eq!(born(), None);
+        }
     }
 
     #[test]

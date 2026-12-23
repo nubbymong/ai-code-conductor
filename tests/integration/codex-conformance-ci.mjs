@@ -3,13 +3,14 @@
 // small steps, kept out of the workflow so no expression is ever spliced into a
 // shell line.
 //
-//   node tests/integration/codex-conformance-ci.mjs version <minimum|pinned|rc>
+//   node tests/integration/codex-conformance-ci.mjs version <minimum|pinned|max-tested|rc>
 //     The version this run installs: the minimum and pinned versions are read
 //     from the app's own contract (src/main/providers/codex/cli-contract.ts),
 //     never restated in the workflow; the release candidate is the dispatched
 //     input, from the RC_VERSION environment variable, and must be a plain
-//     semver (it becomes an npm package spec). Writes `version=` to
-//     GITHUB_OUTPUT.
+//     semver (it becomes an npm package spec). max-tested is the newest version
+//     the app supports (the contract's too), for the right press check
+//     (codex-right-press.test.ts). Writes `version=` to GITHUB_OUTPUT.
 //   node tests/integration/codex-conformance-ci.mjs bin <prefix>
 //     Where `npm install -g --prefix <prefix>` put the CLI: `<prefix>\codex.cmd`
 //     on Windows (the npm shim the app resolves there), `<prefix>/bin/codex`
@@ -53,8 +54,9 @@ if (what === 'version') {
   }
   const version = arg === 'minimum' ? pick('CODEX_MIN_SUPPORTED_VERSION')
     : arg === 'pinned' ? pick('CODEX_PINNED_CLI_VERSION')
-      : arg === 'rc' ? (process.env.RC_VERSION ?? '').trim()
-        : fail(`unknown version class ${JSON.stringify(arg)} (minimum, pinned or rc)`)
+      : arg === 'max-tested' ? pick('CODEX_MAX_TESTED_VERSION')
+        : arg === 'rc' ? (process.env.RC_VERSION ?? '').trim()
+          : fail(`unknown version class ${JSON.stringify(arg)} (minimum, pinned, max-tested or rc)`)
   if (!version || !SEMVER.test(version)) fail(`no plain semver for the ${arg} version (got ${JSON.stringify(version)})`)
   output({ version })
 } else if (what === 'bin') {
@@ -90,5 +92,5 @@ if (what === 'version') {
     console.log(verdict.message)
   }
 } else {
-  fail('usage: codex-conformance-ci.mjs version <minimum|pinned|rc> | bin <prefix> | homes <name>... | own-home record|check <file>')
+  fail('usage: codex-conformance-ci.mjs version <minimum|pinned|max-tested|rc> | bin <prefix> | homes <name>... | own-home record|check <file>')
 }

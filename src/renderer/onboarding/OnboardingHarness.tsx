@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import './onboarding.css'
 import { OnboardingShell } from './OnboardingShell'
 import { stepsNewSince } from './gate'
@@ -19,6 +19,7 @@ import { AssistantsStep } from './AssistantsStep'
 import { CodexSetupStep } from './CodexSetupStep'
 import { HelloCodexStep } from './HelloCodex'
 import { helloCodexDue } from './hello-codex'
+import type { HarnessRun } from './setup-handoff'
 import { TransparencyStep } from './TransparencyStep'
 import { FinishStep } from './FinishStep'
 import { settleOnboardingFinish, settleWhatsNewOnly } from './settle'
@@ -95,8 +96,9 @@ interface RunShape {
 /**
  * The notes page's hint when nothing follows it in this run (O3). It used
  * to say "Nothing to set up", and the very next screen after an update can be
- * the one-time "Do you use Codex?" page (it follows the notes while Codex is
- * unanswered: codex-reconfirm-gate) or the Multi Spawn startup page. So it
+ * the one-time "Do you use Codex?" page (it follows a notes run that carries
+ * the machines page while Codex is unanswered; notes read after the sessions
+ * come after the question, 2.1.3-beta.42) or the Multi Spawn startup page. So it
  * says only what is true: the settings carried over, and the Codex question
  * comes next when it does.
  */
@@ -108,9 +110,10 @@ export function notesRunEndHint(codexQuestionNext: boolean): string {
 
 /**
  * The notes page's hint when the pages that follow it are only the settings this release added (a notes run: whatsNewOnly).
- * The same rule as the end hint (O3): "and nothing else" is true only when the one-time Codex question, which comes after the
- * run, is not still to come. Since 2.1.3-beta.40 the Title bar statuses page follows the notes of nearly every upgrade, so this
- * is the hint most upgraders read, and the Codex question with it.
+ * The same rule as the end hint (O3): "and nothing else" is true only when the one-time Codex question is not still to come
+ * after the run (it is after a run that carries the machines page; any other notes run is read after the question was answered,
+ * 2.1.3-beta.42). Since 2.1.3-beta.40 the Title bar statuses page follows the notes of nearly every upgrade, so this is the hint
+ * most upgraders read.
  */
 export function notesRunSettingsHint(codexQuestionNext: boolean): string {
   return codexQuestionNext
@@ -322,9 +325,10 @@ const PAGES: BuiltStep[] = [
  *   "Use Codex only" on a setup screen in this run (first-run or version
  *   change), or Yes on the one-time "Do you use Codex?" page, to the Codex
  *   setup page (see codexHandOff): that page alone, no
- *   notes, no phases, and nothing stamped when it ends. App sets it only when
- *   neither the full flow nor the notes are due; in those runs the page joins
- *   them instead. The Codex introduction follows it when due (WP2 commit 6f).
+ *   notes, no phases, and nothing stamped when it ends. It is a run of its own
+ *   (harnessRun: 'handoff'), ahead of the restored sessions; release notes that
+ *   are due are a run after it. Only the full first-run flow, when due, carries
+ *   the page itself. The Codex introduction follows it when due (WP2 commit 6f).
  * @param onComplete `extra` is passed only when a page asked for something
  *   after the run: Hello Codex's "Start a Codex session".
  * @param onAsideChange Told whenever the pages step aside for a terminal a
@@ -375,15 +379,15 @@ export function OnboardingHarness({
     const lastSeen = seen
     const { codexEnabled, claudeEnabled } = useSettingsStore.getState().settings
     // In a notes run, every page after the notes is there BECAUSE it is new in
-    // this build, and is badged so; the Codex setup hand-off (and the Codex
-    // introduction after it, when due) is there because of this run's "Use
-    // Codex only", so it joins the run unbadged.
+    // this build, and is badged so. The Codex setup hand-off (and the Codex
+    // introduction after it) is a run of its own now (codexSetupOnly, above):
+    // it decides how a session starts, so it comes before the sessions, and the
+    // notes' run after them does not show it again (2.1.3-beta.42, #825).
     const fresh = new Set(stepsNewSince(lastSeen, { codexEnabled, claudeEnabled }).map((s) => s.id))
-    const handOff = codexHandOff()
     return {
       // The machines page joins every notes run; its when() (main's due test) decides, so an
       // upgrade that quit on it is asked again even once its version was stamped.
-      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || p.id === 'machinesMove' || fresh.has(p.id) || (handOff && (p.id === 'codexSetup' || p.id === 'helloCodex'))),
+      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || p.id === 'machinesMove' || fresh.has(p.id)),
       newIds: fresh,
     }
   })
@@ -456,6 +460,15 @@ export function OnboardingHarness({
       {aside && <BackToSetup onBack={() => { setAside(false); setReturns((n) => n + 1) }} />}
     </>
   )
+}
+
+/**
+ * The harness as App mounts it: one instance for each run. A run's page list and cursor are fixed when the harness mounts, and one run can follow
+ * another on the same gate with nothing between them (the Codex sign-in page, then the release notes, with no session to bring back). Given new
+ * props, the last instance would keep the ended run's pages, so each kind of run is keyed as its own (2.1.3-beta.42, #825).
+ */
+export function OnboardingRun({ run, ...props }: { run: Pick<HarnessRun, 'kind'> } & ComponentProps<typeof OnboardingHarness>) {
+  return <OnboardingHarness key={run.kind ?? 'none'} {...props} />
 }
 
 /** While the harness has stepped aside for a terminal: the one way back. */

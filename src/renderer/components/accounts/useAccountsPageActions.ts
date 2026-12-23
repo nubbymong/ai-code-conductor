@@ -379,6 +379,12 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         return fromRegistry(await providerAccountActions.setReviewerDefault({ providerId: a.providerId, accountId: a.id }), a)
       }),
 
+      setSettingsChoice: (key, choice, on) => guard(async () => {
+        const a = registryOf(key)
+        if (!a) return OK
+        return fromRegistry(await providerAccountActions.setSettingsChoice({ accountId: a.id, choice, on }), a)
+      }),
+
       makeDefault: (key) => guard(async () => fromRegistry(await providerAccountActions.setDefault(key.id), registryOf(key))),
 
       checkSignIn: (key) => guard(async () => {

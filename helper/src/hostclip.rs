@@ -4,17 +4,24 @@
 //! from a typed path: Claude Code reads CF_DIB (WinForms
 //! `Clipboard.GetImage()`), and a reader such as arboard the registered `PNG`
 //! format, then CF_DIBV5, which Windows makes from CF_DIB. So once a holder
-//! there has stored a picture (`paste::Upload::finish`), it puts it on the
-//! clipboard of its own window station, where its CLI runs as its
+//! there has stored a picture (`paste::Upload::finish_removed`), it puts it on
+//! the clipboard of its own window station, where its CLI runs as its
 //! descendant. Each SSH connection is its own logon with its own window
 //! station, so this is never the console user's clipboard (PR4).
 //!
 //! The holder never reads the picture (ADR-030 row 4). It starts this
 //! program once more, as the hidden mode `__clipboard <name>`, in the
 //! picture's folder, holding none of the holder's handles, with no console,
-//! and waits `WAIT` for it; one still running then is ended, and the answer
-//! names that. The holder starts it only when the bytes it took begin as
-//! the name's type does (`Kind::signature`).
+//! and waits `WAIT` for it; one still running then, or when the holder is
+//! ending (`WriterGuard::stopping`), is ended and waited for (`END_WAIT`: its
+//! handle on the picture closes with it), and the answer names that; a
+//! holder already ending starts none. The holder starts it only when the bytes it took begin as the name's type
+//! does (`Kind::signature`), and removes the picture once the mode has ended,
+//! whatever it answered (helper 0.5.0, lane MACP41, stage 4: `picture` is
+//! offered there, and `clipboard` no longer is). A build with debug
+//! assertions may pass the mode a second argument, a delay in milliseconds,
+//! to hold the picture open that long before it is read (a test's way of
+//! outlasting `WAIT`); a release build refuses it.
 //!
 //! The mode checks the name (`paste::picture_name`, so it is a plain name in
 //! the folder it was started in) and opens the file once (`open_picture`):
@@ -32,7 +39,7 @@
 //! saved or restored (ADR-032 decision 5). The mode then ends; what it wrote
 //! stays on the clipboard.
 //!
-//! Exit status (`why`): 0 put; 2 usage; 3 the file is not there, not a
+//! Exit status (`Failed::text`): 0 put; 2 usage; 3 the file is not there, not a
 //! plain file, over 20 MiB or not readable; 4 it does not begin as its type
 //! does; 5 Windows could not read the picture; 6 it is over `MAX_PIXELS`;
 //! 7 the clipboard could not be opened or written.
@@ -47,20 +54,22 @@
 //! (`// SAFETY:`); `tests/unsafe_notes.rs` keeps that so.
 #![allow(unsafe_code)]
 
+use crate::picture::Delivery;
 use std::time::Duration;
 
 /// The hidden mode's name (`main.rs`; askpass.rs HELPER_COMMANDS).
 pub const COMMAND: &str = "__clipboard";
-/// The capability a Windows holder offers in its hello (`serve.rs`
-/// CLIPBOARD_CAP, from 2.1.3-beta.30): it puts a stored picture on its
-/// clipboard, so the app takes a tab's image paste there.
-pub const CAP: &str = "clipboard";
 /// The most pixels a picture put on the clipboard may have: 2^25, an 8K
 /// display's 7680 by 4320 and a little more (128 MiB as CF_DIB).
 pub const MAX_PIXELS: u64 = 1 << 25;
 /// How long the holder waits for the mode: within the 10 s in which it
 /// answers `file.stored` (`paste::REPLY_WITHIN`).
 pub const WAIT: Duration = Duration::from_secs(8);
+/// How long the holder waits, after ending a mode that did not end by
+/// itself, for it to be gone: the picture it held open can be removed then.
+/// `WAIT` and this, and the removal's tries (`paste::REMOVE_WITHIN`), stay
+/// within the 10 s of `paste::REPLY_WITHIN`.
+pub const END_WAIT: Duration = Duration::from_millis(500);
 
 pub const EXIT_PUT: u8 = 0;
 pub const EXIT_USAGE: u8 = 2;
@@ -70,16 +79,45 @@ pub const EXIT_UNREADABLE: u8 = 5;
 pub const EXIT_TOO_LARGE: u8 = 6;
 pub const EXIT_NO_CLIPBOARD: u8 = 7;
 
-/// Why the mode did not put the picture, from its exit status.
-pub fn why(code: u32) -> String {
-    match code {
-        2 => "the clipboard mode was not given one picture's name".to_string(),
-        3 => "the stored picture could not be read".to_string(),
-        4 => "the stored file does not begin as a picture of its type".to_string(),
-        5 => "Windows could not read the picture".to_string(),
-        6 => format!("the picture is over {MAX_PIXELS} pixels"),
-        7 => "the clipboard could not be opened or written".to_string(),
-        c => format!("the clipboard mode ended with status {c}"),
+/// Why the mode did not put the picture, for the holder's answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failed {
+    /// The mode ended with this exit status (not 0).
+    Status(u32),
+    /// The mode could not be started.
+    NotStarted,
+    /// The mode did not end within `WAIT`, or the holder was ending: it was
+    /// ended, and waited for.
+    Hung,
+    /// The mode could not be waited for: it was ended.
+    NotWaited,
+}
+
+impl Failed {
+    /// The fixed text of the `io` answer for it: closed, naming the clipboard,
+    /// and holding nothing of the picture or the machine.
+    pub fn text(self) -> &'static str {
+        match self {
+            Failed::Status(2) => "the clipboard mode was not given one picture's name",
+            Failed::Status(3) => "the stored picture could not be read for the clipboard",
+            Failed::Status(4) => "the stored file does not begin as a picture of its type, so the clipboard has none",
+            Failed::Status(5) => "Windows could not read the picture for the clipboard",
+            Failed::Status(6) => "the picture is over the clipboard's pixel limit",
+            Failed::Status(7) => "the clipboard could not be opened or written",
+            Failed::Status(_) => "the clipboard mode ended with a status it does not give",
+            Failed::NotStarted => "the clipboard mode could not be started",
+            Failed::Hung => "the clipboard mode did not end in time",
+            Failed::NotWaited => "the clipboard mode could not be waited for",
+        }
+    }
+
+    /// The answer to the picture: bytes that do not begin as their type are
+    /// `wrong-type`, as on a Mac; any other failure is `io` with its text.
+    pub fn delivery(self) -> Delivery {
+        match self {
+            Failed::Status(c) if c == u32::from(EXIT_NOT_ITS_TYPE) => Delivery::WrongType,
+            other => Delivery::Failed(other.text()),
+        }
     }
 }
 
@@ -154,8 +192,9 @@ pub use sys::{command, open_picture, put};
 
 #[cfg(windows)]
 mod sys {
-    use super::{dib_into, dib_len, why, within_cap, COMMAND, EXIT_FILE, EXIT_NOT_ITS_TYPE, EXIT_NO_CLIPBOARD, EXIT_PUT, EXIT_TOO_LARGE, EXIT_UNREADABLE, EXIT_USAGE, WAIT};
+    use super::{dib_into, dib_len, within_cap, Failed, COMMAND, END_WAIT, EXIT_FILE, EXIT_NOT_ITS_TYPE, EXIT_NO_CLIPBOARD, EXIT_PUT, EXIT_TOO_LARGE, EXIT_UNREADABLE, EXIT_USAGE, WAIT};
     use crate::paste::{self, Kind};
+    use crate::picture::WriterGuard;
     use crate::winproc::{self, close, wide};
     use std::ffi::c_void;
     use std::fs::{File, OpenOptions};
@@ -188,44 +227,68 @@ mod sys {
     /// How long the mode tries to open the clipboard, which another program
     /// may hold for a moment.
     const OPEN_WAIT: Duration = Duration::from_secs(3);
+    /// How often the holder looks whether the mode has ended, and whether
+    /// it is itself ending.
+    const POLL: Duration = Duration::from_millis(50);
+    /// The longest delay a build with debug assertions passes the mode.
+    const MAX_DELAY_MS: u64 = 60_000;
 
     /// A block of global memory (`GlobalAlloc`, moveable), the form the clipboard takes.
     type Memory = *mut c_void;
 
     /// The holder's side: put the picture stored at `picture` on the
-    /// clipboard of this process's window station, through the mode. An
+    /// clipboard of this process's window station, through the mode, and
+    /// return once the mode is over: ended and waited for when it did not
+    /// end within `WAIT`, or when the holder is ending (`guard`), so the
+    /// caller may remove the file; a holder already ending starts none. An
     /// error says why, for the holder's answer.
-    pub fn put(picture: &Path) -> Result<(), String> {
+    pub fn put(picture: &Path, guard: &WriterGuard) -> Result<(), Failed> {
         let name = picture.file_name().and_then(|n| n.to_str()).filter(|n| paste::picture_name(n).is_some());
         let (dir, name) = match (picture.parent(), name) {
             (Some(dir), Some(name)) => (dir, name),
-            _ => return Err("the picture's name is not one the clipboard mode takes".to_string()),
+            _ => return Err(Failed::Status(u32::from(EXIT_USAGE))),
         };
-        let exe = std::env::current_exe().map_err(|e| format!("this program's own path is not known: {e}"))?;
+        // A holder that is ending starts no writer: its end waits for the
+        // writers it counts, so one started after the stop is seen here, before
+        // a process exists. A guard taken before the stop is waited for by the
+        // end, and the poll below sees the stop.
+        if guard.stopping() {
+            return Err(Failed::NotStarted);
+        }
+        let exe = std::env::current_exe().map_err(|_| Failed::NotStarted)?;
         let app = wide(&exe);
         let cwd = wide(dir);
-        // The name is ASCII (`picture_name`), so the line needs no quoting.
-        let line = format!("aicc-helper {COMMAND} {name}");
+        // The name is ASCII (`picture_name`), so the line needs no quoting. A
+        // build with debug assertions passes the mode its delay, if the
+        // holder was given one (`picture::debug_delay_ms`).
+        let line = match crate::picture::debug_delay_ms() {
+            Some(ms) => format!("aicc-helper {COMMAND} {name} {ms}"),
+            None => format!("aicc-helper {COMMAND} {name}"),
+        };
         // SAFETY: STARTUPINFOEXW is plain data; all zero bytes is its empty value.
         let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
         startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         // SAFETY: `app` and `cwd` are NUL-ended UTF-16 and `line` a string, all
         // alive through the call; `startup` names no handle and the call is
         // told to inherit none.
-        let info = unsafe { winproc::create_process(&app, &line, &cwd, &startup, DETACHED_PROCESS, false) }.map_err(|e| format!("the clipboard mode could not be started: {e}"))?;
+        let info = unsafe { winproc::create_process(&app, &line, &cwd, &startup, DETACHED_PROCESS, false) }.map_err(|_| Failed::NotStarted)?;
         // SAFETY: the thread handle `create_process` returned, closed here once.
         unsafe { close(info.hThread as usize) };
         let process = info.hProcess as usize;
-        let out = match winproc::exit_code_within(process, WAIT.as_millis() as u32) {
-            Ok(Some(0)) => Ok(()),
-            Ok(Some(code)) => Err(why(code)),
-            Ok(None) => {
-                end(process);
-                Err(format!("the clipboard mode did not end within {} s", WAIT.as_secs()))
-            }
-            Err(e) => {
-                end(process);
-                Err(format!("the clipboard mode could not be waited for: {e}"))
+        let started = Instant::now();
+        let out = loop {
+            match winproc::exit_code_within(process, POLL.as_millis() as u32) {
+                Ok(Some(0)) => break Ok(()),
+                Ok(Some(code)) => break Err(Failed::Status(code)),
+                Ok(None) if guard.stopping() || started.elapsed() >= WAIT => {
+                    end(process);
+                    break Err(Failed::Hung);
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    end(process);
+                    break Err(Failed::NotWaited);
+                }
             }
         };
         // SAFETY: the process handle `create_process` returned, closed here once,
@@ -234,17 +297,25 @@ mod sys {
         out
     }
 
-    /// End the mode the holder started, whose process handle is `process`.
+    /// End the mode the holder started, whose process handle is `process`,
+    /// and wait (`END_WAIT`) for it to be gone: the picture it held open is
+    /// closed with it.
     fn end(process: usize) {
         // SAFETY: `process` is the open handle of the mode, held by `put` until
         // it closes it after this call.
         unsafe { TerminateProcess(process as HANDLE, 1) };
+        let _ = winproc::exit_code_within(process, END_WAIT.as_millis() as u32);
     }
 
-    /// The mode: `__clipboard <name>`, in the picture's folder.
+    /// The mode: `__clipboard <name>` in the picture's folder, and in a build
+    /// with debug assertions `__clipboard <name> <delay ms>`.
     pub fn command(args: &[String]) -> ExitCode {
-        let name = match args {
-            [name] if paste::picture_name(name).is_some() => name.as_str(),
+        let (name, delay) = match args {
+            [name] if paste::picture_name(name).is_some() => (name.as_str(), None),
+            [name, ms] if cfg!(debug_assertions) && paste::picture_name(name).is_some() => match ms.parse::<u64>() {
+                Ok(ms) if ms <= MAX_DELAY_MS => (name.as_str(), Some(ms)),
+                _ => return ExitCode::from(EXIT_USAGE),
+            },
             _ => return ExitCode::from(EXIT_USAGE),
         };
         // A failure in a library shows no dialog: the mode has no one to
@@ -253,17 +324,21 @@ mod sys {
         unsafe {
             SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
         }
-        ExitCode::from(match put_here(name) {
+        ExitCode::from(match put_here(name, delay) {
             Ok(()) => EXIT_PUT,
             Err(code) => code,
         })
     }
 
-    fn put_here(name: &str) -> Result<(), u8> {
+    fn put_here(name: &str, delay: Option<u64>) -> Result<(), u8> {
         let kind = paste::picture_name(name).map(|(_, kind)| kind).ok_or(EXIT_USAGE)?;
         let full = std::env::current_dir().map_err(|_| EXIT_FILE)?.join(name);
         // The one open of the file, kept until GDI+ has read it.
         let (file, bytes) = open_picture(&full, kind)?;
+        // A test's delay (a build with debug assertions only, `command`), with the file held open.
+        if let Some(ms) = delay {
+            std::thread::sleep(Duration::from_millis(ms));
+        }
         let decoded = decode(&full);
         drop(file);
         let dib = decoded?;
@@ -681,15 +756,64 @@ mod tests {
     }
 
     #[test]
-    fn each_status_has_its_own_reason() {
-        let codes = [EXIT_USAGE, EXIT_FILE, EXIT_NOT_ITS_TYPE, EXIT_UNREADABLE, EXIT_TOO_LARGE, EXIT_NO_CLIPBOARD, 9];
-        let reasons: Vec<String> = codes.iter().map(|&c| why(u32::from(c))).collect();
-        for (i, r) in reasons.iter().enumerate() {
-            assert!(!r.is_empty());
-            assert!(!reasons[i + 1..].contains(r), "{r} twice");
+    fn each_failure_has_its_own_closed_text_that_names_the_clipboard() {
+        let all = [
+            Failed::Status(u32::from(EXIT_USAGE)),
+            Failed::Status(u32::from(EXIT_FILE)),
+            Failed::Status(u32::from(EXIT_NOT_ITS_TYPE)),
+            Failed::Status(u32::from(EXIT_UNREADABLE)),
+            Failed::Status(u32::from(EXIT_TOO_LARGE)),
+            Failed::Status(u32::from(EXIT_NO_CLIPBOARD)),
+            Failed::Status(9),
+            Failed::NotStarted,
+            Failed::Hung,
+            Failed::NotWaited,
+        ];
+        let texts: Vec<&str> = all.iter().map(|f| f.text()).collect();
+        for (i, t) in texts.iter().enumerate() {
+            assert!(t.contains("clipboard"), "{t}");
+            assert!(!texts[i + 1..].contains(t), "{t} twice");
         }
-        assert!(why(9).contains('9'));
         assert_eq!(EXIT_PUT, 0);
-        assert!(WAIT < crate::paste::REPLY_WITHIN, "the holder answers within its 10 s");
+    }
+
+    #[test]
+    fn bytes_that_do_not_begin_as_their_type_are_wrong_type_and_any_other_failure_is_io_with_its_text() {
+        assert_eq!(Failed::Status(u32::from(EXIT_NOT_ITS_TYPE)).delivery(), Delivery::WrongType);
+        for f in [Failed::Status(u32::from(EXIT_UNREADABLE)), Failed::Status(7), Failed::Status(9), Failed::NotStarted, Failed::Hung, Failed::NotWaited] {
+            assert_eq!(f.delivery(), Delivery::Failed(f.text()), "{f:?}");
+        }
+    }
+
+    /// A holder that is already ending (`Turn::end_writers` has been called, so
+    /// every guard says `stopping`) starts no writer at all. The picture named
+    /// here is not there: a writer that was started would say so (or, where the
+    /// program started is not the helper, end by itself), so only a `put` that
+    /// never started one answers `NotStarted`.
+    #[cfg(windows)]
+    #[test]
+    fn a_holder_that_is_ending_starts_no_writer() {
+        let dir = std::env::temp_dir().join(format!("aicc-hostclip-ending-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let turn = crate::picture::Turn::new(dir.clone());
+        // The end is under way: the stop stays set, and a guard taken after it says so.
+        turn.end_writers(Duration::ZERO);
+        let guard = turn.writer();
+        assert!(guard.stopping(), "a guard taken after the end began does not say so");
+        let started = std::time::Instant::now();
+        let answer = put(&dir.join("paste-1.png"), &guard);
+        let took = started.elapsed();
+        drop(guard);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(answer, Err(Failed::NotStarted), "a writer was started by a holder that is ending");
+        assert!(took < Duration::from_millis(500), "the answer took {took:?}");
+        assert_eq!(turn.writers(), 0);
+    }
+
+    #[test]
+    fn the_holders_waits_for_the_mode_and_its_end_stay_within_its_answer_time() {
+        use crate::paste::{REMOVE_WITHIN, REPLY_WITHIN};
+        assert!(WAIT + END_WAIT + REMOVE_WITHIN < REPLY_WITHIN, "the holder answers within its 10 s");
     }
 }

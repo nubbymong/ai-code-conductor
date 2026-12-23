@@ -249,7 +249,7 @@ async function click(locator: Locator, label: string, effect: () => Promise<unkn
   })
 }
 
-/** Show each tab, so each starts (a restored tab starts, or takes its kept session over, once shown). */
+/** Show each tab. 2.1.3-beta.42 (#825): a restored tab starts, and takes its kept session over, by itself behind the Restoring cover, shown or not; showing is only the click. */
 async function showEach(page: Page, ids: string[]): Promise<void> {
   const running = page.locator('[data-testid="panel-tab-running"]')
   try {
@@ -441,7 +441,7 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid
 // Linux (2.1.3-beta.38, #791): a terminal must close with the app. Its
 // master, in the app, was passed to every child the app started while the
 // terminal was open (node-pty marks it close-on-exec only in its own child),
-// so the vision browser the app starts at boot held it, and a resume list the
+// so the vision browser the app starts (at boot then, at the first vision call now) held it, and a resume list the
 // killed app had open ran on with its CLI (runs 49162577795, 49171538747).
 /** A resume list's picker in this run's data folder. */
 const resumePicker = (dataDir: string) => path.join(dataDir, 'resources', 'scripts', 'resume-picker.js')
@@ -556,22 +556,27 @@ async function recordNoResumeList(ctx: IsolatedApp, tag: string, missing: string
     window: await screenOf(ctx.page, `no-resume-list-${tag}`),
   })
 }
-/** How long the reading waits for the vision browser the app starts at boot. */
+/** How long the reading waits for the vision browser to be started (2.1.3-beta.42, #787: the app starts it at the first vision call, not at boot, so the reading starts it as Start browser does). */
 const VISION_WAIT_MS = 30_000
 /** Linux: the terminal masters the vision browser on this run's port holds: each link under /proc/<its pid>/fd that is a ptmx. */
-async function visionBrowserMasters(): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string }> {
+async function visionBrowserMasters(startBrowser: () => Promise<unknown>): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string; launch?: unknown }> {
   let browser: { pid: number }
+  let launch: unknown
+  // The browser starts after the terminals are open, which is when a terminal's master could be passed to it (#791).
+  try { launch = await startBrowser() } catch (e) { launch = { ok: false, error: String((e as Error)?.message ?? e) } }
+  // A launch that failed started nothing to read: the caller fails on it, so there is nothing to wait for.
+  if ((launch as { ok?: unknown } | null)?.ok !== true) return { browser: null, launch }
   try {
     browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => readSweepRows().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.some((b) => sameProcess(b, p))))
   } catch {
-    return { browser: null }
+    return { browser: null, launch }
   }
   const dir = `/proc/${browser.pid}/fd`
   try {
     const links = fs.readdirSync(dir).map((n) => { try { return fs.readlinkSync(path.join(dir, n)) } catch { return '' } })
-    return { browser: browser.pid, fds: links.length, ptmx: links.filter((l) => /(?:^|\/)ptmx$/.test(l)).length }
+    return { browser: browser.pid, fds: links.length, ptmx: links.filter((l) => /(?:^|\/)ptmx$/.test(l)).length, launch }
   } catch (e) {
-    return { browser: browser.pid, error: String((e as Error).message ?? e) }
+    return { browser: browser.pid, error: String((e as Error).message ?? e), launch }
   }
 }
 
@@ -640,10 +645,12 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       const starts = cliStarts(run.log).length
       await crashAndWait(run.keepers)
       current.next = await launchAt(run.dataDir, 'next', run.env)
-      // Restored at once, with nothing asked: no prompt, both tabs there.
+      // Restored at once, with nothing asked: no prompt, both tabs there. 2.1.3-beta.42 (#825): each takes its session back behind the Restoring
+      // cover without being shown (the app starts them, the front one first), so the take-overs are read BEFORE any tab is clicked.
+      await until('both take-overs, with no tab shown', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
       await showEach(current.next.page, [TAB_A, TAB_B])
       await expect(resumePrompt(current.next.page)).toHaveCount(0)
-      await until('both take-overs', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
+      await expect(current.next.page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 30_000 })
       const after = await keepersOf(run.dataDir, 30_000)
       record('after-restart', { keepers: after, cliStarts: cliStarts(run.log).length, lines: sessionLines(run.dataDir).slice(-40) })
       expect(after.map((k) => [k.tab, k.holderPid, k.account])).toEqual(run.keepers.map((k) => [k.tab, k.holderPid, k.account]))
@@ -665,8 +672,8 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       const config = path.join(run.dataDir, 'resources', 'CONFIG')
       for (const f of ['session-state.json', 'session-state.json.bak']) fs.rmSync(path.join(config, f), { force: true })
       current.next = await launchAt(run.dataDir, 'next', run.env)
+      await until('both take-overs, with no tab shown', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
       await showEach(current.next.page, [TAB_A, TAB_B])
-      await until('both take-overs', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
       const lines = sessionLines(run.dataDir)
       record('saved-file-deleted', { lines: lines.slice(-40), cliStarts: cliStarts(run.log).length })
       expect(appLog(run.dataDir)).toContain('the saved tabs file is missing or did not read, so the session load answers the 2 tab(s)')
@@ -690,15 +697,16 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       kill(gone.holderPid)
       await until('the ended holder to be gone', 30_000, () => !alive(gone.holderPid))
       current.next = await launchAt(run.dataDir, 'next', run.env)
-      // The prompt offers the ended one alone; the live one is restored behind it.
+      // The live one is restored first, behind the Restoring cover, and takes its session back by itself; the prompt offers the ended one alone
+      // after it (2.1.3-beta.42, #825: the restoring turn stands ahead of the prompt).
       const prompt = resumePrompt(current.next.page)
-      await expect(prompt).toBeVisible({ timeout: 30_000 })
+      await expect(prompt).toBeVisible({ timeout: 60_000 })
       await expect(prompt).toContainText(LABEL[gone.tab])
       await expect(prompt).not.toContainText(LABEL[live.tab])
-      // Don't open ends no live session: the live tab is still there, and takes its session back once shown.
+      await until('the live one\'s take-over, before the prompt is answered', 90_000, () => tookOver(run.dataDir, live.tab))
+      // Don't open ends no live session: the live tab is still there.
       await click(current.next.page.getByTestId('resume-sessions-dont-open'), 'resume-sessions-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))
       await showEach(current.next.page, [live.tab])
-      await until('the live one\'s take-over', 90_000, () => tookOver(run.dataDir, live.tab))
       record('one-ended', { live: live.tab, ended: gone.tab, lines: sessionLines(run.dataDir).slice(-40) })
       expect(alive(live.holderPid)).toBe(true)
       expect(tookOver(run.dataDir, gone.tab)).toBe(false)
@@ -763,14 +771,18 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         })
         // A terminal closes with the app (#791). Each check is soft: recorded
         // and counted, so one red run shows all three (the third at teardown).
-        // Linux: the vision browser the app starts at boot holds no terminal master.
+        // Linux: the vision browser the app starts holds no terminal master. Since 2.1.3-beta.42 (#787) it starts at the first
+        // vision call, not at boot, so the reading starts it the way Start browser does (the app's own port, headless), now
+        // that the terminals are open.
         if (process.platform === 'linux') {
-          const masters = await visionBrowserMasters()
-          record(`vision-masters-${tag}`, masters.browser === null ? { ...masters, note: `no vision browser on port ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s, so this check is not made` } : masters)
-          if (masters.browser !== null) {
-            expect.soft(masters.error, 'the vision browser\'s descriptors were read').toBeUndefined()
-            expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
-          }
+          const masters = await visionBrowserMasters(() => ctx.page.evaluate(() => (window as unknown as { electronAPI: { vision: { launch: (b: string, p: number, u?: string, h?: boolean) => Promise<unknown> } } }).electronAPI.vision.launch('chrome', 0, undefined, true)))
+          record(`vision-masters-${tag}`, masters)
+          // Hard checks (2.1.3-beta.42 review): a launch that failed, or a browser that never showed, fails the test;
+          // it is never a note that lets the #791 guard stop checking without a sound.
+          expect((masters.launch as { ok?: unknown } | null)?.ok, `Start browser launched the vision browser: ${JSON.stringify(masters.launch)}`).toBe(true)
+          expect(masters.browser, `the vision browser on port ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s`).not.toBeNull()
+          expect.soft(masters.error, 'the vision browser\'s descriptors were read').toBeUndefined()
+          expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
         }
         // The resume list each tab that can start opened, and the CLI
         // stand-in under each: the wait ends when each has its own; a tab

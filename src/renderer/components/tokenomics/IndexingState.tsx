@@ -1,69 +1,22 @@
 import React from 'react'
 import type { TkIndexStatus } from '../../../shared/types'
+import { WaitColumn } from '../ui/Waiting'
 
 interface Props {
   status: TkIndexStatus | null
 }
 
+/** The first index of the usage data, as the waiting part: the line across the top, the word, and the
+ *  files done of the files there are (a real number, so the line fills to it). */
 export function IndexingState({ status }: Props) {
   const filesDone = status?.filesDone ?? 0
   const filesTotal = status?.filesTotal ?? 0
-  const pct = filesTotal > 0 ? Math.round((filesDone / filesTotal) * 100) : 0
-  const hasProgress = status != null && filesTotal > 0
 
   return (
-    <div className="flex flex-col items-center justify-center py-20 px-8 text-center">
-      {/* Spinner. Its loop is the stylesheet's `.indexing-spin` (#555, plan
-          2.1.3-beta.32 L1.1): an inline animation is one the window's motion
-          rules cannot reach. */}
-      <div
-        className="mb-5 rounded-full flex items-center justify-center"
-        style={{
-          width: 48,
-          height: 48,
-          background: 'var(--surface-raised)',
-          border: '1px solid var(--border-subtle)',
-        }}
-      >
-        <svg
-          width="22"
-          height="22"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="var(--accent)"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="indexing-spin"
-        >
-          <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-        </svg>
+    <div className="flex flex-col items-center justify-center py-20 px-8">
+      <div className="w-[320px] max-w-full">
+        <WaitColumn word="Indexing usage data" done={filesDone} total={filesTotal} unit="files" testId="tk-indexing-wait" />
       </div>
-
-      <div className="text-sm font-medium text-text mb-6">Indexing usage data</div>
-
-      {hasProgress && (
-        <div className="w-64">
-          {/* File count label */}
-          <div className="flex justify-between text-[11px] text-overlay0 mb-1.5">
-            <span>{filesDone} / {filesTotal} files</span>
-            <span>{pct}%</span>
-          </div>
-          {/* Progress bar */}
-          <div
-            className="h-1.5 rounded-full overflow-hidden"
-            style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-          >
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.max(pct, 2)}%`,
-                background: 'var(--accent)',
-              }}
-            />
-          </div>
-        </div>
-      )}
     </div>
   )
 }

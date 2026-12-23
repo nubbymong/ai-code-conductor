@@ -153,7 +153,7 @@ fragment, and the guard tests for them ran on the host (app-knowledge 313 passed
 - The same cache loss in `PROBE_ENV_KEEP` (tests/helpers/home-guard-core.mjs): other 5.1 rows still take 13 to 73 s
   each (the launcher harness's "lookup setting removed" rows, the picker's "alias named node.exe" rows, the control
   that hands claude.cmd JSON). Several minutes of Windows CI a run. Its own lane and review.
-- Follow-up, not done here: WINPS40 PR 2 in beta.41, with the ADR-009 pass. The step script's own lines free of
+- Follow-up, not done here: WINPS40 PR 2 in beta.42, with the ADR-009 pass. The step script's own lines free of
   module cmdlets (`PS_TAKE_COMMAND`'s `Remove-Item`, `Invoke-Expression` and `Remove-Variable`, and `Write-Host`:
   `[Environment]::SetEnvironmentVariable` and the like), so a step whose command uses no cmdlet never triggers the
   analysis on a machine with many modules and a cold cache. It changes how the command runs; the real-shell rows

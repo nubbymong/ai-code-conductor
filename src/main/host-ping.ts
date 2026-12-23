@@ -1,42 +1,29 @@
 /**
- * host-ping.ts — TIER 1 reachability for the SSH Persistent resume surface.
+ * host-ping.ts — the ping half of a machine's reach.
  *
- * The resume layer has two tiers, and only the CHEAP one may repeat:
+ * 2.1.3-beta.42 (lane REACH41): the window no longer pings or verifies anything (PR 5 deleted its two doors, ssh:pingHost and
+ * ssh:checkDetachedLive). Main looks at a machine through its one owner of the tries (remote-helper/reach.ts). This file is what a
+ * ping needs when it comes back as ONE word of a failed try (PR 6): the owner sends one echo after an outage's first silent try
+ * and one after a change of this computer's network, never on a timed try, and says Ping only when ssh heard nothing and the
+ * host's echo was answered. It reads nothing else of the machine.
  *
- *   tier 2 — the full SSH verify (the session helper's liveness read: its list mode, remote-helper/index.ts).
- *            Authenticates, spends a connection, and is the ONLY thing that can
- *            say a remote is live or dead. It runs on EVENTS only, never a timer.
- *   tier 1 — this module. "Is the host answering at all?" No SSH, no auth, no
- *            credentials. It can run on a slow timer because it costs a single
- *            ICMP echo (or one TCP SYN).
+ * ONE ECHO, READ BY ITS TTL. The answer counts only when the output carries a reply's own TTL (`ttl=64`, `TTL=128`, measured on
+ * GitHub's runners in REACH41 PR 1): a router's "Destination host unreachable" (Windows ends with 0 there), a timeout and Windows's
+ * IPv6 reply (it prints no TTL) are no answer. IPv6 is therefore not pinged at all, and such a machine reads No answer.
  *
- * DEMOTE-ONLY, and that asymmetry is the whole design. A reachable host tells
- * you NOTHING about the tmux session — the box can be up with the session long
- * gone — so a successful ping never promotes an entry to 'live'. An unreachable
- * host, by contrast, is proof that nothing on it is re-attachable RIGHT NOW, so
- * repeated failures demote its entries. Promotion stays the exclusive privilege
- * of the authenticated tier-2 verify.
- *
- * SECURITY POSTURE. The host string comes from a saved config / registry entry,
- * but it reaches a process argv, so it is validated against a strict charset
- * BEFORE any spawn and rejected outright otherwise (never "cleaned" and passed
- * on). `execFile` with an ARRAY argv and no shell — a hostile value like
- * `-oProxyCommand=…` is refused by the leading-dash rule rather than relying on
- * argv separation alone. The TCP fallback spawns no process at all.
+ * SECURITY POSTURE. A host string reaches a process argv, so it is validated against a strict charset BEFORE any spawn and rejected
+ * outright otherwise (never "cleaned" and passed on). `execFile` with an ARRAY argv and no shell — a hostile value like
+ * `-oProxyCommand=…` is refused by the leading-dash rule rather than relying on argv separation alone. On Windows the program is
+ * the system folder's own ping.exe (windows-programs.ts systemTool), never a bare name a search could resolve elsewhere. The one
+ * process runs with a time-out, a bounded output and the owner's abort signal.
  *
  * No default export (project convention).
  */
-import { execFile as nodeExecFile } from 'node:child_process'
-import net from 'node:net'
-import os from 'node:os'
-import { logInfo } from './debug-logger'
+import { execFile as nodeExecFile } from 'child_process'
+import { systemTool } from './windows-programs'
 
-/** Wall-clock budget for one reachability attempt (each tier), ms. */
+/** Wall-clock budget of the one ping's own wait, ms (the ping's argument, in whole seconds or milliseconds by system). */
 export const HOST_PING_TIMEOUT_MS = 3000
-
-/** The port the TCP fallback knocks on — SSH, i.e. the only port whose answer
- *  is actually relevant to a resumable remote. */
-export const HOST_PING_TCP_PORT = 22
 
 /** Longest host we will even look at, before charset validation. */
 const MAX_HOST_LENGTH = 255
@@ -74,111 +61,88 @@ export function pingBinary(platform: NodeJS.Platform): string {
 }
 
 /**
- * Argv for a ONE-shot ping with a ~3s budget. Windows takes its wait in ms
- * (`-w`), unix in whole seconds (`-W`). Array form only — there is no shell
- * string anywhere in this module.
+ * Argv for a ONE-shot ping with a ~3s budget. Windows and macOS take their wait in ms
+ * (`-w`, `-W`: measured on a macOS runner, REACH41 PR 1, where `-W 3` was 3 ms), every other
+ * system in whole seconds (`-W`). Array form only — there is no shell string anywhere in this
+ * module.
  */
 export function buildPingArgs(host: string, platform: NodeJS.Platform): string[] {
-  return platform === 'win32'
-    ? ['-n', '1', '-w', String(HOST_PING_TIMEOUT_MS), host]
-    : ['-c', '1', '-W', String(Math.ceil(HOST_PING_TIMEOUT_MS / 1000)), host]
+  if (platform === 'win32') return ['-n', '1', '-w', String(HOST_PING_TIMEOUT_MS), host]
+  if (platform === 'darwin') return ['-c', '1', '-W', String(HOST_PING_TIMEOUT_MS), host]
+  return ['-c', '1', '-W', String(Math.ceil(HOST_PING_TIMEOUT_MS / 1000)), host]
+}
+
+/** Longest the one ping process may live: its own wait, and a margin for starting. */
+const PING_PROCESS_LIMIT_MS = HOST_PING_TIMEOUT_MS + 2000
+/** The most output of one ping that is read. */
+const PING_OUTPUT_MAX = 1 << 16
+
+/** A reply's own TTL: `ttl=64` (Linux, macOS), `TTL=128` (Windows). */
+const TTL_RE = /\bttl=\d{1,3}\b/i
+
+/**
+ * Did the ping's output carry a reply? Only a reply's own TTL counts, on every system: nothing else in a ping's output tells an
+ * answer from a router's refusal, a timeout or a failure (measured, REACH41 PR 1). Anything that is not text is no answer.
+ */
+export function pingAnswer(output: unknown): boolean {
+  return typeof output === 'string' && TTL_RE.test(output)
 }
 
 /**
- * How the answer was obtained: `icmp` (ping replied), `tcp` (ping failed but
- * the SSH port accepted a connection — the ICMP-blocked case), `none` (neither,
- * or the host never got as far as a probe).
+ * The program of one ping: Windows's own, by its full path in the system folder; elsewhere the system's `ping` by name.
+ * Null where Windows has no plain system folder to name it from: nothing is started.
  */
-export type HostPingVia = 'icmp' | 'tcp' | 'none'
-
-export interface HostPingResult {
-  host: string
-  /** Host answered SOMETHING. Says nothing about any tmux session on it. */
-  reachable: boolean
-  via: HostPingVia
-  /** Short machine-readable why, for logs/tests: 'invalid-host' | 'icmp-failed'
-   *  | 'tcp-failed' | undefined on success. */
-  reason?: string
+export function pingProgram(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | null {
+  if (platform !== 'win32') return pingBinary(platform)
+  try { return systemTool(pingBinary(platform), env) } catch { return null }
 }
 
-/** Seams for tests — the defaults are the real `execFile` and a real socket. */
-export interface HostPingDeps {
-  platform?: NodeJS.Platform
-  execFileImpl?: typeof nodeExecFile
-  /** Resolve true iff a TCP connection to host:port completed inside the budget. */
-  tcpConnect?: (host: string, port: number, timeoutMs: number) => Promise<boolean>
-  port?: number
-  timeoutMs?: number
+/** child_process.execFile's shape, as far as the ping uses it. */
+export type PingExecFile = (
+  file: string,
+  args: string[],
+  options: { timeout: number; windowsHide: true; maxBuffer: number; signal?: AbortSignal },
+  callback: (error: (Error & { code?: unknown; killed?: boolean }) | null, stdout: string, stderr: string) => void,
+) => unknown
+
+export interface PingDeps {
+  execFile: PingExecFile
+  platform: NodeJS.Platform
+  env: NodeJS.ProcessEnv
 }
 
-/**
- * TCP fallback: one SYN to the SSH port, no subprocess. Any completed connect is
- * "reachable"; a timeout, refusal, or DNS failure is not. A bracketed IPv6
- * literal is unwrapped, since `net.connect` wants the bare address.
- */
-function defaultTcpConnect(host: string, port: number, timeoutMs: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const target = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
-    let settled = false
-    const socket = new net.Socket()
-    const done = (ok: boolean): void => {
-      if (settled) return
-      settled = true
-      try { socket.destroy() } catch { /* already gone */ }
-      resolve(ok)
-    }
-    socket.setTimeout(timeoutMs)
-    socket.once('connect', () => done(true))
-    socket.once('timeout', () => done(false))
-    socket.once('error', () => done(false))
-    try { socket.connect(port, target) } catch { done(false) }
-  })
+/** This computer itself: it always answers and says nothing of the machine. */
+function isLoopbackHost(host: string): boolean {
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host) || host.toLowerCase() === 'localhost'
 }
 
 /**
- * Is `host` answering? ICMP first, TCP:22 as a fallback; either success counts.
- *
- * The fallback fires on ANY ping failure, not just a guessed-at "blocked" one:
- * exit codes cannot portably distinguish "ICMP filtered" from "host down" (and
- * a missing/denied `ping` binary is a third case that looks the same), while a
- * TCP handshake on the port we actually care about settles it either way. A
- * refused connection still proves a live host, but we treat only a COMPLETED
- * connect as reachable — refusal is indistinguishable from a middlebox reset
- * here, and demote-only means a false "unreachable" costs a pill, never data.
- *
- * Never throws: every failure path resolves `reachable: false`.
+ * One echo to `host`: true when a reply with its TTL came back, false when the ping ran and none did, and null when nothing
+ * was decided: the host is refused at the boundary (isValidPingHost), it is an IPv6 address or this computer's own, there is no
+ * program to start, the process could not start or was cut (an abort, its own time-out), or its output was too long to read.
+ * Never throws and never starts a shell.
  */
-export async function pingHost(host: string, deps: HostPingDeps = {}): Promise<HostPingResult> {
-  if (!isValidPingHost(host)) {
-    // NOT logged verbatim: a rejected value is exactly the kind of string that
-    // should not be echoed into a log file.
-    logInfo(`[host-ping] rejected an invalid host (${typeof host} , ${String(host ?? '').length} chars) — never spawned`)
-    return { host: String(host ?? ''), reachable: false, via: 'none', reason: 'invalid-host' }
-  }
-  const platform = deps.platform ?? os.platform()
-  const execFileImpl = deps.execFileImpl ?? nodeExecFile
-  const tcpConnect = deps.tcpConnect ?? defaultTcpConnect
-  const timeoutMs = deps.timeoutMs ?? HOST_PING_TIMEOUT_MS
-  const port = deps.port ?? HOST_PING_TCP_PORT
-
-  const icmpOk = await new Promise<boolean>((resolve) => {
+export function pingOnce(host: unknown, signal?: AbortSignal, deps: Partial<PingDeps> = {}): Promise<boolean | null> {
+  if (!isValidPingHost(host)) return Promise.resolve(null)
+  const h = host as string
+  // IPv6 (a name never has a colon): Windows prints no TTL for its reply and macOS's ping takes none, so it could not be read.
+  if (h.includes(':') || isLoopbackHost(h)) return Promise.resolve(null)
+  if (signal?.aborted) return Promise.resolve(null)
+  const platform = deps.platform ?? process.platform
+  const program = pingProgram(platform, deps.env ?? process.env)
+  if (program === null) return Promise.resolve(null)
+  const run = deps.execFile ?? (nodeExecFile as unknown as PingExecFile)
+  return new Promise<boolean | null>((resolve) => {
     try {
-      execFileImpl(
-        pingBinary(platform),
-        buildPingArgs(host, platform),
-        { timeout: timeoutMs, windowsHide: true },
-        (err) => resolve(!err),
-      )
+      run(program, buildPingArgs(h, platform), { timeout: PING_PROCESS_LIMIT_MS, windowsHide: true, maxBuffer: PING_OUTPUT_MAX, ...(signal ? { signal } : {}) }, (err, stdout) => {
+        if (signal?.aborted || (err && (err.name === 'AbortError' || err.killed === true))) { resolve(null); return }
+        if (pingAnswer(stdout)) { resolve(true); return }
+        // An error that is not an exit code (no such program, not allowed, too much output) says the ping did not run to its end.
+        if (err && typeof err.code === 'string') { resolve(null); return }
+        resolve(false)
+      })
     } catch {
-      // A synchronous spawn throw (missing binary, EACCES) is just another
-      // "ping did not answer" — the TCP tier decides.
-      resolve(false)
+      resolve(null)
     }
   })
-  if (icmpOk) return { host, reachable: true, via: 'icmp' }
-
-  const tcpOk = await tcpConnect(host, port, timeoutMs).catch(() => false)
-  return tcpOk
-    ? { host, reachable: true, via: 'tcp' }
-    : { host, reachable: false, via: 'none', reason: 'tcp-failed' }
 }

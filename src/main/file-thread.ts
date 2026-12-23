@@ -10,7 +10,7 @@
 // opens an hour), and four freezes of 4 to 24 s sat in them.
 //
 // What this is: one worker thread per drive (and one more per drive for the program starts of the `run`
-// job), started at first use, unref'd, and
+// job, and one more for git, the `git` job: 2.1.3-beta.42, lane GITS42), started at first use, unref'd, and
 // ended after IDLE_MS with nothing to do. A job is sent to the thread of its file's
 // drive and answered to the one that sent it, in order per drive. The jobs are in
 // file-thread-worker.cjs (read its head): each is ONE synchronous call sequence on
@@ -44,7 +44,11 @@
 //    threads itself first: an update install and SIGTERM leave through app.exit,
 //    which skips the quit teardown, and a second shutdown is harmless (it finds
 //    nothing waiting and keeps the larger figure). The threads are unref'd, so
-//    a quiet one never holds the process.
+//    a quiet one never holds the process. Every lane counts alike: a git (lane
+//    `git:<drive>`) or a program run out for HELD_AT_QUIT_MS at the quit makes the
+//    same figure, so the guard's line ("a drive is slow to answer at the quit") can
+//    then mean a git that is running on a drive that is fine. The end after it is
+//    safe, as it comes after the teardown.
 //
 // Paths come from the main process only: nothing a window sent reaches a job.
 // To add a job: write it in file-thread-worker.cjs as one synchronous call
@@ -126,7 +130,29 @@ export interface RunJob {
    */
   notAfter: number
 }
-export type FileJob = GainJob | PeekJob | ReadJob | SaveJob | RunJob
+/**
+ * git started on the thread (file-thread-worker.cjs `git`; 2.1.3-beta.42, lane GITS42, #826), so the start is
+ * not made on the main thread: a process is MADE on the thread that calls spawn, and one start of git.exe held
+ * the window 14.1 s and 22.5 s on beta.41. `file` is git's WORKING FOLDER (its drive chooses the thread: the
+ * lane is `git:<drive>`, apart from the reads of the drive and from the `run` job's, so a git that is held never
+ * holds an access-list run or a file read, and none of those holds git). `program` is git by an absolute path;
+ * `env` is the environment it gets (the thread has none of its own). `timeoutMs` counts from its START;
+ * `maxBytes` bounds stdout and stderr each (past it the run is killed and answered ENOBUFS, never cut);
+ * `notAfter` is the latest time it may START (as for `run`); `endBy`, when not null, is the latest time it may
+ * still be RUNNING: the limit is cut to what is left of it, and a run with next to nothing left is not started.
+ */
+export interface GitJob {
+  kind: 'git'
+  file: string
+  program: string
+  args: readonly string[]
+  timeoutMs: number
+  maxBytes: number
+  env: Readonly<Record<string, string>>
+  notAfter: number
+  endBy: number | null
+}
+export type FileJob = GainJob | PeekJob | ReadJob | SaveJob | RunJob | GitJob
 
 export type FileAnswer =
   | { kind: 'same'; identity: string; size: number }
@@ -139,6 +165,14 @@ export type FileAnswer =
   | { kind: 'toolong'; size: number }
   | { kind: 'saved'; size: number }
   | { kind: 'ran'; code: number | null; text: string }
+  /**
+   * A git that was started (file-thread-worker.cjs `git`): `code` is the exit code of one that ended on its own
+   * (null for one that did not), `bytes` is what it wrote to stdout, whole and raw, and `text` what it wrote to
+   * stderr; `error` is null for a git that ended on its own, else why it did not: an errno name of a start that
+   * failed ('ENOENT': git or the working folder is not there), 'ETIMEDOUT' (killed at its limit), 'ENOBUFS'
+   * (wrote past its bound), 'ESIGNAL' or 'EKILLED'. A run that was not started at all is the plain error answer.
+   */
+  | { kind: 'git'; code: number | null; bytes: Buffer; text: string; error: string | null }
   | { kind: 'refused'; why: 'folder' }
   | { kind: 'error'; name: string; stage?: 'write' | 'rename' }
 
@@ -320,6 +354,9 @@ export function createFileThreads(deps: FileThreadDeps = {}): AppFileThreads {
       // A program start has a thread of its own on the drive: a read of the drive is never held behind
       // a program that waits on it, nor a program behind a read.
       if (job.kind === 'run') drive = `run:${drive}`
+      // And so has git, apart from the program starts of the `run` job and from the reads: a git held by a slow
+      // start, a credential prompt or a drive never holds an icacls run or a file read, nor the other way round.
+      if (job.kind === 'git') drive = `git:${drive}`
       let lane = lanes.get(drive)
       if (!lane) {
         lane = { worker: null, waiting: new Map(), restarts: [], failed: false, idle: null, said: false }
@@ -370,6 +407,20 @@ export function createFileThreads(deps: FileThreadDeps = {}): AppFileThreads {
  *  reader that runs the worker's job function directly and answers in the same turn).
  *  Never set in the app. */
 const TEST_THREADS_KEY = '__cccFileThreads'
+
+/**
+ * An environment as a program-starting job carries it (the `run` and `git` jobs; the thread has none of its own): the
+ * variables with a text value, and none with a NUL in its name or its value (the worker refuses a job that has one).
+ * A variable with no value is not passed on, as in a child's environment. The one place a process environment
+ * becomes a job's.
+ */
+export function textEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v === 'string' && !k.includes('\0') && !v.includes('\0')) out[k] = v
+  }
+  return out
+}
 
 let app: AppFileThreads | null = null
 

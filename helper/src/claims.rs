@@ -35,9 +35,41 @@ pub const CLAIM_KEYS: &[(&str, &[&str])] = &[
 /// The longest token read: 16 KiB.
 pub const MAX_TOKEN_BYTES: usize = 16 * 1024;
 
-/// True when `key` is one of `CLAIM_KEYS`.
+/// The one name that is not a claim of the token: how Codex is signed in (from
+/// helper 0.5.0, PARI42 PR 8). It gives back one of two fixed words,
+/// `SIGN_IN_API_KEY` or `SIGN_IN_ACCOUNT`, and nothing of a key or a token.
+pub const SIGN_IN_METHOD_KEY: &str = "signIn.method";
+/// The word for a sign-in with an API key.
+pub const SIGN_IN_API_KEY: &str = "apiKey";
+/// The word for a sign-in with an account.
+pub const SIGN_IN_ACCOUNT: &str = "account";
+
+/// True when `key` is one of `CLAIM_KEYS` or `SIGN_IN_METHOD_KEY`.
 pub fn is_claim_key(key: &str) -> bool {
-    CLAIM_KEYS.iter().any(|(k, _)| *k == key)
+    key == SIGN_IN_METHOD_KEY || CLAIM_KEYS.iter().any(|(k, _)| *k == key)
+}
+
+/// A string of at least one character.
+fn filled(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+}
+
+/// How the `auth.json` `doc` is signed in: its `auth_mode` when Codex wrote
+/// one it names; else an account when a token is there, else an API key when
+/// one is set. None for a file that says neither. The word only: the key and
+/// the tokens are looked at for being there and nothing else.
+pub fn sign_in_method(doc: &Value) -> Option<&'static str> {
+    if let Some(mode) = member(doc, &["auth_mode"]).and_then(Value::as_str) {
+        match mode.to_ascii_lowercase().as_str() {
+            "apikey" => return Some(SIGN_IN_API_KEY),
+            "chatgpt" | "chatgptauthtokens" => return Some(SIGN_IN_ACCOUNT),
+            _ => {}
+        }
+    }
+    if filled(member(doc, &["tokens", "access_token"])) || filled(member(doc, ID_TOKEN_PATH)) {
+        return Some(SIGN_IN_ACCOUNT);
+    }
+    filled(member(doc, &["OPENAI_API_KEY"])).then_some(SIGN_IN_API_KEY)
 }
 
 /// The member at `path` from the top of `doc`: None when one is missing,
@@ -110,6 +142,9 @@ fn claims_of(doc: &Value) -> Option<Value> {
 /// character, or an integer of at most `field::MAX_INTEGER`; None for a key
 /// off the list or anything else.
 pub fn claim_at(doc: &Value, key: &str) -> Option<Value> {
+    if key == SIGN_IN_METHOD_KEY {
+        return sign_in_method(doc).map(Value::str);
+    }
     let (_, path) = CLAIM_KEYS.iter().find(|(k, _)| *k == key)?;
     let claims = claims_of(doc)?;
     match member(&claims, path)? {
@@ -234,6 +269,30 @@ mod tests {
             assert!(!got.contains(secret), "{secret}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn how_codex_is_signed_in_is_one_of_two_words_and_nothing_of_the_file() {
+        let word = |text: &str| claim_at(&json::parse(text.as_bytes()).expect("JSON"), SIGN_IN_METHOD_KEY);
+        assert!(is_claim_key(SIGN_IN_METHOD_KEY));
+        for (text, want) in [
+            (r#"{"OPENAI_API_KEY":"MADE-UP-KEY"}"#, Some("apiKey")),
+            (r#"{"auth_mode":"apikey","OPENAI_API_KEY":"MADE-UP-KEY","tokens":{"access_token":"A"}}"#, Some("apiKey")),
+            (r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":"MADE-UP-KEY"}"#, Some("account")),
+            (r#"{"OPENAI_API_KEY":null,"tokens":{"access_token":"ACCESS-SECRET"}}"#, Some("account")),
+            (r#"{"OPENAI_API_KEY":"MADE-UP-KEY","tokens":{"id_token":"a.b.c"}}"#, Some("account")),
+            (r#"{"auth_mode":"something-new","OPENAI_API_KEY":"MADE-UP-KEY"}"#, Some("apiKey")),
+            (r#"{"OPENAI_API_KEY":"","tokens":{}}"#, None),
+            (r#"{}"#, None),
+            (r#"[]"#, None),
+        ] {
+            let got = word(text);
+            assert_eq!(got, want.map(Value::str), "{text}");
+            let shown = got.map(|v| v.to_json()).unwrap_or_default();
+            for secret in ["MADE-UP-KEY", "ACCESS-SECRET", "a.b.c"] {
+                assert!(!shown.contains(secret), "{text} gave back {secret}");
+            }
+        }
     }
 
     #[test]

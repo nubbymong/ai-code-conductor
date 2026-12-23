@@ -105,7 +105,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 
 import {
   QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, setClaudeVersionSource, noteSessionHelperWindow, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
-  UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
+  UPDATE_END_WAIT_MS, keptThroughThisUpdate, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
 /** 2.1.3-beta.38: the agent sessions' setting saved off past the one-time
@@ -356,6 +356,49 @@ describe("the update dialog's count", () => {
     ])
     expect(m.releaseForUpdate).not.toHaveBeenCalled()
     expect(h.savedStateReads).toBe(0)
+  })
+})
+
+describe("what THIS update keeps, said to the cover before the hand-over (2.1.3-beta.42, WAIT42 PR 5)", () => {
+  it('with no helper this run: none, and nothing is made or read', () => {
+    initSessionHelper(() => {})
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
+    expect(keptThroughThisUpdate()).toBe(0)
+    expect(h.made).toHaveLength(0)
+    expect(h.savedStateReads).toBe(0)
+  })
+
+  it("with the helper on: the tabs the saved file names are asked of the manager once, by the update's own rule, and it lets go of nothing", () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }, { id: 'abcdef0123456789abcdef02' }, { id: 'abcdef0123456789abcdef11' }] }
+    expect(keptThroughThisUpdate({ discarded: false })).toBe(2)
+    expect(keptThroughThisUpdate()).toBe(2)
+    expect([...(m.tabsKeptThroughUpdate.mock.calls[0][0] as ReadonlySet<string>)].sort()).toEqual(['abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef11'])
+    expect(m.releaseForUpdate).not.toHaveBeenCalled()
+  })
+
+  it('"Close sessions" (discarded) keeps nothing, whatever the saved file holds, and the manager is not asked', () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
+    expect(keptThroughThisUpdate({ discarded: true })).toBe(0)
+    expect(m.tabsKeptThroughUpdate).not.toHaveBeenCalled()
+  })
+
+  it('a file that does not read, or one with no tab, keeps none; a manager that throws answers none (a word on a cover never stops an update)', () => {
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
+    initSessionHelper(() => {})
+    const m = h.made[0]
+    h.savedState = new Error('session-state.json did not parse')
+    expect(keptThroughThisUpdate()).toBe(0)
+    h.savedState = null
+    expect(keptThroughThisUpdate()).toBe(0)
+    h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }] }
+    m.tabsKeptThroughUpdate.mockImplementationOnce(() => { throw new Error('the manager failed') })
+    expect(keptThroughThisUpdate()).toBe(0)
   })
 })
 
@@ -800,7 +843,9 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(deps.savedTabs!()).toBeNull()
     h.savedState = null
     expect(deps.savedTabs!()).toBeNull()
-    // P20 (c): Claude Code lists its tools again on being told; Codex does not.
+    // P20 (c): Claude Code lists its tools again on being told; Codex does not. The word is the provider package's own
+    // (ProviderRemoteLaunch.listsToolsAgain), the one a tab on a machine asks too.
+    h.providers = { claude: { remoteLaunch: { listsToolsAgain: true } }, codex: { remoteLaunch: {} } }
     expect(deps.tools.claude.listsAgain).toBe(true)
     expect(deps.tools.codex.listsAgain).toBeUndefined()
     const link = { send() {}, take() {}, close() {} }
@@ -808,6 +853,18 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link, { toolsChanged: true })
     deps.tools.claude.serve('abcdef0123456789abcdef01', link)
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link)
+  })
+
+  // PARI42 PR 6 (the review's nit): "this CLI lists its tools again" was declared twice, here and on the package. One source: the package.
+  it('whether a CLI lists its tools again is read from the provider package, not written here: a package that does not say so is not told', () => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    const deps = h.made[0].deps as { tools: Record<string, { listsAgain?: boolean }> }
+    h.providers = { claude: { remoteLaunch: {} }, codex: { remoteLaunch: { listsToolsAgain: true } } }
+    expect(deps.tools.claude.listsAgain, 'no word on the package: not told').toBeUndefined()
+    expect(deps.tools.codex.listsAgain, 'the word on the package: told').toBe(true)
+    h.providers = {}
+    expect(deps.tools.claude.listsAgain, 'a provider that is not registered: not told').toBeUndefined()
   })
 })
 

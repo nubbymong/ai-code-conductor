@@ -1,5 +1,6 @@
 import type { IBufferRange, ILink, ILinkHandler } from '@xterm/xterm'
 import { isContextMenuGesture } from '../../lib/pointer'
+import { terminalLinkHref } from '../../../shared/terminal-link'
 
 /**
  * #21: decorate the links produced by WebLinksAddon so they DO NOT draw a hover
@@ -25,10 +26,11 @@ import { isContextMenuGesture } from '../../lib/pointer'
  * and the macOS Ctrl + click menu gesture open nothing).
  * `hover`/`leave` record the URI under the cursor so the right-click menu can
  * offer "Copy link address" for the exact link the linkifier matched (any
- * http/https URI — copy has no scheme gate; opening is https-gated in main).
+ * http/https URI — copy has no scheme gate; opening is gated in main to http
+ * and https).
  */
 export interface TerminalLinkActions {
-  /** Open the URI (renderer → shell.openExternal; main re-validates https-only). */
+  /** Open the URI (renderer → main's terminal-link channel; main re-validates: http and https only). */
   open: (uri: string) => void
   /** Record the URI under the cursor (for the context menu's Copy link item). */
   onHover: (uri: string) => void
@@ -145,29 +147,31 @@ export function createLinkHoverControl(
 // terminal's `linkHandler` option; with none set it asked its own confirm
 // question and then opened a window the app's main window refuses, so a click
 // on the sign-in address did nothing useful. Both kinds now open through one
-// door: `openTerminalLink`, https only, with main checking again.
+// door: `openTerminalLink`, http and https only (https only before 2.1.3-beta.42:
+// MACU42 pull request 1), with main checking again.
 
 /** What a terminal link opens with, once it passed the door: the system
  *  browser, or (a sign-in tab's) the account's own window. */
 export type TerminalLinkOpener = (href: string) => void
 
 /**
- * PURE: the address a terminal link may open, or null. https only: http, a
- * file, a custom scheme or anything that does not parse opens nothing (main's
- * `safeExternalHttpsHref` checks again). The parsed, normalised address.
+ * PURE: the address a terminal link may open, or null. http and https only: a
+ * file, a custom scheme or anything that does not parse opens nothing, and
+ * neither does an http address with a user name or a password in it. The rule
+ * is shared with main (src/shared/terminal-link.ts), which asks it again on
+ * its own channel. The parsed, normalised address.
  */
-export function terminalLinkHref(uri: string): string | null {
-  if (typeof uri !== 'string') return null
-  let u: URL
-  try { u = new URL(uri) } catch { return null }
-  return u.protocol === 'https:' ? u.href : null
-}
+export { terminalLinkHref }
 
 /** The one door every terminal link opens through, found or marked. True
- *  when it opened (passed the https rule). */
-export function openTerminalLink(uri: string, opener: TerminalLinkOpener): boolean {
+ *  when it opened (passed the rule). One that did not is said to `refused`,
+ *  once, with the text it was given: a refusal is never silence. */
+export function openTerminalLink(uri: string, opener: TerminalLinkOpener, refused?: (uri: string) => void): boolean {
   const href = terminalLinkHref(uri)
-  if (!href) return false
+  if (!href) {
+    refused?.(uri)
+    return false
+  }
   opener(href)
   return true
 }
@@ -475,6 +479,9 @@ export function markedLinkMisleads(shown: string, target: string): boolean {
 export interface MarkedLinkActions extends TerminalLinkActions {
   /** The text the link's cells show, its wrapped rows joined (markedLinkShownText). */
   shownText: (range: IBufferRange) => string
+  /** A plain left click this handler did not open, because the link's text
+   *  shows another web address (the target is given): said, never dropped. */
+  refused?: (uri: string) => void
 }
 
 /**
@@ -490,13 +497,16 @@ export function createMarkedLinkHandler(actions: MarkedLinkActions): ILinkHandle
   return {
     activate: (e: MouseEvent, uri: string, range: IBufferRange) => {
       if (e.button !== 0 || isContextMenuGesture(e)) return
-      if (markedLinkMisleads(actions.shownText(range), uri)) return
+      if (markedLinkMisleads(actions.shownText(range), uri)) {
+        actions.refused?.(uri)
+        return
+      }
       actions.open(uri)
     },
     hover: (_e: MouseEvent, uri: string) => actions.onHover(uri),
     leave: () => actions.onLeave(),
     // Only http and https reach the handler (xterm drops every other scheme
-    // before it); the door then opens https only.
+    // before it); the door then opens those two and no other.
     allowNonHttpProtocols: false,
   }
 }

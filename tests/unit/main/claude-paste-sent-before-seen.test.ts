@@ -236,7 +236,7 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
     expect(run.writes).toEqual([CTRL_V])
     const hint = fromDoor(result as never)
-    expect(hint).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(hint).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     expect(clip.PASTE_MAY_BE_SENT_NOTE).toContain('check the prompt or the conversation for [Image #N]')
     expect(clip.PASTE_MAY_BE_SENT_NOTE).not.toMatch(/did not show/)
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: its pictures went from 1 to 0`)
@@ -271,7 +271,7 @@ describe('the owner\'s case: the user sent the picture before the app read it (l
     const result = await settle(paste)
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
     expect(run.writes).toEqual([CTRL_V])
-    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: the session sent a prompt after the key`)
     expect(h.infos.join('\n')).not.toContain('what does this screen say')
   })
@@ -314,7 +314,7 @@ describe('an earlier picture at the prompt is not taken for the new one (lane L7
     const result = await settle(paste)
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
     expect(run.writes).toEqual([CTRL_V])
-    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: its pictures went from 1 to 0; the session sent a prompt after the key`)
   })
 
@@ -374,7 +374,7 @@ describe('the start read late (lane L7f, review round 1)', () => {
     h.counts.set(id, [-1, 1, 1, 1])
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
-    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, and the prompt may have been sent after the key: the first reading after the key already showed 1 picture`)
   })
 
@@ -414,7 +414,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
     expect(run.writes).toEqual([CTRL_V])
-    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its terminal view, ${BLIND_LOG}`)
   })
 
@@ -423,7 +423,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
     expect(run.writes).toEqual([CTRL_V])
-    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE })
+    expect(fromDoor(result as never)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: clip.PASTE_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
   })
 
@@ -576,7 +576,7 @@ describe('the hint\'s words for a prompt the app could not read', () => {
       door: async () => answer as never,
     })
     const press = { sessionId: 'rt1', chord: 'image' as const, focused: true }
-    expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_MAY_BE_SENT_NOTE })
+    expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_MAY_BE_SENT_NOTE, why: MAY_BE_SENT })
     answer = { outcome: 'no-placeholder', why: 'not-footer-row' }
     expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: `${route.HELPER_MAY_BE_SENT_NOTE} The app could not see it because other output was under the session's prompt.` })
     answer = { outcome: 'no-placeholder', why: 'blocking-words' }

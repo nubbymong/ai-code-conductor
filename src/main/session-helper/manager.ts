@@ -178,12 +178,12 @@ import {
   type InboxStateItem,
   type LaunchSpec,
 } from './protocol'
-import { wireToolStreams, type HelperToolLink } from './tool-links'
+import { toolsChangedOn, wireToolStreams, type HelperToolLink } from './tool-links'
 import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
 import { isClaudeVersion } from '../hooks/helper-hook-commands'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
-import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
+import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick, KeptRunStart } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
 import { sayLaunch } from '../sessions/session-directory'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
@@ -389,7 +389,7 @@ export interface HelperHookDeps {
   taking(): boolean
   /** Claude Code: point the tab's per-session settings file at the helper's
    *  hook mode, for every injected event (session-hooks-writer.ts
-   *  switchHooksToHelper). Its holder takes the nine (HELPER_HOOK_KINDS),
+   *  switchHooksToHelper). Its holder takes its defaults (HELPER_HOOK_KINDS),
    *  with no `hookKinds` in its launch. Not used with byLaunch.
    *  2.1.3-beta.34: asked just before the holder's launch (helper-pty.ts
    *  beforeLaunch); `onSwitched` is handed the way back of a switch made,
@@ -408,7 +408,7 @@ export interface HelperHookDeps {
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
    *  and with byLaunch the kinds its launch declares. None declared, or not
-   *  ones a holder takes: its connections report the nine, and a byLaunch
+   *  ones a holder takes: its connections report those, and a byLaunch
    *  provider's hooks stay as they are. */
   kinds?(): readonly string[] | undefined
   /** 2.1.3-beta.18 (ADR-030 S12): its hooks are switched by its launch, not by
@@ -565,7 +565,7 @@ interface HookRoute {
   launchHooks?(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined
   /** The kinds its package declares (HelperHookDeps.kinds), the only ones its
    *  connections report (ConnectionOptions.hookKinds); with byLaunch, the
-   *  kinds its launch declares too. Absent: the nine. */
+   *  kinds its launch declares too. Absent: the holder's defaults. */
   kinds?: readonly string[]
   event(e: HookEventFrame): void
   ended(): void
@@ -793,7 +793,7 @@ const STORE_TOLD = '.told'
  *  from the start until Resume restores its tab (the resume prompt left open,
  *  or answered Don't open; after an update the user chose Save sessions for,
  *  until the renderer names the tabs coming back at its startup load, before
- *  the release notes: tabsComingBack), and from the moment its tab is first
+ *  any page it opens with: tabsComingBack), and from the moment its tab is first
  *  shown (its launch may wait at its account picker: Settings, Accounts,
  *  'Ask each time'). Then it is ended. A restored tab not on screen mounts
  *  its terminal only when it is shown (App.tsx renders it with display:
@@ -869,6 +869,7 @@ export interface KeptRecord {
   folder: string | null
   bundled?: true
   pick?: ResumePick
+  run?: KeptRunStart
   hooks?: 'holder'
   tab?: Record<string, unknown>
   at: number
@@ -906,6 +907,12 @@ function keptPickOf(x: unknown): ResumePick | null {
   return { file, folder: { id: f.id, real }, ...(decided ? { decided } : {}) }
 }
 
+/** A kept record's run start: a time, and whether full access was kept; null when it does not read. */
+function keptRunOf(x: unknown): KeptRunStart | null {
+  const r = x && typeof x === 'object' ? x as Record<string, unknown> : {}
+  return typeof r.since === 'number' && Number.isFinite(r.since) && r.since >= 0 ? { since: r.since, ...(r.full === true ? { full: true as const } : {}) } : null
+}
+
 /** A kept record read strictly, from its file under the name `sid`: null
  *  when its id, tab and provider are not one agent session of this app's. A
  *  conversation, an account, a hook folder, a launch folder, a pick or a
@@ -921,6 +928,7 @@ function keptRecordOf(v: unknown, sid: string, os: HelperOs): KeptRecord | null 
   if (provider === undefined || r.provider !== provider) return null
   const text = (x: unknown, re: RegExp): string | null => (typeof x === 'string' && re.test(x) ? x : null)
   const pick = keptPickOf(r.pick)
+  const run = keptRunOf(r.run)
   const tab = keptTabOf(r.tab, label)
   return {
     session: sid,
@@ -932,6 +940,7 @@ function keptRecordOf(v: unknown, sid: string, os: HelperOs): KeptRecord | null 
     folder: launchFolder(r.folder, os),
     ...(r.bundled === true ? { bundled: true as const } : {}),
     ...(pick ? { pick } : {}),
+    ...(run ? { run } : {}),
     ...(r.hooks === 'holder' ? { hooks: 'holder' as const } : {}),
     ...(tab ? { tab } : {}),
     at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0,
@@ -2124,7 +2133,7 @@ export class SessionHelperManager implements MachinesSource {
    * as before. Every session's connections report an event only of a kind
    * its package declares (ConnectionOptions.hookKinds; a take-over's, the
    * kinds its provider declares now): a Codex session's, the kinds its launch
-   * declared; a Claude Code session's, the nine its settings file injects.
+   * declared; a Claude Code session's, the ones its settings file injects.
    */
   private hookRoute(ctx: AgentSpawnContext, sid: string, takenOver = false, unseen = false, after?: HookRoute, spec?: LaunchSpec): HookRoute | undefined {
     if (ctx.run) return undefined
@@ -2409,7 +2418,7 @@ export class SessionHelperManager implements MachinesSource {
         // for a session served while its tab is not shown) is given the
         // streams the holder kept; their CLI is told its tool list may have
         // changed.
-        const toolsChanged = takenOver && !again && deps.listsAgain === true
+        const toolsChanged = toolsChangedOn({ givenBack: takenOver, again, listsAgain: deps.listsAgain })
         const log = (m: string): void => this.deps.log(`[session-helper] ${appId}: ${m}`)
         // A stream opened while the session is not switched is refused (`on`
         // is read at each open: a launch's switch comes after its first
@@ -3287,6 +3296,7 @@ export class SessionHelperManager implements MachinesSource {
     let tab: unknown = last?.tab
     if (tabText !== undefined) { try { tab = JSON.parse(tabText) } catch { /* the last one */ } }
     const pick = facts.pick ?? last?.pick
+    const run = facts.run ?? last?.run
     return keptRecordOf({
       v: 1, session: sid, label, provider,
       conversation: facts.conversation ?? last?.conversation ?? null,
@@ -3295,6 +3305,7 @@ export class SessionHelperManager implements MachinesSource {
       folder: shape.cwd,
       ...(shape.bundled ? { bundled: true } : {}),
       ...(pick ? { pick } : {}),
+      ...(run ? { run } : {}),
       ...(hooks ? { hooks: 'holder' } : {}),
       ...(tab ? { tab } : {}),
       at,
@@ -3634,10 +3645,11 @@ export class SessionHelperManager implements MachinesSource {
 
   /**
    * The start after an update the user chose Save sessions
-   * for restores its tabs only once the pages it opens with (the release
-   * notes) are closed, and the renderer names them at its startup load, before
-   * those pages. A session kept for one of them waits for it with no time
-   * limit from now, however long the pages stay open. That is all: its tab is
+   * for restores its tabs only once the pages that decide how a session starts
+   * are closed (the release notes come after the sessions), and the renderer
+   * names them at its startup load, before any page. A session kept for one of
+   * them waits for it with no time limit from now, however long the pages stay
+   * open. That is all: its tab is
    * not in the renderer's store yet, so nothing is served for it here (a hook
    * event or a status line delivered now would reach no tab, and be lost). Its
    * events stay queued in its holder until the restore's own word

@@ -1,11 +1,12 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react'
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useSettingsStore, DEFAULT_STATUS_LINE } from '../stores/settingsStore'
 import { usesCodex } from '../onboarding/provider-choice'
-import { RateLimitBar, RateLimitBarPending, RateLimitBarNoReading, RateLimitNotReported } from './terminal/RateLimitBar'
+import { RateLimitBarPending, RateLimitNotReported, WindowMeter } from './terminal/RateLimitBar'
 import { tryGetRendererProvider } from '../providers/core'
-import { bucketPastReset } from '../../shared/usage-labels'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
+import { useRenderEvery } from '../hooks/useRenderEvery'
+import { extraAge, extraWindow, limitAgeTick, ownWindow, timedWindow } from '../lib/limitWindows'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { formatTokens, formatDuration } from '../utils/terminalFormatting'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
@@ -14,20 +15,20 @@ import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
-import { resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
+import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
-import { sessionProviderAccount } from '../utils/accountChip'
+import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { TabToast } from './TabToast'
 import { ModelEffortControls } from './strip/ModelEffortControls'
-import { PILL_STYLE, PillNote, RESTART_TO_APPLY } from './strip/stripParts'
+import { ModeControl } from './strip/ModeControl'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexFooterShown, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
+import { sendCodexCommand, codexFooterShown, type CodexFooterReading } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -57,6 +58,12 @@ interface SessionStatusStripProps {
   /** The PTY/session id for THIS terminal. Telemetry is read for this
    *  session and control writes (/model, /compact, ...) target its PTY. */
   sessionId: string
+}
+
+/** The age of the extra usage beside its amount ("3h old"), by the rule a window's is told by. */
+function extraAgeText(session: Session, now: number): React.ReactNode {
+  const age = extraAge(session, now)
+  return age ? <> <span data-testid="extra-usage-age">{age}</span></> : null
 }
 
 /** Defense in depth for the extra-usage block: the main-process sanitiser
@@ -95,20 +102,6 @@ const EMPTY_HIDDEN: string[] = []
  *  and the Model and Effort controls' notes too (2.1.3-beta.38). */
 export const CODEX_NOTE_MS = 6000
 
-// -- A Codex session's Permissions pill --
-//
-// 2.1.3-beta.31 (change 8): moved here from the command row, beside Compact;
-// the command row is then the same row in every harness. Its note sits after
-// it and is the first thing in the strip to give way (session-strip-layout's
-// STRIP_PILL_NOTE_*), its words kept in the pill's title. (Its Model pill and
-// its native model select went in 2.1.3-beta.38 for the Model and Effort
-// controls every harness has: strip/ModelEffortControls.tsx.)
-
-/** P3.8 (L2; round 2, PM1): 'plan' is Claude's Plan mode launch option
- *  (read-only, then Codex's own /plan in its first ready prompt). */
-const CODEX_PRESETS = ['read-only', 'standard', 'plan', 'auto', 'unrestricted'] as const
-type CodexPreset = typeof CODEX_PRESETS[number]
-
 /** How often the shown live Codex session's footer is read. */
 const FOOTER_READ_MS = 1000
 
@@ -119,22 +112,19 @@ const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterRead
  * P3.8 rounds 2 and 3 (PM1, T19), CXF38 (2.1.3-beta.38): Codex's own footer
  * on the shown tab's live run, read once a second while `active` (the footer
  * row under its composer, by the typing gate's rule and the session's
- * models): its model, its level and its Plan mode, for the Model and Effort
- * controls (through the record) and the Permissions pill alike. The last reading holds while no footer shows (a
- * popup or a prompt is up) and goes with the run; it is written to the tab's
- * record only when it changed (for the sidebar card; runtime only). null
- * until one is read on this run.
+ * models): its model, its level and its Plan mode, for the Model, Effort and
+ * mode controls, through the record. The last reading holds while no footer
+ * shows (a popup or a prompt is up) and goes with the run; it is written to
+ * the tab's record only when it changed (runtime only).
  */
-function useCodexFooterReading(session: Session | null, active: boolean): CodexFooterReading | null {
+function useCodexFooterReading(session: Session | null, active: boolean): void {
   const sessionId = session?.id ?? null
   const run = active && session ? session.createdAt : null
-  const [held, setHeld] = React.useState<{ sessionId: string; run: number; reading: CodexFooterReading } | null>(null)
   React.useEffect(() => {
     if (sessionId === null || run === null) return
     const read = () => {
       const now = codexFooterShown(sessionId)
       if (now === null) return
-      setHeld((prev) => (prev && prev.sessionId === sessionId && prev.run === run && sameFooter(prev.reading, now) ? prev : { sessionId, run, reading: now }))
       const store = useSessionStore.getState()
       const record = store.sessions.find((x) => x.id === sessionId)
       if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: now })
@@ -143,43 +133,6 @@ function useCodexFooterReading(session: Session | null, active: boolean): CodexF
     const t = setInterval(read, FOOTER_READ_MS)
     return () => clearInterval(t)
   }, [sessionId, run])
-  if (sessionId === null || run === null) return null
-  if (held && held.sessionId === sessionId && held.run === run) return held.reading
-  return session?.codexFooter ?? null
-}
-
-function PermissionsPresetDropdown({ footer, live, launched, value, onChange }: { footer: CodexFooterReading | null; live: boolean; launched?: CodexPreset; value: CodexPreset; onChange: (next: CodexPreset) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  // P3.8 round 3 (PB1): a live run is compared with the preset it launched
-  // with (main's record, per run), so the hint and the label survive a
-  // remount: "Restart session to apply" while the choice differs from the
-  // run. Without that record (a stopped session) a change made here is.
-  const known = live && launched !== undefined
-  const pendingRestart = known ? launched !== value : dirty
-  // P3.8 rounds 2 and 3 (PM1): a Plan mode run starts read-only and is in
-  // Codex's Plan mode only while its footer says so; the pill says which,
-  // for a run launched in Plan mode and still set to it. Any other choice
-  // reads as chosen.
-  const truthful = known && launched === 'plan' && value === 'plan'
-  const planShown = truthful && footer ? footer.planMode : null
-  const label = (p: CodexPreset): string => (p === 'plan' && truthful && planShown !== true ? 'read-only (Plan mode off)' : p)
-  const planTitle = truthful ? (planShown === true ? "In Codex's Plan mode (read-only)" : 'Read-only; Codex is not in Plan mode: type /plan to plan, /permissions to change what it may do') : 'Permissions'
-  return (
-    <>
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value as CodexPreset) }}
-        className={`${CONTROL_PILL} shrink-0`}
-        style={PILL_STYLE}
-        aria-label="Permissions"
-        title={pendingRestart ? `${planTitle}. ${RESTART_TO_APPLY}` : planTitle}
-        data-testid="codex-permissions-pill"
-      >
-        {CODEX_PRESETS.map((p) => (<option key={p} value={p}>{label(p)}</option>))}
-      </select>
-      {pendingRestart && <PillNote text={RESTART_TO_APPLY} />}
-    </>
-  )
 }
 
 /** 2.1.3-beta.19 section 3: the strip's note for a tab
@@ -194,13 +147,6 @@ function RemoteUsageNote({ why, provider }: { why: RemoteUsageNotShown | undefin
   return (
     <span className={REMOTE_USAGE_NOTE_CLASS} style={{ color: 'var(--text-muted)' }} title={text.title} data-testid="remote-usage-not-shown">{text.label}</span>
   )
-}
-
-/** An account named by its email alone, as the header names a remote one:
- *  its profile name or alias, else the email cut in the middle. */
-function nameByEmail(email: string, profiles: Parameters<typeof resolveAccountNameByEmail>[1], aliases: Record<string, string> | undefined): string {
-  const r = resolveAccountNameByEmail(email, profiles, aliases)
-  return r === email ? middleTruncateEmail(email) : r
 }
 
 // SessionStatusStrip (v2 shell, UAT R2): the per-session telemetry + controls
@@ -251,7 +197,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // An unset provider is Claude Code's, here and in the 5-hour window's title.
   const providerId = session?.provider ?? DEFAULT_PROVIDER_ID
   const isClaude = providerId === 'claude'
-  const codexReviewEligible = codexReviewOn && isClaude && !session?.shellOnly && session?.sessionType !== 'ssh'
+  // 2.1.3-beta.42 (PARI42 PR 6, D41): a tab on a machine asks as a local one does; main counts its reviews by the tab's own id
+  // (codex-review-remote.ts), so there is no second gate here.
+  const codexReviewEligible = codexReviewOn && isClaude && !session?.shellOnly
   const codexReview = useCodexReviewUsage(codexReviewEligible ? sessionId : null)
   // 2.1.3-beta.33 (lane V3, from lane V1; the approved "Notices and dialogs"
   // mockup v1): while the tab is not live (re-attaching, restarting, or its
@@ -285,7 +233,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // CXF38: the shown tab's Codex footer, read once a second while its run is
   // live (useCodexFooterReading).
   const isCodexSession = !!session && session.provider === 'codex'
-  const codexFooter = useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
+  useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.
@@ -303,10 +251,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // in on that machine (or on the machine's own sign-in), and this computer
   // reads no allowance for it here, so it is never per-token here. Its chip
   // is providerAccountChip's (machineSessionAccount).
+  // 2.1.3-beta.42 (PARI42 PR 8, D15): a machine's sign-in with an API key, as main read it there.
+  const keyedThere = session?.signInMethod === 'apiKey'
   const perToken = useProviderAccountsStore((s) => {
     if (isClaude || !session) return false
     return sessionProviderAccount({ provider: session.provider, providerAccountId: session.providerAccountId, sessionType: session.sessionType }, s.snapshot)?.authMethod === 'apiKey'
-  })
+  }) || keyedThere
   // D2: a window whose reset passes while the session is idle turns to "no
   // reading since" on time.
   const resets = useMemo(() => {
@@ -316,28 +266,41 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     return out
   }, [session?.usageBuckets, session?.rateLimitCurrentResets, session?.rateLimitWeeklyResets])
   useRenderAtNextReset(resets)
+  // PARI42 PR 2: the age on a limit moves while nothing else changes: the
+  // strip draws again once a minute while it shows a limit that has a time,
+  // and starts no timer when it shows none.
+  const limitsShown = useMemo(() => {
+    if (!session || !sl.showRateLimits) return []
+    // The extra usage's age moves too.
+    const extra = extraWindow(session)
+    const rest = extra ? [extra] : []
+    if (session.usageBuckets && session.usageBuckets.length > 0) return [...session.usageBuckets.filter((b) => !hiddenBuckets.includes(b.label)).map((b) => timedWindow(b, session)), ...rest]
+    return [
+      hiddenBuckets.includes('5h') ? null : ownWindow(session, 'current'),
+      hiddenBuckets.includes('Weekly') ? null : ownWindow(session, 'weekly'),
+    ].filter((w): w is NonNullable<typeof w> => w !== null).concat(rest)
+  }, [session, sl.showRateLimits, hiddenBuckets])
+  const drawnAt = Date.now()
+  useRenderEvery(limitAgeTick(limitsShown, drawnAt))
 
-  // P3.8 round 1 (row 61; C1, C2, C3): Compact on a Codex session types
-  // Codex's own /compact only into its ready, empty composer, and presses
-  // Enter only in the same run once the composer holds exactly /compact
-  // (lib/codexComposer.ts, from the VM probe's screens); otherwise it types
-  // nothing and says why. App renders one strip, re-pointed at whichever tab
-  // is shown: a press's pending Enter belongs to the session it was pressed
-  // on, and is dropped when the strip is re-pointed or goes away.
-  const pendingCodexCommand = useRef<CodexTyping | null>(null)
+  // Compact on a Codex session has main type Codex's own /compact, here and on
+  // another machine alike (lib/codexComposer.ts sendCodexCommand), and says
+  // what was in the way when it was not sent.
   const [commandNote, setCommandNote] = useState<string | null>(null)
-  // 2.1.3-beta.25 plan phase 3: the tab the strip shows now, for main's answer
-  // to a press on a Codex session on another machine (null once it goes).
-  const shownSession = useRef<string | null>(sessionId)
+  // The tab the strip shows now, for main's answer to a press: App renders one
+  // strip, re-pointed at whichever tab is shown. (An answer that comes after
+  // the strip has gone sets nothing: React drops it.)
+  const shownSession = useRef(sessionId)
   shownSession.current = sessionId
-  useEffect(() => () => {
-    pendingCodexCommand.current?.cancel()
-    pendingCodexCommand.current = null
-    shownSession.current = null
-    setCommandNote(null)
-  }, [sessionId])
+  useEffect(() => () => { setCommandNote(null) }, [sessionId])
+  // #853: a note that says a pick waits stays until the pick's answer.
+  const stayingNote = useRef<string | null>(null)
+  const noteFromModel = useCallback((note: string | null, stays?: boolean) => {
+    stayingNote.current = stays ? note : null
+    setCommandNote(note)
+  }, [])
   useEffect(() => {
-    if (!commandNote) return
+    if (!commandNote || commandNote === stayingNote.current) return
     const t = setTimeout(() => setCommandNote(null), CODEX_NOTE_MS)
     return () => clearTimeout(t)
   }, [commandNote])
@@ -351,25 +314,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   }
   const onCompact = () => {
     if (isClaude) { typeForClaude('/compact\n'); return }
-    // 2.1.3-beta.25 plan phase 3: on another machine
-    // main types it, reading the holder's screen there with the stricter
-    // check (lib/codexComposer.ts typeCodexCommandOnMachine); its answer is
-    // said only while the strip still shows the tab it was pressed on.
-    if (codexOnAnotherMachine(session)) {
-      const pressedOn = sessionId
-      setCommandNote(null)
-      void typeCodexCommandOnMachine(sessionId, '/compact').then((note) => {
-        if (shownSession.current === pressedOn) setCommandNote(note)
-      })
-      return
-    }
-    const typing = typeIntoCodexComposer(sessionId, '/compact')
-    if (typing.typed) {
-      pendingCodexCommand.current = typing
-      setCommandNote(null)
-    } else {
-      setCommandNote(typing.reason ?? null)
-    }
+    // Main's answer is said only while the strip still shows the tab it was
+    // pressed on.
+    const pressedOn = sessionId
+    setCommandNote(null)
+    void sendCodexCommand(sessionId, '/compact').then((note) => {
+      if (shownSession.current === pressedOn) setCommandNote(note)
+    })
   }
   // While the tab is not live no control of the strip takes a press, by
   // pointer or by key (lane V3, b3): a picker would write to a CLI that is
@@ -416,12 +367,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // harness with the model control has), so with the master off it keeps
   // them, as a Claude session's does. A provider with no controls and nothing
   // at the far left collapses the band.
-  const hasControls = isClaude || isCodexSession || hasModelControl
+  const hasControls = isClaude || isCodexSession || hasModelControl || !!tryGetRendererProvider(providerId)?.modeControl
   if (!statusLineEnabled && !hasControls && !(canSwitchAccount || (sl.showAccount && providerChip))) return null
-  // 2.1.3-beta.31 (change 8): a Codex session's Permissions pill, in the
-  // controls (the only provider with one).
-  const codexOptions = hasControls && !isClaude ? session.codexOptions : undefined
-
   // "The meters should appear, but nothing has arrived yet." Shimmering forever
   // on a session that has nothing to say is worse than the blank it replaces, so
   // this excludes the cases that will never report: a shell-only session runs
@@ -516,9 +463,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // chip when its record names one (the email Codex there is signed in as in
   // the title), else, on the machine's own sign-in, by that email, which its
   // start read on the machine (session.accountEmail).
-  const machineEmail = !isClaude && !providerChip && session.sessionType === 'ssh' ? session.accountEmail : undefined
   const accountName = !isClaude
-    ? (providerChip?.name ?? (machineEmail ? nameByEmail(machineEmail, profiles, accountAliases) : null))
+    ? (providerChip?.name ?? machineOwnAccountName(session, providerChip, (email) => nameByEmail(email, profiles, accountAliases)))
     : session.accountEmail
       ? resolveAccountNameByEmail(session.accountEmail, profiles, accountAliases)
       : null
@@ -699,12 +645,10 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             return (
               <span className={STRIP_METERS_CLASS}>
                 {shown.map((b) => (
-                  bucketPastReset(b, Date.now())
-                    ? <RateLimitBarNoReading key={b.key} label={b.label} resetsAt={b.resetsAt} />
-                    : <RateLimitBar key={b.key} label={b.label} pct={b.percent} resets={b.resetsAt || undefined} showReset={sl.showResetTime} />
+                  <WindowMeter key={b.key} label={b.label} bucket={timedWindow(b, session)} now={drawnAt} showReset={sl.showResetTime} />
                 ))}
                 {validExtraUsage(session.rateLimitExtra) && (
-                  <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
+                  <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
                 )}
                 {creditsSpan}
               </span>
@@ -750,17 +694,13 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               {!hiddenBuckets.includes('5h') && (
                 session.rateLimitCurrent == null
                   ? <RateLimitNotReported label="5h" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour window for this account`} />
-                  : session.rateLimitCurrentResets && bucketPastReset({ resetsAt: session.rateLimitCurrentResets }, Date.now())
-                    ? <RateLimitBarNoReading label="5h" resetsAt={session.rateLimitCurrentResets} />
-                    : <RateLimitBar label="5h" pct={session.rateLimitCurrent} resets={session.rateLimitCurrentResets} showReset={sl.showResetTime} />
+                  : <WindowMeter label="5h" bucket={ownWindow(session, 'current')} now={drawnAt} showReset={sl.showResetTime} />
               )}
               {session.rateLimitWeekly != null && !hiddenBuckets.includes('Weekly') && (
-                session.rateLimitWeeklyResets && bucketPastReset({ resetsAt: session.rateLimitWeeklyResets }, Date.now())
-                  ? <RateLimitBarNoReading label="Weekly" resetsAt={session.rateLimitWeeklyResets} />
-                  : <RateLimitBar label="Weekly" pct={session.rateLimitWeekly} resets={session.rateLimitWeeklyResets} showReset={sl.showResetTime} />
+                <WindowMeter label="Weekly" bucket={ownWindow(session, 'weekly')} now={drawnAt} showReset={sl.showResetTime} />
               )}
               {session.rateLimitExtra?.enabled && (
-                <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
+                <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
               )}
               {creditsSpan}
             </span>
@@ -810,34 +750,21 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       {/* Controls: Mode + Model as a pair, Compact as a normal action, Restart
           visually separated behind a divider with a quiet danger-on-hover
           treatment. (UAT R2 Tasks 2 + 4.) A Codex session has them too (P3.8,
-          row 61), Compact running Codex's own /compact, and since
-          2.1.3-beta.31 its Permissions pill, moved here from the command row
-          (change 8); Model and Effort are every harness's (2.1.3-beta.38). */}
+          row 61), Compact running Codex's own /compact; the mode pill (2.1.3-beta.42)
+          and Model and Effort (2.1.3-beta.38) are every harness's that names them. */}
       {hasControls && (
         <div className={STRIP_CONTROLS_CLASS} data-testid="strip-controls" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
           {/* Account switch moved to the far-left of the strip (first child,
               above) so the account sits in one consistent place for every
               session type. The Model / Compact / Restart controls remain here. */}
-          {codexOptions && (
-            <>
-              {/* Keyed by the run (P3.8 round 1, J4): a pill's "Restart session to
-                  apply" goes with the Restart it asked for, one that starts the
-                  session's own view alone again included (sessionViewKey). */}
-              <PermissionsPresetDropdown
-                key={'preset-' + sessionViewKey(session)}
-                footer={codexFooter}
-                live={!session.ptyExited && !session.neverStarted}
-                launched={session.launchedCodexPreset}
-                value={codexOptions.permissionsPreset ?? 'standard'}
-                onChange={(next) => updateSession(session.id, { codexOptions: { ...codexOptions, permissionsPreset: next } })}
-              />
-            </>
-          )}
+          {/* 2.1.3-beta.42 (#847): the mode pill, on the harness's mode control; keyed by the session's view, so nothing it
+              holds crosses tabs. Its notes are the strip's one note (below), and Restart session to apply. */}
+          <ModeControl key={'mode-' + sessionViewKey(session)} session={session} onNote={noteFromModel} />
           {/* 2.1.3-beta.38 (lane PICKM38): Model and Effort, each a menu on the
               one menu part, from the harness's model control; keyed by the
               session's view, so nothing they hold crosses tabs. Their notes
               are the strip's one note (below), and Restart session to apply. */}
-          <ModelEffortControls key={'models-' + sessionViewKey(session)} session={session} onNote={setCommandNote} />
+          <ModelEffortControls key={'models-' + sessionViewKey(session)} session={session} onNote={noteFromModel} />
           {/* Why a command was not sent, Codex's or Claude Code's (not at its
               prompt, busy, or text already typed there): said here for a
               moment, never typed. Cut short when long, so the whole note is

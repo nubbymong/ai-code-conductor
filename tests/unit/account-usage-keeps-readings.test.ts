@@ -95,7 +95,7 @@ const usage = await import('../../src/main/usage/account-usage')
 ;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
 const {
   fetchAccountUsage, accountUsageNow, recordLiveUsageForSession, setLiveUsageTranscriptProfile, setLiveUsageSessionReports,
-  noteHelperTabSession, recordHelperTabUsage, mergeReadings, statusLineCacheKey, stopAccountUsageChecker,
+  noteHelperTabSession, noteHelperTabStatus, recordHelperTabUsage, mergeReadings, statusLineCacheKey, stopAccountUsageChecker,
   SNAPSHOT_SAVE_DELAY_MS, _resetLiveUsageForTest, _resetSnapshotsForTest, _resetUsageCheckerForTest, setClaudeAccountDataAllowed,
 } = usage
 
@@ -104,7 +104,7 @@ const EMAIL = 'keep@example.test'
 const HOUR = 3_600_000
 const five = (percent: number, over: Partial<UsageBucket> = {}): UsageBucket => ({ key: 'session:', label: '5h', group: 'session', percent, resetsAt: '', severity: 'normal', ...over })
 const week = (percent: number): UsageBucket => ({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent, resetsAt: '', severity: 'normal' })
-const model = (percent: number): UsageBucket => ({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent, resetsAt: '', severity: 'normal' })
+const model = (percent: number, over: Partial<UsageBucket> = {}): UsageBucket => ({ key: 'weekly:Fable', label: 'Fable', group: 'weekly', percent, resetsAt: '', severity: 'normal', ...over })
 const CREDITS: CreditsInfo = { currency: 'USD', used: 2, limit: null, remaining: null, enabled: true }
 const transcriptOf = (sid: string) => `/profiles/${P}/projects/p/${sid}.jsonl`
 
@@ -295,13 +295,43 @@ describe('a window a newer reading lacks keeps its own age (#509 recheck)', () =
   })
 })
 
+// PARI42 PR 2, D2: a window only an OLDER open session reports is shown with
+// that session's time, not the newest session's (openSessionFigure used to
+// hand it over with no time of its own, so it posed as read at the newest
+// session's time).
+describe('two open sessions: a window only the older one reports keeps that session\'s time', () => {
+  it('the older session alone has the window of one model: it comes back with the older session\'s time', async () => {
+    const t0 = Date.now()
+    sessionDelivered('s-old', [five(10), week(20), model(30)], 3 * HOUR)
+    sessionDelivered('s-new', [five(50), week(60)], 0)
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=50', 'weekly_all:=60', 'weekly:Fable=30'])
+    const fable = r.buckets.find((x) => x.key === 'weekly:Fable')
+    expect(fable?.readingAt).toBeGreaterThanOrEqual(t0 - 3 * HOUR)
+    expect(fable?.readingAt).toBeLessThan(t0 - 3 * HOUR + 60_000)
+    // The newest session's own windows carry no time of their own: they are the figure's.
+    expect(r.buckets[0].readingAt).toBeUndefined()
+  })
+
+  it('a window the older session reports with a time of its own keeps that time', async () => {
+    const t0 = Date.now()
+    sessionDelivered('s-old', [five(10), model(30, { readingAt: t0 - 5 * HOUR })], 3 * HOUR)
+    sessionDelivered('s-new', [five(50)], 0)
+    const r = await accountUsageNow(P)
+    expect(r.buckets.find((x) => x.key === 'weekly:Fable')?.readingAt).toBe(t0 - 5 * HOUR)
+  })
+})
+
 describe('a helper tab that ends and starts again with the same id (#509 recheck)', () => {
-  it('ended, then started on the same account: waits for its session\'s first reading until its first frame', async () => {
+  it('ended, then started on the same account: holds nothing until its first status, then waits for its session\'s first reading until its first frame', async () => {
     writeCreds(Date.now() + HOUR)
     noteHelperTabSession('tab-1', P)
     recordHelperTabUsage('tab-1', P, [five(41)])
     noteHelperTabSession('tab-1', null)
     noteHelperTabSession('tab-1', P)
+    // PARI42 D18: a start that has sent no status holds no account; the earlier start's reading is the account's last.
+    expect((await accountUsageNow(P)).inSession).toBeUndefined()
+    noteHelperTabStatus('tab-1')
     const before = await accountUsageNow(P)
     expect(before).toMatchObject({ inSession: true, sessionReading: false })
     recordHelperTabUsage('tab-1', P, [five(42)])
@@ -310,11 +340,19 @@ describe('a helper tab that ends and starts again with the same id (#509 recheck
     expect(percents(after.buckets)).toEqual(['session:=42'])
   })
 
+  it('a window a machine dated keeps that time when it is filed, however late the frame came', () => {
+    const dated = Date.now() - 10 * HOUR
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, [five(41, { readingAt: dated })])
+    expect(usage.lastKnownUsage().find((u) => u.profileId === P)?.buckets.map((b) => b.readingAt)).toEqual([dated])
+  })
+
   it('started again with no end between: the earlier start\'s reading is not its new session\'s', async () => {
     writeCreds(Date.now() + HOUR)
     noteHelperTabSession('tab-1', P)
     recordHelperTabUsage('tab-1', P, [five(41)])
     noteHelperTabSession('tab-1', P)
+    noteHelperTabStatus('tab-1') // the new start's first status, with no window in it
     const r = await accountUsageNow(P)
     expect(r).toMatchObject({ inSession: true, sessionReading: false })
     // The earlier reading is still the account's last reading, with its time.
@@ -531,5 +569,57 @@ describe('the repair of what earlier builds filed', () => {
     expect(rec.weekly.some((p: { reset?: boolean }) => p.reset)).toBe(false)
     expect(rec.repairedFor).toBe(BUILD)
     expect(h.logs.some((m) => m.includes('repaired'))).toBe(true)
+  })
+})
+
+// 2.1.3-beta.42 (PARI42 PR 8): a machine's saved copy of the limits, filed for a helper tab whose two names agree, with the
+// copy's own time, by a frame's own checks; it is no status of the tab's.
+describe('a machine\'s saved copy of the limits, filed for a helper tab (PARI42 PR 8)', () => {
+  it('an older copy never replaces a newer window, and adds the windows the held figure lacks, with its own time', async () => {
+    writeCreds(Date.now() + HOUR)
+    const checkedAt = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(50), week(20)], fetchedAt: checkedAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [five(10), model(30)], at: checkedAt - HOUR })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=50', 'weekly_all:=20', 'weekly:Fable=30'])
+    expect(r.buckets[2].readingAt).toBe(checkedAt - HOUR)
+    expect(r.inSession).toBeUndefined()
+  })
+
+  // PARI42 PR 8, review: the rule is per window, by the window's own time, not the figure's: a working tab files its frames every
+  // few seconds, so the held figure as a whole is newer than any copy, and the limits by model and the credits would freeze.
+  it('a newer copy renews a window by model and the credits, while the windows a frame has just filed stay', async () => {
+    writeCreds(Date.now() + HOUR)
+    const heldAt = Date.now() - 3 * HOUR
+    h.disk = { [P]: { buckets: [five(50), week(20), model(41)], credits: { ...CREDITS, used: 1 }, fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabUsage('tab-1', P, [five(60), week(21)])
+    const copiedAt = Date.now() - 60_000
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [five(10), week(5), model(88)], credits: { ...CREDITS, used: 9 }, at: copiedAt })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=60', 'weekly_all:=21', 'weekly:Fable=88'])
+    expect(r.buckets[2].readingAt).toBe(copiedAt)
+    expect(r.credits?.used).toBe(9)
+    expect(r.creditsFetchedAt).toBe(copiedAt)
+  })
+
+  it('an older copy renews neither: the model window and the credits held stay, with their own time', async () => {
+    writeCreds(Date.now() + HOUR)
+    const heldAt = Date.now() - HOUR
+    h.disk = { [P]: { buckets: [five(50), model(41)], credits: { ...CREDITS, used: 1 }, fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    usage.recordHelperTabUsage('tab-1', P, [five(60)])
+    usage.recordHelperTabCopy('tab-1', P, { buckets: [model(88)], credits: { ...CREDITS, used: 9 }, at: heldAt - HOUR })
+    const r = await accountUsageNow(P)
+    expect(percents(r.buckets)).toEqual(['session:=60', 'weekly:Fable=41'])
+    expect(r.buckets[1].readingAt).toBe(heldAt)
+    expect(r.credits?.used).toBe(1)
+  })
+
+  it('a tab not open on the account files nothing', async () => {
+    writeCreds(Date.now() + HOUR)
+    usage.recordHelperTabCopy('tab-9', P, { buckets: [five(10)], at: Date.now() })
+    expect((await accountUsageNow(P)).buckets).toEqual([])
   })
 })

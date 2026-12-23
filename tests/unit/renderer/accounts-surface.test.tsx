@@ -601,11 +601,27 @@ describe('registry, adoption and pending setups', () => {
     expect(pa.abandonSetup).toHaveBeenCalledWith('acc-cut')
   })
 
+  it('a sign-in running now on an unfinished setup is shown as running: the waiting part\'s edge, Discard held', async () => {
+    const running = { accountId: 'acc-run', providerId: 'codex' as const, method: 'browser' as const, state: 'started' as never, external: false, createdAt: 1, signingIn: true }
+    render(snapshot({ pendingSetups: [running] }))
+    expect(q('pending-setup-acc-run')?.textContent).toContain('Signing in now')
+    const wait = q('pending-setup-signing-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Signing in now')
+    expect((q('pending-setup-discard-acc-run') as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('a Discard running now is shown as running, with no Discard, until it ends (P3.3 VM round, V1)', async () => {
     const running = { accountId: 'acc-cut', providerId: 'codex' as const, method: 'browser' as const, state: 'discarding' as const, external: false, createdAt: 1, signingIn: false, discardRunning: true as const, replacesAccountId: 'acc-work' }
     const s = snapshot({ pendingSetups: [running] })
     render(s)
     expect(q('pending-setup-acc-cut')?.textContent).toContain('Discarding now')
+    // The word is the waiting part: an edge with the light running, drawn at once (the press that started it asked for it).
+    const wait = q('pending-setup-discarding-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Discarding now')
     expect(q('pending-setup-acc-cut')?.textContent).not.toContain('Discard finishes it')
     expect(q('pending-setup-discard-acc-cut')).toBeNull()
     expect(q('pending-setup-resume-acc-cut')).toBeNull()

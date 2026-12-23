@@ -19,12 +19,31 @@
  * CardStatePill) is the grey dots, each fading up to the solid lamp on
  * attach; the status line's Restart (components/RestartWord.tsx) reads
  * Restarting while the tab restarts.
+ *
+ * 2.1.3-beta.42 (lane REACH41, PR 1): beside the link, how a tab's last start
+ * that started nothing ended (`nothing`): any refusal main reports (`refused`:
+ * the route's, a provider that is off, a start that was in the way), or the
+ * machine not being reached (`unreached`). The header's dot reads both
+ * (dotOf). In PR 1 only `refused` had a producer (TerminalView), for a refusal said
+ * before the start connects. PR 3 adds main's own word for a start that fails at its
+ * hold or waits for its machine (flow state `nothing` with `unreached`: red where
+ * the machine was not reached; without it: a ring where it answered and refused), and
+ * `clear` when a tab that waited attached. The tab's next start clears the reading. A tab that waits for its machine reads `unreached`
+ * (red) for as long as it waits, whatever word the last try had; the ring is for a start that ENDED on the machine's own answer.
+ *
+ * A tab that is already running and loses its link has no start to report: it waits for its machine's one owner of the tries, and the
+ * header reads main's view of it instead (reachDot, below), in the plan's colours: Reconnecting and Checking amber,
+ * Unreachable red, Needs Check amber, a session another connection took red, Ended and Launch not made a ring.
  */
 import type { CSSProperties } from 'react'
 import { create } from 'zustand'
 import { LINK_WORDS } from '../lib/tab-toast-words'
+import type { ReachViewState, TabStanding } from '../../shared/reach-view'
 
 export type TabLinkState = 'attaching' | 'restarting' | 'off'
+
+/** How a tab's last start that started nothing ended: the machine was not reached, or another refusal. */
+export type NothingStarted = 'unreached' | 'refused'
 
 /** How long after a Restarting tab's start came back, output that arrived
  *  before it (which may be the ended run's last bytes: TerminalView) settles
@@ -35,11 +54,18 @@ export const EARLY_OUTPUT_GRACE_MS = 1500
 
 interface TabLinkStore {
   links: Record<string, TabLinkState>
+  /** By tab: how its last start that started nothing ended; cleared by the tab's next start (noteStartIssued). */
+  nothing: Record<string, NothingStarted>
   set: (tabId: string, state: TabLinkState | null) => void
+  /** The tab's start started nothing, for `how`. A reading that the machine was not reached stands: a refusal said after it does not soften it. */
+  noteNothing: (tabId: string, how: NothingStarted) => void
+  /** The tab's start reached its machine after all (it waited, and attached): the reading goes. */
+  clearNothing: (tabId: string) => void
 }
 
 export const useTabLinkStore = create<TabLinkStore>((set) => ({
   links: {},
+  nothing: {},
   set: (tabId, state) => {
     // Live again: nothing is held back, so a start still on its way, and a
     // grace running for it, no longer matter to the link.
@@ -50,6 +76,21 @@ export const useTabLinkStore = create<TabLinkStore>((set) => ({
       if (state) links[tabId] = state
       else delete links[tabId]
       return { links }
+    })
+  },
+  noteNothing: (tabId, how) => {
+    set((s) => {
+      const was = s.nothing[tabId]
+      if (was === how || was === 'unreached') return s
+      return { nothing: { ...s.nothing, [tabId]: how } }
+    })
+  },
+  clearNothing: (tabId) => {
+    set((s) => {
+      if (s.nothing[tabId] === undefined) return s
+      const nothing = { ...s.nothing }
+      delete nothing[tabId]
+      return { nothing }
     })
   },
 }))
@@ -80,6 +121,14 @@ function forgetStart(tabId: string): void {
 export function noteStartIssued(tabId: string, token: number): void {
   cancelGrace(tabId)
   awaitedStarts.set(tabId, { token, early: false })
+  // A new start is under way: the last one's end is not this one's.
+  if (useTabLinkStore.getState().nothing[tabId] !== undefined) {
+    useTabLinkStore.setState((s) => {
+      const nothing = { ...s.nothing }
+      delete nothing[tabId]
+      return { nothing }
+    })
+  }
 }
 
 /** Whether the start the tab last issued has not come back yet: output
@@ -120,6 +169,39 @@ export function noteStartAnswered(tabId: string, token: number, started: boolean
 export function linkAtStart(prev: TabLinkState | undefined, reattaches: boolean): TabLinkState | null {
   if (prev === 'attaching' || prev === 'restarting') return prev
   return reattaches ? 'attaching' : null
+}
+
+/**
+ * What main's view of a tab of another machine makes of the header's dot (the plan's words, section 5): a tab that waits for its machine
+ * reads by the machine's state, Reconnecting and Checking amber, Unreachable red, Needs Check amber; a session another connection took is
+ * red (Disconnected); a session that is over there (Ended), and a launch that was not made, are a ring. Null for a tab that stands in
+ * none of main's lists (it reads by its own link), and for a machine whose state is not known yet (a tab that waits is amber meanwhile).
+ */
+export function reachDot(standing: TabStanding | null, machine: ReachViewState | undefined): 'warn' | 'down' | 'off' | null {
+  switch (standing) {
+    case 'taken': return 'down'
+    case 'ended':
+    case 'notMade': return 'off'
+    case 'waiting': return machine === 'unreachable' ? 'down' : 'warn'
+    default: return null
+  }
+}
+
+/**
+ * The dot of a tab's machine part in the header (SessionHeader's SSH and Local groups) from its link, how its last start that started
+ * nothing ended, and (a tab of another machine) where main's view stands it. A start that main did not reach its machine for
+ * (`unreached`: it never started, or waits to) is red, whatever the tries say. Else a tab main lists (waiting, taken, ended, launch not
+ * made) reads by that list (reachDot). A link that is off is red, as it was. A start that main refused is never green: a ring
+ * (hollow). A start in flight (attaching, restarting) is grey. Else green.
+ */
+export function dotOf(link: TabLinkState | undefined, nothing: NothingStarted | undefined, reach?: { standing: TabStanding | null; machine?: ReachViewState }): 'ok' | 'wait' | 'down' | 'off' | 'warn' {
+  // A tab that waits for a machine that then needs a Check has been answered (a refused sign-in, a changed host key): main's word is the later one.
+  if (nothing === 'unreached') return reach?.standing === 'waiting' && reach.machine === 'needs-check' ? 'warn' : 'down'
+  const r = reach ? reachDot(reach.standing, reach.machine) : null
+  if (r) return r
+  if (link === 'off') return 'down'
+  if (link) return 'wait'
+  return nothing === 'refused' ? 'off' : 'ok'
 }
 
 /** The mockup's held-back screen: its pane at .34 and nearly grey while a

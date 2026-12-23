@@ -1,10 +1,10 @@
 import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
-import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
-import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
+import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, RunRightsReport, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
+import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
-import type { AccountLease } from './core'
+import type { AccountLease, ProviderSettingsPart } from './core'
 
 /** The model names a run's footer may carry, as the screen readers take
  *  them: `listed` names, and whether a name on no list passes too. The same
@@ -346,8 +346,21 @@ export interface RemoteAccountUsage {
   tabSession?(tabId: string, profileId: string | null): void | Promise<void>
   /** The windows the tab's own status frame
    *  reported for that account (usage/remote-tab-usage.ts
-   *  helperFrameBuckets), as its session's live reading. Absent: not kept. */
+   *  helperFrameBuckets), as its session's live reading. Each carries
+   *  `readingAt` when the status said when it was read (a machine's own
+   *  clock, from a provider whose statuses say it): that provider's source
+   *  files the reading with that time, never now. Absent: not kept. */
   tabReading?(tabId: string, profileId: string, buckets: UsageBucket[]): void | Promise<void>
+  /** 2.1.3-beta.42 (PARI42 PR 8): the saved copy of the limits the tab's machine keeps, both of its account names agreed, with the
+   *  time it was read there by this computer's clock (`at`): filed under that account by a frame's checks. Absent: not kept. */
+  tabCopy?(tabId: string, profileId: string, reading: { buckets: UsageBucket[]; credits?: CreditsInfo; at: number }): void | Promise<void>
+  /** PARI42 D18: the tab has sent a status (any frame of its status line, with or without a window in it, also the one its holder
+   *  kept and replays at an attach), told after the tab's session on its account is open. A provider that counts a session's account
+   *  in use only while the session reports (Claude Code's, whose status line the app can switch off: the session then runs on the
+   *  user's own and sends the app none) holds the account from this on, until the tab's next start or end. Absent: nothing says that
+   *  the tab reports, so a source whose tabSession opens the tab through that store (noteHelperTabSession) never has it counted:
+   *  such a source must tell its statuses here too. */
+  tabStatus?(tabId: string): void | Promise<void>
 }
 
 /** 2.1.3-beta.20 section 3: a sign-in's two files, the one that names its
@@ -387,8 +400,11 @@ export interface RemoteAccounts {
    *  the email it is signed in as, when this computer knows it. Plan phase 4
    *  fix round 2: `stopped`, an account this computer starts no session on
    *  now (Codex: made inactive, or blocked until its sign-in here is
-   *  confirmed); it is still listed, and a tab on it starts nothing there. */
-  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true }>>
+   *  confirmed); it is still listed, and a tab on it starts nothing there.
+   *  A package whose settings part has `choices` lists here, as
+   *  `settingsLeftOut`, the ones the account has turned off: with none listed,
+   *  they all come along on a machine. */
+  profiles(): Promise<ReadonlyArray<{ id: string; accountEmail?: string; name?: string; stopped?: true; settingsLeftOut?: readonly string[] }>>
   /** 2.1.3-beta.25 plan phase 5: the provider's archived accounts on this
    *  computer, each with its name. They are on no machine list (profiles
    *  leaves them out), but they are still on this computer, so a tab on one
@@ -428,12 +444,11 @@ export interface RemoteAccounts {
   readonly configVar: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
-  /** The account folder's settings file: its name, and its text from a
-   *  launch's host reads (the host user's own settings made fit for an
-   *  account's folder); null content: none, and a copy there goes.
-   *  2.1.3-beta.25 phase 4: absent, the folder's settings file is the CLI's
-   *  own (Codex's config.toml), and a launch leaves it as it is. */
-  settingsCopy?(reads: readonly RemoteHostFile[]): { readonly name: string; readonly content: string | null }
+  /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a
+   *  machine: a start on it reads the user's file, and the folder is brought up to date with what the part composes: a
+   *  copy where the account's file is the app's (`whole`), else composed with the account's own file, which the start
+   *  reads too, and written only over what was read. Absent: a launch leaves the folder's settings file as it is. */
+  readonly settings?: ProviderSettingsPart
 }
 
 /** A host read as it came back: its text, or null when it was not read (not
@@ -443,6 +458,10 @@ export interface RemoteAccounts {
  *  followed (remote-helper/scripts.ts ONE_READ). */
 export interface RemoteHostFile extends RemoteHostRead {
   readonly content: string | null
+  /** The bytes `content` was decoded from. */
+  readonly bytes?: Buffer
+  /** Why a file that is there was not taken: a word of the machine's read. Absent with no `bytes`: there is none. */
+  readonly skipped?: string
 }
 
 /** What a remote launch starts. `program`: the CLI on the host, an absolute
@@ -462,18 +481,15 @@ export interface RemoteLaunch {
    *  events are named by, as a held session on this computer declares them
    *  (SessionProvider.heldHookKinds; Codex: its six). The holder takes them
    *  in the launch (`hookKinds`, to a holder that takes them) and the tab's
-   *  connections report only events of them. Absent: the nine Claude Code's
-   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS). */
+   *  connections report only events of them. Absent: the fifteen Claude Code's
+   *  settings file injects (session-helper/protocol.ts HELPER_HOOK_KINDS; a
+   *  holder of helper 0.4.0 or older takes the first nine). */
   readonly hookKinds?: readonly string[]
-  /** 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15, the
-   *  clipboard stand-in): the CLI reads a picture by running `xclip` or
-   *  `wl-paste`, which it finds by PATH. Core then, on a Linux host only
-   *  (remote-helper/session.ts clipStandInFolder), has the session's `files`
-   *  exec write the stand-in's two scripts into the session's `bin/` folder
-   *  and puts that folder first on the CLI's PATH (remoteLaunchSpec). A
-   *  field, not a variable: a provider's `env` may not set PATH. Absent or
-   *  false: neither. */
-  readonly clipStandIn?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D45): the launch's `files` include the four files of a plugin under the four flat names
+   *  canvas/canvas-plugin-text.ts gives them (PLUGIN_FLAT_NAMES), and its argument names the plugin's folder in the session's own:
+   *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
+   *  pluginFilesExec). Absent or false: nothing is moved. */
+  readonly pluginFiles?: boolean
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
@@ -484,6 +500,16 @@ export interface RemoteLaunch {
    *  with the clipboard stand-in reads the holder's screen (Claude Code's
    *  paste placeholder), as before. */
   readonly readsScreen?: boolean
+  /** Lane MACP41 (stage 2, issue 813; docs/remote/helper-protocol.md section 15, "The session's picture"):
+   *  how the CLI reads a picture, said once for every system: `programs` (it runs clipboard programs: Claude
+   *  Code) or `clipboard` (it reads the system's clipboard itself: Codex). Core adds the third word the holder
+   *  knows, `programs-path`, to a launch that runs no shell text (remote-helper/session.ts remoteLaunchSpec),
+   *  where only the holder can put the session's `bin` first on PATH; where shell text runs, core's text does
+   *  that, and only where the folder is there. A provider says neither where it is not the holder's to make
+   *  scripts or a socket for it. The launch sends it to a holder that offers `picture` only (an older holder
+   *  refuses the field), and a launch that names it asks for `screen` and `title` too, as `readsScreen` does:
+   *  the paste reads the CLI's placeholder on the holder's screen. Absent: the CLI reads no picture this way. */
+  readonly pictures?: 'programs' | 'clipboard'
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in
@@ -492,14 +518,6 @@ export interface RemoteLaunch {
    *  picks at most a chord from that table, never raw bytes). Absent: the
    *  session takes no image paste (a sign-in). */
   readonly imagePasteKey?: PasteKey
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): the CLI
-   *  reads a picture from a Wayland compositor's data-control protocol
-   *  (Codex, through arboard), so the launch asks its holder, on a Linux host
-   *  whose holder offers `wayland`, for the session's private data-control
-   *  socket, which serves the picture the app sent by file.put (a PNG). The
-   *  holder then sets WAYLAND_DISPLAY and DBUS_SESSION_BUS_ADDRESS for the
-   *  program, so the launch's own `env` names neither. Absent: none asked. */
-  readonly wayland?: true
   /** 2.1.3-beta.25 plan phase 3: one of the CLI's own
    *  commands the app types at the CLI's first ready prompt after this
    *  launch, through the run screen of the tab's provider (a Codex Plan mode
@@ -511,7 +529,27 @@ export interface RemoteLaunch {
 
 /** A status line as a provider gives it for the tab's strip: StatuslineData's
  *  fields less the session id, which core sets to the tab's own. */
-export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>>
+export type RemoteStatusLine = Partial<Omit<StatuslineData, 'sessionId'>> & {
+  /** 2.1.3-beta.42 (PARI42 PR 8): the limits the machine's session reports by name, and its account's credits. Only a
+   *  provider's mapping sets them (a host's own keys are cut before it), and main alone turns them into the strip's fields. */
+  machineLimits?: UsageBucket[]
+  machineCredits?: AllowanceCredits | null
+  /** The five-hour and weekly pair's time is not known (its report has none that reads): drawn so, and filed nowhere. */
+  machineTimeUnknown?: true
+  /** 2.1.3-beta.42 (#847): what the machine's session record says it may do, its labels read from closed lists. Only a
+   *  provider's mapping sets it, and main alone makes it the tab's `rights`. */
+  machineRights?: RunRightsReport
+}
+
+/** 2.1.3-beta.42 (#847): what a provider's run part may say of its launch here, read by the start's answer: the version
+ *  of the CLI it resolved. A part that read none leaves the member out. */
+export interface LaunchedRunPart { cliVersion?: string }
+
+/** What a tab is told of its run on another machine (ProviderRemoteLaunch.runFacts). */
+export interface RemoteRunFacts {
+  readonly cliVersion?: string | null
+  readonly rights?: RunRightsReport
+}
 
 /** A provider's launch of a session on another machine through the session
  *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
@@ -544,6 +582,9 @@ export interface ProviderRemoteLaunch {
    *  record says: no update is advertised for a tab there (the renderer is
    *  told through program-update:reading). Absent: none. */
   readonly updateNotOn?: readonly ('posix' | 'windows')[]
+  /** 2.1.3-beta.42 (#847): what a tab is told of its run when its holder starts. A launch: the version of the CLI the
+   *  machine's last Check read. A kept session joined: nothing of its mode is known until it says. Absent: nothing is told. */
+  runFacts?(machine: RemoteLaunchMachine, start: 'launch' | 'attach'): RemoteRunFacts
   /** The launch. `reads`: what hostReads named, in its order, as read. */
   launch(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch
   /** 2.1.3-beta.25 phase 2 (plan question Q1, decided):
@@ -564,13 +605,35 @@ export interface ProviderRemoteLaunch {
    *  be resumed yet (Claude Code: its SessionStart at a start or a /clear,
    *  before any transcript), so a tab keeps the one it can carry on. */
   conversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one status of the tab names, as an id the provider's own resume takes, or null:
+   *  a second source for a tab whose hook events were never heard. Only when the status shows the conversation has a transcript to
+   *  find (Claude Code: tokens above 0), and only an id of the provider's own shape; the status was read by the provider's own
+   *  `statusLine` first. Untrusted input from the host. Core keeps it as it keeps a hook event's, but never an id that an event
+   *  named as one with no turn since (`emptyConversationOf`). Absent: the provider's statuses name none. */
+  conversationOfStatus?(line: Readonly<RemoteStatusLine>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the arguments the package's launch puts on the CLI's line to start in a conversation, from the
+   *  options core hands it: the CLI's own list when `pickConversation`, the id (`conversation`, of the package's own shape only)
+   *  when the start is a reconnect, nothing otherwise. Never the newest conversation in the folder. Core asks it, with the options
+   *  the launch gets, to know whether a start meant to carry on carries anything (remote-helper/conversation-word.ts), so the one
+   *  rule is the package's own and is never repeated in core. Absent: the package's launch resumes nothing. */
+  resumeArgs?(o: Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>): readonly string[]
+  /** 2.1.3-beta.42 (PARI42 PR 4, D4): the conversation one hook event of the tab says has just begun and has no turn yet (Claude
+   *  Code: a SessionStart at a start or a /clear), as an id of the provider's own shape, or null. Core remembers it for the tab until a
+   *  turn names a conversation: a tab whose conversation is empty has nothing to lose at its Restart (no word is said), and a status
+   *  that names it with a stale figure is not taken for a conversation with a transcript. Untrusted input from the host. Absent: none. */
+  emptyConversationOf?(payload: Readonly<Record<string, unknown>>): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 5, D8): true when one hook event of the tab, as its launch's keep-list cut it, says that a sign-in
+   *  finished inside the session (Claude Code's authentication-complete notification, which its /login ends with). Core then reads
+   *  the tab's machine once, and the tab takes the account that read finds for it (remote-helper/sign-in-notice.ts). Untrusted input
+   *  from the host: it can only ask for that one bounded read. Absent: the provider names no such event, and its tabs are not watched. */
+  signInDone?(event: Readonly<{ kind: string; payload: Readonly<Record<string, unknown>> }>): boolean
   /** The provider's resume by id finds a
    *  conversation only from the folder it ran in (Claude Code keeps its
    *  conversations by project folder), so core hands its next launch the
    *  kept id only when the launch starts in the folder that conversation ran
-   *  in; otherwise none, and a reconnect carries on with the newest one in
-   *  the launch's folder. Absent or false: the id goes whatever the folder
-   *  (Codex finds a conversation by its id alone). */
+   *  in; otherwise none, and the launch begins a new conversation in that
+   *  folder (2.1.3-beta.42: never the newest one there). Absent or false: the
+   *  id goes whatever the folder (Codex finds a conversation by its id alone). */
   resumesInItsFolder?: boolean
   /** 2.1.3-beta.33: the CLI's own folder in the
    *  machine's home folder whose `projects/<project folder>/<conversation>/
@@ -593,6 +656,13 @@ export interface ProviderRemoteLaunch {
    *  (remote-helper/host-reads.ts readHostForStart). Absent or null: no
    *  account is read for the tab. */
   accountField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.2): the file, under the home folder there, in which the CLI keeps a saved copy of its
+   *  limits and the account it belongs to, in the shape the helper's limits read takes (`limits.read`, and the field name
+   *  `usageLimits` of an older holder): the same file as the account field's. Absent: the CLI keeps none, and nothing asks. */
+  limitsCopyFile?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): string | null
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): the field of the CLI's sign-in file on the machine whose value is one of two words,
+   *  `apiKey` or `account`, read at each start by an installed helper that knows the name. Absent or null: not read. */
+  signInMethodField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null
   /** 2.1.3-beta.19 section 3: the source of the tab's
    *  weekly bars and extra usage for the account its account field named:
    *  this computer's own reading of that account, when it holds it. Handed
@@ -616,6 +686,16 @@ export interface ProviderRemoteLaunch {
    *  tab's is Claude Code). Core registers the tab for it at each start
    *  (remote-helper/review-sessions.ts). Absent: never. */
   reviewsOnMachine?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D47): true when the provider's CLI lists its tools again on being told they may have changed
+   *  (`notifications/tools/list_changed`; a local take-over's list is `listsAgain`, session-helper/app-wiring.ts). A tab's start that
+   *  attached to a session kept for it serves the first connection's tool streams with `toolsChanged` for such a CLI, which listed the
+   *  app's tools from the run before. Asked of the package, never of a name. Absent: never told. */
+  listsToolsAgain?: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 6, D35): how long after a start of a tab on a machine, with no status line that shows anything, the tab is
+   *  told that no limits are coming (`usageUnavailable: 'no-reading'`), as a local tab is when its rollout is not claimed by then
+   *  (the same number, one rule). One one-shot wait per start (remote-helper/signals.ts RemoteSignals), never for a tab that waits for
+   *  the user to pick a conversation or whose launch keeps no status line. Asked of the package, never of a name. Absent: never told. */
+  noReadingAfterMs?: number
   /** The tab's status line from one status the CLI posted, already cut to
    *  the launch's `statusKeep` (2.1.3-beta.18 section 3.2). Untrusted input;
    *  a remote path in it is display text only, never a transcript path.
@@ -756,6 +836,9 @@ export interface LocalLaunchCore extends LifecycleCore {
   releaseCodexLeaseOnExit(proc: IPty, lease: AccountLease): void
   closeRunScreens(sessionId: string): void
   typeAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<unknown>
+  /** A launch's command for its CLI's first ready prompt (session-input/first-command.ts), the tab told when it was
+   *  not sent. `current`: whether the tab's terminal is still the one this launch started. */
+  typeFirstCommand(win: BrowserWindow, sessionId: string, command: string, current: () => boolean): void
   askLaunchFolderHolds(folder: string | undefined, launchFolder: string): boolean
   spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions & { useConpty?: boolean }): IPty
   noteAgentRunFolder(proc: IPty, sessionId: string, folder: string): void
@@ -861,6 +944,16 @@ export interface ProviderLocalLaunch {
    *  file is gone; spawn option startFrom) and delivers it as the Ask question is. A launch that does not say so drops
    *  the text, so the Logs page offers no Start from this on this harness's conversations. */
   readonly carriesStartFrom?: true
+  /** #852: whether the conversation in this file may have had full access last (the Logs page's Resume, whose new tab
+   *  knows nothing else of it). A harness that does not say so reads none. */
+  readonly conversationMayHaveFullAccess?: (file: string) => Promise<boolean>
+}
+
+/** #847: when a session's run began, and whether its resume kept full access the conversation had: what a take-over reads
+ *  its record from. */
+export interface KeptRunStart {
+  readonly since: number
+  readonly full?: true
 }
 
 /** A kept session as the session helper's record gives it to a take-over
@@ -870,6 +963,7 @@ export interface LifecycleKeptSession {
   readonly account: string | null
   readonly hookFolder: string | null
   readonly pick?: ResumePick
+  readonly run?: KeptRunStart
   readonly folder: string | null
   readonly at: number
   readonly hooks?: 'holder'
@@ -910,6 +1004,7 @@ export interface LifecycleFacts {
   readonly account?: string | null
   readonly hookFolder?: string | null
   readonly pick?: ResumePick
+  readonly run?: KeptRunStart
 }
 
 /** 2.1.3-beta.19 section 2: what the app makes around a
@@ -1040,6 +1135,11 @@ export interface TelemetryOptions {
   /** A take-over of a launch through the picker: the
    *  decision the last run's watcher read, read here as the first. */
   picked?: ResumePick['decided']
+  /** #847: how this run's reading of the session's rights begins. `since`: when the run it reads began (default: this launch).
+   *  `unknownStart`: that time is not known (a session an app update kept, with no record of it), so the mode is not known
+   *  until a line says it. `keepsFullAccess`: the launch resumes a conversation and names no rights, so full access the
+   *  conversation had is kept (Codex 0.160.0 and later). */
+  rights?: { since?: number; unknownStart?: boolean; keepsFullAccess?: boolean }
   /** `certain` (P3.6): false when the rollout could have been another
    *  launch's (two new sessions in one folder, P3.5's recorded limit).
    *  `exact` (P3.10): the conversation is known, not inferred: a resume by
@@ -1131,6 +1231,24 @@ export interface ProviderStatusStream {
    *  stop: after `stop`, the sink is called no more. Never throws; a stream that
    *  cannot be opened says nothing (the screen's status stands). */
   subscribe(sessionId: string, sink: StatusStreamSink): { stop(): void }
+}
+
+/** #861: how a CLI's hooks differ for the one rule that says when a session
+ *  waits on the user (attention-source.ts). Each is left out where it does not
+ *  hold. */
+export interface AttentionHookTraits {
+  /** Its approval hooks are not waited for: a request may come before its own
+   *  call's PreToolUse, and its other calls run on beside a waiting approval.
+   *  A PreToolUse of the same turn and tool that began this close before the
+   *  request is the call's own. */
+  readonly ownCallWindowMs?: number
+  /** It has no notification for a finished turn that waits for the next prompt:
+   *  the app marks the session this long after the turn ends. */
+  readonly waitingMarkAfterTurnMs?: number
+  /** A prompt event of its main agent only ever comes from its user, whom a
+   *  question on the screen does not let type: a prompt then answers every
+   *  question, a sub-agent's too. */
+  readonly promptIsAlwaysTheUsers?: boolean
 }
 
 export interface SessionProvider {
@@ -1225,6 +1343,18 @@ export interface SessionProvider {
    *  letters and digits) of at most 64 characters, none twice. Absent, a
    *  session switched by its launch keeps its hooks as they are. */
   readonly heldHookKinds?: readonly string[]
+  /** Optional -- #855: the tools by which the CLI asks the user a question and
+   *  waits for the answer, as its hook events name them (Codex:
+   *  request_user_input). The start of such a call raises Needs you
+   *  (attention-source.ts); its end, or the next prompt, clears it. Absent: a
+   *  CLI that tells of a question another way (Claude Code, by its
+   *  PermissionRequest and its Notification). */
+  readonly questionTools?: readonly string[]
+  /** Optional -- #861: what the one rule for Needs you must know of this CLI's
+   *  hooks, where it differs. Absent: its hooks are waited for, it says for
+   *  itself when a finished turn waits, and it may send a prompt event by
+   *  itself. */
+  readonly attentionHooks?: AttentionHookTraits
   /**
    * Optional -- copy the provider's resume-picker script into
    * `<resourcesDir>/scripts/`. Both providers implement this in P4. The
@@ -1356,6 +1486,17 @@ export interface HeldScreenRows {
   lines: ReadonlyArray<{ text: string; typed: string; inverse?: string; width?: number; end?: number }>
 }
 
+/** #861: what a run's screen says of a question, by the reading of the CLI
+ *  that runs it. */
+export interface ScreenQuestionReading {
+  /** A question is up, none is, or (null) the screen does not say. */
+  shows: 'question' | 'none' | null
+  /** The question shown is one no hook of the CLI tells of. */
+  unhooked?: true
+  /** The CLI's composer is on the screen. */
+  composer?: true
+}
+
 /** WP2 PR 4, P4.1: main's own pane of a session's run (bounded, headless, fed
  *  the run's output from its first byte) and the submit primitive, the one
  *  door through which main types a text into the session's composer. Every
@@ -1391,7 +1532,7 @@ export interface SessionRunScreen {
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
    *  nowhere. A package that reads no screen of its own does nothing with
    *  it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */
@@ -1399,6 +1540,18 @@ export interface SessionRunScreen {
   /** The run ended or the session went: a submission still waiting reports
    *  the session gone and types nothing more. */
   close(sessionId: string): void
+  /** #861: whether the run's screen shows a question of this CLI now, by the
+   *  package's own reading of it; null when there is no reading. `held`: the
+   *  read of the holder's screen where a session helper holds the run (a
+   *  package that reads its own run screen takes none). Never rejects. Absent:
+   *  the package reads no screen for this, and a question ends by its events
+   *  alone. */
+  readQuestion?(sessionId: string, held?: () => Promise<HeldScreenRows>): Promise<ScreenQuestionReading | null>
+  /** #861: for a CLI that can ask before its first hook: told of each run
+   *  opened (`open` true) and ended (false), so its screen is read from the
+   *  start. One sink for every run; absent: its questions all come after a
+   *  hook. */
+  onRun?(sink: (sessionId: string, open: boolean) => void): void
   /** Whether main reads this session's screen now: through its pane, through
    *  its holder, or (a held run before its first byte) through whichever its
    *  first byte decides. */
@@ -1413,12 +1566,21 @@ export interface SessionRunScreen {
    *  screen shows the prompt taken first (the user's typing, a turn running),
    *  nothing is typed and `interrupted` is told. Absent (2.1.3-beta.18
    *  section 4): the package reads no screen to confirm a text on. */
-  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult>
+  submit?(sessionId: string, text: string, opts: { readyWaitMs: number; readyBy?: number; stillWanted?: () => boolean; command?: boolean; firstReady?: { interrupted: () => void }; whileWorking?: 'take' | 'after'; onWaiting?: () => void; explain?: boolean }): Promise<SubmitTextResult>
+  /** #847, #853: whether `command` is one of the CLI's own control lines,
+   *  which the app may type for the user, and when: 'take' while a turn runs,
+   *  'idle' only at the ready prompt; null for any other text, which is not
+   *  typed. Absent: the package has none of its own to type this way. */
+  controlLine?(command: string): 'take' | 'idle' | null
+  /** 2.1.3-beta.42 (#847): what the run's own record says it may do, told as it is read (main's reading of the record here,
+   *  or the helper's on another machine): the rule that types text reads the turn's Plan mode from it where the screen does
+   *  not say it. Absent: the package needs no such word. */
+  noteRights?(sessionId: string, rights: RunRightsReport): void
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).
    *  Never rejects. Absent: the package reads no screen of its own. */
-  submitClipboard?(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult>
+  submitClipboard?(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult>
 
   // 2.1.3-beta.18 section 4: the doors' members. The session input module
   // calls each for a session this provider runs, with the door's own waits
@@ -1440,7 +1602,7 @@ export interface SessionRunScreen {
    *  for the ready, empty composer; `maxCodePoints`: the longest text the
    *  door hands such a rule; `enterDelayMs`: how long an Enter typed as its
    *  own write follows the text's last slice. Never rejects. */
-  prompt?(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult>
+  prompt?(sessionId: string, text: string, opts: { readyWaitMs: number; maxCodePoints: number; enterDelayMs: number; onWaiting?: () => void; stillWanted?: () => boolean }, typing: RunScreenTyping): Promise<PromptButtonResult>
   /** An Agent Canvas marker line (submitMarker), filed on `canvasId` when the
    *  caller named one. A rule that reads the screen answers whether it was
    *  delivered, waiting up to `readyWaitMs`; a rule that holds the line for
@@ -1513,11 +1675,23 @@ export interface RunScreenTyping {
    *  Resolves true when it was written, false when the run ended first.
    *  Absent for every other session. */
   readonly owedWrite?: (data: string, after: Promise<void>) => Promise<boolean>
+  /** Lane MACP41 (stage 2, issue 813): for a picture into a tab on another machine, the one-use press
+   *  of the picture just stored (session-helper/picture-press.ts), tied to the connection that got
+   *  `file.stored`. The clipboard paste member presses its key through it and never through `write`:
+   *  it writes the key to that connection only, once, while that connection is still the tab's,
+   *  attached and open, and says `sent` when the key is written (the placeholder wait starts then),
+   *  `expired` when its 15 s window is over or the door had answered (nothing written; the member says
+   *  `busy`), or `link-changed` when the tab is no longer on that connection (nothing written; the member
+   *  says `not-connected`). Absent for every other session, whose key goes through `write`. */
+  readonly pressKey?: PressKey
   /** 2.1.3-beta.25: with owedWrite, true while the tab, closed, restarted or
    *  quit, waits for what is owed to its session before it lets go of its
    *  holder (an owed write may still go then). */
   readonly lettingGo?: () => boolean
 }
+
+/** Lane MACP41: what pressing a picture's key came to (RunScreenTyping.pressKey). */
+export type PressKey = (key: string) => Promise<'sent' | 'expired' | 'link-changed'>
 
 /** ADR-032: what a run screen's clipboard paste member did. `placeholder`:
  *  the key went and the CLI showed its image placeholder; `sent`: and then
@@ -1538,7 +1712,9 @@ export type RunScreenClipboardResult =
    *  module (tests/wp1/dependency-boundaries.test.ts R1); a word the
    *  hint's words do not know adds nothing (shared/clipboard-paste.ts). */
   | { outcome: 'no-placeholder'; why?: string }
-  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' }
+  /** Lane MACP41: a tab on another machine's key could not be pressed because the link it was
+   *  bound to is no longer the tab's (`not-connected`): nothing was typed. */
+  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and

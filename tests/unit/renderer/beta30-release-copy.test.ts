@@ -379,7 +379,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   // beside its other pins, so this file names no assistant but Claude Code.
   it('the Code review and Settings cards place the preview on every system and name a Windows machine', () => {
     expect(card('code-review')).toContain('on a Linux machine (a preview) can ask for a')
-    expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
+    expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine is not offered it)')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch to name as a third preview.
     expect(card('settings')).toContain('Remote sessions have no switch: a Claude Code SSH tab, or a ')
     expect(card('settings')).not.toContain('A third preview, **Remote sessions through the session helper**')
@@ -424,7 +424,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
     ]) expect(w, part).toContain(part)
     expect(g).toContain('runs on this computer, or, as a preview in the app on every system,')
     expect(g).not.toContain('with the remote sessions preview turned on')
-    expect(g).toContain('An arm64 machine, a Mac or a Windows machine refuses with a reason until it is proven there')
+    expect(g).toContain('An arm64 machine, a Mac or a Windows machine is not offered the review until it is proven there')
     expect(g).not.toMatch(/Windows only, off by default|\(Windows, a preview, off by default\)|On Windows, with \*Remote sessions through the session helper\* on/)
   })
 })
@@ -464,7 +464,7 @@ describe('README: a Windows machine, the preview on every system, and one Window
     expect(r).toContain('A preview, in the app on Windows, macOS and Linux alike: the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
     expect(r).toContain('or for a Windows machine the helper and its two console files put in your local application data there by PowerShell commands, each checked by its SHA-256')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
-    expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark) and names the system and its version, and its bar says when the machine was last seen or that it is not reachable (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')
+    expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark) and names the system and its version, and its bar says when the machine was last seen or that it is unreachable (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(r).toContain('A Windows machine\'s bar says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
@@ -477,7 +477,8 @@ describe('README: a Windows machine, the preview on every system, and one Window
     // 2.1.3-beta.39: the signal comes one way, through the helper, on every system.
     expect(r).toContain('A remote session raises the attention indicator too when it is waiting on you, through the session helper there, on Linux, macOS and Windows alike.')
     expect(r).not.toContain('but not on Windows hosts yet')
-    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is refused.')
+    // 2.1.3-beta.42: such a tab is no longer shown the tool at all.
+    expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is not offered the review.')
     expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')
   })
 

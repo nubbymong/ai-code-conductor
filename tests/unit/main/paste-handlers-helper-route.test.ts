@@ -24,6 +24,10 @@ const h = vi.hoisted(() => ({
   helper: new Set<string>(),
   puts: [] as Array<{ id: string; bytes: Buffer; kind: string }>,
   door: [] as Array<{ id: string; key: string; sentence: string | null }>,
+  /** The fourth argument the door was given each time (lane MACP41: the picture's one-use press). */
+  doorPress: [] as unknown[],
+  /** What the tab's put answers with besides the name and the hash: the picture's press, or none. */
+  press: undefined as unknown,
   clipboard: null as unknown,
   files: [] as string[],
   fromFile: [] as string[],
@@ -39,11 +43,11 @@ vi.mock('../../../src/main/pty-manager', () => ({ isSessionLiveOrStarting: () =>
 vi.mock('../../../src/main/remote-helper', () => ({
   isRemoteHelperTab: (id: string) => h.helper.has(id),
   remoteTabPaste: (id: string) => (h.helper.has(id)
-    ? { standIn: true, key: { bytes: '\u0016', chord: 'ctrl+v', from: 'default' }, put: async (bytes: Buffer, kind: string) => { h.puts.push({ id, bytes, kind }); return { name: 'paste-1.png', sha256: 'a'.repeat(64) } } }
+    ? { standIn: true, key: { bytes: '\u0016', chord: 'ctrl+v', from: 'default' }, put: async (bytes: Buffer, kind: string) => { h.puts.push({ id, bytes, kind }); return { name: 'paste-1.png', sha256: 'a'.repeat(64), ...(h.press ? { press: h.press } : {}) } } }
     : null),
 }))
 vi.mock('../../../src/main/session-input', () => ({
-  pasteFromClipboard: async (id: string, key: string, sentence: string | null) => { h.door.push({ id, key, sentence }); return { outcome: sentence === null ? 'placeholder' : 'sent' } },
+  pasteFromClipboard: async (id: string, key: string, sentence: string | null, press?: unknown) => { h.door.push({ id, key, sentence }); h.doorPress.push(press); return { outcome: sentence === null ? 'placeholder' : 'sent' } },
   providerOfSession: () => null,
 }))
 vi.mock('../../../src/main/clipboard-image', () => ({ readClipboardImageWithRetry: async () => h.clipboard }))
@@ -69,6 +73,8 @@ beforeEach(() => {
   h.helper = new Set(['h1'])
   h.puts = []
   h.door = []
+  h.doorPress = []
+  h.press = undefined
   h.clipboard = pic([0x89, 0x50, 0x4e, 0x47, 1])
   h.files = []
   h.fromFile = []
@@ -111,6 +117,26 @@ describe('the paste channel registers the helper tab\'s route', () => {
       expect(h.puts, p).toEqual([{ id: 'h1', bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]), kind: 'png' }])
       expect(h.door, p).toEqual([{ id: 'h1', key: '\u0016', sentence: PASTE_SENTENCE }])
     }
+  })
+
+  // Review of stage 2, finding 3: the built app hands the one-use press on here. A door that is not given the
+  // press types its key through the tab's write port, which queues while the link is off and whose queue a
+  // reconnect carries on: the fault the press exists to remove. Both ways in (a press, a copied image file)
+  // carry it, and it is the very object the machine answered with.
+  it('the picture\'s one-use press goes to the door as it is, for a press and for a copied image file', async () => {
+    const used = { press: async () => 'sent' as const, settle: () => true, done: () => {} }
+    h.press = used
+    expect(await press('h1')).toEqual({ outcome: 'sent' })
+    expect(h.doorPress).toHaveLength(1)
+    expect(h.doorPress[0]).toBe(used)
+
+    h.clipboard = null
+    const file = path.join(dir, 'shot.png')
+    fs.writeFileSync(file, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    h.files = [file]
+    expect(await press('h1', true)).toEqual({ outcome: 'pasted' })
+    expect(h.doorPress).toHaveLength(2)
+    expect(h.doorPress[1]).toBe(used)
   })
 
   // Command buttons v1 (ADR-040): a session on another machine has two partner

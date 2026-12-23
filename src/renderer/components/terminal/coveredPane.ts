@@ -48,9 +48,23 @@ export const useTerminalSizeWaitStore = create<TerminalSizeWaitState>((set) => (
  */
 const shownSizes = new Map<string, { cols: number; rows: number }>()
 
+const shownSizeListeners = new Set<(ptyId: string) => void>()
+
+/** Be told when a terminal's size on screen is noted (the restore run waits for the front tab's). Returns the way to stop. */
+export function onShownSize(listener: (ptyId: string) => void): () => void {
+  shownSizeListeners.add(listener)
+  return () => { shownSizeListeners.delete(listener) }
+}
+
 /** Note a terminal's size while it is on screen. */
 export function noteShownSize(ptyId: string, cols: number, rows: number): void {
-  if (cols > 0 && rows > 0) shownSizes.set(ptyId, { cols, rows })
+  if (!(cols > 0 && rows > 0)) return
+  const before = shownSizes.get(ptyId)
+  shownSizes.set(ptyId, { cols, rows })
+  if (before && before.cols === cols && before.rows === rows) return
+  for (const l of [...shownSizeListeners]) {
+    try { l(ptyId) } catch { /* a listener never stops a fit */ }
+  }
 }
 
 /** The size a terminal last had on screen, or undefined when it never was. */

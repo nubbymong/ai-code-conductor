@@ -238,16 +238,18 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
     expect(accounts.ms / MIN).toBe(2.5)
     const motion = slots('tests/e2e/window-motion.spec.ts')
-    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its two tests; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 2, own: [150_000, 180_000, 180_000] })
-    expect(motion.ms / MIN).toBe(9)
+    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its three tests (the third, 2.1.3-beta.42, the waiting part\'s loops, bound 120 s); its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 180_000, 180_000, 120_000] })
+    expect(motion.ms / MIN).toBe(11)
     const toast = slots('tests/e2e/tab-toast.spec.ts')
-    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its five tests, two of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000, 60_000] })
-    expect(toast.ms / MIN).toBe(6.5)
+    expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its six tests, three of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 6, own: [150_000, 60_000, 60_000, 60_000] })
+    expect(toast.ms / MIN).toBe(7.5)
     const sidebar = slots('tests/e2e/sidebar-refresh.spec.ts')
     // 2.1.3-beta.33 lane SB: three more shots of the sidebar v8 (Saved, the
     // search and the compact view), each at the config timeout.
-    expect({ hooks: sidebar.hooks, tests: sidebar.tests, own: sidebar.own }, 'the sidebar refresh spec: its start hook, then its seven shots, each at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 7, own: [150_000] })
-    expect(sidebar.ms / MIN).toBe(6.5)
+    // 2.1.3-beta.42 (REACH41 PR 7): a second describe, the Left running group in an app of its own: a start hook with a bound of 150 s, three
+    // tests at the config timeout, and its close hook at the config timeout too.
+    expect({ hooks: sidebar.hooks, tests: sidebar.tests, own: sidebar.own }, 'the sidebar refresh spec: its start hook, then its seven shots, each at the config timeout, as its close hook is; then the Left running describe, its own start hook, three tests and its close hook').toEqual({ hooks: 4, tests: 10, own: [150_000, 150_000] })
+    expect(sidebar.ms / MIN).toBe(11)
     // 2.1.3-beta.36 lane SVB: the Services usage shots, its start hook and
     // one test with bounds of their own.
     const services = slots('tests/e2e/services-sentinel-v4.spec.ts')
@@ -265,10 +267,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(sentinel.ms / MIN).toBe(5.5)
     // 2.1.3-beta.40, lane LOGS40 PR 1: the Logs shots, its start hook bound
     // and three tests at the config timeout, as its close hook is; PR 4 adds a
-    // fourth, the Settings Logs group and its Keep for dialog, at the config timeout too.
+    // fourth, the Settings Logs group and its Keep for dialog, at the config timeout too. 2.1.3-beta.42 (WAIT42 PR 4) adds a
+    // fifth, a job's busy heard by main while its 50 s call runs, in an app of its own, bound 180 s.
     const logs = slots('tests/e2e/logs-page.spec.ts')
-    expect({ hooks: logs.hooks, tests: logs.tests, own: logs.own }, 'the Logs spec: its start hook, then its four tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 4, own: [150_000] })
-    expect(logs.ms / MIN).toBe(5)
+    expect({ hooks: logs.hooks, tests: logs.tests, own: logs.own }, 'the Logs spec: its start hook, then its four tests at the config timeout, as its close hook is, and the busy check with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [150_000, 180_000] })
+    expect(logs.ms / MIN).toBe(8)
     // 2.1.3-beta.36, Command buttons v1 PR 2: the command button shots, its
     // start hook bound and three tests at the config timeout; 2.1.3-beta.38
     // adds a fourth, the notes list, at the config timeout too.
@@ -322,6 +325,31 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const strip = slots('tests/e2e/session-strip-1280.spec.ts')
     expect({ hooks: strip.hooks, tests: strip.tests, own: strip.own }, 'the strip layout spec: both hooks and nine tests, seven slots with a bound of their own').toEqual({ hooks: 2, tests: 9, own: [60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 120_000] })
     expect(strip.ms / MIN).toBe(10)
+    // 2.1.3-beta.42, WAIT42 PR 6 (the splash): the forced splash check, one test with a bound of its own (90 s: the app's start, the splash's 5.2 s to 15 s, the
+    // readings after it) and no hooks (the test starts and closes its own app).
+    const splash = slots('tests/e2e/splash-forced.spec.ts')
+    expect({ hooks: splash.hooks, tests: splash.tests, own: splash.own }, 'the forced splash spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [90_000] })
+    expect(splash.ms / MIN).toBe(1.5)
+    // 2.1.3-beta.42, WAIT42 PR 7: the session restore check, which no job ran before: its start hook (120 s) and close hook (60 s), and four tests of 90 s
+    // (the hard crash's restore, a corrupt file recovered from its mirror, one with no mirror, and the update's way).
+    const sessionRestore = slots('tests/e2e/session-restore.spec.ts')
+    expect({ hooks: sessionRestore.hooks, tests: sessionRestore.tests, own: sessionRestore.own }, 'the session restore spec: its start hook, its close hook and four tests, each with a bound of its own').toEqual({ hooks: 2, tests: 4, own: [120_000, 60_000, 90_000, 90_000, 90_000, 90_000] })
+    expect(sessionRestore.ms / MIN).toBe(9)
+    // 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, which no job ran either: its start hook, its close hook and five tests, none with a
+    // bound of its own.
+    const firstLaunch = slots('tests/e2e/first-launch-whats-new.spec.ts')
+    expect({ hooks: firstLaunch.hooks, tests: firstLaunch.tests, own: firstLaunch.own }, 'the first launch spec: its start hook, its close hook and five tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 5, own: [] })
+    expect(firstLaunch.ms / MIN).toBe(3.5)
+    // 2.1.3-beta.42, WAIT42 PR 7: the two other specs that read the start-up pages of an update in their new order (the question about
+    // Codex first, then the release notes), which no job ran either. The upgrade's question: three groups, each a start hook and a close
+    // hook at the config's timeout around one test bound 120 s. The stamped-ahead notes: a start hook bound 120 s, a close hook and four
+    // tests.
+    const upgradeQuestion = slots('tests/e2e/codex-reconfirm-upgrade.spec.ts')
+    expect({ hooks: upgradeQuestion.hooks, tests: upgradeQuestion.tests, own: upgradeQuestion.own }, 'the upgrade question spec: three groups, each its two hooks and one test with a bound of its own').toEqual({ hooks: 6, tests: 3, own: [120_000, 120_000, 120_000] })
+    expect(upgradeQuestion.ms / MIN).toBe(9)
+    const stampedAhead = slots('tests/e2e/whats-new-stamped-ahead.spec.ts')
+    expect({ hooks: stampedAhead.hooks, tests: stampedAhead.tests, own: stampedAhead.own }, 'the stamped-ahead notes spec: its start hook with a bound of its own, its close hook and four tests').toEqual({ hooks: 2, tests: 4, own: [120_000] })
+    expect(stampedAhead.ms / MIN).toBe(4.5)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -356,12 +384,17 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms
-    expect(checks / MIN).toBe(164)
+    // 2.1.3-beta.42 (#854): the Codex right press check, its start hook and two tests with bounds of their own, its close hook too.
+    const rightPress = slots('tests/e2e/codex-right-press.spec.ts')
+    expect({ hooks: rightPress.hooks, tests: rightPress.tests, own: rightPress.own }, 'the Codex right press spec: both hooks and its two tests, each with a bound of its own').toEqual({ hooks: 2, tests: 2, own: [150_000, 60_000, 90_000, 90_000] })
+    expect(rightPress.ms / MIN).toBe(6.5)
+
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms
+    expect(checks / MIN).toBe(208.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([209, 242, 256])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([254, 286, 301])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -531,6 +564,44 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
   })
 })
 
+// 2.1.3-beta.42, WAIT42 PR 6 (the splash, #825): the same dispatch runs the one spec that starts the built app with the splash forced on, after the
+// window motion check and whatever the checks before it answered, with retries off, and fails on a retried or flaky test as they do. Every other spec
+// keeps the splash pinned off (e2e-isolated-env.test.ts), so this is the one place the splash is on.
+describe('ci.yml: the Snap e2e dispatch also runs the forced splash spec', () => {
+  const SPLASH_SPEC = 'tests/e2e/splash-forced.spec.ts'
+  const RUN = 'Run the forced splash check'
+  const CHECK = 'Fail a forced splash run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the motion check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${SPLASH_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Fail a motion run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and keeps its report beside the others in the uploaded folder', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('the spec forces the splash on and the app\'s window shown, which no other spec does', () => {
+    const spec = read(SPLASH_SPEC)
+    expect(spec).toContain("CCC_FORCE_SPLASH: '1'")
+    expect(spec).toContain('E2E_HEADLESS: undefined')
+    for (const f of ['accounts-page', 'window-motion', 'tab-toast', 'sidebar-refresh', 'logs-page', 'agent-tools']) expect(read(`tests/e2e/${f}.spec.ts`), f).not.toContain("CCC_FORCE_SPLASH: '1'")
+  })
+})
+
 // Plan 2.1.3-beta.32, lane L19; recheck MAJOR 1: the same
 // dispatch runs the tab toast spec against the built app, after the motion
 // check and whatever the checks before it answered, with retries off, and
@@ -563,7 +634,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the tab toast layout spec', ()
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     const spec = read(TOAST_SPEC)
     expect(spec).toContain('process.env.TAB_TOAST_E2E_OUT')
-    for (const file of ['tab-toast-readings.json', 'tab-toast-info.png', 'tab-toast-review.png', 'tab-toast-disconnected.png']) expect(spec, file).toContain(`'${file}'`)
+    for (const file of ['tab-toast-readings.json', 'tab-toast-info.png', 'tab-toast-review.png', 'tab-toast-disconnected.png', 'tab-toast-signed-out.png', 'tab-toast-signed-out-light.png', 'tab-toast-machines-page.png', 'tab-toast-machines-page-light.png']) expect(spec, file).toContain(`'${file}'`)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
@@ -1243,6 +1314,127 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
   })
 })
 
+// 2.1.3-beta.42 (WAIT42 PR 7, every session back behind one cover): the session restore spec ran in no job; the same dispatch runs it against the
+// built app, after the crash keepers check, whatever the checks before it answered, with retries off, and fails on a retried or flaky test as they do.
+describe('ci.yml: the Snap e2e dispatch also runs the session restore spec', () => {
+  const SPEC_FILE = 'tests/e2e/session-restore.spec.ts'
+  const RUN = 'Run the session restore check'
+  const CHECK = 'Fail a session restore run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the crash keepers check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${SPEC_FILE} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a crash keepers run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and its report is in the uploaded folder', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it, and the spec holds the update\'s way', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('session restore check')
+    const spec = read(SPEC_FILE)
+    expect(spec).toContain("savedForUpdate: { fromVersion: '2.0.0' }")
+    expect(spec).toContain("getByTestId('restoring-overlay')")
+  })
+})
+
+// 2.1.3-beta.42 (WAIT42 PR 7): the first launch after an update ran in no job either; the same dispatch runs it against the built app, after the
+// session restore check, on the same terms: retries off, and a retried or flaky test fails the job.
+describe('ci.yml: the Snap e2e dispatch also runs the first launch after an update', () => {
+  const SPEC_FILE = 'tests/e2e/first-launch-whats-new.spec.ts'
+  const RUN = 'Run the first launch check'
+  const CHECK = 'Fail a first launch run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the session restore check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${SPEC_FILE} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a session restore run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and its report is in the uploaded folder', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it, and the spec reads the prompt before the notes', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('the first launch after an update check')
+    expect(read(SPEC_FILE)).toContain("test('the resume prompt comes first and the notes wait behind it")
+  })
+})
+
+// 2.1.3-beta.42 (WAIT42 PR 7): after an update the question about Codex now comes before the release notes, and the two specs that read
+// that order ran in no job either; the same dispatch runs them after the first launch check, on the same terms.
+describe.each([
+  { what: 'the upgrade\'s Codex question', spec: 'tests/e2e/codex-reconfirm-upgrade.spec.ts', runName: 'Run the upgrade Codex question check', checkName: 'Fail an upgrade Codex question run Playwright retried or reported flaky', after: 'Fail a first launch run Playwright retried or reported flaky', said: 'the upgrade Codex question check', reads: 'await questionFirst(page)' },
+  { what: 'the stamped-ahead release notes', spec: 'tests/e2e/whats-new-stamped-ahead.spec.ts', runName: 'Run the stamped-ahead notes check', checkName: 'Fail a stamped-ahead notes run Playwright retried or reported flaky', after: 'Fail an upgrade Codex question run Playwright retried or reported flaky', said: 'the stamped-ahead release notes check', reads: 'codexAnswered: true' },
+])('ci.yml: the Snap e2e dispatch also runs $what', ({ spec, runName, checkName, after, said, reads }) => {
+  it('runs that one spec with retries off and one worker, in its turn, whatever the checks before it answered', () => {
+    const run = step(runName)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${spec} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(runName))
+    expect(names().indexOf(after)).toBeLessThan(names().indexOf(runName))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and its report is in the uploaded folder', () => {
+    const run = step(runName)
+    const check = step(checkName)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(runName)).toBeLessThan(names().indexOf(checkName))
+    expect(names().indexOf(checkName)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it, and the spec reads the new order', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain(said)
+    expect(read(spec)).toContain(reads)
+  })
+})
+
 // Review of the motion step: every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
@@ -1252,7 +1444,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check', 'Run the Logs shots', 'Run the title bar statuses shots', 'Run the config editor shots', 'Run the Agent tools page shots', 'Run the strip layout check at 1280', 'Run the session restore check', 'Run the first launch check', 'Run the upgrade Codex question check', 'Run the stamped-ahead notes check']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.

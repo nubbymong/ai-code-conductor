@@ -94,17 +94,34 @@ describe('tk-db schema v2 (usage track MP9)', () => {
     expect(db.rollupsDirty()).toBe(false)
   })
 
-  function seedV1(p: string) {
+  /** A database written whole in one commit, as an earlier build's file stands before the open. A commit a
+   *  statement is a set of disk flushes each, which ran a case past its limit on a slow runner (#839). */
+  function written(p: string, fill: (raw: Database.Database) => void): void {
     const raw = new Database(p)
-    raw.exec(V1_DDL)
-    const ins = raw.prepare('INSERT INTO tk_events VALUES (@dedupKey,@sessionId,@provider,@model,@priceModel,@ts,@day,@configId,@projectDir,@inTok,@outTok,@cacheReadTok,@cacheCreateTok)')
-    for (const e of [cev(1), cev(2), xev(0), xev(1)]) ins.run({ ...e, day: '2026-06-01', projectDir: 'F:\\proj' })
-    raw.exec(`INSERT INTO tk_sessions VALUES ('s-claude','claude','a','F:\\proj',${T1},${T1},'claude-opus-4-8',2000000,0,0,0,2), ('cx-1','codex','a','F:\\proj',${T1},${T1},'gpt-5.5',2000000,0,0,0,2);
-      INSERT INTO tk_daily VALUES ('2026-06-01','claude-opus-4-8','claude-opus-4-8','claude','a',2000000,0,0,0,2), ('2026-06-01','gpt-5.5','gpt-5.5','codex','a',2000000,0,0,0,2);
-      INSERT INTO tk_heatmap VALUES (10,'claude-opus-4-8','claude-opus-4-8','a',2000000,0,0,0), (11,'gpt-5.5','gpt-5.5','a',2000000,0,0,0);
-      INSERT INTO tk_files VALUES ('C:/claude/p/s.jsonl',100,1,100,1,100,'','','',0), ('C:/codex/sessions/rollout-2026-06-01T10-00-00-a.jsonl',200,1,200,1,200,'cx-1','gpt-5.5','F:\\proj',2);`)
-    raw.close()
+    try { raw.transaction(() => { fill(raw) })() } finally { raw.close() }
   }
+
+  function seedV1(p: string, more?: (raw: Database.Database) => void) {
+    written(p, (raw) => {
+      raw.exec(V1_DDL)
+      const ins = raw.prepare('INSERT INTO tk_events VALUES (@dedupKey,@sessionId,@provider,@model,@priceModel,@ts,@day,@configId,@projectDir,@inTok,@outTok,@cacheReadTok,@cacheCreateTok)')
+      for (const e of [cev(1), cev(2), xev(0), xev(1)]) ins.run({ ...e, day: '2026-06-01', projectDir: 'F:\\proj' })
+      raw.exec(`INSERT INTO tk_sessions VALUES ('s-claude','claude','a','F:\\proj',${T1},${T1},'claude-opus-4-8',2000000,0,0,0,2), ('cx-1','codex','a','F:\\proj',${T1},${T1},'gpt-5.5',2000000,0,0,0,2);
+        INSERT INTO tk_daily VALUES ('2026-06-01','claude-opus-4-8','claude-opus-4-8','claude','a',2000000,0,0,0,2), ('2026-06-01','gpt-5.5','gpt-5.5','codex','a',2000000,0,0,0,2);
+        INSERT INTO tk_heatmap VALUES (10,'claude-opus-4-8','claude-opus-4-8','a',2000000,0,0,0), (11,'gpt-5.5','gpt-5.5','a',2000000,0,0,0);
+        INSERT INTO tk_files VALUES ('C:/claude/p/s.jsonl',100,1,100,1,100,'','','',0), ('C:/codex/sessions/rollout-2026-06-01T10-00-00-a.jsonl',200,1,200,1,200,'cx-1','gpt-5.5','F:\\proj',2);`)
+      more?.(raw)
+    })
+  }
+
+  it('the v1 database the cases here start from is written in one commit', () => {
+    const p = path.join(tmp, 'v1.db')
+    seedV1(p)
+    // The header's file change counter (offset 24) counts the commits. Each
+    // is a set of disk flushes, and on a slow runner disk one a statement ran
+    // a case past the test's limit (#839).
+    expect(fs.readFileSync(p).readUInt32BE(24)).toBe(1)
+  })
 
   it('a v1 database migrates at open: nothing is lost, the rollups are copied, Codex rollouts are queued for the account re-read, Claude history is not', () => {
     const p = path.join(tmp, 'v1.db')
@@ -227,10 +244,10 @@ describe('tk-db schema v2 (usage track MP9)', () => {
 
   it('a v1 database with no Codex history still gets its hourly rollup rebuilt (its provider was never recorded)', () => {
     const p = path.join(tmp, 'v1-claude.db')
-    const raw = new Database(p)
-    raw.exec(V1_DDL)
-    raw.exec("INSERT INTO tk_heatmap VALUES (10,'claude-opus-4-8','claude-opus-4-8','a',1000000,0,0,0)")
-    raw.close()
+    written(p, (raw) => {
+      raw.exec(V1_DDL)
+      raw.exec("INSERT INTO tk_heatmap VALUES (10,'claude-opus-4-8','claude-opus-4-8','a',1000000,0,0,0)")
+    })
     const db = open(p)
     expect(db.accountRereadPending()).toBe(false)
     expect(db.rollupsDirty()).toBe(true)
@@ -238,9 +255,7 @@ describe('tk-db schema v2 (usage track MP9)', () => {
 
   it('an empty v1 database needs no rebuild', () => {
     const p = path.join(tmp, 'v1-empty.db')
-    const raw = new Database(p)
-    raw.exec(V1_DDL)
-    raw.close()
+    written(p, (raw) => { raw.exec(V1_DDL) })
     const db = open(p)
     expect(db.getMeta('schemaVersion')).toBe('2')
     expect(db.rollupsDirty()).toBe(false)
@@ -280,10 +295,7 @@ describe('tk-db schema v2 (usage track MP9)', () => {
 
   it('a file waiting for the re-read is done once scanned to its end; the re-read finishes the rest (pruned files)', () => {
     const p = path.join(tmp, 'v1.db')
-    seedV1(p)
-    const raw = new Database(p)
-    raw.exec("INSERT INTO tk_files VALUES ('C:/codex/sessions/rollout-2026-06-01T11-00-00-gone.jsonl',300,1,300,1,300,'cx-9','gpt-5.5','',3)")
-    raw.close()
+    seedV1(p, (raw) => { raw.exec("INSERT INTO tk_files VALUES ('C:/codex/sessions/rollout-2026-06-01T11-00-00-gone.jsonl',300,1,300,1,300,'cx-9','gpt-5.5','',3)") })
     const db = open(p)
     const F1 = 'C:/codex/sessions/rollout-2026-06-01T10-00-00-a.jsonl'
     db.setFileCursor({ path: F1, size: 200, mtime: 1, lastOffset: 120, lastIngestedAt: 2, scannedTo: 120, accountKey: 'codex:acct-a' })

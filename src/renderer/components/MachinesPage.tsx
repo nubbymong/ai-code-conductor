@@ -18,8 +18,9 @@ import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
 import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
-import { MACHINE_ACTIONS, MACHINE_WORDS } from '../../shared/machine-reason-words'
+import { MACHINE_ACTIONS, MACHINE_WORDS, type SetupNeedId } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
+import { setupModelOf } from '../../shared/machine-setup-rows'
 import { MARK_LABELS } from './MachineMark'
 import { useLedgerAccounts, useRowAccounts } from './MachineRows'
 import { RightBar } from './RightBar'
@@ -33,7 +34,7 @@ import { ONE_COLUMN_BELOW, ThisComputerCard, useListWidth } from './machines/Car
 import { DotsButton, ItemMenu } from './ui/ItemMenu'
 import { machineBarMenu } from './machines/machineMenus'
 import {
-  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
+  HELPER_STATE_TONES, REMOTE_STATE_TONES, helperStateWord, REMOTE_STATE_WORDS, addedAt, addressText, fillItems, inContext, localAccountRows, notToday, remoteAccountRows, remoteState, weeklyRows,
   type AccountRow, type DotTone, type MachineContext,
 } from './machines/model'
 import { Dot, PageToast, type Toast } from './machines/parts'
@@ -43,7 +44,9 @@ import { useLocalSignIns } from './machines/useLocalSignIns'
 import { useWeeklyOrder } from './machines/useWeeklyOrder'
 import type { MachineFocus } from './machines/useMachineFocus'
 import { ENDED, MACHINES_PAGE_WORDS as W, machinesScopeText } from './machines/words'
+import { useOnChange } from '../stores/paneOcclusionStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { machineIn, useReachStore } from '../stores/reachStore'
 import { endRemoteAndClose, requestCloseSession } from '../stores/sshCloseStore'
 import { useConfigStore } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
@@ -107,6 +110,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
 }) {
   const local = useThisComputer(active)
   const remote = useRemoteMachines(active)
+  // 2.1.3-beta.42 (REACH41 PR 6): what main's owner of the tries says of the machines it tries decides their cards' state (machines/model.ts).
+  const reachView = useReachStore((s) => s.view)
   const ledger = useLedgerAccounts()
   const weekly = useWeeklyOrder(active)
   const accountOf = useRowAccounts()
@@ -129,14 +134,23 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const toastSeq = useRef(0)
   const listRef = useRef<HTMLDivElement>(null)
   const runningHeading = useRef<HTMLHeadingElement>(null)
+  // The card's count of what a machine needs opens its bar on Setup and puts the focus on that heading (MACP41 stage 8).
+  const setupHeading = useRef<HTMLHeadingElement>(null)
+  const [setupAsked, setSetupAsked] = useState(0)
+  // Where the bar has no Setup section to take the focus, its close button does.
+  const barClose = useRef<HTMLButtonElement>(null)
+  // MACP41 stage 9: the Setup row a tab's notice asked for, lit once (`seq`: the request; `read`: the one the list is in for).
+  const [arrival, setArrival] = useState<{ did: string; need: SetupNeedId; seq: number } | null>(null)
+  const [arrivalRead, setArrivalRead] = useState<number | null>(null)
   const width = useListWidth(listRef)
   const oneColumn = width > 0 && width < ONE_COLUMN_BELOW
 
-  // Leaving the page clears its toast and any question it asked.
+  // Leaving the page clears its toast, any question it asked and the row a notice asked to have lit.
   useEffect(() => {
     if (active) return
     setToast(null)
     setRemoving(null)
+    setArrival(null)
   }, [active])
   useEffect(() => { setRemoving(null); setJustPassed(false) }, [bar])
 
@@ -328,24 +342,33 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const others: Array<OtherMachine & { rows: BarSession[]; accountRows: AccountRow[] }> = machines.map((m) => {
     const rows = rowsOn(m)
     const accountRows = accountsOn(m, rows)
-    return { m, state: remoteState(m, remote.checking.has(m.did)), rows, accounts: accountRows.length, accountRows }
+    const owner = machineIn(reachView, m.did)
+    // Setup's Works says what works now: a machine the owner holds as out or at Needs Check has no answer, whatever its record's last Check
+    // said (the owner's reading never changes the record). The rows and their count come from the readings, and stay.
+    const answering = inContext(m, 'reachable', owner) ? m : { ...m, reachable: false }
+    return { m, state: remoteState(m, remote.checking.has(m.did), owner), owner, rows, accounts: accountRows.length, accountRows, setup: setupModelOf(answering) }
   })
   const running = thisRows.length + others.reduce((n, o) => n + o.rows.length, 0)
 
+  // Any other way of opening or closing a bar forgets the row a notice asked for.
   const openBar = (next: Bar, accounts = false) => {
     setBar(next)
     setAccountsOpen(accounts)
+    setArrival(null)
   }
-  const closeBar = () => setBar(null)
+  const closeBar = () => { setBar(null); setArrival(null) }
   // Add a machine's panel closing (its close, Cancel, Escape) gives the
   // focus back to the button that opened it (lane V2, review finding 9).
   const addButton = useRef<HTMLButtonElement>(null)
   const closeAdd = () => { closeBar(); addButton.current?.focus() }
 
   const focused = useRef<number | null>(null)
+  // A machine asked for that the page's list does not hold: the request a read was waited for, and the one that read is in for.
+  const asked = useRef<number | null>(null)
+  const [readFor, setReadFor] = useState<number | null>(null)
   useEffect(() => {
     if (!focusMachine || focused.current === focusMachine.seq) return
-    const { did, addConfig, add } = focusMachine
+    const { did, addConfig, add, need } = focusMachine
     // 2.1.3-beta.38 (the remote cutover): a tab's Install opens the Add panel
     // filled with its config, once the list (and so its Add list) is read.
     if (addConfig) {
@@ -364,16 +387,55 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     if (did !== null) {
       // The list is still being read: wait for it, so a machine not held is told from one not loaded yet.
       if (!state && remote.door && !remote.readFailed) return
+      const held = machines.some((m) => m.did === did)
+      // The page's list may be older than the app's: the read on its way (or one made now) says before the request is used up.
+      if (!held && remote.door && readFor !== focusMachine.seq) {
+        const seq = focusMachine.seq
+        if (asked.current !== seq) {
+          asked.current = seq
+          // The list's read alone settles the request: the reads a refresh makes after it are not waited for.
+          if (!remote.listRead()) void remote.refresh()
+          void (remote.listRead() ?? Promise.resolve()).then(() => setReadFor(seq))
+        }
+        return
+      }
       focused.current = focusMachine.seq
-      if (machines.some((m) => m.did === did)) openBar({ kind: 'remote', did })
+      if (held) {
+        openBar({ kind: 'remote', did })
+        // At Setup, its row lit: a row not there (the reading is newer, or not read) leaves the bar as it is and claims nothing.
+        if (need) {
+          const seq = focusMachine.seq
+          setArrival({ did, need, seq })
+          setSetupAsked((n) => n + 1)
+          void (remote.listRead() ?? Promise.resolve()).then(() => setArrivalRead(seq))
+        }
+      } else if (need) closeBar() // a tab's notice never leaves another machine's bar up
       return
     }
     focused.current = focusMachine.seq
     openBar({ kind: 'this' })
-  }, [focusMachine, state, remote.door, remote.readFailed])
+  }, [focusMachine, state, remote.door, remote.readFailed, readFor])
 
+  // A page's effect runs once per key (useOnChange), never once per show: each press of a count is its own key.
+  useOnChange(() => { if (setupAsked > 0) (setupHeading.current ?? barClose.current)?.focus() }, [setupAsked])
+  // Once the list on its way at the arrival is in, a row that is not there is not waited for.
+  useOnChange(() => {
+    if (!arrival || arrivalRead !== arrival.seq) return
+    const m = machines.find((x) => x.did === arrival.did)
+    if (!m || !setupModelOf(m)?.rows.some((r) => r.id === arrival.need)) setArrival(null)
+  }, [arrivalRead])
   async function onCheck(did: string) {
     say(await remote.check(did), MACHINE_WORDS.done.check)
+  }
+  // Copy command: exactly the table's text on the clipboard, and nothing the machine printed (shared/machine-setup-rows.ts).
+  async function onCopy(text: string) {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') throw new Error('no clipboard')
+      await navigator.clipboard.writeText(text)
+      say({ ok: true }, MACHINE_WORDS.done.copy)
+    } catch {
+      say({ ok: false, code: 'not-copied' }, '')
+    }
   }
   async function onRename(did: string, name: string): Promise<boolean> {
     const r = await remote.rename(did, name)
@@ -466,6 +528,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         onClose={closeBar}
         label={name}
         testId="machines-bar"
+        closeRef={barClose}
         actions={(
           <>
             <DotsButton className="svc-dots focus-ring" label={`${name}: ${W.actions}`} expanded={barMenu?.did === m.did} onOpen={(b) => setBarMenu((x) => (x?.did === m.did ? null : { did: m.did, at: b }))} testId="machines-bar-menu" />
@@ -484,12 +547,19 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         <RemoteBar
           name={name}
           address={addressText(m.target)}
-          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null)}
+          needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null, shownRemote.owner)}
+          setup={shownRemote.setup ?? null}
+          setupHeadingRef={setupHeading}
+          lit={arrival?.did === m.did ? arrival.need : undefined}
+          onLitDone={() => setArrival(null)}
+          onCopy={(text) => { void onCopy(text) }}
           rows={rows}
           tools={m.tools}
           toolsAge={m.tools && notToday(m.tools.at, remote.now) ? seenText(m.tools.at, remote.now) : null}
           busy={working}
-          checking={st === 'checking'}
+          // Only the user's own Check closes the bar's Check: the owner's tries (a look it runs by itself, on a machine that answers
+          // too) show in the state word and leave the button open (REACH41 PR 6, review round 2).
+          checking={remote.checking.has(m.did)}
           accounts={{
             rows: accountRows,
             open: accountsOpen,
@@ -586,6 +656,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
               now={remote.now}
               onOpen={(did) => openBar({ kind: 'remote', did })}
               onOpenAccounts={(did) => openBar({ kind: 'remote', did }, true)}
+              onOpenSetup={(did) => { openBar({ kind: 'remote', did }); setSetupAsked((n) => n + 1) }}
               onCheck={(did) => { void onCheck(did) }}
               onRename={onRename}
               onAdd={() => (bar?.kind === 'add' ? closeAdd() : openBar({ kind: 'add' }))}

@@ -36,6 +36,11 @@ export const TOAST_WORDS = {
   orElse: ', else ',
   disconnected: 'Disconnected',
   reconnect: 'Reconnect',
+  /** 2.1.3-beta.42 (REACH41 PR 3): a kept tab whose session is over on its machine, or whose launch was never made (the approved "Machine setup and Left running" words). */
+  ended: 'Ended',
+  launchNotMade: 'Launch not made',
+  /** 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched its program on the tab's conversation (its session was over): a state, and it goes by itself. */
+  conversationResumed: 'Conversation resumed',
   sendAgain: 'Send again',
   more: 'More',
   copyLine: 'Copy line',
@@ -61,7 +66,21 @@ export const TOAST_WORDS = {
    *  computer after all): a Restart starts it on the next sandbox. */
   sandboxUnavailable: 'Sandbox unavailable',
   restart: 'Restart',
+  /** 2.1.3-beta.42 (MACU42 pull request 1, #788): a link clicked in a terminal
+   *  that did not open, for any reason (main's refusal, a scheme that is neither
+   *  http nor https, a marked link whose text shows another address). */
+  linkNotOpened: 'Not opened',
+  /** The same, for an address of this computer (localhost, 127.0.0.1) printed in
+   *  a session on another machine: it is that machine's, so it opens nothing. */
+  linkOtherMachine: 'On the other machine',
+  /** 2.1.3-beta.42 (#854, ADR-069): a program in a tab on another machine sent
+   *  text for the clipboard that the app did not take. Once in a tab; its hover
+   *  is COPY_NOT_TAKEN_WHY. */
+  copyNotTaken: 'Copy not taken',
 } as const
+
+/** The hover of "Copy not taken": when a program's copy is taken. */
+export const COPY_NOT_TAKEN_WHY = 'A program in this tab sent text for the clipboard and the app did not take it. It takes text only, at most 100,000 bytes, from the tab in front, just after a click, right click or copy key of yours that the program gets.'
 
 /** How long a sandbox setup has run, as its toast's hint: "0 min", "36 min". */
 export const minutesSince = (since: number, now: number): string => `${Math.max(0, Math.floor((now - since) / 60_000))} min`
@@ -105,7 +124,12 @@ export const LAUNCH_NOTE_MS = TOAST_MS.mayBeSent
 
 /** "1 character", "3 characters". */
 export const characters = (n: number): string => `${n} character${n === 1 ? '' : 's'}`
-const sessionsWord = (n: number): string => `${n} session${n === 1 ? '' : 's'}`
+export const sessionsWord = (n: number): string => `${n} session${n === 1 ? '' : 's'}`
+
+/** 2.1.3-beta.42 (#853): a text that waits for a session's turn to end,
+ *  by the name of its assistant; and the same for more than one session. */
+export const waitingFor = (name: string): string => `Waiting for ${name}`
+export const waitingForMany = (n: number, name: string): string => `${n} waiting for ${name}`
 
 /** A prompt sent without characters its session's prompt could not take
  *  (an emoji, say), as a state (lane L18's hand-over). */
@@ -127,14 +151,16 @@ export const notDeliveredTo = (n: number): string => `Not delivered to ${session
 
 /** Why a session got nothing, one cause for each answer (lib/commandBroadcast
  *  missCauseOf). */
-export type MissCause = 'busy' | 'ended' | 'question' | 'not-found' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused'
+export type MissCause = 'busy' | 'working' | 'ended' | 'question' | 'not-found' | 'starting' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused' | 'maybe-sent'
 
 /** Each cause in a hint, after its count: "1 question on screen". In the
  *  order a hint names them. */
 export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
   busy: 'busy',
+  working: 'working',
   question: 'question on screen',
   'not-found': 'prompt not found',
+  starting: 'starting',
   'vim-mode': 'vim mode',
   'scrolled-back': 'scrolled back',
   'text-at-prompt': 'text at prompt',
@@ -142,6 +168,8 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
   'not-drawn': 'check prompt',
   refused: 'text refused',
   ended: 'ended',
+  /** #853: written before the answer: never offered again. */
+  'maybe-sent': 'may be sent',
 }
 
 /** The causes an answer on the session's screen can change, so Send again
@@ -151,7 +179,7 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
  *  prompt the app could not read back (`not-drawn`: the text may still be in
  *  it, so sending again could type it twice). A single press keeps the same
  *  rule (CommandBar NOT_SENT_AGAIN). */
-export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'question', 'not-found', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
+export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'working', 'question', 'not-found', 'starting', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
 
 /** A count of each cause, as one hint: "1 busy, 2 question on screen". */
 export function missHint(missed: Readonly<Partial<Record<MissCause, number>>>): string {
@@ -214,7 +242,7 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
     test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
     words: (n) => ({
       text: TOAST_WORDS.pasteNotAvailable,
-      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : /does not paste pictures into a Mac/.test(n) ? { hint: ['Not on Macs yet'] } : {}),
+      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : {}),
     }),
   },
   { test: (n) => n.startsWith('No image in clipboard'), words: () => ({ text: 'No image in clipboard', hint: ['copy an image'] }) },
@@ -226,7 +254,7 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   { test: (n) => /image paste key in the session/.test(n), words: () => ({ text: 'Image ready', hint: ['press paste key'] }) },
   { test: (n) => /reads the clipboard with xclip/.test(n), words: () => ({ text: 'Clipboard tool missing', hint: ['install ', { code: 'xclip' }, ' / ', { code: 'wl-clipboard' }] }) },
   { test: (n) => n.startsWith('This tab is not connected to its machine'), words: () => ({ text: 'Not pasted: not connected', hint: ['retry once back'] }) },
-  { test: (n) => /^The picture (could not be|was sent to the session's machine, but it could not be)/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
+  { test: (n) => /^The picture could not be/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
   { test: (n) => n.startsWith('This session is not running'), words: () => ({ text: 'Not pasted: session not running' }) },
   { test: (n) => n.startsWith('This terminal is not running'), words: () => ({ text: 'Terminal not running' }) },
   { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },

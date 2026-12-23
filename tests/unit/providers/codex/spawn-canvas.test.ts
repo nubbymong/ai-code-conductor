@@ -1,18 +1,19 @@
 // [host] WP2 PR 4, P4.1 (row 51): what a Codex launch carries for the Agent
 // Canvas (src/main/providers/codex/spawn.ts):
-//  - approvals (the PR 4 VM probe PB2): `canvas_snapshot` and `canvas_review`
-//    run without asking on every preset, as Claude pre-allows the two in every
-//    mode; under Unrestricted (matched with Claude's Bypass, which asks before
-//    nothing) every tool the connection is offered does too; per tool, never
-//    a server-wide default;
+//  - approvals (the PR 4 VM probe PB2): `canvas_snapshot`, `canvas_review`
+//    and `canvas_inbox` run without asking on every permissions choice, as
+//    Claude pre-allows its two in every mode, and no other tool does
+//    (2.1.3-beta.42, #852: the approval of an app tool follows the mode in
+//    force, which can change in the session, and Unrestricted needs none:
+//    with full access and never asking, Codex lets a call through by itself);
+//    per tool, never a server-wide default;
 //  - never developer instructions (section 10 question 5, answered C: the
 //    canvas skills are in the account's own skills folder, not on the line);
 //  - the launch lines' budgets: under 32,767 characters on the direct route
 //    (with every key, the longest extra arguments and an 8,000-character Ask
 //    question quoted at its worst), under cmd.exe's 8,191
 //    on the npm .cmd route (with every key under every preset and the longest
-//    extra arguments); a forced overflow there drops the per-preset keys, with
-//    a log line, and still launches.
+//    extra arguments).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as path from 'path'
 import { flatLaunch } from '../../../helpers/flat-launch'
@@ -40,15 +41,13 @@ vi.mock('../../../../src/main/config-manager', () => ({
 const logWarn = vi.fn()
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (...a: unknown[]) => logWarn(...a), logError: vi.fn() }))
 
-const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexToolApprovalArg, codexPresetApprovedTools, CODEX_PREALLOWED_TOOLS, CMD_EXE_LINE_MAX } = await import('../../../../src/main/providers/codex/spawn')
+const { buildCodexSpawn: buildCodexParts, CODEX_SPAWN_PART, codexToolApprovalArg, CODEX_PREALLOWED_TOOLS, CMD_EXE_LINE_MAX } = await import('../../../../src/main/providers/codex/spawn')
 const buildCodexSpawn = flatLaunch(CODEX_SPAWN_PART, buildCodexParts)
-const { CODEX_CONDUCTOR_TOOLS, VISION_TOOL_NAMES } = await import('../../../../src/main/providers/codex/conductor-tools')
-const { AGENT_TOOL_ROWS } = await import('../../../../src/main/conductor-tools-groups')
 const { codexHookConfigArgs } = await import('../../../../src/main/providers/codex/hooks')
 const { EXTRA_ARGS_MAX, codexExtraArgsProblem } = await import('../../../../src/shared/extra-args')
+const { CODEX_PERMISSION_PRESETS } = await import('../../../../src/shared/types')
 
-type Preset = 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
-const PRESETS: Preset[] = ['read-only', 'standard', 'auto', 'unrestricted', 'plan']
+const PRESETS = [...CODEX_PERMISSION_PRESETS]
 const linuxLaunch = { executable: '/mock/path/codex', env: { PATH: '/usr/bin', CODEX_HOME: '/home/u/.codex' }, sessionsDir: '/home/u/.codex/sessions' }
 const winEnv = { SystemRoot: 'C:\\Windows', CODEX_HOME: 'C:\\Users\\u\\.codex' }
 const EXE = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe'
@@ -105,79 +104,17 @@ describe('approvals (PB2), by parity per preset', () => {
     const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: preset } })
     for (const tool of CODEX_PREALLOWED_TOOLS) expect(out.args).toContain(codexToolApprovalArg(tool))
     expect(CODEX_PREALLOWED_TOOLS).toEqual(['canvas_snapshot', 'canvas_review', 'canvas_inbox'])
-    // canvas_render reads a model-chosen file: never pre-allowed outside a
-    // preset that asks before nothing.
-    if (preset !== 'unrestricted') expect(keysOf(out.args)).toEqual(CODEX_PREALLOWED_TOOLS.map(codexToolApprovalArg))
+    // canvas_render reads a model-chosen file: never pre-allowed.
+    expect(keysOf(out.args)).toEqual(CODEX_PREALLOWED_TOOLS.map(codexToolApprovalArg))
   })
 
-  it('Unrestricted (Claude\'s Bypass asks before nothing): every tool the connection is offered, each by its own key', () => {
+  // 2.1.3-beta.42 (#852): no further key for any choice. Unrestricted runs
+  // every tool without one (the CLI's own rule, proved with the real CLI in
+  // tests/integration/codex-real-cli-conformance.test.ts).
+  it('Unrestricted carries the same three keys and no other', () => {
     const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'unrestricted' } })
-    const want = CODEX_CONDUCTOR_TOOLS.map((t) => codexToolApprovalArg(t.name)).sort()
-    expect(keysOf(out.args).sort()).toEqual(want)
-    expect(keysOf(out.args)).toContain(codexToolApprovalArg('canvas_render'))
-  })
-
-  it.each(['auto', 'standard', 'read-only', 'plan'] as Preset[])('no per-preset keys under %s (Auto cannot ask, and the app approves none of these for Claude\'s Auto: none until OR4; the others ask, as Claude\'s matching modes)', (preset) => {
-    expect(codexPresetApprovedTools(preset, {})).toEqual([])
-  })
-
-  // WP2 PR 4, P4.2 (row 52): Claude pre-allows none of the vision or browser
-  // tools, so no preset but Unrestricted runs them without asking; under
-  // Unrestricted each has its own key.
-  it.each(PRESETS)('P4.2: the vision tools and the browser push under %s', (preset) => {
-    const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: preset } })
-    const keys = keysOf(out.args)
-    const browserish = keys.filter((k) => /\.tools\.(vision_[A-Za-z]+|open_in_app_browser)\./.test(k))
-    if (preset === 'unrestricted') {
-      expect(browserish.sort()).toEqual([...VISION_TOOL_NAMES, 'open_in_app_browser'].map(codexToolApprovalArg).sort())
-    } else {
-      expect(browserish).toEqual([])
-    }
-  })
-
-  // 2.1.3-beta.39 (Agent tools): the canvas has no switch, so the tools a
-  // launch is offered and the ones its preset approves follow the master
-  // alone, whatever an earlier build saved for the canvas key.
-  describe('the canvas tools follow the master alone', () => {
-    const CANVAS = AGENT_TOOL_ROWS.canvas
-    const offeredCanvas = (s: Record<string, unknown>) => CODEX_CONDUCTOR_TOOLS.filter((t) => CANVAS.includes(t.name) && t.offered(s as never)).map((t) => t.name).sort()
-
-    it('offered: all nine with a saved canvas off and the master on, none with the master off', () => {
-      expect(CANVAS).toHaveLength(9)
-      expect(offeredCanvas({ conductorTools: { canvas: false } })).toEqual([...CANVAS].sort())
-      expect(offeredCanvas({ conductorTools: { canvas: true } })).toEqual([...CANVAS].sort())
-      expect(offeredCanvas({ conductorToolsEnabled: false, conductorTools: { canvas: true } })).toEqual([])
-    })
-
-    it.each([
-      ['nothing saved', {}],
-      ['a canvas off saved by an earlier build', { conductorTools: { canvas: false } }],
-    ])('Unrestricted approves the canvas tools no launch pre-allows: %s', (_name, switches) => {
-      const approved = codexPresetApprovedTools('unrestricted', switches as never)
-      const further = CANVAS.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
-      expect(further.length).toBeGreaterThan(0)
-      for (const name of further) expect(approved).toContain(name)
-      for (const name of CODEX_PREALLOWED_TOOLS) expect(approved).not.toContain(name)
-    })
-
-    it('a launch under Unrestricted with a saved canvas off carries the key of each canvas tool', () => {
-      ;(globalThis as any).__mockSettings = { conductorTools: { canvas: false } }
-      const keys = keysOf(buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'unrestricted' } }).args)
-      for (const name of CANVAS) expect(keys).toContain(codexToolApprovalArg(name))
-    })
-
-    it('the master off approves nothing, and a preset that asks first approves no canvas tool', () => {
-      expect(codexPresetApprovedTools('unrestricted', { conductorToolsEnabled: false, conductorTools: { canvas: true } } as never)).toEqual([])
-      expect(codexPresetApprovedTools('standard', { conductorTools: { canvas: false } } as never)).toEqual([])
-    })
-  })
-
-  it('a switched-off group gets no key under Unrestricted', () => {
-    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { vision: false } }).some((t) => t.startsWith('vision_'))).toBe(false)
-    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { vision: false } })).toContain('open_in_app_browser')
-    // 2.1.3-beta.39: the canvas has no switch; a canvas off saved before is read by nobody.
-    expect(codexPresetApprovedTools('unrestricted', { conductorTools: { canvas: false } } as never).some((t) => t.startsWith('canvas_'))).toBe(true)
-    expect(codexPresetApprovedTools('unrestricted', { conductorToolsEnabled: false })).toEqual([])
+    expect(keysOf(out.args)).toEqual(CODEX_PREALLOWED_TOOLS.map(codexToolApprovalArg))
+    expect(keysOf(out.args)).not.toContain(codexToolApprovalArg('canvas_render'))
   })
 
   it.each(PRESETS)('nothing wider under %s: no server-wide default, no other approval value, only conductor tools', (preset) => {
@@ -224,17 +161,16 @@ describe('the built-in tools stay off while the settings cannot be read', () => 
     ;(globalThis as any).__mockSettingsRead = { outcome: 'absent', value: null }
     const out = buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: UNRESTRICTED })
     expect(conductorArgs(out.args)).toContain('mcp_servers.conductor.enabled=true')
-    expect(keysOf(out.args).sort()).toEqual(CODEX_CONDUCTOR_TOOLS.map((t) => codexToolApprovalArg(t.name)).sort())
+    expect(keysOf(out.args)).toEqual(CODEX_PREALLOWED_TOOLS.map(codexToolApprovalArg))
     expect(out.env.CONDUCTOR_MCP_TOKEN).toBe('tok-sid')
   })
 
-  it('saved off: none; a group saved off gets no key, and only true or false counts as saved', () => {
+  it('saved off: none; a group saved off takes nothing from the three, and only true or false counts as saved', () => {
     ;(globalThis as any).__mockSettings = { conductorToolsEnabled: false }
     expect(conductorArgs(buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: UNRESTRICTED }).args)).toEqual([])
     ;(globalThis as any).__mockSettings = { conductorTools: { vision: false, canvas: 'no' } }
     const keys = keysOf(buildCodexSpawn({ sessionId: 'sid', realmLaunch: linuxLaunch, codexOptions: UNRESTRICTED }).args)
-    expect(keys.some((k) => /\.tools\.vision_/.test(k))).toBe(false)
-    expect(keys).toContain(codexToolApprovalArg('canvas_render'))
+    expect(keys).toEqual(CODEX_PREALLOWED_TOOLS.map(codexToolApprovalArg))
   })
 })
 
@@ -304,36 +240,11 @@ describe('launch line budgets', () => {
         codexOptions: { model: 'gpt-5.5-codex-max', reasoningEffort: 'xhigh', permissionsPreset: preset, extraArgs: LONGEST_EXTRA },
       })
       expect(out.commandLine!.length).toBeLessThan(CMD_EXE_LINE_MAX)
-      if (preset === 'unrestricted') expect(keysOf(out.commandLine!.split(' ')).length).toBe(CODEX_CONDUCTOR_TOOLS.length)
+      expect(keysOf(out.commandLine!.split(' ')).length).toBe(CODEX_PREALLOWED_TOOLS.length)
     })
     expect(logWarn).not.toHaveBeenCalled()
   })
 
-  it('a forced overflow on the .cmd route drops the per-preset keys, says so, and still launches', () => {
-    withWin32(() => {
-      const opts = (exe: string, preset: Preset) => ({
-        sessionId: 'sid', realmLaunch: { ...linuxLaunch, executable: exe, env: winEnv },
-        codexOptions: { model: 'gpt-5.5', permissionsPreset: preset },
-      })
-      const base = buildCodexSpawn(opts(SHIM, 'read-only')).commandLine!.length
-      const keys = buildCodexSpawn(opts(SHIM, 'unrestricted')).commandLine!.length - base
-      expect(keys).toBeGreaterThan(200)
-      // A shim path long enough that the keys push the line over the limit.
-      const pad = CMD_EXE_LINE_MAX - base - Math.floor(keys / 2)
-      const longShim = `C:\\${'d'.repeat(pad)}\\codex.cmd`
-      const out = buildCodexSpawn(opts(longShim, 'unrestricted'))
-      expect(out.commandLine!.length).toBeLessThan(CMD_EXE_LINE_MAX)
-      // The two pre-allowed keys stay; the per-preset ones go.
-      expect(out.commandLine).toContain(codexToolApprovalArg('canvas_snapshot'))
-      expect(out.commandLine).not.toContain(codexToolApprovalArg('canvas_render'))
-      expect(logWarn).toHaveBeenCalledWith(expect.stringMatching(/per-preset tool approvals are left off/))
-      // Review RVMFIX-2: the keys exist only under Unrestricted, which never
-      // asks; without them those tools are refused, not asked about.
-      const said = logWarn.mock.calls.map((c) => String(c[0])).find((m) => /per-preset tool approvals are left off/.test(m))!
-      expect(said).toMatch(/other than canvas_snapshot and canvas_review are refused/)
-      expect(said).not.toMatch(/\bask/)
-    })
-  })
 })
 
 describe('the registered Codex provider offers main its launch helpers (no deep import)', () => {

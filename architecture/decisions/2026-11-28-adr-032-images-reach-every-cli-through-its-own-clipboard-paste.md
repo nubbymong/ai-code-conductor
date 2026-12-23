@@ -19,7 +19,8 @@
   review), ADR-030 (one session helper on every machine), ADR-031 (a review's
   argv)
 - Amended: 2.1.3-beta.32, declared exception 13; see
-  "Amendment, 2.1.3-beta.32" at the end.
+  "Amendment, 2.1.3-beta.32" at the end. 2026-12-22 (2.1.3-beta.42): ADR-069
+  replaces what is said here of OSC 52; see the last amendment.
 
 ## Context
 
@@ -191,7 +192,8 @@ binding, because that would override the user's choice (PK1).
   way. Claude Code closed anthropics/claude-code#42712 as not planned
   (2026-04-02), and Codex uses OSC 52 only to copy out. The app's xterm has no
   OSC 52 handler, and the threat model forbids one for a remote terminal
-  (`docs/remote/helper-threat-model.md:207-209`).
+  (`docs/remote/helper-threat-model.md:207-209`). (Replaced by ADR-069 for a
+  copy out; see the last amendment.)
 - **Xvfb or Xwayland on the host, with the helper as the X11 selection owner.**
   RHEL 10 and Rocky 10 ship no X.org server, and the EPEL 10 request was closed
   NOTABUG. It needs packages on every host, against the no-installs direction,
@@ -372,7 +374,8 @@ Betas skip the pass (owner rule, 2026-11-15). These are owed before stable.
   only, a picture only (never text), to the one session on screen. The line at
   `:207-208` is amended to "for a remote terminal the app neither reads nor
   writes the local clipboard in answer to anything the host sends (no OSC 52);
-  the user's own Alt+V or Snap is ADR-032's row".
+  the user's own Alt+V or Snap is ADR-032's row". (ADR-069 replaces this line;
+  see the last amendment.)
 - **`file.put`.** Names from a fixed pattern (`paste-<n>.png` or `.jpg`) and
   only into `sessions/<sid>/paste/` (folder 0700, files 0600). 20 MiB each and
   100 MiB per session. The hash is checked, a partial file is removed, and the
@@ -443,3 +446,194 @@ get on with it i trust your judgement", 2026-12-08.
   library is gone: nothing the app writes there is kept. Pictures an earlier
   build kept carry no mark and are never swept; Settings shows their count
   and size, with Clear, while the folder holds any.
+
+## Amendment, 2.1.3-beta.42: the macOS host row is built (stage 1, the helper)
+
+Lane MACP41 (issue #813), stage 1: the helper only. The app does not change in
+this stage; the stages after it move the app, and then Windows and Linux,
+behind the same request. Owner direction, 19 Dec 2026: image paste into a tab
+on any added machine must work, one request, one path, no new choice by system
+in the app.
+
+- **The macOS host row (R6) is built.** A Mac holder now offers the capability
+  `picture` (helper 0.5.0) in the place Windows offers `clipboard` and Linux
+  `wayland`: one list of capabilities for every system, the system's own at
+  index 10. `file.stored` there means the picture is on that Mac's pasteboard
+  as `public.png` or `public.jpeg` (the picture's own type, the bytes as they
+  came; the TIFF flavour of the row above is not written). The row's "Formats
+  written" and "Writes the clipboard" columns read: `public.png` or
+  `public.jpeg`; the holder, through a short-lived mode of its own program
+  that loads AppKit at run time (helper protocol section 15, "The session's
+  picture"). Windows and Linux hosts keep what the rows above say until their
+  stage.
+- **Decision 5** ("after Snap the picture stays on this computer's clipboard")
+  is amended for a Mac host: the holder clears the pasteboard for this computer
+  only (`prepareForNewContentsWithOptions:` 1), so the picture is not handed
+  to the person's other Apple devices through the shared pasteboard. It stays
+  there until the next copy, as on Windows.
+- **The picture has no name on a Mac host.** The partial file's name is removed
+  before the first byte arrives, so the upload lives only in an open file and
+  `paste/` stays empty whatever the end (stored, refused, failed, cut, killed).
+  This is what the claim of the existing tests becomes on a Mac: "stored, and
+  the folder is empty". The 100 MiB total, the mode and the read-back claims of
+  Linux and Windows hosts are unchanged.
+- **One picture at a time per account.** A Mac's pasteboard is the account's,
+  not the session's: the holder keeps a turn (an exclusive non-waiting lock on
+  its own run folder, or on `picture.lock` in it when the system refuses a lock
+  on a folder), for 30 s after `file.stored` unless the app's `file.done` ends
+  it. A second session gets `busy` at `file.put`, before a byte.
+- **Security note, replaced.** "The macOS host write ... can raise a prompt
+  where nobody sees it": the write needs no permission and raises none; the
+  assistant's later read may ask, which is the machine-setup guidance of a
+  later stage. A Mac with nobody signed in at its desktop has no pasteboard
+  service: the holder looks the service up before it takes a byte and answers
+  `signed-out`. The writer takes a type word and its input, never a path;
+  loads system libraries by their full paths with a cleared environment; checks
+  size and first bytes itself. Another program of the same account can hold
+  the lock and block image paste; it could already do far more than that, and
+  the turn ends by itself after 30 s. An assistant that does not read its
+  terminal for 15 to 30 s (the key may go up to 15 s after `file.stored`, and
+  the turn ends 30 s after it), and then takes the key, may read another
+  picture.
+- **Nobody signed in at the Mac's desktop: the ruling.** The helper does not
+  load the pasteboard service to make a clipboard where there is none. The tab
+  says "Nobody signed in there", and a later stage of the machine-setup
+  guidance says where to sign in. This is PR5's logged-out half (the row
+  above) measured again on hosted Macs with a second account that has no
+  desktop: macOS 26 arm64 (run 50454785397), macOS 27 arm64 and macOS 15
+  Intel (run 50455555484), the look-up's timing and the writer as it is built
+  (run 50456326027). `NSPasteboard`'s general pasteboard is nil, `osascript`
+  writes nothing and exits 0, the look-up of `com.apple.pasteboard.1` answers
+  1102 (0 with a desktop, usually in under 1 ms), and the system's own agent
+  file is refused for the account ("Bootstrap failed: 5"). A copy of that file
+  edited to run in the background session loaded without root and gave a
+  working clipboard until it was taken away, on all three systems, each with
+  system integrity protection off. It is not used, for five reasons: it runs
+  an altered copy of one of Apple's own service files on somebody else's
+  machine, which no Apple page offers; it belongs to the account, not to the
+  session, so a killed holder leaves it running until a restart; what happens
+  when the person then signs in at the desktop was not shown, and the worst
+  case is their own copy and paste going to the wrong service; every reading
+  had system integrity protection off, and an ordinary Mac may refuse it; and
+  the need is small (a Mac that restarts by itself can have "Automatically log
+  in as" turned on, not with FileVault and not when the account logs in with
+  its Apple Account password; until then the picture can be copied to that
+  Mac and its path typed, as the known issue says). The whole choice is one
+  function in `helper/src/picture.rs`, so looking again is cheap.
+- **The stand-in section** (the holder writes the scripts, not the app) is
+  unchanged until its own stage.
+
+## Amendment, 2.1.3-beta.42: the Windows host row moves behind `picture` (stage 4, Windows)
+
+Lane MACP41 (issue #813), stage 4: Windows only; Linux keeps what it does until its stages. The app's Windows branch is
+deleted: a tab is served by what its holder offers.
+
+- **A Windows holder offers `picture`** (helper 0.5.0) at index 10 of the one list, where it offered `clipboard` from
+  2.1.3-beta.30 to beta.41, and offers `clipboard` no more. `file.stored` there means the picture is on the clipboard of
+  the holder's own window station (R1 and PR4 unchanged: each SSH connection has its own window station, so it is never
+  the console user's clipboard), as `CF_DIB` and, for a PNG, the registered `PNG` format. The row's "Formats written"
+  and "Writes the clipboard" columns are unchanged; the writer is the same hidden mode (`__clipboard <name>`,
+  `helper/src/hostclip.rs`), which still opens the file once, share-read, and decodes it with Windows' own GDI+.
+- **Decision 5** is unchanged on Windows: the picture stays on the clipboard until something else is copied there.
+- **The stored file is removed once its writer has ended.** What the holder keeps on the disk of a Windows host is
+  one thing and for a short time: the picture under its name in the session's `paste/` folder while the writer reads
+  it. Whatever the writer answered (put, failed, ended for taking over 8 s, ended because the holder is ending), the
+  holder waits for it to be gone (500 ms after ending it), removes the file (trying again for 500 ms while the system
+  still holds a file the writer has just closed), and only then answers; all of it within the 10 s of the last chunk.
+  This is what the claim of the existing tests becomes on Windows: "stored, and the folder is empty", as on a Mac. A
+  holder killed while the writer reads leaves the file until the session's folder is cleared (the next picture to
+  that session, or its end). The 100 MiB total and the name already there stay claims on Windows too (the upload is
+  stored under its name, so the folder is measured); the read-back by name and the modes stay Linux's claims, word for
+  word, and nothing on Linux is loosened.
+- **The answers are closed.** Bytes that do not begin as their type are `wrong-type`, as on a Mac and checked before
+  any writer starts (they were stored and put on no clipboard before). Any other failure is `io` with a fixed text
+  that names the clipboard and holds nothing of the picture or the machine, where it was text built from the
+  system's own words. The app reads the plain "could not be sent" line from `io`, whatever its text says.
+- **Older holders.** A Windows holder of helper 0.4.0 or before, kept by a session across the update, offers
+  `clipboard` and is served as it was (no `pictures` field in its launch, no `file.done`); the app takes its tab's
+  pictures from a holder that offers `picture`, `clipboard` or `wayland`. A holder that offers none, or a session
+  from before beta.30, says "start this tab again" where a Windows tab was told to press Check on the Machines page.
+- **For ADR-009.** The change adds to what a holder does on a Windows host: it writes a file in the session's own
+  folder and removes it itself, and it starts and ends its own hidden mode while a link and a connection may be going
+  away. The adversarial pass is owed and is not the author's (CONTEXT.d fragment of this stage lists what to attack).
+
+## Amendment, 2.1.3-beta.42: the Linux holder writes the stand-in's scripts (stage 5, the Linux part of the helper)
+
+Lane MACP41 (issue #813), stage 5: the Linux part of the one picture request in the helper, and nothing else. The app does
+not change: no line of `session.ts`, `helper-route.ts`, `protocol.ts` or `scripts.ts` is deleted (that is stage 6), and a
+Linux holder does not offer `picture` yet, so a tab from the app behaves exactly as before.
+
+- **What the holder makes.** From a launch's `pictures` the holder writes the two scripts of the stand-in section, `xclip` and
+  `wl-paste`, in `sessions/<sid>/bin/`, byte for byte the app's text (one vector file, `helper/fixtures/standin.json`, read
+  by a test on each side, and the real script on a real `sh` on CI). For `programs-path` it also puts `bin` first on the
+  program's `PATH` whenever the scripts are there, made or found, as the app's own launch does. For `clipboard` it makes the
+  session's data-control socket, as for `wayland`. The stand-in section of this ADR is otherwise unchanged until stage 6.
+- **While the app still writes the scripts,** the holder finds the same bytes and leaves them (inode and time unchanged). A
+  plain file with other bytes, another mode or owner, or a link, in a script's place is replaced by the staged rename, as the
+  app's own script moves over either, and never written through (the session's id is its tab's, so a later holder meets the
+  folder an earlier one left, with scripts that name an earlier release's helper); a folder, a socket, a pipe or a device there
+  is left as it is and said `in-the-way`. The two writers still differ in seven small ways, all listed in the stage's CONTEXT.d
+  fragment: a colon in the folder (the app's shell script writes it, the holder refuses it), relative or empty entries of the
+  search path, which search path finds the real tool, a socket, a pipe or a device in a script's place, the word a refused
+  name is answered with (`io`), what the end removes (`paste/`, not `bin/`), and the write order (with a folder at `wl-paste`'s
+  place the app has already moved `xclip` into place before it says `bin-file-is-a-folder`; the holder looks at both places
+  first and writes neither).
+- **For ADR-009 (what is written, where, owner, mode, what is refused).** Written: two text files and, if missing, one
+  folder, in the session's own folder under the store, the folder 0700 and each file 0700 of the user's own, made new under a
+  name of its own and renamed into place (over a plain file or a link that was there, which the rename replaces and never
+  writes through); nothing is run by this step. Refused before anything is made: a single quote, a
+  backslash, a colon or an ASCII control character in the helper's, the store's or the folder's path (`io`; the closed set
+  of `no-reader` has no word of its own and the app is not changed). Refused as `not-private`: a link, a file or another
+  user's folder in `bin`'s place, or any mode but 0700; a link is never followed and nothing is written through one. The
+  adversarial pass is held for the release candidate by the owner's ruling; the CONTEXT.d fragment of this stage lists the
+  surface for it.
+
+
+## Amendment, 2.1.3-beta.42: the Linux part is switched over (stage 6, Linux switched over)
+
+Lane MACP41 (issue #813), stage 6: a Linux holder offers `picture` in the place of `wayland`, and the app stops writing the stand-in
+and the socket's side of it. A tab on any machine now takes pictures by what its holder offers.
+
+- **What the app does.** A tab takes pictures when its holder offers `picture`, or, kept from before, `clipboard` (Windows, beta.30
+  to beta.41) or `wayland` (Linux, beta.25 to beta.41); to a holder that offers `picture` the launch carries `pictures`
+  (`programs` for Claude Code, `programs-path` where the launch runs no shell text, `clipboard` for Codex) and the holder makes the
+  scripts and the socket. The app's `files` script has no stand-in value, there is no `standin` or `wlsock` script, and the
+  `clipStandIn` and `wayland` launch fields, the kept-session reads, `asksWayland`, `clipStandInFolder`, the Windows "not needed"
+  answers and the socket's own words are gone. An old holder (kept from before) gets what it had: a PNG only for a Codex session on
+  a holder that offers `wayland`, nothing for one that offers none (its tab says to start it again). No part of the app reads the
+  machine's system for a picture except the two lines that ask Claude Code's and Codex's own key tables which key pastes
+  (a test of the source says so).
+- **The launch text.** Where shell text runs, every form that put the session's `bin` first on `PATH` still does, after the login
+  files, and now only where it is a folder and no link (the holder's own refusal of a link): `if [ -d "<bin>" ] && [ ! -L "<bin>" ]; then PATH="<bin>${PATH:+:$PATH}"; export PATH; fi`. Where no
+  shell text runs (a login shell outside the sh family and no command) the launch says `programs-path` and the holder puts `bin`
+  first itself, whenever it made the scripts or found them. The app asks nothing of the machine's system: the same text goes to
+  a Mac or a Linux machine, and where the holder made no `bin` it does nothing.
+- **One owner.** The holder's end removes `paste/`; `bin/` goes with the session's folder by the app's `unsession`, as before.
+- **What the holder does with a picture.** It stores it under its name in the session's `paste/` and keeps it for the scripts and the
+  socket to read; its first bytes are checked against its name's type before it is kept (`wrong-type`); a session whose assistant
+  reads the clipboard itself (the socket serves a PNG only) refuses a `.jpg` name `wrong-type` before a byte, and the app, which
+  sends a JPEG only for a PNG over 20 MiB, says Image too large; a session that could not be given pictures answers `no-reader` with
+  its closed word before a byte.
+- **Stage 5's seven differences, as they landed** (the holder's way is now the only way): a script moved over a file or a link at
+  its place (the holder replaces it, and leaves a folder, a socket, a pipe or a device and says `in-the-way`); a colon in the
+  session's folder (the holder refuses it for both readers: the session starts with no pictures and the tab says, in the one set of
+  words that names no system, that the session could not be given pictures, `io`); a name the scripts cannot hold is `io`; a
+  relative or empty entry of the search path is passed over; the real tool is found on the holder's own `PATH`; `paste/` goes at the
+  holder's end and `bin/` with the session folder; with a folder at `wl-paste`'s place neither script is written.
+- **For ADR-009 (what changed in text, what is written, where, owner, mode, what is refused).** The text a remote launch runs
+  changed in each form that puts `bin` first on `PATH`: the login shell of the sh family (the `-c` wrapper), the same after a
+  post-connect command, another login shell after a post-connect command (run by the machine's `/bin/sh`), fish and csh (the
+  hand-over's tail), and the shell the command opened; each gained the guard `[ -d "<bin>" ] && [ ! -L "<bin>" ]` (a folder and no link, the same refusal of a link as the holder's) and nothing else, and a Mac's argv now carries
+  the `bin` argument. A login shell outside the sh family with no command runs no text: the launch says `programs-path`. The PTY's
+  environment no longer carries a `PATH` the app changed. What the holder writes is as in the stage 5 amendment, in the session's own
+  folder under the store, 0700 for the folders and the scripts, the picture 0600 in `paste/`, all of the user's own; what it refuses
+  is as there, with the type check and the `.jpg` refusal above added. The adversarial pass is held for the release candidate by the
+  owner's ruling; the CONTEXT.d fragment of this stage lists the surface for it.
+
+## Amendment, 2.1.3-beta.42: the terminal takes a program's copy (2026-12-22, ADR-069)
+
+ADR-069 replaces two lines of this ADR: that the app's xterm has no OSC 52 handler and the threat model forbids one for a
+remote terminal (Rejected options), and that for a remote terminal the app neither reads nor writes the local clipboard in
+answer to anything the host sends (Security notes). The app still never reads it for a host. It now writes it for a
+program's OSC 52, on this computer or a host, within ADR-069's limits, and the threat model says so. Nothing here about
+pictures changes: a picture still reaches a CLI by the CLI's own clipboard paste, and what ADR-069 takes is text alone.

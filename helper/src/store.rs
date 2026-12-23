@@ -263,6 +263,11 @@ impl Drop for StoreLock {
 
 /// Take the store's lock, waiting up to `LOCK_WAIT` for whoever has it.
 pub fn lock(store: &Path) -> io::Result<StoreLock> {
+    lock_within(store, LOCK_WAIT)
+}
+
+/// `lock`, waiting up to `wait` instead.
+pub(crate) fn lock_within(store: &Path, wait: Duration) -> io::Result<StoreLock> {
     let mut opts = fs::OpenOptions::new();
     opts.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -271,7 +276,7 @@ pub fn lock(store: &Path) -> io::Result<StoreLock> {
         opts.mode(0o600);
     }
     let file = opts.open(store.join(LOCK_FILE))?;
-    let deadline = Instant::now() + LOCK_WAIT;
+    let deadline = Instant::now() + wait;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(StoreLock { file }),
@@ -328,7 +333,13 @@ pub fn read(store: &Path, sid: &str) -> Option<Result<Record, String>> {
 /// Remove the record of `sid` if it is still the one holder `pid` wrote. The
 /// store's lock is taken when it can be; the record goes either way.
 pub fn remove(store: &Path, sid: &str, pid: u32) {
-    let _lock = lock(store).ok();
+    remove_within(store, sid, pid, LOCK_WAIT);
+}
+
+/// `remove`, waiting for the store's lock up to `wait` instead: a removal that
+/// someone's answer waits on takes less (`serve::END_LOCK_WAIT`).
+pub fn remove_within(store: &Path, sid: &str, pid: u32, wait: Duration) {
+    let _lock = lock_within(store, wait).ok();
     if let Some(Ok(rec)) = read(store, sid) {
         if rec.pid == pid {
             let _ = fs::remove_file(record_path(store, sid));

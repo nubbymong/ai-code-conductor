@@ -8,6 +8,7 @@
 // offeredReviewTool tests cannot see.
 
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -57,11 +58,12 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 
 const server = await import('../../../src/main/conductor-mcp-server')
 
+const nextPort = mcpTestPorts('conductor-mcp-review-switches')
+
 let port = 0
 beforeAll(async () => {
-  // Its own range, below 32768 where Linux's outgoing ports start: no other MCP test or outgoing socket takes it.
-  port = 31000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => null)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 })
 afterAll(() => {
   server.stopMcpServer()
@@ -242,9 +244,11 @@ describe('fetch_host_screenshot is gone, and a saved hostTransfer is read by not
     }
   })
 
-  it('the Codex list names no such tool, and the master off still takes every tool away', async () => {
-    const { CODEX_CONDUCTOR_TOOLS } = await import('../../../src/main/providers/codex/conductor-tools')
-    expect(CODEX_CONDUCTOR_TOOLS.map((t) => t.name)).not.toContain('fetch_host_screenshot')
+  it('a Codex connection lists no such tool, and the master off still takes every tool away', async () => {
+    settings.value = { ...CODEX_ON }
+    const offered = await codexSessionTools('rs-host-codex-list')
+    expect(offered.length).toBeGreaterThan(0)
+    expect(offered).not.toContain('fetch_host_screenshot')
     settings.value = { ...CODEX_ON, conductorToolsEnabled: false, conductorTools: { hostTransfer: true } }
     try {
       expect(await claudeSessionTools('rs-host-master-off-claude')).toEqual([])

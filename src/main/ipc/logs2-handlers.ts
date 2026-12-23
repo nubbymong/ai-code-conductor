@@ -107,7 +107,7 @@ const RECLAIM_TIMEOUT_MS = 10 * 60_000
  *  renderer never hangs. */
 async function q(kind: string, args: Record<string, unknown>): Promise<unknown[]> {
   const sup = getLogSupervisor()
-  if (!sup) throw new Error('logging service not running')
+  if (!sup) throw new Error('transcripts service not running')
   return sup.query(kind, args)
 }
 
@@ -241,13 +241,14 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
   handle(IPC.LOGS2_RECLAIM, async (_e, ...args: unknown[]) => {
     noArgs.parse(args)
     const sup = getLogSupervisor()
-    if (!sup) throw new Error('logging service not running')
+    if (!sup) throw new Error('transcripts service not running')
     const rows = await sup.query('reclaim', {}, RECLAIM_TIMEOUT_MS)
     return rows[0] ?? { before: 0, after: 0 }
   })
 
   // The actions on a conversation: what Resume needs, Export, Rename, Open project folder (each by the id alone).
-  registerLogs2Actions(handle, q, getWindow, (provider) => isProviderId(provider) && tryGetProvider(provider)?.localLaunch?.carriesStartFrom === true)
+  registerLogs2Actions(handle, q, getWindow, (provider) => isProviderId(provider) && tryGetProvider(provider)?.localLaunch?.carriesStartFrom === true,
+    (provider, file) => (isProviderId(provider) ? tryGetProvider(provider)?.localLaunch?.conversationMayHaveFullAccess?.(file) : undefined))
 
   // Session rename: update the display label on the session's latest run so the
   // logs/history tab reflects the custom work name durably. Fire-and-forget post

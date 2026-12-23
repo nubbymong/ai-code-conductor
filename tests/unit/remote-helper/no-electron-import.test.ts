@@ -94,6 +94,11 @@ describe('the modules the remote helper device check imports', () => {
       // 2.1.3-beta.36 (lane SVB): the usage reader the live file reads a
       // machine's helper and sessions with, over the same links.
       import('../../../src/main/helper-usage'),
+      // 2.1.3-beta.42 (lane MACP41, stage 3): the Codex composer's picture
+      // placeholder reader, which the paste check reads each tab's claim with.
+      import('../../../src/shared/codex-image-screen'),
+      // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer reader, which the live file checks a machine's copy with.
+      import('../../../src/shared/helper-limits'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     // The account each helper tab was launched on (owner, 12 Dec 2026):
@@ -122,6 +127,8 @@ describe('the modules the remote helper device check imports', () => {
     expect(modules[23].CODEX_HOOK_EVENTS).toHaveLength(6)
     expect(typeof modules[26].HelperHealthCollector).toBe('function')
     expect(typeof modules[27].createMachineUsageReader).toBe('function')
+    expect(typeof modules[28].codexImagePlaceholderShown).toBe('function')
+    expect(typeof modules[29].readLimitsObject).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -146,6 +153,7 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/remote-helper/ssh-exec',
       '../../src/shared/claude-screen',
       '../../src/shared/clipboard-paste',
+      '../../src/shared/codex-image-screen',
       '../../src/shared/codex-screen',
     ])
   })
@@ -173,6 +181,8 @@ describe('the modules the remote helper device check imports', () => {
     const text = readFileSync(resolve(__dirname, '../../live/remote-helper-device.live.ts'), 'utf8')
     const imported = [...text.matchAll(/from '(\.\.\/\.\.\/src\/[^']+)'/g)].map((m) => m[1]).sort()
     expect(imported).toEqual([
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, read on the host after a launch (the text file imports nothing of Electron).
+      '../../src/main/canvas/canvas-plugin-text',
       // 2.1.3-beta.32: the helpers' reports, read on a tab's connection.
       '../../src/main/helper-health',
       // 2.1.3-beta.36 (lane SVB): a machine's usage, read on the same links.
@@ -195,6 +205,8 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/session-helper/connection',
       // 2.1.3-beta.19 section 1.2: the holder records' two shapes, read by section 1.1's reader.
       '../../src/main/session-helper/protocol',
+      // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer, read by the app's own reader (it imports nothing of Electron).
+      '../../src/shared/helper-limits',
     ])
   })
 })

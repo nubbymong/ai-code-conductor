@@ -25,6 +25,7 @@ import type { Session } from '../../../src/renderer/stores/sessionStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useAccountAuthStore, _resetAccountAuthForTest } from '../../../src/renderer/stores/accountAuthStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
+import { useHostAccountsStore, resetHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {
@@ -40,6 +41,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   _resetAccountAuthForTest()
+  resetHostAccountsStore()
   // The auth pills' effect calls this on mount; resolve it so it never errors.
   ;(globalThis as any).window.electronAPI = {
     accountWeb: { status: vi.fn(async () => ({ ok: true, cli: { authenticated: false }, web: { status: 'none' } })) },
@@ -277,12 +279,25 @@ describe('SessionHeader', () => {
     useAccountProfilesStore.setState({ profiles: [] })
   })
 
-  it('SSH mapped to a local profile: the auth pills reflect that profile\'s status (signed-out / expired)', () => {
+  // 2.1.3-beta.42 (PARI42 PR 5, D7): claude.ai is this computer's web session of the mapped profile; Claude Code's part is the
+  // machine's last read (cliSignInOf), never this computer's: header-cli-sign-in.test.tsx holds the whole matrix.
+  it('SSH mapped to a local profile: claude.ai reflects that profile\'s status (expired); Claude Code is the machine\'s read', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'profile-ssh', name: 'Work', accountEmail: 'remote@x.com' } as any] })
     useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } as any, accountEmail: 'remote@x.com' }))
-    expect(container.textContent).toContain('signed out')
-    expect(container.textContent).toContain('expired')
+    expect(container.querySelector('[data-testid="session-pill-claudeai"] .cap-word[data-on]')?.textContent).toBe('expired')
+    // This computer's signed-out state is no answer for a session on another machine: no read of that machine, so Not read.
+    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')?.textContent).toBe('not read')
+    expect(container.textContent).not.toContain('signed out')
+    // The machine's read says signed out: the word is its own.
+    const did = 'a'.repeat(32)
+    act(() => {
+      useHostAccountsStore.setState({
+        machines: [{ did, target: 'u@h:22', label: 'Box', name: 'Box' } as any], loaded: true,
+        byProvider: { claude: { [did]: { did, readAt: 1, ok: true, own: { identity: 'remote@x.com', plan: null, tier: null, expiresAt: null, credentials: false }, others: [], accounts: [] } as any } },
+      })
+    })
+    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')?.textContent).toBe('signed out')
     useAccountProfilesStore.setState({ profiles: [] })
   })
 
@@ -555,6 +570,20 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     act(() => { links.useTabLinkStore.getState().set('s1', 'off') })
     expect(s()).toBe('down')
     act(() => { links.useTabLinkStore.getState().set('s1', null) })
+    expect(s()).toBe('ok')
+  })
+
+  // 2.1.3-beta.42 (lane REACH41, PR 1): the same for a tab on this computer.
+  it('a start that started nothing: the part\'s dot is a ring for a refusal, red for one that did not reach, and green again at the next start', () => {
+    render(makeSession())
+    const s = () => machine()?.getAttribute('data-s')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'refused') })
+    expect(s()).toBe('off')
+    act(() => { links.noteStartIssued('s1', 1) })
+    expect(s()).toBe('ok')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'unreached') })
+    expect(s()).toBe('down')
+    act(() => { links.noteStartIssued('s1', 2) })
     expect(s()).toBe('ok')
   })
 
@@ -899,6 +928,30 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(s()).toBe('ok')
   })
 
+  // 2.1.3-beta.42 (lane REACH41, PR 1): the dot of a tab whose start started nothing is never green.
+  it('a start that started nothing: the machine\'s dot is red when it was not reached, a ring for any other refusal, and green again at the next start', async () => {
+    const links = await import('../../../src/renderer/stores/tabLinkStore')
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg }))
+    const s = () => part('ssh-machine').getAttribute('data-s')
+    expect(s()).toBe('ok')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'unreached') })
+    expect(s()).toBe('down')
+    act(() => { links.noteStartIssued('s1', 1) })
+    expect(s()).toBe('ok')
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'refused') })
+    expect(s()).toBe('off')
+    // Another tab's refusal is not this one's.
+    act(() => { links.noteStartIssued('s1', 2) })
+    act(() => { links.useTabLinkStore.getState().noteNothing('s2', 'refused') })
+    expect(s()).toBe('ok')
+    // The link's own word keeps its priority: off is red, a start in flight is grey.
+    act(() => { links.useTabLinkStore.getState().noteNothing('s1', 'refused'); links.useTabLinkStore.getState().set('s1', 'off') })
+    expect(s()).toBe('down')
+    act(() => { links.useTabLinkStore.getState().set('s1', 'attaching') })
+    expect(s()).toBe('wait')
+    act(() => { links.useTabLinkStore.setState({ links: {}, nothing: {} }) })
+  })
+
   it('a terminal tab: Local, then GitHub; the Ask tab: the app\'s group with its account alone', () => {
     render(makeSession({ shellOnly: true, provider: 'claude' }))
     expect(names()).toEqual(['Local', 'GitHub'])
@@ -1001,6 +1054,12 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     const long = `lab-build-machine-with-a-very-long-name-${'x'.repeat(48)}`
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'remote@x.com' } as any] })
     useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
+    // Claude Code's part is the machine's read (2.1.3-beta.42, D7): the machine's own sign-in holds no credentials.
+    const did = 'b'.repeat(32)
+    useHostAccountsStore.setState({
+      machines: [{ did, target: `u@${long}:22`, label: long, name: long } as any], loaded: true,
+      byProvider: { claude: { [did]: { did, readAt: 1, ok: true, own: { identity: 'remote@x.com', plan: null, tier: null, expiresAt: null, credentials: false }, others: [], accounts: [] } as any } },
+    })
     render(makeSession({
       provider: 'claude', sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: { ...sshCfg, host: long }, accountEmail: 'remote@x.com',
       githubIntegration: { enabled: false, repoSlug: 'octocat/web', autoDetected: true } as any,

@@ -8,7 +8,7 @@
 //     line, and the way back to beta.35;
 //   - the known issue of a partner on this computer whose shell is slow to
 //     start, tied to the cap and the words in the source;
-//   - the short button dialog's names, as the dialog shows them (Send to all
+//   - the short button dialog's names, as the dialog shows them (Broadcast
 //     under More, Page watch, a Page button) in the knowledge, the tips, the
 //     Feature Guide cards and the README;
 //   - the update screen's Sentinel line, which says where to turn it on;
@@ -82,17 +82,17 @@ describe('a partner on this computer whose shell is slow to start', () => {
 })
 
 describe('the short button dialog, by its own names', () => {
-  it('the switch is Send to all, under More, by the name the row shows', () => {
-    // The row's visible name; 'Send to every open session' is only the
-    // switch's aria-label, words a user never reads in the dialog.
-    expect(source('src/renderer/components/CommandDialog.tsx')).toContain('<MoreRow name="Send to all"')
-    expect(section('sessions')).toContain('Turn on Send to all, under More in its edit dialog')
+  it('the switch is Broadcast, under More, by the name the row shows', () => {
+    // The row's visible name, and the switch's own label since 2.1.3-beta.42
+    // (it was 'Send to every open session', words a user never read there).
+    expect(source('src/renderer/components/CommandDialog.tsx')).toContain('<MoreRow name="Broadcast"')
+    expect(section('sessions')).toContain('Turn on Broadcast, under More in its edit dialog')
     expect(knowledge).not.toContain('Tick Send to every open session')
     expect(knowledge).not.toContain('Turn on Send to every open session')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.command-broadcast-shift-click')!
-    expect(tip.variants.primary.body).toContain('turn on **Send to all**, under **More**')
+    expect(tip.variants.primary.body).toContain('turn on **Broadcast**, under **More**')
     expect(tip.variants.primary.body).not.toContain('**Send to every open session**')
-    expect(source('README.md')).toContain('turn on **Send to all** under More')
+    expect(source('README.md')).toContain('turn on **Broadcast** under More')
     expect(source('README.md')).not.toContain('**Send to every open session**')
   })
 

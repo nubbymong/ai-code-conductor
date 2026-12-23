@@ -166,6 +166,10 @@ export interface CanvasToolDeps {
    * caller.
    */
   readDesignFile: (absPath: string, sessionId: string) => Buffer
+  /** Whether the session runs on another machine, by main's own record (never the model's word). Optional so existing wirings keep working;
+   *  absent, every session is on this computer. 2.1.3-beta.42 (PARI42 PR 7, D20): a file the session wrote on another machine is not
+   *  on this computer, so htmlPath is refused for it and the page is sent as html. A lookup that throws counts as another machine. */
+  onAnotherMachine?: (sessionId: string) => boolean
   /** The review store's read for canvas_review. Throws map to the closed
    *  refusal vocabulary in reviewFailureReason. */
   getReviewPayload: (
@@ -634,6 +638,11 @@ export async function runCanvasRender(
   if (mode === 'design' || mode === 'plan') {
     const hasInline = rawArgs.html != null
     const hasPath = rawArgs.htmlPath != null
+    if (hasPath && sessionOnAnotherMachine(deps, sessionId)) {
+      // D20 (PARI42 PR 7): asked first, so a call that names both is refused for the path; refused before anything is read, with the way that works. Not the words about registered folders: the file is not
+      // in a folder of this computer at all, and the model-supplied path is not echoed.
+      return { text: 'Could not render the canvas: this session runs on another machine, and the app reads files of this computer only, so `htmlPath` is refused. Send the page as `html` instead.', isError: true }
+    }
     if (hasInline && hasPath) {
       return { text: 'A design render takes `htmlPath` or `html`, not both.', isError: true }
     }
@@ -687,6 +696,11 @@ export async function runCanvasRender(
     // stamp the version; it changes nothing about how the document is admitted.
     source = { mode, html, ...titleOf(rawArgs), ...(ready !== undefined ? { ready } : {}), ...(intent ? { intent } : {}) }
   } else {
+    if (sessionOnAnotherMachine(deps, sessionId)) {
+      // D43 (later) owns serving a machine's built site. Until then the tool's own text says a built directory is not available to such a session,
+      // so the call is refused in the same words, before anything is rendered; the directory named is not echoed.
+      return { text: 'Could not render the canvas: this session runs on another machine, and a built directory (`uat`) is served from this computer only, which is not available to a session on another machine yet. Send the page itself as `html` (design or plan mode) instead.', isError: true }
+    }
     if (typeof rawArgs.distRoot !== 'string' || rawArgs.distRoot.length === 0) {
       return { text: 'A uat render needs the built directory in `distRoot`.', isError: true }
     }
@@ -1835,6 +1849,37 @@ export async function runCanvasInbox(sessionId: string, deps: CanvasToolDeps): P
   return { text: parts.join('\n'), isError: false }
 }
 
+/**
+ * canvas_render's text, in two forms (2.1.3-beta.42, PARI42 PR 7, D20). For a session on this computer the text is what it always was,
+ * byte for byte (INTRO, MODES_HERE, TAIL). For a session on another machine the app cannot read a file the session wrote there (htmlPath is
+ * read from this computer's folders only), so the text says first that the page is sent as html, never tells it to pass a path, and says that
+ * a built directory (uat) is not available to it yet (D43, later): a call that names one is refused in the same words (runCanvasRender).
+ * The agent reads this text; it is not a screen.
+ */
+const RENDER_INTRO = 'Put a page on this session\'s Agent Canvas so it can be laid out by a real browser engine and then read back with canvas_snapshot. '
+const RENDER_MODES_HERE = 'Three modes. \'design\': write a complete HTML document to a file INSIDE this session\'s project folder, then pass its absolute path as htmlPath — use this to show a proposed screen. \'plan\': the same, for a PLAN of work you are about to do — goal, flow, scope fence, blast radius, open questions, verification — so the user can annotate a step or a boundary instead of reading prose; follow the canvas-plan skill for its shape. \'uat\': you supply the path of a built directory, also inside the project folder, and the app in it is served — use this to review the real product. Every mode reads only from this session\'s own project folder; a path outside it is refused. '
+const RENDER_TAIL = 'Name what you are showing with `title` on every call: a canvas holds ONE subject, so the same title adds a version to it and a different title files the current canvas and starts a fresh one. Nothing is ever overwritten. While you are still checking your own work, render with ready: false — a DRAFT: it surfaces nothing to the user, and each draft supersedes the last. When the round is fit for their eyes, render with ready: true — that marks it ready for review, puts it in their queue, and ENDS YOUR TURN: hand back so they can open the Canvas pane.'
+export const CANVAS_RENDER_ANOTHER_MACHINE = 'This session runs on another machine, so send the page itself as `html`: the app reads files of this computer only, and a file you wrote there cannot be read, so `htmlPath` is refused. '
+const RENDER_MODES_ELSEWHERE = 'Two modes work for this session. \'design\': pass a complete HTML document as `html` — use this to show a proposed screen. \'plan\': the same, for a PLAN of work you are about to do — goal, flow, scope fence, blast radius, open questions, verification — so the user can annotate a step or a boundary instead of reading prose; follow the canvas-plan skill for its shape. \'uat\' serves a built directory of this computer and is not available to a session on another machine yet. '
+const RENDER_HTMLPATH_HERE = 'design and plan modes, preferred. Absolute path of the complete HTML file you wrote, inside this session’s project folder. Put a data-ux-id on anything you will want to ask about later — for a plan, one per step.'
+const RENDER_HTML_HERE = 'design and plan modes, fallback when you cannot write files. The complete HTML document inline — this floods the user\'s tool-approval prompt, so prefer htmlPath.'
+const RENDER_HTMLPATH_ELSEWHERE = 'Refused for this session, which runs on another machine: the app reads files of this computer only. Send the page as html.'
+const RENDER_HTML_ELSEWHERE = 'design and plan modes. The complete HTML document inline, with a data-ux-id on anything you will want to ask about later — for a plan, one per step.'
+
+/** The three texts of canvas_render for a session here or on another machine. */
+export function canvasRenderTexts(anotherMachine: boolean): { description: string; htmlPath: string; html: string } {
+  return anotherMachine
+    ? { description: CANVAS_RENDER_ANOTHER_MACHINE + RENDER_INTRO + RENDER_MODES_ELSEWHERE + RENDER_TAIL, htmlPath: RENDER_HTMLPATH_ELSEWHERE, html: RENDER_HTML_ELSEWHERE }
+    : { description: RENDER_INTRO + RENDER_MODES_HERE + RENDER_TAIL, htmlPath: RENDER_HTMLPATH_HERE, html: RENDER_HTML_HERE }
+}
+
+/** Whether a session runs on another machine, by main's own record, failing closed (a lookup that throws counts as another machine, as the
+ *  rest of the tool list does). Absent: every session is on this computer, as before. */
+function sessionOnAnotherMachine(deps: Pick<CanvasToolDeps, 'onAnotherMachine'>, sessionId: string | null): boolean {
+  if (sessionId === null || !deps.onAnotherMachine) return false
+  try { return deps.onAnotherMachine(sessionId) } catch { return true }
+}
+
 export function registerCanvasTools(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   server: any, // McpServer — lazy-typed in conductor-mcp-server.ts
@@ -1843,6 +1888,9 @@ export function registerCanvasTools(
   getBoundSessionId: () => string | null,
   deps: CanvasToolDeps,
 ): void {
+  // D20 (PARI42 PR 7): the text of canvas_render for a session on another machine tells it to send the page as html. The bound session is read
+  // once, as the rest of the tool list reads it (conductor-mcp-server.ts, per connection); the call itself asks again (runCanvasRender).
+  const texts = canvasRenderTexts(sessionOnAnotherMachine(deps, getBoundSessionId()))
   server.tool(
     'canvas_snapshot',
     'Read the rendered Agent Canvas page as a compact semantic tree: role, accessible name, box, form state, and measured findings (clipped text, targets below the WCAG minimum, overlapping content, contrast). These are layout-time facts the page source cannot tell you. It is gathered by instrumentation running INSIDE the page, so it is the page\'s own report of itself rather than independent ground truth — a page that runs scripts can misreport, and a clean result means "nothing was reported", not "nothing is wrong". Prefer a scoped call: pass the data-ux-id values you care about, and only those nodes carry styles. Works whether or not the Canvas pane is open: with the pane closed the page is laid out in a hidden frame and the reply says so.',
@@ -1882,17 +1930,17 @@ export function registerCanvasTools(
 
   server.tool(
     'canvas_render',
-    'Put a page on this session\'s Agent Canvas so it can be laid out by a real browser engine and then read back with canvas_snapshot. Three modes. \'design\': write a complete HTML document to a file INSIDE this session\'s project folder, then pass its absolute path as htmlPath — use this to show a proposed screen. \'plan\': the same, for a PLAN of work you are about to do — goal, flow, scope fence, blast radius, open questions, verification — so the user can annotate a step or a boundary instead of reading prose; follow the canvas-plan skill for its shape. \'uat\': you supply the path of a built directory, also inside the project folder, and the app in it is served — use this to review the real product. Every mode reads only from this session\'s own project folder; a path outside it is refused. Name what you are showing with `title` on every call: a canvas holds ONE subject, so the same title adds a version to it and a different title files the current canvas and starts a fresh one. Nothing is ever overwritten. While you are still checking your own work, render with ready: false — a DRAFT: it surfaces nothing to the user, and each draft supersedes the last. When the round is fit for their eyes, render with ready: true — that marks it ready for review, puts it in their queue, and ENDS YOUR TURN: hand back so they can open the Canvas pane.',
+    texts.description,
     {
       mode: zMod.enum(['design', 'plan', 'uat']).describe("'design' renders the html document you wrote; 'plan' renders it as a plan for review before you start work; 'uat' serves a built directory."),
       htmlPath: zMod
         .string()
         .optional()
-        .describe('design and plan modes, preferred. Absolute path of the complete HTML file you wrote, inside this session’s project folder. Put a data-ux-id on anything you will want to ask about later — for a plan, one per step.'),
+        .describe(texts.htmlPath),
       html: zMod
         .string()
         .optional()
-        .describe('design and plan modes, fallback when you cannot write files. The complete HTML document inline — this floods the user\'s tool-approval prompt, so prefer htmlPath.'),
+        .describe(texts.html),
       distRoot: zMod
         .string()
         .optional()

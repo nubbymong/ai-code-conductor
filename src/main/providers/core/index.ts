@@ -2,12 +2,12 @@
 // dependency-boundary test fails this package on any concrete-provider import.
 export type {
   ProviderPackage, ProviderPackageFactory, ProviderSetupOperations, ProviderVersionCheck, ProviderAuthOperations, ProviderRealmOperations,
-  ProviderManagedLaunchOperations, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ProviderRemoteReview, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
+  ProviderManagedLaunchOperations, ProviderSettingsPart, ProviderInstructionsFile, ComposedSettings, SettingsChoice, ProviderRealmFolderOperations, ProviderLaunchOperations, LaunchPreparation, ProviderReviewOperations, ProviderRemoteReview, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmFolderResult, RealmFolderFailureCode, ExternalDefaultRealmSpec, ProviderEnablementSpec,
   ProviderBackgroundOperations, BackgroundRunInput, BackgroundRunResult,
   ProviderInsightsOperations, InsightsRunInput, InsightsRunResult,
   DiscoveryResult, InstallRecipe, InstalledCli, ProviderLocalUpdate, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind,
   ModelCatalogueEntry, ModelCatalogueFailureCode, ModelCatalogueResult,
-  ProviderUsageOperations, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions, ModelListReadResult,
+  ProviderUsageOperations, TabUsageSession, UsageReading, UsageLookup, UsageReadOutcome, UsageReadResult, UsageReadOptions, ModelListReadResult,
   ProviderPricingOperations, ModelPrice,
 } from './package'
 export {
@@ -15,7 +15,7 @@ export {
   registerProviderPackage, packageRegistrationProblem, getProviderPackage, tryGetProviderPackage, listProviderPackages,
   providerCapability, realmEnvForProvider, _resetProviderRegistryForTest,
   ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from './registry'
 
 // The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.

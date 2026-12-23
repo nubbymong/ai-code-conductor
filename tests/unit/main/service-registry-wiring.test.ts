@@ -45,7 +45,7 @@ describe('main wires the service registry', () => {
   })
 
   it('the MCP server row is read from its keeper, and its Relaunch goes there', () => {
-    expect(sourcesBlock).toContain('mcp: () => mcpKeeper.state(),')
+    expect(sourcesBlock).toContain('mcp: () => ({ ...mcpKeeper.state(), browser: visionBrowserState() }),')
     expect(sourcesBlock).toContain('mcpRelaunch: () => mcpKeeper.relaunch(),')
   })
 

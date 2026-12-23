@@ -13,7 +13,7 @@ use aicc_helper::request::{self, Allowed, Request};
 use aicc_helper::ring::DEFAULT_RING_BYTES;
 use aicc_helper::screen::{self, Screen};
 use aicc_helper::store::{self, Listing, Record};
-use aicc_helper::{inbox, paste, relay, serve, transport};
+use aicc_helper::{inbox, paste, picture, relay, serve, transport};
 use std::fs;
 
 fn load(name: &str) -> Value {
@@ -215,6 +215,10 @@ fn described(req: &Request) -> Value {
             // The session's inbox (2.1.3-beta.31), only when the launch asked for it.
             if l.inbox {
                 m.push(("inbox", Value::Bool(true)));
+            }
+            // How the assistant reads a picture (helper 0.5.0), only when it was named.
+            if let Some(reader) = l.pictures {
+                m.push(("pictures", Value::str(reader.word())));
             }
             Value::obj(m)
         }
@@ -849,6 +853,169 @@ fn paste_vectors_read_as_the_fixtures_say() {
     assert_eq!(paste::stored_message(re, text(stored, "sha256")).to_json(), text(stored, "json"));
 }
 
+// ── local.json `picture`: the session's picture, one request for every system
+// (capability `picture`, from helper 0.5.0, lane MACP41). The app reads the
+// same vectors in tests/unit/main/session-helper-protocol.test.ts ─────────────
+
+#[test]
+fn the_picture_vectors_read_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("picture").expect("picture");
+    assert_eq!(text(part, "cap"), picture::CAP);
+    assert_eq!(serve::PICTURE_CAP, picture::CAP);
+    // One list for every system, the system's own capability at index 10.
+    let offered = part.get("offered").expect("offered");
+    for key in ["linux", "windows", "macos"] {
+        let list = strings(offered, key);
+        assert_eq!(list.len(), serve::HOLDER_CAPS.len(), "{key}");
+        assert_eq!(list[..10].to_vec(), serve::HOLDER_CAPS[..10].to_vec(), "{key}");
+        assert_eq!(list[11..].to_vec(), serve::HOLDER_CAPS[11..].to_vec(), "{key}");
+    }
+    let mine = if cfg!(target_os = "linux") {
+        Some("linux")
+    } else if cfg!(windows) {
+        Some("windows")
+    } else if cfg!(target_os = "macos") {
+        Some("macos")
+    } else {
+        None
+    };
+    if let Some(key) = mine {
+        assert_eq!(strings(offered, key), serve::HOLDER_CAPS.to_vec(), "what this system offers");
+    }
+    assert_eq!(serve::HOLDER_CAPS[10], serve::SYSTEM_CAP);
+    // Every system offers `picture` in this build: a Mac, Windows (from stage 4)
+    // and Linux (from stage 6), which no longer offers `wayland`.
+    assert_eq!(strings(part, "offered_picture"), vec!["linux", "macos", "windows"]);
+    assert_eq!(picture::OFFERED, cfg!(any(target_os = "linux", target_os = "macos", windows)));
+    for key in ["linux", "windows", "macos"] {
+        assert!(!strings(offered, key).contains(&"wayland"), "{key} still offers wayland");
+    }
+    assert!(!serve::HOLDER_CAPS.contains(&"wayland"));
+    assert_eq!(serve::HOLDER_CAPS.contains(&picture::CAP), picture::OFFERED);
+    // No system offers the capability Windows offered before (`clipboard`).
+    for key in ["linux", "windows", "macos"] {
+        assert!(!strings(offered, key).contains(&"clipboard"), "{key} still offers clipboard");
+    }
+    assert!(!serve::HOLDER_CAPS.contains(&"clipboard"));
+    let l = part.get("limits").expect("limits");
+    let n = |k: &str| l.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    assert_eq!(n("turn_ms"), picture::TURN_RELEASE.as_millis() as u64);
+    assert_eq!(n("writer_ms"), picture::WRITER_WAIT_RELEASE.as_millis() as u64);
+    assert_eq!(text(l, "lock_file"), picture::LOCK_FILE);
+    let readers: Vec<&str> = [picture::Reader::Programs, picture::Reader::ProgramsPath, picture::Reader::Clipboard].iter().map(|r| r.word()).collect();
+    assert_eq!(strings(part, "readers"), readers);
+    let whys: Vec<&str> = picture::Why::ALL.iter().map(|w| w.word()).collect();
+    assert_eq!(strings(part, "whys"), whys);
+
+    // term.launch with the pictures member.
+    let launch = part.get("launch").expect("launch");
+    let mut ran = 0;
+    for case in items(launch, "valid").iter().filter(|c| applies(c)) {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let req = local_only(&value, true).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        let expect = case.get("expect").expect("expect");
+        assert_eq!(described(&req).to_json(), expect.to_json(), "{name}");
+        ran += 1;
+    }
+    for case in items(launch, "invalid").iter().filter(|c| applies(c)) {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = local_only(&value, true).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        // Refused for its pictures member alone: without it the launch reads.
+        let rest = match &value {
+            Value::Obj(members) => Value::Obj(members.iter().filter(|(k, _)| k != "pictures").cloned().collect()),
+            other => panic!("{name}: not an object: {other:?}"),
+        };
+        assert!(local_only(&rest, true).is_ok(), "{name}: refused for more than its pictures member");
+        ran += 1;
+    }
+    // Five at least on a system whose paths read differently (Windows), eleven where they read as Unix.
+    assert!(ran >= 5 && (cfg!(windows) || ran >= 11), "only {ran} launch vectors for pictures");
+
+    // file.done: from the app, no answer.
+    let done = part.get("done").expect("done");
+    for case in items(done, "valid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let put = picture::parse_done(&value).unwrap_or_else(|r| panic!("{name}: refused with {}: {}", r.code, r.text));
+        assert_eq!(Some(put), case.get("put").and_then(Value::as_u64), "{name}");
+        ran += 1;
+    }
+    for case in items(done, "invalid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = picture::parse_done(&value).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+        ran += 1;
+    }
+
+    // The closed answers, each exactly as the holder writes it.
+    let mut kinds: Vec<&str> = Vec::new();
+    for case in items(part, "answers") {
+        let name = text(case, "name");
+        let re = case.get("re").and_then(Value::as_u64).expect("re");
+        let kind = text(case, "kind");
+        let refusal = match kind {
+            "signed-out" => picture::Delivery::SignedOut.refusal(Some(re)),
+            "wrong-type" => picture::Delivery::WrongType.refusal(Some(re)),
+            "no-reader" => {
+                let word = text(case, "why");
+                let why = picture::Why::ALL.iter().copied().find(|w| w.word() == word).unwrap_or_else(|| panic!("{name}: a why that is not in the list: {word}"));
+                picture::ready(Some(re), Some(why)).expect_err(name)
+            }
+            other => panic!("{name}: an answer kind this test does not know: {other}"),
+        };
+        assert_eq!(refusal.code, kind, "{name}");
+        assert_eq!(hello::error_message_why(refusal.re, refusal.code, &refusal.text, refusal.why).to_json(), text(case, "json"), "{name}");
+        kinds.push(kind);
+    }
+    for kind in ["signed-out", "no-reader", "wrong-type"] {
+        assert!(kinds.contains(&kind), "no vector for {kind}");
+    }
+}
+
+// ── standin.json: the clipboard stand-in's two scripts, byte for byte (lane
+// MACP41, stages 5 and 6). The holder writes them from `pictures`; until
+// 2.1.3-beta.41 the app's `files` script wrote the same bytes, and a session
+// kept from before has scripts of them ─────────────────────────────────────
+
+#[test]
+fn the_stand_in_scripts_are_the_bytes_the_fixture_names() {
+    let doc = load("standin.json");
+    assert_eq!(strings(&doc, "tools"), picture::STAND_IN_TOOLS.to_vec());
+    let scripts = items(&doc, "scripts");
+    assert!(scripts.len() >= 7, "only {} script vectors", scripts.len());
+    for case in scripts {
+        let name = text(case, "name");
+        let real = case.get("real").and_then(Value::as_str);
+        let got = picture::standin_script(text(case, "helper"), text(case, "store"), text(case, "session"), text(case, "tool"), real);
+        assert_eq!(got, text(case, "text"), "{name}");
+        // Two lines, each ended by a line feed, and nothing after.
+        assert!(got.ends_with("\"$@\"\n") && got.starts_with("#!/bin/sh\nexec '") && got.matches('\n').count() == 2, "{name}: {got:?}");
+    }
+    // With and without a real tool, for both tools, and one the shell test lays on its own paths.
+    for tool in picture::STAND_IN_TOOLS {
+        for with_real in [true, false] {
+            assert!(scripts.iter().any(|c| text(c, "tool") == tool && c.get("real").and_then(Value::as_str).is_some() == with_real && c.get("shell").is_some()), "{tool} {with_real}");
+        }
+    }
+}
+
+#[test]
+fn a_path_with_a_quote_a_backslash_a_colon_or_a_control_character_is_refused_and_any_other_is_taken() {
+    let doc = load("standin.json");
+    for case in items(&doc, "refused") {
+        assert!(picture::standin_text_refused(text(case, "text")), "{}: {:?} was taken", text(case, "name"), text(case, "text"));
+    }
+    for case in items(&doc, "allowed") {
+        assert!(!picture::standin_text_refused(text(case, "text")), "{}: {:?} was refused", text(case, "name"), text(case, "text"));
+    }
+    assert!(items(&doc, "refused").len() >= 8 && items(&doc, "allowed").len() >= 8);
+}
+
 // ── local.json `inbox`: the session's canvas decisions (capability `inbox`,
 // from 2.1.3-beta.31). The app reads the same vectors in
 // tests/unit/main/session-helper-protocol.test.ts ─────────────────────────────
@@ -1013,9 +1180,10 @@ fn the_inbox_limits_match_the_constants() {
     // A holder offers it on every system, last until `health` came after it
     // (helper 0.3.0, the holder's own report), and `usage` after that
     // (helper 0.4.0, the usage read).
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::HEALTH_CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::LIMITS_CAP));
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1148,7 +1316,8 @@ fn a_launch_asks_for_the_inbox_as_the_fixtures_say() {
 /// The usage read (helper 0.4.0, plan 2.1.3-beta.36 lane SVB; protocol
 /// section 15, "The usage read"): the capability, the two messages and the
 /// report's bounds the app reads by are the helper's own, the report of the
-/// frames file is the one `src/usage.rs` pins, and the holder offers it last.
+/// frames file is the one `src/usage.rs` pins, and the holder offers it last
+/// but for `limits` (from helper 0.5.0).
 #[test]
 fn the_usage_limits_match_the_constants_and_its_frames_read() {
     let doc = load("limits.json");
@@ -1158,7 +1327,8 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(text(u, "read"), aicc_helper::usage::READ);
     assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
     assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
-    assert_eq!(serve::HOLDER_CAPS.last().copied(), Some(serve::USAGE_CAP));
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::USAGE_CAP);
+    assert_eq!(serve::LIMITS_CAP, aicc_helper::limits::CAP);
     assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
     assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);
     assert_eq!(n("procs_max"), aicc_helper::usage::MAX_PROCS);
@@ -1180,4 +1350,51 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     // The read reads, by the helper's own parser.
     let read = json::parse(br#"{"t":"usage.read","id":2}"#).unwrap();
     assert_eq!(aicc_helper::usage::parse_read(&read), Ok(2));
+}
+
+// ── local.json `limits_read`: the limits read (capability `limits`, from helper
+// 0.5.0, 2.1.3-beta.42, PARI42 PR 8; protocol section 15, "The limits read").
+// The app reads the same vectors (src/shared/helper-limits.ts) ────────────
+
+#[test]
+fn the_limits_vectors_read_and_answer_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("limits_read").expect("limits_read");
+    assert_eq!(text(part, "cap"), aicc_helper::limits::CAP);
+    assert_eq!(text(part, "read"), aicc_helper::limits::READ);
+    assert_eq!(text(part, "report"), aicc_helper::limits::REPORT);
+    assert_eq!(text(part, "field_key"), aicc_helper::limits::FIELD_KEY);
+    assert_eq!(text(part, "sign_in_key"), aicc_helper::claims::SIGN_IN_METHOD_KEY);
+    let number = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).unwrap_or_else(|| panic!("missing number {k}"));
+    let bounds = part.get("bounds").expect("bounds");
+    assert_eq!(number(bounds, "limits"), aicc_helper::limits::MAX_LIMITS as u64);
+    assert_eq!(number(bounds, "text_bytes"), aicc_helper::limits::MAX_TEXT_BYTES as u64);
+    assert_eq!(number(bounds, "report_bytes"), aicc_helper::limits::MAX_REPORT_BYTES as u64);
+    assert_eq!(number(bounds, "file_bytes"), aicc_helper::field::MAX_FILE_BYTES);
+
+    let requests = part.get("requests").expect("requests");
+    for case in items(requests, "valid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let read = aicc_helper::limits::parse_read(&value).unwrap_or_else(|r| panic!("{name}: refused: {}", r.text));
+        assert_eq!(read, (number(case, "re"), text(case, "file").to_string()), "{name}");
+    }
+    for case in items(requests, "invalid") {
+        let name = text(case, "name");
+        let value = json::parse(text(case, "json").as_bytes()).unwrap_or_else(|e| panic!("{name}: not JSON: {e:?}"));
+        let refusal = aicc_helper::limits::parse_read(&value).expect_err(name);
+        assert_eq!(refusal.code, text(case, "error"), "{name}: {}", refusal.text);
+    }
+
+    let reports = items(part, "reports");
+    assert!(reports.len() >= 8, "only {} report vectors", reports.len());
+    for case in reports {
+        let name = text(case, "name");
+        let answer = match json::parse(text(case, "file").as_bytes()) {
+            Ok(file) => aicc_helper::limits::answer_of(&file),
+            Err(_) => aicc_helper::limits::Answer::none(),
+        };
+        let message = aicc_helper::limits::report_message(number(case, "re"), number(case, "now"), &answer);
+        assert_eq!(message.to_json(), text(case, "report"), "{name}");
+    }
 }

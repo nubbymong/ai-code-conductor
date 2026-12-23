@@ -178,12 +178,15 @@ describe('the tips (beta.34)', () => {
     expect(t).toContain('Not responding 9 min from 01:54')
   })
 
-  it('the notice tip says Start the rest and Dismiss, and the amber session first', () => {
+  // 2.1.3-beta.42 (#825): the notice names only what stopped; every other tab comes back behind the Restoring cover, so Start the rest is gone.
+  it('the notice tip says the stopped session in amber, and Dismiss; no Start the rest; the same tip says Resume, the kept ones and No answer', () => {
     const t = tipText('tip.restore-notice')
     expect(t).toContain('Keep running')
-    expect(t).toContain('Start the rest')
+    expect(t).toContain('Restoring')
     expect(t).toContain('Dismiss')
-    expect(t).toContain('named first, in amber')
+    expect(t).toContain('in amber')
+    expect(t).not.toContain('Start the rest')
+    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab', 'asked once', 'No answer', 'release notes come after']) expect(t, w).toContain(w)
   })
 
   it('the session name tip says /rename and the next start', () => {
@@ -294,12 +297,13 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     const c = card('session-options')
     expect(c).toContain('**Restart**, at the right of every session\'s status line, ends the assistant where it runs')
     expect(c).toContain('**Tell session** for a busy one')
-    expect(c).toContain('**Start the rest** starts every tab still waiting')
+    expect(c).toContain('every session comes back together behind one **Restoring** cover')
+    expect(c).not.toContain('Start the rest')
     expect(c).toContain('**/rename** in Claude Code renames the tab')
     // The card for a user without Claude Code says the same Restart and notice, and no /rename.
     const without = flat(JSON.stringify(trainingSteps.find((s) => s.id === 'session-options')!.withoutClaude))
     expect(without).toContain('**Restart**, at the right of every session\'s status line')
-    expect(without).toContain('**Start the rest** starts every tab still waiting')
+    expect(without).toContain('every session comes back together behind one **Restoring** cover')
     expect(without).not.toContain('/rename')
   })
 
@@ -338,7 +342,7 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   it('the user guide says the one Restart, the freeze record, /rename and that Tokenomics counts this computer only', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('**Restart**, at the right of every session\'s status line, ends Claude Code or')
-    expect(g).toContain('**Tell session** asks a busy session to stop its background agents and write a resume prompt')
+    expect(g).toContain('**Tell session** asks a busy session to stop its background agents and commands, then write a resume prompt')
     expect(g).toContain('**Freezes.** The app records each freeze')
     expect(g).toContain('**A server that could not start** says why')
     expect(g).toContain('**`/rename`** in Claude Code: the tab takes the new name too')

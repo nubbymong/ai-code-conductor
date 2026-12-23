@@ -58,6 +58,8 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
 }
 const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
+// A closed overlay stays mounted for its 200 ms fade (CLOSE_FADE_MS in TitleBar) and then goes: data-open false and no panel at all
+// both mean closed, since a loaded runner can stall a test past the fade between the press and the read.
 const panel = () => q('services-panel')
 const machine = () => q('status-out-machine') as HTMLButtonElement
 const pill = () => container.querySelector('[data-conductor-pill]') as HTMLButtonElement
@@ -104,7 +106,7 @@ describe('the machine part opens Services as the Services part does', () => {
     expect(machine().getAttribute('aria-expanded')).toBe('true')
     machine().focus()
     await escape()
-    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(panel()?.getAttribute('data-open') ?? 'false').toBe('false')
     expect(document.activeElement).toBe(machine())
   })
 
@@ -131,7 +133,7 @@ describe('the machine part opens Services as the Services part does', () => {
     expect(opener.isConnected).toBe(false)
     expect(panel()?.getAttribute('data-open')).toBe('true')
     await escapeInPanel()
-    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(panel()?.getAttribute('data-open') ?? 'false').toBe('false')
     expect(document.activeElement).toBe(pill())
   })
 
@@ -155,7 +157,7 @@ describe('the machine part opens Services as the Services part does', () => {
     expect(machine().textContent).toContain('2 machines')
     expect(opener.isConnected).toBe(false)
     await escapeInPanel()
-    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(panel()?.getAttribute('data-open') ?? 'false').toBe('false')
     expect(document.activeElement).toBe(pill())
   })
 
@@ -167,7 +169,7 @@ describe('the machine part opens Services as the Services part does', () => {
     await act(async () => { machine().dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
     await act(async () => { machine().click() })
     await settle()
-    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(panel()?.getAttribute('data-open') ?? 'false').toBe('false')
     expect(machine().getAttribute('aria-expanded')).toBe('false')
   })
 

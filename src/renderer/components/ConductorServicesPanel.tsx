@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useReachStore } from '../stores/reachStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
@@ -10,7 +11,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, reachStatesOf, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { AdvancedColumn, HelperCard, ServiceRow, type HelperCardUsage } from './services/ServicesParts'
@@ -24,7 +25,8 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
-import { takeFreezesFocus, takeWeekFocus } from '../lib/week-raise'
+import { seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../lib/week-raise'
+import { setWeekDrawn } from '../stores/titleStatusStore'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -140,6 +142,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const alive = useRef(true)
   const noteTimer = useRef<number | null>(null)
   const sessions = useSessionStore((s) => s.sessions)
+  const reach = useReachStore((s) => s.view.machines)
   // When this panel first read each machine with tabs open and no link to its
   // helper (waitStarts): the wait for a first link counts from there.
   const waits = useRef<ReadonlyMap<string, number>>(new Map())
@@ -274,11 +277,29 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
   useEffect(() => {
     if (!focusAt || !focusShown) return
-    const el = ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
+    // At This week (#827): the raised row Slow was said for, that is the first raised cause not yet in the saved list of seen
+    // ones, else the first raised row, else the section's head; Freezes today is the section. The saved list is read here, at
+    // the moment of the scroll: this effect is declared before the one below that tells the store the rows are drawn, and it is
+    // that one that makes the cause seen (the title bar's feed saves it in a later render), so the list is still the old one
+    // here. Keep the order.
+    let el: Element | null | undefined = null
+    if (focusAt === 'week') {
+      const raisedRows = [...(ref.current?.querySelectorAll('[data-testid="services-week"] [data-raised]') ?? [])]
+      const unseen = new Set(unseenRaise(snap, new Set(seenOf(useSettingsStore.getState().settings.servicesWeekSeen))))
+      el = raisedRows.find((r) => unseen.has(r.getAttribute('data-raised') ?? '')) ?? raisedRows[0]
+    }
+    el = el ?? ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
     if (!el) return
     el.scrollIntoView?.({ block: 'nearest' })
     setFocusAt(null)
   }, [focusAt, focusShown, view])
+
+  // 2.1.3-beta.42 (#827): a raised cause is SEEN when its row of This week is drawn while this is open, so the title bar's store is
+  // told which rows are on show: this snapshot's rows while open in Advanced (the column is mounted in Simple too, but hidden there),
+  // none otherwise, and none once this is gone.
+  const weekCauses = useMemo(() => (open && view === 'advanced' ? (snap?.week ?? []).map((w) => w.cause) : []), [open, view, snap])
+  useEffect(() => { setWeekDrawn(weekCauses) }, [weekCauses])
+  useEffect(() => () => setWeekDrawn([]), [])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
@@ -292,8 +313,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       platform: window.electronPlatform,
       waitingSince: waits.current,
       endedTabs: endedTabsByMachine(sessions, machines),
+      reach: reachStatesOf(reach),
     })
-  }, [helpers, status, machines, snap, sessions])
+  }, [helpers, status, machines, snap, sessions, reach])
   const names = useMemo(() => new Map(cards.map((c) => [c.key, c.name] as const)), [cards])
   // Each card's id part, unique in this list (the usage block's id and test ids).
   const slugs = useMemo(() => uniqueSlugs(cards.map((c) => usageSlug(c.name) || usageSlug(c.key) || 'machine')), [cards])

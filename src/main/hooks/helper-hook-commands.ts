@@ -226,6 +226,20 @@ export const HELPER_HOOK_TIMEOUT_SECS = 10
  */
 export const HOOK_ARGS_MIN_CLAUDE = '2.1.278'
 
+/** #861: the oldest Claude Code that has a hook event, for those newer than the
+ *  app's minimum (CLAUDE_MIN_MANAGED_CLI_VERSION). An older one opens every
+ *  interactive session with a warning that it ignored an unknown event, so such
+ *  an event is asked only where the version is known to have it. */
+export const HOOK_EVENT_MIN_CLAUDE: Readonly<Record<string, string>> = Object.freeze({ Interrupt: '2.1.335' })
+
+/** `kinds` without those `claudeVersion` (null or absent: not known) is too old for. */
+export function claudeHookKinds(kinds: readonly string[], claudeVersion?: string | null): string[] {
+  return kinds.filter((kind) => {
+    const min = Object.prototype.hasOwnProperty.call(HOOK_EVENT_MIN_CLAUDE, kind) ? HOOK_EVENT_MIN_CLAUDE[kind] : undefined
+    return min === undefined || (typeof claudeVersion === 'string' && compareVersions(claudeVersion, min) >= 0)
+  })
+}
+
 /** Whether `version` reads as a version at all: `compareVersions` takes a text
  *  that does not for older than every version, so a version is known when it
  *  compares at or above 0.0.0. */

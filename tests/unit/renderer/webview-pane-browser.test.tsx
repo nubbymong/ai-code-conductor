@@ -231,10 +231,27 @@ describe('with a page loaded', () => {
     expect(byTest('browser-watch')).toBeNull()
     act(() => { useWebviewStore.getState().startActivation('s1', 'http://localhost:3000/') })
     expect(byTest('browser-watch')!.textContent).toContain('waiting')
+    // The pill's own word is the waiting part, an edge with the light running.
+    const watching = byTest('browser-watch-wait')!
+    expect(watching.getAttribute('data-wait-form')).toBe('edge')
+    expect(watching.querySelector('.wt-light')).not.toBeNull()
+    expect(watching.querySelector('output')!.textContent).toBe('waiting for the page')
     act(() => { useWebviewStore.getState().markAvailable('s1', 'http://localhost:3000/') })
     expect(byTest('browser-watch')!.textContent).toContain('responding')
     act(() => { useWebviewStore.getState().markFailed('s1') })
     expect(byTest('browser-watch')!.textContent).toContain('no answer')
+  })
+  it('a page that is loading: the waiting line under the address bar after 300 ms, never for a quick load', async () => {
+    await loaded()
+    act(() => { navHandler!({ sessionId: 's1', url: 'http://localhost:5173/', title: '', canGoBack: false, canGoForward: false, loading: true }) })
+    expect(byTest('browser-loading-wait')!.querySelector('.wt-light')).toBeNull()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTest('browser-loading-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('loading')
+    act(() => { navHandler!({ sessionId: 's1', url: 'http://localhost:5173/', title: '', canGoBack: false, canGoForward: false, loading: false }) })
+    expect(byTest('browser-loading-wait')).toBeNull()
   })
   it('unmount destroys the view', async () => {
     await loaded()
@@ -482,6 +499,26 @@ describe('the account surface (#439/#475) — claude.ai as this session’s acco
     expect(byTest('browser-nav')).toBeNull()
     expect(byTest('browser-start')).toBeNull()
     expect(byTest('account-pane-auth')!.textContent).toContain('checking')
+    // The word is the waiting part: an edge on the strip, the light running, there at once (the pane was opened by a press).
+    const wait = byTest('account-pane-checking-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('checking')
+  })
+
+  it('the account pane\'s page that is loading: the waiting line on the strip after 300 ms', async () => {
+    localSession()
+    act(() => { useWebviewStore.getState().navigate('s1', 'http://localhost:5173/') })
+    render()
+    await flush()
+    act(() => { useWebviewStore.getState().openAccountPane('s1', 'profile-aaa111') })
+    await flush()
+    act(() => { useWebviewStore.getState().setPage({ sessionId: 's1', url: 'https://claude.ai/', title: '', canGoBack: false, canGoForward: false, loading: true } as never) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTest('account-pane-loading-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('loading')
   })
 
   it('a signed-in push updates the strip; pushes for another session or account are ignored', async () => {

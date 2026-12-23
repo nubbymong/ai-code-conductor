@@ -49,12 +49,12 @@ instance of it. You can run many sessions from the same config.
 - **Close or update the app** with sessions open and it asks first: **Keep
   running**, **Close all** or **Cancel**. A session it would end that is still
   working, or has background tasks, is a row of its own with **Tell session**
-  (it asks that session to stop its background agents and write a resume
-  prompt) and **Go to tab**. Nothing waits for an answer: close when you are
+  (it asks that session to stop its background agents and commands, then write
+  a resume prompt) and **Go to tab**. Nothing waits for an answer: close when you are
   ready. A close asks each session on this computer to exit and stops what still
   runs after 5 seconds.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
-  (Tokenomics, Logs, Memory, Settings and the others) opens in the page tab, at
+  (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
   takes its place and closes the page it replaces (switching to a session tab
   keeps the page as it was). A page with a form half filled or a sign-in running
@@ -75,7 +75,7 @@ instance of it. You can run many sessions from the same config.
   opened it in keeps it and the first tab comes back on the resume list. A tab
   that would resume a conversation another tab's Claude Code is still running
   on starts a new conversation instead. CCC sees a `/resume` only while
-  session logging is on, which is the default; with it off, a saved tab list
+  indexing is on, which is the default; with it off, a saved tab list
   that already holds two tabs on one conversation is still put right at the
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
@@ -175,7 +175,8 @@ instance of it. You can run many sessions from the same config.
   prompt runs in the **Agent**; a terminal-only tab offers **This terminal**
   first). **More** holds its icon, colour, section, **Shows in** (**All
   configs**, **This config only** or **Selected configs**), arguments,
-  secret, **Send to all** (a prompt in All configs with no arguments) and
+  secret, **Broadcast** (a prompt in All configs with no arguments, with a
+  switch beside it for the side it goes to: **All**, **Local** or **Remote**) and
   **Page watch**; closed, its
   line names what it holds beyond the defaults. **Secret** is for a
   Command (on a Prompt or a Page it says *Command only*), names the shell
@@ -198,7 +199,7 @@ instance of it. You can run many sessions from the same config.
   **Selected configs**: a list of your saved configs to tick, the tab's own
   already ticked. The button shows on the bar of each config ticked, its
   secret reaches the shells of those configs and no other, it runs where an
-  **All configs** button runs, and it cannot **Send to all**. One config
+  **All configs** button runs, and it cannot **Broadcast**. One config
   ticked saves it as **This config only** for that config. Deleting a config
   takes it off the button's list; a button left with one config is **This
   config only** for it. Settings, **Custom Commands** says *N configs* for
@@ -341,8 +342,11 @@ instance of it. You can run many sessions from the same config.
   Persistent chip when you point at them: the tab's session ends when you
   close it, quit the app or lose the connection, and its next start carries
   on with the conversation it was on, by that conversation's own id, never
-  another tab's in the same folder; a tab with no message sent yet carries
-  on with the newest conversation in its folder. On such a machine every tab
+  another tab's in the same folder and never just the newest one there; a
+  tab with no conversation of its own to carry on with begins a new
+  conversation and says Conversation not found, with Pick one, except a tab
+  the app heard begin its conversation and that sent no message in it, which
+  starts anew with no word, since nothing is lost. On such a machine every tab
   through the helper lasts only as long as its connection, and a line in the
   tab says so when it ends that way. Turning linger on does not change this. To have such
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
@@ -357,18 +361,21 @@ instance of it. You can run many sessions from the same config.
   *Check*.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
-  starts it again on the same conversation (by its id, or the newest one in
-  the folder when none was named yet), with the tab's account, folder, model
+  starts it again on the same conversation (by its id; a tab with none of its
+  own yet starts a new one), with the tab's account, folder, model
   and partner terminal kept. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
-  stop its background agents and write a resume prompt, and nothing restarts
+  stop its background agents and commands, then write a resume prompt, and nothing restarts
   until you press **Restart**. When an update is waiting, Restart says so,
   installs it where the session runs (on a machine, through the session
   helper) and then restarts; an update that fails ends nothing, and **Restart
   without update** is in its More menu. A tab its machine keeps has
   **Reconnect** beside Restart, which attaches to the session there again, as
-  it runs. When the link stays down and every try to attach again has failed,
-  the tab says *Disconnected*, and Reconnect is the control to press.
+  it runs. When the link drops, the app goes on trying the machine by itself and
+  the tab says where it waits (*Reconnecting*, *Unreachable* or *Needs Check*);
+  Reconnect attaches again at once and never starts a program. A session that
+  ended there while the tab waited reads *Ended*, with Restart. *Disconnected*
+  is for a session another connection took.
   Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press
@@ -377,6 +384,27 @@ instance of it. You can run many sessions from the same config.
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
   and nothing on the page installs or updates either.
+- **Sessions you left running (the Left running section).** A persistent
+  tab you close with **Leave running** waits as a session card in the **Left
+  running** section at the foot of the Running tab. A card reads what the
+  app already knows of its machine, which the app tries by itself (one try at
+  a time, and again when the window comes to the front), so the window pings
+  nothing and opening the section or clicking a card asks no host first. A
+  card has its config's colour, its name, the machine it is on (named as the
+  Machines page names it, with no user name and no address) and one status:
+  *Ready* (the machine listed the session at its last look; the card's button
+  says Open), *Checking*, *Unreachable* (the app keeps trying, and the card
+  says Next try 4 min, counting down; point at it for how far the last try
+  got), *Needs Check* or *Ended* (the machine answered and no longer holds
+  the session; the button says Continue). Click a card that is Ready and you
+  are back in the same session, which can only attach and never starts a
+  program; a click on one that is Checking does nothing, a try is open
+  already; click one that is Unreachable or Needs Check and the app tries the
+  machine now (Try now in its menu). An *Ended* card stays until you remove
+  it, and a click on it carries on its conversation in a new session (the tab
+  says *Conversation resumed*). Right-click a card, or press Shift+F10 on it,
+  for its menu: Open, Continue or Try now, and Remove. A card for a session an
+  older version kept under tmux has no status and opens as before.
 
 ### The Machines page
 
@@ -386,16 +414,35 @@ sessions (a preview) two to a row below it. A card names the
 machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
 Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
 accounts; a machine that needs a Check wears a **Check** pill. **All**,
-**Reachable**, **Needs Check** and **Not reachable** choose which machines
+**Reachable**, **Needs Check** and **Unreachable** choose which machines
 are listed.
 
-- **The bar.** Press a card for its bar on the right: **Running** (the
+- **The bar.** Press a card for its bar on the right: **Setup** (first, and
+  only where the last Check found a setting that limits the machine: each one,
+  where to change it there, and **Check again**; the card says how many),
+  **Running** (the
   terminals and sessions there, with **Go to tab**, **Re-attach** and
   **End**), **VMs and containers**, **Accounts**, **Connection** (for another
   machine: whether SSH Persistent tabs are kept there) and **Software** (the
   helper's version and self-test, and for another machine the Claude Code and
   Codex versions its last Check found, and **Last seen**, with **Check**).
   **Remove** is in the bar's menu, and asks first.
+- **When a machine is out.** Under its state the card says how far the
+  app's last try got: **No answer** (nothing came back), **Name not found**,
+  **SSH refused**, or **Ping only** (SSH got no answer but one ping did).
+  Beside it, **Address changed** appears when the address this computer
+  reaches the machine from is not the one it had when the machine last
+  answered; point at it for both addresses and one thing it could be, a
+  firewall rule on the machine that allows only the old address (the app
+  cannot tell, so it says possible). The app reads this computer's address by
+  connecting a UDP socket towards the machine, which sends nothing, and keeps
+  it in this computer's own record of the machine; the shared resources
+  folder never holds it. After an outage's first silent try, and after this
+  computer's network changes while the machine is out, it sends one ping
+  (IPv4 and names only), never on a timed try. A machine you reach through a
+  jump host can read **Unreachable** with no word of how far it got, and
+  **Address changed** may be missing for it. A tab or a left-running card for
+  the machine says the same in its hover, words only.
 - **VMs and containers.** Whether each tool runs, and how many VMs,
   distributions or containers it has and runs. Only counts are read, never a
   name, and nothing is started. This computer's are read when the page comes
@@ -422,7 +469,12 @@ are listed.
   itself when a tab next starts there: the tab's screen is held back while
   its status line says **Updating helper**, and a session the machine keeps
   for an SSH Persistent tab runs on through it. If the update fails, the tab
-  says **Helper update failed**, with **Retry**. Until a tab starts there,
+  says **Helper update failed**, with **Retry**. A tab that has run there, one
+  its machine keeps (from 2.1.3-beta.42), does not say that when the update
+  could not reach the machine at all: it waits for the machine like any tab
+  it keeps, the machine is updated when it answers, and the tab then only
+  attaches to its session (it starts nothing by itself). A new tab that has
+  not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
 - **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
   the first start after an update from 2.1.2 or an earlier beta, a
@@ -450,8 +502,8 @@ caret. Press it for a row for each group (the app's own, and each assistant you
 use), each with a **pin**; **Escape** closes it. A pinned group stays on the bar,
 as it was before the fold. A group that is not pinned is folded away, and one of
 its parts slides out beside the button only when it has news (Services Down,
-Degraded, Fallback or Slow; a machine whose link is lost while a tab is open on
-it; an assistant's status page that is not operational; a new breaking Sentinel
+Degraded, Fallback, Not answering or Slow; a machine that is out while a tab is open on
+it, or a session you left running waits for it; an assistant's status page that is not operational; a new breaking Sentinel
 finding), and goes back when the news clears. It is never a toast, and a screen
 reader is told once for each incident.
 
@@ -509,9 +561,14 @@ is short, the sections scroll under the overlay's head.
   browser** and **Stop browser** for Vision's browser: Start ends the one the
   app started, if it still runs, and starts it again, except while Vision or
   Agent tools is off, when it says *Vision is off* or *Agent tools are off*
-  (turning either off stops the browser, and turning it back on starts it);
+  (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
   Stop ends it for this run. One that failed says Not started or Not stopped, and the reason shows
-  when you point at that note. The event log lists its starts with their port, a start that failed
+  when you point at that note. The row's **Browser** figure reads *Idle* until an
+  agent first uses a vision tool: the browser starts then (that call waits for
+  it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
+  session that holds a page in it is working; while it starts the row draws a
+  moving line. A browser you started with Start stays until Stop, until Vision
+  or Agent tools go off, or until the app quits. The event log lists its starts with their port, a start that failed
   and why, Relaunch and a stop, and, under This computer, the session
   helper's own: starting, ready, failed or not installed with the reason, and
   off.
@@ -535,12 +592,15 @@ is short, the sections scroll under the overlay's head.
   and the minutes the window was hidden, unfocused and in front. *This week*,
   under *Freezes today*, groups the last seven days by cause: how many times
   each came and how long it held the app, **New** on a cause the week before
-  did not have, and **Copy** for the rows. A cause seen 3 times or for 60 s in
-  the week, or a background process of the app over 5 percent of a core for
-  six hours in a row, makes **Services** in the title bar say **Slow**, once
-  for each cause until you open it; press it to open Advanced at *This week*.
-  A stable build also shows the next start's **Not responding**, and has no
-  *This week*.
+  did not have, and **Copy** for the rows. A cause the version you are
+  running has had 3 times or for 60 s in the week, or a background process of
+  the app over 5 percent of a core for six hours in a row in this version,
+  makes **Services** in the title bar say **Slow**, once for each cause until
+  its row in *This week* has been shown (opening **Services** in Simple does
+  not show it); press it to open Advanced at *This week*, at that row, marked
+  with an amber dot. Freezes of an older version are listed there and never
+  make it say **Slow**. A stable build also shows the next start's **Not
+  responding**, and has no *This week*.
 
 ### The tray icon (Windows)
 
@@ -614,7 +674,12 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   the terminal menu with the selection kept: **Copy one line** joins every
   selected line with single spaces, and **Copy as shown** copies exactly
   what is on screen.
-- **Pictures.** Snap and image paste keep no copy of the picture on disk.
+- **Pictures.** Snap and image paste keep no copy of the picture on disk. Into a tab on
+  another machine the picture goes to that machine first, over the tab's own connection:
+  a Linux machine you added keeps the last picture in that session's private folder until
+  the next one or the session's end; a Windows machine keeps it there only while its session
+  helper puts it on that machine's clipboard, and removes it then; and a Mac keeps none on
+  disk (the picture is on that machine's clipboard until something else is copied there).
 - **Claude Code on Windows.** A Claude Code tab starts without PowerShell
   when Claude Code is the native install, and opens faster. What your
   PowerShell profile sets in the environment still applies; for anything
@@ -627,8 +692,10 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - **Announce**, the megaphone at the start of the Global buttons on every
   command bar but Ask Conductor's, sends one message you write to the open
   sessions. Write it in its box (**Shift+Enter** starts a new line; a message
-  holds up to 8,000 characters), press **Enter** or **Send**, and choose where
-  it goes in **Send announcement to**: **All**, or the sessions you pick. Each
+  holds up to 8,000 characters), pick **All**, **Local** (this computer) or
+  **Remote** (another machine) above its buttons, and press **Enter** or
+  **Send**: it goes at once to that side. **Choose sessions** opens
+  **Send announcement to**, on that side, to pick the sessions by hand. Each
   session takes it as it takes a prompt button's text, so a busy one can
   decline it, and the tab you sent from says how many sessions it reached.
   What you write stays in the box, in every tab, until it is sent. With
@@ -727,7 +794,7 @@ e.g. `IM-8315 keychain fix`. The name:
 - is cleared when you **close** the session in CCC;
 - is **independent of the config** — renaming a session never renames its saved
   config;
-- shows up in the **logs/history** tab too, so past sessions stay identifiable.
+- shows up in the **Transcripts** tab too, so past sessions stay identifiable.
 
 **How to rename** (any of these):
 
@@ -748,7 +815,10 @@ CCC isolates accounts per session so you can run different Claude logins side by
 side. Switch a session's account from its sidebar right-click menu → *Switch
 account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
 session moves between your Codex accounts the same way and keeps its
-conversation (see [Codex accounts](#codex-accounts)). (On macOS only one Claude
+conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
+also gets your own Codex settings and instructions (see
+[Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).
+(On macOS only one Claude
 account can be used, because Claude Code keeps its sign-in in the login
 Keychain. Codex accounts are not limited this way.)
 
@@ -860,10 +930,10 @@ row per provider:
 A fresh install asks **Which assistants will you use?** during setup. You can
 change the answer at any time on the Providers card.
 
-Coming from an earlier version? After updating, and after the release notes,
-CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No, I
-don't use Codex**. Codex now has accounts of its own, so nothing carries over
-from your earlier Codex setting: everyone who updates answers again, and until
+Coming from an earlier version? After updating, before your sessions come
+back, CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No,
+I don't use Codex**. Codex now has accounts of its own, so nothing carries
+over from your earlier Codex setting: everyone who updates answers again, and until
 you answer, Codex is *not set up* and nothing of it starts (the Providers card
 says so, and a Codex config says *Codex is not set up yet*). **Yes** turns Codex
 on and opens the **Set up Codex** page, where you sign in to a Codex account in
@@ -1027,11 +1097,27 @@ confirm it (see *Sign-in recovery* below).
   failed), it offers the models it shipped with. On the status line, **Model**
   lists the newest model of each line first and the older ones under **More
   versions**, and **Effort** only the levels the model runs.
-- **Permissions.** *Read-only*, *Standard*, *Plan mode*, *Auto* and
-  *Unrestricted*. *Plan mode* starts the session read-only and turns on
-  Codex's own Plan mode once Codex is ready; if it cannot, a note says so
-  (type `/plan`, or `/permissions` to change what Codex may do). The
-  permission pill reads *plan* only while Codex shows its Plan mode.
+- **Permissions.** *Default*, *Read-only*, *Standard*, *Plan mode*, *Approve
+  for me*, *Auto* and *Unrestricted*. A new config starts on *Default*, which
+  gives Codex no permission setting, so a new conversation follows Codex's own
+  `config.toml`. On *Default*, a conversation that is already there keeps how
+  it asks, and full access if it was given that in Codex, and takes its
+  sandbox from `config.toml` at each restart (an older Codex takes all of it
+  from `config.toml`); a settings file with full access therefore gives full
+  access. Pick a named choice to fix it whatever the file says;
+  `/permissions` shows and sets it in the session. A tab you move from
+  *Unrestricted* to *Default* restarts as *Standard*, every time, also a tab
+  you left on another machine and open again from Left running. From the list of
+  conversations on this computer, and from **Resume** on the Transcripts page,
+  that holds for a conversation that last had full access. On another machine
+  the list is Codex's own, so every conversation picked there on *Default*
+  starts as *Standard*. In a folder that is not a project, a newer Codex on *Default* does not ask before it refuses a
+  command its sandbox blocks; pick *Standard* if you want to be asked.
+  *Approve for me* has Codex's own reviewer answer the approval questions.
+  *Plan mode* starts the session read-only and turns on Codex's own Plan mode
+  once Codex is ready; if it cannot, a note says so (type `/plan`, or
+  `/permissions` to change what Codex may do). The permission pill reads
+  *plan* only while Codex shows its Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
   yet). Its warning offers **Pick a conversation**: with it on, Restart lists
@@ -1045,8 +1131,11 @@ confirm it (see *Sign-in recovery* below).
   pick in **Model** or **Effort** types Codex's `/model` line, so it applies at
   once; on an older Codex, a session CCC restored (until its next Restart) or a
   session on another machine, either opens Codex's own model and effort
-  picker. Each types only while Codex waits at an empty prompt, and says why
-  when it cannot. On a session that is not running, both list *Default* first,
+  picker. **Compact** types only while Codex waits at an empty prompt; a
+  **Model** or **Effort** pick is typed while Codex works too, and one made
+  during a turn counts from the next turn (on Windows a line that holds a digit
+  waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. On a session that is
+  not running, both list *Default* first,
   and a pick is saved for the session's next start.
 - **Switch account.** With two or more Codex accounts, the account pill at the
   far left of a Codex session's status line, or **Switch account** in its
@@ -1067,6 +1156,48 @@ confirm it (see *Sign-in recovery* below).
   refresh as a Claude session's: it checks the account's Codex sign-in and
   its chatgpt.com sign-in again.
 - **Multi Spawn and Quick Start** work for Codex configs as for Claude ones.
+
+### Your own Codex settings and instructions
+
+Your own Codex settings (`config.toml`, in `~/.codex` or the folder
+`CODEX_HOME` names) reach every Codex account you add, from its next
+start: on this computer from this computer's file, and on a machine you added
+from that machine's own. Your file is only read (the one thing the app takes
+out of it is its own old server entry, if an earlier version left one), and no
+sign-in is copied.
+
+- **The account's own value wins.** A value the account has of its own stays.
+  A key that came from your file follows your file until you change it in the
+  account, or change or take out a key Codex reads together with it. The last
+  line of the account's `config.toml` names the keys the app brought. To have a
+  key follow your file again, give it in the account's file the value your
+  file has now (and the same for the keys read together with it); it follows
+  from the next start. A tab that is already running keeps what it started
+  with: **Restart** it to take up a change.
+- **Never brought:** another model provider and the models chosen for it,
+  addresses and sign-in settings (the account signs in on its own); hooks,
+  which are programs that run by themselves; profiles; the folders where
+  Codex keeps its own records; a path named from where your file stands; and
+  what Codex keeps for the account itself (trusted folders, skills, plugins).
+- **Tools come along.** Your tool connections (MCP servers) and `notify` are
+  brought, so a tool runs with that account and a token written in your
+  settings is copied with it. Each added account has a switch in its details
+  on the **Accounts** page, *Use the tools from your own Codex settings*, on by
+  default. Off, they are not brought, and what was brought is taken out at the
+  account's next start, except a tool you changed in that account.
+- **Rights.** Network access and extra writable folders from your own settings
+  (`sandbox_workspace_write`) count in an added account's *Standard*,
+  *Approve for me* and *Auto* tabs, and on *Default* a tab there also follows
+  the sandbox and approval choice of your own settings, full access included.
+- A code review, Sentinel's analysis and an Insights report do not read
+  `config.toml`.
+- **Instructions.** Before each Codex run on an added account on this computer
+  the app copies your `AGENTS.md` (`AGENTS.override.md` when you have one
+  with text in it) into the account's folder, unless the account has one of
+  its own. On a machine you added, the account there uses that machine's
+  `AGENTS.md`, not an `AGENTS.override.md` there.
+- When a file cannot be read, or a tool was left out, the account's details
+  say so.
 
 ### Sign-in recovery
 
@@ -1255,7 +1386,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
   be installed and signed in on the machine, and its last Check must have found
   it. The reply's last line names the machine, the model and the effort. An
-  arm64 machine, a Mac or a Windows machine refuses with a reason until it is
+  arm64 machine, a Mac or a Windows machine is not offered the review until it is
   proven there. A Codex session through the session helper on such
   a machine can ask for a Claude review the same way: it runs there, on the
   machine's own Claude Code sign-in, when its last Check found Claude Code.
@@ -1283,13 +1414,18 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   helper cannot take a Codex config, nothing starts and the tab says what to
   change. See the Feature Guide's known issues (Codex on another machine) for
   what it has so far and the workarounds.
+- **Hooks in your own Codex settings do not run in an account you added.**
+  The app leaves them out of the account's settings, because they are programs
+  that run by themselves. Put them in that account's own `config.toml` (its
+  folder is under `codex-realms/` in the app's resources folder); Codex asks
+  you to review them.
 - **Codex asks you to review the app's hooks.** The first Codex session on an
   account opens on Codex's own *Hooks need review* screen; choose *Trust all
   and continue*. On a Linux machine through the session helper it asks for
   each account there, and again for the first session after an app update
   brings a new session helper to that machine. Without them the session works,
-  but the attention dot does not light up for Codex's approvals or finished
-  turns, and on a machine its status line stays empty and Restart may not carry
+  but the attention dot does not light up for Codex's approvals, questions or
+  finished turns, and on a machine its status line stays empty and Restart may not carry
   on with its conversation (see the Feature Guide's known issues for what the
   hooks send and how to trust them later). Codex may also offer a newer model
   in an account's first session: *Try new model* moves the session to it, and
@@ -1351,11 +1487,11 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   command Codex started in the background still runs. Close the tab: that ends
   the command too.
 
-## Logs & transcript viewer
+## Transcripts viewer
 
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
-folder. The **Logs** tab is a
+folder. The **Transcripts** tab (called Logs before 2.1.3) is a
 list of conversations with a chat-style transcript viewer and search beside it.
 A conversation that was resumed into a new file is one conversation, and the
 copy is hidden. A conversation is called by the name
@@ -1371,15 +1507,18 @@ it was resumed and a line for each new day; click a tick to jump to it. Search
 (press **/** to put the cursor in the field) shows its matches in the list, with
 the word marked; they stay until you clear the field. **More** on the page has
 **Export all** (one Markdown file for each conversation, in a folder you pick,
-never over a file already there), **Logging settings** (opens Settings, General,
-at the Logs group) and **Delete all**, and **More** on an open
+never over a file already there), **Transcripts settings** (opens Settings, General,
+at the Transcripts group) and **Delete all**, and **More** on an open
 conversation has **Rename** (the title becomes a field; an empty name puts the
 title back), **Open project folder** (on a Mac, one that may be a bundle is
 shown in Finder), **Open in Tokenomics** and **Delete**,
 which is off while the conversation is live; both Deletes ask first, and delete
 the app's index only, never the conversation's own files. The first start after an update that
 changes how conversations are kept builds them once, in the background, with
-grey bars in the list until it ends.
+a moving line and the words Building list in the list until it ends, with how far it has come (for example
+339 of 1,380 sessions). If the process that keeps the list stops answering, the list, a session's Transcripts
+pane and the Size line in Settings say **Transcripts not answering** with **Restart**, and Services says
+**Not answering**; Restart starts it again and the page reads again by itself.
 
 The head of an open conversation says where it ran (its project, machine,
 harness, account and when). The chips under it, **Messages**, **Tools** and
@@ -1389,7 +1528,7 @@ with its count; beside them are its
 prompts, replies, hours of work and runs, and its cost when Tokenomics has it.
 **Chat** and **Plain**, beside **More**, draw the messages as chat or as one
 line of text each (the time, who and the words); the line at the top stays
-where it was when you switch, and your choice is kept. A session's Logs pane
+where it was when you switch, and your choice is kept. A session's Transcripts pane
 opens the conversation of its tab, drawn the same way. A long conversation
 loads older and newer pages as you scroll, or when you press **Older** or
 **Newer**.
@@ -1409,22 +1548,22 @@ conversation as **Markdown** or **JSON** through the save dialog, or **Copy
 text** copies exactly what Plain shows; an export takes the place of a file
 only when it is whole, and the page keeps answering while an
 export runs. **Export all**, in the page's More, writes a Markdown file for
-each conversation into a new folder named Logs and the day, inside the folder
+each conversation into a new folder named Transcripts and the day, inside the folder
 you pick, says **Exporting** while it works, then how many it saved and how
 many failed. A word that says a press did not do what it said (**Failed**,
 **Gone**) is red and stays until your next press or until you dismiss it.
 
-Logs follows a running conversation live only while a Logs view is on screen,
-the Logs tab or a session's Logs pane. With none on screen the app reads a
+Transcripts follows a running conversation live only while a Transcripts view is on screen,
+the Transcripts tab or a session's Transcripts pane. With none on screen the app reads a
 running session's transcript about once a minute, and a view that opens catches
 up, so a conversation can trail by up to a minute until then. A session on
-another machine is not read: its Logs pane says the machine's name over
+another machine is not read: its Transcripts pane says the machine's name over
 **Not read**.
 
-**Logging** (Settings, General, in the Logs group after Sentinel, or one saved
+**Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
 too; turning it on applies to sessions started after, and after a start with
-Logging off it takes effect once you restart the app (until then the Logs page
+Indexing off it takes effect once you restart the app (until then the Transcripts page
 says *Could not load*). What a session writes
 while indexing is off is never indexed, and a conversation a session resumes
 carries on in the index where it left off, for Claude and Codex alike. The same
@@ -1435,14 +1574,14 @@ which gives the index's unused room back to the drive and says how much it
 freed, or says **Not enough room** with how much it needs, and **Delete all**,
 which removes everything from the index, after a dialog, but what a running
 session has written since its tab, or the app, last started: a live conversation
-that was resumed loses its earlier part from Logs.
+that was resumed loses its earlier part from Transcripts.
 A row is shown for the assistants you use.
-With **Logging** off the group keeps only Logging and Size, with Reclaim space and
-Delete all: the Logs page cannot be opened then. They work when Logging is on, or
-was turned off during the same run. After the app is started with Logging off there
+With **Indexing** off the group keeps only Indexing and Size, with Reclaim space and
+Delete all: the Transcripts page cannot be opened then. They work when Indexing is on, or
+was turned off during the same run. After the app is started with Indexing off there
 is no index to open, so Size is read from the stored index files, **Reclaim space**
 is not shown (nothing is open to compact), and Delete all removes those files
-without turning Logging on or restarting.
+without turning Indexing on or restarting.
 
 **Keep for** (same group) removes the conversations older than 1 year, 90 days
 or 30 days from the index; **Forever**, the default, removes none. Choosing a
@@ -1469,7 +1608,7 @@ the drive letter in upper case). For a folder typed in another mix of upper
 and lower case than it has on disk, with a lower-case drive letter, or by its
 short 8.3 name, CCC can look for the session's conversation in another folder
 than Claude Code writes it to, so a restored tab may not reopen its own
-conversation, and with the app's hooks and status line off the Logs page may
+conversation, and with the app's hooks and status line off the Transcripts page may
 not show it. The conversation itself stays in Claude Code's files.
 
 ### Codex usage
@@ -1555,7 +1694,7 @@ prompt** and **Copy output**.
 ## Best practices
 
 - **Name every long-lived session** (`F2`). It pays off in the tab strip, the
-  window picker, and the logs tab weeks later.
+  window picker, and the Transcripts tab weeks later.
 - **One config per project/role**, then spin up sessions as needed — don't create
   a new config for every run.
 - **Keep configs as stable templates.** Rename the *session* for per-window work;

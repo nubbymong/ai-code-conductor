@@ -5,9 +5,10 @@
 // no error on either side (VM functional test, 2026-08-13: a canvas_render
 // whose reply never came; the #435 stale-transport 404 is the same storm's
 // other face). This pins that the listening server runs with the per-request
-// clock OFF — a real listen on an ephemeral port, not a mock.
+// clock OFF — a real listen on a loopback port, not a mock.
 
 import { describe, it, expect, vi, afterAll } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as http from 'http'
 
 vi.mock('../../../src/main/vision-manager', () => ({
@@ -41,15 +42,16 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 
 const server = await import('../../../src/main/conductor-mcp-server')
 
+const nextPort = mcpTestPorts('conductor-mcp-sse-timeout')
+
 afterAll(() => {
   server.stopMcpServer()
 })
 
 describe('conductor MCP server SSE viability', () => {
   it('listens with requestTimeout disabled so an SSE stream can outlive 300 s', async () => {
-    // Its own range, below 32768 where Linux's outgoing ports start: no other MCP test or outgoing socket takes it.
-    const port = 29000 + Math.floor(Math.random() * 1000)
-    await server.startMcpServer(port, () => null)
+    // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+    const port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
     expect(server.isMcpServerRunning()).toBe(true)
 
     // The property under test, read from a live probe of our own: a plain

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "811e5e9af2f0f8ba4961da57268b33fe579b0b8f6bb63223208d7168a24c7001",
-  "manifestHead": "e5ddfb742bcc2c2beed930c33f98bc3b0bf523fa",
+  "manifestPathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
+  "manifestHead": "c59d9b38928d7e96693a0e64a053defb77de56d6",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -88,6 +88,11 @@
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.1-beta.2 batch added a group: git is started by its absolute path from the first absolute PATH folder that has it, with no shell, no current-folder lookup, no pager and no fsmonitor, on Windows, macOS and Linux; with no git in PATH's absolute folders the run rejects and nothing starts; a git log shows no signatures whatever the repository's own settings say; a non-zero exit still rejects with git's own message; the existing cases are kept; tests/unit/github/repo-detector.test.ts"
     },
     {
+      "path": "tests/unit/github/ssh-repo-detector.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 deleted this baseline test with src/main/github/session/ssh-repo-detector.ts, which nothing imported: a session on another machine is read nowhere on this computer, and its git is read where it runs or not at all (tests/unit/main/github-remote-guard.test.ts)"
+    },
+    {
       "path": "tests/unit/insights-catalogue-write.test.ts",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.1-beta.2 batch renamed two cases to add that start-up goes on when the catalogue cannot be written; the existing cases are kept; tests/unit/insights-catalogue-write.test.ts"
@@ -129,8 +134,8 @@
     },
     {
       "path": "tests/unit/main/check-detached-live-destination.test.ts",
-      "disposition": "replace",
-      "evidence": "2.1.3-beta.40 (WP1.33 mapping, not a WP1 change): one case renamed, a session the registry does not know is unverified and nothing is probed; tests/unit/main/check-detached-live-destination.test.ts, tests/unit/main/check-detached-live-helper.test.ts"
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.40 (WP1.33 mapping, not a WP1 change): one case renamed, a session the registry does not know is unverified and nothing is probed; 2.1.3-beta.42 (REACH41 PR 5) deleted this test with the window's ssh:checkDetachedLive door, which it read; the deleted doors are held by tests/unit/main/reach-cards-doors-gone.test.ts and the card's states and presses by tests/unit/renderer/left-running-cards.test.tsx (2.1.3-beta.42, REACH41 PR 7 renamed this file with the group: it was remote-resumable-cards.test.tsx)"
     },
     {
       "path": "tests/unit/main/claude-cli-probe.test.ts",
@@ -175,12 +180,17 @@
     {
       "path": "tests/unit/main/ssh-liveness-tmux-candidates.test.ts",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only, held by tests/unit/main/check-detached-live-helper.test.ts"
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only; 2.1.3-beta.42 (REACH41 PR 5): whether a left session still runs is asked of the machine's one owner of tries only (its look, in list mode), and the window asks nothing; held by tests/unit/remote-helper/reach-cards.test.ts, and the deleted doors by tests/unit/main/reach-cards-doors-gone.test.ts"
     },
     {
       "path": "tests/unit/main/ssh-liveness.test.ts",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only, held by tests/unit/main/check-detached-live-helper.test.ts"
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe; whether a left session still runs is asked of the session helper only; 2.1.3-beta.42 (REACH41 PR 5): whether a left session still runs is asked of the machine's one owner of tries only (its look, in list mode), and the window asks nothing; held by tests/unit/remote-helper/reach-cards.test.ts, and the deleted doors by tests/unit/main/reach-cards-doors-gone.test.ts"
+    },
+    {
+      "path": "tests/unit/main/ssh-ping-host-scope.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the window's ssh:pingHost door, which it read; the card's states and presses are proved in tests/unit/renderer/left-running-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts (2.1.3-beta.42, REACH41 PR 7 renamed this file with the group: it was remote-resumable-cards.test.tsx)"
     },
     {
       "path": "tests/unit/main/watchdog/watchdog-throttle-silence.test.ts",
@@ -318,6 +328,21 @@
       "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch made the MCP server a row read from the snapshot, so the fixed-text case was replaced and the watchdog card case renamed (it runs in-process), and cases were added for the MCP row, stopped rows, a Tokenomics restart, the counters each card shows, a row's measured cost, a hooks row that fell back to the main process, a row with no child up showing a dash for PID and Uptime, and the panel scrolling inside the window; the other cases are kept; tests/unit/renderer/conductor-services-panel.test.tsx; 2.1.3-beta.4 PR 5: the Tokenomics card now shows its worker's PID, so three cases changed in their bodies (the counters each card shows, the Tokenomics card, a row with no child up) and their names are kept; tests/unit/renderer/conductor-services-panel.test.tsx"
     },
     {
+      "path": "tests/unit/renderer/detached-liveness-store.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's liveness store, which probed each card at open, at focus and at a click; the card's states and presses are proved in tests/unit/renderer/left-running-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts (2.1.3-beta.42, REACH41 PR 7 renamed this file with the group: it was remote-resumable-cards.test.tsx)"
+    },
+    {
+      "path": "tests/unit/renderer/detached-remotes-liveness.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's card liveness rules, which main's view of the cards replaces; the card's states and presses are proved in tests/unit/renderer/left-running-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts (2.1.3-beta.42, REACH41 PR 7 renamed this file with the group: it was remote-resumable-cards.test.tsx)"
+    },
+    {
+      "path": "tests/unit/renderer/host-ping-scheduler.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's host ping scheduler, which pinged each machine on a timer; the card's states and presses are proved in tests/unit/renderer/left-running-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts (2.1.3-beta.42, REACH41 PR 7 renamed this file with the group: it was remote-resumable-cards.test.tsx)"
+    },
+    {
       "path": "tests/unit/renderer/logs-slot-key.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with src/renderer/components/logs/slot-key.ts, the key of a session's slot in the Logs tree; the page lists conversations by their own id, held by tests/unit/renderer/global-logs-view.test.tsx, and the conversation a session is in is answered by the index, held by tests/unit/logging/transcripts-db.native.test.ts (the conversation of the session's latest run), and passed on by the logs channel, held by tests/unit/main/logs2-ipc-handlers.test.ts"
@@ -326,6 +351,11 @@
       "path": "tests/unit/renderer/logs/timeline-rail.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the timeline rail of every turn (src/renderer/components/logs/TimelineRail.tsx); in its place the outline has a mark for each prompt and each resume, their places, the match marks, the band of what is on screen and the jumps held by tests/unit/renderer/logs/outline.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 7) renamed this baseline test with the group (Remote Resumable is Left running); its cases are the cases of tests/unit/renderer/left-running-section.test.tsx, whose ledger row carries the history"
     },
     {
       "path": "tests/unit/renderer/session-dialog-multi-spawn.test.tsx",
@@ -675,6 +705,16 @@
       "disposition": "added",
       "evidence": "WP2 plan document: maps each planned Codex adapter test (tests/wp1/cli-discovery.test.ts and siblings) to its requirement; no Codex code path (WP1.70); WP2 P3 usage track MP8 (ADR-022): residuals (window focus, switch-off, status check) and the VM step owed (WP1.70); WP2 P3 usage track MP7 round-1 review fixes (ADR-022): the status-check residual restated for the sign-in lock, and the helper version owed to the VM step (WP1.70); WP2 P3 usage track MP9: the Codex re-read deviation and residuals (WP1.70); WP2 P3 usage track MP8 round 2 (VM walk and review fixes; ADR-022): the focus residual resolved, and a residual for the model catalogue the helper still refetches (WP1.70); WP2 P3 usage track MP10: the whole-session attribution residual (WP1.70); WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): the downgrade and linked-folder fixes, the downgrade residual, and the decisions owed to MP12 (WP1.70); WP2 P3 usage track MP11: the no-price and provider-split decision (WP1.70); WP2 P3 usage track MP8 round 3 and MP10 round 1: what a read contacts and why no flag is used, the privacy wording owed to MP13, and the path rule for Claude attribution (WP1.70); WP2 P3 usage track MP12: the decisions for the page resolved, and the VM screenshots owed (WP1.70); WP2 P3 usage track MP11 round 1 (review fixes) and the MP9 lens B nits: the unpriced list over the range, the folders named once the registry is read, and the residual for a build from before #307 (WP1.70); WP2 P3 usage track MP10 round 1 and MP12 round 1 (review fixes): the profile folder the attribution matches, and the account-sorting notice shortened for the owner screenshot review (WP1.70); WP2 P3 usage track MP9 (defect 4 follow-up): the counting state of the account-sorting notice (WP1.70); WP2 P3 usage track records: the usage screenshots done and approved, and the approved copy the mockup does not draw (WP1.70); WP2 PR 4 final review nits: the departures note says what NoDefaultCurrentDirectoryInExePath=1 sets (WP1.70); docs/wp1/evidence/ci-matrix.md",
       "note": "plan text, not a user-facing claim"
+    },
+    {
+      "path": "helper/Cargo.toml",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 helper version 0.5.0: the crate manifest's note of what each version brought first names Codex for 0.5.0 (a session's status carries its mode and is read on Windows too); comment-level mention only, no Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "the helper's Cargo.toml; names Codex in its note on helper 0.5.0"
     },
     {
       "path": "helper/README.md",
@@ -1830,6 +1870,16 @@
       "note": "measures whether the macOS pasteboard can be written and read over SSH with and without a desktop login, for Claude Code and Codex image paste"
     },
     {
+      "path": "helper/probes/b41-wsl-setup.sh",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the set-up script of the Windows-to-WSL probe job in ci.yml (an ssh server, an account and the two assistants unpacked inside a throwaway distribution on a CI runner); dispatch-only, never shipped; no legacy Codex code path; its only mention of Codex is the path of the unpacked binary (WP1.68); tests/unit/scripts/remote-helper-e2e-job.test.ts",
+      "note": "names Codex as one of the two assistants it unpacks and the path it writes down"
+    },
+    {
       "path": "helper/probes/c7-scenarios.json",
       "predicates": [
         "P14"
@@ -1869,6 +1919,16 @@
       "disposition": "added",
       "evidence": "ADR-030 probe P11 (2.1.3-beta.16 section X1): a measurement, on the Windows test machine, of whether Claude Code and Codex attach an image from an inserted path as a bracketed paste and as typed text; never shipped and never run in CI; no legacy Codex code path; listed in the repository-wide legacy Codex manifest, zero unmatched at the merge gate (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
       "note": "the P11 driver; runs a Codex CLI in a fresh environment whose CODEX_HOME is the probe's own temporary folder"
+    },
+    {
+      "path": "helper/probes/p11-tool-server.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "ADR-030 probe P11, 2.1.3-beta.42 CTRL42 PR 1: a small tool server of the conformance test's own, which the real CLI is given so that it can ask to approve a tool; never shipped; no legacy Codex code path (WP1.67), tests/wp1/legacy-codex-gate.test.ts",
+      "note": "used by tests/integration/codex-real-cli-conformance.test.ts only"
     },
     {
       "path": "helper/probes/p18-stand-in.cjs",
@@ -2037,6 +2097,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 3: the library lists the codex_status module (WP1.68); helper/src/codex_status.rs (its cargo tests and the helper status integration test, a_codex_hook_event_posts_the_status_from_its_session_file), tests/unit/providers/codex/remote-signals.test.ts",
       "note": ""
+    },
+    {
+      "path": "helper/src/picture.rs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 1 (issue 813): the helper's one picture request (prepare, ready, turn, deliver per system); new code whose only mention of Codex is a comment on the reader value that says the assistant reads the system's clipboard itself, with no legacy Codex code path (WP1.68); helper/src/picture.rs unit tests and helper/tests (cargo test), tests/unit/main/session-helper-protocol.test.ts",
+      "note": "P14: one doc comment on the clipboard reader names Codex as the assistant that reads it"
     },
     {
       "path": "helper/src/serve.rs",
@@ -2503,6 +2573,8 @@
       "category": "OTHER",
       "disposition": "replace",
       "evidence": "comment-level mention only, no Codex code path; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 3 P3.10: (row 47) a Codex session's hook events drive its attention dot as Claude's Notification events do: an approval request raises it, a turn's end raises it after Claude's 60 s idle wait unless a prompt or tool came meanwhile (and only while the tab is still a Codex session), a prompt or tool clears it; the provider comes from main's PTY record, not the payload; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): an approval's own PreToolUse, landing second, never clears its raise (V1); the idle mark dropped with its run (Q1) and fed to the notification rules as Claude's idle_prompt is (S5); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): an approval that came before its own call takes that call's tool_use_id, and another call of the turn clears nothing while it waits; one that came after its own call takes nothing (R3); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): an open call counts as the approval's own only when its PreToolUse came within 3 s before the request, so a previous call's late PostToolUse or a stale open call no longer clears a real raise (F1); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): an approval request after its own call's PreToolUse keeps that call, so another call's PostToolUse leaves the dot up; tests/unit/main/attention-source-codex.test.ts",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package (SessionProvider.attentionHooks), so the file no longer names Codex; tests/unit/main/attention-rule.test.ts, tests/unit/main/attention-source-codex.test.ts",
       "note": ""
     },
     {
@@ -2534,6 +2606,16 @@
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.1 (row 51): a Codex session's marker answers later through the submit primitive; one not delivered is reported with the canvas it was filed on (WP1.68); tests/unit/main/canvas-marker-codex-delivery.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.68); tests/unit/main/canvas-marker-codex-delivery.test.ts",
       "note": ""
+    },
+    {
+      "path": "src/main/canvas/canvas-plugin-text.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "WP1.33 (the text's own mapping, comment-level mention only, no Codex code path, as canvas-plugin.ts it came from); 2.1.3-beta.42 lane PARI42 PR 6 (D45): the canvas plugin's file texts (plugin.json and the three skills), moved here from canvas-plugin.ts with no change of byte so that a session on another machine is given the same files as a local one; tests/unit/main/canvas-plugin-text.test.ts pins each text by SHA-256 against the text canvas-plugin.ts wrote before. The one mention is the file name plan-codex-ingest.html in the plan skill's guidance text.",
+      "note": "P14: a file name in a skill text; created by PARI42 PR 6, no Codex code in it"
     },
     {
       "path": "src/main/canvas/canvas-plugin.ts",
@@ -2685,17 +2767,6 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.10 round 4 module (src/main/codex-hook-folders.ts): when the Codex hook folders are prepared: after first paint and when Codex is switched on, only while Codex is on, and before a local Codex launch, which waits for them at most 5 s (WP1.68); tests/unit/main/codex-hook-folders.test.ts, tests/unit/main/pty-spawn-provider-off.test.ts; WP2 PR 3 P3.10 round 5 (any folder name; names ending in a dot or a space; a failed preparation waits; the launch wait) (WP1.68): a launch before the wiring waits for it within the same bound; tests/unit/main/codex-hook-folders.test.ts; WP2 PR 3 fixer 9 (gate 3, quality item 1, row 63): the header says a launch with nothing wired waits for the wiring within its bound, then resolves false (comment only) (WP1.68); tests/unit/main/codex-hook-folders.test.ts",
       "note": "created by WP2 PR 3 P3.10 round 4"
-    },
-    {
-      "path": "src/main/codex-idle-attention.ts",
-      "predicates": [
-        "P01",
-        "P14"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.10 round 1 module (src/main/codex-idle-attention.ts): what the attention source keeps per Codex session between its hook events, the pending 60 s idle mark and the approval request the dot is raised for, with the call that drops both when the session's run ends, restarts or moves (Q1, V1) (WP1.68); tests/unit/main/attention-source-codex.test.ts, tests/unit/main/pty-codex-hooks.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): the approval's call id and each session's open call (R3); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): the open call keeps when the gateway received its PreToolUse (F1); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): the pending approval keeps the paired call's id; tests/unit/main/attention-source-codex.test.ts",
-      "note": "created by WP2 PR 3 P3.10 round 1; a leaf module with no imports"
     },
     {
       "path": "src/main/codex-review-mcp-tool.ts",
@@ -3502,17 +3573,6 @@
       "note": ""
     },
     {
-      "path": "src/main/providers/codex/conductor-tools.ts",
-      "predicates": [
-        "P01",
-        "P14"
-      ],
-      "category": "REVIEW-MCP",
-      "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.1/P4.2 module: the conductor tools a Codex connection is offered, by switch, read by spawn.ts's per-preset approvals (WP1.68); tests/unit/main/conductor-mcp-provider-binding.test.ts, tests/unit/providers/codex/spawn-canvas.test.ts",
-      "note": ""
-    },
-    {
       "path": "src/main/providers/codex/conversation-carry.ts",
       "predicates": [
         "P01",
@@ -3667,13 +3727,36 @@
       "note": "created by WP2 PR 3 P3.9; reached from the package entry point (setup.modelCatalogue)"
     },
     {
+      "path": "src/main/providers/codex/no-reading-deadline.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 6 (D35): a new file in the Codex package that holds one constant, the wait after which a session with no claimed rollout (local) or no status line (on a machine) is told that no limits are coming; the local tail (telemetry.ts, WP1.68) takes its 30 seconds from it, unchanged in value, and the package's remote launch names it; tests/unit/remote-helper/remote-no-reading.test.ts pins both",
+      "note": "P01 and P14: the file name and one mention; created by PARI42 PR 6, a constant and no logic"
+    },
+    {
+      "path": "src/main/providers/codex/over-ssh-env.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854, ADR-069): a new file in the Codex package that holds one function, the variable its launch on a machine sets (SSH_TTY) so that Codex sends what it copies to the terminal; the package's remote launch merges it, a sign-in there and a local start are as before (WP1.68); tests/unit/providers/codex/remote-launch.test.ts, tests/integration/codex-right-press.test.ts",
+      "note": "P01 and P14: the file name and its mentions of Codex; one variable and no logic, no process"
+    },
+    {
       "path": "src/main/providers/codex/permissions.ts",
       "predicates": [
-        "P01"
+        "P01",
+        "P14"
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP1.68 PTY launch flags UNCHANGED; tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 1 (row 69, parity with Claude's Plan mode launch option): a plan preset launches with the standard preset's sandbox and approvals, no flag of its own; the four existing presets are unchanged (WP1.68); tests/unit/providers/codex/spawn.test.ts, tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 2 (row 69): the plan preset launches read-only, as read-only does (WP1.68); tests/unit/providers/codex/spawn.test.ts",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP1.68 PTY launch flags UNCHANGED; tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 1 (row 69, parity with Claude's Plan mode launch option): a plan preset launches with the standard preset's sandbox and approvals, no flag of its own; the four existing presets are unchanged (WP1.68); tests/unit/providers/codex/spawn.test.ts, tests/unit/providers/codex/permissions.test.ts; WP2 PR 3 P3.8 round 2 (row 69): the plan preset launches read-only, as read-only does (WP1.68); tests/unit/providers/codex/spawn.test.ts; 2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): Default gives no sandbox or approval value, and each named choice its reviewer (WP1.68); tests/unit/providers/codex/permissions.test.ts",
       "note": "re-dispositioned in WP2 PR 3 P3.8 round 1 (was retain)"
     },
     {
@@ -3796,6 +3879,17 @@
       "note": "created by WP2 commit 5a; replaces the legacy runCodexStreaming review path"
     },
     {
+      "path": "src/main/providers/codex/rights.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the Codex package's one reading of what a record says the session may do, for the tab's mode, Insights and the real-CLI cases (WP1.68); tests/unit/providers/codex/rights.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/main/providers/codex/rollout-lookup.ts",
       "predicates": [
         "P01",
@@ -3839,6 +3933,17 @@
       "category": "LAUNCH",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) module: main's bounded headless pane of each Codex run, one submission at a time (WP1.68); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 lane A round 2 (9e200c0a, the provider port; no behaviour change): the pane takes the Watchdog's CSI clamp from its caller and refuses to open without one, so it no longer reaches the Claude package (WP1.55); tests/unit/main/codex-session-screen.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.55); tests/unit/main/codex-session-screen.test.ts; 2.1.3-beta.17 section C6: the image rule (pasteImageIntoCodexComposer: wait for the ready, empty composer, the path as a bracketed paste, Codex's placeholder read, the sentence through the submit primitive read past the placeholder, Enter; Ctrl+U take-back only of its own paste) and its driver submitCodexImage, on the same per-run chain as submitCodexText (onRun) (WP1.68); codex-image-paste.test.ts (deleted in 2.1.3-beta.22 with the path route), codex-session-screen-image.test.ts (deleted in 2.1.3-beta.22 with the path route); 2.1.3-beta.21 phase 2 (ADR-032): the clipboard paste rule (pasteClipboardIntoCodexComposer: the ready, empty composer for a press from outside the terminal, the key as one write, Codex's placeholder, the sentence through the submit primitive past it; no path and no take-back) and its driver submitCodexClipboard on the same per-run chain (onRun); the path rule unchanged (WP1.68); tests/unit/main/codex-clipboard-paste.test.ts, path-route-doors-frozen.test.ts (deleted in 2.1.3-beta.22 with the path route); 2.1.3-beta.23: the clipboard paste rule's `typed` variable and wrapped write, kept only to feed codexScreenPastPlaceholder's removed take-back case, removed; the screen past the placeholder takes the session's models third; on one screen not recorded (the placeholder gone, the whole sentence on a row under an empty composer row) the rule no longer presses Enter and answers sentence-not-sent (WP1.68); tests/unit/main/codex-clipboard-paste.test.ts, tests/unit/shared/codex-image-screen.test.ts",
+      "note": ""
+    },
+    {
+      "path": "src/main/providers/codex/settings.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.42 (#846): the Codex settings part (ADR-068), which keys of the user's own config.toml an added account takes and how they are merged into its file; reached only through the package's declaration, with no legacy Codex code path (WP1.68); tests/unit/providers/codex/settings.test.ts",
       "note": ""
     },
     {
@@ -4233,16 +4338,6 @@
       "note": "comment and log text only"
     },
     {
-      "path": "src/main/session-helper/protocol.ts",
-      "predicates": [
-        "P14"
-      ],
-      "category": "LAUNCH",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.25 plan phase 5 (ADR-032 R4): the `wayland` capability, the term.launch field and the term.launched answer words (WAYLAND_CAP, WAYLAND_ANSWERS, readWaylandAnswer, WAYLAND_SET_ENV_RE), as docs/remote/helper-protocol.md section 15 sets them; no provider name is compared (WP1.68); tests/unit/remote-helper/remote-codex-paste.test.ts",
-      "note": "P14: comments naming Codex as the CLI that reads pictures through the socket"
-    },
-    {
       "path": "src/main/session-input/enter-delay.ts",
       "predicates": [
         "P14"
@@ -4251,6 +4346,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.19 section 6.2: its comments say the Codex package's run screen reads PROMPT_ENTER_DELAY_MS too, as the wait its held terminals' queued lone Enter keeps; the module holds that constant only (WP1.68); tests/unit/main/session-helper-enter-wait.test.ts",
       "note": "comment text only"
+    },
+    {
+      "path": "src/main/session-input/first-command.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 4 (issues 847, 853): the one rule for a launch's command for the CLI's first ready prompt, here and on another machine, and why it was not sent (WP1.68); tests/unit/main/codex-ask-carrier.test.ts, tests/unit/remote-helper/remote-codex-typing.test.ts",
+      "note": "created by CTRL42 PR 4"
     },
     {
       "path": "src/main/session-input/index.ts",
@@ -4870,7 +4975,6 @@
       "path": "src/renderer/components/SessionStatusStrip.tsx",
       "predicates": [
         "P05",
-        "P07",
         "P11"
       ],
       "category": "UI-ONLY",
@@ -5359,16 +5463,6 @@
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
-      "path": "src/renderer/components/sidebar/RemoteResumableSection.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "no account/auth/setup logic; its Codex mentions (two comments) are unchanged; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); since the base, and neither of them Codex code: the WP2 final fixes changed the retargeted dialog's kill-session hint to the exact, quoted tmux target the app creates, and the WP2 T24 fix makes Remove send End without waiting for it (End goes out before the card is dropped) and routes End's result to the End notice (tests/unit/renderer/remote-resumable-section.test.tsx)",
-      "note": ""
-    },
-    {
       "path": "src/renderer/components/sidebar/SessionContextMenu.tsx",
       "predicates": [
         "P05",
@@ -5573,7 +5667,7 @@
       "category": "UI-ONLY",
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.8 round 1 (rows 41, 61, 69) module (src/renderer/lib/codexComposer.ts): every command the app types into a Codex session (Compact's /compact, the model pill's /model, Plan mode's /plan) goes through one gate: typed only into Codex's ready, empty composer as the terminal's live screen shows it (the footer on the last line, the composer above it, no blocking prompt), Enter 300 ms later only in the same run and only when the composer holds exactly that command, else nothing typed and a reason; a bounded wait for Plan mode (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 2 (rows 41, 61, 69): the footer is anchored to a Codex level after the model (the session's launch model, codexOptions.model, or a listed one), approval requests block, only the two dim placeholders read as empty, the Enter needs the command typed with nothing in the way, one command per session is pending at a time, and Plan mode types only into the first ready prompt (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 3 (row 69): Codex's start-up MCP row reads as still starting; a withheld command is erased (the app's own characters only); Plan mode tries again and names the real reason; the Plan mode reading comes only from the footer under the composer (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 4 (row 69): the erase reads the screen again one poll later first; the start-up row counts only in its place and during the run's start-up; the Plan mode segment is held to Codex's right edge (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 5 (row 69): the runs past their start-up are kept one per session (its latest), a session seen with no live run let go, at most 256 (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.10: the pure screen reading moved byte-identically to src/shared/codex-screen.ts (re-exported here) so main's Watchdog uses the same reading; Codex's hook review screens read as blocking (WP1.68); tests/unit/renderer/codex-screen-hooks-review.test.ts, tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.15 (row 70): sendImagePathToCodex types the Alt+V line naming a saved image (ASCII, CODEX_IMAGE_LINE) through typeIntoCodexComposer and reports why it was not sent (WP1.68); the renderer's codex-image-paste.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): typeIntoCodexComposer takes a wrapped option, used only for the Alt+V image line, which is then read over the composer rows Codex wraps it onto (codexTextTyped); the renderer's codex-image-paste.test.ts; 2.1.3-beta.17 section C6: sendImagePathToCodex takes the line's words from its caller (the Snap sentence too) and, for a composer holding an image main pasted and left there, says the image is at the prompt and types nothing (WP1.68); the renderer's codex-image-paste.test.ts; 2.1.3-beta.22 (ADR-032): sendImagePathToCodex, its notes (CODEX_IMAGE_LINE, IMAGE_TYPED_NOT_SENT, IMAGE_TAKEN_BACK, IMAGE_BEHIND_QUESTION, IMAGE_AT_PROMPT) and typeIntoCodexComposer's `wrapped` option, which only it used, deleted with the path route; codexTextTyped's wrapped reading stays in src/shared/codex-screen.ts for main's submit primitive (WP1.68); tests/unit/main/path-route-deleted.test.ts, tests/unit/shared/codex-text-typed-wrap.test.ts, tests/unit/renderer/codex-composer.test.ts",
-      "note": "created by WP2 PR 3 P3.8 round 1; renderer only, writes constants through writeSessionInput"
+      "note": "created by WP2 PR 3 P3.8 round 1; renderer only, writes constants through writeSessionInput 2.1.3-beta.42 CTRL42 PR 4 (#853): the window's typing described above went; main types (composer-submit.ts). The module keeps the footer reading, the next start's choices, main's answer in words and the Plan mode note."
     },
     {
       "path": "src/renderer/lib/command-upgrade.ts",
@@ -5615,6 +5709,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 module (src/renderer/lib/remoteProgramRestart.ts): Restart Claude Code (or Codex) on its machine, main first then the tab's Restart with its partner kept; the CLI's name is the descriptor's remoteSignInWords.cli and the update rule the descriptor's updateInstalledOnScreen (Codex gives none), so no provider name is compared. No legacy Codex surface (WP1.68); tests/unit/renderer/remote-restart-control.test.tsx",
       "note": "renderer presentation; pure but for the window door"
+    },
+    {
+      "path": "src/renderer/lib/restartControl.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#857): the Tell session note asks to stop background agents and commands, for every assistant, and only a comment names one (Codex's background terminals, which the descriptor's backgroundTasksOnScreen counts); no provider name is compared. No legacy Codex surface (WP1.68); tests/unit/renderer/restart-control.test.ts",
+      "note": "renderer presentation"
     },
     {
       "path": "src/renderer/lib/session-capabilities.ts",
@@ -5975,6 +6079,29 @@
       "note": "2.1.3-beta.39: also matches P07 from its own options block, the second harness's config-form member for the config editor (ADR-056)"
     },
     {
+      "path": "src/renderer/providers/codex/mode.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the Codex package's mode control: what the strip's mode pill reads from the conversation's record and what a pick types or saves (WP1.68); tests/unit/renderer/strip-mode-control.test.ts",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/providers/codex/run.ts",
+      "predicates": [
+        "P01",
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the window's Codex package's facts of a live run, for the Model, Effort and mode controls (WP1.68); tests/unit/renderer/strip-mode-control.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/renderer/providers/core/descriptor.ts",
       "predicates": [
         "P11"
@@ -6233,6 +6360,16 @@
       "note": ""
     },
     {
+      "path": "src/renderer/utils/cliSignIn.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 5 (D7, D16, D38): a new renderer helper that says, for the header and the session menu, whether the assistant's CLI is signed in where the session runs (this computer's own state for a session here, the machine's last read of its accounts for a session on a machine); the Codex part reads the same rule as the Claude Code one through the provider's descriptor (WP1.34); tests/unit/renderer/header-cli-sign-in.test.tsx; tests/unit/renderer/cli-sign-in-of.test.ts",
+      "note": "P11: the Codex part's helper and its mentions in comments; created by PARI42 PR 5, renderer presentation only"
+    },
+    {
       "path": "src/renderer/utils/closeDialogText.ts",
       "predicates": [
         "P11"
@@ -6456,6 +6593,16 @@
       "note": ""
     },
     {
+      "path": "src/shared/effort-word.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "TELEMETRY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 7 (src/shared/effort-word.ts): the one bound for an effort word that arrives from a machine, which the remote status mappings of both packages now call (the Codex mapping took 1 to 16 letters, the Claude Code mapping a wider shape); it holds no logic of the package and names no assistant but in a comment; tests/unit/providers/effort-word-bound.test.ts reads the registry and both lists (WP1.68)",
+      "note": "P14: one mention in a comment; created by PARI42 PR 7"
+    },
+    {
       "path": "src/shared/extra-args.ts",
       "predicates": [
         "P07",
@@ -6465,6 +6612,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.11 round 1 module (src/shared/extra-args.ts): the extra CLI arguments rules for both assistants, pure, so the session dialog, the pty:spawn schema, the restore sanitizer and the Codex launch builder read one rule; the shared cap, charset and trailing-backslash guard; the Codex rule refuses every alias the supported CLIs give a refused flag and --worktree (WP1.68, WP1.42); tests/unit/main/codex-extra-args-guard.test.ts, session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts)",
       "note": "created by WP2 PR 3 P3.11 round 1; moved out of sanitize-restored-spawn-options.ts, which re-exports it"
+    },
+    {
+      "path": "src/shared/feature-map/index.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 feature map (lane FMAP, PR 1): NOT_YET.elements counts, per screen file of src/renderer, the sites not on the map yet; six of those files carry the second harness name in their path, and those six paths are the only mentions (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "file names in a count table; no Codex code path, nothing here starts or reads Codex"
     },
     {
       "path": "src/shared/github-types.ts",
@@ -6518,6 +6675,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.12 (rows 31, 32, 65; the fixes from the reviews and the VM checks) module (src/shared/logging-consent-version.ts): the conversation indexing notice version, shared by the renderer notice and the run gate that records a Codex run only once it was seen (WP1.35); tests/unit/logging/should-register-run.test.ts, tests/unit/renderer/logging-consent.test.tsx",
       "note": "created by WP2 PR 3 P3.12 (fixes); a constant"
+    },
+    {
+      "path": "src/shared/machine-setup-rows.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 8 (#814): a new shared module that holds the lane's setup table (what each system needs, by its page kind) and builds the rows, the Works line and the count the Machines page draws for a machine from the readings stage 7 keeps; the two sign-in rows of the table name the second assistant and are never drawn (WP1.34); tests/unit/shared/machine-setup-rows.test.ts; tests/unit/renderer/machines-setup.test.tsx",
+      "note": "P14: the table's two Sign in: Codex rows, which are page kind none and draw nothing; created by MACP41 stage 8, presentation only"
     },
     {
       "path": "src/shared/model-registry.ts",
@@ -6701,8 +6868,19 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "WP2 reconfirm (owner decision 2026-09-26, U1): the real-app upgrade walk: three upgraders from an earlier build with no codexAnswered (Claude only, Codex only, both); the earlier codexEnabled never carries over, No cannot be chosen while Claude Code is off, and closing before answering asks again (WP1.5, WP1.60); runs on the test VM only; tests/e2e/codex-reconfirm-upgrade.spec.ts; docs/wp1/owner-decisions-2026-09-26.md; WP2 P2 review round 1: each absence is asserted only once the app shows uncovered, and every launch sets CODEX_HOME to an empty folder of the run's own, so the VM's ~/.codex is never read (WP1.5); tests/e2e/codex-reconfirm-upgrade.spec.ts; WP2 PR 3 P3.16a main track (WP1.68): launches with the isolated environment (a home inside its data dir); tests/unit/e2e-isolated-env.test.ts",
+      "evidence": "WP2 reconfirm (owner decision 2026-09-26, U1): the real-app upgrade walk: three upgraders from an earlier build with no codexAnswered (Claude only, Codex only, both); the earlier codexEnabled never carries over, No cannot be chosen while Claude Code is off, and closing before answering asks again (WP1.5, WP1.60); 2.1.3-beta.42 (issue 825): the question comes before the release notes, and the spec runs in the Snap e2e job as well as on a test VM; tests/e2e/codex-reconfirm-upgrade.spec.ts; docs/wp1/owner-decisions-2026-09-26.md; WP2 P2 review round 1: each absence is asserted only once the app shows uncovered, and every launch sets CODEX_HOME to an empty folder of the run's own, so the VM's ~/.codex is never read (WP1.5); tests/e2e/codex-reconfirm-upgrade.spec.ts; WP2 PR 3 P3.16a main track (WP1.68): launches with the isolated environment (a home inside its data dir); tests/unit/e2e-isolated-env.test.ts",
       "note": "the P05 hits are its codexEnabled seeds and assertions; the P04 hits set CODEX_HOME to the run's own empty folder (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/codex-right-press.spec.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854): one right click does one thing in a Codex session, in the built app with a fake Codex that tracks the mouse and draws a selection; Codex is the program it drives, with no legacy Codex code path (WP1.68); tests/e2e/codex-right-press.spec.ts",
+      "note": ""
     },
     {
       "path": "tests/e2e/codex-session-creation.spec.ts",
@@ -6747,6 +6925,16 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP1.58: adapted for the WP2 reconfirm (owner decision 2026-09-26): the seed answers the one-time Codex question (codexAnswered), so the release notes still hand over to the resume prompt as this spec pins; nothing else changed; part of the e2e gate (docs/wp1/evidence/mode-matrix.md); tests/e2e/first-launch-whats-new.spec.ts; WP2 PR 3 P3.16a main track (WP1.68): launches with the isolated environment (a home inside its data dir); tests/unit/e2e-isolated-env.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/e2e/helpers/boot-surfaces.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 e2e helper (#840): what an e2e start closes by its own button in place of the Escape presses; two of the surfaces it names are Codex's own (the Codex introduction, the Codex replacement page) (WP1.2); tests/unit/e2e-launch-boot-surfaces.test.ts",
       "note": ""
     },
     {
@@ -6841,6 +7029,16 @@
       "note": "created by the clipboard paste on macOS and Linux; never run on this repo's own computers; P04: the account folder's CODEX_HOME for the CLI it starts"
     },
     {
+      "path": "tests/e2e/remote-app-machine.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the machine check gains E20, one picture pasted by the built app into a Claude Code tab on the machine; two of its comments name the real Claude Code and Codex that tests/live/remote-paste.live.ts runs; no legacy Codex code path (WP1.68); tests/e2e/remote-app-machine.spec.ts",
+      "note": "P13: two comments name the real Codex of the live paste check"
+    },
+    {
       "path": "tests/e2e/session-dialog-permutations.spec.ts",
       "predicates": [
         "P05",
@@ -6873,6 +7071,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: part two presses Snap, Rectangle and Whole screen, into a real Codex 0.157.1 tab while Codex shows its warning count, on the GitHub Windows runner in the snap-e2e job only; one managed Codex account, the loopback model stand-in, the 9.2 rules (WP1.60, WP1.2); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): GATE C2's path-route group and the launch's test switch deleted with the path route; the clipboard route's C2 and C4 groups unchanged (WP1.2); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new row for an earlier spec (2.1.3-beta.42 lane WAIT42 PR 7, issue 825): the one-time question about Codex now comes before the release notes, so the seed answers it (codexAnswered, Codex off) and the notes are what the spec reads; the Snap e2e job runs it from this release; no Codex code path is added (WP1.68); tests/e2e/whats-new-stamped-ahead.spec.ts; tests/unit/scripts/snap-e2e-job.test.ts",
+      "note": "P05 and P13: its codexEnabled and codexAnswered seeds; nothing here starts Codex"
     },
     {
       "path": "tests/fixtures/codex-rollouts/malformed.jsonl",
@@ -7736,6 +7945,17 @@
       "note": "fixture data, no Codex code path"
     },
     {
+      "path": "tests/fixtures/codex/config-keys.json",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the key names of Codex's configuration schema and its project-folder deny lists, the facts the merge rules are held to; data only, no legacy Codex code path (WP1.68); tests/unit/providers/codex/settings.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/fixtures/codex/memories-pb6.ts",
       "predicates": [
         "P01",
@@ -7745,6 +7965,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.4 (row 55) fixture: the memories/ layout PB6's run made (a git repository) with MEMORY.md and memory_summary.md seeded and labelled seeded (WP1.33); tests/unit/memory-scanner.test.ts",
       "note": "plain data"
+    },
+    {
+      "path": "tests/fixtures/codex/rights-lines.json",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the table of record lines the app's reading and the session helper's are both held to (WP1.68); tests/unit/providers/codex/rights.test.ts",
+      "note": "fixture data, no Codex code path"
     },
     {
       "path": "tests/fixtures/codex/rollout-sample.jsonl",
@@ -7800,6 +8032,60 @@
       "note": "its Codex mentions are the released types' own"
     },
     {
+      "path": "tests/fixtures/update-from-beta41/codex-hook/hook.json",
+      "predicates": [
+        "P01"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's per-launch Codex hook file in its own shape, its token left out; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "P01: the folder name says codex-hook"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/kept-codex.json",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's kept record of a Codex session in its own shape; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "the record names its harness, as beta.41 wrote it"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/session-state.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): beta.41's saved tabs file in its own shape, with one tab of each harness; no legacy Codex code path (WP1.68); tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
+      "note": "its tabs name their harness, as beta.41 wrote them"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/status-codex.json",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): a status payload of helper 0.4.0 for a Codex session; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "P01: the file name says codex"
+    },
+    {
+      "path": "tests/fixtures/update-from-beta41/status-windows-only.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards): a status payload of helper 0.4.0 with the two limit windows only; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "its limit id is the Codex one"
+    },
+    {
       "path": "tests/helpers/home-guard-core.mjs",
       "predicates": [
         "P04",
@@ -7841,6 +8127,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.11 CI work: the Claude Code conformance job's help reader and its ci.yml job, tried on help text with nothing started (WP1.71); tests/integration/claude-conformance-lib.test.ts",
       "note": "P13: one case name says the prove-red input is honoured the way the Codex job does; no Codex behaviour is exercised"
+    },
+    {
+      "path": "tests/integration/claude-question-attention.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/integration/claude-question-attention.test.ts): the real Claude Code CLI asks and is answered, read by the app's rule; it names the shared terminal reader only (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
+      "note": "created by ASK42 (#861)"
     },
     {
       "path": "tests/integration/codex-cli-compat-env.test.ts",
@@ -7941,12 +8237,82 @@
       "predicates": [
         "P01",
         "P04",
+        "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.8: real-CLI conformance with no sign-in per OS, CI only: discovery (row 2), flags, model list against the registry, features, help captures (WP1.71, WP1.30); docs/wp1/evidence/ci-matrix.md; WP2 PR 4 P4.10 (5b5e5117): each help capture compared with the fixture as the run's OS reads it, asserted in CI (WP1.71); docs/wp1/evidence/ci-matrix.md",
+      "evidence": "new WP2 PR 4 P4.8: real-CLI conformance with no sign-in per OS, CI only: discovery (row 2), flags, model list against the registry, features, help captures (WP1.71, WP1.30); docs/wp1/evidence/ci-matrix.md; WP2 PR 4 P4.10 (5b5e5117): each help capture compared with the fixture as the run's OS reads it, asserted in CI (WP1.71); docs/wp1/evidence/ci-matrix.md; 2.1.3-beta.42 (#855, #857): a question Codex asks and commands it keeps running, on the real TUI with a stand-in model, read by the app's own code (CodexProvider.questionTools, codexBackgroundTerminals); tests/integration/codex-real-cli-conformance.test.ts",
       "note": "P04: each run's CODEX_HOME is a fresh empty temp folder, never a user's"
+    },
+    {
+      "path": "tests/integration/codex-right-press.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854): what the real Codex does on a right press, on each OS in codex-conformance only, read by the app's own rule, so what its package declares is checked against the real CLI (WP1.2, WP1.68); tests/integration/codex-right-press.test.ts",
+      "note": "P04: each run's CODEX_HOME is a fresh temp folder of the run's own, never a user's"
+    },
+    {
+      "path": "tests/integration/codex-rights-conformance.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the codex-conformance job reads the real Codex's own record for the app's launch lines on Default, the named modes and resumed conversations (WP1.71); tests/integration/codex-rights-conformance.ts",
+      "note": "P04: CODEX_HOME is a fresh temp folder of each case's own (isolation, not a resolver); runs only on GitHub Actions or a test VM"
+    },
+    {
+      "path": "tests/integration/codex-rights-lib.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): host-safe tests of the pure readers of that check, on records and requests written by hand (WP1.71); tests/integration/codex-rights-lib.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/integration/codex-rights-lib.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the pure readers of that check: a turn_context line's rights, a menu's rows, what a model request asks (WP1.71); tests/integration/codex-rights-lib.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#855, #857): the real-Codex check's model stand-in held to what Codex 0.179.0 sends beside the turn's own request, over a loopback port with made-up requests, no Codex and no sign-in (WP1.2, WP1.68); tests/integration/codex-tool-stand-in.test.ts",
+      "note": "P01: the stand-in listens on 127.0.0.1"
+    },
+    {
+      "path": "tests/integration/codex-tool-stand-in.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#855, #857): a stand-in model that calls Codex's own tools (request_user_input, exec_command) for the real-CLI cases in codex-conformance, CI only, with no sign-in (WP1.2, WP1.68); tests/integration/codex-real-cli-conformance.test.ts",
+      "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
       "path": "tests/live/remote-helper-device.live.ts",
@@ -8016,6 +8382,17 @@
       "note": ""
     },
     {
+      "path": "tests/live/remote-windows-host.live.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the Windows leg's case for an account's Codex settings file on a machine, through the package's declaration on a stand-in Codex home of the run's own; no legacy Codex code path (WP1.68); tests/live/remote-windows-host.live.ts runs as the Windows remote e2e job",
+      "note": ""
+    },
+    {
       "path": "tests/unit/account-usage-background-check.test.ts",
       "predicates": [
         "P13"
@@ -8049,6 +8426,28 @@
       "note": "P02 and P13: the codexWeb sign-in channel and a Codex account's partition"
     },
     {
+      "path": "tests/unit/architecture/codex-one-typing-door.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/architecture/codex-one-typing-door.test.ts): one place decides whether Codex may be typed into (WP1.33); tests/unit/architecture/codex-one-typing-door.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
+    },
+    {
+      "path": "tests/unit/architecture/codex-preset-list.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): one list of Codex permission choices, in src/shared/types.ts, and no copy of it elsewhere (WP1.33); tests/unit/architecture/codex-preset-list.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "predicates": [
         "P13"
@@ -8057,6 +8456,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25: menus, popovers and key listeners step aside for the native panes and hear no keys from a hidden tab; the guard names Codex only for the window-level Codex introduction and onboarding pages it allows, with no legacy Codex code path (WP1.68); tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/architecture/waiting-exceptions.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (WAIT42 PR 3): the list of exceptions of the net under the one waiting part names the two onboarding pages whose buttons keep their own busy word (the Codex setup and reconfirm pages); the guard reads source and draws nothing, with no legacy Codex code path (WP1.68); tests/unit/architecture/waiting-part.test.ts",
+      "note": "created with the net under the one waiting part"
     },
     {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",
@@ -8276,6 +8685,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.16a (main track, M7) test (tests/unit/e2e-isolated-env.test.ts): the e2e launch environment's home is inside the instance's data dir, the runner's home, Claude config folder and Codex home go whatever their case, and every electron.launch of the e2e suite passes it (WP1.68)",
       "note": "created by WP2 PR 3 P3.16a; writes only in its own mkdtemp folder"
+    },
+    {
+      "path": "tests/unit/e2e-launch-boot-surfaces.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 test (#840): a start presses no key, and the step presses each first-run surface's own button, the two Codex surfaces among them, by marks their components write (WP1.2); tests/unit/e2e-launch-boot-surfaces.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/github/codex-rollout-loader-swap.test.ts",
@@ -8527,15 +8946,49 @@
       "note": ""
     },
     {
-      "path": "tests/unit/main/attention-source-codex.test.ts",
+      "path": "tests/unit/main/attention-rule.test.ts",
       "predicates": [
-        "P01",
+        "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.10 test (tests/unit/main/attention-source-codex.test.ts): a Codex approval request raises the attention dot, a turn's end raises it after the idle wait unless a prompt or tool came, only while still a Codex session; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): cases for the paired call; tests/unit/main/attention-source-codex.test.ts",
+      "evidence": "new ASK42 test (tests/unit/main/attention-rule.test.ts): a question holds Needs you until it is answered, the same table of events for both assistants (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package",
+      "note": "created by ASK42 (#861)"
+    },
+    {
+      "path": "tests/unit/main/attention-screen.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/unit/main/attention-screen.test.ts): a question ends once the session's screen no longer shows it, the same rows for both assistants and each package's reading (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
+      "note": "created by ASK42 (#861)"
+    },
+    {
+      "path": "tests/unit/main/attention-source-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new WP2 PR 3 P3.10 test (tests/unit/main/attention-source-codex.test.ts): a Codex approval request raises the attention dot, a turn's end raises it after the idle wait unless a prompt or tool came, only while still a Codex session; Claude sessions unchanged (WP1.68); tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.68): cases added for the round's fixes; tests/unit/main/attention-source-codex.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.68): cases for the paired call; tests/unit/main/attention-source-codex.test.ts; 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package: its rows go through the provider's facts; tests/unit/main/attention-source-codex.test.ts",
       "note": "created by WP2 PR 3 P3.10"
+    },
+    {
+      "path": "tests/unit/main/attention-source-question.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#855): a question a CLI asks, named by its provider package (questionTools), raises Needs you by each route and is cleared by its answer or the next prompt; Claude Code sessions unchanged (WP1.68); tests/unit/main/attention-source-question.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/canvas-always-on.test.ts",
@@ -8722,7 +9175,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.25 plan phase 3 test: pty:submitCommand, the IPC side of Compact and the model pill on a Codex session on another machine, is answered only to the app's own window with a strict payload (only /compact and /model), hands the command to main's door (session-input submitCliCommand) and never writes it raw, refuses a partner terminal's id, and the preload bridge invokes exactly that channel (WP1.33, WP1.68); tests/unit/main/cli-command-ipc.test.ts",
+      "evidence": "new 2.1.3-beta.25 plan phase 3 test: pty:submitCommand, the IPC side of Compact and the model pill on a Codex session on another machine, is answered only to the app's own window with a strict payload (since 2.1.3-beta.42, CTRL42 PR 1, a command of at most 200 characters that main judges by the session package's control lines), hands the command to main's door (session-input submitCliCommand) and never writes it raw, refuses a partner terminal's id, and the preload bridge invokes exactly that channel (WP1.33, WP1.68); tests/unit/main/cli-command-ipc.test.ts",
       "note": ""
     },
     {
@@ -8758,6 +9211,18 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.5 (row 57) test: the dispatch schema's refusals and the trusted sender (WP1.42); tests/unit/main/cloud-agent-dispatch-ipc.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-account-settings-launch.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the user's own settings reach an added account at a session and an agent start, the per-account switch and the account's line, over temp folders of the test's own (WP1.2, WP1.68); tests/unit/main/codex-account-settings-launch.test.ts",
       "note": ""
     },
     {
@@ -8809,6 +9274,17 @@
       "note": "created by the clipboard paste; a simulated composer and a fake clock, no process"
     },
     {
+      "path": "tests/unit/main/codex-composer-first-command.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/main/codex-composer-first-command.test.ts): the first-prompt command under the start-up row and the second look before a take-back (WP1.33); tests/unit/main/codex-composer-first-command.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
+    },
+    {
       "path": "tests/unit/main/codex-composer-submit.test.ts",
       "predicates": [
         "P01",
@@ -8818,6 +9294,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the submit primitive (WP1.33); tests/unit/main/codex-composer-submit.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0), round 2 (b441add5): changed by the pass's fixes (WP1.33); tests/unit/main/codex-composer-submit.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-composer-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/codex-composer-turn.test.ts): the submit primitive in a running turn: the turn rule, the waits and the reasons (WP1.33); tests/unit/main/codex-composer-turn.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -8856,6 +9343,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.11 round 1 test (tests/unit/main/codex-extra-args-launch.test.ts): through the real pty:spawn handler, a Codex launch whose extra arguments the rule refuses starts without them with one log line, and one the rule takes reaches the launch unchanged (WP1.68, WP1.42)",
       "note": "created by WP2 PR 3 P3.11 round 1; fake ipcMain, pty-manager faked, nothing spawns"
+    },
+    {
+      "path": "tests/unit/main/codex-folder-question.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new ASK42 test (tests/unit/main/codex-folder-question.test.ts): Codex's question about its folder, read on the screen before any hook (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): one rule for every assistant, with what only Codex needs declared by its package",
+      "note": "created by ASK42 (#861)"
     },
     {
       "path": "tests/unit/main/codex-guidance.test.ts",
@@ -8985,6 +9484,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/codex-remote-rights.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): what a machine's helper says of a Codex session's mode and version reaches the tab by closed lists only (WP1.68); tests/unit/main/codex-remote-rights.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/codex-remote-screen.test.ts",
       "predicates": [
         "P01",
@@ -9020,6 +9530,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.5 (rows 34, 35; parity) test (tests/unit/main/codex-resume-launch.test.ts): a restored Codex session hands the builder its persisted conversation and starts where the builder says; Restart resumes the conversation the session kept across the kill; the resume picker is never overridden by it and lets it go; only a conversation id is kept, bounded (WP1.38); WP2 PR 3 P3.6 (row 22): the kept conversation records the account it ran under, never persisted (WP1.68); WP2 PR 3 P3.10: the kept conversation's source now also says unconfirmed (false in these cases) (WP1.68); tests/unit/main/codex-resume-launch.test.ts; WP2 PR 4 fix pass 13 (cdde4930): its mock of the Conductor MCP server names releaseMcpSessionProvider; no Codex text changed",
       "note": "created by WP2 PR 3 P3.5"
+    },
+    {
+      "path": "tests/unit/main/codex-resume-rights-launched.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what main answers a start gave when it leaves Unrestricted on a resume (WP1.68); tests/unit/main/codex-resume-rights-launched.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/codex-review-mcp-tool.test.ts",
@@ -9082,6 +9604,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/codex-session-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/codex-session-turn.test.ts): the run screen and the doors over a working session, here and on another machine (WP1.33); tests/unit/main/codex-session-turn.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
+    },
+    {
       "path": "tests/unit/main/codex-spawn-identity.test.ts",
       "predicates": [
         "P01",
@@ -9128,6 +9661,17 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the fresh read of a closed Codex account through the usage port and the accounts service: who is read (enabled, signed-in, managed ChatGPT accounts nothing uses; never API key, this computer's own folder, open, signed-out, blocked, unrecorded or on a CLI that is not supported), the verdict cache, pacing, single-flight, the one-minute reuse, the transient cutoff, the page-close stop, launch, sign-in again, sign-out and inactivate stopping and waiting for a read (#49), and the plan label (WP1.41, WP1.60 enable/disable, WP1.68); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP7 round-1 review fixes (the scoped WP1.41 exception; ADR-022): cases for the record asked at the spawn and for the app quitting (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): cases for reads only on the page's ask, the Retry floor, a stopped read not joined and not counted, the record at the spawn and a lifecycle change naming no account (WP1.41); tests/unit/main/codex-usage-read.test.ts; WP2 P3 usage track MP8 round 3 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): the constant argv, and cases for a launch waiting for a stopped read still being killed, the quit, and the Retry floor after a failed read (WP1.41); tests/unit/main/codex-usage-read.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-user-keys.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test (tests/unit/main/codex-user-keys.test.ts): the run's count of the user's own key writes, terminal reports left out, and the typing rule given it (WP1.33); tests/unit/main/codex-user-keys.test.ts",
+      "note": "created by CTRL42 PR 4 (#853)"
     },
     {
       "path": "tests/unit/main/codex-user-skills-links.test.ts",
@@ -9418,6 +9962,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/helper-limits-tab.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 8 test (tests/unit/main/helper-limits-tab.test.ts; D8, D30, D31): the machine's saved copy of the limits and its Codex reports on a tab, drawn and filed only when the copy's account and the tab's account agree; its Codex cases name two made-up limit windows, fed through the provider-neutral status path with no legacy Codex code path (WP1.68)",
+      "note": "P13: two lines name the Codex limit ids; created by PARI42 PR 8"
+    },
+    {
       "path": "tests/unit/main/insights-codex-fs-guards.test.ts",
       "predicates": [
         "P01",
@@ -9662,6 +10217,17 @@
       "note": "created by WP2 PR 3 P3.12 round 1"
     },
     {
+      "path": "tests/unit/main/logs2-actions.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a press of Resume on the Transcripts page says of full access, by the Codex resume list's own reading (WP1.68); tests/unit/main/logs2-actions.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/logs2-ipc-handlers.test.ts",
       "predicates": [
         "P13"
@@ -9680,6 +10246,16 @@
       "disposition": "added",
       "evidence": "new ADR-025 test (tests/unit/main/main-thread-ops.test.ts): a synchronous program start on the main thread is timed and one over 500 ms is logged by its base name only, the CLI runner times its spawn, and the [jank] line names the tracked start in flight or says none was (WP1.68)",
       "note": "created by the first-start warm-up change (ADR-025); the P13 hit is the CLI runner and a codex.exe name in its cases"
+    },
+    {
+      "path": "tests/unit/main/mcp-test-port.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) test helper: one port range per MCP server test file, stepped on a restart, a refused port passed over; its range table names conductor-mcp-codex-browser as a file name only; tests/unit/meta/mcp-test-ports.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/memory-account-ipc.test.ts",
@@ -10147,6 +10723,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/remote-review-offer-proven.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 7 test (tests/unit/main/remote-review-offer-proven.test.ts; D21): a review is offered to a session on a machine only where the record the refusal reads has proof, over every machine kind of the host table, with the real reviews of both tools and hostile values of os and arch; no argv of the review changes (WP1.33, WP1.38)",
+      "note": "P08 and P13: lines name the review tool and the Codex package; created by PARI42 PR 7"
+    },
+    {
       "path": "tests/unit/main/review-provider-off.test.ts",
       "predicates": [
         "P04",
@@ -10409,6 +10996,16 @@
       "note": "created by the clipboard paste; fake ports and a fake clock, no process"
     },
     {
+      "path": "tests/unit/main/session-input-control-line.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/session-input-control-line.test.ts): the command door types the package's own control lines and nothing else (WP1.33); tests/unit/main/session-input-control-line.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
+    },
+    {
       "path": "tests/unit/main/session-input-first-command.test.ts",
       "predicates": [
         "P13"
@@ -10448,6 +11045,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.18 section 4 test (tests/unit/main/session-input-third-provider.test.ts): a stand-in third provider gets nothing typed at the doors that fell through to Claude Code, and its own member at each of the five doors; the module names no provider (WP1.68); 2.1.3-beta.22 (ADR-032): the image door's cases deleted with the door; four doors are checked (WP1.68); tests/unit/main/session-input-third-provider.test.ts",
       "note": "P13: the registry mock's Codex run screen (close and resize) and the base port's Codex-shaped fakes"
+    },
+    {
+      "path": "tests/unit/main/session-input-waiting.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/main/session-input-waiting.test.ts): a submission that waits for a turn is told once and is not typed twice (WP1.33); tests/unit/main/session-input-waiting.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/main/session-input.test.ts",
@@ -10518,7 +11125,7 @@
       ],
       "category": "TEST",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe (src/main/ssh-liveness.ts) it ran under a real sh; whether a left session still runs is asked of the session helper only, and a session the helper does not keep is never read as gone, held by tests/unit/main/check-detached-live-helper.test.ts; the window's reading of an unverified answer is held by tests/unit/renderer/detached-remotes-liveness.test.ts",
+      "evidence": "WP1.33 mapping: 2.1.3-beta.40 deleted this baseline test with the tmux liveness probe (src/main/ssh-liveness.ts) it ran under a real sh; whether a left session still runs is asked of the session helper only, and a session the helper does not keep is never read as gone; 2.1.3-beta.42 (REACH41 PR 5): whether a left session still runs is asked of the machine's one owner of tries only (its look, in list mode), and the window asks nothing; held by tests/unit/remote-helper/reach-cards.test.ts, and the deleted doors by tests/unit/main/reach-cards-doors-gone.test.ts",
       "note": "re-dispositioned in 2.1.3-beta.40 (was retain): the file is deleted"
     },
     {
@@ -10553,6 +11160,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/statusline-helper-status.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/main/statusline-helper-status.test.ts) (D35): the file gains one describe for noteHelperNoReading, the word that no limits are coming for a tab on a machine (the same word the Codex tail sends a local tab, WP1.68); its other tests are as they were",
+      "note": "P13: a new line names the Codex tail in a test title; the file is a helper-status unit test"
+    },
+    {
       "path": "tests/unit/main/terminal-query-responder-xterm.test.ts",
       "predicates": [
         "P13"
@@ -10581,6 +11198,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP10 (owner decision 2026-09-26, Q1.4: Claude attributed from the session id and the profile recorded at launch, from now on; no manual attribution) test (tests/unit/main/tokenomics-attribution.test.ts): the strict transcript name, the launch profile and its registry link, first wins and bounded memory, the supervisor handing attributions to the worker (buffered, replayed to a restarted one), and main composing it beside the transcript binder; the Codex strings are refusal cases (a Codex key is never a Claude session's account) (WP1.2); WP2 P3 usage track MP10 round 1 (review fix: the transcript path decides the account): cases for the profile a transcript path names and a session moving on to another account (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP10 round 1 (spec blocker and nits): cases for the real profile layout, the old one rejected, the root reached through a link, and the linked account found without case (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 P3 usage track MP10 (review nit): a case for a profile folder reported in other case on Windows (WP1.2); tests/unit/main/tokenomics-attribution.test.ts; WP2 PR 3 P3.10 follow-up (WP1.2): the MP10 wiring scan follows main's route through pty-manager's routeHookTranscriptPath (a Codex session's path kept to that session; every other one to the attribution, then the binder); tests/unit/main/tokenomics-attribution.test.ts; WP2 PR 3 P3.16a main track, M1 (WP1.68): the route notes a Claude transcript for the not-indexed windows before the attribution and the binder; tests/unit/main/tokenomics-attribution.test.ts",
       "note": "created by WP2 usage track MP10"
+    },
+    {
+      "path": "tests/unit/main/update-from-beta41.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards) test: beta.41's kept records are read and taken over, its hook file written again and its status payloads mapped; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "created by SURV42"
     },
     {
       "path": "tests/unit/main/usage-account-folders-complete.test.ts",
@@ -10707,6 +11334,16 @@
       "note": "baseline file; the new block uses the in-memory file system"
     },
     {
+      "path": "tests/unit/meta/mcp-test-ports.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new #831 (2.1.3-beta.42, after the WP1 baseline, WP1.68) meta test: every MCP server test file that chooses its port starts through its own range; it names conductor-mcp-codex-browser and conductor-mcp-codex-heal as file names only; tests/unit/meta/mcp-test-ports.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/model-colors-refactor.test.ts",
       "predicates": [
         "P13"
@@ -10789,6 +11426,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5) test (tests/unit/native/tk-db-downgrade.native.test.ts): a database the current build wrote opens in the released build and keeps working with whole totals; back on this build, what that build stored is caught by the watermark, attributed Claude rows take their account and the rollups are rebuilt; a database an earlier build of this work upgraded in place converts; shadow tables a quit left mid-rebuild are replaced (WP1.2)",
       "note": "created by WP2 usage track MP9 round 1"
+    },
+    {
+      "path": "tests/unit/native/tk-db-price-names.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 test (tests/unit/native/tk-db-price-names.native.test.ts): the price names of stored turns are put right when a newer price list arrives, only to a closer match, and a turn priced by its model's own id is never written (WP1.2)",
+      "note": "created by the 2.1.3-beta.42 stored price names fix (#843); native (better-sqlite3), runs on CI and the VM"
     },
     {
       "path": "tests/unit/native/tk-db-schema.native.test.ts",
@@ -11209,6 +11856,17 @@
       "note": "created by 2.1.3-beta.17 section B1.2; real temp folders only, no link planted (host-safe)"
     },
     {
+      "path": "tests/unit/providers/codex/local-launch-reading.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): the Codex package hands main the reading its resume list uses, one function (WP1.68); tests/unit/providers/codex/local-launch-reading.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/mcp-config.test.ts",
       "predicates": [
         "P01",
@@ -11373,6 +12031,30 @@
       "note": "P04: the sessions folder of a hook event's transcript path, which the test checks never reaches the app"
     },
     {
+      "path": "tests/unit/providers/codex/remote-status-cost.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/providers/codex/remote-status-cost.test.ts) test (D33): the cost of a Codex tab on a machine equals the local sum over the same counts (computeCodexCostUsd and mapTokenCountToStatusline, WP1.68), with the cases of a missing cached count, an unpriced model and counts that are not whole numbers",
+      "note": "P01 and P13: file name and lines name the Codex package; created by PARI42 PR 6"
+    },
+    {
+      "path": "tests/unit/providers/codex/remote-status-limits.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 8 test (tests/unit/providers/codex/remote-status-limits.test.ts; D12, D31, D32, D34): how the Codex package maps what the helper posts of a session on another machine (limits by id, credits, lines, time), through the reading the local tail makes, inside the Codex package (WP1.68); made-up figures",
+      "note": "P01, P04, P10 and P13: file name and lines name the Codex package and made-up session values; created by PARI42 PR 8"
+    },
+    {
       "path": "tests/unit/providers/codex/resume-picker-deploy.test.ts",
       "predicates": [
         "P01",
@@ -11432,6 +12114,17 @@
       "note": "created by the 2.1.3-beta.6 section E track; a stand-in for the real path, a folder that is not on the disk, no link and no Codex process"
     },
     {
+      "path": "tests/unit/providers/codex/rights.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the reading of a record's rights and the mode it names (WP1.68); tests/unit/providers/codex/rights.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/rollout-lookup.test.ts",
       "predicates": [
         "P01",
@@ -11452,6 +12145,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.1-beta.2 test (tests/unit/providers/codex/run-holds-account-until-ended.test.ts): a Codex review, analysis, Insights report or cloud agent whose codex has exited carries killSettled whatever the outcome, completed, failed or stopped, and holds its account until what is left of the run has ended (WP1.62, WP1.68); tests/unit/providers/codex/run-holds-account-until-ended.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/providers/codex/settings.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the merge rules of the Codex settings part, key by key and group by group, and the keys that stay behind (WP1.68); tests/unit/providers/codex/settings.test.ts",
       "note": ""
     },
     {
@@ -11585,6 +12289,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/providers/codex/start-folder.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issue 867): on Windows Codex starts in the folder's real spelling where only the letter case differs (WP1.68); tests/unit/providers/codex/start-folder.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/providers/codex/telemetry-bounded-reads.test.ts",
       "predicates": [
         "P01",
@@ -11656,6 +12371,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/providers/codex/telemetry-lines.test.ts): a Codex session's lines changed, counted from the completed FileChange edits its rollout records (P3.1 evidence answer 5; the recorded 0.153.4 and 0.155.1 edit fixtures), over the whole conversation, on every status line update and cleared when a claim is let go; the edits between a large rollout's head and tail counted in the background, bounded, identity-checked and dropped once stale (WP1.68); its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-lines.test.ts",
       "note": "created by WP2 PR 3 P3.7; real files in a temp folder, no Codex process; fs.promises.open is gated in one test"
+    },
+    {
+      "path": "tests/unit/providers/codex/telemetry-rights.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the status updates carry what the session's record says it may do, of this run's lines only (WP1.68); tests/unit/providers/codex/telemetry-rights.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/providers/codex/telemetry-rollout-report.test.ts",
@@ -11768,6 +12495,16 @@
       "note": "host-safe: in-memory filesystem port"
     },
     {
+      "path": "tests/unit/providers/effort-word-bound.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 7 test (tests/unit/providers/effort-word-bound.test.ts): both remote status mappings decide an effort word by the one bound, every word either assistant names today fits it, and a word that is not a short plain word is dropped by both; it changes no Codex code beyond the mapping calling the shared function (WP1.68)",
+      "note": "P13: lines name the second package as the mapping it compares; created by PARI42 PR 7"
+    },
+    {
       "path": "tests/unit/providers/host-color-scheme.test.ts",
       "predicates": [
         "P13"
@@ -11831,6 +12568,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/account-settings-held-sh.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.42 (#846): the account script writes a settings file only while it still holds the bytes that were read, run in a real shell (CI only); no legacy Codex code path (WP1.68); tests/unit/remote-helper/account-settings-held-sh.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/remote-helper/claude-remote-resume.test.ts",
       "predicates": [
         "P13"
@@ -11841,24 +12588,37 @@
       "note": ""
     },
     {
-      "path": "tests/unit/remote-helper/clip-stand-in-sh.test.ts",
+      "path": "tests/unit/remote-helper/codex-remote-usage-store.test.ts",
       "predicates": [
+        "P01",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.25 plan phase 5 (ADR-032 R4): the wlsock fixed script on a real sh (CI only): wl ok over a private socket of the account's in a kept Codex session's folder, each other case said, nothing changed (WP1.68); tests/unit/remote-helper/clip-stand-in-sh.test.ts",
-      "note": ""
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 5 test (tests/unit/remote-helper/codex-remote-usage-store.test.ts; D36): a Codex session on another machine, in an account's own folder there, reports its two windows into that account's live figure through the Codex package's tab session (WP1.68); the real accounts service and live store, the frames the machine sends, the refusal of a frame that disagrees with the held reading, and the account counted in use without a lease",
+      "note": "P01 and P13: the file name and lines naming the Codex package; created by PARI42 PR 5"
     },
     {
-      "path": "tests/unit/remote-helper/clip-stand-in.test.ts",
+      "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
       "predicates": [
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.25 plan phase 5 (ADR-032 R4): the wlsock fixed script's text (its values, checks, the socket's mode and owner, and that it writes and connects to nothing), which an attach to a kept Codex session runs (WP1.68); tests/unit/remote-helper/clip-stand-in.test.ts",
-      "note": ""
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 4 test (tests/unit/remote-helper/conversation-from-status.test.ts; D4): a status line that shows tokens names its tab's conversation through the provider package's own member (conversationOfStatus), for the assistant whose package gives one and for none that does not; an id of another shape, a status with no tokens, and the conversation a start just began name nothing (WP1.68)",
+      "note": "P13: lines name the Codex provider whose package gives no such member; created by PARI42 PR 4"
+    },
+    {
+      "path": "tests/unit/remote-helper/conversation-never-newest.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 4 test (tests/unit/remote-helper/conversation-never-newest.test.ts; D4): a start on another machine carries on by the id of its own conversation or the user's pick, never by being the newest, for both packages' resume members (Claude Code's --continue and Codex's resume --last are gone); an id not of the CLI's own form (the ADR-009 attack list) reaches no launch line (WP1.68)",
+      "note": "P07, P08 and P13: the file name, the Codex package import and lines naming the Codex package; created by PARI42 PR 4"
     },
     {
       "path": "tests/unit/remote-helper/host-accounts-codex.test.ts",
@@ -11885,6 +12645,19 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 1.2 test: a real Node process stands in for ssh, closes its output, then exits 3; the bridge stream keeps that exit status, so a kept tab whose holder is gone says so at its first try; its child's HOME, USERPROFILE, APPDATA, LOCALAPPDATA, CLAUDE_CONFIG_DIR and CODEX_HOME all point at its own temp folder; no provider name compared (WP1.68); tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
       "note": "P04 and P13: the child's CODEX_HOME isolation only; nothing of Codex started; HOST QUARANTINE (CI and VM only)"
+    },
+    {
+      "path": "tests/unit/remote-helper/linux-picture-tab.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (lane MACP41 stage 6, #813): a Linux holder that offers picture is sent `pictures` (Claude Code `programs`, Codex `clipboard`) and the app writes no script of its own; a holder kept from before (wayland) is served as it was, a PNG only for Codex, one that offers none is told to start the tab again, and no-reader gives its reason in the one set of words (WP1.68); tests/unit/remote-helper/linux-picture-tab.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/remote-helper/machines-logind.test.ts",
@@ -11916,6 +12689,26 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.21 phase 6: the modules the review live file imports (the host read and run, the registration, the remote review and the Codex package's remote review) load with no Electron, as remote-helper-e2e runs them under plain Node (WP1.68); tests/unit/remote-helper/no-electron-import.test.ts",
       "note": "the P13 hits are two import paths"
+    },
+    {
+      "path": "tests/unit/remote-helper/picture-launch-forms.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (lane MACP41 stage 6, #813): every launch form that puts the session's bin first on PATH, with the folder there, missing and under a colon, in the text and under tmux, and no question about the machine's system (a Codex launch carries no bin) (WP1.68); tests/unit/remote-helper/picture-launch-forms.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/picture-reads-no-system.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (lane MACP41 stage 6, #813): the search that only the two key-table lines (Claude Code's and Codex's own paste keys) read a machine's system for a picture, and that the names the Linux switch took away are gone (WP1.68); tests/unit/remote-helper/picture-reads-no-system.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
@@ -11995,6 +12788,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/remote-helper/remote-no-reading.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/remote-helper/remote-no-reading.test.ts) test (D35): the wait for a status line on a tab on a machine, on a fake clock, through RemoteSignals and the Codex package's remote launch; it states the one-rule link to the local tail's constant (WP1.68) and changes no Codex code",
+      "note": "P13: lines name the Codex package and its wait; created by PARI42 PR 6"
+    },
+    {
       "path": "tests/unit/remote-helper/remote-paste-tab.test.ts",
       "predicates": [
         "P13"
@@ -12025,6 +12828,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 6 test (tests/unit/remote-helper/remote-review.test.ts): the registration (never the host's home folder or above), the Check's Codex, model list and git (no probes' file read or kept), the host read and its bound and refusals, the run mode's request, input bounds and result line, the limits (a 900 s review not cut) and a stop (WP1.38, WP1.68)",
       "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/remote-tools-changed.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/remote-helper/remote-tools-changed.test.ts) test (D47): the tool streams a start that attached is given back are served with toolsChanged only for a package whose CLI lists its tools again; it reads both packages' remote launch and changes no Codex code (WP1.33 for the tool server's own rules)",
+      "note": "P13: lines name the second package as the control that is never told; created by PARI42 PR 6"
     },
     {
       "path": "tests/unit/remote-helper/restart-program.test.ts",
@@ -12090,6 +12903,38 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.26 test: the route and launch of a Claude Code or Codex SSH tab whose config has a post-connect command, run as a pre-launch step in its login shell through the remote session helper (ADR-030 D8), and the shapes that keep the usual SSH path (Claude Code) or say a step (Codex) (WP1.38, WP1.68); tests/unit/remote-helper/route-post-connect-cli.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/route-unreachable-check.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane REACH41 PR 1 test: a Check that only did not reach its machine no longer stops a tab at route.ts, any other failed Check still does; new code with no legacy Codex code path (WP1.68); the same suite asks the route once for a Claude Code tab and once for a Codex tab (helperOnly), tests/unit/remote-helper/saved-shape-map.test.ts",
+      "note": "P08/P13: the fake machine's Codex program path and a Codex tab asked beside the Claude Code one; no Codex behaviour is changed"
+    },
+    {
+      "path": "tests/unit/remote-helper/sign-in-notice.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 5 test (tests/unit/remote-helper/sign-in-notice.test.ts; D8): a session's own notice that a sign-in finished makes one bounded read of its machine's accounts and moves the tab to the account found; a provider that names no such notice (Codex) is never moved (WP1.68); the per-machine bound, the agreement hold and its restore, and the refusals",
+      "note": "P13: lines name the Codex provider whose package names no notice; created by PARI42 PR 5"
+    },
+    {
+      "path": "tests/unit/remote-helper/windows-script-host.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#846): the Windows table's account script takes the hash of the settings file that was read, for a program whose account file is its own; no legacy Codex code path (WP1.68); tests/unit/remote-helper/windows-script-host.test.ts",
       "note": ""
     },
     {
@@ -12428,6 +13273,16 @@
       "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
+      "path": "tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of appReadyWord, the word the app window sends the splash (src/renderer/utils/bootGates.ts), by the same boot-gate inputs pickBootGate reads; a screen that needs the user is false, loading is null, a restore under way is the only true; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/boot-gate-app-ready.test.ts",
+      "note": "P13: the Codex introduction and the Codex set-up are two of the boot-gate inputs the word is tested against; no Codex code path, nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/boot-gates.test.ts",
       "predicates": [
         "P13"
@@ -12480,6 +13335,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/cli-sign-in-of.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 5 test (tests/unit/renderer/cli-sign-in-of.test.ts; D7, D16, D38): the one rule for who is signed in where a session runs, for both assistants, for a session here and one on a machine, with a machine not read saying so (WP1.34); a Codex session on a machine's own sign-in shows the state and email read there",
+      "note": "P13: lines name the Codex assistant in the cases; created by PARI42 PR 5"
+    },
+    {
       "path": "tests/unit/renderer/cloud-agent-codex.test.tsx",
       "predicates": [
         "P01",
@@ -12491,6 +13356,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.5 (row 57) test: the New agent dialog, page and store for a Codex agent (WP1.33); tests/unit/renderer/cloud-agent-codex.test.tsx; WP2 PR 4 P4.11 (91edef55): the Retry confirm request says it is an agent's Retry (WP1.42); tests/unit/renderer/cloud-agent-codex.test.tsx",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 7 test (tests/unit/renderer/cloud-agent-config-list-this-computer.test.tsx; D60): the New agent dialog heads the list of saved configs This computer only, lists no config of a machine, keeps the empty first choice outside the heading, and takes the words from one constant (WP1.38, WP1.60)",
+      "note": "P05 and P13: lines name the Codex agent as the control; created by PARI42 PR 7"
     },
     {
       "path": "tests/unit/renderer/cloud-agent-retry-copy.test.tsx",
@@ -12583,6 +13459,19 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/codex-mode-walk.test.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issue 847): every short sequence of picks and changes of a running Codex tab's mode, over every start, against a small model of Codex (WP1.68); tests/unit/renderer/codex-mode-walk.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/codex-models.test.ts",
       "predicates": [
         "P01",
@@ -12592,6 +13481,18 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP1.33 mapping: rewritten for WP2 PR 3 P3.8 (rows 39, 40): the pinned six-model list is replaced by cases on the registry-derived options (Default, the CLI's list, a kept saved model, levels per model); tests/unit/renderer/codex-models.test.ts; 2.1.3-beta.11 aggregate (WP1.68): cases on the model a new config starts on (the first every supported version lists, following the catalogue, Default when none does); 2.1.3-beta.11 release PR (WP1.68): a model whose own versions name every supported version counts, so with only 0.170.0 and 0.171.0 supported a new config starts on the head of the list; tests/unit/renderer/codex-models.test.ts",
       "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)"
+    },
+    {
+      "path": "tests/unit/renderer/codex-new-session-permissions.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): a new Codex config starts on Default, and a saved one keeps what it says (WP1.33); tests/unit/renderer/codex-new-session-permissions.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/codex-reconfirm-gate.test.ts",
@@ -12641,6 +13542,19 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/codex-resume-rights.test.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what a start on Default asks, and what the tab's record, its card and its saved file keep (WP1.33); tests/unit/renderer/codex-resume-rights.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/codex-review-sub-tool.test.ts",
       "predicates": [
         "P01",
@@ -12654,6 +13568,17 @@
       "note": "its P04 and P05 hits are fixture data (providers.codex, codexEnabled, and the ~/.codex sign-in the no-reviewer reason names)",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.6, WP1.33): the work landed; this file is deleted with the Conductor MCP page's review cards; its reviewSubToolState cases (the conditions main offers each review tool on: the master and the tool's switch, the reviewing provider off or never answered for, no account that can review, the first account list, Claude review while Codex is off, a Claude Code preference main could not read) moved to tests/unit/renderer/code-review-tools.test.tsx, as each switch's live or inert state and its title; since 2.1.3-beta.39 (AGT39 PR 2) they are the rule's cases there (\"reviewToolView: off and cannot run\", \"reviewToolView: not set up (the user has not said they use the provider)\", \"every state a switch can be blocked in has a reason from the list, and a live one has none\"), the master is the page's and not the rule's (\"reviewToolView: the tools master is not the rule's concern\"; tests/unit/renderer/agent-tools-page.test.tsx \"the master off makes the rows inert and dim, and moves nothing: each switch keeps its position and its word\"), a blocked switch is the page's \"a review that cannot run\", and a switch saved off is the page's (tests/unit/renderer/agent-tools-page.test.tsx \"a switch saved off reads Off and turns back on\"); the cards' Available, Off, Not set up and Unavailable pills and their contrast-pinned tones went with the cards; tests/unit/renderer/code-review-tools.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/codex-screen-background-terminals.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#857): the reader of Codex's own background terminals line, which the Codex descriptor gives as backgroundTasksOnScreen (WP1.68); tests/unit/renderer/codex-screen-background-terminals.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/codex-screen-hooks-review.test.ts",
@@ -12676,6 +13601,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.1 (row 51) test: the MCP approval form and the sandbox menu read as blocked, and the two new readers (WP1.33); tests/unit/renderer/codex-screen-p41.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/codex-screen-readings.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 4 test helper (tests/unit/renderer/codex-screen-readings.ts): the two readings the screen tests ask for, built on the app's readers once the window's own readers went (WP1.33); tests/unit/renderer/codex-composer.test.ts",
+      "note": "created by CTRL42 PR 4 (#853); a test helper"
     },
     {
       "path": "tests/unit/renderer/codex-switch-account.test.tsx",
@@ -12827,6 +13763,16 @@
       "resolvedEvidence": "2.1.3-beta.38, the approved Agent tools page (WP1.58, WP1.33): the work landed; this file is deleted with the Conductor MCP page; its cases moved to tests/unit/renderer/agent-tools-page.test.tsx: the five cards are rows (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\" since 2.1.3-beta.40, and \"has no Bundled label and no count\"), the no Sentinel badge case (\"names no Sentinel finding tagged for this page\"), and the page is the same with the tool server down (\"with the tool server down it is the same page\"); the port line and the list of tools a stopped server takes down went with the page; host screenshots was a row of its own in 2.1.3-beta.39 and is deleted with its tool in 2.1.3-beta.40 (\"no Host screenshots row, and a saved hostTransfer stays in the file, shown by no row, through another switch's press\"), pinned in tests/unit/renderer/agent-tools-page.test.tsx"
     },
     {
+      "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 7 test (tests/unit/renderer/config-editor-index-row-this-computer.test.ts; D19): the Index transcripts row of the Codex part of the config editor is shown for a config on this computer only, as the first assistant's is, over every provider descriptor; the other rows are unchanged (WP1.56, WP1.66)",
+      "note": "P13: lines name the Codex descriptor; created by PARI42 PR 7"
+    },
+    {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
       "predicates": [
         "P05",
@@ -12953,6 +13899,18 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 5 test (tests/unit/renderer/header-cli-sign-in.test.tsx; D7, D16, D38): the session header's Claude Code and Codex parts and the session menu's Sign in to Claude Code row read the machine's last read for a session on a machine, and this computer's state for a session here, with Not read for a machine not read (WP1.34, WP1.6)",
+      "note": "P05, P07 and P13: the header's Codex part and its descriptor; created by PARI42 PR 5"
+    },
+    {
       "path": "tests/unit/renderer/held-terminal-lost.test.ts",
       "predicates": [
         "P13"
@@ -13045,6 +14003,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/insights-header-this-computer.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 7 test (tests/unit/renderer/insights-header-this-computer.test.tsx; D23): the Insights header says This computer in the words of the Tokenomics page, with reports, before the first report and with no catalogue, and takes the words from one constant (WP1.2)",
+      "note": "P13: lines name the second assistant as the control; created by PARI42 PR 7"
+    },
+    {
       "path": "tests/unit/renderer/insights-no-iframe.test.tsx",
       "predicates": [
         "P13"
@@ -13109,6 +14077,37 @@
       "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex"
     },
     {
+      "path": "tests/unit/renderer/left-running-cards.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 test (REACH41 PR 7, WP1.33, tests/unit/renderer/left-running-cards.test.tsx; it is the file that was remote-resumable-cards.test.tsx, renamed with the group): the Left running card by its state (Ready, Checking, Unreachable, Needs Check, Ended, the tmux card), its press and its menu, Next try in whole minutes and the clock that redraws it, the machine's name and no user name or address; one case gives a Codex config and reads the assistant's mark taken from the config's own package, with no test for a name; tests/unit/renderer/left-running-cards.test.tsx",
+      "note": "its one Codex mention is a config fixture with provider codex, read through the package; no check for a name"
+    },
+    {
+      "path": "tests/unit/renderer/left-running-section.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "WP1.58: the retargeted dialog's kill-session hint is now the exact, quoted tmux target '=ccc-<safeSid>' (WP2 final fixes), and one case was added: a session id with characters outside [A-Za-z0-9_-] is named as main names the session; the WP2 T24 fix added two cases (an End that reports Claude may remain in a container raises the End notice; Remove calls End before it drops the entry and saves the session state) and changed no existing assertion, 40 baseline cases to 43; its Codex mention (codexEnabled in the settings fixture) is unchanged; a new path, so an added row, and the baseline file is mapped in claudeTestChanges: tests/unit/renderer/left-running-section.test.tsx; 2.1.3-beta.40: three cases added: an End that failed, and one that found no target, raise the notice of a session that may still run while the card goes, and an End that completed raises nothing (WP1.33); 2.1.3-beta.42 (REACH41 PR 5, WP1.33): the cases of the old liveness probes and the dead-session dialog (the card verified at open, at focus and at a click; the Start new choice) are replaced: the card now reads what main says and its states and presses are proved in tests/unit/renderer/left-running-cards.test.tsx; the cases that stay (presence, the tmux card, Remove, the deleted and the retargeted config) are unchanged in assertion; adapted in place: tests/unit/renderer/left-running-section.test.tsx; 2.1.3-beta.42 (REACH41 PR 7, WP1.33): the group is called Left running and the card is the approved session card, so this file is renamed with it (it was remote-resumable-section.test.tsx; its row moved here) and its cases are written for the new card and group: the name, the machine named as the Machines page names it, one status, the cap and the menu by state, the order, the folded group and its count, Shift+F10; the cases that stay (the tmux card, Remove and its End, the deleted and the retargeted config) keep their assertions; its Codex mention (codexEnabled in the settings fixture) is unchanged; adapted in place: tests/unit/renderer/left-running-section.test.tsx",
+      "note": "renamed from remote-resumable-section.test.tsx by REACH41 PR 7 (the baseline file is mapped in claudeTestChanges, with its history carried by this row)"
+    },
+    {
+      "path": "tests/unit/renderer/limit-age-path.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane PARI42 PR 2: every drawn limit window says the age of its own figure, one table over the builder of the status, the fan-out, the subscription and the strip, with made-up readings of one and of two limits (WP1.34); tests/unit/renderer/limit-age-path.test.tsx",
+      "note": "P13: its readings of two limits are the second provider's; no name check is made, the rows are by field"
+    },
+    {
       "path": "tests/unit/renderer/logging-consent.test.tsx",
       "predicates": [
         "P05",
@@ -13151,6 +14150,18 @@
       "note": "newly names Codex in WP2 PR 3 P3.12"
     },
     {
+      "path": "tests/unit/renderer/logs/conversation-actions.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what Resume on the Transcripts page gives a Codex tab on Default and on a named choice (WP1.33); tests/unit/renderer/logs/conversation-actions.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/logs/log-empty-state.test.tsx",
       "predicates": [
         "P13"
@@ -13190,6 +14201,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.7 case in a 2.1.3-beta.6 test (tests/unit/renderer/machines-page.test.tsx): a held Codex or Claude Code session is named by its CLI, with End and no Re-attach (WP1.68)",
       "note": "created by 2.1.3-beta.6 (plan section C); the real page over a fake bridge, no IPC"
+    },
+    {
+      "path": "tests/unit/renderer/macp41-picture-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane MACP41 stage 2 (issue 813) test: the changelog entry, the known issues, the tip, the user guide, the README and the running log say that a picture into a tab on another machine, a Mac included, goes by one request in Claude Code and Codex alike, with the notices it adds (WP1.68); tests/unit/renderer/macp41-picture-copy.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/memory-account-memories.test.tsx",
@@ -13270,6 +14291,16 @@
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/notes-run-arm.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 7 (issue 825): the arm of the release-notes run is read once, when it is armed, not at each render (src/renderer/hooks/useNotesRunArm.ts); no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/notes-run-arm.test.tsx",
+      "note": "P13: a case hands harnessRun its codexSetupHandOff flag (false); no Codex code path, nothing here starts Codex"
     },
     {
       "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
@@ -13531,15 +14562,25 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/remote-resumable-section.test.tsx",
+      "path": "tests/unit/renderer/restore-run-app.test.ts",
       "predicates": [
         "P05",
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.58: the retargeted dialog's kill-session hint is now the exact, quoted tmux target '=ccc-<safeSid>' (WP2 final fixes), and one case was added: a session id with characters outside [A-Za-z0-9_-] is named as main names the session; the WP2 T24 fix added two cases (an End that reports Claude may remain in a container raises the End notice; Remove calls End before it drops the entry and saves the session state) and changed no existing assertion, 40 baseline cases to 43; its Codex mention (codexEnabled in the settings fixture) is unchanged; adapted in place: tests/unit/renderer/remote-resumable-section.test.tsx; 2.1.3-beta.40: three cases added: an End that failed, and one that found no target, raise the notice of a session that may still run while the card goes, and an End that completed raises nothing (WP1.33)",
-      "note": ""
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane WAIT42 PR 7 (issue 825): the restore run over the app's stores; its Codex case is a tab on another machine, which is never kept for an unconfirmed Codex sign-in of this computer, and a tab here still is (the view's own predicate, launchStepRunsHere); no provider name is compared by the run beyond the view's existing one and no Codex code path is added (WP1.68); tests/unit/renderer/restore-run-app.test.ts",
+      "note": "P05 and P13: the case seeds the accounts snapshot and codexEnabled; no Codex process is started"
+    },
+    {
+      "path": "tests/unit/renderer/restore-run-wiring.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 7 (issue 825): the source pins of how App takes the restore run on (src/renderer/App.tsx, src/renderer/utils/bootGates.ts, src/renderer/onboarding/setup-handoff.ts): the cover is the restoring turn's, no second way to begin a restored tab, the notes run after the sessions, the Codex page as a run of its own ahead of them; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/restore-run-wiring.test.ts",
+      "note": "P13: the Codex sign-in page is one of the runs the pins name (its own run, ahead of Restoring); no Codex code path, nothing here starts Codex"
     },
     {
       "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",
@@ -14047,6 +15088,27 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/splash-hold.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane WAIT42 PR 6 (issue 825): the unit test of what the app window draws while the splash is up (src/renderer/lib/splash-hold.ts and App.tsx): the hold, its 20 s fallback, the latch, the held launch dialogs including the Codex introduction, and the turn of the resume prompt; no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/splash-hold.test.tsx",
+      "note": "P13: the Codex introduction is one of the held launch dialogs the test names; no Codex code path, nothing here starts Codex"
+    },
+    {
+      "path": "tests/unit/renderer/status-strip-review-count-remote.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/renderer/status-strip-review-count-remote.test.tsx) test (D41): the strip of a Claude Code tab on a machine asks for and draws the count of Codex reviews as a local tab does (the review count of WP1.33's tool), and never asks for a Terminal only tab or a tab of the second assistant",
+      "note": "P05 and P13: lines name the review count and Codex; created by PARI42 PR 6"
+    },
+    {
       "path": "tests/unit/renderer/statusline-banner-codex.test.ts",
       "predicates": [
         "P01",
@@ -14055,6 +15117,17 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP1.33 mapping: adapted in place in WP2 P2 (owner decision 2026-09-26, P1): with a Codex session in front it now asserts the Status Line note saying these settings apply to Codex sessions too and which items a Codex session does not report yet, and that nothing says Claude-only (it asserted the old Claude-only banner); without one, no note; its settingsStore mock gained DEFAULT_CONDUCTOR_TOOLS in WP2 (fa2b2acf) (WP1.58); tests/unit/renderer/statusline-banner-codex.test.ts; listed in docs/wp1/baseline-test-inventory.json; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the note copy no longer says a Codex session does not report its account, and a new case shows it while Codex is in use with a Claude session in front; the other case is unchanged (WP1.58); tests/unit/renderer/statusline-banner-codex.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/strip-mode-control.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the strip's mode pill and menu over the Codex package's control (WP1.68); tests/unit/renderer/strip-mode-control.test.ts",
       "note": ""
     },
     {
@@ -14086,6 +15159,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25: a layer left open in a hidden tab holds no pane flag and takes no key; the test names Codex only for the Insights run confirm of a Codex account, with no legacy Codex code path (WP1.68); tests/unit/renderer/tab-on-screen.test.tsx",
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/renderer/terminal-input.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "retain",
+      "evidence": "existing test of the terminal input rules, its cases retained and green on the merge candidate (WP1.33); 2.1.3-beta.42 (#854) adds the right-press rule's cases, which read the Codex package's declaration from the composed provider, with no legacy Codex code path (WP1.68); tests/unit/renderer/terminal-input.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/terminal-line-selection.test.ts",
@@ -14128,6 +15211,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "the real TerminalView takes no context reading from a Claude Code or Codex terminal's text (an agent's \"100% used\", Codex's \"N% context left\" footer); a terminal-only session's text sets no share either, and a context-shaped figure still triggers the cost parse (WP1.68); tests/unit/renderer/terminalview-context-reading.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-program-right-press.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (#854): the real TerminalView with the provider packages composed: a right press the assistant acts on itself does one thing; Codex is the declaring package, with no legacy Codex code path (WP1.68); tests/unit/renderer/terminalview-program-right-press.test.tsx",
       "note": ""
     },
     {
@@ -14235,6 +15328,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane SURV42 (#871, what a session kept through the update says afterwards) test: beta.41's saved tabs file is brought back by a higher version, with no launched mode or version and no yes to full access; no legacy Codex code path (WP1.68); tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
+      "note": "created by SURV42"
+    },
+    {
       "path": "tests/unit/renderer/upgrade-flow.test.ts",
       "predicates": [
         "P13"
@@ -14276,6 +15380,16 @@
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/waiting-places.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 (WAIT42 PR 3): the registry of the places that wait names the Codex setup page's check (a column of the one waiting part, with the word it has today); it holds that the file still mounts it, with no legacy Codex code path (WP1.68); tests/unit/renderer/waiting-places.test.tsx",
+      "note": "created with the named places of the one waiting part"
     },
     {
       "path": "tests/unit/renderer/webview-pane-browser.test.tsx",
@@ -14430,6 +15544,17 @@
       "note": "created by WP2 PR 3 P3.10 round 1"
     },
     {
+      "path": "tests/unit/scripts/codex-resume-picker-pick.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): what the Codex resume list hands Codex for a pick and what its mark says (WP1.68); tests/unit/scripts/codex-resume-picker-pick.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/scripts/codex-resume-picker-real-path.test.ts",
       "predicates": [
         "P01",
@@ -14472,6 +15597,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.13 C2 test (ADR-030 probes P3 and P6): the verdicts follow the decision lines written before measuring, only the two key slots' host and user are read, only ssh and scp are started, and the host is left as found; it names Codex only as one of the programs P6 looks up (WP1.67); tests/unit/scripts/helper-probe-p3-p6.test.ts",
       "note": "loads helper/probes/p3-p6-linux.cjs without connecting to a host"
+    },
+    {
+      "path": "tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/scripts/p11-model-stand-in-hold.test.ts): the model stand-in holds a turn open and releases it with a scripted tool call (WP1.33); tests/unit/scripts/p11-model-stand-in-hold.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/scripts/paste-e2e-job.test.ts",
@@ -14661,6 +15796,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/sessions/run-input.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "existing test, matched since 2.1.3-beta.42: its new case holds that a write into a tab reaches the question read and is no key of the user's by itself, and that a Codex run's writer goes straight into the process (WP1.33); tests/unit/sessions/run-input.test.ts",
+      "note": "added where the beta.42 lanes meet (#853, #861)"
+    },
+    {
       "path": "tests/unit/setup.ts",
       "predicates": [
         "P08",
@@ -14760,6 +15905,17 @@
       "note": "created by 2.1.3-beta.10 section C5; pure rows, nothing started"
     },
     {
+      "path": "tests/unit/shared/codex-screen-title-stale.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813): the unit test of codexTitleStanding, the title the Codex reader is given (src/shared/codex-screen.ts), on the stream of window titles that run 50587885101 recorded on a Windows machine; no legacy Codex code path (WP1.68); tests/unit/shared/codex-screen-title-stale.test.ts",
+      "note": "P01 and P13: the file name and its lines name the Codex reader and its screens"
+    },
+    {
       "path": "tests/unit/shared/codex-screen-title.test.ts",
       "predicates": [
         "P01",
@@ -14769,6 +15925,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.13 section B2 test (tests/unit/shared/codex-screen-title.test.ts): a title starting with a braille spinner (U+2800 to U+28FF) and a space reads busy and nothing else does; the reader reads a ready or warning-count screen busy under it, keeps a draft's text, and a prompt, Codex starting or no composer read as before; the typed-text readers refuse under it (WP1.68)",
       "note": "created by 2.1.3-beta.13 section B2; pure rows, nothing started"
+    },
+    {
+      "path": "tests/unit/shared/codex-screen-turn.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 CTRL42 PR 1 test (tests/unit/shared/codex-screen-turn.test.ts): the reader takes the screens of a running turn (WP1.33); tests/unit/shared/codex-screen-turn.test.ts",
+      "note": "created by CTRL42 PR 1 (#853, #851)"
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
@@ -14793,6 +15960,18 @@
       "note": "created by 2.1.3-beta.19 section 4; pure rows, nothing started"
     },
     {
+      "path": "tests/unit/shared/codex-settings-words.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.42 (#846): the words about the user's own Codex settings in the guide, the User Guide, a tip, the README and the privacy page, and the pages this release changed (WP1.68); tests/unit/shared/codex-settings-words.test.ts",
+      "note": "words only, no legacy Codex code path"
+    },
+    {
       "path": "tests/unit/shared/codex-text-typed-wrap.test.ts",
       "predicates": [
         "P01",
@@ -14802,6 +15981,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.15 (row 70) test (the renderer's codex-image-paste.test.ts): Alt+V with focus outside the terminal on a Codex session types an ASCII line naming the saved image only into Codex's ready, empty composer and presses Enter on its own after the burst; when it cannot (not at the prompt, busy, text already typed, a wrapped line, the start-up row, a question put up, a restart) it says why or nothing, and takes back only what it typed (WP1.68); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): the wrapped line is sent wherever the wrap falls, more than the line or a stray row stops it, and codexTextTyped's own cases; the renderer's codex-image-paste.test.ts; WP2 PR 3 P3.15 round 2 (the round 1 spec, code-quality and ADR-009 pass 2 findings) (WP1.68): a withheld wrapped line is never taken back and the hint says it was not sent; the renderer's codex-image-paste.test.ts; 2.1.3-beta.17 section C6: the line with the caller's words, and a composer holding the image main left there gets nothing typed and the image-at-the-prompt note (WP1.68); the renderer's codex-image-paste.test.ts; 2.1.3-beta.22 (ADR-032): the image line's cases went with sendImagePathToCodex and the path route; only codexTextTyped's wrapped-composer cases (round 1, F8) are left, so the file moved here from the renderer's codex-image-paste.test.ts, beside the reading, which it imports from src/shared/codex-screen.ts as main does (WP1.68); tests/unit/shared/codex-text-typed-wrap.test.ts",
       "note": "created by WP2 PR 3 P3.15 as the renderer's codex-image-paste.test.ts; moved and renamed in 2.1.3-beta.22; pure"
+    },
+    {
+      "path": "tests/unit/shared/codex-title-watch.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.42 lane MACP41 stage 3 (issue 813), fix round 2: the unit test of createCodexTitleWatch (src/shared/codex-screen.ts), the clock of the last window title a Codex session set, which decides when a spinner title is a turn running; no legacy Codex code path (WP1.68); tests/unit/shared/codex-title-watch.test.ts",
+      "note": "P01 and P13: the file name and its lines name the Codex reader and its titles"
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",
@@ -14823,6 +16013,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/shared/machine-setup-rows.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.42 lane MACP41 stage 8 test (tests/unit/shared/machine-setup-rows.test.ts; #814): the page kinds of the setup table, one test each, NOT READ drawing nothing, the count, the sleep time, the copy text, and the table's 33 rows by system, ability and page (WP1.34); the two Sign in: Codex rows are held never drawn",
+      "note": "P13: lines name the Sign in: Codex abilities of the table, a page kind that is never drawn; created by MACP41 stage 8"
     },
     {
       "path": "tests/unit/shared/remote-logind-surfaces.test.ts",

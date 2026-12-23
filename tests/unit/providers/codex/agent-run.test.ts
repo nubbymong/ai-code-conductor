@@ -11,7 +11,8 @@
 // and priced. PURE: no process is started (the runner's spawn is faked).
 import { describe, it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   codexAgentArgs, codexAgentCommandLine, codexAgentSandbox, createCodexBackgroundOperations, CODEX_AGENT_EFFORTS, CODEX_AGENT_TIMEOUT_MS,
@@ -61,6 +62,14 @@ describe('the argv (PB5; question 7, default A)', () => {
       .toEqual(['exec', '--json', '-m', 'gpt-5.5', '-c', 'model_reasoning_effort=high', '-s', 'workspace-write', '--skip-git-repo-check', '-'])
     for (const bad of ['danger-full-access', 'workspace_write', '', undefined, null]) {
       expect(codexAgentArgs({ sandbox: bad }), String(bad)).toHaveProperty('refused')
+    }
+  })
+
+  it('gives no sandbox setting of its own: the account file says what Auto may reach beyond the project (ADR-068)', () => {
+    for (const sandbox of ['read-only', 'workspace-write'] as const) {
+      const args = codexAgentArgs({ sandbox, model: 'gpt-5.5', effort: 'high' }) as string[]
+      expect(args.filter((a) => a.includes('sandbox_'))).toEqual([])
+      expect(args.filter((_, i) => args[i - 1] === '-c')).toEqual(['model_reasoning_effort=high'])
     }
   })
 
@@ -654,5 +663,32 @@ describe('CXSB: the Windows sandbox of an agent run', () => {
     expect(sandboxFacts).not.toHaveBeenCalled()
     spawned[0].child.emit('close', 0)
     await p
+  })
+})
+
+// #867: a Cloud Agent's run is a Codex start too, and writes under the same sandbox.
+describe('the folder a Cloud Agent on Codex runs in', () => {
+  it.runIf(process.platform === 'win32')('and its TMPDIR are the real spelling where only the letter case differs', async () => {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Tmp-')))
+    try {
+      const { deps, spawned } = fakeDeps()
+      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ env: { ...ENV, TMPDIR: folder.toUpperCase() } }))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      expect((spawned[0]!.opts as { env: Record<string, string> }).env.TMPDIR).toBe(folder)
+    } finally {
+      rmdirSync(folder)
+    }
+  })
+
+  it.runIf(process.platform === 'win32')('is its real spelling where the task names it in another letter case', async () => {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-Start-Case-')))
+    try {
+      const { deps, spawned } = fakeDeps()
+      void createCodexBackgroundOperations({ platform: 'win32', runDeps: () => deps }).run(input({ cwd: folder.toUpperCase() }))
+      await vi.waitFor(() => expect(spawned).toHaveLength(1))
+      expect(spawned[0]!.opts).toMatchObject({ cwd: folder })
+    } finally {
+      rmdirSync(folder)
+    }
   })
 })

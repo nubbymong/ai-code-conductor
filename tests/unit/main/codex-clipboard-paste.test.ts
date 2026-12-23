@@ -37,6 +37,7 @@
 // placeholder; the sentence handed to the primitive without `takeBack: false`;
 // the `typed` case put back, in whichever argument position.
 import { describe, it, expect, vi } from 'vitest'
+import { PASTE_MAY_BE_SENT_WHY } from '../../../src/shared/picture-words'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
@@ -284,5 +285,240 @@ describe('what the rule never writes', () => {
         }
       }
     }
+  })
+})
+
+// Lane MACP41 (stage 2, issue 813): on a tab through the session helper on another machine the key is
+// not typed: it goes through the one-use press of the picture just stored (session-helper/picture-press.ts),
+// which writes it to the connection that got `file.stored`, or says it could not. The placeholder wait
+// starts once the key is written; the sentence and Enter go as before.
+describe('the key through a press (a tab on another machine)', () => {
+  it('with a press: the key is pressed, never typed by the rule; the sentence and Enter go through write as before', async () => {
+    const s = sim()
+    const rule: string[] = []
+    const pressed: string[] = []
+    const deps: Deps = { ...s.deps, write: (d) => { rule.push(d); s.deps.write(d) } }
+    const pressKey = async (k: string) => { pressed.push(k); s.deps.write(k); return 'sent' as const }
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, { ...OPTS, pressKey })).toEqual({ outcome: 'sent' })
+    expect(pressed).toEqual([ESC_V])
+    expect(rule).toEqual([` ${SENTENCE}`, ENTER])
+  })
+
+  it('the placeholder wait starts once the key is written, not when it was handed over', async () => {
+    const s = sim()
+    // The press waits 3 s behind a ping; the wait is 1 s from the key being written.
+    const pressKey = async (k: string) => { await s.deps.sleep(3_000); s.deps.write(k); return 'sent' as const }
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, { readyWaitMs: 5_000, placeholderWaitMs: 1_000, pressKey })).toEqual({ outcome: 'placeholder' })
+  })
+
+  it('a key that expired (past its window) is never typed: busy, nothing written', async () => {
+    const s = sim()
+    const pressKey = async () => 'expired' as const
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, { ...OPTS, pressKey })).toEqual({ outcome: 'busy' })
+    expect(s.writes).toEqual([])
+  })
+
+  it('a link that changed before the key: not connected, nothing written', async () => {
+    const s = sim()
+    const pressKey = async () => 'link-changed' as const
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, { ...OPTS, pressKey })).toEqual({ outcome: 'not-connected' })
+    expect(s.writes).toEqual([])
+  })
+
+  // Review of stage 2, finding 1: the program ends while the key still waits behind a ping. Its press then says
+  // the link changed (or that the window is over), but the session is gone and will not come back: the rule says
+  // that, never "not connected, retry once back".
+  for (const answer of ['link-changed', 'expired'] as const) {
+    it(`the run ends while the key waits and the press says ${answer}: session-gone, nothing written`, async () => {
+      const s = sim()
+      const pressKey = async () => { s.end(); return answer }
+      expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, { ...OPTS, pressKey })).toEqual({ outcome: 'session-gone' })
+      expect(s.writes).toEqual([])
+    })
+  }
+
+  it('without a press the key is typed as it was', async () => {
+    const s = sim()
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sent' })
+    expect(datas(s.writes)[0]).toBe(ESC_V)
+  })
+})
+
+// Lane MACP41, stage 3 (fix round 2): the key was pressed and the wait for the placeholder ended with none seen. The
+// answer is `no-placeholder` either way, and its hint says "the session did not show it, press Alt+V" (Alt+V again
+// can put a second copy of a picture that IS at the prompt). That is true when the prompt was read to the end of the
+// wait and showed no picture. It is not true when the app could not read the prompt then (a read that failed, a turn
+// running over it, text in it): the picture may be at the prompt, which is what Claude Code's door says in that case
+// (shared/picture-words.ts PASTE_MAY_BE_SENT_WHY). Nothing else changes: the key only, no sentence, no take-back.
+describe('the key was pressed and no placeholder was seen: what the answer says about the picture', () => {
+  const MAY_BE_SENT = PASTE_MAY_BE_SENT_WHY
+
+  /** The simulated composer, read normally until the key is written, and then through `after`. */
+  function readAfterKey(s: ReturnType<typeof sim>, after: (read: () => Line[]) => Line[]): Deps {
+    return { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after(() => s.deps.readScreen())) }
+  }
+
+  it('the prompt cannot be read after the key (every read fails): the picture may already be at it', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('the same for a press in the terminal, which has no sentence', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => { throw new Error('the connection closed') })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('a turn running over the prompt when the wait ends: the placeholder could be under it, so the picture may already be at the prompt', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, (read) => [plain('\u2022 Working (2s \u2022 esc to interrupt)'), ...read()])
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  // The recheck of fix round 2: for a press in the terminal (no sentence) the word was added only when the read gave no rows. Rows
+  // that came with no prompt on them (Codex's transcript view open at the end of the wait) were an unread prompt all the same.
+  it('a press in the terminal, rows read at the end of the wait but no prompt on them (the transcript view is open): the prompt could not be read, so the picture may already be at it', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+    expect(datas(s.writes)).toEqual([ESC_V])
+  })
+
+  it('the same screen with a sentence says the same, as before', async () => {
+    const s = sim({ clipboard: null })
+    const deps = readAfterKey(s, () => [plain('  Transcript (ctrl + t to close)'), plain('  user: look at this'), plain('  assistant: I will')])
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, deps, OPTS)).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
+  })
+
+  it('the prompt read at the end of the wait, empty, with no picture in it: the session did not show it (no word added)', async () => {
+    const s = sim({ clipboard: null })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
+  })
+
+  it('a press in the terminal, the prompt read to the end and no more pictures in it than before: the session did not show it (no word added)', async () => {
+    const s = sim({ clipboard: null, typed: 'look ' })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, null, s.deps, OPTS)).toEqual({ outcome: 'no-placeholder' })
+  })
+})
+
+// 2.1.3-beta.42 (#859): a wait for a ready prompt that gives up says what held
+// it, and never a word of the screen.
+describe('what held a wait that gave up (#859)', () => {
+  const gaveUp = async (deps: Deps): Promise<string> => {
+    const logs: string[] = []
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, { ...deps, log: (m) => logs.push(m) }, OPTS)).toEqual({ outcome: 'busy' })
+    const lines = logs.filter((m) => m.startsWith('the wait for a ready prompt gave up: '))
+    expect(lines).toHaveLength(1)
+    for (const word of ['Working', 'Tip', 'gpt-5.5', 'Ask Codex']) expect(lines[0]).not.toContain(word)
+    return lines[0]
+  }
+  const SPIN = `${String.fromCharCode(0x280b)} work`
+
+  it('the busy row', async () => {
+    expect(await gaveUp(sim({ busyUntil: 60_000 }).deps)).toBe('the wait for a ready prompt gave up: its busy row; no key pressed')
+  })
+
+  it('a spinner title, with how long it has stood and whether it stands alone', async () => {
+    const clock = { sinceSetMs: 1_200, alone: true }
+    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN, titleClock: () => clock }))
+      .toBe('the wait for a ready prompt gave up: a spinner title, set 1.2 s ago, one frame after a title at rest; no key pressed')
+    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN, titleClock: () => ({ sinceSetMs: 90, alone: false }) }))
+      .toBe('the wait for a ready prompt gave up: a spinner title, set 0.1 s ago; no key pressed')
+    expect(await gaveUp({ ...sim().deps, readTitle: () => SPIN })).toBe('the wait for a ready prompt gave up: a spinner title; no key pressed')
+  })
+
+  it('a screen it could not read, no reading at all, text at the prompt, a question', async () => {
+    expect(await gaveUp({ ...sim().deps, readScreen: () => [plain('something else entirely')] }))
+      .toBe('the wait for a ready prompt gave up: a screen it could not read as a ready prompt (no-prompt); no key pressed')
+    expect(await gaveUp({ ...sim().deps, settle: async () => false })).toBe('the wait for a ready prompt gave up: no reading of its screen; no key pressed')
+    expect(await gaveUp(sim({ typed: 'half a thought' }).deps)).toBe('the wait for a ready prompt gave up: text at its prompt; no key pressed')
+    const asked = sim({ promptAfterTextMs: 0 })
+    asked.deps.write('x')
+    expect(await gaveUp(asked.deps)).toBe('the wait for a ready prompt gave up: a question on its screen; no key pressed')
+  })
+})
+
+// #869 (2.1.3-beta.42): a picture pasted in the terminal while Codex works, on
+// the rows Codex draws then. As the conformance job recorded them: on 0.179.0
+// 'tab to queue message' alone under the footer (Windows, job 157963105824),
+// and the warning count at rest at the right of the row under it, where a
+// launch line draws one; on 0.153.4 and 0.155.1 the queue hint in the footer's
+// place. The hint with 'esc to interrupt' after it, with and without the
+// count, comes from Codex's source (bottom_pane/chat_composer/passive_hints.rs
+// at rust-v0.179.0), not from a recording.
+describe('a press in the terminal at rest and in a turn, on the rows Codex draws', () => {
+  const ARROW = String.fromCharCode(0x2190)
+  const WARNING = `${String.fromCharCode(0x26a0)} 1 warning ${DOT} f2 to view`
+  const W = 120
+  const rows = (text: string, typed = text): Line & { width: number; end: number } => ({ text, typed, width: W, end: text.length })
+  const atEdge = (left: string, right: string): Line => rows(`${left}${' '.repeat(W - 1 - left.length - right.length)}${right}`)
+  const FOOTER = rows(`  GPT-5.5 default ${DOT} /tmp/work`)
+  const WORKING = rows(`${String.fromCharCode(0x2022)} Working (2s ${String.fromCharCode(0x2022)} esc to interrupt)`)
+  const EMPTY = { ...rows(`${P} Ask Codex to do anything`, P), end: 26 }
+  interface Rows { turn: boolean; count: boolean; inFooterPlace?: boolean; alone?: boolean }
+  function screenOf(draft: string, how: Rows): Line[] {
+    const box = draft === '' ? EMPTY : rows(`${P} ${draft}`)
+    const head = [rows('  Tip: New Build faster with Codex.'), ...(how.turn ? [WORKING] : []), box]
+    if (how.turn && draft !== '') {
+      if (how.inFooterPlace) return [...head, rows(`  tab to queue message${' '.repeat(W - 40)}97% context left`)]
+      if (how.alone) return [...head, FOOTER, rows('  tab to queue message')]
+      const hint = `  tab to queue message ${DOT} esc to interrupt`
+      return [...head, FOOTER, how.count ? atEdge(hint, WARNING) : rows(hint)]
+    }
+    const hint = how.turn ? `  ${ARROW} for agents ${DOT} esc to interrupt` : draft === '' ? '  ? for shortcuts' : null
+    if (hint === null) return [...head, FOOTER, ...(how.count ? [atEdge('', WARNING)] : [])]
+    return [...head, FOOTER, how.count ? atEdge(hint, WARNING) : rows(hint)]
+  }
+
+  /** The press into a box holding `before`: the placeholder is drawn `drawMs` after the key (never: no picture), and the
+   *  user's Enter, at `enterAt`, sends what the box holds. */
+  function run(how: Rows, o: { before?: string; drawMs?: number | null; enterAt?: number }) {
+    let t = 0
+    let keyAt: number | null = null
+    let sent: string | null = null
+    let box = o.before ?? ''
+    const writes: string[] = []
+    const step = () => {
+      const draw = o.drawMs === undefined ? 300 : o.drawMs
+      if (keyAt !== null && draw !== null && sent === null && !box.includes('[Image #1]') && t >= keyAt + draw) box = `${box === '' ? '' : `${box} `}[Image #1]`
+      if (keyAt !== null && o.enterAt !== undefined && sent === null && t >= keyAt + o.enterAt) { sent = box; box = '' }
+    }
+    const deps: Deps = {
+      readScreen: () => { step(); return screenOf(box, how) },
+      size: () => ({ cols: W, rows: 40 }),
+      write: (data) => { writes.push(data); keyAt = t },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += Math.max(0, ms) },
+      log: () => {},
+    }
+    return { paste: () => pasteClipboardIntoCodexComposer(ESC_V, null, deps, { readyWaitMs: 5_000, placeholderWaitMs: 10_000 }), writes, after: () => { t += 1_000; step(); return { sent, box } } }
+  }
+
+  const SCREENS: Array<[string, Rows, string]> = [
+    ['at rest', { turn: false, count: false }, ''],
+    ['at rest, with the warning count', { turn: false, count: true }, ''],
+    ['at rest, text in the box, with the warning count', { turn: false, count: true }, 'look at this'],
+    ['in a turn, the queue hint alone under the footer', { turn: true, count: false, alone: true }, 'look at this'],
+    ['in a turn', { turn: true, count: false }, 'look at this'],
+    ['in a turn, with the warning count', { turn: true, count: true }, 'look at this'],
+    ['in a turn, the queue hint in the footer\'s place', { turn: true, count: false, inFooterPlace: true }, 'look at this'],
+  ]
+
+  it.each(SCREENS)('%s: the placeholder read, and the message sent after it carries the picture', async (_what, how, before) => {
+    const s = run(how, { before, enterAt: 600 })
+    expect(await s.paste()).toEqual({ outcome: 'placeholder' })
+    expect(s.writes).toEqual([ESC_V])
+    expect(s.after()).toEqual({ sent: `${before === '' ? '' : `${before} `}[Image #1]`, box: '' })
+  })
+
+  it.each(SCREENS)('%s: a picture that never comes is still no-placeholder', async (_what, how, before) => {
+    const s = run(how, { before, drawMs: null })
+    expect(await s.paste()).toEqual({ outcome: 'no-placeholder' })
+    expect(s.writes).toEqual([ESC_V])
   })
 })

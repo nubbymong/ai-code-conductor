@@ -5,13 +5,14 @@
  * Its reconnect used to launch `claude --continue`, the newest conversation
  * in its folder on the machine: with two tabs of one config in one folder
  * (or a Claude Code run there outside the app), a tab could come back on
- * another tab's conversation. Now, as a Codex tab does and a local tab does:
+ * another tab's conversation. Now, as a Codex tab does and a local tab does
+ * (and, from 2.1.3-beta.42, with no `--continue` left anywhere: PARI42 PR 4):
  *
  * - its hook events name its conversation (`session_id`, a UUID), kept for
  *   the tab while it is open (ProviderRemoteLaunch.conversationOf);
  * - a reconnect launches `--resume <id>` with it, only in the folder it ran
  *   in (resumesInItsFolder: Claude Code finds a conversation by its folder);
- *   `--continue` only when no id is known, or the folder is another;
+ *   no id known, or the folder is another: no resume argument and a new conversation (the word: conversation-word.test.ts);
  * - Restart and pick a conversation launches `--resume` alone, its own list;
  * - a save writes it to the tab's record, so the next run's restore resumes
  *   it by id too (session-resume-enrich.ts getRemoteResumeTarget);
@@ -23,7 +24,7 @@
  * resumed one. Claude Code's SessionStart at its start and after a /clear
  * names a conversation with no transcript yet, and `--resume <id>` for it
  * makes the CLI exit, Restart after Restart. So a tab nothing was typed in
- * restarts with `--continue` and is saved with none, and a /clear keeps the
+ * restarts as a new conversation and is saved with none, and a /clear keeps the
  * earlier id until the first message names the new one.
  *
  * Mutants this must catch: conversationOf not given to Claude Code; the id
@@ -103,11 +104,11 @@ describe('Claude Code\'s conversation, as its hook events name it', () => {
 
 describe('where a launch starts in the conversation', () => {
   const at = (o: Partial<Pick<RemoteLaunchOptions, 'conversation' | 'reconnect' | 'pickConversation'>>): string[] => claudeRemoteResume({ reconnect: false, ...o })
-  it('a reconnect with an id: --resume <id>; with none, or one of another shape: --continue', () => {
+  it('a reconnect with an id: --resume <id>; with none, or one of another shape: nothing (never the newest)', () => {
     expect(at({ reconnect: true, conversation: ONE })).toEqual(['--resume', ONE])
-    expect(at({ reconnect: true })).toEqual(['--continue'])
-    expect(at({ reconnect: true, conversation: '--continue' })).toEqual(['--continue'])
-    expect(at({ reconnect: true, conversation: `${ONE} x` })).toEqual(['--continue'])
+    expect(at({ reconnect: true })).toEqual([])
+    expect(at({ reconnect: true, conversation: '--continue' })).toEqual([])
+    expect(at({ reconnect: true, conversation: `${ONE} x` })).toEqual([])
   })
   it('no reconnect: a new conversation, whatever id is known', () => {
     expect(at({})).toEqual([])
@@ -156,7 +157,7 @@ function host(holder: FakeHolder): void {
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -243,11 +244,29 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteTabResumeTarget(id)).toBeUndefined()
   })
 
+  // 2.1.3-beta.42 (PARI42 PR 4, ADR-009: an id read back from a store a machine wrote): a restored tab's saved conversation id is checked
+  // against the CLI's own form when the tab's record takes it, not only where the launch line is built: one of another form is never kept
+  // for the tab, never saved again, and never reaches its launch.
+  it('a restored tab whose saved id is not of the CLI\'s own form keeps none: it is not saved again, and its start carries no id', async () => {
+    const bad = ['--dangerously-skip-permissions', `${ONE} --continue`, `${ONE}\n`, '../../etc/passwd', `"${ONE}"`, '', `${ONE}${'a'.repeat(4096)}`]
+    for (const [i, uuid] of bad.entries()) {
+      const id = `cl-saved-hostile-${i}`
+      forgetRemoteHelperTab(id)
+      const t = await started(id, SSH_TAB, { resume: { uuid, cwd: '/home/dev/work' } })
+      expect(remoteTabConversation(id), JSON.stringify(uuid).slice(0, 40)).toBeUndefined()
+      expect(remoteTabResumeTarget(id), JSON.stringify(uuid).slice(0, 40)).toBeUndefined()
+      const args = argv(t.holder)
+      expect(args).not.toContain('--continue')
+      expect(args.some((a) => a.includes('dangerously') || a.includes('passwd'))).toBe(false)
+      await closed(id, t)
+    }
+  })
+
   // A tab nothing was typed in. Its
   // SessionStart names a conversation with no transcript yet, which
-  // `--resume <id>` would not find: its Restart carries on with --continue,
-  // as before, and a save writes none.
-  it('a tab whose only hook event is its start\'s SessionStart keeps none: its Restart carries on with --continue', async () => {
+  // `--resume <id>` would not find: its Restart begins a new conversation
+  // (the tab is empty, so nothing is lost and no word is said), and a save writes none.
+  it('a tab whose only hook event is its start\'s SessionStart keeps none: its Restart begins a new conversation', async () => {
     const id = 'cl-resume-untyped'
     forgetRemoteHelperTab(id)
     const first = await started(id)
@@ -257,7 +276,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     expect(remoteTabConversation(id)).toBeUndefined()
     expect(remoteTabResumeTarget(id)).toBeUndefined()
     const second = await restarted(id, first)
-    expect(resumeOf(argv(second.holder))).toEqual(['--continue'])
+    expect(resumeOf(argv(second.holder))).toEqual([])
     expect(argv(second.holder)).not.toContain(ONE)
     // A later prompt's event names it, and the next Restart resumes it by id.
     second.holder.hookEvent('Stop', { hook_event_name: 'Stop', session_id: TWO })
@@ -267,7 +286,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await closed(id, third)
   })
 
-  it('a hook event naming no id of Claude Code\'s shape keeps none: its Restart carries on with --continue', async () => {
+  it('a hook event naming no id of Claude Code\'s shape keeps none: its Restart begins a new conversation', async () => {
     const id = 'cl-resume-odd'
     forgetRemoteHelperTab(id)
     const first = await started(id)
@@ -276,19 +295,19 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(remoteTabConversation(id)).toBeUndefined()
     const second = await restarted(id, first)
-    expect(resumeOf(argv(second.holder))).toEqual(['--continue'])
+    expect(resumeOf(argv(second.holder))).toEqual([])
     expect(argv(second.holder)).not.toContain('--dangerously-skip-permissions')
     await closed(id, second)
   })
 
-  it('its Restart in another folder there does not resume it by id (Claude Code would not find it): --continue, and the log says why', async () => {
+  it('its Restart in another folder there does not resume it by id (Claude Code would not find it): a new conversation, and the log says why', async () => {
     const id = 'cl-resume-moved'
     forgetRemoteHelperTab(id)
     const first = await started(id)
     first.holder.hookEvent('PostToolUse', { hook_event_name: 'PostToolUse', session_id: ONE })
     await until('its conversation', () => remoteTabConversation(id) === ONE)
     const second = await restarted(id, first, { ...SSH_TAB, remotePath: '~/other' })
-    expect(resumeOf(argv(second.holder))).toEqual(['--continue'])
+    expect(resumeOf(argv(second.holder))).toEqual([])
     expect(argv(second.holder)).not.toContain(ONE)
     expect(logs).toContain(`[remote-helper] ${id}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
     await closed(id, second)
@@ -399,8 +418,8 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     dropResumeAtFreshStart(id, { freshConversation: true })
     expect(remoteTabConversation(id)).toBeUndefined()
     const third = await restarted(id, second)
-    // The conversation was let go of, and no mark waits: the start after it is a reconnect with none known.
-    expect(resumeOf(argv(third.holder))).toEqual(['--continue'])
+    // The conversation was let go of, and no mark waits: the start after it is a reconnect with none known: a new conversation.
+    expect(resumeOf(argv(third.holder))).toEqual([])
     await closed(id, third)
   })
 
@@ -418,7 +437,7 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await closed(id, restartedAgain)
   })
 
-  it('a closed tab forgets that it asked: with no conversation seen, the next tab of that id carries on with --continue as any does', async () => {
+  it('a closed tab forgets that it asked: with no conversation seen, the next tab of that id begins a new conversation as any does', async () => {
     const id = 'cl-resume-fresh-closed'
     forgetRemoteHelperTab(id)
     const first = await started(id)
@@ -426,8 +445,8 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     await closed(id, first)
     const reopened = await started(id)
     const restartedAgain = await restarted(id, reopened)
-    // Nothing asked there: a reconnect with no conversation known carries on (--continue), as before.
-    expect(resumeOf(argv(restartedAgain.holder))).toEqual(['--continue'])
+    // Nothing asked there: a reconnect with no conversation known begins a new one (never the newest).
+    expect(resumeOf(argv(restartedAgain.holder))).toEqual([])
     await closed(id, restartedAgain)
   })
 

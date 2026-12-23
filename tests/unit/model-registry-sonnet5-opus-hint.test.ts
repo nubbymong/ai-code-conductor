@@ -61,7 +61,7 @@ describe('Sonnet 5 is priced at Anthropic\'s published rate', () => {
 
   it('[host] the neighbours keep their own rates: Sonnet 5.5 and Sonnet 4.6', () => {
     const map = getAllPricing()
-    expect(map['claude-sonnet-5-5']).toEqual({ input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 })
+    expect(map['claude-sonnet-5-5']).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 })
     expect(map['claude-sonnet-4-6']).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
   })
 })

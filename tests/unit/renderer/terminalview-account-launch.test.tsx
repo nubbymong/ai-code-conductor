@@ -66,7 +66,9 @@ const H = vi.hoisted(() => {
   const persisted: unknown[][] = []
   /** persistLastUsedAccount calls: [sessionId, profileId, options?]. */
   const lastUsed: unknown[][] = []
-  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, persisted, lastUsed }
+  /** Whether the launch asks for the list of conversations. */
+  const usePicker = { on: false }
+  return { MockTerminal, sessionState, updates, spawned, tokens, counter, cleared, persisted, lastUsed, usePicker }
 })
 
 vi.mock('@xterm/xterm/css/xterm.css', () => ({ default: {} }))
@@ -124,18 +126,7 @@ vi.mock('../../../src/renderer/components/SshFlowOverlay', async () => {
   const R = await import('react')
   return { default: () => R.createElement('div', { 'data-testid': 'ssh-flow-overlay' }) }
 })
-vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => false }))
-// P3.8 round 1 (L2): the Plan mode wait, observed (its own behaviour is
-// tests/unit/renderer/codex-composer.test.ts).
-const planWait = vi.hoisted(() => ({ calls: [] as Array<{ id: string; cmd: string; opts: { timeoutMs: number; onGiveUp: (why: 'timeout' | 'interrupted' | 'not-sent') => void } }>, cancels: 0 }))
-vi.mock('../../../src/renderer/lib/codexComposer', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/renderer/lib/codexComposer')>()),
-  CODEX_PLAN_MODE_WAIT_MS: 120_000,
-  typeWhenCodexComposerReady: (id: string, cmd: string, opts: { timeoutMs: number; onGiveUp: (why: 'timeout' | 'interrupted' | 'not-sent') => void }) => {
-    planWait.calls.push({ id, cmd, opts })
-    return { cancel: () => { planWait.cancels++ } }
-  },
-}))
+vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => H.usePicker.on }))
 vi.mock('../../../src/renderer/components/TerminalContextMenu', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   // The user said they use Codex: its sessions launch (a test turns a provider off).
@@ -224,6 +215,7 @@ const { default: TerminalView } = await import('../../../src/renderer/components
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useLaunchAckStore, grantLaunchAcknowledgement, consumeLaunchAcknowledgement } = await import('../../../src/renderer/stores/launchAckStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
+const { NOT_NOW_LINE } = await import('../../../src/renderer/utils/accountGateAnswers')
 const { snapshot, provider, account, work, local } = await import('./accounts-snapshot-harness')
 const { forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
@@ -299,7 +291,7 @@ beforeEach(() => {
   H.MockTerminal.last = null
   useProviderAccountsStore.setState({ snapshot: snapshot(), loaded: true })
   useLaunchAckStore.setState({ queue: [] })
-  useAccountGateStore.setState({ queue: [], predetermined: [], restored: [] })
+  useAccountGateStore.setState({ queue: [], predetermined: [], restored: [], notNowIds: [] })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -326,55 +318,47 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(spawn.mock.calls[0][1].providerAccountId).toBeUndefined()
   })
 
-  // P3.8 round 1 (L2): Plan mode is Claude's launch option; Codex has no
-  // launch flag for it, so a started Codex session on the Plan mode choice
-  // waits for its ready composer and types /plan, and says so if it cannot.
-  it('Plan mode: a started Codex session waits for its composer to type /plan; nothing for another choice or a start that started nothing', async () => {
-    planWait.calls.length = 0
+  // 2.1.3-beta.42 (#853): Codex has no launch flag for Plan mode, so main types its /plan at the first ready prompt,
+  // here as on another machine, and says when it could not (pty:planModeNote). The window types nothing.
+  it("Plan mode: main's word that /plan was not typed shows the note, in the words of its reason; a launch writes nothing into the terminal", async () => {
+    planNotes.clear()
     mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
     await settle()
-    expect(planWait.calls).toHaveLength(0)
-    await act(async () => { settles[0].resolve({ started: true }) })
+    expect(planNotes.has('s-1')).toBe(true)
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'plan' } }) })
     await settle()
-    expect(planWait.calls.map((c) => [c.id, c.cmd, c.opts.timeoutMs])).toEqual([['s-1', '/plan', 120_000]])
+    expect(switchNote()).toBeNull()
     // Round 2 (PM1): the note says Plan mode is not on and the session is read-only.
-    await act(async () => { planWait.calls[0].opts.onGiveUp('interrupted') })
+    await act(async () => { planNotes.get('s-1')!('interrupted') })
+    await settle()
     const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
     expect(switchNote()).toBe(planModeNote('interrupted'))
     expect(switchNote()).toMatch(/Plan mode is not on.*read-only/)
     // Lane L19 recheck MINOR 2: the tab's toast says it as a state and a few
     // words, for every why, the sentence on its title.
     const { wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
-    for (const why of ['timeout', 'interrupted', 'blocked', 'unreadable', 'starting', 'not-sent']) {
-      const said = planModeNote(why as never)
+    const { PLAN_MODE_WHYS } = await import('../../../src/shared/types')
+    for (const why of PLAN_MODE_WHYS) {
+      const said = planModeNote(why)
       const w = wordsOfNote(said)
       expect({ text: w.text, hint: hintText(w.hint), title: w.title }, why).toEqual({ text: 'Plan mode not on', hint: 'read-only, type /plan', title: said })
     }
-    await restartTo(codexSession({ codexOptions: { permissionsPreset: 'standard' } }), 'b')
-    await act(async () => { settles[1].resolve({ started: true }) })
-    await settle()
-    expect(planWait.calls).toHaveLength(1)
-    await restartTo(codexSession({ codexOptions: { permissionsPreset: 'plan' } }), 'c')
-    await act(async () => { settles[2].resolve({ started: false }) })
-    await settle()
-    expect(planWait.calls).toHaveLength(1)
+    act(() => { root.render(React.createElement('div')) })
+    expect(planNotes.has('s-1')).toBe(false)
   })
 
   // P3.8 round 3 (PB1): each run records the preset main says it launched
-  // with; the Plan mode wait follows it.
-  it('records the preset each Codex run launched with, as main reports it, and waits for /plan only on a Plan mode launch', async () => {
-    planWait.calls.length = 0
+  // with.
+  it('records the preset each Codex run launched with, as main reports it', async () => {
     mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
     await settle()
     await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
     await settle()
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard'])
-    expect(planWait.calls).toHaveLength(0)
     await restartTo(codexSession({ codexOptions: { permissionsPreset: 'plan' } }), 'b')
     await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'plan' } }) })
     await settle()
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard', 'plan'])
-    expect(planWait.calls).toHaveLength(1)
     // Round 4 (L1): a launch that started nothing has no launched preset.
     await restartTo(codexSession({ codexOptions: { permissionsPreset: 'plan' } }), 'c')
     await act(async () => { settles[2].resolve({ started: false }) })
@@ -382,66 +366,69 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard', 'plan', undefined])
   })
 
-  // 2.1.3-beta.38 (lane PICKM38; ADR-053): each fresh run on this computer
-  // records the version of the CLI it started (the provider snapshot's
-  // reading, Restart's), for the strip's Model and Effort; a start that
-  // started nothing and a restored start (which may re-attach an older
-  // terminal) record none.
-  it('records the version of the CLI each fresh run here started; none for a start that started nothing or a restored start', async () => {
+  // 2.1.3-beta.42 (#847; ADR-053): each run here records the version main's
+  // launch resolved (the start's answer), for the strip's Model, Effort and
+  // mode; a start that started nothing records none; a restored start that
+  // launched anew records its own, not the one the tab had.
+  it('records the version of the CLI each run here was started with, as main answers it; none for a start that started nothing', async () => {
     const versions = () => H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)
     mount(codexSession())
     await settle()
-    await act(async () => { settles[0].resolve({ started: true }) })
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard', cliVersion: '0.179.0' } }) })
     await settle()
-    expect(versions()).toEqual(['0.155.1'])
+    expect(versions()).toEqual(['0.179.0'])
     await restartTo(codexSession(), 'b')
     await act(async () => { settles[1].resolve({ started: false }) })
     await settle()
-    expect(versions()).toEqual(['0.155.1', undefined])
-    await restartTo(codexSession({ resumeUuid: '0f8fad5b-d9cb-469f-a165-70867728950e', resumeCwd: 'C:/proj' }), 'c')
-    await act(async () => { settles[2].resolve({ started: true }) })
+    expect(versions()).toEqual(['0.179.0', undefined])
+    await restartTo(codexSession({ resumeUuid: '0f8fad5b-d9cb-469f-a165-70867728950e', resumeCwd: 'C:/proj', launchedCliVersion: '0.160.0' }), 'c')
+    await act(async () => { settles[2].resolve({ started: true, launched: { codexPreset: 'standard', cliVersion: '0.179.0' } }) })
     await settle()
-    expect(versions()).toEqual(['0.155.1', undefined, undefined])
+    expect(versions()).toEqual(['0.179.0', undefined, '0.179.0'])
   })
 
-  // Review fix (ADR-053): a start made while the session helper kept a
-  // session for this tab may have taken it over (a kept local session, ADR-048),
-  // and main's answer says so (keptAtStart). Its tab holds a resume target only
-  // when main's save found the conversation, so no resume target is no proof
-  // of a fresh launch: the CLI it runs is the one that was kept, which an app
-  // update can have left older than what is installed now.
-  it('records no version for a start main says may have taken over a kept session, with no resume target; the next launch records its own', async () => {
+  // Main leaves the version out of its answer where the launch read none: the
+  // tab of a launch here then holds none, not the one an earlier run saved.
+  it('holds no version where a launch here read none', async () => {
+    mount(codexSession({ launchedCliVersion: '0.160.0' }))
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)).toEqual([undefined])
+  })
+
+  // A start main says took over a session the helper kept for this tab
+  // (keptAtStart, ADR-048) launched nothing: the tab keeps the version it
+  // saved for that run, though a newer one is installed now.
+  it('keeps the version the tab saved where main says the session was kept', async () => {
     const versions = () => H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)
-    mount(codexSession())
+    mount(codexSession({ launchedCliVersion: '0.160.0' }))
     await settle()
     await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
     await settle()
-    expect(versions()).toEqual([undefined])
+    expect(versions()).toEqual([])
     await restartTo(codexSession(), 'b')
-    await act(async () => { settles[1].resolve({ started: true }) })
+    await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
     await settle()
-    expect(versions()).toEqual([undefined, '0.155.1'])
-    // The flag rides beside the answer's other fields.
-    await restartTo(codexSession(), 'c')
-    await act(async () => { settles[2].resolve({ started: true, launched: { codexPreset: 'standard' }, keptAtStart: true }) })
-    await settle()
-    expect(versions()).toEqual([undefined, '0.155.1', undefined])
+    expect(versions()).toEqual([])
   })
 
-  it('Plan mode: the view going away cancels the wait', async () => {
-    planWait.calls.length = 0
-    planWait.cancels = 0
-    mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
+  // #852 (beta.42): a start that took over a kept session launched nothing, so
+  // the tab keeps the preset it had for that run.
+  it('keeps the launched preset the tab had where main says the session was kept', async () => {
+    const launched = () => H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)
+    mount(codexSession({ launchedCodexPreset: 'unrestricted', codexOptions: { permissionsPreset: 'default' } }))
     await settle()
-    await act(async () => { settles[0].resolve({ started: true }) })
+    await act(async () => { settles[0].resolve({ started: true, keptAtStart: true }) })
     await settle()
-    expect(planWait.calls).toHaveLength(1)
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    expect(planWait.cancels).toBeGreaterThanOrEqual(1)
+    expect(launched()).toEqual([])
+    await restartTo(codexSession(), 'b')
+    await act(async () => { settles[1].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
+    await settle()
+    expect(launched()).toEqual(['standard'])
   })
 
-  it('registers the terminal\'s live screen for the Codex command gate, and removes it with the view', async () => {
+  it('registers the terminal\'s live screen for the Codex footer reading, and removes it with the view', async () => {
     const { readSessionScreen } = await import('../../../src/renderer/components/terminal/screenRegistry')
     mount(codexSession())
     await settle()
@@ -561,23 +548,20 @@ describe('a Codex session on another machine', () => {
     expect(opts.acknowledgeRealmOnly).toBeUndefined()
   })
 
-  // 2.1.3-beta.25 plan phase 3: on another machine main types a Plan mode
-  // launch's /plan (remote-helper/index.ts, reading the holder's screen
-  // there); the renderer's own wait, which reads this computer's copy of the
-  // screen, never starts for it.
-  it("a Plan mode launch there leaves /plan to main: the renderer's own wait never starts", async () => {
-    planWait.calls.length = 0
-    mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
+  // #847: a machine's tab is told its version by its connection; the start's
+  // answer names none and changes nothing.
+  it('the start there leaves the version the connection told the tab', async () => {
+    mountCodexSsh(codexSession({ sessionType: 'ssh', launchedCliVersion: '0.160.0' }))
     await settle()
-    await act(async () => { settles[0].resolve({ started: true }) })
+    await act(async () => { settles[0].resolve({ started: true, launched: { codexPreset: 'standard' } }) })
     await settle()
-    expect(spawn).toHaveBeenCalledTimes(1)
-    expect(planWait.calls).toHaveLength(0)
+    expect(H.updates.filter((u) => 'launchedCliVersion' in u.patch)).toEqual([])
   })
 
-  // Fix round 1: main says when it could not type that /plan, and the note
-  // above the terminal says so in the words a launch here uses; listened to
-  // from the view's start, and no longer once the view is gone.
+  // 2.1.3-beta.25 plan phase 3, fix round 1: main says when it could not type
+  // a launch's /plan on another machine, and the note above the terminal says
+  // so in the words a launch here uses; listened to from the view's start, and
+  // no longer once the view is gone.
   it("main's word that /plan was not typed there shows the Plan mode note; nothing before it, and no listener once the view is gone", async () => {
     planNotes.clear()
     mountCodexSsh(codexSession({ sessionType: 'ssh', codexOptions: { permissionsPreset: 'plan' } }))
@@ -594,12 +578,6 @@ describe('a Codex session on another machine', () => {
     expect(planNotes.has('s-1')).toBe(false)
   })
 
-  it('a Codex tab on this computer listens for no such note', async () => {
-    planNotes.clear()
-    mount(codexSession({ codexOptions: { permissionsPreset: 'plan' } }))
-    await settle()
-    expect(planNotes.size).toBe(0)
-  })
 })
 
 // 2.1.3-beta.30 (the tab half): an SSH tab whose start took
@@ -1599,6 +1577,188 @@ describe('the account picker for a Claude session (O9)', () => {
     await answerGate('p2')
     expect(H.lastUsed).toEqual([['s-1', 'p2', { recordMostRecent: true }]])
   })
+
+  // 2.1.3-beta.42 (lane ASKS41, #820): a resumed session answered Not now
+  // starts NOTHING. The tab stays, not started, with its conversation (the
+  // restore target stays on its record, unspent), its saved account and its
+  // place; it reads Not started as a tab whose start was refused does (the one
+  // function that sets it, settleOwnStart); a Restart asks again.
+  describe('Not now on a resumed session (#820)', () => {
+    const resumed = (over: Record<string, unknown> = {}) => claudeSession({ profileId: 'p2', resumeUuid: 'conv-1', resumeCwd: 'C:/proj', ...over })
+    const notNow = async () => {
+      await act(async () => { useAccountGateStore.getState().notNow() })
+      await settle()
+    }
+    const patchesOf = (key: string) => H.updates.filter((u) => u.id === 's-1' && key in u.patch)
+    const startedNothing = () => {
+      expect(spawn).not.toHaveBeenCalled()
+      expect(H.spawned.has('s-1')).toBe(false)
+      expect(H.persisted).toEqual([])
+      expect(H.lastUsed).toEqual([])
+    }
+
+    it('asks first (the control), then Not now spawns nothing and records no account', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      expect(spawn).not.toHaveBeenCalled()
+      await notNow()
+      startedNothing()
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+    })
+
+    it('the tab is Not started the way a refused start leaves it: neverStarted, ended, the line in the terminal, and the header link cleared', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+      expect(exitedMarks().length).toBe(1)
+      expect(termLines()).toContain(NOT_NOW_LINE)
+      // The tab's own start is not held back for an output that never comes.
+      expect(useTabLinkStore.getState().links['s-1'] ?? null).toBeNull()
+    })
+
+    it('its conversation, account and place are untouched: no write to the restore target, the account or the folder, and no spawn that could spend the target', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      for (const key of ['resumeUuid', 'resumeCwd', 'profileId', 'workingDirectory', 'customName', 'label', 'configId', 'providerAccountId']) {
+        expect(patchesOf(key), key).toEqual([])
+      }
+      // The only things written are the Not started state.
+      for (const u of H.updates) expect(Object.keys(u.patch).sort().every((k) => ['neverStarted', 'ptyExited'].includes(k)), JSON.stringify(u.patch)).toBe(true)
+    })
+
+    it('the restored mark stays (a lasting fact of the session), and no predetermined mark is left, so a start asks again', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      expect(useAccountGateStore.getState().wasRestored('s-1')).toBe(true)
+      expect(useAccountGateStore.getState().predetermined).toEqual([])
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+    })
+
+    it('a Restart asks the account again, and Launch then starts it on the conversation the tab kept', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      startedNothing()
+      // What a Restart does: the mark off, no predetermined account, a new view.
+      useAccountGateStore.getState().clearNotNow('s-1')
+      await restartTo(resumed({ neverStarted: true, ptyExited: true, createdAt: 2 }), 'again')
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      expect(useAccountGateStore.getState().queue[0].currentProfileId).toBe('p2')
+      expect(spawn).not.toHaveBeenCalled()
+      await answerGate('p2')
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(spawn.mock.calls[0][1].resume).toEqual({ uuid: 'conv-1', cwd: 'C:/proj' })
+    })
+
+    it('Not now twice: the second answer is the same, nothing starts and the target is still on the record', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      useAccountGateStore.getState().clearNotNow('s-1')
+      await restartTo(resumed({ neverStarted: true, ptyExited: true, createdAt: 2 }), 'again')
+      await notNow()
+      startedNothing()
+      expect(patchesOf('resumeUuid')).toEqual([])
+    })
+
+    it('a view re-keyed after Not now (a partner-terminal restart, not a Restart of the session) starts nothing and asks nothing', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await notNow()
+      H.updates.length = 0
+      await restartTo(resumed({ neverStarted: true, ptyExited: true, createdAt: 2 }), 'rekeyed')
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      startedNothing()
+      expect(termLines()).toContain(NOT_NOW_LINE)
+    })
+
+    it('a view torn down while the dialog was open: the remounted view asks nothing by itself, and Not now then starts nothing', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      // The tab's view is mounted again with the dialog still up.
+      await restartTo(resumed({ createdAt: 2 }), 'remounted')
+      expect(useAccountGateStore.getState().queue).toHaveLength(1)
+      expect(spawn).not.toHaveBeenCalled()
+      await notNow()
+      startedNothing()
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+      expect(termLines()).toContain(NOT_NOW_LINE)
+    })
+
+    it('Not now answered while NO view is mounted: the view that mounts next starts nothing and asks nothing', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      act(() => { root.render(null) })
+      await settle()
+      await notNow()
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+      H.MockTerminal.last = null
+      mount(resumed({ createdAt: 2 }), 'next')
+      await settle()
+      expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      startedNothing()
+      expect(termLines()).toContain(NOT_NOW_LINE)
+    })
+
+    it('the account answered is unchanged by all of this: Launch spawns once with the account, and the resume target', async () => {
+      useAccountGateStore.setState({ restored: ['s-1'] })
+      mount(resumed())
+      await settle()
+      await answerGate('p2')
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(spawn.mock.calls[0][1].resume).toEqual({ uuid: 'conv-1', cwd: 'C:/proj' })
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(false)
+    })
+
+    // Review finding 2: nothing in the dialog cancels a resumed session any
+    // more, but the one answer that closes a tab must never close or start a
+    // session the user chose to restore, whoever sends it. Red on e00b4b826,
+    // where a cancelled restored session was started on its saved account.
+    it('a RESTORED session whose gate is cancelled, by any caller, starts nothing and is never closed: it ends as Not now does', async () => {
+      const removeSession = vi.fn()
+      const before = H.sessionState.removeSession
+      H.sessionState.removeSession = removeSession
+      try {
+        useAccountGateStore.setState({ restored: ['s-1'] })
+        mount(resumed())
+        await settle()
+        await act(async () => { useAccountGateStore.getState().cancelChoice() })
+        await settle()
+        startedNothing()
+        expect(removeSession).not.toHaveBeenCalled()
+        expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(true)
+        expect(patchesOf('neverStarted').some((u) => u.patch.neverStarted === true)).toBe(true)
+        expect(termLines()).toContain(NOT_NOW_LINE)
+        expect(useAccountGateStore.getState().queue).toHaveLength(0)
+      } finally {
+        H.sessionState.removeSession = before
+      }
+    })
+
+    it('a new session answered Cancel is not marked Not now (its tab is closed, as before)', async () => {
+      mount(claudeSession({ profileId: 'p2' }))
+      await settle()
+      await act(async () => { useAccountGateStore.getState().cancelChoice() })
+      await settle()
+      expect(useAccountGateStore.getState().isNotNow('s-1')).toBe(false)
+      expect(spawn).not.toHaveBeenCalled()
+    })
+  })
 })
 
 // A later launch on the account 2.1.1-beta.2 registered for the Codex sign-in
@@ -1963,5 +2123,71 @@ describe("Start from this: a session's opening text reaches pty:spawn under its 
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(spawn.mock.calls[0][1].askPrompt).toBeUndefined()
     expect(spawn.mock.calls[0][1]).not.toHaveProperty('startFrom')
+  })
+})
+
+// 2.1.3-beta.42 (#852): a tab's record holds whether the app gave it full
+// access, written before the start is issued, so it holds whatever becomes of
+// that start; on Default every later start then asks that the conversation it
+// resumes go on as Standard, here and on another machine.
+describe('the full access a Codex tab was given', () => {
+  beforeEach(() => { composeRendererProviders(); H.usePicker.on = false })
+  afterEach(() => { _resetRendererProviderRegistryForTest(); H.usePicker.on = false })
+
+  /** What the tab's record holds after the writes so far (the store mock records them and applies none). */
+  const written = (): Record<string, unknown> => Object.assign({}, ...H.updates.filter((u) => 'fullAccessGiven' in u.patch).map((u) => ({ fullAccessGiven: u.patch.fullAccessGiven })))
+  const asked = (n: number) => (spawn.mock.calls[n][1].codexOptions as Record<string, unknown>).resumePermissions
+  const away = (over: Record<string, unknown> = {}) => codexSession({ sessionType: 'ssh', remoteVia: 'helper', remoteDid: 'a'.repeat(32), sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' }, ...over })
+  const start = async (session: Record<string, unknown>, key: string) => {
+    H.sessionState.sessions = [session]
+    H.spawned.delete('s-1')
+    act(() => { root.render(React.createElement(TerminalView as any, { key, sessionId: 's-1', cwd: 'C:/proj', isActive: true, provider: 'codex', codexOptions: session.codexOptions, ssh: session.sshConfig })) })
+    await settle()
+  }
+  const answer = async (n: number, value: unknown) => {
+    await act(async () => { settles[n].resolve(value) })
+    await settle()
+  }
+
+  for (const [where, tab] of [['here', codexSession], ['on another machine', away]] as const) {
+    it(`${where}: written before the start is issued, and Standard at every later start on Default, whatever the starts before came to`, async () => {
+      const atIssue: unknown[] = []
+      spawn.mockImplementationOnce((_id: string, _opts: Record<string, unknown>) => { atIssue.push(written()); return new Promise((resolve, reject) => { settles.push({ resolve, reject }) }) })
+      await start(tab({ codexOptions: { permissionsPreset: 'unrestricted' } }), 'a')
+      expect(atIssue).toEqual([{ fullAccessGiven: true }])
+      expect(asked(0)).toBeUndefined()
+      // It ends before its conversation loads.
+      await answer(0, { started: false })
+      await start(tab({ codexOptions: { permissionsPreset: 'default' }, ...written() }), 'b')
+      expect(asked(1)).toBe('standard')
+      await answer(1, { started: true, launched: { codexPreset: 'default' } })
+      await start(tab({ codexOptions: { permissionsPreset: 'default' }, ...written() }), 'c')
+      expect(asked(2)).toBe('standard')
+      expect(written()).toEqual({ fullAccessGiven: true })
+    })
+  }
+
+  it('a view replaced while the start is under way: the record is written all the same', async () => {
+    await start(codexSession({ codexOptions: { permissionsPreset: 'unrestricted' } }), 'a')
+    await start(codexSession({ codexOptions: { permissionsPreset: 'default' }, ...written() }), 'b')
+    expect(asked(1)).toBe('standard')
+    await answer(0, { started: true, launched: { codexPreset: 'unrestricted' } })
+    expect(written()).toEqual({ fullAccessGiven: true })
+  })
+
+  it('a start from the list on Default asks for Standard, and keeps a no', async () => {
+    H.usePicker.on = true
+    await start(codexSession({ codexOptions: { permissionsPreset: 'default' }, fullAccessGiven: false }), 'a')
+    expect(spawn.mock.calls[0][1].useResumePicker).toBe(true)
+    expect(asked(0)).toBe('standard')
+    expect(written()).toEqual({ fullAccessGiven: false })
+  })
+
+  it('a tab the app gave none asks nothing on Default, and a named choice asks nothing', async () => {
+    await start(codexSession({ codexOptions: { permissionsPreset: 'default' }, fullAccessGiven: false }), 'a')
+    expect(asked(0)).toBeUndefined()
+    await start(codexSession({ codexOptions: { permissionsPreset: 'standard' }, fullAccessGiven: true }), 'b')
+    expect(asked(1)).toBeUndefined()
+    expect(written()).toEqual({ fullAccessGiven: true })
   })
 })

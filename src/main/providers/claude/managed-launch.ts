@@ -56,9 +56,10 @@ import {
 } from './authority-manifest'
 import { summariseNames, stripLeadingBom } from '../../../shared/providers'
 import type {
-  SanitizedManagedSettings, ManagedCliCompatibility, PreflightFinding,
+  ManagedCliCompatibility, PreflightFinding,
   ManagedLaunchPreflightInput, ManagedLaunchPreflight, ProjectScanSkipReason,
 } from '../../../shared/providers'
+import type { ProviderSettingsPart } from '../core'
 
 /**
  * The authority set is no longer written by hand. It is GENERATED from the
@@ -243,7 +244,17 @@ const PROJECT_SCAN_SKIP_DETAIL: Record<ProjectScanSkipReason, string> = {
   'path-spelling': 'The working directory is spelled with a folder name ending in a dot or a space, which Windows removes when it starts a program, so the folder the session runs in could not be checked under that spelling.',
 }
 
-export function sanitizeClaudeManagedSettings(raw: string): SanitizedManagedSettings {
+/** What the cleaner gives: the copy's text (null: write none), the settings paths it removed, and why it refused. */
+export interface CleanedSettings {
+  text: string | null
+  /** Settings paths removed, dotted (`apiKeyHelper`, `env.ANTHROPIC_API_KEY`). */
+  removed: readonly string[]
+  /** Set when the input could not be cleaned and so must NOT be copied. Fail closed: a file that cannot be parsed is a
+   *  file that cannot be vouched for, and copying it unchanged would carry whatever is in it into the account. */
+  refused?: string
+}
+
+export function sanitizeClaudeManagedSettings(raw: string): CleanedSettings {
   let parsed: unknown
   try {
     // A leading BOM is dropped exactly as the CLI drops it (see stripLeadingBom):
@@ -295,6 +306,23 @@ export function sanitizeClaudeManagedSettings(raw: string): SanitizedManagedSett
     return { text: null, removed: [], refused: 'settings.json is nested too deeply to copy safely' }
   }
 }
+
+/** Claude Code's settings part (ADR-068): the account's `.claude/settings.json` is the app's copy of the user's
+ *  own, made by the cleaner above. Nothing of the account's file is kept, so its text is not read. */
+export const CLAUDE_SETTINGS: ProviderSettingsPart = Object.freeze({
+  file: 'settings.json',
+  accountFolder: '.claude',
+  whole: true,
+  // CLAUDE.md is not a plain copy: the home build writes it with a header and the account's own overlay
+  // (account-profiles.ts writeUserScopeClaudeMd).
+  instructions: null,
+  choices: Object.freeze([]),
+  compose(user: string | null) {
+    if (user === null) return { text: null, leftOut: [], own: [] }
+    const { text, removed, refused } = sanitizeClaudeManagedSettings(user)
+    return { text, leftOut: removed, own: [], ...(refused !== undefined ? { refused } : {}) }
+  },
+})
 
 /** The longest value a transport variable is taken with. */
 const TRANSPORT_VALUE_MAX = 4096

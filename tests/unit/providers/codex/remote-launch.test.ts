@@ -41,6 +41,8 @@ vi.mock('../../../../src/main/config-manager', async (importOriginal) => ({
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { codexHookCommand, codexHookConfigArgs, CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
 import { codexHeldToolLaunch } from '../../../../src/main/providers/codex/held-tool-launch'
+import { codexOverSshEnv } from '../../../../src/main/providers/codex/over-ssh-env'
+import { CODEX_SETTINGS } from '../../../../src/main/providers/codex/settings'
 import { codexRemoteLaunch, codexRemoteArgs, codexRemoteConversation, codexRemoteProgram, codexAccountField, codexAccountUsage, codexHomeEnv, CODEX_REMOTE_ACCOUNTS, CODEX_REMOTE_USAGE_CURRENT_MS, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_LAUNCH_FILE, CODEX_SIGN_IN_ARGS } from '../../../../src/main/providers/codex/remote-launch'
 import { helperHookCommandFromEnv } from '../../../../src/main/hooks/helper-hook-commands'
 import { claudeRemoteHookLauncher } from '../../../../src/main/providers/claude/remote-launch'
@@ -140,10 +142,11 @@ describe('the arguments on the machine are the launch here\'s, except the named 
     expect(args.slice(0, 6)).toEqual(['-m', 'gpt-5.5', '--sandbox', 'danger-full-access', '--ask-for-approval', 'never'])
   })
 
-  it('a tool group switched off in the app\'s settings is not approved on an Unrestricted launch there either', () => {
+  // 2.1.3-beta.42 (#852): Unrestricted there gets the three keys every launch
+  // gets and no other, whatever the tool group switches say.
+  it('an Unrestricted launch there carries the three tool approvals and no other', () => {
     const args = codexRemoteArgs(opts({ permissionsPreset: 'unrestricted' }, { settings: { conductorTools: { vision: false } } }), HELPER)
-    expect(args.some((a) => a.startsWith('mcp_servers.conductor.tools.vision_'))).toBe(false)
-    expect(args).toContain('mcp_servers.conductor.tools.canvas_render.approval_mode=approve')
+    expect(args.filter((a) => a.startsWith('mcp_servers.conductor.tools.'))).toEqual(['canvas_snapshot', 'canvas_review', 'canvas_inbox'].map((t) => `mcp_servers.conductor.tools.${t}.approval_mode=approve`))
   })
 
   it('names nothing of this computer: no loopback address, no credential variable, no Windows shape', () => {
@@ -214,7 +217,7 @@ describe('the hooks: the helper\'s hook mode, one command for every tab', () => 
     expect(hookEntries).toHaveLength(CODEX_HOOK_EVENTS.length)
     expect(hookEntries[0]).toBe(`hooks.SessionStart=[{hooks=[{type='command',command="'${HELPER.helperPath}' hook",timeout=10,async=true}]}]`)
     // Plan phase 3: and the switch that has the hook mode post the status from Codex's session file.
-    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: HELPER.store, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: HELPER.store, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file', SSH_TTY: '/dev/tty' })
     expect(l.hookKeep).toEqual(CODEX_REMOTE_HOOK_KEEP)
   })
 
@@ -256,7 +259,7 @@ describe('a Windows machine: the hook command in the form of the launcher Claude
     expect(helperHookCommandFromEnv(helper.helperPath, claudeRemoteHookLauncher(helper))).toBe(`${exe} hook`)
     const l = codexRemoteLaunch.launch(winOpts(), WIN, helper, [])
     expect(l.args.filter((a) => a.startsWith('hooks.'))).toEqual(CODEX_HOOK_EVENTS.map((ev) => entryOf(ev, `'${exe} hook'`)))
-    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: `C:\\Users\\ops\\AppData\\Local\\aicc\\${DID}\\store`, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file' })
+    expect(l.env).toEqual({ [HOOK_MODE_ENV.store]: `C:\\Users\\ops\\AppData\\Local\\aicc\\${DID}\\store`, [HOOK_MODE_ENV.session]: SID, AICC_HELPER_STATUS_FROM: 'codex-session-file', SSH_TTY: 'windows-pty' })
     expect(JSON.parse(l.files[0].content)).toEqual({ hook: `${exe} hook`, mcp: [helper.helperPath, 'mcp', '--store', helper.store, '--session', SID] })
   })
 
@@ -374,11 +377,11 @@ describe('the conversation: resumed by the id its hook events named', () => {
     expect(codexRemoteArgs(opts(co, { conversation: ID, reconnect: true }), HELPER)).toEqual(['resume', ID, ...fresh])
   })
 
-  it('a reconnect with none known continues the newest there; a new tab starts fresh; an id of another shape is never put on the line', () => {
+  it('a reconnect with none known starts a new conversation, never the newest there; a new tab starts fresh; an id of another shape is never put on the line', () => {
     const fresh = codexRemoteArgs(opts(co), HELPER)
-    expect(codexRemoteArgs(opts(co, { reconnect: true }), HELPER)).toEqual(['resume', '--last', ...fresh])
+    expect(codexRemoteArgs(opts(co, { reconnect: true }), HELPER)).toEqual(fresh)
     expect(codexRemoteArgs(opts(co, { conversation: '--last; rm -rf ~' }), HELPER)).toEqual(fresh)
-    expect(codexRemoteArgs(opts(co, { conversation: '../x', reconnect: true }), HELPER)).toEqual(['resume', '--last', ...fresh])
+    expect(codexRemoteArgs(opts(co, { conversation: '../x', reconnect: true }), HELPER)).toEqual(fresh)
   })
 
   // Review round 2 (finding 1): Restart and pick a conversation is honoured
@@ -478,8 +481,9 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     expect(a?.folderMatch).toBe('folder')
     expect(a?.configVar).toBe('CODEX_HOME')
     expect(a?.links).toEqual({ home: '.codex', folders: ['sessions', 'prompts', 'skills'], files: ['AGENTS.md'] })
-    // The folder's config.toml is Codex's own: no settings copy is made.
-    expect(a?.settingsCopy).toBeUndefined()
+    // The folder's config.toml is Codex's own file: the same settings part as on this computer composes into it (ADR-068).
+    expect(a?.settings).toBe(CODEX_SETTINGS)
+    expect(a?.settings?.whole).toBe(false)
   })
 
   // Phase 4 merge review (finding 1): a tab on an account's folder runs with
@@ -494,8 +498,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     const rs = readFileSync(resolve(__dirname, '../../../../helper/src/codex_status.rs'), 'utf8').replace(/\r\n/g, '\n')
     expect(/pub const SHARED_SESSIONS: &str = "([^"]+)";/.exec(rs)?.[1]).toBe(`${CODEX_REMOTE_ACCOUNTS.links.home}/sessions`)
     // The status read passes it, and the walk starts from the folder the link may name.
-    expect(rs).toContain('let shared = shared_sessions(&env);')
-    expect(rs).toContain('let tail = read_tail(&home, &path, shared.as_deref(), crate::store::euid())?;')
+    expect(rs).toContain('Some(Named { home, path, shared: shared_sessions(env) })')
+    expect(rs).toContain('open_session(&named.home, &named.path, named.shared.as_deref(), crate::store::euid())')
     expect(rs).toContain('let mut folder = sessions_folder(&given, shared, me)?;')
     expect(rs).toContain('(md.uid() == me && target.as_path() == shared).then(|| shared.to_path_buf())')
     // The file is opened from the folder walked, never through the link, so a
@@ -516,8 +520,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
       registry: { mode: 'ready' },
       identities: [{ id: 'idn-1', friendlyName: ' Work ', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],
       accounts: [
-        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false },
-        { id: 'acct-00000000000000a2', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'Second' },
+        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false, settingsChoices: [{ id: 'tools', label: 'l', help: 'h', on: false }] },
+        { id: 'acct-00000000000000a2', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'Second', settingsChoices: [{ id: 'tools', label: 'l', help: 'h', on: true }] },
         { id: 'acct-00000000000000a3', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false },
         { id: 'acct-00000000000000a4', providerId: 'codex', identityId: 'idn-1', lifecycle: 'archived', external: false },
         { id: 'acct-00000000000000a5', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: true },
@@ -531,7 +535,8 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ snapshot: () => snapshot } as never)
     try {
       expect(await CODEX_REMOTE_ACCOUNTS.profiles()).toEqual([
-        { id: 'acct-00000000000000a1', name: 'Work' },
+        // A group of the user's own settings turned off goes with the account to a machine (ADR-068).
+        { id: 'acct-00000000000000a1', name: 'Work', settingsLeftOut: ['tools'] },
         { id: 'acct-00000000000000a2', name: 'Second' },
         { id: 'acct-00000000000000a3' },
         { id: 'acct-00000000000000a7', name: 'Parked', stopped: true },
@@ -624,17 +629,18 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
 describe('Codex\'s image paste and account label on a machine (2.1.3-beta.25 plan phase 5)', () => {
   const FOLDER = '/home/dev/.aicc/accounts/acct-00000000000000a1'
 
-  it('a session\'s launch asks for the data-control socket and gives Ctrl+V, Codex\'s own key there, naming neither variable the holder sets; a sign-in tab asks for neither', () => {
+  it('a session\'s launch says it reads the clipboard itself (the holder makes the socket, from 2.1.3-beta.42) and gives Ctrl+V, Codex\'s own key there, naming neither variable the holder sets; a sign-in tab says neither', () => {
     resources()
     for (const o of [opts({ permissionsPreset: 'standard' }), opts({ permissionsPreset: 'standard' }, { configDir: FOLDER })]) {
       const l = codexRemoteLaunch.launch(o, MACHINE, HELPER, [])
-      expect(l.wayland).toBe(true)
+      expect(l.pictures).toBe('clipboard')
+      expect(l).not.toHaveProperty('wayland')
+      expect(l).not.toHaveProperty('clipStandIn')
       expect(l.imagePasteKey).toEqual({ bytes: '\u0016', chord: 'ctrl+v', from: 'default' })
       expect(Object.keys(l.env).filter((k) => /^(wayland_display|dbus_session_bus_address)$/i.test(k))).toEqual([])
-      expect(l.clipStandIn).toBeUndefined()
     }
     const signIn = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: { email: 'a@b.c' } }), MACHINE, HELPER, [])
-    expect(signIn.wayland).toBeUndefined()
+    expect(signIn.pictures).toBeUndefined()
     expect(signIn.imagePasteKey).toBeUndefined()
   })
 
@@ -848,9 +854,12 @@ describe('CXSB: the Windows sandbox on another machine', () => {
     expect(cAfter(args)).toContain('features.daemon_auto_start=false')
   })
 
-  it('a Windows machine on Unrestricted, and a POSIX machine: no Windows sandbox entry', () => {
+  // 2.1.3-beta.42 (#852): every Windows launch carries the sandbox entry,
+  // Unrestricted's too, so a session that goes back from full access in the
+  // tab has a real sandbox.
+  it('a Windows machine carries the Windows sandbox entry on Unrestricted too; a POSIX machine carries none', () => {
     const unrestricted = codexRemoteLaunch.launch(opts({ permissionsPreset: 'unrestricted' }, { cwd: 'C:\\Users\\dev\\proj' }), WINDOWS, WIN_HELPER, []).args
-    expect(cAfter(unrestricted).some((v) => v.startsWith('windows.'))).toBe(false)
+    expect(cAfter(unrestricted).filter((v) => v.startsWith('windows.sandbox='))).toHaveLength(1)
     const posix = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, []).args
     expect(cAfter(posix).some((v) => v.startsWith('windows.'))).toBe(false)
   })
@@ -860,5 +869,24 @@ describe('CXSB: the Windows sandbox on another machine', () => {
     const a = codexRemoteLaunch.launch(o, WINDOWS, WIN_HELPER, []).args
     const b = codexRemoteLaunch.launch(o, WINDOWS, WIN_HELPER, [{ from: 'home', path: 'x', content: 'y' }]).args
     expect(b).toEqual(a)
+  })
+})
+
+// #854 (ADR-069): what Codex copies reaches this computer's clipboard only
+// where it sends it to the terminal, which it does where it knows it is reached
+// over the network. The session helper starts it with no SSH variable on Linux
+// and macOS, so the launch says so itself.
+describe('Codex on a machine is told it is reached over the network', () => {
+  it('names a terminal as OpenSSH does: a path on Linux and macOS, its own word on Windows', () => {
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }), MACHINE, HELPER, [])
+    expect(l.env.SSH_TTY).toBe('/dev/tty')
+    expect(codexOverSshEnv(false)).toEqual({ SSH_TTY: '/dev/tty' })
+    expect(codexOverSshEnv(true)).toEqual({ SSH_TTY: 'windows-pty' })
+  })
+
+  it('not for a sign-in, which copies nothing', () => {
+    const FOLDER = '/home/dev/.aicc/accounts/acct-0123456789abcdef'
+    const l = codexRemoteLaunch.launch(opts({ permissionsPreset: 'standard' }, { configDir: FOLDER, signIn: { email: 'a@b.c' } }), MACHINE, HELPER, [])
+    expect(l.env.SSH_TTY).toBeUndefined()
   })
 })

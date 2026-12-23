@@ -5,6 +5,7 @@ import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
 import type { CodexFooterReading } from '../../shared/codex-screen'
 import type { ModelControl } from '../../shared/providers/model-control'
+import type { ModeControl } from '../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../shared/model-registry'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
@@ -19,6 +20,9 @@ export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconn
  *  each harness's package gives its member, and the one the status strip reads
  *  it as (the provider core holds it with its record left open). */
 export type SessionModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
+
+/** 2.1.3-beta.42 (#847): a harness's mode control written over this record, as SessionModelControl is. */
+export type SessionModeControl = ModeControl<Session, Partial<Session>>
 export type SessionType = 'local' | 'ssh'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
@@ -87,6 +91,9 @@ export interface Session {
   sshConfig?: SSHConfig
   contextPercent?: number
   needsAttention?: boolean
+  /** #861: what the mark is up for is a question nobody has answered yet, not a
+   *  finished turn waiting for its next prompt: looking at the tab leaves it. */
+  openQuestion?: boolean
   /** Session Watchdog (#235) live state, pushed from main via IPC.WATCHDOG_STATE.
    *  Absent = watchdog off / not running for this session (no indicator shown). */
   watchdog?: {
@@ -134,8 +141,24 @@ export interface Session {
     usedUsd: number
     limitUsd: number
   }
+  /** When the extra usage above was read (epoch ms, this computer's clock):
+   *  the strip says how old it is by the rule a window is told by
+   *  (usage-labels.ts windowShown). Set with it; a Restart clears it. */
+  rateLimitExtraAt?: number
   /** Dynamic usage buckets from the statusline bridge (limits[] discovery). */
   usageBuckets?: import('../../shared/usage-types').UsageBucket[]
+  /** When the session's own 5-hour and weekly figures (rateLimitCurrent,
+   *  rateLimitWeekly) were read (epoch ms, this computer's clock): the time of
+   *  the status that carried them, or the time that status says its reading
+   *  was made (rateLimitsAt), so the strip and the footer say how old a limit
+   *  is (usage-labels.ts windowShown; PARI42 PR 2). The windows in
+   *  `usageBuckets` carry their own times, set as they are stored. Runtime
+   *  only; a Restart clears it. */
+  usageReadAt?: number
+  /** The session's own figures were read at a time that is not known (the
+   *  status a machine kept, StatuslineData.windowsTimeUnknown): drawn muted
+   *  with no age. Runtime only; a Restart clears it. */
+  usageTimeUnknown?: boolean
   /** Nothing will report this session's allowance (D3; Codex: no rollout was
    *  claimed): the footer says so instead of a placeholder. */
   usageUnavailable?: 'no-reading'
@@ -155,6 +178,11 @@ export interface Session {
   /** Such a tab's per-model weekly bars and extra usage are not shown, and
    *  why (the strip says "not available"). Main's own; never persisted. */
   remoteUsageNotShown?: import('../../shared/types').RemoteUsageNotShown
+  /** 2.1.3-beta.42 (PARI42 PR 8): such a tab's binding on its machine, its account's own folder or the machine's own sign-in
+   *  (utils/accountChip.ts cliSignInOf reads it). Main's own; never persisted. */
+  accountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on the tab's machine is signed in, as main read it. */
+  signInMethod?: 'apiKey' | 'account'
   /** 2.1.3-beta.35 (CXSB): the sandbox screen the session's program shows
    *  (main's own reading of its run; StatuslineData.sandboxState): its setup
    *  under way, its failure or its menu. The run's; never persisted. */
@@ -287,13 +315,6 @@ export interface Session {
    *  main's ssh:sessionInfo push on each spawn. undefined = not yet known;
    *  false = SSH but non-persistent (bare launch). */
   sshTmuxPersistent?: boolean
-  /** SSH Persistent (resume liveness): set true when, after an app-restart
-   *  auto-reattach, a liveness probe CONFIRMED the remote tmux this session was
-   *  reattaching to is gone — so the session came back as a fresh start, not the
-   *  one left running. Drives a small inline notice + "Start new". Ephemeral,
-   *  never persisted (not in session-persistence's allowlist); cleared on dismiss
-   *  / Start new. undefined = not gone (or not yet/ever probed). */
-  sshRemoteReattachGone?: boolean
   /** 2.1.3-beta.19 section 1.2: 'helper' once main says this SSH Persistent
    *  tab's session is kept by the session helper on its machine until it is
    *  ended (its flow state's `kept`), with that machine's device id. Saved
@@ -330,16 +351,32 @@ export interface Session {
   sshRemoteAccount?: string
   codexOptions?: CodexOptions
   /** P3.8 round 3 (PB1): the permissions preset this Codex run launched
-   *  with, as main reported it at the spawn; per run and not persisted. The
-   *  command bar compares the choice for the next start with it. */
+   *  with, as main reported it at the spawn; per run, saved for a session an
+   *  app update keeps (#852). The strip compares the choice for the next
+   *  start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
-  /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
-   *  started, where the app knows it: stamped at a fresh start on this
-   *  computer from the installed CLI's reading (the one Restart reads), and
-   *  cleared with the run. Per run and not persisted. Absent (a restored or
-   *  re-attached tab, another machine, a version not read) the strip's Model
-   *  and Effort take the harness's own picker. */
+  /** #852: yes where the app gave this tab full access, or its conversation
+   *  may have had it (saved), where the harness keeps it
+   *  (RendererProviderDescriptor.conversationRights). Never set back while the
+   *  tab lives: it is about the conversation, not the run. */
+  fullAccessGiven?: boolean
+  /** 2.1.3-beta.38 (lane PICKM38; ADR-053), beta.42 (#847): the version of
+   *  the CLI this run started, where the app knows it: on this computer the
+   *  one main's launch resolved (the start's answer), on a machine the one its
+   *  last Check read (StatuslineData.cliVersion). Saved with the tab, so a
+   *  session kept there keeps its own; cleared with the run. Absent (a
+   *  version not read) the strip's Model, Effort and mode take the harness's
+   *  own picker. */
   launchedCliVersion?: string
+  /** 2.1.3-beta.42 (#847): what the run's own record says it may do (StatuslineData.rights); runtime only, cleared with the
+   *  run. Absent: it has written nothing yet. */
+  rights?: import('../../shared/types').RunRightsReport
+  /** 2.1.3-beta.42 (#847): the latest pick of the strip's mode menu in this run, written by the harness's mode control
+   *  alone (shared/providers/mode-control.ts ModePick). Runtime only. */
+  modePick?: import('../../shared/providers/mode-control').ModePick
+  /** #854 (ADR-069): this tab has said once that a program's copy was not
+   *  taken. Not persisted. */
+  programCopyHinted?: boolean
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept
@@ -574,6 +611,7 @@ export const NEW_RUN_CLEARED = {
   contextPercent: undefined,
   costUsd: undefined,
   needsAttention: false,
+  openQuestion: false,
   modelName: undefined,
   // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
   // reading were that run's; the Model pill and the card read them.
@@ -585,6 +623,8 @@ export const NEW_RUN_CLEARED = {
   // 2.1.3-beta.38 (lane PICKM38): and the version it started; the new
   // run's start stamps its own.
   launchedCliVersion: undefined,
+  rights: undefined,
+  modePick: undefined,
   // Graceful-fail: the previous run's live indicators must not linger on the
   // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
   // the bolt) until the new run's first statusline tick confirms them.
@@ -633,12 +673,15 @@ export const NEW_RUN_CLEARED = {
   rateLimitWeekly: undefined,
   rateLimitWeeklyResets: undefined,
   rateLimitExtra: undefined,
+  rateLimitExtraAt: undefined,
   // Per-model usage buckets (statusline limits[], incl. the weekly Fable
   // bucket) are live indicators too -- omitting them left the previous
   // account's hit limit painted on the card after a mid-session switch
   // (which routes through this same remount) until a later tick overwrote
   // it. Clear them like the rateLimit* siblings.
   usageBuckets: undefined,
+  usageReadAt: undefined,
+  usageTimeUnknown: undefined,
   usageUnavailable: undefined,
   // CXF38 part 2 (2.1.3-beta.38): the last run's report and its credits.
   allowanceReported: undefined,
@@ -647,6 +690,9 @@ export const NEW_RUN_CLEARED = {
   // run's; the next start reads its account again.
   remoteAccountNotShown: undefined,
   remoteUsageNotShown: undefined,
+  // PARI42 PR 8: and its binding.
+  accountBinding: undefined,
+  signInMethod: undefined,
   // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
   sandboxState: undefined,
   // #266 MAJOR-4: the watchdog badge (waiting/gave-up) belongs to the
@@ -700,6 +746,9 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // 2.1.3-beta.19 section 3: a helper tab's header says why it names no
   // account, from one late tick, exactly as the account fields above.
   'remoteAccountNotShown',
+  // PARI42 PR 8: the header's sign-in part reads the tab's binding beside its account.
+  'accountBinding',
+  'signInMethod',
   // sshTmuxPersistent is the same masking class: the header's SshConnectionPill
   // reads it to caption SSH-Persistent vs plain SSH, and it lands on the same
   // late ssh:sessionInfo push as the account fields. Omitting it let a

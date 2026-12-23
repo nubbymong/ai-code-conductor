@@ -40,14 +40,18 @@
  * sign-out and Remove's sign-outs each take one provider's accounts
  * (`RemoteAccounts`), its files and keys, and only the folders it `owns`.
  */
-import type { RemoteAccounts } from '../providers/types'
+import { createHash } from 'crypto'
+import type { RemoteAccounts, RemoteHostFile, RemoteHostRead } from '../providers/types'
+import { mergeAccountSettings, type SettingsFileRead, type SettingsMerge } from '../account-settings'
+import { underHostHome } from '../../shared/account-folder'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { HostAccountSignIn, HostAccountsState, HostAdoptResult, HostLaunchRefusal, HostMachineAccounts, HostSignInFacts, HostSignInState } from '../../shared/host-accounts'
 import { HOST_ACCOUNTS_FOLDER, NOT_HELD_ACCOUNT, folderOfStart, hostAccountNamer, joinNames, sentenceStart } from '../../shared/host-accounts'
 import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { ACCOUNT_PROFILE_RE, HOST_READ_MAX } from './scripts'
-import { afterHashLine, markedLines, newNonce, notStartedLogLine, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import { afterHashLine, markedLines, newNonce, notStartedLogLine, reachOf, readHashLine, readScriptResult, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
+import type { ReachState, SignInMissed } from '../../shared/machine-reach'
 import { launchHash, refusalText, type RemoteMachineRecord } from './machines'
 import { scriptHostOf } from './kept'
 import { hostFlavour } from './host-flavour'
@@ -62,8 +66,9 @@ export interface HostAccountsContext {
 }
 
 /** One of this computer's accounts, as the provider package lists it
- *  (`stopped`: RemoteAccounts.profiles). */
-export type HostProfile = { id: string; accountEmail?: string; name?: string; stopped?: true }
+ *  (`stopped`: RemoteAccounts.profiles; `settingsLeftOut`: the parts of the
+ *  user's own settings this account has turned off). */
+export type HostProfile = { id: string; accountEmail?: string; name?: string; stopped?: true; settingsLeftOut?: readonly string[] }
 
 /** What one read found: the machine's own sign-in (null: none), each
  *  account folder's there that holds this install's marker, by profile id,
@@ -322,6 +327,15 @@ export function accountsValues(m: Pick<RemoteMachineRecord, 'helper' | 'flavour'
  * and tells the listener the machine's accounts. Never throws.
  */
 export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<HostMachineAccounts> {
+  return (await readMachineAccountsReach(ctx, m, via)).accounts
+}
+
+/**
+ * 2.1.3-beta.42 (REACH41 PR 3, review round): the read above, and how far ssh got when the read did not reach the machine
+ * (`reach`, reachOf: no route, no answer, a refused sign-in; never set for an answer of the machine's own, however unwelcome).
+ * A tab's start reads it, to wait for a machine it did not reach instead of ending as if its accounts were refused.
+ */
+export async function readMachineAccountsReach(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ accounts: HostMachineAccounts; reach?: ReachState; missed?: SignInMissed }> {
   const at = ctx.now?.() ?? Date.now()
   const answered = await runAccountsRead(ctx, m, via)
   const provider = via.provider
@@ -342,10 +356,10 @@ export async function readMachineAccounts(ctx: HostAccountsContext, m: RemoteMac
   }
   const out = machineAccounts(m.did, profiles, provider)
   try { listener?.(out) } catch { /* the listener's own */ }
-  return out
+  return { accounts: out, ...(!answered.ok && answered.reach !== undefined ? { reach: answered.reach, ...(answered.missed ? { missed: answered.missed } : {}) } : {}) }
 }
 
-async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string }> {
+async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts): Promise<{ ok: true; read: SignInsRead } | { ok: false; why: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
     const nonce = newNonce()
     // 2.1.3-beta.30 (lane L6's fix round): the machine's own table (kept.ts
@@ -355,7 +369,7 @@ async function runAccountsRead(ctx: HostAccountsContext, m: RemoteMachineRecord,
     const r = await runScript(ctx.runner, targetOf(m), 'accounts', values, { ...windowsLoaded(m, 'accounts', values), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}), ...(r.signInMissed ? { missed: r.signInMissed } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (result && !result.ok) return { ok: false, why: `${m.host} did not read its accounts: ${refusalText(result.refused)}; press Check on the Machines page` }
     const hash = readHashLine(r.stdout, nonce)
@@ -450,9 +464,12 @@ export function stoppedAccountText(profiles: readonly HostProfile[] | null, prof
  * (2.1.3-beta.20 fix round, NIT-11), never as an account gone. `aliases`:
  * the app's account aliases (accountAliasesOf), so the account is named as
  * the renderer names it (final review round 2, F2-1). `press`: the control
- * a refusal that a new start may mend names (NotePress).
+ * a refusal that a new start may mend names (NotePress). `place`: the
+ * setting a refused connection names, where the accounts read did not reach
+ * the machine (shared/machine-setup-rows.ts refusalPlaceOf), said before the
+ * next step; '' where none is known.
  */
-export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart'): AccountBinding {
+export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart', place = ''): AccountBinding {
   const a = accounts.accounts.find((x) => x.profileId === profileId)
   if (a?.state === 'signed-in-here') return { via: 'folder', configDir: accountFolder(m, profileId) }
   if (a?.state === 'machine-own') return { via: 'own' }
@@ -467,7 +484,7 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
     return { refused: { ...base, state: 'not-read', text: `This computer's accounts could not be read, so this tab started nothing. ${press} it to try again.` } }
   }
   if (!accounts.ok) {
-    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing. Press Check on the Machines page, then ${press}.` } }
+    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing.${place ? ` ${place}.` : ''} Press Check on the Machines page, then ${press}.` } }
   }
   // Final review round 3 (F3-1): named as every surface names an account this
   // computer does not hold, never by its profile id; nothing here signs it in.
@@ -493,6 +510,51 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
   return { refused: { ...base, state: 'not-signed-in', text: `${Who} is not signed in on ${name}, so this tab started nothing. Sign it in on that machine from the Machines page, or start this tab on an account that is signed in there.` } }
 }
 
+/** The read a start on an added account asks beside its package's own: the user's settings file, where the accounts of
+ *  that program take the user's settings (RemoteAccounts.settings); null otherwise. */
+export function userSettingsReadOf(via: Pick<RemoteAccounts, 'settings' | 'links'> | undefined): RemoteHostRead | null {
+  return via?.settings ? { from: 'home', path: `${via.links.home}/${via.settings.file}` } : null
+}
+
+/** The read such a start asks too where the account's file is the program's own (a part that is not `whole`): that
+ *  account's settings file there, composed with the user's (accountSettingsMergeOf); null otherwise. */
+export function accountSettingsReadOf(via: Pick<RemoteAccounts, 'settings'> | undefined, m: Pick<RemoteMachineRecord, 'home' | 'flavour'>, configDir: string): RemoteHostRead | null {
+  const part = via?.settings
+  if (!part || part.whole) return null
+  const folder = underHostHome(m.home, configDir, hostFlavour(m) === 'windows')
+  return folder === null ? null : { from: 'home', path: `${folder}/${part.file}` }
+}
+
+/** For a program's own account file: the user's file and the account's as a start read them there, composed by this
+ *  computer's own rule (account-settings.ts) with the account's switches (`leftOut`). `held`: what the account's file
+ *  must still be when the new one goes over it (`account`'s value): the SHA-256 of the bytes read, never of their
+ *  decoded text, or `-` for none. Null: no such part, or a read not made. */
+export function accountSettingsMergeOf(via: Pick<RemoteAccounts, 'settings' | 'links'>, m: Pick<RemoteMachineRecord, 'home' | 'flavour'>, profileId: string, reads: readonly RemoteHostFile[], leftOut: readonly string[]): { merge: SettingsMerge; held: string } | null {
+  const part = via.settings
+  const found = (want: RemoteHostRead | null): RemoteHostFile | undefined => reads.find((r) => r.from === want?.from && r.path === want.path)
+  const user = found(userSettingsReadOf(via))
+  const account = found(accountSettingsReadOf(via, m, accountFolder(m, profileId)))
+  if (!part || !user || !account) return null
+  const asRead = (f: RemoteHostFile): SettingsFileRead =>
+    f.skipped === undefined ? { bytes: f.bytes ?? null } : f.skipped === 'size' ? { tooLarge: HOST_READ_MAX } : { failed: f.skipped }
+  const merge = mergeAccountSettings(part, (file) => asRead(file === 'user' ? user : account), leftOut)
+  return { merge, held: account.bytes ? createHash('sha256').update(account.bytes).digest('hex') : '-' }
+}
+
+/** What an added account's settings file is to hold on a machine, from a start's host reads: the part's composition of
+ *  the user's own file, where the account's file is the app's copy (`whole`); null: none. */
+export function accountSettingsText(via: Pick<RemoteAccounts, 'settings' | 'links'>, reads: readonly RemoteHostFile[]): string | null {
+  const want = userSettingsReadOf(via)
+  if (!want || !via.settings?.whole) return null
+  const content = reads.find((r) => r.from === want.from && r.path === want.path)?.content ?? null
+  try {
+    return via.settings.compose(content, null).text
+  } catch {
+    // Fixed words only: a parser's message can hold text of the file.
+    throw new Error('your own settings could not be read, so no copy was made')
+  }
+}
+
 /** The settings copy as `account` takes it: `keep`, `0` (none) or its size,
  *  and its bytes. Throws for a copy larger than a host read can be. */
 export function settingsInput(settings: string | null | 'keep'): { value: string; stdin?: Buffer } {
@@ -510,13 +572,16 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
  * the CLI's own folder (the provider's links) and its settings copy. Never
  * throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep'): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere' } | { ok: false; why: string; gone?: true; refused?: string }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
-    // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file there.
-    const { value, stdin } = settingsInput(via.settingsCopy ? settings : 'keep')
-    const name = via.settingsCopy ? via.settingsCopy([]).name : KEPT_SETTINGS_NAME
+    // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068): written or
+    // removed whatever it holds. Any other is the program's own: written only with text composed from it, over the file
+    // it was read as (`held`), so a null there does nothing.
+    const whole = via.settings?.whole === true
+    const { value, stdin } = settingsInput(whole ? settings : typeof settings === 'string' && held !== undefined ? settings : 'keep')
+    const name = via.settings?.file ?? KEPT_SETTINGS_NAME
     const nonce = newNonce()
-    const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value]
+    const values = [nonce, m.did, ctx.installId, profileId, mode, via.links.home, via.links.folders.join(','), via.links.files.join(','), name, value, !whole && value !== 'keep' ? held! : 'any']
     // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine the
     // settings copy's bytes are the loaded script's last value (base64url,
     // `-` for none), since its standard input is its own text.
@@ -525,7 +590,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
-    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}` }
+    // 2.1.3-beta.42 (REACH41 PR 3, review round): how far ssh got, so a start that did not reach its machine here waits for it (never set for an answer of the machine's own).
+    if (failed) return { ok: false, why: `${m.host} could not be reached: ${failed}`, ...(reachOf(r) !== null ? { reach: reachOf(r)! } : {}), ...(r.signInMissed ? { missed: r.signInMissed } : {}) }
     const result = readScriptResult(r.stdout, nonce)
     if (!result) return { ok: false, why: `${m.host} did not answer the session helper's write of the account's folder` }
     if (!result.ok) return { ok: false, why: `the account's folder on ${m.host} was not ${mode === 'make' ? 'made' : mode === 'adopt' ? 'adopted' : 'brought up to date'}: ${refusalText(result.refused)}`, ...(result.refused ? { refused: result.refused } : {}) }
@@ -537,19 +603,21 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     for (const n of own) ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} keeps its own ${stripSpoofableText(n, 128)}, not ${windows && via.links.files.includes(n) ? 'a copy of the one in' : 'a link to'} ~/${via.links.home}`)
     // Round 2 (R1): its marker rewritten as this install's: one of the builds before the install id was in it, or (Adopt) another install's.
     const adopted = result.values.get('adopted')
+    // The settings file there is not the one it was composed from, so nothing was written.
+    const changed = result.values.get('settings') === 'changed' ? { settingsChanged: true as const } : {}
     if (adopted === 'old' || adopted === 'elsewhere') {
       ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} is marked as this install's now (it had ${adopted === 'old' ? 'the marker of an earlier build' : "another install's marker"})`)
-      return { ok: true, own, adopted }
+      return { ok: true, own, adopted, ...changed }
     }
-    return { ok: true, own }
+    return { ok: true, own, ...changed }
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }
 }
 
 /** The settings file name `account` takes for a provider with no settings
- *  copy (RemoteAccounts.settingsCopy absent, 2.1.3-beta.25 phase 4): its
- *  copy is always `keep`, so nothing of that name is read or written. */
+ *  part (RemoteAccounts.settings absent, 2.1.3-beta.25 phase 4): its
+ *  file is always `keep`, so nothing of that name is read or written. */
 const KEPT_SETTINGS_NAME = 'settings.json'
 
 /** What one sign-out on a machine did: `logout`, the CLI's sign-out's exit

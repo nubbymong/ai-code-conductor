@@ -158,5 +158,10 @@ describe('Machines preload bridge', () => {
     el.ipcRenderer.invoke.mockResolvedValue({ ok: true, message: 'Restarting Claude Code on its machine.' })
     expect(await api.machines.remote.restartProgram('kept-1')).toEqual({ ok: true, message: 'Restarting Claude Code on its machine.' })
     expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')
+    // 2.1.3-beta.42 (PARI42 PR 4, D5): the literal false takes the mark back; nothing else is passed on as a second argument.
+    await api.machines.remote.restartProgram('kept-1', false)
+    expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1', false)
+    await (api.machines.remote.restartProgram as (id: string, mark?: unknown) => Promise<unknown>)('kept-1', 'false')
+    expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')
   })
 })

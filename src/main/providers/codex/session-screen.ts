@@ -52,22 +52,34 @@
 // still the session's, so nothing is typed into a later process. A holder's
 // read is the run's as well: the session's next run is a new one.
 //
+// ONE WRITER AT A TIME (2.1.3-beta.42, #853). What main types into a run goes
+// one submission at a time, in order (`keys`). A text that waits for a turn to
+// end gives the keys to the ones behind it, so a text that may go into the
+// turn is not held up, and waits its turn among those that wait (`afterTurn`).
+// What may go into a turn follows the system the run's Codex is on: Windows
+// reads a paste as keys, and macOS may draw no busy sign (`turn`).
+//
 // The CSI clamp is the caller's (the PTY manager hands in the Watchdog's,
 // clampAnsiChunk), so both of main's panes clamp alike and this package
 // imports no shared module that reaches the other provider's package. It is
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
-import type { SessionSandboxState } from '../../../shared/types'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
+import type { RunRightsReport, SessionSandboxState } from '../../../shared/types'
+import { PASTE_MAY_BE_SENT_WHY } from '../../../shared/picture-words'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
-import type { HeldScreenRows, RunScreenClipboardResult } from '../types'
+import type { HeldScreenRows, PressKey, RunScreenClipboardResult, ScreenQuestionReading } from '../types'
 import {
-  submitToCodexComposer,
+  submitToCodexComposer, waitHeldBy,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
   type ComposerSubmitDeps, type ComposerSubmitOptions, type ComposerSubmitResult,
 } from './composer-submit'
 import { logInfo, logWarn } from '../../debug-logger'
+import { userKeysOf } from '../../sessions/run-input'
+import { getRegistry } from '../../model-registry-service'
+import { codexEffortRuns } from '../../../shared/model-registry'
+import { codexModelPick } from './run-screen-doors'
 
 /** No terminal is anywhere near this; a resize past it is ignored. */
 const MAX_PANE_COLS = 1000
@@ -101,7 +113,16 @@ interface RunScreen {
   /** Whether this run's process is still the session's. */
   current: () => boolean
   /** The submissions in flight for this run, one at a time, in order. */
-  chain: Promise<unknown>
+  keys: Line
+  /** #853: the submissions that wait for a turn to end, in that order. */
+  afterTurn: Line
+  /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
+  turn: { textReadsAsKeys: boolean; turnMayGoUnseen: boolean }
+  /** #847: whether the run's record says its running turn is in Plan mode. */
+  planTurn?: boolean
+  /** #853: the latest of each command line asked for, by its first word: one
+   *  still waiting when the next is asked is not typed. */
+  latest: Map<string, CommandInHand>
   /** The run's size as the PTY manager last gave it: a pane opened at the
    *  first byte starts at it. */
   cols: number
@@ -117,6 +138,10 @@ interface RunScreen {
   /** Review round 2: the launch was given MXC (onCodexSandboxScreen), so
    *  Codex's MXC refusal is read on its screen; no other run reads it. */
   sandboxMxc?: boolean
+  /** When the run last SET a window title (its opening until the first one): a title that is a spinner
+   *  frame counts as a turn running only while the session keeps setting its title (createCodexTitleWatch).
+   *  The run's output does not count as such: the screen Codex draws after the app's key is output too. */
+  title: CodexTitleWatch
 }
 
 // CXSB (2.1.3-beta.35, Part 3): CODEX'S SANDBOX SCREENS. A run whose output
@@ -230,6 +255,21 @@ function endSandbox(sessionId: string, run: RunScreen): void {
   delete run.sandboxMxc
 }
 
+// #861: Codex's question about the folder it was started in comes before its
+// first hook, so only the screen tells of it: a run's open and end are told, and
+// its screen is read by the app's attention rule (readCodexQuestion).
+export type CodexRunSink = (sessionId: string, open: boolean) => void
+let runSink: CodexRunSink | null = null
+
+/** Where every run's open and end are told (null: nowhere). */
+export function onCodexRun(sink: CodexRunSink | null): void {
+  runSink = sink
+}
+
+function tellRun(sessionId: string, open: boolean): void {
+  try { runSink?.(sessionId, open) } catch { /* the sink's own */ }
+}
+
 const runs = new Map<string, RunScreen>()
 
 const sane = (cols: number, rows: number): boolean =>
@@ -256,19 +296,31 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, chain: Promise.resolve(), cols, rows, source, ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: turnFacts(remote), latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  tellRun(sessionId, true)
 }
 
 /** 2.1.3-beta.25 plan phase 3: a run on another machine through the session
  *  helper (see the top of this file): its holder's screen read, and the
  *  models its footer must name, where known (null or empty: none known). */
 export interface RemoteScreen {
+  /** #853: the system of the machine; absent: not Windows. */
+  system?: 'windows' | 'posix'
   read: HeldScreenRead
   models: () => CodexFooterModels | null
   /** CXSB (2.1.3-beta.35): where the run's sandbox states go (the tab's
    *  window, through its opener); absent: nowhere, and no watch. Told the
    *  state only: never Codex's words. */
   sandbox?: (state: SessionSandboxState | null) => void
+}
+
+/** #853: Codex on Windows reads a paste as keys, and on macOS draws no busy
+ *  sign while a reply streams. Another machine says only whether it is
+ *  Windows, so any other one may be a Mac. */
+function turnFacts(remote: RemoteScreen | undefined): RunScreen['turn'] {
+  return remote
+    ? { textReadsAsKeys: remote.system === 'windows', turnMayGoUnseen: remote.system !== 'windows' }
+    : { textReadsAsKeys: process.platform === 'win32', turnMayGoUnseen: process.platform === 'darwin' }
 }
 
 /** The models a run's footer must name: a run on another machine's, where
@@ -297,10 +349,17 @@ function decideAtFirstByte(sessionId: string, run: RunScreen, held: () => HeldSc
   logInfo(`[codex-screen] ${sessionId}: not on a holder that reads its screen (started the usual way, or its holder reads none), so main's own pane is opened before its first byte`)
 }
 
+/** #847: the run's record says what its turn may do (noteRights): its Plan mode is kept for the composer rule. */
+export function noteCodexRecordRights(sessionId: string, rights: RunRightsReport): void {
+  const pane = runs.get(sessionId)
+  if (pane) pane.planTurn = rights.turn?.plan === true
+}
+
 /** The session's output, as its terminal receives it. */
 export function feedCodexScreen(sessionId: string, data: string): void {
   const run = runs.get(sessionId)
   if (!run) return
+  run.title.feed(data)
   if (run.source.kind === 'first-byte') decideAtFirstByte(sessionId, run, run.source.held)
   const source = run.source
   if (source.kind === 'pane') {
@@ -327,6 +386,7 @@ export function closeCodexScreen(sessionId: string): void {
   if (!run) return
   runs.delete(sessionId)
   endSandbox(sessionId, run)
+  tellRun(sessionId, false)
   if (run.source.kind === 'pane') {
     try { run.source.term.dispose() } catch { /* already gone */ }
   }
@@ -352,6 +412,20 @@ export function readCodexSessionScreen(sessionId: string): ScreenLine[] | null {
 export function readCodexSessionTitle(sessionId: string): string | null {
   const source = runs.get(sessionId)?.source
   return source?.kind === 'pane' ? source.title : null
+}
+
+/** A first-come, first-served line: each caller gets, at its turn, the
+ *  function that lets the next one go. */
+type Line = () => Promise<() => void>
+function line(): Line {
+  let tail: Promise<unknown> = Promise.resolve()
+  return () => {
+    let leave: () => void = () => undefined
+    const left = new Promise<void>((resolve) => { leave = resolve })
+    const mine = tail.then(() => leave)
+    tail = tail.then(() => left)
+    return mine
+  }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => {
@@ -441,11 +515,15 @@ function screenReader(run: RunScreen, live: () => boolean): ScreenReader {
       if (source.kind === 'pane') return readXtermScreen(source.term)
       return source.kind === 'holder' && shot ? shot.lines : null
     },
+    // A spinner title is a turn running only while the session keeps setting its title: one left standing after the turn is no busy sign.
+    // A read that gave no screen is no reading of the title either (it must not look like a title that changed): the clock is not
+    // asked then. (Every reader returns before it asks for the title when its settle gave no screen, so this guard is the second line;
+    // tests/unit/main/codex-held-screen.test.ts keeps the behaviour.)
     title: () => {
       if (!live()) return null
       const source = run.source
-      if (source.kind === 'pane') return source.title
-      return source.kind === 'holder' && shot ? shot.title : null
+      if (source.kind === 'pane') return run.title.read(source.title)
+      return source.kind === 'holder' && shot ? run.title.read(shot.title) : null
     },
     size: () => {
       const source = run.source
@@ -474,6 +552,17 @@ export async function readCodexScreenOnce(sessionId: string): Promise<{ lines: S
   return lines ? { lines, title: reader.title() } : null
 }
 
+/** #861: what the run's screen says of a question; null when there is no
+ *  reading of it. */
+export async function readCodexQuestion(sessionId: string): Promise<ScreenQuestionReading | null> {
+  const run = runs.get(sessionId)
+  if (!run) return null
+  try {
+    const shot = await readCodexScreenOnce(sessionId)
+    return shot && runs.get(sessionId) === run ? codexQuestionReading(shot.lines, footerModelsOf(run)) : null
+  } catch { return null }
+}
+
 /**
  * One submission on the session's run, after anything already in flight for
  * it (one at a time, in order): `body` gets the rule's ports, reading the
@@ -489,24 +578,71 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
   if (!pane) return Promise.resolve(gone)
   const live = (): boolean => runs.get(sessionId) === pane && pane.current()
   const run = async (): Promise<T> => {
-    const screen = screenReader(pane, live)
-    return body({
-      readScreen: screen.lines,
-      readTitle: screen.title,
-      settle: screen.settle,
-      size: screen.size,
-      write: (data) => { if (live()) pane.write(data) },
-      // 2.1.3-beta.25 plan phase 3: a run on another machine's own models.
-      models: footerModelsOf(pane),
-      live,
-      now: () => Date.now(),
-      sleep,
-      log: (msg) => logInfo(`[${tag}] ${sessionId}: ${msg}`),
-    }, screen)
+    // The run's keys are this submission's until it is done, or gives them up
+    // to wait for a turn; its place among the ones that wait, then, too.
+    let leaveKeys = await pane.keys()
+    const waited: { leave?: () => void } = {}
+    try {
+      const screen = screenReader(pane, live)
+      return await body({
+        readScreen: screen.lines,
+        readTitle: screen.title,
+        titleClock: () => ({ sinceSetMs: pane.title.sinceSetMs(), alone: pane.title.alone() }),
+        settle: screen.settle,
+        size: screen.size,
+        write: (data) => { if (live()) pane.write(data) },
+        userKeys: () => userKeysOf(sessionId),
+        // 2.1.3-beta.25 plan phase 3: a run on another machine's own models.
+        models: footerModelsOf(pane),
+        live,
+        now: () => Date.now(),
+        sleep,
+        log: (msg) => logInfo(`[${tag}] ${sessionId}: ${msg}`),
+        ...pane.turn,
+        recordPlanTurn: () => pane.planTurn === true,
+        whileWaiting: async (over) => {
+          const place = waited.leave ? null : pane.afterTurn()
+          leaveKeys()
+          try {
+            if (place) waited.leave = await place
+            while (!(await over())) await sleep(SUBMIT_READY_POLL_MS)
+          } finally {
+            leaveKeys = await pane.keys()
+          }
+        },
+      }, screen)
+    } finally {
+      leaveKeys()
+      waited.leave?.()
+    }
   }
-  const next = pane.chain.then(run, run)
-  pane.chain = next.catch(() => undefined)
-  return next
+  return run()
+}
+
+/** #853: a command line in hand for a run: what is typed, what a /model line
+ *  carries of the picks (the model, and a level picked by hand), its answer,
+ *  and the line that took its place. */
+interface CommandInHand {
+  text: string
+  model: string | null
+  level: string | null
+  result: Promise<ComposerSubmitResult>
+  next?: CommandInHand
+}
+
+/** #853: the line a new pick goes as, over one of the same command still in
+ *  hand. The last pick of each control wins, and they arrive as one line: a
+ *  level picked while a model waits goes with that model, and a model picked
+ *  while a level waits goes with that level, each where the model runs it.
+ *  Any other line, and the model list asked for, replaces what waits. */
+function oneLineOf(before: CommandInHand | undefined, text: string): Pick<CommandInHand, 'text' | 'model' | 'level'> {
+  const pick = codexModelPick(text)
+  if (!pick || (pick.model === null && pick.level === null)) return { text, model: null, level: null }
+  const model = pick.model ?? before?.model ?? null
+  const level = pick.model === null ? pick.level : before?.level ?? null
+  if (model === null) return { text, model, level }
+  const used = level !== null && codexEffortRuns(getRegistry(), model, level) ? level : pick.model !== null ? pick.level : null
+  return { text: `/model ${model}${used === null ? '' : ` --reasoning=${used}`}`, model, level }
 }
 
 /** The reader's part of a log line: where the rule read the screen, and how
@@ -523,7 +659,27 @@ const readFrom = (screen: ScreenReader): string => {
  * ends meanwhile. Never rejects. One log line per submission says what came
  * of it and where the rule read the screen (B2: the holder's, or the pane).
  */
-export function submitCodexText(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
+export function submitCodexText(sessionId: string, text: string, asked: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
+  const run = runs.get(sessionId)
+  if (!run || asked.command !== true || !asked.whileWorking) return submitNow(sessionId, text, asked)
+  // A command line with a rule for a turn may wait a long time; a later one of
+  // the same command takes its place while it has not been typed.
+  const name = text.split(' ')[0]
+  const before = run.latest.get(name)
+  const entry = oneLineOf(before, text) as CommandInHand
+  run.latest.set(name, entry)
+  if (before) before.next = entry
+  const wanted = asked.stillWanted
+  entry.result = submitNow(sessionId, entry.text, { ...asked, stillWanted: () => entry.next === undefined && (wanted?.() ?? true) }).then((result) => {
+    if (run.latest.get(name) === entry) run.latest.delete(name)
+    // Replaced while it waited: the line that took its place answers for both.
+    return !result.delivered && entry.next ? entry.next.result : result
+  })
+  return entry.result
+}
+
+/** One submission of `text` as it is (submitCodexText). */
+function submitNow(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
   return onRun<ComposerSubmitResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await submitToCodexComposer(text, deps, opts)
@@ -567,7 +723,9 @@ function draftPlaceholders(draft: string | null): number {
  *    reads the clipboard itself;
  * 3. polls for Codex's image placeholder alone in the ready composer within
  *    `placeholderWaitMs` (`no-placeholder` when it does not show: nothing
- *    more typed, nothing taken back);
+ *    more typed, nothing taken back; with the word PASTE_MAY_BE_SENT_WHY when the
+ *    prompt could not be read at the end of the wait, so the hint says the
+ *    picture may already be there and does not send the user to paste it twice);
  * 4. the sentence, after a space, through the submit primitive past the
  *    placeholder (codexScreenPastPlaceholder): Enter only once the screen
  *    shows the placeholder and the whole sentence. Not confirmed: nothing
@@ -583,7 +741,7 @@ function draftPlaceholders(draft: string | null): number {
  * A prompt up after the key: nothing more typed (`prompt-on-screen`). Never
  * sends Ctrl+C. A run that ends meanwhile: `session-gone`.
  */
-export async function pasteClipboardIntoCodexComposer(key: string, sentence: string | null, deps: ComposerSubmitDeps, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+export async function pasteClipboardIntoCodexComposer(key: string, sentence: string | null, deps: ComposerSubmitDeps, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult> {
   const models = deps.models ?? null
   const read = async (): Promise<ImageShot> => {
     if (deps.settle) {
@@ -607,12 +765,18 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     const waitUntil = deps.now() + Math.max(0, opts.readyWaitMs)
     for (;;) {
       if (!deps.live()) return { outcome: 'session-gone' }
-      if (state(await read()) === 'ready') {
+      let shot = await read()
+      if (state(shot) === 'ready') {
         await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
         if (!deps.live()) return { outcome: 'session-gone' }
-        if (state(await read()) === 'ready') break
+        shot = await read()
+        if (state(shot) === 'ready') break
       }
-      if (deps.now() >= waitUntil) return { outcome: 'busy' }
+      if (deps.now() >= waitUntil) {
+        // #859: the line says what held it, never what the screen says.
+        try { deps.log?.(`the wait for a ready prompt gave up: ${waitHeldBy(shot, models, deps.titleClock?.())}; no key pressed`) } catch { /* a log line never breaks the rule */ }
+        return { outcome: 'busy' }
+      }
       await deps.sleep(SUBMIT_READY_POLL_MS)
     }
   } else {
@@ -623,12 +787,25 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     before = draftPlaceholders(draft)
   }
 
-  // 2. The key, in one write.
-  deps.write(key)
+  // 2. The key, in one write. Lane MACP41: on a tab on another machine, pressed through the picture's
+  // one-use press (written to the connection that got file.stored, or not at all); the wait runs from the write.
+  if (opts.pressKey) {
+    const pressed = await opts.pressKey(key)
+    if (pressed !== 'sent') {
+      // A program that ended while its key waited ends the link too: that session will not come back,
+      // so it says so, not "not connected, retry once back" (as the write port said before this stage).
+      if (!deps.live()) return { outcome: 'session-gone' }
+      return pressed === 'expired' ? { outcome: 'busy' } : { outcome: 'not-connected' }
+    }
+  } else {
+    deps.write(key)
+  }
   const keyAt = deps.now()
 
   // 3. Codex's placeholder for the picture.
   let placeholder: string | null = null
+  // A press in the terminal: whether the last look found no composer to read (its draft is none).
+  let noDraft = false
   for (;;) {
     await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
     if (!deps.live()) return { outcome: 'session-gone' }
@@ -640,9 +817,16 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     } else {
       let draft: string | null = null
       try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
+      noDraft = draft === null
       if (draftPlaceholders(draft) > before) return { outcome: 'placeholder' }
     }
-    if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) return { outcome: 'no-placeholder' }
+    if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) {
+      // The prompt was not read to the end of the wait when the last look gave no rows or no composer to read (with a sentence:
+      // no ready one, a turn running over it or text in it; without: none at all, as when Codex's transcript view is open): the
+      // placeholder may be there all the same, so the hint must not say it was not shown.
+      const unread = shot.lines === null || (sentence !== null ? state(shot) !== 'ready' : noDraft)
+      return unread ? { outcome: 'no-placeholder', why: PASTE_MAY_BE_SENT_WHY } : { outcome: 'no-placeholder' }
+    }
   }
 
   // 4. The sentence, through the primitive, past the placeholder.
@@ -674,7 +858,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
  * is a picture or a copied image file (which Codex reads itself), and only
  * the paste module's own line knows which.
  */
-export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number }): Promise<RunScreenClipboardResult> {
+export function submitCodexClipboard(sessionId: string, key: string, sentence: string | null, opts: { readyWaitMs: number; placeholderWaitMs: number; pressKey?: PressKey }): Promise<RunScreenClipboardResult> {
   return onRun<RunScreenClipboardResult>(sessionId, 'codex-paste', { outcome: 'session-gone' }, async (deps, screen) => {
     try {
       const result = await pasteClipboardIntoCodexComposer(key, sentence, deps, opts)

@@ -1,17 +1,21 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { ConfigForm, PermissionChoice, RendererProviderDescriptor } from '../core'
+import type { ConfigForm, ConversationRights, PermissionChoice, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
+import { codexModeControl } from './mode'
 import type { TerminalConfig } from '../../stores/configStore'
+import type { CliBarCommand } from '../../../shared/types'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
+import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
-import { codexModelLine, codexTurnOnScreen, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
+import { codexBackgroundTerminals, codexModelLine, codexTurnOnScreen } from '../../../shared/codex-screen'
+import { liveRun, takesLine } from './run'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
-  codexModelSources, codexNextStartPatch, codexOnAnotherMachine, typeCodexCommandOnMachine, typeIntoCodexComposer,
+  codexModelSources, codexNextStartPatch, sendCodexCommand,
 } from '../../lib/codexComposer'
 
 // 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's model and effort control,
@@ -20,13 +24,10 @@ import {
 // main has read it), the older versions of each line folded under More
 // versions (codexOlderModels below); the levels are those the model
 // runs. On a live run of Codex 0.164.0 or later a pick types a /model line
-// that applies at once (shared/codex-screen.ts codexModelLine, typed by the
-// composer door with its gates unchanged); on an older or unknown version,
-// or on another machine, either control opens Codex's own picker (a bare
-// /model); with no live run a pick is saved for the next start.
-
-/** A run that is going: the strip's Permissions pill's rule. */
-const liveRun = (s: Session): boolean => !s.ptyExited && !s.neverStarted
+// that applies at once (shared/codex-screen.ts codexModelLine, typed by main:
+// lib/codexComposer.ts sendCodexCommand); on an older or unknown version
+// either control opens Codex's own picker (a bare /model); with no live run a
+// pick is saved for the next start.
 
 /** The number in a model id (6.3 in gpt-6.3-astra), as parts; null when it
  *  has none. */
@@ -111,13 +112,6 @@ function modelNow(registry: ModelRegistry, s: Session): { id: string | null; nam
   return { id: rowIdOf(registry, shown.name), name: shown.name, level: shown.level }
 }
 
-/** True when the run takes the /model line (Codex 0.164.0 or later, on this
- *  computer, its version known: launchedCliVersion). */
-function takesLine(s: Session): boolean {
-  const v = s.launchedCliVersion
-  return !codexOnAnotherMachine(s) && typeof v === 'string' && compareVersions(v, CODEX_MODEL_LINE_MIN_VERSION) >= 0
-}
-
 const codexModelControl: SessionModelControl = {
   models: (registry, s): ModelChoice[] => {
     const rows = rowsOf(registry)
@@ -153,16 +147,13 @@ const codexModelControl: SessionModelControl = {
     const line = codexModelLine(null, id, { slugs: rowsOf(registry).map((r) => r.value), levels })
     return line ? { kind: 'line', line } : { kind: 'refused', why: NOT_OFFERED }
   },
-  // The composer door, its gates unchanged: on this computer typed only into
-  // the ready, empty composer, Enter pressed once it shows exactly the line;
-  // on another machine main types the bare /model there (its stricter read).
-  send: (s, what) => {
-    if (codexOnAnotherMachine(s)) {
-      if (what.kind !== 'picker') return { typed: false, reason: NOT_OFFERED }
-      return typeCodexCommandOnMachine(s.id, '/model').then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n }))
-    }
-    const typing = typeIntoCodexComposer(s.id, what.kind === 'picker' ? '/model' : what.line)
-    return typing.typed ? { typed: true, cancel: typing.cancel } : { typed: false, reason: typing.reason ?? null }
+  // 2.1.3-beta.42 (#847, #853): main types it, on this computer as on another
+  // machine, by its rule for a running turn (pty:submitCommand); one that
+  // waits for the turn says so.
+  send: (s, what, waiting) => {
+    const line = what.kind === 'picker' ? '/model' : what.line as CliBarCommand
+    return sendCodexCommand(s.id, line, undefined, waiting)
+      .then((n): ModelSent => (n === null ? { typed: true } : { typed: false, reason: n }))
   },
 }
 
@@ -171,30 +162,40 @@ const codexModelControl: SessionModelControl = {
 // permission presets, the rule its extra arguments are held to, the rows it
 // adds (an account, the launch confirmation, logs on both places) and where each
 // option field is set.
-const CODEX_PRESETS: readonly PermissionChoice[] = [
-  { value: 'read-only', label: 'Read-only', hint: 'Safe browsing -- no file writes' },
-  { value: 'standard', label: 'Standard', hint: 'Recommended -- workspace writes, prompts on tool use' },
+// 2.1.3-beta.42 (#852): a row for every name of the one list, in its order
+// (src/shared/types.ts): the Record holds it to the list, a name without a row
+// or a row without a name is a type error.
+const CODEX_PRESET_ROWS: Record<CodexPermissionsPreset, Omit<PermissionChoice, 'value'>> = {
+  default: { label: 'Default', hint: "Codex's own settings (config.toml)" },
+  'read-only': { label: 'Read-only', hint: 'Safe browsing -- no file writes' },
+  standard: { label: 'Standard', hint: 'Workspace writes, prompts on tool use' },
   // Codex has no launch flag for Plan mode: the session starts read-only and
   // Codex's own /plan is typed into its first ready prompt.
-  { value: 'plan', label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  plan: { label: 'Plan mode', hint: 'Starts read-only in Codex Plan mode -- plans first; /permissions lets it write' },
+  'approve-for-me': { label: 'Approve for me', hint: "Workspace writes, Codex's own reviewer answers its questions" },
   // The two presets that never ask: a red state on the row and on the shut line (the editor's notes).
-  { value: 'auto', label: 'Auto', hint: 'Workspace writes, no prompts', tone: 'danger' },
-  { value: 'unrestricted', label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
-]
+  auto: { label: 'Auto', hint: "Workspace writes, no prompts. Most of the app's own tools are refused", tone: 'danger' },
+  unrestricted: { label: 'Unrestricted', hint: 'Full machine access -- rare', tone: 'danger' },
+}
+const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map((value) => ({ value, ...CODEX_PRESET_ROWS[value] }))
 
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 
 const codexConfigForm: ConfigForm<TerminalConfig> = {
-  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
+  // 2.1.3-beta.42 (PARI42 PR 7, D19): Index transcripts is this computer's, as Claude Code's is: a session on a machine is never indexed
+  // (main/logging/should-register-run.ts), so a switch for it would set nothing. It comes back with the transcripts of a machine (D25).
+  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'local' },
   optionPlaces: {
     model: 'field-model',
     reasoningEffort: 'field-effort',
     permissionsPreset: 'permissions-mode',
     extraArgs: 'startup-arguments',
     loggingEnabled: 'session-logs',
-  } satisfies Record<keyof Opts, string>,
+  } satisfies Record<keyof Omit<Opts, 'resumePermissions'>, string>,
   permissions: CODEX_PRESETS,
-  defaultPermission: 'standard',
+  // 2.1.3-beta.42 (#852): a new session leaves the permissions to Codex's own
+  // settings; a config already saved keeps what it says (read below).
+  defaultPermission: 'default',
   hasAccount: true,
   read: (config, registry) => {
     // An edit reopens what is stored ('' is Default), a new config starts on
@@ -205,7 +206,8 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
     return {
       model,
       effort: codexEffortSupported(registry, model, saved) ? saved : '',
-      permission: o?.permissionsPreset ?? 'standard',
+      // A saved config without the field still reads Standard.
+      permission: o?.permissionsPreset ?? (config ? 'standard' : 'default'),
       extraArgs: o?.extraArgs ?? '',
       logging: o?.loggingEnabled !== false,
       autoMemory: true,
@@ -230,6 +232,36 @@ const codexConfigForm: ConfigForm<TerminalConfig> = {
   launchHost: () => undefined,
   extraArgsProblem: (value) => codexExtraArgsProblem(value),
   extraArgsWarnings: () => [],
+}
+
+// #852: the yes or no a record holds. A saved yes or no stands. A record with
+// none (an earlier version wrote it) is a yes when it is on Unrestricted; any
+// other value is a yes.
+const codexFullAccess = (saved: unknown, preset: unknown): boolean =>
+  typeof saved === 'boolean' ? saved : saved !== undefined || preset === 'unrestricted'
+
+const codexRestoredRights = (record: object): object => {
+  const { codexOptions, fullAccessGiven } = record as { codexOptions?: Opts; fullAccessGiven?: unknown }
+  return codexOptions || fullAccessGiven !== undefined ? { fullAccessGiven: codexFullAccess(fullAccessGiven, codexOptions?.permissionsPreset) } : {}
+}
+
+// 2.1.3-beta.42 (#852): the app takes back only the full access it gave. A yes
+// on a tab's record means the app gave that tab full access, or its
+// conversation may have had it: yes from the start on Unrestricted on, and
+// never back while the tab lives, so every later start on Default asks for
+// Standard on the conversation it resumes. A start from the
+// list asks too: the list says which conversations take it. On this computer
+// its mark says which conversation picked may have had full access; on another
+// machine every pick takes the words.
+const codexConversationRights: ConversationRights = (record, list) => {
+  const { codexOptions, fullAccessGiven, sessionType } = record as { codexOptions?: Opts; fullAccessGiven?: unknown; sessionType?: string }
+  const preset = codexOptions?.permissionsPreset
+  const given = codexFullAccess(fullAccessGiven, preset) || preset === 'unrestricted'
+  const words = !!codexOptions && preset === 'default' && (given || list)
+  return {
+    request: words ? { codexOptions: { ...codexOptions, resumePermissions: 'standard' } } : {},
+    keep: { fullAccessGiven: given || (words && sessionType === 'ssh') },
+  }
 }
 
 export const codexDescriptor: RendererProviderDescriptor = {
@@ -271,6 +303,10 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // 2.1.3-beta.25 phase 2: on another machine, through the session helper
   // only, as the main package's remote launch says (helperOnly).
   remoteHelperOnly: true,
+  conversationRights: codexConversationRights,
+  restoredRights: codexRestoredRights,
+  // 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
+  remoteConversationList: true,
   // 2.1.3-beta.25 plan phase 4: its accounts sign in on a machine, each a
   // registry account, as main's package says (RemoteAccounts.accountOption).
   remoteAccounts: 'registry',
@@ -283,10 +319,21 @@ export const codexDescriptor: RendererProviderDescriptor = {
     home: '~/.codex',
     endItThere: 'in your ChatGPT account settings on chatgpt.com',
   },
-  // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says; no background count (Codex draws none).
+  // QWARN40: a turn running on its screen or its title's spinner, which the close dialog lists and the Restart warning says.
   turnOnScreen: (lines, title) => codexTurnOnScreen(lines, title),
+  // #857: and the commands it keeps running in the background, by Codex's own line.
+  backgroundTasksOnScreen: codexBackgroundTerminals,
+  // #854: Codex draws its own screen and keeps its own selection. A plain right
+  // press on a selection copies it (0.156.0 on); with nothing selected it pastes
+  // the clipboard into its prompt (0.158.0 on; on by default on Windows and
+  // Linux, off on macOS, never where it sees an SSH session). Its own
+  // right_click_paste setting can turn the paste off.
+  rightPress: { copiesFrom: '0.156.0', pastes: { from: '0.158.0', platforms: ['win32', 'linux'] } },
+  // #854: Ctrl+O is Codex's own copy key (the last answer).
+  copyKeys: ['o'],
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
+  modeControl: codexModeControl(CODEX_PRESET_ROWS),
   configForm: codexConfigForm,
   actions: (ctx) => defaultProviderActions(codexDescriptor, ctx),
 }

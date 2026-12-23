@@ -13,6 +13,7 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 import { checkLaunch, type HolderRecord, type LaunchSpec } from '../../../src/main/session-helper/protocol'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import type { ExecCall, FakeAnswer } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { FakeWindowsSsh } from './fake-ssh-windows'
 
 const SHA = 'a'.repeat(64)
@@ -210,7 +211,7 @@ describe('L6.2: a launch the holder cannot start on the bundled ConPTY starts on
     const { conpty: _bundled, ...system } = base
     const spec: LaunchSpec = bundled ? base : system
     const logs: string[] = []
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: WINDOWS, installId: 'f'.repeat(32), runner: ssh, spec, log: (m) => logs.push(m), reconnectDelaysMs: [10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: WINDOWS, installId: 'f'.repeat(32), runner: ssh, spec, log: (m) => logs.push(m), reach: testReach({ runner: ssh, machine: WINDOWS, installId: 'f'.repeat(32), quickMs: [10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     let out = ''
     pty.onData((d) => { out += d })
     let exit: number | null = null

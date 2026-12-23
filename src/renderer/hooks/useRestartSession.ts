@@ -11,9 +11,10 @@ import { reportSpawnEnd } from '../utils/spawnEndNotice'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
-import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
+import { forgetAttachOnly, markAttachOnly } from '../utils/attachOnly'
+import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
-// Shared restart/recover logic for SessionHeader and the v2 bottom bar.
+// Shared restart logic for SessionHeader and the v2 bottom bar. 2.1.3-beta.42 (REACH41 PR 3): the Recover this file also had (a second way to start a tab, with no caller) is gone: a tab's own Restart is the one way a program is started again.
 // Behaviour is identical to the inline functions that previously lived in
 // SessionHeader -- extracted so both can share the EXACT same mechanism.
 
@@ -31,6 +32,11 @@ export interface RestartOptions {
    *  resume target it would have used (src/main/fresh-conversation.ts). It
    *  can only remove a resume. Over pickConversation when both are given. */
   freshConversation?: boolean
+  /** 2.1.3-beta.42 (lane REACH41, PR 4): the start this Restart makes can only attach: it marks the spawn that follows
+   *  (utils/attachOnly.ts), so it carries `attachOnly` and main never holds or launches. Only the start that follows a helper
+   *  update the app's own try ran sets it (utils/helperUpdate.ts); a Restart the user presses never does, and lets go of a
+   *  mark no spawn spent. */
+  attachOnly?: boolean
 }
 
 /** L5.2: the one-shot mark a restart with
@@ -43,7 +49,7 @@ export { takeFreshConversation } from '../utils/freshConversation'
  *  any launch (restartLaunchRefusal). Refused: nothing is killed or remounted,
  *  the tab stays Not started, and the view showing it says why
  *  (utils/spawnEndNotice). True when refused. */
-function refuseRestart(sessionId: string): boolean {
+export function refuseRestart(sessionId: string): boolean {
   const live = useSessionStore.getState().getSession(sessionId)
   const refusal = live ? restartLaunchRefusal(live, useConfigStore.getState().configs) : undefined
   if (refusal === undefined) return false
@@ -143,6 +149,9 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   const fresh = options?.freshConversation === true
   if (fresh) markFreshConversation(session.id)
   else forgetFreshConversation(session.id)
+  // 2.1.3-beta.42 (REACH41 PR 4): the same one-shot rule for a start that can only attach.
+  if (options?.attachOnly === true) markAttachOnly(session.id)
+  else forgetAttachOnly(session.id)
   // Kill the old PTY (also clears spawn tracker so new one will spawn). A
   // Restart's kill (P3.16a round 2, Q5): main does not take the exit as the
   // session's end, so a Restart pressed in the partner view, whose main
@@ -166,7 +175,20 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   }
   // Restart (and switch, which routes through here) already determines the
   // account -- the re-spawn must NOT pop the pre-spawn account gate.
-  useAccountGateStore.getState().markPredetermined(session.id)
+  //
+  // 2.1.3-beta.42 (#820): except a resumed session answered Not now. Nothing
+  // chose its account then, so a plain Restart (its Start) leaves the account
+  // for the dialog to ask again; a Restart that names the account itself (a
+  // Switch account passes its profileId) has chosen it, and does not ask. The
+  // first Restart takes the mark off, so until the view it mounts has reached
+  // its decision the store holds the wait (askAgain): a second Restart, from
+  // any of the many things that restart a tab, still asks, and never reads the
+  // missing mark as an account already chosen (review finding 7).
+  const gate = useAccountGateStore.getState()
+  const answeredNotNow = gate.isNotNow(session.id) || gate.isAskAgain(session.id)
+  gate.clearNotNow(session.id)
+  if (answeredNotNow && !(overrides !== undefined && 'profileId' in overrides)) gate.armAskAgain(session.id)
+  else gate.markPredetermined(session.id)
   // Force re-mount with clean metadata: of the session's own view alone
   // while its partner runs on.
   remountSession(session, 'idle', overrides, options?.keepPartner ? { ownViewOnly: true } : undefined)
@@ -181,7 +203,7 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
 export function useRestartSession(
   session: Session | null | undefined,
   partnerInView: boolean | null = false,
-): { restart: (overrides?: Partial<Session>, options?: RestartOptions) => boolean; recover: () => void } {
+): { restart: (overrides?: Partial<Session>, options?: RestartOptions) => boolean } {
   const forceRemount = useCallback(
     (status: 'idle' | 'working', overrides?: Partial<Session>) => {
       if (!session) return
@@ -198,28 +220,5 @@ export function useRestartSession(
     return restartPartnerNow(session, overrides)
   }, [session, partnerInView])
 
-  const recover = useCallback(() => {
-    if (!session) return
-    if (refuseRestart(session.id)) return
-    // A Recover carries on as it always has.
-    forgetFreshConversation(session.id)
-    // Kill main and both partner PTYs (ignore errors -- process may already be
-    // dead), as a Restart's kills (P3.16a round 2, Q5).
-    window.electronAPI.pty.kill(session.id, 'restart')
-    clearSpawned(session.id)
-    for (const place of PARTNER_PLACES) {
-      const partnerPtyId = partnerPtyIdOf(session.id, place)
-      window.electronAPI.pty.kill(partnerPtyId, 'restart')
-      clearSpawned(partnerPtyId)
-    }
-    // Show resume picker for Claude sessions
-    if (session.sessionType === 'local' && !session.shellOnly) {
-      markSessionForResumePicker(session.id)
-    }
-    // Recover preserves the current account -- skip the pre-spawn gate.
-    useAccountGateStore.getState().markPredetermined(session.id)
-    forceRemount('idle')
-  }, [session, forceRemount])
-
-  return { restart, recover }
+  return { restart }
 }

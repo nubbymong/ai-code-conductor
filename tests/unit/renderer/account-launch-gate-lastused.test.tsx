@@ -20,7 +20,7 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn() }
+const gateState: any = { queue: [], restored: [], resolveChoice: vi.fn(), cancelChoice: vi.fn(), notNow: vi.fn() }
 const profilesState: any = { profiles: [] }
 const settingsState: any = { settings: { accountAliases: {}, accountColourOverrides: {}, lastUsedAccountId: undefined } }
 
@@ -42,6 +42,8 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   gateState.resolveChoice = vi.fn()
+  gateState.cancelChoice = vi.fn()
+  gateState.notNow = vi.fn()
   gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: undefined, resolve: () => {} }]
   gateState.restored = []
   profilesState.profiles = []
@@ -175,17 +177,24 @@ describe('AccountLaunchGate: Most recent line (new session)', () => {
     expect(gateState.resolveChoice).toHaveBeenCalledWith('primary')
   })
 
-  it('#446: the secondary button reads "Keep this session\'s account" on a RESTORED session, "Cancel" otherwise', () => {
+  it('#446, #820: the secondary button reads "Not now" on a RESTORED session, "Cancel" otherwise', () => {
     profilesState.profiles = [profile({ id: 'primary', isPrimary: true }), profile({ id: 'p2', accountEmail: 'p2@b.co' })]
     // Fresh session (not restored): Cancel/discard wording.
     render()
     expect(q('[data-testid="account-launch-cancel"]')!.textContent).toContain('Cancel')
     act(() => root.unmount()); root = createRoot(container)
-    // Restored session: keep-and-continue wording.
+    // Restored session (2.1.3-beta.42, #820): Not now, which starts nothing,
+    // and the one button that starts it, Launch. No third wording, no Cancel.
     gateState.restored = ['s1']
     render()
-    expect(q('[data-testid="account-launch-cancel"]')!.textContent).toContain("Keep this session's account")
-    expect(q('[data-testid="account-launch-cancel"]')!.getAttribute('title')).toBe('Start it on the account it last ran on')
+    expect(q('[data-testid="account-launch-cancel"]')).toBeNull()
+    expect(q('[data-testid="account-launch-not-now"]')!.textContent).toBe('Not now')
+    expect(q('[data-testid="account-launch-not-now"]')!.getAttribute('title')).toBe('Keep the tab without starting it. It asks again when you start it.')
+    expect(container.textContent).not.toContain("Keep this session's account")
+    act(() => q('[data-testid="account-launch-not-now"]')!.click())
+    expect(gateState.notNow).toHaveBeenCalledTimes(1)
+    expect(gateState.cancelChoice).not.toHaveBeenCalled()
+    expect(gateState.resolveChoice).not.toHaveBeenCalled()
   })
 
   it('Use → then Launch resolves the gate with an ACTIVE last-used account', () => {
@@ -308,9 +317,9 @@ describe("AccountLaunchGate: a RESUMED session shows its own account (O9)", () =
     expect(row()).toBeNull()
     expect(q('[data-testid="account-launch-own-notice"]')!.textContent).toBe('Account removed')
     expect(selectedId()).toBe('primary')
-    const cancel = q('[data-testid="account-launch-cancel"]')!
+    const cancel = q('[data-testid="account-launch-not-now"]')!
     expect(cancel.textContent).toBe('Not now')
-    expect(cancel.getAttribute('title')).toBe('Keep the tab without starting it. Its account is no longer set up here.')
+    expect(cancel.getAttribute('title')).toBe('Keep the tab without starting it. It asks again when you start it.')
     expect(container.textContent).not.toContain("This session's account")
   })
 

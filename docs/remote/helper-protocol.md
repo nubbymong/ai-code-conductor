@@ -42,12 +42,35 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   top-level `effortLevel` as the session's effort from every settings source
   but the user's own (in ~/.claude/settings.json it is a legacy effort some
   models take), a `--settings` file among them; over them, the status line is the status mode and hooks are the
-  host's own, then the hook mode's nine, identical entries once) and, while
-  the app serves its tools, `mcp.json` (`conductor` is the relay) into
+  host's own, then the hook mode's, identical entries once) and, while
+  the app serves its tools, `mcp.json` (`conductor` is the relay) and, from
+  2.1.3-beta.42, the plugin's four files, flat (`plugin.json`, `sk-canvas.md`,
+  `sk-plan.md`, `sk-vision.md`), into
   `sessions/<sid>/` (folder 0700, files 0600), contents on standard input
   after a `<name>:<size>,...` layout value, each file staged, size-checked
   and moved over its name. Besides the host's own settings, they name the
-  helper's path, the store and the session id only. `unsession` removes
+  helper's path, the store and the session id only. From 2.1.3-beta.42, while
+  the app serves its tools, `settings.json` also allows its three canvas read
+  tools (`mcp__conductor__canvas_snapshot`, `canvas_review` and `canvas_inbox`)
+  without a question, and the fixed `plugin` script, run right after `files` at
+  the same launch, places the four flat files into the plugin's tree,
+  `sessions/<sid>/plugin/` (`.claude-plugin/plugin.json` and
+  `skills/<name>/SKILL.md` for `agent-canvas`, `canvas-plan` and
+  `conductor-vision`), which the session is started on with `--plugin-dir`.
+  Its one value besides the session's own is the comma list of the names to
+  place: any of those four flat names and no other (PLUGIN_NAMES_RE in
+  `src/main/remote-helper/scripts.ts`; the script's own `case` judges every name
+  before anything is made or moved, `bad-plugin-name`). Each folder is made 0700
+  and checked private one by one (`plugin-folder-not-private`), each file moved
+  with `mv -f` over the one a Restart of the tab left, and nothing is deleted:
+  the plugin folder goes with the session's folder, by `unsession` or `sweep`.
+  A name whose file is not a plain file of the session folder
+  (`plugin-file-missing`), a folder where a file goes (`file-is-a-folder`) and a
+  session folder that is not there or not private (`no-session-folder`,
+  `session-folder-not-private`) are each refused by name. A Windows host runs
+  the script's twin with the same value and the same names, each folder checked
+  private (no access given to another) and each file replaced or moved in one
+  step. `unsession` removes
   the folder once the holder's record is gone; at a Check, `sweep` removes
   any folder whose holder is gone, and names each (from 2.1.3-beta.25);
   nothing else but Remove removes one. Such a session's app connection acks
@@ -87,7 +110,16 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `~/.claude/settings.json`. Three fixed scripts: `account` makes the
   folder at a sign-in (`make`) or brings its links and settings copy up to
   date at a launch on it (`refresh`, which makes nothing and answers `gone`
-  for a folder that is not there); `accounts`, through the launcher, reads
+  for a folder that is not there). From 2.1.3-beta.42 a program whose settings
+  file in the folder is its own (Codex's `config.toml`, its accounts under the
+  same folder) has that file read by `reads` at a start on it, with the user's
+  own, and `account` takes one more value, `settings held`: `any` (the app's
+  copy), `-` (no file) or the SHA-256 of the bytes read. It writes or removes
+  the file only while that still holds, never through a link, and otherwise
+  answers `settings changed`; a file there that cannot be opened, or whose read
+  ends short, is `skip mode` to `reads`, never an empty one. What is promised
+  about a write that lands between that look and the move: ADR-068, rule 5.
+  `accounts`, through the launcher, reads
   every sign-in there and the machine's own in one exec, each file by the
   helper's field mode with `--keys` (below), printing `AICC-FIELD <nonce>
   <own or profile id> <id or cr>` before each answer; `signout` runs the
@@ -121,7 +153,13 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   and the helper itself never prints a token: it refuses any key with a part
   named `accessToken` or `refreshToken`, in any case, whatever the list
   says. A key off the list is a command line the mode does not take: exit 2,
-  nothing read. On Windows (from 2.1.3-beta.30, step L4.11) the home folder
+  nothing read. From helper 0.5.0 (2.1.3-beta.42) the list has two more
+  names, neither a member of a file: `usageLimits`, which prints the object
+  `{now, copy, account}` of the limits read (section 15, "The limits read")
+  as one JSON line, and `signIn.method`, which reads how Codex is signed in
+  from its `auth.json` and prints one of two fixed words, `apiKey` or
+  `account`, or nothing. Neither gives back a member of the file that could
+  hold a secret. On Windows (from 2.1.3-beta.30, step L4.11) the home folder
   is the profile folder (`USERPROFILE`, a drive path), every part of the
   path a plain Windows name (no stream, device name or trailing dot), and
   the file must be a regular file of at most 5 MiB, a link followed; its
@@ -443,6 +481,33 @@ text: it decodes them bounded, keeps four os-release keys each checked
 against its own alphabet and the model as one plain line, and shows them only
 as text on the machine's card
 (`src/main/remote-helper/os-release.ts`).
+`setup` (2.1.3-beta.42, a script of its own, no helper): the last exec of a
+Check whose self-test passed, which also runs for the Check an automatic helper
+update makes at a tab's start. It takes the three values every script takes,
+makes the folder checks every fixed script makes first (section 13), and only reads. It is its own script
+because the Windows probe's command has no room left under its length limit and
+a Mac has no `timeout`, so a read that hung inside the probe would end the whole
+probe. On a Mac it prints the exit status of `launchctl print gui/<uid>` (digits)
+and the `sleep` line of the AC Power block of `pmset -g custom` (hex, at most 200
+bytes). On a Linux machine it prints logind's `IdleAction` and `IdleActionUSec`
+(`loginctl show-session -p IdleAction -p IdleActionUSec`, hex, at most 128 bytes),
+whether `sleep.target` and `suspend.target` are both masked (`systemctl is-enabled`,
+hex, at most 64 bytes, and that read's exit status as digits, only to tell a
+machine with no systemctl, 127, from a read that gave no answer), whether the
+machine is a container (the exit status of `systemd-detect-virt --container
+--quiet`, as digits), and the `Type` of each of at most sixteen sessions
+(`loginctl list-sessions`, then `show-session <ids> -p Type`; with more than
+sixteen listed, or an id that is not letters and digits, no `ok` is printed and
+no type is asked; otherwise only an `ok` line and `Type=` lines are kept).
+On Windows it prints the sshd service's `Start` value (registry, hex), the number
+of processes named sshd, and the values of eight hex digits that end the lines
+of `powercfg /query` for the sleep timeout and for the hibernate timeout
+(powercfg started by its full path in the system folder, ended after 3 s). Each
+POSIX read runs under `timeout 3` where `timeout` exists, the exec is ended at
+20 s, and nothing is written or changed. Nothing the machine printed reaches
+the app as text: only hex, digits and a count, and the app takes only the exact
+forms it knows (`src/shared/machine-setup.ts`). A read that fails, hangs or prints
+another form is *not read*, never *missing*.
 `sweep`: after list mode, each `helper/<version>-<hash12>` folder but this
 build's (its name checked against the helper folder pattern by `grep -E -x`, a
 real folder holding only its `aicc-helper`) goes, its file then the emptied
@@ -1101,7 +1166,7 @@ program and its arguments are the CLI's launch exactly as without the
 command, and the wrapper is the app's fixed text (`POST_CONNECT_CLI_WRAPPER`):
 
 ```
-aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+aicc_post_connect=$AICC_POST_CONNECT; unset AICC_POST_CONNECT; case $- in *a*) aicc_sudo_a=1; set +a ;; *) aicc_sudo_a= ;; esac; aicc_sudo=${AICC_SUDO_TOKEN-}; aicc_sudo_store=${AICC_SUDO_STORE-}; aicc_sudo_sid=${AICC_SUDO_SESSION-}; aicc_sudo_pass=${AICC_SUDO_ASKPASS-}; unset AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION AICC_SUDO_ASKPASS; case $aicc_sudo in '') ;; *) unalias sudo 2>/dev/null; eval 'sudo() ( case ${#}:${1-} in 1:-k|1:-K|1:-V|1:-h|1:--reset-timestamp|1:--remove-timestamp|1:--version|1:--help) command sudo "$@" ;; *) AICC_SUDO_TOKEN=$aicc_sudo; AICC_SUDO_STORE=$aicc_sudo_store; AICC_SUDO_SESSION=$aicc_sudo_sid; SUDO_ASKPASS=$aicc_sudo_pass; export AICC_SUDO_TOKEN AICC_SUDO_STORE AICC_SUDO_SESSION SUDO_ASKPASS; unset AICC_ASKPASS_TOKEN AICC_ASKPASS_ENDPOINT; command sudo -A "$@" ;; esac; )' ;; esac; case $aicc_sudo_a in 1) set -a ;; esac; unset aicc_sudo_a; aicc_sh=$0; aicc_dir=$1; aicc_bin=$2; aicc_cli=$3; shift 3; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; if [ -n "${BASH_VERSION-}" ] && ! shopt -oq posix; then trap 'aicc_plain "The post-connect command was stopped"' EXIT; trap 'trap - EXIT; exit 129' HUP; eval 'exit() { set -- "${1-$?}"; trap - EXIT; builtin exit "$1"; }; logout() { set -- "${1-$?}"; trap - EXIT; builtin logout "$1"; }'; else trap 'aicc_plain "The post-connect command was stopped"' INT; fi; eval "$aicc_post_connect"; aicc_status=$?; trap - INT EXIT HUP; [ -z "${aicc_sudo-}" ] || unset -f sudo; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
 ```
 
 Its `cwd` is the home folder, where the usual path types the command at the
@@ -1150,7 +1215,7 @@ folder or empty, the CLI's name, its program and its arguments, each in single q
 status as its first argument:
 
 ```
-aicc_status=$1; aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; aicc_sh=$1; aicc_dir=$2; aicc_bin=$3; aicc_cli=$4; shift 4; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) PATH="$aicc_bin${PATH:+:$PATH}"; export PATH ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
+aicc_status=$1; aicc_hand=$AICC_POST_CONNECT_HAND; unset AICC_POST_CONNECT_TAIL AICC_POST_CONNECT_HAND; eval "set -- $aicc_hand"; unset aicc_hand; aicc_sh=$1; aicc_dir=$2; aicc_bin=$3; aicc_cli=$4; shift 4; aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do case $aicc_a in *\'*) aicc_q=$aicc_q${aicc_a%%\'*}"'\''"; aicc_a=${aicc_a#*\'} ;; *) aicc_q=$aicc_q$aicc_a; break ;; esac; done; aicc_exec="$aicc_exec '$aicc_q'"; done; unset aicc_a aicc_q; set --; aicc_plain() { printf '\r\n[%s, so %s was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.%s]\r\n' "$1" "$aicc_cli" "${2-}"; set -- "$aicc_sh"; [ -z "${aicc_sudo-}" ] || unset -f sudo; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$1" -i; }; case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and $aicc_cli starts anyway." ;; esac; cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"; case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin${PATH:+:$PATH}"; export PATH; fi ;; esac; eval "set -- $aicc_exec"; unset aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec aicc_sudo aicc_sudo_store aicc_sudo_sid aicc_sudo_pass; if [ -n "${BASH_VERSION-}" ]; then unset -f exit logout aicc_plain; fi; exec "$@"
 ```
 
 On status 0 it goes to the session's folder, puts the stand-in first on `PATH`
@@ -1442,7 +1507,12 @@ CLAUDE_STATUS_KEEP and CLAUDE_HOOK_KEEP), `status` keeps `model.id`,
 `total_lines_removed`, `version`, `session_id`, `cwd`, `transcript_path`,
 `workspace.current_dir` and `workspace.project_dir`, `session_name` (from
 2.1.3-beta.34: the session's name, whose first 128 characters reach the tab as
-`sessionName`, where a /rename there renames the tab), and `used_percentage`
+`sessionName`, where a /rename there renames the tab), `effort.level` and
+`fast_mode` (from 2.1.3-beta.42: the effort word, kept only as a short plain
+lower-case word, a letter, then letters, digits, `_` or `-`, 32 characters at
+most, so a level the app does not know yet passes on as the local status line
+passes it on, and the fast mode, kept only as true or false, reach the tab as
+`effortLevel` and `fastMode`), and `used_percentage`
 and `resets_at` of `rate_limits.five_hour` and `rate_limits.seven_day`.
 `event` keeps `hook_event_name`, `session_id`, `message`,
 `notification_type`, `tool_name`, `transcript_path`, `agent_id`,
@@ -1497,7 +1567,6 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
 | --- | --- | --- |
 | hello; a one-shot exec | 20 s; 60 s, from ssh start, paused while an askpass prompt is open | `no-hello`; ssh stopped, exec failed |
 | the one-shot run mode (`run`, section 4; from 2.1.3-beta.21) | the review's own timeout (300 s default, at most 900 s, `src/main/review-request.ts:15`, `:20-21`, `:43`) plus 30 s, from ssh start: the exec's own `timeoutMs` (`src/main/remote-helper/ssh-exec.ts:285`), not the one-shot exec's 60 s (`EXEC_TIMEOUT_MS`, `:171`). The run mode itself ends the program at the review's own timeout after its start (`--timeout`) | ssh stopped, exec failed; the run mode ends the program's group (on Windows its job, at the next write that fails) when its standard output closes |
-| the `standin` read at an attach to a kept session (section 15's clipboard stand-in; from 2.1.3-beta.25) | 10 s, from ssh start (`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), just over ssh's 8 s `ConnectTimeout`: it runs before the terminal is shown | ssh stopped; read as no answer, so the tab's image paste is not available, and the attach goes on |
 | a reply; `probe`, `session.prepare`, `session.start`, `session.end` | 10 s; 30 s | `timeout` |
 | `file.put` (section 15) | 30 s between chunks; reply 10 s after the last | `timeout`, partial file removed |
 | heartbeat; helper with no frame from the app | `ping` every 15 s; 60 s | no `pong` in 45 s: link dropped; the relay exits, the holder stays (from 2.1.3-beta.24 a clock holder on This computer stays past its away time while the app process that launched it, or last attached to it naming itself, runs, section 15's `appPid`, so a stalled app finds it and attaches again) |
@@ -2239,20 +2308,25 @@ from 2.1.3-beta.24 (and on Linux from 2.1.3-beta.25,
 `["core","local","hooks","mcp","away","screen","title","status","paste","app","wayland"]`),
 and from 2.1.3-beta.26 the same with `sudo` last (sudo asks, below)
 (and on Windows from 2.1.3-beta.30 with `clipboard` where Linux has
-`wayland`, before `sudo`), and from 2.1.3-beta.31 the same with `inbox`
+`wayland`, before `sudo`, until helper 0.5.0, whose Windows holder offers
+`picture` there), and from 2.1.3-beta.31 the same with `inbox`
 after `sudo` (the session's inbox, below), and from helper 0.3.0
 (2.1.3-beta.32) the same with `health` after `inbox` (the holder's
 report, below), and from helper 0.4.0 (2.1.3-beta.36) the same with `usage`
-after `health`, last (the usage read, below),
+after `health`, last (the usage read, below), and from helper 0.5.0
+(2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
+below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
 `wayland` is only offered too, by a holder on Linux: it says the holder takes
 `wayland` in a launch (below, and the data-control socket at the end of this
 section), and an ack of it allows nothing more. `clipboard` is only offered
-too, by a holder on Windows: it says the holder puts a picture `file.put`
-stored on its clipboard (section 15, `file.put`), and an ack of it allows
-nothing more. The app's first frame must be a `hello.ack` with exactly `t`,
+too, by a holder on Windows from helper 0.3.0 to 0.4.0 (2.1.3-beta.30 to
+beta.41): it says the holder puts a picture `file.put` stored on its
+clipboard (section 15, `file.put`), and an ack of it allows nothing more. A
+holder from helper 0.5.0 offers `picture` there instead (section 15, the
+session's picture), and no system offers `clipboard` any more. The app's first frame must be a `hello.ack` with exactly `t`,
 `proto` and `caps`: `proto` 1, `caps` holding `core` and nothing
 the holder did not offer; `local` allows the messages below, `hooks` the hook
 events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
@@ -2261,7 +2335,8 @@ events, `mcp` the tool streams, `away`, beside `mcp`, kept tool streams,
 beside `local`, the sudo asks passed to the app, or, without `local`, an
 asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
-`local`, the usage read (all below). A
+`local`, the usage read, and `limits`, with or without `local`, the limits
+read (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2302,7 +2377,7 @@ the last column of section 8's table):
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
-| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended` |
+| `term.end` | `term.ended` `{re, code?}` | `{id}`; ends the session's whole process tree, removes the record and the endpoint, and the holder exits; a `term.end` from another connection while the session is ending gets its own `term.ended`; from 2.1.3-beta.42 the record is removed before any `term.ended` or `term.exit` is sent, waiting for the store's lock up to 5 s and then removing it without the lock |
 | `term.exit` | none | `{code}`, from the holder to the attached connection, once: after the program's last output, and also when another connection ended the session, which then closes this one |
 | `hook.event` | `hook.taken` `{re, seq, offer?}` | `{id, kind, payload, spent?}`; only on a connection that acked `hooks`, attached or not; while the session is ending, `not-found` (hook events, below); `spent` and `offer` from 2.1.3-beta.31 (hook events and the session's inbox, below) |
 | `event` | none | `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the holder to the attached connection, only if that connection acked `hooks`; the last three from 2.1.3-beta.31, only if it acked `inbox` too (hook events, below) |
@@ -2325,6 +2400,7 @@ the last column of section 8's table):
 | `file.put` | `file.stored` `{re, sha256}` | `{id, name, size, sha256}`, then the picture's bytes on the paste channel; only on a connection that acked `paste`, and only the attached connection, else `not-connected`; one at a time per session, else `busy`; before a launch, or while the session is ending, `not-found` (the session's pictures, below) |
 | `health.read` | `health.report` `{re, version, up, started, held, cpu, mem, errors, history}` | from helper 0.3.0, `health` (the holder's report, below): `{id}`; on any connection that acked `health`, with or without `local`, attached or not, before a launch and after; read-only |
 | `usage.read` | `usage.report` `{re, at, own, session}` | from helper 0.4.0, `usage` (the usage read, below): `{id}`; on any connection that acked `usage`, with or without `local`, attached or not, before a launch and after; read-only |
+| `limits.read` | `limits.report` `{re, now, copy, account}` | from helper 0.5.0, `limits` (the limits read, below): `{id, file}`; on any connection that acked `limits`, with or without `local`, attached or not, before a launch and after; read-only |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -2416,7 +2492,7 @@ stream messages carry no id: a refusal of one has no `re`.
   `too-large`; any other break of that shape is `bad-field`. A holder launched
   with it takes a `hook.event` of those kinds only (another kind is
   `bad-field`); one launched without it, and a holder not yet launched, takes
-  the nine, as before. A holder from before 2.1.3-beta.18 refuses the field
+  the app's own kinds (below). A holder from before 2.1.3-beta.18 refuses the field
   with `bad-field`; a holder whose hello offers `status` takes it.
 - **Launch and attach: `appPid`** (from 2.1.3-beta.24). A
   launch may name the app's own process: a whole number from 1 to 2^32 - 1,
@@ -2587,7 +2663,7 @@ session that is not held keeps its hook file and the gateway.
 
 The app reads each `event` strictly (on channel 0 only, its fields only, `seq`
 from 1, `kind` one of the kinds the session's launch declared (`hookKinds`),
-or of the nine when it declared none (from 2.1.3-beta.18), and the payload's
+or of the app's own when it declared none (from 2.1.3-beta.18), and the payload's
 `hook_event_name`, the payload at most 65,280 bytes and the message at most
 64 KiB), drops a `seq` it has seen (an app before 2.1.3-beta.14 also dropped a
 `PreToolUse`), takes none while the hooks gateway is off or not listening, and
@@ -2608,9 +2684,13 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   keeps at most 4 MiB: a larger event is lost. The input must be a JSON
   object, at most 32 levels deep, whose `hook_event_name` is one plain word
   of 1 to 64 ASCII letters or digits (from 2.1.3-beta.18; before it, one of
-  the nine kinds the app injects: `PreToolUse`, `PostToolUse`,
-  `Notification`, `SessionStart`, `Stop`, `UserPromptSubmit`,
-  `SubagentStart`, `SubagentStop` and `StopFailure`): which kinds a session
+  the kinds the app injects). The app's own kinds, taken when a launch
+  declares none: `PreToolUse`, `PostToolUse`, `Notification`,
+  `SessionStart`, `Stop`, `UserPromptSubmit`, `SubagentStart`,
+  `SubagentStop`, `StopFailure` and, from helper 0.5.0, `PermissionRequest`,
+  `PermissionDenied`, `PostToolUseFailure`, `Elicitation`,
+  `ElicitationResult` and `Interrupt`
+  (a holder from before takes the first nine). Which kinds a session
   takes is its holder's to decide (`hookKinds`, above), and a kind it does
   not take is answered `bad-field` and lost, and that names none of its own
   members twice (the helper would
@@ -2628,13 +2708,20 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   `hook.event`, and waits for the reply. To a holder that offers `inbox` the
   event carries `spent` (below): the whole milliseconds the hook mode had
   used of its 2 s when it sent it, so on a new connection after `busy` its
-  tries at the door are counted in it.
+  tries at the door are counted in it, and from 2.1.3-beta.42, on Windows and
+  macOS, so is the time its process took to start (below).
   A holder that serves 16 connections already turns the next away at its
   door: its hello, then `error` `busy` with no `re`, then the end of the
   connection. From 2.1.3-beta.31 the hook mode then connects again, about
   every 50 ms, and sends the event again on the new connection, so a burst
   of hook modes costs it time, not its event.
-  All of it is done within 2 s of its start. It always exits 0 and never
+  All of it is done within 2 s of its start. From 2.1.3-beta.42 the hook mode
+  counts that from its process's birth where the system says it (Windows and
+  macOS), so a slow start comes out of the 2 s, but a run always has at least
+  500 ms from where it stands (a process that took over 1.5 s to start so ends
+  later than 2 s after it). A birth that cannot be read (Linux and other
+  Unix), that is after now, or that is more than 60 s old is not believed: the
+  2 s count from the start of the run, as before. It always exits 0 and never
   writes to standard error, and it writes to standard output only to hand
   over the session's canvas decisions (from 2.1.3-beta.31, the session's
   inbox, below): Claude Code adds what a
@@ -2662,7 +2749,7 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   the hook mode always fits the 64 KiB a frame may hold once the session is
   launched.
 - **`hook.event`** `{id, kind, payload, spent?}`: `kind` a kind the session takes
-  (those its launch declared in `hookKinds`, or the nine), `payload` a JSON
+  (those its launch declared in `hookKinds`, or the app's own), `payload` a JSON
   object of at most 65,280 bytes as compact JSON (64 KiB less 256, the
   room the `event` around it needs) that names none of its own members twice
   and whose `hook_event_name` is `kind`; `spent` (from 2.1.3-beta.31), when
@@ -2689,7 +2776,7 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   slot, while the app is slow.
 - **`event`** `{seq, kind, payload, lost?, spent?, held?, refused?}`, from the
   holder, on channel 0, at most 64 KiB of JSON: its payload is at most 65,280
-  bytes and the rest at most 105 (153 for the longest kind a launch may
+  bytes and the rest at most 107 (153 for the longest kind a launch may
   declare; 76 more with the three numbers below). Each `hook.event` takes the
   session's next `seq`, from 1, and
   waits in the session's queue of at most 256 events and 2 MiB of payload,
@@ -2774,6 +2861,57 @@ passes the newest on: it runs, opens and writes nothing for one. Fixtures: the
   one after a newer. No status follows `term.detached`, `replaced`,
   `term.exit`, `term.ended`, or either `busy` an attach can end with. The app
   drops a `seq` it has already seen. A holder that ends drops its status.
+
+**The Codex status, from the session file (from 2.1.3-beta.25; the fields
+named below from helper 0.5.0, 2.1.3-beta.42).** A launch that sets
+`AICC_HELPER_STATUS_FROM=codex-session-file` has the hook mode read Codex's
+one session file at each hook event (the whole of it, to 32 MiB, at a
+session's start, a prompt and a `Stop`; its last 512 KiB at every other
+event, a tool's before and after) and post numbers and labels with
+`status.set`: never a text, a path or a folder of the file. The file is
+`sessions/<year>/<month>/<day>/rollout-<stamp>-<conversation>.jsonl` under
+`CODEX_HOME` (or `.codex` under the home folder), matched to the event's
+`session_id`; each folder below the home folder and the file are this user's
+own and no link (but `sessions`, which may be a link to the user's own
+`.codex/sessions`), and the file is at most 1 GiB. The payload's fields, each
+optional: `model`, `effort`, `window`, `tokens`, `last`, `at` and `limits`
+(the newest report of any limit, as before; from 0.5.0 with `at`, the time of
+the line that gave it, which is not always the count's: the app dates the
+five-hour and weekly pair by it, and a status with `now` and no `limits.at`,
+which is a line with no time that reads, is of a time not known; for a helper
+from before 0.5.0, which sends neither, the status's own `at` is used), and
+from 0.5.0:
+
+| Field | What it holds |
+| --- | --- |
+| `reports` | at most 8 entries, the newest report of each limit by its id: `{id, name?, plan?, at?, primary?, secondary?, credits?}`, each window as in `limits`. `credits` `{has, unlimited, balance?}`, or `{none: true}` when the report says there are none now, only on the account's own limit (`codex`) |
+| `lines` | `{added, removed}`, the lines the conversation's completed edits added and removed, counted over the whole file |
+| `now` | the helper's wall clock when it read the file, in milliseconds since 1970 (UTC). A report's age is `now` less its `at`, both by the machine's clock, so a wrong clock there does no harm and an old report is old in the app. A report with no time that reads, or later than `now` by more than a minute, is of a time not known: the app never calls it new |
+| `ms` | the time of the conversation: the turns recorded as done before this session, and the time since it began |
+| `rights` | what the conversation's settings say the session may do: `{turn?, conv?}`, the running turn's and the conversation's, each `{sandbox, asks, reviewer, wider?, plan?}` with `sandbox` one of `read-only`, `workspace`, `none`, `other`; `asks` one of `on-request`, `never`, `other`; `reviewer` one of `user`, `assistant`, `other`; `wider` and `plan` only `true`. Labels alone: no path, folder or policy text. Not sent at a session's start or a prompt (the newest may be the last run's), and not by a part of a longer file that does not decide both. A status without it leaves the app's as it was |
+
+Read by its end alone, a file longer than 512 KiB posts the parts above
+`reports` and `now` only: the app keeps what the last whole read said of the
+rest. `lines` and `ms` are left out, never a part, for a file over 32 MiB or
+with a line of an edit over 8 MiB. The app drops any name it does not keep, so an
+older app shows what it did. Of a file over 32 MiB the holder reads its last 32 MiB, for the reports alone.
+
+- **While a turn runs.** The holder also reads the status itself: from a
+  `UserPromptSubmit`, `PreToolUse` or `PostToolUse` hook event of the main
+  agent until its `Stop`, it looks at the last session file an event named
+  every 15 seconds (a tool's event does not put the look off), reads it, to
+  32 MiB, only when its size changed since it last looked, and posts what it
+  reads as a status. After the `Stop` it looks once more, 15 seconds later,
+  whatever the size, for figures Codex wrote after its hook had read the file,
+  and then no more; a prompt or tool event of a new turn drops that look, and
+  so does another conversation's start. A look that a `Stop` or a new turn
+  overtook is not posted: the hook mode's own status is the newer one.
+- **On Windows.** The same read with Windows paths: `CODEX_HOME` or
+  `.codex` under the profile folder, a drive path of plain names, the file
+  under it (the drive letter compared without case). No link or junction is
+  followed below the `sessions` folder, which itself may be a link to the
+  user's own `.codex\sessions`. The owner of a file is not read there, as
+  the field mode's file is not.
 
 **Tool streams (capability `mcp`, from 2.1.3-beta.10).** A session's tool
 server can be a relay that its CLI starts, carrying the session's tool calls
@@ -2937,11 +3075,13 @@ protocol change 9) its `away` part.
   answer. A batch (an array) is answered at once, with one array of the fixed
   answer to each call in it, and never held. On `mcp.back` the held calls go
   to the holder in the order they came, and then everything is as before. The
-  fixed answer has ADR-030 D1's words. To `tools/call` it is a result the
+  fixed answer has ADR-030 D1's words (from 2.1.3-beta.42 they are true both
+  while the app updates and when a link drops; a holder kept from before says
+  "AI Code Conductor is updating, try again shortly"). To `tools/call` it is a result the
   model reads,
-  `{"jsonrpc":"2.0","id":<id>,"result":{"content":[{"type":"text","text":"AI Code Conductor is updating, try again shortly"}],"isError":true}}`;
+  `{"jsonrpc":"2.0","id":<id>,"result":{"content":[{"type":"text","text":"The app is not connected, try again shortly"}],"isError":true}}`;
   to any other call, a JSON-RPC error,
-  `{"jsonrpc":"2.0","id":<id>,"error":{"code":-32603,"message":"AI Code Conductor is updating, try again shortly"}}`.
+  `{"jsonrpc":"2.0","id":<id>,"error":{"code":-32603,"message":"The app is not connected, try again shortly"}}`.
   The relay's exits stay: 0 at the end of its input, 1 when its stream ends
   from the holder's side or the connection is lost.
 - **What is not here yet.** A kept stream is given to the next attach of the
@@ -3106,8 +3246,9 @@ sends `file.put`.
 - **Where it goes.** The holder makes `sessions/<sid>/paste/` in the session
   folder beside the store (`<store>/../sessions/<sid>`, section 1) when it is
   missing, 0700, and `sessions/` and the session folder above it the same
-  way; each of the three must then be a real folder of the user's own, not a
-  link, and on macOS and Linux open to nobody else, else `io`. It writes the
+  way; each of the three must then be a real folder, not a link, and on macOS
+  and Linux also the user's own and open to nobody else, else `io` (on Windows
+  the link check is the one made: owner and mode are not read). It writes the
   bytes to a new file `paste/.part-<n>` (0600; made new,
   never through a link and never over a file). After the last byte it checks
   the SHA-256: equal, it renames the file to `name`, removes the picture before
@@ -3126,7 +3267,9 @@ sends `file.put`.
   then ends with `timeout`. This is an exception to the rule above (a
   connection) that each limit is for the whole frame.
 - **On a Windows host (from 2.1.3-beta.30, plan step L4.6; ADR-032 R1 and
-  probe PR4).** A CLI there reads a pasted picture from that machine's own
+  probe PR4; from helper 0.5.0 it is the Windows part of `picture`, below, and
+  the picture is removed once it is on the clipboard).** A CLI there reads a
+  pasted picture from that machine's own
   clipboard, so after the rename the holder also puts the picture on the
   clipboard of its own window station, where its CLI runs as its descendant
   (each SSH connection is its own logon with its own window station, so this
@@ -3148,10 +3291,13 @@ sends `file.put`.
   `file.stored`, still within 10 s of the last chunk. When the clipboard
   write fails or runs out of time it is `io` with `re`, its text naming the
   clipboard and why, and the picture stays stored (a later `file.put`
-  replaces it as usual). A holder that does this offers `clipboard` in its
-  hello (from 2.1.3-beta.30, plan step L4.6 carried in lane L8 part 2); the
-  app takes a Windows tab's image paste only from one that offers it, and
-  for any other says why image paste is not available in that tab.
+  replaces it as usual). A holder that does this offered `clipboard` in its
+  hello (from 2.1.3-beta.30, plan step L4.6 carried in lane L8 part 2, to
+  beta.41); a holder from helper 0.5.0 offers `picture` instead, and the app
+  takes a Windows tab's image paste from a holder that offers `picture`, or,
+  as before, `clipboard`, and for any other says why image paste is not
+  available in that tab. This paragraph is what a holder of helper 0.4.0 and
+  before does; the next ones are what 0.5.0 does.
 - **What it is not.** The reply carries no path, and nothing is pasted or
   typed from it: the app then sends the CLI's own paste key as typed input on
   channel 1 (ADR-032 decision 3), and the CLI reads the picture through the
@@ -3162,68 +3308,61 @@ sends `file.put`.
 **The clipboard stand-in (from 2.1.3-beta.21; ADR-032; probe PR1 passed on
 the Rocky test host, 28 Nov 2026).**
 On a Linux host Claude Code reads a picture by running `xclip` or `wl-paste`,
-which it finds by `PATH` (ADR-032's table). For a helper tab whose Claude
-package's remote launch asks for the stand-in, the `files` fixed script
-(section 1's session files; its values gain this build's helper folder and
-`clip`, or `none`) writes, after the session's files, two scripts, `xclip` and
-`wl-paste`, into `sessions/<sid>/bin/` (the folder 0700, each script 0700, not
-the 0600 of the other session files, section 1; each written to a staging name
-and moved over its own), each of two lines:
+which it finds by `PATH` (ADR-032's table). The stand-in is two scripts,
+`xclip` and `wl-paste`, in `sessions/<sid>/bin/` (the folder 0700, each script
+0700, not the 0600 of the other session files, section 1). Until
+2.1.3-beta.41 the app wrote them, through the `files` fixed script (its values
+then carried this build's helper folder and `clip`, or `none`); from
+2.1.3-beta.42 (lane MACP41, stage 6) the holder writes them itself, from the
+launch's `pictures` (the Linux part of the picture request, below), and the
+app's script table has no stand-in value in `files`, no `standin` script and
+no `wlsock` script. Each script is two lines:
 
 ```
 #!/bin/sh
 exec '<helper>' clip --store '<store>' --session '<sid>' --as <name> [--real '<path>'] -- "$@"
 ```
 
-`<helper>` and `<store>` are the session's helper and store paths, built from
-`$HOME` as the fixed scripts build them (section 4), and `<name>` is the
-script's own name. A link alone could not name the session: the CLI runs it by
-`PATH` as `xclip`, and `/proc/self/exe` is the helper binary. `--real` is the
-absolute path of the real tool of that name, as the fixed script's own
-`command -v` finds it outside the session's `bin/` when it writes the scripts,
-and is left out when there is none. No path holding a single quote, a
-backslash or a control character is written: with such a helper, store or
-`bin/` path no `bin/` is written, and image paste in that tab shows as not
-available yet;
-with such a real tool, `--real` is left out. The script text holds no quote
-or backslash (section 4), so the single quote, double quote and backslash the
-two lines hold and the checks compare come from awk's `printf` by their codes,
-checked by their bytes first; with no awk, no `bin/` is written either. The
-`files` exec answers `clip ok`, or `clip <why>` for a stand-in not written,
-which fails nothing: the session starts, and the tab's image paste is not
-available. The launch then puts
-`sessions/<sid>/bin` first on `PATH`: core's `remoteLaunchSpec`
-(`src/main/remote-helper/session.ts`, through `clipStandInFolder`) does it
-inside the `-c` wrapper text, after the rc files, when the Claude package's
-remote launch asks for the stand-in (`clipStandIn`, a `RemoteLaunch` field,
-not a variable: `remoteLaunchSpec`'s check of the provider's environment
-refuses a variable the launch sets itself, `PATH` among them); for a login
-shell outside the sh family (no wrapper: neither `PLAIN_WRAPPER` nor the
-stand-in's) the folder goes in front of the host account's `PATH`
-(`hostAccountEnv`), where no rc file runs. The wrapper text
+`<helper>` and `<store>` are the session's helper and store paths, `<name>` is
+the script's own name. A link alone could not name the session: the CLI runs
+it by `PATH` as `xclip`, and `/proc/self/exe` is the helper binary. `--real` is
+the absolute path of the real tool of that name, as the holder finds it on its
+own `PATH` outside the session's `bin/`, and is left out when there is none. No
+path holding a single quote, a backslash, a colon or a control character is
+written (the closed set has no word of its own for it: `io`, below). The
+launch puts `sessions/<sid>/bin` first on `PATH` where that folder is there:
+core's `remoteLaunchSpec` (`src/main/remote-helper/session.ts`, through
+`pictureBinFolder`) does it inside the `-c` wrapper text, after the rc files,
+when the Claude package's remote launch says its CLI runs clipboard programs
+(`pictures: 'programs'`, a `RemoteLaunch` field, not a variable:
+`remoteLaunchSpec`'s check of the provider's environment refuses a variable
+the launch sets itself, `PATH` among them). The wrapper text
 (`CLIP_STAND_IN_WRAPPER`) is
-`PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$0" "$@"`, the folder
-the first argument after the program, so no host path is in the text and an
-empty `PATH` gets no trailing colon. A folder that holds a colon, a single
-quote, a backslash or a control character gets no stand-in, and neither does
-a host that is not Linux (the machine's recorded system; Claude Code on macOS
-reads the pasteboard, not `xclip`): its `files` exec is asked for `none`.
+`if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"`,
+the folder the first argument after the program, so no host path is in the
+text and an empty `PATH` gets no trailing colon. The test `[ -d ... ] && [ ! -L
+... ]` is the whole of the app's part: a folder the holder never made (a Mac's,
+a session with no pictures, a name the scripts cannot hold), or a link in its
+place (which the holder refuses too: `not-private`, nothing written through
+it), changes nothing, and the same text is sent whatever the machine's system. The same step is in each
+form that runs shell text (after a post-connect command, the tail of fish and
+csh, the shell the command opened: each guarded the same way). Where no shell
+text runs (a login shell outside the sh family with no command: the program
+starts itself) the launch says `programs-path` instead, and the holder puts
+`bin/` first on the program's `PATH` itself when it made the scripts. A folder
+that holds a colon, a single quote, a backslash or a control character gets
+no `bin` argument; the session starts, the holder answers `file.put` with
+`no-reader` and `why` `io`, and the tab says so (the picture paragraph below).
+`bin/` is removed with the session's folder, by the app's `unsession` (one
+owner: the holder's end removes `paste/` only).
 
 A start that attaches to a session kept until it is ended runs no `files`
-exec. From 2.1.3-beta.25, when its own launch would ask
-for the stand-in, it runs the fixed `standin` script instead (its one value
-the session id), which writes nothing: it answers `clip ok` when
-`sessions/<sid>/` and its `bin/` are private real folders of the user's (as
-the fixed scripts check one, section 1) and `xclip` and `wl-paste` there are
-each a regular file, not a link, that the user may run and that names the
-session; else `clip <why>` (`no-session-folder`, `no-bin`, `no-script`,
-`other-session`), and `end ok` either way. The launch that wrote those
-scripts put `bin/` first on its CLI's `PATH`, so `clip ok` means the kept
-session's image paste reads the pictures the tab sends. Any other answer, or
-none, leaves the tab's image paste not available; the attach goes on. The
-read runs before the terminal is shown, bounded by its own `timeoutMs`, 10 s
-(`STANDIN_READ_MS`, `src/main/remote-helper/session.ts`), not the one-shot
-exec's 60 s; a read past it counts as no answer.
+exec and, from 2.1.3-beta.42, no read of the stand-in or the socket: the
+holder's hello says whether it takes pictures (`picture`; a holder kept from
+2.1.3-beta.25 to beta.41 offers `wayland` or, on Windows, `clipboard`, and
+serves the tab by what its own launch made, a PNG only for a CLI that reads
+the clipboard itself), and a holder that offers none of them is told so in
+the paste hint ("start this tab again to paste pictures into it").
 
 ```
 aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]
@@ -3271,6 +3410,16 @@ inside the session's `bin/` (by its names, or by its real path) included. On
 Windows a command line it takes exits 1; one it does not take exits 2.
 `bin/` goes with the session folder at the session's end.
 Code: `helper/src/clip.rs`, its tests `helper/tests/clip.rs`.
+
+From helper 0.5.0 (lane MACP41 stage 5) a Linux holder writes the same two
+scripts itself, from a launch's `pictures` (the Linux part of the picture
+request, below), and from stage 6 (2.1.3-beta.42) the app writes none. Its
+text is what the app's `files` script wrote through beta.41, byte for byte:
+both were held to `helper/fixtures/standin.json` (the two `echo` lines of the
+old `files` script, expanded with each vector's values; the holder's
+`picture::standin_script`, in `helper/tests/fixtures.rs`). A kept session
+whose scripts an earlier launch wrote has scripts of the same bytes, and the
+holder finds them and leaves them, or replaces them when they are not.
 
 **The data-control socket (capability `wayland`, from 2.1.3-beta.25, Linux
 only; ADR-032 R4; probe PR2 passed on the Rocky test host, 1 Dec 2026).**
@@ -3391,38 +3540,46 @@ from those commands is the session's own picture, which they can read
 through the socket as Claude Code's commands read it through the `xclip`
 stand-in: the same reach, for a picture the user sent into that session.
 What it would spare is bounded by the holder (a held connection ends after
-10 s quiet or 60 s), and the app's paste route says it plainly: a paste that
-shows no `[Image #N]` within 10 s says Codex did not show the picture, that
-a command Codex is running may be reading its clipboard there, and to press
-Alt+V again once it finishes, and types nothing more. A user who wants the
-commands without them sets `shell_environment_policy` in Codex's own config
-on that machine.
+10 s quiet or 60 s). The app's paste route said it plainly through beta.41: a
+paste that showed no `[Image #N]` within 10 s said Codex did not show the
+picture, that a command Codex is running may be reading its clipboard there,
+and to press Alt+V again once it finishes, and typed nothing more. From
+2.1.3-beta.42 (lane MACP41, stage 6) that line is the hint of a session kept
+from beta.25 to beta.41 only (the route sends it when it sent a PNG only,
+`pngOnly`). A session of a holder of this build gets the route's one line,
+the same on every machine (the session did not show it, press Alt+V in the
+session), because the route knows no system and the holder alone knows that
+this one serves a socket; the cause is in the app's Known issues (the entry
+for a Codex session on a Linux machine), and stage 10 decides whether the hint
+says it again in words that name no system. A user who wants the commands
+without them sets `shell_environment_policy` in Codex's own config on that
+machine.
 
 The socket goes at the session's end, with its short name when it has one,
 and with the session folder (`unsession`; a Check's `sweep`). Code: `helper/src/wayland.rs`, its tests
 `helper/tests/wayland.rs`.
 
-The app's side (2.1.3-beta.25 plan phase 5): a Codex
-session's launch on a Linux machine asks for the socket (`wayland: true`)
-only from a holder whose hello offers `wayland`, and only when its `env`
-names neither variable the holder sets; otherwise it goes without the
-field, as before, and starts. It reads `term.launched.wayland`: with `ok`
-the tab's paste is served through the socket, and with any other answer, or
-none, the session still runs and a paste says image paste is not available
-in it, and why (the paste hint). An attach to a session kept for the tab
-sends no launch, so it reads whether that session's `wl` is there with the
-`wlsock` fixed script: `wl ok` only for a socket of the user's own, mode
-0600 and no link, in the session's private folder; it writes nothing and
-connects to nothing, and any other answer, or none, is not available. The
-paste route sends the picture by `file.put` as a PNG only (the socket
-offers no JPEG: a picture whose PNG is over 20 MiB is too large to send),
-presses Ctrl+V, Codex's own key there, on the holder's screen, and types
-the sentence and Enter once Codex's composer shows `[Image #N]` there, by
-Codex's run screen's stricter check (the footer names the tab's model once
-Codex has reported it after a turn, and before that any model with one of
-Codex's levels).
-Code: `src/main/remote-helper/session.ts` (launchWayland, waylandLaunched,
-readKeptWayland), `src/main/paste/helper-route.ts`; tests:
+The app's side. From 2.1.3-beta.25 to beta.41 (plan phase 5) a Codex session's
+launch on a Linux machine asked for the socket (`wayland: true`) only from a
+holder whose hello offered `wayland`, read `term.launched.wayland`, and, at an
+attach to a session kept for the tab, read whether that session's `wl` was
+there with the `wlsock` fixed script. From 2.1.3-beta.42 (lane MACP41, stage 6)
+it asks by `pictures: 'clipboard'` (the picture request, below), to a holder
+that offers `picture`, and reads nothing more: a Linux holder makes the socket
+for that launch, a launch that could not be given it is `no-reader` with its
+`why` at the first `file.put`, and the app has no `wlsock` script. A launch's
+`wayland` member is still read by the holder (an app of before sends it); the
+app sends none. A holder kept from beta.25 to beta.41 offers `wayland`, not
+`picture`: the tab is served through the socket its own launch made, and the
+paste route sends a PNG only to it (a picture whose PNG is over 20 MiB is too
+large to send). The paste route sends the picture by `file.put`, presses
+Ctrl+V, Codex's own key there, on the holder's screen, and types the sentence
+and Enter once Codex's composer shows `[Image #N]` there, by Codex's run
+screen's stricter check (the footer names the tab's model once Codex has
+reported it after a turn, and before that any model with one of Codex's
+levels).
+Code: `src/main/remote-helper/session.ts` (pictureFrom),
+`src/main/paste/helper-route.ts`; tests:
 `tests/unit/remote-helper/remote-codex-paste.test.ts`, and a run with a
 real Codex 0.157.1 through a holder in `tests/live/remote-paste.live.ts`
 (CI's `remote-helper-e2e` job).
@@ -3737,3 +3894,269 @@ cases in `helper/src/usage.rs`, the capability in `helper/src/serve.rs`, and
 `src/shared/helper-usage.ts`, held to the helper's constants and this section
 by `tests/unit/scripts/helper-usage-line.test.ts`; the app's read is
 `src/main/helper-usage.ts`.
+
+**The limits read (capability `limits`, from helper 0.5.0, 2.1.3-beta.42;
+PARI42 PR 8).** Claude Code keeps the last answer to `/usage` in the
+`.claude.json` of its sign-in folder
+(`cachedUsageUtilization {fetchedAtMs, accountUuid, utilization.limits[]}`).
+It holds no secret. A holder offers `limits` last in its hello, on every
+system. A connection that acks it, with `local` or without, may send
+`limits.read` `{t, id, file}` after its ack: `file` is a path under the home
+folder, relative to it or absolute inside it, of 1 to 1024 bytes with no
+control character (the app sends the path its provider package already names
+for the account field). The read has exactly those three fields, each once,
+and an even id; anything else is `bad-field` (with `re` when the id reads),
+which counts toward the connection's budget, and the connection goes on. A
+connection that did not ack `limits` gets `unknown-type` and a close. A
+holder from before 0.5.0 does not offer it, and the app never asks it. The
+holder reads the frames of a connection in order, so at most one read is in
+flight for a connection.
+
+The file is read by the field mode's own walk (section 1, "Field mode's
+keys": under the home folder, a regular file of the user's own, at most 5 MiB,
+opened without waiting and the file opened must be the one looked at), and a
+link that leads out of the home folder is not followed for this read. It is
+parsed once, and only a closed shape leaves. The answer is `limits.report`
+`{t, re, now, copy, account}`, at most 8 KiB of JSON:
+
+| Field | What it holds |
+| --- | --- |
+| `now` | the holder's wall clock, in milliseconds since 1970 (UTC). The age of the copy is `now - copy.at`, both by the machine's clock, so a wrong clock there does no harm |
+| `copy` | `null`, or `{at, accountUuid, limits, extra}`: `at` is `fetchedAtMs` |
+| `account` | `null`, or `{uuid, email}`, both from `oauthAccount` of the same file (`accountUuid`, `emailAddress`); `null` unless both read |
+
+`limits` holds at most 16 entries, each `{group, kind, percent, resetsAt,
+severity, model}`: `group` a text; `percent` a plain number from 0 to 100;
+`kind`, `resetsAt`, `severity` and `model` (the file's
+`scope.model.display_name`) a text or `null`. `extra` is `null`, or the
+numbers and flags of `utilization.extra_usage`: `{is_enabled, utilization,
+used_credits, monthly_limit, decimal_places, currency}`, `is_enabled` a
+boolean; `utilization`, `used_credits` and `monthly_limit` each a plain number
+of at least 0 or `null`; `decimal_places` a whole number from 0 to 8 or `null`,
+the places the two amounts are written with; `currency` three ASCII letters or
+`null`. The app reads the amounts by those two, as two decimals of dollars
+when the file says neither. Every text is at most 128 bytes and free of
+control characters. A value of another shape, a member named twice, more
+than 16 limits or a report over 8 KiB gives `copy` `null`, never a part. No
+other member of the file is ever given back. For example:
+
+```
+{"t":"limits.report","re":2,"now":1766368800000,"copy":{"at":1766368200000,"accountUuid":"00000000-0000-4000-8000-000000000001","limits":[{"group":"session","kind":"session","percent":12,"resetsAt":"2026-12-22T05:00:00Z","severity":"normal","model":null},{"group":"weekly","kind":"weekly_scoped","percent":40.5,"resetsAt":"2026-12-28T09:00:00Z","severity":"warning","model":"Model Name"}],"extra":{"is_enabled":true,"utilization":12,"used_credits":120,"monthly_limit":1000,"decimal_places":2,"currency":"USD"}},"account":{"uuid":"00000000-0000-4000-8000-000000000001","email":"a@example.com"}}
+```
+
+**Who asks, and what the app does with it.** One module asks, keyed by the
+machine, the place (the machine or a container on it) and the sign-in folder:
+once when a tab's connection is up, once when a tab reports new limit windows,
+and at most once a minute for each key however many tabs; one answer serves
+every tab of the key, and the ask goes after the launch or attach has
+answered. The copy belongs to the folder's sign-in when `accountUuid` is
+`account.uuid`, and that sign-in is the tab's when `account.email`, in its
+canonical form, is the tab's. Either one missing or different, nothing of it
+is drawn or filed. It is one more reading for the tab, never the newest by
+rule: the higher figure in the same window, else the window that resets later.
+A holder that does not offer `limits` is never asked: it is one kept running
+since before the update, so only an attach reaches it, and for it alone the
+app reads the same object through the installed helper's field mode,
+`--key usageLimits`, when that helper is 0.5.0 or newer: once per start,
+after the attach, one `ssh` call the start does not wait for.
+
+Code: `helper/src/limits.rs`, `helper/src/field.rs`, `helper/src/serve.rs`;
+tests: the cases in `helper/src/limits.rs`, the capability in
+`helper/src/serve.rs`, the vectors in `helper/fixtures/local.json` `limits_read`,
+read by `helper/tests/fixtures.rs` and by the app. The app's contract:
+`src/shared/helper-limits.ts`; who asks: `src/main/remote-helper/machine-limits.ts`.
+
+**The session's picture (capability `picture`, from helper 0.5.0; lane
+MACP41, issue #813; ADR-032 amended).** One request for every system:
+`file.put` and `file.stored` keep their form (above), and on a holder that
+offers `picture`, `file.stored` means the picture is where the session's
+assistant reads it. Where it is, and what the holder does to put it there, is
+that system's own part (`helper/src/picture.rs`: `prepare`, `ready`, `turn`,
+`deliver`); the app chooses nothing by system. A holder offers `picture` only
+once its system's part is complete: a Mac, Windows and, from stage 6 of the lane
+(2.1.3-beta.42), Linux. Windows' `clipboard` and Linux's `wayland` are no
+longer offered by any holder of helper 0.5.0 (a holder kept from before still
+offers them, and the app serves its tab as it was). The app acks nothing for
+it, and an ack of it changes nothing, as it did for `wayland` and
+`clipboard`. From helper
+0.5.0 one list of capabilities serves every system, with the system's own at
+index 10, before `sudo`: `["core","local","hooks","mcp","away","screen","title",
+"status","paste","app", <picture>, "sudo","inbox","health",
+"usage"]`. The vectors are `helper/fixtures/local.json` `picture`, read by
+`helper/tests/fixtures.rs` and `tests/unit/main/session-helper-protocol.test.ts`.
+
+- **`term.launch` gets `pictures`** (every holder reads it from helper 0.5.0;
+  none before does, and a holder before it refuses it with `bad-field`, so the
+  app sends it only to one that offers `picture`): how the session's assistant
+  reads a picture. `"programs"`: it runs clipboard programs (Claude Code);
+  `"programs-path"`: the same, and this launch runs no shell text, so the holder
+  itself puts `bin` first on the program's PATH; `"clipboard"`: it reads the
+  system's clipboard itself (Codex). Any other value is `bad-field`. The Mac
+  and Windows parts ignore the value; a Linux holder uses it from helper 0.5.0
+  (the Linux part, below), and on Linux `"clipboard"` beside an `env` that names
+  `WAYLAND_DISPLAY` or `DBUS_SESSION_BUS_ADDRESS` (in any case) is `bad-field`,
+  as `wayland` is: the holder sets both for it. An app sends `pictures` to a holder that offers
+  `picture` and never to one that offers `clipboard` or `wayland` (a Windows
+  holder of helper 0.4.0 and before; a Linux holder of beta.25 to beta.41),
+  served as it was. From 2.1.3-beta.42 every launch of the app that has a CLI
+  reading a picture carries it, on every system: `programs` for Claude Code,
+  `programs-path` where the launch runs no shell text (a login shell outside the
+  sh family and no post-connect command: the holder puts `bin` first on the
+  program's `PATH`), `clipboard` for Codex.
+- **`file.done`** `{t, put}`, from the app, no answer: `put` is the id of the
+  `file.put` whose turn may end (an even whole number up to 2^53 - 1, else
+  `bad-field`). It counts only from the connection that sent that picture, only
+  after `file.stored`, and for that picture; from any other connection, or for
+  any other id, it changes nothing. A holder with no turn to end (Windows and
+  Linux) reads it and ignores it.
+- **The closed answers.** Each is an `error` with its `re`, a code from this
+  list and fixed text for a log, never shown and never a path: `signed-out`
+  (nobody is signed in at that machine's desktop, so there is no clipboard;
+  answered before a byte is taken, so none is sent), `no-reader` (this session
+  could not be given pictures when it started; it carries a closed word
+  `why` after its text: `path-too-long`, `not-private`, `in-the-way` or `io`,
+  the words `term.launched` carries for a socket that could not be made),
+  `wrong-type` (the bytes do not begin as a picture of the type the name says,
+  PNG `89 50 4E 47 0D 0A 1A 0A` or JPEG `FF D8 FF`; refused after the last
+  byte), `busy` (below), and today's `not-connected`, `timeout`, `io`,
+  `too-large` and `bad-field`. `busy` and `wrong-type` count toward no refusal
+  budget; `bad-field` and `too-large` do, as before.
+- **The Mac's part.** Nobody signed in at a Mac's desktop has no clipboard, and
+  the holder does not load the pasteboard service to make one. Before it asks
+  for a byte it looks the pasteboard service up in its own bootstrap (no
+  framework, nothing started; usually under 1 ms): no answer is `signed-out`.
+  The picture never has a name: the upload's partial file is made in the
+  session's own `paste/` folder and its name removed before the first byte, so
+  the bytes go to that open file alone, and on success, refusal, bad hash,
+  failure, time-out, a lost connection or a killed holder no picture has a name
+  on the disk (`paste/` is empty; the system frees the space when the last
+  process using the file ends). The holder then starts itself as the hidden
+  mode `__clipboard png|jpg <holder pid>` with that open file as its standard
+  input, a cleared environment and no terminal, waits up to 8 s, and ends it
+  if it is not done. Only that process loads AppKit and the Objective-C
+  runtime, by their full system paths, at run time (no crate, nothing linked
+  at build time). It reads at most 20 MiB, checks the first bytes itself, checks
+  just before it writes that its parent is still the holder that started it
+  (else it writes nothing), clears the pasteboard for this computer only, and
+  writes the bytes as `public.png` or `public.jpeg`. What was copied there
+  before is replaced. Its exit status says why it did not: 4 not its type
+  (`wrong-type`), 7 no pasteboard (`signed-out`); any other end, and a writer
+  that has to be ended for taking too long, is read again: `signed-out` when
+  the pasteboard service is gone by then (somebody signed out after the
+  look-up), else `io`.
+- **The Windows part (from helper 0.5.0; lane MACP41 stage 4).** The picture is
+  stored under its name in the session's `paste/` folder, as for Linux (the
+  upload, the name, the hash and a single picture kept at a time are the ones
+  above), because the writer opens it by that name. When the hash is right and
+  the first bytes begin as the name's type does, the holder starts itself as
+  `__clipboard <name>` (the hidden mode of `helper/src/hostclip.rs`, described
+  in the bullet above), counts it so that its own end stops it, and waits for
+  it in steps of 50 ms. The writer reads the file with Windows' own GDI+ and
+  writes CF_DIB (and `PNG` for a PNG) to the clipboard of the holder's own
+  window station, which is that session's alone, so a Windows part has no turn
+  and no `busy` of its own. When the writer has ended, or has been ended and
+  waited for (at 8 s, or when the holder is ending), the holder removes the
+  file, trying again for 500 ms while the system still holds a file a writer
+  has just closed, whatever the writer answered, and then answers: `file.stored`
+  when the writer put the picture, `wrong-type` when the bytes did not begin as
+  their type (checked before any writer starts, as on a Mac), `io` for every
+  other failure with a fixed text that names the clipboard. All of it is within
+  the 10 s of the last chunk. After every picture, put or refused, `paste/` is
+  empty. A holder killed while the writer reads leaves the file, until the
+  session's folder is cleared (the next picture to that session, or its end);
+  a holder that is ending ends its writer and waits for it first. The file is
+  the one thing the Windows part keeps on the disk for any time at all, and it
+  is the user's own picture in the user's own session folder (the link check as
+  above; owner and mode are not read on Windows). The Windows part does not
+  look at the desktop: the clipboard it writes is its own window station's, as
+  the bullet above sets out.
+- **The Linux part (from helper 0.5.0; lane MACP41 stages 5 and 6).**
+  A Linux holder reads `pictures` and acts on it, and from stage 6
+  (2.1.3-beta.42) offers `picture`: the app writes no stand-in and no socket of
+  its own, and every launch of the app carries `pictures`. A launch is given:
+  for `programs` and `programs-path`, the two scripts of the stand-in above in
+  `sessions/<sid>/bin/` beside the store, byte for byte the app's text, with
+  `<helper>` the file the holder runs, as its own folder spells it (the app's
+  `helper/<release>/aicc-helper` path when that names the same file, else its
+  real path), and `--real` the first plain file with an execute bit named by an
+  absolute entry of the holder's own `PATH`, left out when there is none or its
+  path holds a single quote, a backslash or a control character, or lies under
+  `bin/`. The folder is 0700 and made by the holder, or found a real folder of
+  the user's own with exactly that mode, else `not-private` (a link, a file,
+  another user's, any other mode; nothing is written through a link). Each
+  script is written to a name of its own, made new, 0700, closed, and moved
+  into its place. Scripts with the same bytes, owner and mode are found and
+  left untouched, and one missing beside them is written. A plain file that is
+  not the script (other bytes, another owner or mode, an earlier release's
+  helper path) or a link at a script's place is replaced by that rename, as
+  the app's own `files` script moves over either, and never written through
+  (a session's id is its tab's, so a later holder meets the folder an earlier
+  one left, with scripts that name an earlier release's helper). A folder, a
+  socket, a pipe or a device there is left as it is, and the answer is
+  `in-the-way`. Both places are looked at before either is written or
+  replaced. A helper, store, `bin/` or session text
+  that holds a single quote, a backslash, a colon or an ASCII control character
+  (a newline included) cannot go into the scripts or onto a PATH: nothing is
+  made and the answer is `io` (the closed set has no word of its own); a space,
+  a leading dash, `"`, `$`, a backtick and glob characters are held by the
+  scripts' quotes. `programs-path` also puts `bin/` first on the program's
+  `PATH` (an empty or missing one gets the folder alone) whenever the scripts
+  are there, made by this launch or found, as the app's own launch does for a
+  folder it can use, and not when they could not be made; `programs` leaves
+  `PATH` as the launch gave it, since the app's wrapper text puts the folder
+  first. For `clipboard` the holder makes
+  the session's data-control socket as for `wayland` (the launch's reply carries
+  the `wayland` word only if the launch asked for it) and sets the same two
+  variables. What could not be made is `no-reader`'s `why`: `file.put` answers
+  it before any byte, for a session whose launch asked for a reader and could
+  not be given one (a launch that named none takes the put). The picture a
+  `file.put` brings stays under its name in the session's `paste/` folder,
+  0600, for the scripts and the socket to read (the next one replaces it, as
+  above; `paste/` goes with the holder's end, `bin/` with the session's
+  folder, by the app's `unsession`); bytes that do not begin as the name's
+  type are `wrong-type` and nothing is kept; a session that reads the
+  clipboard itself (the socket serves a PNG only) refuses a `.jpg` name
+  `wrong-type` before a byte. The bytes are checked before the hash, so a
+  picture that is both the wrong type and the wrong hash is `wrong-type` on
+  Linux. Nothing is delivered after `file.stored` and there is no turn.
+- **The turn.** A Mac's clipboard is shared by every session of the account, so
+  the helper, not the app, keeps one picture at a time per account: an
+  exclusive, non-waiting lock (`flock`) on the helper's own run folder
+  (`/tmp/aicc-<uid>`, one per account, already checked private), opened by its
+  path at each turn, close-on-exec so the writer never inherits it, and after
+  the lock the path must still name the folder locked (a folder that could not
+  be opened, or is not the one locked, is tried once more and then answered
+  `io`; it is never taken through the file). Only if the system refuses a
+  lock on a folder, the same lock is taken on a file `picture.lock` in that
+  folder, mode 0600, made once and never removed, with the same checks (a
+  plain file of the user's own, never through a link, and the folder checked
+  again after the file's lock). The system frees it
+  when its holder ends, however it ends. It is taken at `file.put`, before any
+  byte; when not free the answer is `busy`, and the app asks again. The
+  session that holds it may take it again, so a second press in one tab is
+  not refused. It ends: at once, when an upload is refused, fails or its link
+  closes before `file.stored`, or when `file.stored` cannot be written (the
+  turn is settled after the answer is written, so a link cut while the writer
+  ran frees it when the writer has gone, not 30 s after); at `file.done`;
+  30 s after `file.stored` when
+  nothing ended it sooner (a link closed after `file.stored` does not end it);
+  when the holder ends. Two rules keep another tab's picture from being
+  pasted: the turn is never freed while a writer this holder started is alive
+  (the holder's end ends the writer and waits for it first, and a writer
+  checks its parent before it writes), and a second `file.put` of the same
+  session that is refused or fails gives back the turn's earlier end time,
+  while one that is stored starts a new 30 s.
+- **What no lock can stop.** A person, a clipboard manager or a local session
+  on that Mac copying something in the one to four seconds between
+  `file.stored` and the assistant's read: the assistant then shows that
+  instead. An assistant that does not read its terminal for 15 to 30 s (the
+  key may go up to 15 s after `file.stored`, and the turn ends 30 s after
+  it), and then takes the key, may read another picture.
+
+Code: `helper/src/picture.rs`, `helper/src/paste.rs`, `helper/src/serve.rs`,
+`helper/src/request.rs`; tests: the unit tests in `helper/src/picture.rs` and
+`helper/src/paste.rs`, the vectors in `helper/tests/fixtures.rs`
+(`helper/fixtures/standin.json` for the Linux scripts), `helper/tests/standin.rs`
+(the Linux part, on the hosted Linux runners), and
+`helper/tests/paste.rs` (module `mac`) on the hosted Mac runners, and (module
+`host_clipboard`) on the hosted Windows runners.

@@ -143,10 +143,10 @@ describe('the surfaces beside it', () => {
     expect(path).toContain('on a test Mac')
   })
 
-  it('the arm64 review sentences keep their refused form (L6.7), and a Mac is refused in a sentence of its own', () => {
+  it('the arm64 review sentence says the tool is not offered (L6.7; D21 in beta.42), and a Mac has a sentence of its own', () => {
     const review = issue('Code review (preview): a review asked for from a Claude Code tab through the session helper runs on that tab')
-    expect(review).toContain('On a Linux arm64 machine, such as a Raspberry Pi, the review is refused, the reply says that reviews there have not been proven yet, and nothing runs there or on this computer.')
-    expect(review).toContain('On a Mac you added, Apple silicon or Intel, a review is refused too')
+    expect(review).toContain('On a Linux arm64 machine, such as a Raspberry Pi, a session is not offered the review tool, so nothing asks for a review and nothing runs there or on this computer.')
+    expect(review).toContain('On a Mac you added, Apple silicon or Intel, the tool is not offered either')
   })
 
   it('a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
@@ -157,7 +157,8 @@ describe('the surfaces beside it', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
     expect(t.variants.primary.body).toContain('`export PATH="$HOME/.local/bin:$PATH"` to `.zprofile`')
-    expect(t.variants.primary.body).toContain('Image paste and code reviews are not available on a Mac yet')
+    // 2.1.3-beta.42: a Mac you added takes pictures; code reviews are still not offered there.
+    expect(t.variants.primary.body).toContain('Image paste and Snap work there while someone is signed in at the Mac\'s own screen. Code reviews are not available on a Mac yet')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     // 2.1.3-beta.30 (plan section 7, L9): the Windows machines you added are listed beside them.
     expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')

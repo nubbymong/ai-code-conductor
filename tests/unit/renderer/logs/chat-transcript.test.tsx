@@ -101,7 +101,7 @@ describe('ChatTranscriptView (presentational)', () => {
     expect(container.textContent).not.toContain(YOU)
     expect(container.textContent).not.toContain(CLAUDE)
     // The tool call is one fold, closed; the unknown row is not drawn, not even a wrapper.
-    expect(container.querySelector('[data-testid="logs-skeleton"]')).toBeNull()
+    expect(container.querySelector('[data-testid="logs-conv-wait"]')).toBeNull()
     expect(fold().textContent).toContain('1 tool')
     expect(container.querySelector('[data-msgkey="1:2"]')).toBeNull()
     expect(container.querySelector('[data-msgkey="1:5"]')).toBeNull()
@@ -274,13 +274,18 @@ describe('ChatTranscriptView (presentational)', () => {
       expect(container.querySelector('[data-sentinel="bottom"] button')).toBeNull()
     })
 
-    it('grey bars stand in the place of a page on its way, with no button and no words', async () => {
+    it('the waiting line stands in the place of a page on its way, with no button and, in its first 300 ms, no words', async () => {
       await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps(WINDOW), atStart: false, atEnd: false, loadingOlder: true, loadingNewer: true, loadNewer: vi.fn(async () => {}) })) })
-      expect(container.querySelector('[data-sentinel="top"] .lg-skel')).toBeTruthy()
-      expect(container.querySelector('[data-sentinel="bottom"] .lg-skel')).toBeTruthy()
+      expect(container.querySelector('[data-sentinel="top"] [data-testid="logs-older-wait"]')).toBeTruthy()
+      expect(container.querySelector('[data-sentinel="bottom"] [data-testid="logs-newer-wait"]')).toBeTruthy()
+      expect(container.querySelector('[data-testid="logs-older-wait"]')!.getAttribute('data-wait-form')).toBe('edge')
       expect(container.querySelector('[data-sentinel="top"] button')).toBeNull()
       expect(container.querySelector('[data-sentinel="bottom"] button')).toBeNull()
       expect(container.textContent).not.toMatch(/loading/i)
+      // After 300 ms each says its word (this file freezes the date, so the clock is moved by hand as the timer runs).
+      await act(async () => { vi.setSystemTime(Date.now() + 400); await new Promise((r) => setTimeout(r, 330)) })
+      expect(container.querySelector('[data-testid="logs-older-wait"] output')!.textContent).toBe('Loading older')
+      expect(container.querySelector('[data-testid="logs-newer-wait"] output')!.textContent).toBe('Loading newer')
     })
 
     it('a page that could not be read says Could not load with Retry in its own place, and Retry asks for it again', async () => {
@@ -380,7 +385,7 @@ describe('ChatTranscriptView (presentational)', () => {
       await press(container.querySelector('[data-sentinel="top"] button'))
       expect(loadOlder).toHaveBeenCalledTimes(1)
       await act(async () => { root.render(plain({ atStart: false, loadingOlder: true })) })
-      expect(container.querySelector('[data-sentinel="top"] .lg-skel')).toBeTruthy()
+      expect(container.querySelector('[data-sentinel="top"] [data-testid="logs-older-wait"]')).toBeTruthy()
       await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), view: 'plain' as const, error: new Error('x'), retry: vi.fn() })) })
       expect(container.textContent).toContain('Could not load')
     })
@@ -497,10 +502,16 @@ describe('ChatTranscriptView (presentational)', () => {
     expect(foldButton().getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('a first page that is on its way is grey bars: no spinner, no words; a failed one says "Could not load" and offers Retry', async () => {
+  it('a first page that is on its way is the waiting line: no spinner, no words in its first 300 ms; a failed one says "Could not load" and offers Retry', async () => {
     await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), loading: true })) })
-    expect(container.querySelector('.lg-skel')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-conv-wait"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="logs-conv-wait"]')!.getAttribute('data-wait-form')).toBe('column')
     expect(container.textContent).toBe('')
+    expect(container.querySelector('.wt-light')).toBeNull()
+    // After 300 ms the line is drawn with its light and says its word (this file freezes the date, so the clock is moved by hand as the timer runs).
+    await act(async () => { vi.setSystemTime(Date.now() + 400); await new Promise((r) => setTimeout(r, 330)) })
+    expect(container.querySelector('[data-testid="logs-conv-wait"] .wt-light')).not.toBeNull()
+    expect(container.querySelector('[data-testid="logs-conv-wait"] output')!.textContent).toBe('Loading')
     const retry = vi.fn()
     await act(async () => { root.render(React.createElement(ChatTranscriptView, { ...viewProps([]), error: new Error('x'), retry })) })
     expect(container.textContent).toContain('Could not load')
@@ -804,7 +815,7 @@ describe('ChatTranscriptView — the review round', () => {
       expect(document.activeElement).toBe(older)
       await press(older)
       await draw(base({ loadingOlder: true }))
-      expect(container.querySelector('[data-sentinel="top"] button')).toBeNull() // grey bars: the button is not there
+      expect(container.querySelector('[data-sentinel="top"] button')).toBeNull() // the waiting line: the button is not there
       await draw(base({ loadingOlder: false, messages: rowsOf(6, 14), prependToken: 1 }))
       const again = container.querySelector('[data-sentinel="top"] button') as HTMLElement
       expect(again).toBeTruthy()

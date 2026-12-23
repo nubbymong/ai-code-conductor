@@ -19,7 +19,7 @@ import { StatusFlyout, type FlyRow } from './statuses/StatusFlyout'
 import { ProviderCap, ProviderLogo, ProviderParts, type ProviderSpec } from './statuses/ProviderCap'
 import { STATUS_LONG_LABELS, STATUS_PART_TONE, statusIsWell, statusWord, type ComponentStatus } from './statuses/StatusPill'
 import { useAnnouncer } from './statuses/useAnnouncer'
-import { announcementsOf, APP_STATUS_GROUP, dotOf, groupOnBar, isPinned, partOnBar, type PartTone, type StatusGroup, type StatusPart } from '../lib/titleStatus'
+import { announcementsOf, APP_STATUS_GROUP, machineStatusPart, dotOf, groupOnBar, isPinned, partOnBar, type PartTone, type StatusGroup, type StatusPart } from '../lib/titleStatus'
 import { isServicesNews, isServicesUnread, type Tone } from '../lib/services-reading'
 
 interface Props {
@@ -91,8 +91,9 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const servicesRef = useRef<HTMLButtonElement | null>(null)
   const servicesOpener = useRef<HTMLElement | null>(null)
   // Whether each part stays on the bar once its overlay has closed: pinned, or still news (set at each render, from what is
-  // news now: opening an overlay marks what brought its part out as seen, so a part held out only by its overlay folds
-  // away as it closes). Focus given to a part that is about to fold is lost, so Escape does not give it there.
+  // news now: opening Sentinel, or Services in Advanced with its row of This week drawn (#827), marks what brought its part
+  // out as seen, so a part held out only by its overlay folds away as it closes; Services opened in Simple leaves the news as
+  // it is). Focus given to a part that is about to fold is lost, so Escape does not give it there.
   const servicesStays = useRef(false)
   const sentinelStays = useRef(false)
   const sentinelOpener = useRef<HTMLElement | null>(null)
@@ -286,9 +287,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
       label: 'AI Code Conductor',
       on: true,
       parts: [
-        ...machines.map((m): StatusPart => ({
-          id: `machine:${m.key}`, tone: m.state === 'unreachable' ? 'down' : 'warn', news: true, word: m.word, say: `${m.name} ${m.word}`, key: `machine:${m.key}|${m.state}`,
-        })),
+        ...machines.map(machineStatusPart),
         servicesPart,
         sentinelPart,
       ],
@@ -318,9 +317,10 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // open (it does not slide out from under its own panel).
   const aiccShown = groupOnBar(aicc, pins) || (overlayHost.current === 'aicc' && (panelMounted || sentinelMounted))
   aiccShownNow.current = aiccShown
-  // A part that slid out for news and was pressed stays out while the overlay it opened is open: opening Services or Sentinel
-  // marks what brought it out as seen, so the news is gone as the overlay opens, and the part must not shut from under it (it
-  // is the button that closes it). Whether it was out is what it was while the overlay was closed; it goes back when it closes.
+  // A part that slid out for news and was pressed stays out while the overlay it opened is open: opening Sentinel, or Services in
+  // Advanced with its row of This week drawn (#827), marks what brought it out as seen, so the news is gone as the overlay opens,
+  // and the part must not shut from under it (it is the button that closes it; Services opened in Simple leaves the news as it
+  // is). Whether it was out is what it was while the overlay was closed; it goes back when it closes.
   const servicesNewsOut = partOnBar(aicc, servicesPart, pins)
   const sentinelNewsOut = partOnBar(aicc, sentinelPart, pins)
   if (!panelOpen) servicesHeld.current = servicesNewsOut

@@ -71,7 +71,7 @@ describe('the container script on a Windows machine', () => {
   it('is in the Windows table: the later list no longer holds it, and every other script it held it for is still named', () => {
     expect(hasWindowsScript('container')).toBe(true)
     expect(WINDOWS_SCRIPT_NAMES).toContain('container')
-    expect(Object.keys(WINDOWS_LATER).sort()).toEqual(['standin', 'wlsock'])
+    expect(Object.keys(WINDOWS_LATER)).toEqual([])
     expect([...WINDOWS_SCRIPT_NAMES, ...Object.keys(WINDOWS_LATER)].sort()).toEqual([...SCRIPT_NAMES].sort())
   })
 
@@ -158,11 +158,11 @@ const SAMPLES: Record<string, string[]> = {
   hold: [N, D, I, FOLDER, SHA, 'session-0001', 'tab-1', 'away'],
   anchor: [N, D, I, FOLDER, SHA, 'session-0001', 'tab-1'],
   bridge: [N, D, I, FOLDER, SHA, 'session-0001'],
-  // The tab's own reads and puts, run in the container through the same exec (session.ts files, standin, wlsock, unsession; host-reads.ts
+  // The tab's own reads and puts, run in the container through the same exec (session.ts files, unsession; host-reads.ts
   // reads and field; machines.ts tools, memory and cliread).
-  files: [N, D, I, 'session-0001', 'shot.png:1234,note.txt:0', FOLDER, 'clip'],
-  standin: [N, D, I, 'session-0001'],
-  wlsock: [N, D, I, 'session-0001'],
+  files: [N, D, I, 'session-0001', 'shot.png:1234,note.txt:0'],
+  // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, moved in the container after its files are written.
+  plugin: [N, D, I, 'session-0001', 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
   unsession: [N, D, I, 'session-0001'],
   reads: [N, D, I],
   field: [N, D, I, FOLDER, SHA, '.claude.json', 'oauthAccount.emailAddress'],
@@ -171,8 +171,9 @@ const SAMPLES: Record<string, string[]> = {
   cliread: [N, D, I, 'claude', '--version', 'CLAUDE_CONFIG_DIR'],
 }
 /** The scripts that are the machine's own, never run through a container's exec: the container's facts (run on the machine), and the
- *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders. A new script is named in SAMPLES or here. */
-const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run']
+ *  account, sign-out, journal, review and run scripts, which read or change the machine's own folders, and (MACP41 stage 7) the setup script, which asks
+ *  the machine's own system what it needs. A new script is named in SAMPLES or here. */
+const MACHINE_ONLY = ['container', 'accounts', 'account', 'signout', 'journals', 'reviewread', 'run', 'setup']
 const container = (outerShell?: WindowsOuterShell): ScriptContainer => ({ engine: 'docker', id: ID, sudo: 'plain', via: { ...(outerShell ? { outerShell } : {}) } })
 
 describe('a container exec run from a Windows machine', () => {
@@ -229,10 +230,8 @@ describe('a container exec run from a Windows machine', () => {
       ...SAMPLES,
       hold: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA, `s${'x'.repeat(31)}`, `L${'y'.repeat(127)}`, 'until-ended'],
       anchor: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA, `s${'x'.repeat(31)}`, `L${'y'.repeat(127)}`],
-      // files carries the longest values of any: a session id, eight layout entries (a 64 character name and a nine digit size each), a folder, the stand-in.
-      files: [N, D, I, `s${'x'.repeat(31)}`, Array.from({ length: 8 }, (_, k) => `${String(k).repeat(64)}:999999999`).join(','), `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, 'none'],
-      standin: [N, D, I, `s${'x'.repeat(31)}`],
-      wlsock: [N, D, I, `s${'x'.repeat(31)}`],
+      // files carries the longest values of any: a session id, eight layout entries (a 64 character name and a nine digit size each); since stage 6 of lane MACP41 no folder and no stand-in word.
+      files: [N, D, I, `s${'x'.repeat(31)}`, Array.from({ length: 8 }, (_, k) => `${String(k).repeat(64)}:999999999`).join(',')],
       unsession: [N, D, I, `s${'x'.repeat(31)}`],
       tools: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA],
       memory: [N, D, I, `1.2.3-${'r'.repeat(21)}-abcdefabcdef`, SHA],

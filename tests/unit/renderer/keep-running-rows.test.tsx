@@ -40,7 +40,7 @@ const { MACHINE_ACTIONS } = await import('../../../src/shared/machine-reason-wor
 const { GO_TO_SESSION_EVENT } = await import('../../../src/renderer/lib/goToSession')
 composeRendererProviders()
 
-const CLOSING_TEXT = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+const CLOSING_TEXT = 'Closing soon: stop background agents and commands, write a resume prompt, then say ready.'
 const POINTER = String.fromCharCode(0x276f)
 const RULE = S.plain(String.fromCharCode(0x2500).repeat(100))
 const readyWith = (...footer: string[]) => [S.plain(`${POINTER} add a hello script`), S.plain(''), RULE, S.plain(POINTER), RULE, ...footer.map(S.plain), S.plain('')]
@@ -350,10 +350,29 @@ describe('Tell session', () => {
     click(part('a', 'tell'))
     await act(async () => { await Promise.resolve() })
     expect(calls.submit).toHaveBeenCalledTimes(1)
-    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT })
+    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT }, expect.any(Function))
     for (const f of [calls.gracefulExit, calls.allowClose, calls.cancelClose, on.keep, on.all, on.cancel]) expect(f).not.toHaveBeenCalled()
     // Still there, still live: the dialog stays until the user closes it.
     expect(rows()).toHaveLength(1)
+  })
+
+  it('a heads-up that waits for a turn to end says so in its row, and a dialog that closes takes it back (#853)', async () => {
+    const drop = vi.fn()
+    calls.submit.mockImplementation((_a: unknown, onWaiting: (d: () => void) => void) => { onWaiting(drop); return new Promise(() => {}) })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(rowOf('a').textContent).toMatch(/Waiting for /)
+    // Pressed again while it waits: nothing more is typed, and it is not said to be told.
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(calls.submit).toHaveBeenCalledTimes(1)
+    expect(part('a', 'tell').textContent).toBe(RESTART_WORDS.tell)
+    expect(drop).not.toHaveBeenCalled()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    expect(drop).toHaveBeenCalledTimes(1)
   })
 
   it('the closing text is the approved Restart sentence with one word changed', () => {
@@ -400,6 +419,16 @@ describe('Tell session', () => {
     expect(part('a', 'told')).toBeNull()
     expect(useRestartFlowStore.getState().told).toEqual({})
     for (const f of [calls.gracefulExit, calls.allowClose, calls.cancelClose, on.keep, on.all, on.cancel]) expect(f).not.toHaveBeenCalled()
+  })
+
+  it('a note that may already be at the session says May already be sent, not Not told', async () => {
+    calls.submit.mockResolvedValue({ outcome: 'not-sent', reason: 'prompt-on-screen', typed: true })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(part('a', 'told').textContent).toBe('May already be sent')
+    expect(useRestartFlowStore.getState().told).toEqual({})
   })
 
   it('a throw is Not told too', async () => {
@@ -601,7 +630,7 @@ describe('only sessions the close would end are rows', () => {
     await open('update', [A])
     click(part('a', 'tell'))
     await act(async () => { await Promise.resolve() })
-    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT })
+    expect(calls.submit).toHaveBeenCalledWith({ sessionId: 'a', text: CLOSING_TEXT }, expect.any(Function))
   })
 
   it('more than 8 tabs: the rows first, then today\'s counts', async () => {

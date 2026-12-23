@@ -8,6 +8,7 @@ import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilitie
 import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
+import type { ModeControl } from '../../../shared/providers/mode-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
 import type { RendererConfigForm } from './config-form'
@@ -28,6 +29,11 @@ import type { RendererConfigForm } from './config-form'
  *  (Claude Code's and Codex's) and a made-up third, which would. */
 export type RendererModelControl = ModelControl<ModelRegistry, never, unknown>
 
+/** A harness's mode control as the core holds it (shared/providers/mode-control.ts), with the record and its patch left open as
+ *  RendererModelControl leaves them: each harness writes its member over the session's record (`SessionModeControl`,
+ *  stores/sessionStore.ts), and its readers (the strip's pill, the status subscription) hand it that record. */
+export type RendererModeControl = ModeControl<never, unknown>
+
 /** One row of a tab's live screen, as the app's one screen reader reports it
  *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core
  *  reaches no provider's own module): its text, and the same text with every
@@ -36,6 +42,22 @@ export interface ProviderScreenRow {
   readonly text: string
   readonly typed: string
   readonly inverse?: string
+}
+
+/** What a harness's own plain right press does on its screen, and from which
+ *  of its versions (2.1.3-beta.42, #854). One rule reads it
+ *  (renderer/utils/terminalInput.ts programPress): where the program already
+ *  copies and pastes by itself and draws nothing selected, the app opens no
+ *  menu on that click; otherwise it opens it unless the press copied. A
+ *  program pastes only the clipboard of the computer it runs on (never another
+ *  machine's session), and only on a press with no Ctrl, Alt or Meta held.
+ *  It copies with its own selection, which it draws in reverse video. */
+export interface ProviderRightPress {
+  /** From this version a plain right press with a selection copies it. */
+  readonly copiesFrom: string
+  /** From this version, on these systems (process.platform), a plain right
+   *  press with nothing selected pastes the clipboard. */
+  readonly pastes?: { readonly from: string; readonly platforms: readonly string[] }
 }
 
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
@@ -88,6 +110,19 @@ export interface ProviderActionRequest {
   reason?: string
 }
 
+/** 2.1.3-beta.42 (#852): for a harness whose resumed conversation can keep
+ *  rights of its own, what a start asks about them and what the tab's record
+ *  keeps of it, from the record and whether the list of conversations is asked
+ *  for. Called once, before the start is issued, so the record holds whatever
+ *  becomes of the start. The record is left open here, as the model control's
+ *  is: the harness writes its own fields on the session. */
+export type ConversationRights = (record: object, list: boolean) => {
+  /** What this start's spawn request takes, over the request as built. */
+  readonly request: object
+  /** What the record keeps. */
+  readonly keep: object
+}
+
 export interface RendererProviderDescriptor {
   readonly id: ProviderId
   readonly displayName: string
@@ -118,6 +153,16 @@ export interface RendererProviderDescriptor {
    *  this at restore). Main asks its own registry the same
    *  (ProviderRemoteLaunch.helperOnly). Absent: the usual path is open to it. */
   readonly remoteHelperOnly?: true
+  /** #852: absent, its resumed conversations take what the launch names. */
+  readonly conversationRights?: ConversationRights
+  /** #852: what a tab restored from a saved record comes back with of the above. */
+  readonly restoredRights?: (record: object) => object
+  /** 2.1.3-beta.42 (PARI42 PR 4, D28 and D40): its launch on another machine can open the CLI's own list of conversations for a
+   *  pick (Restart and pick a conversation), as main's package says the same: its remote launch's `resumeArgs` for a pick are not
+   *  empty (tests/wp1/provider-conformance.test.ts holds both). The Restart warning offers the choice on a tab on a machine for a
+   *  harness that says so, whether or not its machine keeps the session (a Restart ends the CLI there first). Absent: none is
+   *  offered there. */
+  readonly remoteConversationList?: true
   /** 2.1.3-beta.25 plan phase 4: its accounts sign in on
    *  other machines as registry accounts, and a tab names its account by
    *  `providerAccountId` (main's package says the same:
@@ -147,11 +192,21 @@ export interface RendererProviderDescriptor {
    *  app sets a session's status to working. Absent: the harness has no such
    *  rule, and output moving says it. */
   readonly turnOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined, title: string | null) => boolean
+  /** #854: what the harness's own plain right press does (ProviderRightPress).
+   *  Absent: it does neither, and the app's right click is as before. */
+  readonly rightPress?: ProviderRightPress
+  /** #854 (ADR-069): the keys, held with Ctrl and in lowercase, that the harness
+   *  copies on besides Ctrl+C. A copy it sends to the terminal
+   *  is taken just after one (shared/program-clipboard.ts). */
+  readonly copyKeys?: readonly string[]
   /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
    *  and how a pick of either is applied: the status strip's Model and Effort
    *  controls (components/strip/ModelEffortControls.tsx) read this alone.
    *  Absent: the strip shows neither control. */
   readonly modelControl?: RendererModelControl
+  /** 2.1.3-beta.42 (#847): the mode the session really runs in and how it is changed: the status strip's one mode pill
+   *  (components/strip/ModeControl.tsx) reads this alone. Absent: the strip shows no pill. */
+  readonly modeControl?: RendererModeControl
   /** 2.1.3-beta.39 (the config editor): the harness's own part of the config
    *  editor (components/ConfigEditor.tsx): its options' values, its permission
    *  list, the rule its extra arguments are held to, the rows it adds and where

@@ -4,6 +4,7 @@ import { parseDockerPostCommand, isContainerRuntime } from '../../shared/contain
 import { SSH_ENTRY } from '../../shared/ssh-entry'
 import { useSessionStore } from '../stores/sessionStore'
 import { DialogButton } from './ui/Dialog'
+import { WaitCover } from './ui/Waiting'
 import { CLAUDE_OFF, useClaudeOff } from '../lib/claudeOff'
 import { launchRefusalOf } from '../../shared/providers'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
@@ -208,16 +209,19 @@ export default function SshFlowOverlay({ sessionId, hasPostCommand, shellOnly, e
   // item 1/2 honesty: a tmux stage/push IS an install on the host -- say so
   // plainly rather than the cryptic "Injecting statusline (tmux-stage)".
   const isTmuxInstall = state === 'running-setup' && (info === 'tmux-stage' || info === 'tmux-push' || (typeof info === 'string' && info.startsWith('staging tmux')))
+  // The step the flow is on while it works (the waiting part's word), or none while it asks or has failed.
+  const waitWord =
+    state === 'connecting' ? 'Connecting' :
+    state === 'running-postcommand' ? 'Running post-connect command' :
+    isTmuxInstall ? 'Installing a lightweight tmux' :
+    state === 'running-setup' && info === SSH_ENTRY.VERIFYING ? 'Checking the container shell' :
+    state === 'running-setup' ? `Injecting statusline (${info || 'host'})` :
+    // item 7: distinguish a reconnect-reattach from a first launch.
+    state === 'running-claude' ? (info === 'reattach' ? 'Reconnecting to your session' : 'Launching Claude') :
+    null
   const headline =
-    state === 'connecting' ? 'Connecting…' :
     isAwaitingPostCommand ? (hasPostCommand ? 'Run post-connect command?' : 'Launch Claude?') :
     isAwaitingClaude ? (info === SSH_ENTRY.INNER ? 'Inner shell ready — launch Claude?' : info === ENTRY_UNVERIFIED ? 'Couldn’t verify where that landed — launch anyway?' : 'Launch Claude?') :
-    state === 'running-postcommand' ? 'Running post-connect command…' :
-    isTmuxInstall ? 'Installing a lightweight tmux…' :
-    state === 'running-setup' && info === SSH_ENTRY.VERIFYING ? 'Checking the container shell…' :
-    state === 'running-setup' ? `Injecting statusline (${info || 'host'})…` :
-    // item 7: distinguish a reconnect-reattach from a first launch.
-    state === 'running-claude' ? (info === 'reattach' ? 'Reconnecting to your session…' : 'Launching Claude…') :
     state === 'failed' ? (info === 'connection' ? 'Couldn’t reach the host' : 'Setup failed') :
     ''
 
@@ -235,14 +239,13 @@ export default function SshFlowOverlay({ sessionId, hasPostCommand, shellOnly, e
         color: 'var(--text-primary)',
       }}
     >
-      <div className="flex items-center gap-2 mb-1.5">
-        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{headline}</span>
-        {isRunning && (
-          <span className="inline-block w-2 h-2 rounded-full animate-pulse" style={{ background: 'var(--brand)' }} aria-hidden />
-        )}
-      </div>
-      {state === 'connecting' && (
-        <div className="text-[11px]" style={mutedStyle}>Waiting for SSH login.</div>
+      {waitWord !== null ? (
+        // The flow works: the part's cover inside this pane, with the step it is on.
+        <div className="mb-3 mt-1"><WaitCover word={waitWord} step={state === 'connecting' ? 'Waiting for SSH login' : undefined} testId="ssh-flow-wait" /></div>
+      ) : (
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{headline}</span>
+        </div>
       )}
       {isAwaitingPostCommand && (
         <div className="space-y-1.5">

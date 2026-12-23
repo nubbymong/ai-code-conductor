@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { VersionConsentCard } from './VersionConsentCard'
+import { WaitColumn } from '../components/ui/Waiting'
 
 const CHECK = String.fromCodePoint(0x2713)
 const LOCK = String.fromCodePoint(0x1f512)
@@ -50,15 +51,13 @@ export function FindClaudeStep({
             <div>
               <div className="nm">
                 {installed === null
-                  ? 'Checking for Claude Code…'
+                  ? <WaitColumn word="Checking for Claude Code" appearAfterMs={0} testId="find-claude-wait" />
                   : installed === false
                     ? "We couldn't find Claude Code"
                     : 'Claude Code is installed'}
               </div>
               <div className="meta">
-                {installed === null ? (
-                  'Checking…'
-                ) : installed === false ? (
+                {installed === null ? null : installed === false ? (
                   'Install Claude Code, then reopen the Conductor.'
                 ) : realPath ? (
                   <>

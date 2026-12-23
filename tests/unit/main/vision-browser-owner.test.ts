@@ -972,21 +972,21 @@ describe('boot: vision is not started while its debug port stays in use', () => 
   })
 
   it('does not start vision when the launch reports the debug port in use', async () => {
-    const { startBrowserAtBoot } = await import('../../../src/main/conductor-mcp-server')
+    const { startVisionBrowser } = await import('../../../src/main/conductor-mcp-server')
     boot.startGlobalVision.mockClear()
     boot.launchBrowser.mockReset()
     boot.launchBrowser.mockRejectedValueOnce(new VisionPortHeldError(9322))
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(boot.launchBrowser).toHaveBeenCalledTimes(1)
     expect(boot.startGlobalVision).not.toHaveBeenCalled()
   })
 
   it('still starts vision after any other launch failure', async () => {
-    const { startBrowserAtBoot } = await import('../../../src/main/conductor-mcp-server')
+    const { startVisionBrowser } = await import('../../../src/main/conductor-mcp-server')
     boot.startGlobalVision.mockClear()
     boot.launchBrowser.mockReset()
     boot.launchBrowser.mockRejectedValueOnce(new Error('no browser found'))
-    await startBrowserAtBoot(() => null)
+    await startVisionBrowser(() => null)
     expect(boot.startGlobalVision).toHaveBeenCalledTimes(1)
   })
 })

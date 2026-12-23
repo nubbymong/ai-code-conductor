@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest'
 import { HOOK_ARGS_MIN_CLAUDE } from '../../../src/main/hooks/helper-hook-commands'
 import { claudeRemoteHookLauncher, claudeRemoteLaunch, claudeRemoteProgram, claudeRemoteSettings } from '../../../src/main/providers/claude/remote-launch'
 import { HELPER_HOOK_KINDS, checkLaunch } from '../../../src/main/session-helper/protocol'
+import { claudeHookKinds } from '../../../src/main/hooks/helper-hook-commands'
 import { remoteHelperCommands, remoteLaunchSpec, windowsStartGap } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { RemoteLaunchOptions } from '../../../src/main/providers/types'
@@ -29,6 +30,8 @@ const SID = `rm${'1'.repeat(30)}`
 const DEVICE = `C:\\Users\\ops\\AppData\\Local\\aicc\\${WINDOWS.did}`
 /** The same folder as Git Bash takes it. */
 const DEVICE_FWD = DEVICE.replace(/\\/g, '/')
+/** The events asked of a host whose Claude Code version is `v` (#861: Interrupt only from 2.1.335). */
+const asked = (v?: string): string[] => claudeHookKinds(HELPER_HOOK_KINDS, v)
 
 describe('L5\'s hand-off 2: the status line and hook commands take a Windows machine\'s helper path', () => {
   it('a Windows drive path runs through Git for Windows\' bash, its backslashes made forward slashes; any other through /bin/sh', () => {
@@ -41,8 +44,8 @@ describe('L5\'s hand-off 2: the status line and hook commands take a Windows mac
     // Bash does (hooks/helper-hook-commands.ts).
     const exe = `${DEVICE_FWD}/helper/${WINDOWS.helper.folder}/aicc-helper.exe`
     expect(settings.statusLine).toEqual({ type: 'command', command: `${exe} status --store ${DEVICE_FWD}/store --session ${SID}` })
-    expect(Object.keys(settings.hooks).sort()).toEqual([...HELPER_HOOK_KINDS].sort())
-    for (const kind of HELPER_HOOK_KINDS) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`${exe} hook --store ${DEVICE_FWD}/store --session ${SID}`)
+    expect(Object.keys(settings.hooks).sort()).toEqual(asked().sort())
+    for (const kind of asked()) expect(settings.hooks[kind][0].hooks[0].command, kind).toBe(`${exe} hook --store ${DEVICE_FWD}/store --session ${SID}`)
   })
 
   it('a profile folder with a space and letters outside ASCII: those characters alone single-quoted, each path from its drive letter', () => {
@@ -76,7 +79,9 @@ describe('L6.3: the session\'s files on a Windows machine, named as Claude Code 
     const launch = claudeRemoteLaunch.launch(OPTIONS, WINDOWS, helper, [])
     expect(launch.program).toBe(WINDOWS.claudePath)
     expect(launch.args.slice(0, 4)).toEqual(['--settings', `${folder}\\settings.json`, '--mcp-config', `${folder}\\mcp.json`])
-    expect(launch.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json'])
+    // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's four files with them, and its folder by the same separator.
+    expect(launch.files.map((f) => f.name)).toEqual(['settings.json', 'mcp.json', 'plugin.json', 'sk-canvas.md', 'sk-plan.md', 'sk-vision.md'])
+    expect(launch.args.slice(4, 6)).toEqual(['--plugin-dir', `${folder}\\plugin`])
     const mcp = JSON.parse(launch.files[1].content) as { mcpServers: { conductor: { command: string; args: string[] } } }
     expect(mcp.mcpServers.conductor).toEqual({ type: 'stdio', command: helper.helperPath, args: ['mcp', '--store', `${DEVICE}\\store`, '--session', SID] })
     const settings = JSON.parse(launch.files[0].content) as { statusLine: { command: string } }
@@ -235,12 +240,12 @@ describe('the form of the hook entries on a host follows the version its record 
   }
   const record = (base: RemoteMachineRecord, version?: string): RemoteMachineRecord => (version === undefined ? base : { ...base, claudeVersion: version })
 
-  it.each([['Windows', WINDOWS], ['macOS', MAC], ['Linux', POSIX]] as const)('%s at the floor: all nine are the helper program and its arguments, nothing for a shell', (_name, base) => {
+  it.each([['Windows', WINDOWS], ['macOS', MAC], ['Linux', POSIX]] as const)('%s at the floor: all of them are the helper program and its arguments, nothing for a shell', (_name, base) => {
     const m = record(base, HOOK_ARGS_MIN_CLAUDE)
     const helper = remoteHelperCommands(m, SID)
     const hooks = hooksOf(m)
-    expect(Object.keys(hooks).sort()).toEqual([...HELPER_HOOK_KINDS].sort())
-    for (const kind of HELPER_HOOK_KINDS) {
+    expect(Object.keys(hooks).sort()).toEqual(asked(HOOK_ARGS_MIN_CLAUDE).sort())
+    for (const kind of asked(HOOK_ARGS_MIN_CLAUDE)) {
       expect(hooks[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command: helper.helperPath, args: ['hook', '--store', helper.store, '--session', SID], timeout: 10 }] }])
     }
     expect(JSON.stringify(hooks)).not.toMatch(/\bhook --store\b/)
@@ -260,7 +265,7 @@ describe('the form of the hook entries on a host follows the version its record 
     for (const base of [WINDOWS, MAC, POSIX]) {
       const asBefore = hooksOf(base)
       expect(JSON.stringify(hooksOf(record(base, version))), `${base.os} ${version}`).toBe(JSON.stringify(asBefore))
-      for (const kind of HELPER_HOOK_KINDS) {
+      for (const kind of asked()) {
         expect(asBefore[kind][0].hooks[0].args, `${base.os} ${kind}`).toBeUndefined()
         expect(asBefore[kind][0].hooks[0].command, `${base.os} ${kind}`).toContain(' hook --store ')
       }

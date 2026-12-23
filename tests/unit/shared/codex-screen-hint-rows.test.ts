@@ -56,8 +56,9 @@
 //    rows share it (two spaces, as in every recording).
 import { describe, it, expect } from 'vitest'
 import {
-  readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexTextTyped, codexFooterModels, type ScreenLine,
+  readCodexScreen, codexComposerDraft, codexComposerRows, codexTextTyped, codexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
+import { codexComposerState } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -208,7 +209,6 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     expect(readCodexScreen(overWrapped).screen).toBe('unrecognised')
     for (const [what, under] of Object.entries({
       'a row not recorded': [footerRow(QUEUED), plain('  tab to queue')],
-      'the queue hint with the warning count': [footerRow(QUEUED), plain(`  tab to queue message${' '.repeat(73)}${WARNING}`)],
       'the hint at 4': [footerRow(QUEUED), hint(4, 'tab to queue message')],
       'the hint at 0': [footerRow(QUEUED), hint(0, 'tab to queue message')],
       'the hint twice': [footerRow(QUEUED), lastRow(QUEUED), lastRow(QUEUED)],
@@ -218,6 +218,11 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
       expect(codexComposerRows(screen), what).toBeNull()
       expect(readCodexScreen(screen).screen, what).toBe('unrecognised')
     }
+    // 2.1.3-beta.42: any of Codex's hints may stand beside the warning count
+    // (the rows are read by their parts), the queue hint too.
+    const queuedCount = twoRowDraft([footerRow(QUEUED), plain(`  tab to queue message${' '.repeat(73)}${WARNING}`)])
+    expect(codexComposerDraft(queuedCount)).toBe(NOTE.replace(/\s+/g, ''))
+    expect(codexComposerRows(queuedCount)).toBe(2)
     // C7: over the warning count alone (Codex's row under a draft at rest), a
     // two-row draft is read, all of it, two rows.
     const counted = twoRowDraft([footerRow(QUEUED), plain(`${' '.repeat(W - 1 - WARNING.length)}${WARNING}`)])
@@ -294,14 +299,12 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     for (const text of [
       '  f7 for shortcuts',
       '  ctrl+k for shortcuts',
-      `  ${ARROW} for agents`,
       `  ${ARROW} for agents ${DOT} ? for shortcuts.`,
       `  ${ARROW} for agents ${DOT} f7 for shortcuts`,
       `  ${ARROW} for agents ? for shortcuts`,
       '  tab to queue message.',
       '  tab to queue',
       '  ? for shortcuts                                                                                   100% context left',
-      `  tab to queue message${' '.repeat(73)}${WARN} 1 warning ${DOT} f2 to view`,
       `  ? for shortcuts${' '.repeat(36)}junk${' '.repeat(38)}${WARN} 1 warning ${DOT} f2 to view`,
       `  ? for shortcuts${' '.repeat(78)}${WARN} 1 warning`,
       `${' '.repeat(95)}${WARN} 1 warning ${DOT} f2 to view`,
@@ -309,6 +312,13 @@ describe("Codex's hint rows under the footer, as P19's second run recorded them 
     ]) {
       expect(readCodexScreen([...base, footer, plain(text)]).screen, text).toBe('unrecognised')
     }
+    // 2.1.3-beta.42 (#845): the agents label by itself left this list. Codex
+    // draws it where the row does not fit its pane
+    // (codex-screen-warning-row.test.ts, the narrow pane).
+    expect(readCodexScreen([...base, footer, plain(`  ${ARROW} for agents`)]).screen).toBe('ready')
+    // 2.1.3-beta.42: the queue hint with the warning count beside it is busy,
+    // as its hint says.
+    expect(readCodexScreen([...base, footer, plain(`  tab to queue message${' '.repeat(73)}${WARN} 1 warning ${DOT} f2 to view`)]).screen).toBe('busy')
   })
 
   it('C7 (#371): a hint row Codex draws at rest with the warning count at its right edge reads ready, a count of 2 too', () => {

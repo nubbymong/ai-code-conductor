@@ -18,6 +18,7 @@ import {
   navigateWebview,
 } from '../webview-manager'
 import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
+import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
 
 // Restrict to plain web schemes — without this the user could
 // (intentionally or via a typo) load file://, chrome://, javascript:,
@@ -63,6 +64,9 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
     const parsedBounds = boundsSchema.parse(bounds)
     const win = getWindow()
     if (!win) return false
+    // D11 (PARI42 PR 7): an address of this computer's own is not shown for a tab on another machine (the same rule and records as the
+    // terminal's link door). The door's own false: the pane closes as for a view that could not open, and nothing reaches the manager.
+    if (ownAddressOfAnotherMachine(new URL(url).href, sessionId)) return false
     // MUTUAL EXCLUSION with the pane's account surface (#439): one rectangle,
     // one view. The ordinary view must never sit under (or over) the
     // account-partition view.
@@ -81,6 +85,8 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
   ipcMain.handle(IPC.WEBVIEW_NAVIGATE, async (_event, sessionId: string, url: string) => {
     sessionIdSchema.parse(sessionId)
     urlSchema.parse(url)
+    // D11 (PARI42 PR 7): as webview:open.
+    if (ownAddressOfAnotherMachine(new URL(url).href, sessionId)) return false
     return navigateWebview(sessionId, new URL(url).href)
   })
 

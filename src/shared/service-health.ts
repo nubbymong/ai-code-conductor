@@ -1,5 +1,7 @@
+import { VISION_IDLE_MINUTES } from './agent-tools'
+
 export type ServiceState =
-  | 'starting' | 'listening' | 'degraded' | 'restarting' | 'crashed' | 'stopped'
+  | 'starting' | 'listening' | 'degraded' | 'restarting' | 'not-answering' | 'crashed' | 'stopped'
 /** Where a service runs. Each row states its own; there is no default.
  *  - utility-process: its own child process, forked and watched by a supervisor.
  *  - in-process: inside the app's main process.
@@ -24,7 +26,7 @@ export type ServiceId = (typeof SERVICE_ID)[keyof typeof SERVICE_ID]
  *  its owner wrote it or the registry did (for a service that is not there). */
 export const SERVICE_LABEL: Record<ServiceId, string> = {
   hooks: 'Hooks gateway',
-  logging: 'Session logging',
+  logging: 'Transcripts',
   tokenomics: 'Tokenomics',
   watchdog: 'Watchdog',
   mcp: 'MCP server',
@@ -66,12 +68,45 @@ export interface ServiceHealth {
   lastFlushAt?: number
   /** Measured cost, OPTIONAL: absent until something measures this service. */
   measured?: ServiceMeasured
+  /** The row reads 'not-answering': when it last said anything (ms since the epoch). The Transcripts row only, and
+   *  only while it is silent; the key is gone the moment the process speaks again. */
+  silentSince?: number | null
   /** The session helper's row only: the terminals it holds now. */
   heldSessions?: number
   /** A service that wakes when something asks (the Tokenomics row): not
    *  running is its normal state, so a stopped or starting row is no alarm
    *  and its pill reads asleep, never stopped. */
   onDemand?: boolean
+  /** The MCP server row only (2.1.3-beta.42, #787): where Vision's browser is.
+   *  Idle is its normal state while nothing has needed it: a still word, not a
+   *  fault. */
+  browser?: VisionBrowserState
+}
+
+/** Where Vision's browser is: off with the switch, idle while nothing needs
+ *  it, starting at a first call, running, held (running, started with Start
+ *  browser: the idle end leaves it), or stopped from Services. */
+export const VISION_BROWSER_STATES = ['idle', 'starting', 'running', 'held', 'stopped', 'off'] as const
+export type VisionBrowserState = (typeof VISION_BROWSER_STATES)[number]
+/** One word each, as the Services row draws it. */
+export const VISION_BROWSER_WORD: Record<VisionBrowserState, string> = {
+  idle: 'Idle',
+  starting: 'Starting',
+  running: 'Running',
+  held: 'Running',
+  stopped: 'Stopped',
+  off: 'Off',
+}
+/** The hover words: what the state means, in a line. The minutes are the one
+ *  number main ends the browser by, and the end waits while a session that
+ *  holds a page in it is working. */
+export const VISION_BROWSER_HINT: Record<VisionBrowserState, string> = {
+  idle: `Starts at the first vision call; closes ${VISION_IDLE_MINUTES} minutes after the last one, later while a session using it works`,
+  starting: 'Starting for a vision call',
+  running: `Closes ${VISION_IDLE_MINUTES} minutes after the last vision call, later while a session using it works`,
+  held: 'Started from Services; stays until Stop browser',
+  stopped: 'Stopped from Services; Start browser starts it again',
+  off: 'Vision is off',
 }
 
 /** The Services event log keeps the newest this many lines: a supervised
@@ -189,7 +224,8 @@ export interface DiagnosticsSnapshot {
   /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
   week?: WeekRow[]
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
-   *  core for 6 hours: the Services part of the title bar says Slow for one it has not shown. */
+   *  core for 6 hours, counted from the running build's own freezes and hours alone (2.1.3-beta.42; `week`
+   *  lists every build's): the Services part of the title bar says Slow for one whose row it has not shown. */
   raise?: string[]
   /** Set once main has read the week's files at its start: `week` and `raise` are then whole, so a
    *  cause that is not in `raise` has left it (until then they hold only what came in live). */
@@ -312,8 +348,8 @@ export const HELPER_HEALTH_EVENTS_MAX = 50
 export const HELPER_HEALTH_READ_EVERY_MS = HELPER_HEALTH_OPEN_EVERY_MS + 500
 /** A machine whose tabs go through its helper but whose holders the app has
  *  no connection to reads "reconnecting" this long after the app last had
- *  one (or last heard from it), then "unreachable": a tab tries again for
- *  about 95 s (remote-helper/session.ts RECONNECT_DELAYS_MS). */
+ *  one (or last heard from it), then "unreachable": a tab's quick tries last
+ *  about 95 s (remote-helper/reach.ts REACH_SCHEDULE.quickMs). */
 export const HELPER_HEALTH_RECONNECT_MS = 120_000
 
 export interface HelperHealthMachine {

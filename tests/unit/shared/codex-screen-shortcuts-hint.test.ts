@@ -24,7 +24,8 @@
 // probe P19: a stand-in model and a fresh Codex home folder), copied as
 // recorded, with the prompt glyph and the middle dot written as code points.
 import { describe, it, expect } from 'vitest'
-import { readCodexScreen, codexComposerState, codexPlanModeOnScreen, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readCodexScreen, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexComposerState, codexPlanModeOnScreen } from '../renderer/codex-screen-readings'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)

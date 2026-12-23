@@ -389,7 +389,7 @@ describe('a pinned tab says so, and the block has a name', () => {
     const [pinned, page] = pageTabs()
     expect(pinned.getAttribute('aria-label')).toBe('Tokenomics, pinned')
     expect(pinned.getAttribute('title')).toBe('Tokenomics, pinned')
-    expect(page.getAttribute('aria-label')).toBe('Logs')
+    expect(page.getAttribute('aria-label')).toBe('Transcripts')
     // The close buttons name the page alone, as before.
     expect((pinned.nextElementSibling as HTMLElement).getAttribute('aria-label')).toBe('Close Tokenomics')
   })

@@ -9,7 +9,6 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useDetachedRemotesStore, DETACHED_REMOTES_MAX, sanitizeRestoredDetachedRemotes } from '../../../src/renderer/stores/detachedRemotesStore'
-import { distinctHosts } from '../../../src/renderer/utils/detachedRemotesLiveness'
 import type { DetachedRemote, SessionState } from '../../../src/shared/types'
 
 const entry = (over: Partial<DetachedRemote> = {}): DetachedRemote => ({
@@ -91,10 +90,9 @@ describe('persist round-trip (survives the main-side JSON save/load)', () => {
 // session-state.json round-trips this array UNTOUCHED by design (the main-side
 // loader migrates only `sessions`), so `hydrate` is a trust boundary and the old
 // `Array.isArray` check was the only thing at it. A `[null]` or a `{}` went
-// straight into the store and the first consumer threw: `distinctHosts` reads
-// `e.host` on every tick of the 90s reachability timer, so one malformed row was
-// an unhandled rejection a minute and a half, for ever. An oversized array was
-// separately an amplifier — one ping per distinct host, per tick.
+// straight into the store and the first consumer threw: a reader of `e.host` met
+// the malformed row every time it looked. An oversized array was separately an
+// amplifier — one card, and one look at its machine, per entry.
 //
 // Mutation to prove these can fail: put `Array.isArray(entries) ? entries : []`
 // back in `hydrate` (detachedRemotesStore.ts).
@@ -111,7 +109,7 @@ describe('hydrate is a trust boundary', () => {
       {},
       entry({ sessionId: '' }),                                  // empty id
       { ...entry(), sessionId: undefined },                       // missing id
-      { ...entry(), host: '' },                                   // empty host — the distinctHosts input
+      { ...entry(), host: '' },                                   // empty host
       { ...entry(), host: 42 },                                   // wrong type
       { ...entry(), username: '' },
       { ...entry(), remotePath: null },
@@ -134,19 +132,17 @@ describe('hydrate is a trust boundary', () => {
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(1)
   })
 
-  it('caps the registry, so an oversized file cannot amplify the ping fan-out', () => {
+  it('caps the registry, so an oversized file cannot amplify the cards main reads', () => {
     const many = Array.from({ length: DETACHED_REMOTES_MAX + 500 }, (_, i) =>
       entry({ sessionId: `s${i}`, host: `h${i}.local` }))
     useDetachedRemotesStore.getState().hydrate(many)
     expect(useDetachedRemotesStore.getState().entries).toHaveLength(DETACHED_REMOTES_MAX)
-    expect(distinctHosts(useDetachedRemotesStore.getState().entries)).toHaveLength(DETACHED_REMOTES_MAX)
   })
 
-  it('distinctHosts never throws on a hydrated registry, whatever was on disk', () => {
+  it('a hydrated registry holds only rows whose host reads as text, whatever was on disk', () => {
     const junk = [null, {}, { host: null }, 'x', entry({ sessionId: 'ok', host: 'pi.local' })]
     useDetachedRemotesStore.getState().hydrate(junk as unknown as DetachedRemote[])
-    expect(() => distinctHosts(useDetachedRemotesStore.getState().entries)).not.toThrow()
-    expect(distinctHosts(useDetachedRemotesStore.getState().entries)).toEqual(['pi.local'])
+    expect(useDetachedRemotesStore.getState().entries.map((e) => e.host)).toEqual(['pi.local'])
   })
 })
 
@@ -198,6 +194,32 @@ describe('hydrate — a session the session helper keeps', () => {
     useDetachedRemotesStore.getState().hydrate([])
     useDetachedRemotesStore.getState().hydrate(back.detachedRemotes)
     expect(useDetachedRemotesStore.getState().entries).toEqual([kept])
+  })
+
+  // 2.1.3-beta.42 (lane WAIT42, PR 1): Don't open makes this entry for a remote
+  // tab its machine keeps (session-persistence.ts closeDeclinedTabs). At the
+  // next start it is back from the file, and the section for left-running
+  // sessions offers it, to resume, for its config.
+  it('an entry made of a declined helper tab is back from the file at the next start, paired with its config so it can be resumed', async () => {
+    const { buildSessionState, closeDeclinedTabs } = await import('../../../src/renderer/session-persistence')
+    const { pairDetachedEntry, resumableRemotesForConfig } = await import('../../../src/renderer/utils/detachedRemotes')
+    const ssh = { host: 'box.example', port: 22, username: 'ops', remotePath: '~/work' }
+    const declined = {
+      sessions: [{ id: 'kept-2', configId: 'cfg-2', label: 'Box', workingDirectory: '', color: '#89B4FA', sessionType: 'ssh' as const, provider: 'claude' as const, sshConfig: ssh, remoteVia: 'helper' as const, remoteDid: DID }],
+      activeSessionId: 'kept-2', savedAt: 1,
+    }
+    closeDeclinedTabs(declined as never, 7000)
+    const file = JSON.parse(JSON.stringify(buildSessionState())) as SessionState
+    // The next start: a new run, the registry empty, the file read back.
+    useDetachedRemotesStore.getState().hydrate([])
+    useDetachedRemotesStore.getState().hydrate(file.detachedRemotes)
+    const entries = useDetachedRemotesStore.getState().entries
+    expect(entries).toEqual([{ sessionId: 'kept-2', configId: 'cfg-2', host: 'box.example', username: 'ops', remotePath: '~/work', port: 22, runtime: { type: 'host' }, mux: 'helper', did: DID, label: 'Box', detachedAt: 7000 }])
+    const config = { id: 'cfg-2', sessionType: 'ssh' as const, sshConfig: ssh }
+    expect(pairDetachedEntry(entries[0], [config as never])).toEqual({ kind: 'paired', config })
+    expect(resumableRemotesForConfig(entries, config as never, [])).toEqual(entries)
+    // No resume is offered for it while its session is open.
+    expect(resumableRemotesForConfig(entries, config as never, ['kept-2'])).toEqual([])
   })
 
   it('a helper entry with no device id, or a malformed one, is dropped; a tmux entry with a non-string did too', () => {

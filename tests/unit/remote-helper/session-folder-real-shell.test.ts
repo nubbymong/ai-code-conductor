@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present; on Windows cmd.exe, powershell.exe and pwsh.exe, and node; a stand-in node script on POSIX) in temporary folders whose names hold spaces, quotes and the characters shells act on. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.30 (lane L7 part 2f; the owner's rule of 6 Dec 2026: every
  * launch, hook, helper path and session field works with any legal Windows
@@ -41,7 +42,7 @@
  * what its account's name holds and reaches the same sinks: the quoting is
  * the second layer, proved here for both.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'

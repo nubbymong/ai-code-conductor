@@ -123,7 +123,7 @@ function host(holder: FakeHolder): void {
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${recordLine(holder, c.values.at(-1) ?? '')}\n` }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -431,6 +431,31 @@ describe('a tab whose session is gone starts again, kept, with no step (the none
       expect(startsAgain(id)).toHaveLength(1)
     } finally {
       again.pty.kill()
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  // 2.1.3-beta.42 (REACH41 PR 3): the word to start again is for a start whose attach found nothing at its first look. Once this
+  // start's link has dropped and attached again, a none mark on the redrawn screen is the screen's, not a start's answer: nothing
+  // is told, and the tab ends as its launch did, with its own Restart live.
+  it('a start whose link dropped and attached again tells nothing of starting again when the none mark is on its redrawn screen', async () => {
+    const id = 'tab-none-dropped'
+    noteRestoredRemoteTabs([{ id }])
+    const tab = await started(id)
+    try {
+      let shown = ''
+      tab.pty.onData((d) => { shown += d })
+      const before = tab.holder.acks.length
+      tab.holder.dropAll()
+      await until('attached again on a second connection', () => tab.holder.acks.length > before && tab.holder.attached !== null)
+      // Output on the new connection reaches the tab (the control), and the mark among it is the screen's, not an answer.
+      tab.holder.output('STILL HERE\r\n')
+      await until('output on the new connection', () => shown.includes('STILL HERE'))
+      tab.holder.output(TMUX_NONE_OSC)
+      await new Promise((r) => setTimeout(r, 200))
+      expect(startsAgain(id)).toEqual([])
+    } finally {
+      tab.pty.kill()
       forgetRemoteHelperTab(id)
     }
   })

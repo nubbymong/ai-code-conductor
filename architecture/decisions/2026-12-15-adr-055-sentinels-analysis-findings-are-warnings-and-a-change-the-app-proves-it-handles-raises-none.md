@@ -1,6 +1,7 @@
 # ADR-055: Sentinel's analysis findings are warnings, and a change the app proves it handles raises none
 
-- Status: Accepted (2.1.3-beta.39, lane SENT39)
+- Status: Accepted (2.1.3-beta.39, lane SENT39); amended 22 Dec 2026
+  (2.1.3-beta.42, #845)
 - Date: 2026-12-15
 - Related: ADR-049 (the app's own Codex keys stay on `-c`, on a closed list that
   only shrinks); ADR-009 (the lane's fragment has the note). Numbered 054 because
@@ -98,3 +99,30 @@ on it.
   refusal, and shows the list was really read.
 - One repair serves a beta's state file and a stable upgrader's alike (one file).
 - The next handled change is one entry and its proof, in one reviewed diff.
+
+## Amendment, 22 December 2026 (2.1.3-beta.42, #845)
+
+Codex 0.179.0 warns at startup about `-c` keys the app passes
+(model_reasoning_effort, and approvals_reviewer for a named permissions choice).
+The keys still apply, so nothing is broken, and Sentinel said nothing: the prompt
+asked for severe breaks only and the list silenced the line. Four rules now read
+so:
+
+- The reply holds two lists. A change that breaks is a warning, as above. A
+  deprecation of something the app passes or reads that still works is one mild
+  finding: severity info, with the app's own note, which says what was read:
+  "The release notes call this a deprecation that still works. An update of the
+  app moves off it once there is another way."
+- A change the app is proven to handle raises no WARNING. The list silences the
+  claim that a change breaks, never a mild finding; `handledBy` is asked about
+  warnings only, on a reply and at load.
+- A warning takes the place of a mild finding of the same passage (its id or its
+  quote): what was dismissed or muted was a note, not a break. A dismissed one
+  opens again, a muted one stays muted. A note changes no warning but one the
+  app closed as handled (closedBy), whose place it takes: the user never chose
+  to close that one. One the user dismissed or muted stays as it is.
+- A mild finding carries a surface; an info finding with none is a leftover of
+  before July 2026 and closes at load, as before.
+
+The list holds a second entry, the line of 0.179.0's startup notice (CI run
+50975073687 loads each launch's keys on 0.179.0).

@@ -1,6 +1,8 @@
 import React from 'react'
 import { DotsButton, type MenuAt } from '../ui/ItemMenu'
 import { MachineMark } from '../MachineMark'
+import { WaitEdge } from '../ui/Waiting'
+import { SLOW_WORD } from '../../lib/week-raise'
 import type { DiagnosticsSnapshot, ServiceHealth } from '../../../shared/service-health'
 import {
   HELPER_ACTION, KEEPS_INLINE_MAX, SPARK_H, SPARK_W, bytesText, clockText, freezeLengthText, freezesCopyText, relaunchOf, restartOf, serviceFigures, serviceReason, serviceState, sparkPaths, spanText, weekCopyText, weekLengthText,
@@ -90,9 +92,16 @@ export function ServiceRow({ s, now, onRestart, onRelaunch, ...p }: ItemProps & 
       <div className="svc-line">
         <span className="svc-name">{s.label}</span>
         <span className="svc-port svc-meta" title={s.port ? `Port ${s.port}` : undefined}>{s.port ? `:${s.port}` : ''}</span>
+        {/* Vision's browser starting for a vision call (2.1.3-beta.42, #787): a real wait, so the line moves along the
+            lower edge of this line (the row's, while it is folded) and the part's quiet word stands beside the pill. The
+            pill says the server's own state, and the Browser figure that also says Starting is in the counters fold,
+            shut in the Simple view: the word is here, seen with the fold shut. */}
+        {s.browser === 'starting' && <span className="svc-wait"><WaitEdge word="Starting" testId="services-browser-starting-wait" /></span>}
         <StatePill state={state} testId={`services-state-${s.id}`} />
         <DotsButton label={`${s.label} actions`} expanded={p.menuOpen} onOpen={(b) => p.onMenu(b)} />
       </div>
+      {/* WAIT42 PR 4: while it restarts the row's own pill is the word; the line is the waiting part's, alone on the lower edge. */}
+      {s.state === 'restarting' && <WaitEdge word="restarting" lineOnly appearAfterMs={0} testId="services-restart-wait" />}
       <div className="svc-fold" data-open={why ? 'true' : 'false'} data-fold="why">
         <div>
           <div className="svc-why">
@@ -250,7 +259,14 @@ export function HelperCard({ c, busy, onAct, usage, ...p }: ItemProps & { c: Hel
  *  (Cause, Times, Length), a New mark on a cause the week before did not have,
  *  and one Copy (`onCopyText`, absent: none is drawn) that puts the rows on the
  *  clipboard and nothing else. A cause that raised the title bar is in the hot
- *  colour the table already has; no colour of its own and no sentence. */
+ *  colour the table already has; no colour of its own and no sentence.
+ *
+ *  2.1.3-beta.42 (#827): the row of a raised cause is marked as the title bar's part is: a dot in the amber of the part's
+ *  word and tint (--status-warning; data-raised-mark, named Slow to assistive technology for whoever cannot tell the
+ *  colour; no title, which would be a hover site the feature map counts) beside the cause, and data-raised on the row,
+ *  holding the cause, which the panel scrolls to when it is opened from the part (the row Slow was said for first). The
+ *  mark stays for as long as the cause is in the snapshot's raise, seen or not: it is the one list, `raise`, compared by
+ *  cause. */
 export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: { snap: DiagnosticsSnapshot | null; lines: LogLine[]; scope: { key: string; name: string } | null; sessionName: (id: string) => string; onCopyText?: (text: string) => void }) {
   const pty = snap?.pty
   const dog = snap?.watchdog
@@ -349,9 +365,10 @@ export function AdvancedColumn({ snap, lines, scope, sessionName, onCopyText }: 
             <div className="svc-tbl svc-tbl--wk" role="table" aria-label="This week">
               <div className="svc-tr svc-th" role="row"><span className="svc-td-n">Cause</span><span>Times</span><span>Length</span></div>
               {week.map((w) => (
-                <div className="svc-tr" role="row" key={w.cause} data-new={w.isNew ? '' : undefined}>
+                <div className="svc-tr" role="row" key={w.cause} data-new={w.isNew ? '' : undefined} data-raised={raised.has(w.cause) ? w.cause : undefined}>
                   <span className="svc-td-n svc-wk-c">
                     <span data-cell title={w.cause} data-reason>{w.cause}</span>
+                    {raised.has(w.cause) && <span data-raised-mark role="img" aria-label={SLOW_WORD} />}
                     {w.isNew && <span data-new-mark>New</span>}
                   </span>
                   <span data-cell>{w.times}</span>

@@ -74,6 +74,7 @@ import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
 import { REMOTE_KEY_FILE_MAX } from '../../shared/remote-machines'
+import { isFinalReach, type ReachState, type SignInMissed } from '../../shared/machine-reach'
 
 /** A host as a saved SSH config names it: its name or address, port and user. */
 export interface SshTarget {
@@ -370,6 +371,9 @@ export interface ExecResult {
    *  as a refused sign-in does, with signInNote's words, and is final. Set by
    *  the app alone. */
   signInCancelled?: true
+  /** What a failed sign-in was not given, or sent, where the machine's key was not what it refused (machine-reach.ts
+   *  SignInMissed). Set by the app alone, from its own askpass. */
+  signInMissed?: SignInMissed
   /** runScript's `openWhen` read the exec's answer while it
    *  runs on: it stays open (`code` is null until it ends, and `stdout` is
    *  what it printed up to its answer). Set by the app alone. */
@@ -554,20 +558,128 @@ export function nodeSshRunner(sshPath: () => string, env: () => NodeJS.ProcessEn
   }
 }
 
-/** Why an exec's ssh failed, in plain words; null when ssh itself did not fail. */
-export function sshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>): string | null {
-  if (r.notStarted) return SSH_NOT_STARTED
-  if (r.timedOut) return 'the machine did not answer in time'
-  if (r.signInCancelled) return r.signInNote ?? KEY_SIGN_IN_REFUSED
+/** The fields of an exec's end that say how far its ssh got. */
+type SshEnd = Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'> & Partial<Pick<ExecResult, 'stdout'>>
+
+/** One reading of an ssh's end: how far it got (src/shared/machine-reach.ts), and the words sshFailure says for it. */
+interface SshReading { state: ReachState; why: string }
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 1): how far an exec's ssh got, read from the
+ * words ssh said; null when ssh itself did not fail. The one reading of
+ * ssh's words: sshFailure and isFinalSshFailure are read off it, and so are
+ * the failure openScriptStream rejects with and the answer listKept gives, so
+ * that a start, a look and a Check cannot read one text two ways.
+ *
+ * Only ssh's OWN words, before the reason's colon, say which kind of line it
+ * is; the reason after the colon is the system's, and on Windows may be in the
+ * user's language, so one this does not know reads as lost, never as a guess.
+ * The readings of each text come from tests/unit/remote-helper/machine-reach
+ * .test.ts, which holds the exact texts of GitHub's own runners (Windows,
+ * Linux, macOS) with the run each came from.
+ */
+export function reachOf(r: SshEnd): ReachState | null {
+  return readSshEnd(r)?.state ?? null
+}
+
+function readSshEnd(r: SshEnd): SshReading | null {
+  if (r.notStarted) return { state: 'this-pc', why: SSH_NOT_STARTED }
+  // The app's own time-out is silence only when no standard output came from
+  // the machine: what it had printed there (the launcher's hash line, an rc
+  // file's text) says it answered, and then the link was lost, not silent. The
+  // words are the same. Only standard output is read: a login banner arrives on
+  // standard error, so a machine that showed its banner and then hung still
+  // reads silent.
+  if (r.timedOut) return { state: r.stdout ? 'lost' : 'silent', why: 'the machine did not answer in time' }
+  if (r.signInCancelled) return { state: 'sign-in', why: r.signInNote ?? KEY_SIGN_IN_REFUSED }
   if (r.code !== 255) return null
-  const t = r.stderr
-  if (SSH_CONFIG_LINE.test(t)) return SSH_OWN_CONFIG
-  if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(t)) return 'its host key is not the one known for it (or not known yet): connect to it once with a plain SSH tab, then try again'
-  if (/Permission denied/i.test(t)) return r.signInNote ?? KEY_SIGN_IN_REFUSED
-  if (/Could not resolve|Name or service not known|No such host is known/i.test(t)) return 'its host name was not found'
-  if (/Connection refused/i.test(t)) return 'it refused the connection'
-  if (/timed out|No route to host|Network is unreachable/i.test(t)) return 'it did not answer'
-  return SSH_NOT_CONNECTED
+  return readSshStderr(r.stderr, r.signInNote)
+}
+
+/**
+ * ssh's "connect to host H port N: <reason>" lines: this computer's own connect() failing, its reason the system's. ssh for Windows says a refusal
+ * that came back while it waited for the banner as "banner exchange: Connection to UNKNOWN port -1: <reason>" (run 50554616464, a port nothing listens on).
+ */
+const CONNECT_LINE = /^(?:[A-Za-z_]+: )*(?:connect to host \S+ port \d+|banner exchange: Connection to \S+ port -?\d+): (.*)$/gm
+/**
+ * The reasons of a connect line that mean nothing answered: no reply in time,
+ * no route, a network that is not there, or this computer's own firewall or a
+ * forbidden route turning the packet away.
+ */
+const NOTHING_ANSWERED = /timed out|No route to host|Network is unreachable|Permission denied/i
+const NAME_LINE = /^(?:[A-Za-z_]+: )*Could not resolve hostname /m
+/** A jump host's own forwarding failing: the jump was reached, the machine behind it was not. */
+const FORWARD_LINE = /^(?:[A-Za-z_]+: )*(?:channel \d+: open failed: |stdio forwarding failed)/m
+/** ssh's banner wait ran out: the machine took the connection and said nothing. */
+const BANNER_TIMEOUT_LINE = /^(?:Connection timed out during banner exchange|Connection to \S+ (?:port \d+ )?timed out)/m
+/**
+ * A connection closed or reset with no peer address (port 65535): the
+ * connection ssh was given (a user's ProxyCommand's pipe, a jump's channel)
+ * closed, and only a local program did. The machine never refused, and what
+ * the proxy program said before it is not ssh's own word: its refused, timed
+ * out or name-not-known text, and its Permission denied (a connect it was
+ * refused, a program it may not run), read as lost. These lines of ssh's own
+ * are still read first, as anywhere (a program that IS ssh, a jump host or
+ * ssh -W, says them): its own-configuration lines (this-pc) and its host key
+ * lines (host-key), both final; its connect, name and banner time-out lines
+ * (refused, silent, name), none final; and a refused sign-in in ssh's own form
+ * (below), final. A jump's own closed or reset connection (a closing line with
+ * its address, a key exchange line) is not among them: with this line after it,
+ * it is lost.
+ */
+const NO_PEER_LINE = /^Connection (?:closed|reset) by UNKNOWN port 65535\b/m
+/**
+ * A refused sign-in as ssh itself says it: "user@host: Permission denied
+ * (methods)." (older ssh says it without the user and the host). With the
+ * no-peer line present, it is the only Permission denied that counts as a
+ * sign-in: a jump host's refused sign-in is then still final. The user name is
+ * printed as it is, so it may hold a space (a Windows account name) or an "@"
+ * (a domain account): the host is what follows the last "@", with no space and
+ * no "@" in it.
+ */
+const SIGN_IN_REFUSED_LINE = /(?:^|.@[^\s@]+: )Permission denied \(/m
+/**
+ * The machine's sshd ended the sign-in because too many keys or passwords were
+ * offered ("Received disconnect from X port 22:2: Too many authentication
+ * failures"): a refused sign-in, said in ssh's own form, final as the others
+ * are, so that tries again do not add to the count the machine keeps.
+ */
+const TOO_MANY_FAILURES_LINE = /^(?:[A-Za-z_]+: )*Received disconnect from \S+ port \d+:\d+: Too many authentication failures\b/m
+/** A key exchange or banner cut short, or a connection closed or reset before the sign-in. */
+const CUT_SHORT_LINE = /^(?:(?:[A-Za-z_]+: )*(?:kex_exchange_identification|ssh_exchange_identification): |Connection (?:closed|reset) by \S+ port \d+)/m
+
+function readSshStderr(stderr: string, signInNote?: string): SshReading {
+  if (SSH_CONFIG_LINE.test(stderr)) return { state: 'this-pc', why: SSH_OWN_CONFIG }
+  if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(stderr)) return { state: 'host-key', why: 'its host key is not the one known for it (or not known yet): connect to it once with a plain SSH tab, then try again' }
+  // A refused sign-in is read outside the connect lines: 'connect to host H
+  // port N: Permission denied' is this computer's own firewall or a forbidden
+  // route (nothing answered), not a sign-in.
+  const connects = [...stderr.matchAll(CONNECT_LINE)].map((m) => m[1])
+  // Through a proxy program (the no-peer line) a Permission denied that is not
+  // ssh's own form is the program's (nc refused, sh not allowed to run it), not
+  // the machine's sign-in: it falls through to lost below.
+  const outsideConnects = stderr.replace(CONNECT_LINE, '')
+  const signInRefused = NO_PEER_LINE.test(stderr) ? SIGN_IN_REFUSED_LINE.test(outsideConnects) : /Permission denied/i.test(outsideConnects)
+  if (signInRefused || TOO_MANY_FAILURES_LINE.test(stderr)) return { state: 'sign-in', why: signInNote ?? KEY_SIGN_IN_REFUSED }
+  if (NAME_LINE.test(stderr)) return { state: 'name', why: 'its host name was not found' }
+  // A jump that was reached while the machine behind it was not: its closed banner is no refusal of the machine's.
+  if (FORWARD_LINE.test(stderr)) return { state: 'lost', why: SSH_NOT_CONNECTED }
+  // A refusal says more than a silence (an address that did not answer beside one that said no): the machine was reached.
+  if (connects.some((c) => /Connection refused/i.test(c))) return { state: 'refused', why: 'it refused the connection' }
+  if (connects.some((c) => NOTHING_ANSWERED.test(c))) return { state: 'silent', why: 'it did not answer' }
+  if (BANNER_TIMEOUT_LINE.test(stderr)) return { state: 'silent', why: 'it did not answer' }
+  if (NO_PEER_LINE.test(stderr)) return { state: 'lost', why: SSH_NOT_CONNECTED }
+  // ssh's own words that the connection was made and then cut short outrank a
+  // connect line whose reason this does not know (Windows on Arm says a reset as
+  // "kex_exchange_identification: read: Unknown error" and a banner exchange
+  // line with the same reason).
+  if (CUT_SHORT_LINE.test(stderr)) return { state: 'refused', why: SSH_NOT_CONNECTED }
+  return { state: 'lost', why: SSH_NOT_CONNECTED }
+}
+
+/** Why an exec's ssh failed, in plain words; null when ssh itself did not fail. */
+export function sshFailure(r: SshEnd): string | null {
+  return readSshEnd(r)?.why ?? null
 }
 
 /** sshFailure's words for an ssh that ended with 255 and said none of the
@@ -686,7 +798,7 @@ export const KEY_SIGN_IN_REFUSED = 'it did not take a key sign-in (for a key wit
  *  (2.1.3-beta.31, lane L18): never tried again by itself (section 11). */
 export function isFinalSshFailure(r: Pick<ExecResult, 'code' | 'stderr' | 'signInCancelled'>): boolean {
   if (r.signInCancelled === true) return true
-  return r.code === 255 && (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|Permission denied/i.test(r.stderr) || SSH_CONFIG_LINE.test(r.stderr))
+  return r.code === 255 && isFinalReach(readSshStderr(r.stderr).state)
 }
 
 /**
@@ -710,11 +822,11 @@ export function hostKeyNotKnown(r: Pick<ExecResult, 'code' | 'stderr'>): boolean
 /** The askpass of one ssh to `target` (SshRunner.signIn): a lease, or none
  *  (key sign-in as before), with the words a Permission denied of that key
  *  sign-in says when a saved password could not be used. */
-async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null, o: LeaseOptions): Promise<{ lease: SignInLease | null; keyNote: string | null }> {
+async function signInFor(runner: SshRunner, target: SshTarget, version: [number, number] | null, o: LeaseOptions): Promise<{ lease: SignInLease | null; keyNote: string | null; keyMissed?: SignInMissed }> {
   if (!runner.signIn) return { lease: null, keyNote: null }
   const a = await runner.signIn.lease(target, version, o)
   if (a === null) return { lease: null, keyNote: null }
-  if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly }
+  if ('keyOnly' in a) return { lease: null, keyNote: a.keyOnly, ...(a.missed ? { keyMissed: a.missed } : {}) }
   return { lease: a, keyNote: null }
 }
 
@@ -736,6 +848,12 @@ function waitingTimer(fire: () => void, ms: number, lease: SignInLease | null): 
 function endNote(lease: SignInLease | null, keyNote: string | null, code: number | null, stderr: string): string | null {
   if (lease) return lease.end({ code, stderr })
   return keyNote !== null && code === 255 && /Permission denied/i.test(stderr) ? keyNote : null
+}
+
+/** What that ssh's sign-in was not given (ExecResult signInMissed), read once its end has been told: a password question the app
+ *  ended ssh on was not given, its lease says its own, and one that signed in by key says why its saved password was held. */
+function signInMissedBy(lease: SignInLease | null, keyMissed: SignInMissed | undefined, cancelled: boolean): SignInMissed | undefined {
+  return cancelled ? 'not-given' : lease ? lease.missed?.() : keyMissed
 }
 
 /**
@@ -770,7 +888,7 @@ export async function runScript(
   const keyFile = keyFileOf(runner, target)
   // The target (and its key file) is checked (execArgv throws) before its saved password is read.
   execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
-  const { lease, keyNote } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
+  const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, { ...(opts.firstConnection ? { firstConnection: true } : {}), ...(opts.ownPassword ? { ownPassword: true } : {}) })
   const args = execArgv(target, { version, firstConnection: opts.firstConnection, password: lease !== null, acceptNew: lease?.acceptNew === true, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   return new Promise<ExecResult>((resolve) => {
     let child: ChildProcess
@@ -837,8 +955,9 @@ export async function runScript(
     const done = (code: number | null, notStarted = false, signal?: string | null) => {
       const end = (stdout: string): ExecResult => {
         const note = signedIn ? null : endNote(lease, keyNote, code, err.head)
+        const missed = signedIn ? undefined : signInMissedBy(lease, note === null ? undefined : keyMissed, cancelled)
         const read = readExecStatus(status, { code, signal }, err.head, err.tail)
-        return { code: read.code, stdout, stderr: err.head, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) }
+        return { code: read.code, stdout, stderr: err.head, timedOut, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(missed ? { signInMissed: missed } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) }
       }
       if (ended) {
         const tell = ended
@@ -981,6 +1100,7 @@ export class ExecStream extends Duplex {
   private passed = false
   private head = Buffer.alloc(0)
   private ended = false
+  private heard = false
 
   constructor(private readonly child: ChildProcess, private readonly nonce: string, private readonly onHashLine: (state: string, hex: string) => void) {
     // Not half open: once the host's side has ended and been read, the stream
@@ -995,6 +1115,7 @@ export class ExecStream extends Duplex {
   }
 
   private fromHost(c: Buffer): void {
+    this.heard = true
     if (this.passed) { if (!this.push(c)) this.child.stdout?.pause(); return }
     this.head = Buffer.concat([this.head, c])
     const marker = Buffer.from(`AICC-HASH ${this.nonce} `)
@@ -1029,6 +1150,9 @@ export class ExecStream extends Duplex {
   }
 
   get started(): boolean { return this.passed }
+
+  /** Whether the host's side has sent any byte at all (what an own time-out reads silence by: reachOf). */
+  get heardFromHost(): boolean { return this.heard }
 
   override _read(): void { this.child.stdout?.resume() }
 
@@ -1073,6 +1197,9 @@ export class ExecStream extends Duplex {
  * configuration, a sign-in refused or cancelled, a host key that does not match)
  * also carries `sshStop`: ssh stopped before the session helper was reached, so
  * there is no answer of the helper's (the caller's FinalError says it was not).
+ * 2.1.3-beta.42 (lane REACH41, PR 1): a failure of ssh itself also carries
+ * `reach`, how far it got (reachOf); one of the launcher's or the helper's does
+ * not, since the machine was reached.
  *
  * 2.1.3-beta.30 (plan step L5.1, L5.7): `host` picks the table (absent: the
  * sh one, as before), and a Windows exec's end status is its status line's
@@ -1092,7 +1219,7 @@ export async function openScriptStream(
   // 2.1.3-beta.32 (step L5.5): the machine's own key file, as runScript gives it.
   const keyFile = keyFileOf(runner, target)
   execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
-  const { lease, keyNote } = await signInFor(runner, target, version, {})
+  const { lease, keyNote, keyMissed } = await signInFor(runner, target, version, {})
   const args = execArgv(target, { version, password: lease !== null, userOnly: lease?.userOnly === true, noPassword: lease?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
   let child: ChildProcess
   try {
@@ -1103,7 +1230,7 @@ export async function openScriptStream(
   } catch (e) {
     lease?.end({ code: null, stderr: '' })
     // No ssh found, or none that could be spawned: nothing started.
-    throw Object.assign(new Error(SSH_NOT_STARTED), { final: false, startError: e instanceof Error ? e.message : String(e) })
+    throw Object.assign(new Error(SSH_NOT_STARTED), { final: false, reach: 'this-pc' as const, startError: e instanceof Error ? e.message : String(e) })
   }
   const err = new StderrKeeper()
   // As in runScript: a password question the user cancels ends this ssh first.
@@ -1116,8 +1243,9 @@ export async function openScriptStream(
       if (done) return
       done = true
       const note = endNote(lease, keyNote, code, err.head)
+      const missed = signInMissedBy(lease, note === null ? undefined : keyMissed, cancelled)
       const read = readExecStatus(status, { code, signal }, err.head, err.tail)
-      resolve({ code: read.code, stdout: '', stderr: err.head, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) })
+      resolve({ code: read.code, stdout: '', stderr: err.head, timedOut: false, ...(signal ? { signal } : {}), ...(notStarted ? { notStarted: true as const } : {}), ...(note ? { signInNote: note } : {}), ...(cancelled ? { signInCancelled: true as const } : {}), ...(missed ? { signInMissed: missed } : {}), ...(read.windowsStatus ? { windowsStatus: read.windowsStatus } : {}) })
     }
     child.on('close', (code, signal) => settle(typeof code === 'number' ? code : null, false, signal))
     // A spawn that failed (no process id) never started ssh.
@@ -1133,16 +1261,16 @@ export async function openScriptStream(
     })
     // `final`: no new try will mend it (a sign-in or host key failure, a hash
     // that is not the app's, no holder for the session): section 11.
-    const fail = (why: string, final: boolean, startError?: string, refused?: string, sshStop?: boolean) => {
+    const fail = (why: string, final: boolean, startError?: string, refused?: string, sshStop?: boolean, reach?: ReachState, missed?: SignInMissed) => {
       if (settled) return
       settled = true
       timer.clear()
       stream.destroy()
-      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}) }))
+      reject(Object.assign(new Error(why), { final, ...(startError === undefined ? {} : { startError }), ...(refused === undefined ? {} : { refused }), ...(sshStop ? { sshStop: true as const } : {}), ...(reach === undefined ? {} : { reach }), ...(missed === undefined ? {} : { missed }) }))
     }
-    const timer = waitingTimer(() => fail('the machine did not answer in time', false), timeoutMs, lease)
+    const timer = waitingTimer(() => fail('the machine did not answer in time', false, undefined, undefined, undefined, stream.heardFromHost ? 'lost' : 'silent'), timeoutMs, lease)
     stream.on('error', (e) => {
-      if (child.pid === undefined) fail(SSH_NOT_STARTED, false, e.message)
+      if (child.pid === undefined) fail(SSH_NOT_STARTED, false, e.message, undefined, undefined, 'this-pc')
       else {
         // The launcher's refusal (ExecStream) is final, as a hash check that failed is.
         const refused = (e as { refused?: unknown }).refused
@@ -1167,6 +1295,8 @@ export async function openScriptStream(
       r.notStarted ? r.stderr : undefined,
       undefined,
       isFinalSshFailure(r),
+      reachOf(r) ?? undefined,
+      r.signInMissed,
     ))
   })
 }

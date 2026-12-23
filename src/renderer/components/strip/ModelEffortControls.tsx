@@ -76,9 +76,10 @@ const isPromise = (v: ModelSent | Promise<ModelSent>): v is Promise<ModelSent> =
 /**
  * The two controls of `session`'s strip. `onNote` says why a pick was not
  * typed (the typing door's own reason, or a refusal's state), in the strip's
- * one note; null clears it.
+ * one note; null clears it. `stays`: the pick waits for the CLI's turn to end
+ * (#853), and the note lasts until its answer.
  */
-export function ModelEffortControls({ session, onNote }: { session: Session; onNote: (note: string | null) => void }) {
+export function ModelEffortControls({ session, onNote }: { session: Session; onNote: (note: string | null, stays?: boolean) => void }) {
   // Written over the session's record (SessionModelControl); the provider
   // core holds it with its record left open, and this hands it that record.
   const control = tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.modelControl as SessionModelControl | undefined
@@ -95,6 +96,8 @@ export function ModelEffortControls({ session, onNote }: { session: Session; onN
   // when this view goes, so the next run never receives it.
   const pending = useRef<(() => void) | null>(null)
   const mounted = useRef(true)
+  // #853: a later pick takes over the note from one still in hand.
+  const picks = useRef(0)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false; pending.current?.(); pending.current = null }
@@ -107,12 +110,19 @@ export function ModelEffortControls({ session, onNote }: { session: Session; onN
 
   /** Hand `what` to the harness's door; `typed` runs once it was typed. */
   const send = (what: ModelSend, typed?: () => void) => {
+    const pick = ++picks.current
+    const latest = () => mounted.current && pick === picks.current
     const settle = (s: ModelSent) => {
       if (!mounted.current) return
-      if (s.typed) { pending.current = s.cancel ?? null; onNote(null); typed?.() } else onNote(s.reason)
+      if (s.typed) { pending.current = s.cancel ?? null; typed?.() }
+      if (latest()) onNote(s.typed ? null : s.reason)
     }
-    const sent = control.send(session, what)
-    if (isPromise(sent)) { onNote(null); void sent.then(settle, () => {}) } else settle(sent)
+    // A door may say it waits before it returns: that word is kept for after.
+    let returned = false
+    let early: string | null = null
+    const sent = control.send(session, what, (note) => { if (!returned) early = note; else if (latest()) onNote(note, true) })
+    returned = true
+    if (isPromise(sent)) { onNote(early, early !== null); void sent.then(settle, () => {}) } else settle(sent)
   }
   const apply = (answer: ModelApply<Partial<Session>>) => {
     switch (answer.kind) {

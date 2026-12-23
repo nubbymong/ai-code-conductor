@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useConfigStore } from '../stores/configStore'
-import { useCloudAgentStore, agentLaunchBlockedReason, CODEX_AUTO_LABEL, CODEX_AGENT_WINDOWS_NOTE, CONFIRM_SIGN_IN } from '../stores/cloudAgentStore'
+import { useCloudAgentStore, agentLaunchBlockedReason, CODEX_AUTO_LABEL, CODEX_AGENT_WINDOWS_NOTE, CONFIRM_SIGN_IN, CLOUD_AGENT_CONFIGS_SCOPE } from '../stores/cloudAgentStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useProviderAccountsStore, externalSignInRetiring } from '../stores/providerAccountsStore'
@@ -232,9 +232,11 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
                 style={DIALOG_INPUT_STYLE}
               >
                 <option value="">Select a config...</option>
-                {localConfigs.map(c => (
-                  <option key={c.id} value={c.id}>{c.label} - {c.workingDirectory}</option>
-                ))}
+                <optgroup label={CLOUD_AGENT_CONFIGS_SCOPE}>
+                  {localConfigs.map(c => (
+                    <option key={c.id} value={c.id}>{c.label} - {c.workingDirectory}</option>
+                  ))}
+                </optgroup>
               </select>
               <DialogButton
                 variant="secondary"
@@ -325,7 +327,8 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
           {/* Per-run permission opt-in (P1.3 default OFF + FEAT-1, ephemeral and
               never persisted). The note adapts so neither state is a footgun.
               A Codex agent's choice runs as Codex's Auto preset (section 10,
-              question 7, default A): confined to its project. */}
+              question 7, default A): confined to its project, and to the folders the
+              user's own Codex settings add (ADR-068). */}
           <label
             className="flex items-start gap-3 px-3 py-2.5 rounded-lg cursor-pointer transition-colors"
             data-testid="new-agent-permissions"
@@ -348,7 +351,7 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
                   </span>
                   <span className="block mt-1 text-[11px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                     {skipPermissions
-                      ? 'The agent edits files inside this project and runs commands with no confirmation. It cannot change files outside the project.'
+                      ? 'The agent edits files inside this project and runs commands with no confirmation. It cannot change files outside the project, except in folders your own Codex settings add.'
                       : 'Unticked, the agent runs read-only: it reads the project and changes nothing.'}
                   </span>
                   {skipPermissions && window.electronPlatform === 'win32' && (

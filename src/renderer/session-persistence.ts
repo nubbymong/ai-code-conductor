@@ -1,32 +1,19 @@
 import { useSessionStore, type Session } from './stores/sessionStore'
 import { useAccountGateStore } from './stores/accountGateStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
+import { useDetachedRemotesStore, sanitizeRestoredDetachedRemotes, DETACHED_REMOTES_MAX } from './stores/detachedRemotesStore'
 import { useCommandBarStore } from './stores/commandBarStore'
 import type { SessionState, SavedSession } from './types/electron'
 import { migrateColorRecords } from './utils/migrateIdentityColors'
 import { markSessionForResumePicker } from './utils/resumePicker'
 import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
+import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
-import { isProviderId } from '../shared/providers/ids'
-import { compareVersions, releaseLine } from '../shared/version-order'
+import { keptOnMachine } from '../shared/ssh-persistent'
+import { CODEX_PERMISSION_PRESETS } from '../shared/types'
 import { tryGetRendererProvider } from './providers/core'
+import { compareVersions, releaseLine } from '../shared/version-order'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
-// Type-only: livenessStore imports persistSessionState from THIS module, so a
-// value import of either store here closes a renderer import cycle (benign
-// while nothing reads across it at module scope; a boot-time TDZ crash the day
-// something does). The caller injects both (code-quality review, 2.1.1).
-import type { probeGoneSessions } from './stores/livenessStore'
-import type { pingAllDetachedHosts } from './stores/hostReachability'
-
-/** 2.1.3-beta.25 phase 2: whether a saved tab's provider
- *  runs on another machine through the session helper only, so never on tmux
- *  (its renderer descriptor's remoteHelperOnly: Codex's). The provider
- *  registry is asked, not a name written here; a tab that names no provider,
- *  or one this app does not know, is not such a tab. */
-function runsOnHelperOnly(s: { readonly provider?: string }): boolean {
-  return isProviderId(s.provider) && tryGetRendererProvider(s.provider)?.remoteHelperOnly === true
-}
 
 // Serialize the current sessionStore into the shape the main process persists.
 // Previously lived inline in App.tsx but the GitHub per-session config save
@@ -113,6 +100,9 @@ export function buildSessionState(): SessionState {
       loggingEnabled: s.loggingEnabled,
     } : undefined,
     codexOptions: s.codexOptions,
+    ...(s.launchedCodexPreset ? { launchedCodexPreset: s.launchedCodexPreset } : {}),
+    ...(s.launchedCliVersion ? { launchedCliVersion: s.launchedCliVersion } : {}),
+    ...(s.fullAccessGiven === undefined ? {} : { fullAccessGiven: s.fullAccessGiven }),
     // WP2: a reopened Codex session keeps the account it ran under. The
     // account id only: a launch acknowledgement is never saved, so the
     // reopened session asks again if its account needs one.
@@ -162,7 +152,7 @@ export async function persistSessionState(): Promise<void> {
  * rc.14 review F9: the left-running registry must outlive the
  * attached session set. Three exits used to `session.clear()` the whole file --
  * the zero-tab close, "Don't open" on the resume prompt, "Don't save" on the
- * close dialog -- and took the Remote Resumable entries with it, although the
+ * close dialog -- and took the Left running entries with it, although the
  * remote work they point at is still running; the next launch of that config
  * then started NEW work instead of reattaching. With a non-empty registry this
  * writes a state with NO sessions and the registry; with an empty one it clears
@@ -183,8 +173,10 @@ export async function persistDetachedOnlyOrClear(): Promise<'saved' | 'cleared'>
  * Hydrate the left-running registry from a saved state on its own, for the boot
  * paths that restore NO attached sessions (nothing saved, or the user declined
  * the resume prompt). Returns how many entries the store holds afterwards, so
- * the caller can start the reachability pass only when there is something to
- * ping. Same sanitising hydrate the restore path uses.
+ * the caller can tell whether there is a card to save. The cards' own state
+ * is main's (it reads them from each save and looks at their machines); the
+ * window asks no machine anything. Same sanitising hydrate the restore path
+ * uses.
  */
 export function hydrateDetachedFromSavedState(saved: Pick<SessionState, 'detachedRemotes'> | null | undefined): number {
   const entries = saved?.detachedRemotes
@@ -211,6 +203,9 @@ export function refreshRestoreOffer(
   return saved && offered.length > 0 ? { ...saved, sessions: offered } : prev
 }
 
+/** How long the save step of a close or an update waits for the conversations of all its tabs together (WAIT42 PR 5). */
+export const SAVE_RESUME_LIMIT_MS = 2000
+
 /**
  * T8b (bug #5): build the persisted session state AND enrich each live Claude
  * session with its exact-conversation resume target (resumeUuid/resumeCwd) so an
@@ -230,13 +225,20 @@ export async function buildSessionStateWithResumeTargets(): Promise<SessionState
   const state = buildSessionState()
   const api = window.electronAPI?.logsdb
   if (!api?.getResumeTarget) return state
-  await Promise.all(
+  // 2.1.3-beta.42 (WAIT42 PR 5): ONE limit for all tabs together. Main answers from the live binding and, without one, asks the
+  // logging process, whose own limit is 15 s: a process that does not answer would hold a close or an update that long behind a
+  // cover that says nothing. A tab that missed the limit leaves its conversation out: main's session:save gives it the one of its
+  // last bind, and the next start reads its stored record again (session-resume-enrich.ts, session-restore-newest.ts). An answer
+  // after the limit is dropped, so the state handed on does not change under whoever is saving it.
+  let open = true
+  let limit: ReturnType<typeof setTimeout> | undefined
+  const answers = Promise.all(
     state.sessions.map(async (saved) => {
       if (saved.shellOnly) return
       if ((saved.provider ?? 'claude') !== 'claude') return
       try {
         const target = await api.getResumeTarget(saved.id)
-        if (target && target.uuid && target.cwd) {
+        if (open && target && target.uuid && target.cwd) {
           saved.resumeUuid = target.uuid
           saved.resumeCwd = target.cwd
         }
@@ -245,6 +247,12 @@ export async function buildSessionStateWithResumeTargets(): Promise<SessionState
       }
     }),
   )
+  try {
+    await Promise.race([answers, new Promise<void>((resolve) => { limit = setTimeout(resolve, SAVE_RESUME_LIMIT_MS) })])
+  } finally {
+    open = false
+    if (limit !== undefined) clearTimeout(limit)
+  }
   return state
 }
 
@@ -343,11 +351,10 @@ export async function persistSessionProviderAccount(sessionId: string, providerA
  */
 export async function loadSavedStateAtStartup(deps: {
   load: () => Promise<SessionState | null>
-  pingHosts: () => void
   reconcile: () => void
 }): Promise<SessionState | null> {
   const savedState = await deps.load()
-  if (hydrateDetachedFromSavedState(savedState) > 0) deps.pingHosts()
+  hydrateDetachedFromSavedState(savedState)
   if (savedState && savedState.sessions.length > 0) return savedState
   // Nothing to restore: every per-session tool hide from the last run is for a
   // session that no longer exists. (The restore path sweeps after it knows
@@ -371,7 +378,7 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
  * was saved for an app update (markSavedForUpdate) by a version older than
  * this one (`currentVersion`): the start that follows that update reopens it
  * with no resume prompt, each tab on the account it was on (App's
- * RestoreAfterUpdate, restoreSavedSessions' `afterUpdate`). Anything else
+ * restoring turn, restoreSavedSessions' `afterUpdate`). Anything else
  * (a quit's save, a crash's autosave, the same version starting again, an
  * older one, a mark that does not read) is offered as before. `offer` never
  * carries the mark, and the start that reads it writes the offer back at
@@ -443,8 +450,9 @@ export function restoredTabsSignal(tabs: ReadonlyArray<TabComingBack>): Array<{ 
 /**
  * Fix round 4: the start after an update the user chose
  * Save sessions for (restoreOfferAtStart's `atOnce`) restores the saved set
- * at the resume prompt's turn, after every page the boot chain shows first
- * (the release notes). At its startup load main is told now which tabs come
+ * with nothing asked at the restoring turn, after every page that decides how
+ * a session starts (2.1.3-beta.42; the release notes come after the sessions
+ * now). At its startup load main is told now which tabs come
  * back (pty:tabsComingBack, their ids alone), so a session the update kept
  * for one of them waits for its tab with no time limit from the load on,
  * however long those pages stay open. That is all it does (fix round 5): the
@@ -468,8 +476,8 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * restoreOfferAtStart's. After a run that did not quit, main keeps each local
  * agent session whose holder still runs for its tab, as after an update, and
  * answers it `kept` (update:restoreOutcomes, asked for the local tabs alone, so
- * no machine is reached): those tabs are `live`, restored at the resume
- * prompt's turn with nothing asked, each on its own account (App's
+ * no machine is reached): those tabs are `live`, restored at the restoring
+ * turn with nothing asked, each on its own account (App's
  * resumeLive, restoreSavedSessions' `afterUpdate`), and main is told now that
  * they come back (tellMainTabsComingBack), before any page of the boot chain.
  * The resume prompt then offers the rest (splitRestoreOffer). `live` is null
@@ -544,13 +552,52 @@ async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>
  * main kept for it after a crash ends now rather than waiting with no limit
  * for a tab that never comes (its answer at the load did not come, so the
  * prompt offered it). A start that kept none closes nothing that runs. An
- * SSH tab is left alone: main keeps none of them, and its machine's
- * left-running entry is the registry's. Never throws.
+ * SSH tab is not closed: main keeps none of them, and its machine's
+ * left-running entry is the registry's.
+ *
+ * 2.1.3-beta.42 (lane WAIT42, PR 1): there was no such entry, because only
+ * Leave running makes one, so a remote session its machine keeps
+ * (shared/ssh-persistent.ts keptOnMachine) ran on with nothing in the app
+ * pointing at it. Each such tab that is not open now gets the entry Leave
+ * running makes of it (buildDetachedRemote), so the section for left-running
+ * sessions offers it and the file keeps it. Any other SSH tab gets none: the
+ * registry would record it as a tmux session, and the app knows of none
+ * there. An entry already there for the same session is replaced, not
+ * doubled. The caller hydrates the saved registry first, then calls this,
+ * then counts and saves. Nothing here ends, starts or attaches a remote
+ * session (a local tab's session main kept ends, as above). Never throws.
  */
-export function closeDeclinedTabs(declined: SessionState | null | undefined): void {
+export function closeDeclinedTabs(declined: SessionState | null | undefined, now: number = Date.now()): void {
   const sessions = declined?.sessions
   if (!Array.isArray(sessions)) return
   closeTabsNotRestored(sessions.filter((s) => s?.sessionType !== 'ssh'))
+  keepDeclinedRemotes(sessions, now)
+}
+
+/** #852: a saved tab's yes or no of full access, as its harness reads the record. */
+function restoredRightsOf(saved: SavedSession): { fullAccessGiven?: boolean } {
+  return (saved.provider && tryGetRendererProvider(saved.provider)?.restoredRights?.(saved)) || {}
+}
+
+/** The entries closeDeclinedTabs adds, one for each declined tab its machine
+ *  keeps and that is not open now. An entry the registry would not accept at
+ *  the next start (sanitizeRestoredDetachedRemotes: a saved file can say
+ *  anything) is not added, and the registry never grows past its bound. */
+function keepDeclinedRemotes(sessions: ReadonlyArray<SavedSession | null | undefined>, now: number): void {
+  for (const s of sessions) {
+    try {
+      if (!s || typeof s.id !== 'string' || !keptOnMachine(s)) continue
+      if (useSessionStore.getState().getSession(s.id)) continue
+      // Its card says what the tab would have come back with.
+      const entry = buildDetachedRemote({ ...s, ...restoredRightsOf(s) }, now)
+      if (!entry || sanitizeRestoredDetachedRemotes([entry]).length === 0) continue
+      const registry = useDetachedRemotesStore.getState()
+      if (registry.entries.length >= DETACHED_REMOTES_MAX && !registry.entries.some((e) => e.sessionId === entry.sessionId)) continue
+      registry.add(entry)
+    } catch {
+      /* a saved tab that does not read gets no entry; the rest do */
+    }
+  }
 }
 
 /**
@@ -661,8 +708,6 @@ export async function discardAndClose(deps: {
 }
 
 export interface RestoreSavedSessionsDeps {
-  probeGoneSessions: typeof probeGoneSessions
-  pingAllDetachedHosts: typeof pingAllDetachedHosts
   /** The restore after an app update the user chose Save
    *  sessions for (restoreOfferAtStart's `atOnce`): every tab carries on on
    *  the account it was on, whatever Resuming sessions says. Main was told
@@ -675,6 +720,10 @@ export interface RestoreSavedSessionsDeps {
    *  store keeps the tabs it names in that order (sessionStore
    *  restoreSessions). */
   order?: ReadonlyArray<string>
+  /** 2.1.3-beta.42 (#825): the restored tabs are in the store and only the write of the restored set is left. The run that
+   *  brings them back begins here (restoreForRun), not once the write has answered: a write that does not answer must not
+   *  hold the window. Not called when the restore fails before this point. */
+  onTabsIn?: () => void
 }
 
 // Restore saved sessions on startup. Lifted out of App.tsx (2.1.1) as a pure
@@ -744,6 +793,10 @@ export async function restoreSavedSessions(
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
         codexOptions: saved.codexOptions,
+        ...(saved.launchedCodexPreset && CODEX_PERMISSION_PRESETS.includes(saved.launchedCodexPreset) ? { launchedCodexPreset: saved.launchedCodexPreset } : {}),
+        // #847: a version's own shape only; a start anew says its own over it.
+        ...(typeof saved.launchedCliVersion === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}[0-9A-Za-z.+-]{0,32}$/.test(saved.launchedCliVersion) ? { launchedCliVersion: saved.launchedCliVersion } : {}),
+        ...restoredRightsOf(saved),
         providerAccountId: saved.provider === 'codex' && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
         // Its provider cannot launch now (off, or Codex not set up: the launch
         // rule): main will start nothing for it, so it is Not started from
@@ -807,13 +860,8 @@ export async function restoreSavedSessions(
     // 2.1.3-beta.39 only for the tab's own session id (a Re-attach, or a tab
     // that is in it: remote-helper/index.ts sessionLeftUnderTmux).
     useDetachedRemotesStore.getState().hydrate(savedState.detachedRemotes)
-    // SSH Persistent (resume liveness, tier 1): ONE initial reachability pass
-    // over the distinct hosts we just rehydrated, so a box that is off at
-    // launch is already demoted before the user looks. A single pass, not an
-    // armed timer — the ~90s ping clock only runs while the Running tab is
-    // visible (Phase 3 arms it via armHostPings/disarmHostPings). Fire and
-    // forget: never blocks restore, never throws.
-    void deps.pingAllDetachedHosts()
+    // 2.1.3-beta.42 (REACH41 PR 5): nothing is asked of any host here. Main reads the cards from its own saved state (the same file) and
+    // settles them with each machine's one owner of the tries; the window hears what it says (stores/reachStore.ts).
     // Per-session "hide this tool" entries key on session ids, which persist
     // across restarts; drop the ones whose session did not come back (ADR-018 M3).
     useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id))
@@ -823,38 +871,12 @@ export async function restoreSavedSessions(
     // copy is always current, with no empty gap. main enriches on save, and the
     // restored resumeUuid/resumeCwd are still on the records (TerminalView clears
     // them only at spawn), so the exact-resume targets are preserved.
+    deps.onTabsIn?.()
     try {
       await window.electronAPI.session.save(buildSessionState())
     } catch {
       /* best-effort: the debounced autosave rewrites on the next session-set change */
     }
-
-    // SSH Persistent (resume liveness): app-restart auto-reattach is UNCHANGED
-    // (each persistent SSH session already re-spawned above and reattaches
-    // optimistically). Reconcile ASYNC — never blocking restore: ask whether each
-    // restored persistent SSH session is still kept on its machine (a left-running
-    // session the helper keeps, its list mode), and for any the host
-    // CONFIRMS is gone, flag it so the pane shows the "remote session ended"
-    // notice with Start new (rather than silently handing back a blank session
-    // that looks like the one left running). Unverified hosts flag nothing.
-    void (async () => {
-      // 2.1.3-beta.19: a tab kept by the session helper is not tmux's: its
-      // start attaches to its holder, and list mode answers for it. Nor is a
-      // tab whose provider runs there through the session helper only
-      // (runsOnHelperOnly: a Codex session), marked or not: it never runs on
-      // tmux, so no tmux question is asked for it.
-      const persistentSsh = restoredSessions.filter(
-        (s) => s.sessionType === 'ssh' && !runsOnHelperOnly(s) && !!s.sshConfig && s.sshConfig.detachable !== false && !!s.configId && s.remoteVia !== 'helper',
-      )
-      if (persistentSsh.length === 0) return
-      const gone = await deps.probeGoneSessions(persistentSsh.map((s) => ({ id: s.id, configId: s.configId })))
-      const store = useSessionStore.getState()
-      for (const id of gone) {
-        // Only flag a session still present (the user may have closed it in the
-        // window between restore and the probe returning).
-        if (store.getSession(id)) store.updateSession(id, { sshRemoteReattachGone: true })
-      }
-    })()
 
     if (sessionSummary.changed > 0) {
       const s = useSettingsStore.getState()
@@ -877,4 +899,22 @@ export async function restoreSavedSessions(
     if (deps.afterUpdate === true) closeTabsNotRestored(savedState.sessions)
     return false
   }
+}
+
+/**
+ * restoreSavedSessions for a run (2.1.3-beta.42, #825). `tabsIn` settles as soon as the restored tabs are in the store (true), or with the
+ * restore's own answer when it ends before that (false: it failed). `landed` is the restore's own answer, after the write. The two differ
+ * only in when: restoreUnsettledRef is cleared as before, once the write step is over.
+ */
+export function restoreForRun(
+  savedState: SessionState,
+  restoreUnsettledRef: { current: boolean },
+  deps: RestoreSavedSessionsDeps,
+): { tabsIn: Promise<boolean>; landed: Promise<boolean> } {
+  let settle: (ok: boolean) => void = () => {}
+  const tabsIn = new Promise<boolean>((resolve) => { settle = resolve })
+  const landed = restoreSavedSessions(savedState, restoreUnsettledRef, { ...deps, onTabsIn: () => settle(true) })
+  // The first answer stands: this one is for a restore that ended before its tabs were in.
+  void landed.then(settle, () => settle(false))
+  return { tabsIn, landed }
 }

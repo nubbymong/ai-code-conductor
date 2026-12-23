@@ -37,12 +37,14 @@ import type { VisionCommand, VisionResult } from './vision-manager'
 import { VisionPortHeldError, VisionStartCancelledError } from './vision-browser-owner'
 import { readConfig } from './config-manager'
 import { readConductorToolSettings, readConductorToolSwitches, visionBrowserOffReasonOf } from './conductor-tools-switch'
-import { AGENT_TOOL_ROW_KEYS, visionUnavailableWords } from '../shared/agent-tools'
+import { AGENT_TOOL_ROW_KEYS, VISION_IDLE_MINUTES, visionUnavailableWords } from '../shared/agent-tools'
+import { beginVisionCall, type VisionCall } from './vision-switch'
 import { agentToolRowOf, type AgentToolRow } from './conductor-tools-groups'
 import { deliverStatusPost } from './session-signals/status-post'
 import { getInstallSecret } from './install-secret'
 import { isPackagedApp } from './update-watcher'
 import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
+import { isThisMachinesOwnAddress } from '../shared/terminal-link'
 import { isAllowedBrowserUrl } from '../shared/browser-url'
 import { pushAgentUrlToWebview } from './webview-manager'
 import type { GlobalVisionConfig } from '../shared/types'
@@ -951,6 +953,20 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
 }
 
 /**
+ * One sentence, said in the text of the two tools that take an address for the app's browser, to a session on another machine
+ * (2.1.3-beta.42, PARI42 PR 7, D11). The in-app browser and the app's own Chrome run on the computer the app runs on, so localhost and the
+ * addresses that mean it name that computer and not the session's machine: such an address is refused for the session. The agent reads it.
+ */
+export const BROWSER_OWN_ADDRESS_NOTE = 'The browser here runs on the computer the app runs on, not on this session\'s machine, so localhost, 127.0.0.1 and the like name that computer and an address of that kind is refused for this session.'
+
+/** The refusal a call gets when it names such an address from a session on another machine. */
+const BROWSER_OWN_ADDRESS_REFUSED = 'That address names the computer the app runs on, not the machine this session runs on, so it is not opened; localhost here is the app\'s computer.'
+
+export type AgentBrowserPushDecision =
+  | { ok: true; sessionId: string; url: string }
+  | { ok: false; error: string }
+
+/**
  * Decide whether — and for which session — an `open_in_app_browser` MCP call may
  * push a URL to the USER's in-app browser pane. Pure (strings in, decision out)
  * so the security-relevant branches are unit-testable without an http.Server or
@@ -968,17 +984,17 @@ export async function visionScreenshotResult(result: VisionResult, saveTo: unkno
  *     shared length cap — `isAllowedBrowserUrl`, the one rule every webview door
  *     shares. file:, javascript:, data:, about:, chrome:, blob:, a bare word:
  *     all refused here, before anything reaches the window.
+ *   - for a session on another machine, an address that names the computer the
+ *     app runs on (isThisMachinesOwnAddress) is refused, after the gates above.
  * On success the URL is normalised to its parsed href (the canonical form the
  * pane and the pill display).
  */
-export type AgentBrowserPushDecision =
-  | { ok: true; sessionId: string; url: string }
-  | { ok: false; error: string }
-
 export function decideAgentBrowserPush(
   authedSession: string,
   url: unknown,
   requestedSessionId?: string,
+  /** The bound session runs on another machine (remoteToolSession). Absent: on this computer. */
+  anotherMachine = false,
 ): AgentBrowserPushDecision {
   if (!authedSession) {
     return { ok: false, error: 'No authenticated session — the in-app browser push acts only on the calling session.' }
@@ -995,13 +1011,30 @@ export function decideAgentBrowserPush(
   } catch {
     return { ok: false, error: 'That is not a URL the in-app browser can open.' }
   }
+  // D11 (PARI42 PR 7): the app's browser is this computer's, so the address of the computer a session runs on is not one it can show for a
+  // session on another machine. After the gates above, so a bad call is refused for its own reason first.
+  if (anotherMachine && isThisMachinesOwnAddress(href)) return { ok: false, error: BROWSER_OWN_ADDRESS_REFUSED }
   return { ok: true, sessionId: authedSession, url: href }
+}
+
+/** 2.1.3-beta.42 (#787): what makes the vision tools a demand for the browser.
+ *  The app hands its own (vision-switch.ts beginVisionCall); without one (a
+ *  test) a vision tool uses the manager it is given and starts nothing. */
+export interface VisionDemand {
+  begin(sessionId: string | null, getWindow?: () => import('electron').BrowserWindow | null): VisionCall
+}
+
+/** What a vision tool answers when its browser could not be made ready: the
+ *  reason, in the shape visionUnavailable has. */
+export function visionNotReady(error: string) {
+  return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error }) }], isError: true }
 }
 
 export async function startMcpServer(
   port: number,
   getVisionManager: GetVisionManager,
   getWindow: () => import('electron').BrowserWindow | null = () => null,
+  visionDemand?: VisionDemand,
 ): Promise<void> {
   if (httpServer) {
     logInfo('[vision-mcp] Server already running, stopping first')
@@ -1010,13 +1043,34 @@ export async function startMcpServer(
 
   loadMcpDeps()
 
-  // Helper: run a command if vision is connected, otherwise return unavailable.
-  // createServer wraps this with the connection's bound CCC session id so the
-  // VisionManager routes to that session's own pinned target (Bug 4).
-  const runVision = async (cmd: VisionCommand) => {
-    const vm = getVisionManager()
-    if (!vm) return visionUnavailable()
-    return resultToMcpContent(await vm.executeCommand(cmd))
+  // 2.1.3-beta.42 (#787): every vision tool is a vision call. The browser starts
+  // when the first one comes (it no longer starts with the app) and ends after
+  // VISION_IDLE_MINUTES without one, so a call is begun here, waits for the
+  // browser to be ready (or says why it cannot be), runs against the manager,
+  // and ends however it ends: the idle clock never runs out under a call that
+  // is still running. createServer wraps this with the connection's bound CCC
+  // session id so the VisionManager routes to that session's own pinned target
+  // (Bug 4).
+  // notReady: what the tool answers when its browser could not be made ready,
+  // handed the reason (by default the reason as an error, visionNotReady).
+  const inCall = async <T, N = ReturnType<typeof visionNotReady>>(
+    sessionId: string | null,
+    command: string,
+    run: (vm: VisionManagerInterface) => Promise<T>,
+    notReady: (error: string) => N = visionNotReady as (error: string) => N,
+  ) => {
+    const call = visionDemand?.begin(sessionId, getWindow)
+    try {
+      if (call) {
+        const ready = await call.ready(command)
+        if (!ready.ok) return notReady(ready.error)
+      }
+      const vm = getVisionManager()
+      if (!vm) return visionUnavailable()
+      return await run(vm)
+    } finally {
+      call?.end()
+    }
   }
 
   const createServer = (
@@ -1076,6 +1130,8 @@ export async function startMcpServer(
     // serve, is not registered, so it is neither listed nor run, and the log
     // says why. Read once per connection, as the tool switches are.
     const remoteSession = remoteToolSession(boundSessionId)
+    // D11 (PARI42 PR 7): what a session on another machine is told, in the two tools that take an address, about the computer the browser is.
+    const ownAddressNote = remoteSession ? ' ' + BROWSER_OWN_ADDRESS_NOTE : ''
     const rawTool = server.tool.bind(server)
     server.tool = (...toolArgs: any[]) => {
       const toolName = typeof toolArgs[0] === 'string' ? toolArgs[0] : 'unknown'
@@ -1125,7 +1181,8 @@ export async function startMcpServer(
 
     // Bug 4: every vision tool on THIS connection routes to its bound CCC
     // session's own pinned browser target, so concurrent sessions never collide.
-    const withVision = (cmd: VisionCommand) => runVision({ ...cmd, sessionId: boundSessionId ?? undefined })
+    const withVision = (cmd: VisionCommand) =>
+      inCall(boundSessionId, cmd.command, async (vm) => resultToMcpContent(await vm.executeCommand({ ...cmd, sessionId: boundSessionId ?? undefined })))
 
     // ── Vision tools (require connected browser) ────────────────────────────
     // Registered as one gated group; inner indentation intentionally unchanged.
@@ -1136,10 +1193,17 @@ export async function startMcpServer(
     // Claude one is.
     if (toolOn('vision')) {
     // -- Status --
-    server.tool('vision_status', 'Check the Conductor browser\'s connection status. The vision_* tools drive a real Chrome that can read pages a plain fetch cannot — call this first if a vision call fails or you are unsure the browser is up.', {}, async () => {
-      const vm = getVisionManager()
-      if (!vm) return resultToMcpContent({ ok: true, data: { connected: false, browser: null } })
-      return resultToMcpContent(await vm.executeCommand({ command: 'status', args: [], sessionId: boundSessionId ?? undefined }))
+    // The browser starts at the first vision call (this one included) and closes
+    // VISION_IDLE_MINUTES after the last one, later while a session using it works:
+    // the agent is told here, since a page it left open goes with it.
+    server.tool('vision_status', `Check the Conductor browser's connection status. The vision_* tools drive a real Chrome that can read pages a plain fetch cannot — call this first if a vision call fails or you are unsure the browser is up. The browser starts at your first vision call (this one too) and closes ${VISION_IDLE_MINUTES} minutes after the last vision call, later while a session using it works, taking the page you had open: open it again with vision_navigate.`, {}, async () => {
+      // A status that could not make the browser ready still answers what it is asked: it is not connected, and why.
+      return inCall(
+        boundSessionId,
+        'status',
+        async (vm) => resultToMcpContent(await vm.executeCommand({ command: 'status', args: [], sessionId: boundSessionId ?? undefined })),
+        (reason) => resultToMcpContent({ ok: true, data: { connected: false, browser: null, reason } }),
+      )
     })
 
     // -- Screenshot --
@@ -1148,17 +1212,23 @@ export async function startMcpServer(
     // memory and nothing is kept, unless the session asks for a copy (saveTo).
     server.tool('vision_screenshot', 'Capture a screenshot of the current browser page and return it as inline image content. No need to call Read afterwards — the image is included in the response. Nothing is kept unless you pass saveTo.', {
       saveTo: z.string().optional().describe('Optional absolute path of a new .jpg or .png file to keep a copy in: inside this session\'s project folder, its worktree, or the temp folder. A session on this computer only.')
-    }, async ({ saveTo }: { saveTo?: string }) => {
-      const vm = getVisionManager()
-      if (!vm) return visionUnavailable()
-      const result = await vm.executeCommand({ command: 'screenshot', args: [], sessionId: boundSessionId ?? undefined })
-      return visionScreenshotResult(result, saveTo, boundSessionId)
-    })
+    }, async ({ saveTo }: { saveTo?: string }) =>
+      inCall(boundSessionId, 'screenshot', async (vm) => {
+        const result = await vm.executeCommand({ command: 'screenshot', args: [], sessionId: boundSessionId ?? undefined })
+        return visionScreenshotResult(result, saveTo, boundSessionId)
+      }))
 
     // -- Navigate --
-    server.tool('vision_navigate', 'Navigate the Conductor\'s built-in browser to a URL. A real Chrome: it renders JavaScript and passes many walls that block a plain fetch (403/Cloudflare/robots/login-walled wikis) — when WebFetch or curl is blocked, navigate here and read the page with vision_text instead of giving up. Follow with vision_text for content (cheap), vision_html for structure, vision_screenshot only when pixels matter.', {
+    server.tool('vision_navigate', 'Navigate the Conductor\'s built-in browser to a URL. A real Chrome: it renders JavaScript and passes many walls that block a plain fetch (403/Cloudflare/robots/login-walled wikis) — when WebFetch or curl is blocked, navigate here and read the page with vision_text instead of giving up. Follow with vision_text for content (cheap), vision_html for structure, vision_screenshot only when pixels matter.' + ownAddressNote, {
       url: z.string().describe('URL to navigate to')
-    }, async ({ url }: { url: string }) => withVision({ command: 'navigate', args: [url] }))
+    }, async ({ url }: { url: string }) => {
+      // D11 (PARI42 PR 7): asked before the browser is. The browser is this computer's, so the address of the computer a session on another
+      // machine runs on is refused for it, in the words of the push (decideAgentBrowserPush's rule).
+      if (remoteSession && isThisMachinesOwnAddress(url)) {
+        return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: BROWSER_OWN_ADDRESS_REFUSED }) }], isError: true }
+      }
+      return withVision({ command: 'navigate', args: [url] })
+    })
 
     // -- Click --
     server.tool('vision_click', 'Click an element by CSS selector or x,y coordinates', {
@@ -1266,13 +1336,13 @@ export async function startMcpServer(
     // refuses a mismatched model-supplied id -- see decideAgentBrowserPush.
     if (toolsMaster) server.tool(
       'open_in_app_browser',
-      'Show the USER a web page in their in-app browser pane for this session (http/https only). Use it when you have a URL worth the user seeing — a preview, a PR, docs, a built site — the same as pasting the link in chat. A notification pill appears on their Browser tool; the page loads when they open the pane or click the pill, and it never interrupts a page they are already viewing. This is the user\'s VISIBLE browser, NOT the vision_* automation browser (which only you see).',
+      'Show the USER a web page in their in-app browser pane for this session (http/https only). Use it when you have a URL worth the user seeing — a preview, a PR, docs, a built site — the same as pasting the link in chat. A notification pill appears on their Browser tool; the page loads when they open the pane or click the pill, and it never interrupts a page they are already viewing. This is the user\'s VISIBLE browser, NOT the vision_* automation browser (which only you see).' + ownAddressNote,
       {
         url: z.string().describe('The http or https URL to show the user'),
         sessionId: z.string().optional().describe('Defaults to this session. If given, it must be this session — the tool only acts on the authenticated session.'),
       },
       async ({ url, sessionId }: { url: string; sessionId?: string }) => {
-        const decision = decideAgentBrowserPush(boundSessionId ?? '', url, sessionId)
+        const decision = decideAgentBrowserPush(boundSessionId ?? '', url, sessionId, remoteSession)
         if (!decision.ok) {
           return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: decision.error }) }], isError: true }
         }
@@ -1362,6 +1432,9 @@ export async function startMcpServer(
     // have the tools the skill names.
     if (toolsMaster) {
       registerCanvasTools(server, z, () => boundSessionId, {
+        // 2.1.3-beta.42 (PARI42 PR 7, D20): where the session runs, by main's own record, asked afresh and failing closed (remoteToolSession): a
+        // file a session on another machine wrote there is not read here, so htmlPath is refused for it and the tool's text says to send html.
+        onAnotherMachine: (sessionId: string) => remoteToolSession(sessionId),
         getCanvasState: (sessionId: string) => getCanvasStateForSession(sessionId),
         // canvas_snapshot only: follows the agent's drafting canvas while a
         // subject-change draft is in flight (#366); every other tool stays on
@@ -2095,7 +2168,7 @@ export async function startConductorMcpServer(
   }
   // getWindow lets the open_in_app_browser tool reach the renderer to raise the
   // Browser-tool pill; the vision manager stays the vision tools' dependency.
-  await startMcpServer(port, () => getGlobalManager(), getWindow)
+  await startMcpServer(port, () => getGlobalManager(), getWindow, { begin: beginVisionCall })
   conductorMcpPort = port
   // U3: CCC sessions get the conductor MCP per-session via --mcp-config
   // (writeLocalSessionMcpConfig); we no longer write it into the global
@@ -2139,9 +2212,18 @@ export function resetConductorMcpPort(): void {
   conductorMcpPort = 0
 }
 
+/** How a start of Vision's browser ended: made (and, when its program could not
+ *  be started, said so: the manager is kept to retry), or not made (a stop or
+ *  the quit overtook it, or its debug port is in use). */
+export type VisionStartResult =
+  | { ok: true; launchError?: string }
+  | { ok: false; error: string; cancelled?: boolean }
+
 /**
- * P7.3: Start the browser-vision sub-tool: the one start the boot and a Vision
- * switch turned on both call (vision-switch.ts).
+ * P7.3: Start the browser-vision sub-tool. Since 2.1.3-beta.42 (#787) it is the
+ * one start the FIRST vision call makes (vision-switch.ts); the boot and a
+ * Vision switch turned on start nothing, and the browser ends again after
+ * VISION_IDLE_MINUTES without a call.
  *
  * Not gated on visionConfig.enabled (the legacy value saved with the
  * browser's own settings is ignored). The MCP server itself has always been
@@ -2161,9 +2243,9 @@ export function resetConductorMcpPort(): void {
  * browser in Services ends it too, until the switch changes or the next
  * launch).
  */
-export async function startBrowserAtBoot(
+export async function startVisionBrowser(
   getWindow: () => import('electron').BrowserWindow | null,
-): Promise<void> {
+): Promise<VisionStartResult> {
   const visionConfig = readConfig<GlobalVisionConfig>('visionGlobal') ?? {
     enabled: true,
     browser: 'chrome',
@@ -2178,27 +2260,30 @@ export async function startBrowserAtBoot(
   // saved value (e.g. browser: "firefox") could slip past TS without this.
   const browser: 'chrome' | 'edge' = visionConfig.browser === 'edge' ? 'edge' : 'chrome'
   const headless = visionConfig.headless !== false
+  let launchError: string | undefined
   try {
     await launchBrowser(browser, debugPort, visionConfig.url, headless)
   } catch (err) {
     // A quit or a Stop overtook the start: the browser was not started, and
     // vision is not either (a manager started now would relaunch it).
     if (err instanceof VisionStartCancelledError) {
-      logInfo(`[vision] Vision was not started at boot: ${err.message}`)
-      return
+      logInfo(`[vision] Vision was not started: ${err.message}`)
+      return { ok: false, cancelled: true, error: err.message }
     }
     // The debug port stays in use: vision is not started (VisionPortHeldError).
     if (err instanceof VisionPortHeldError) {
-      logError(`[vision] Vision was not started at boot: ${err.message}`)
-      return
+      logError(`[vision] Vision was not started: ${err.message}`)
+      return { ok: false, error: err.message }
     }
-    logError(`[vision] Browser spawn at boot failed: ${(err as Error)?.message}. Heartbeat will retry if browser becomes reachable.`)
+    launchError = (err as Error)?.message ?? String(err)
+    logError(`[vision] Browser spawn failed: ${launchError}. Heartbeat will retry if browser becomes reachable.`)
   }
   await startGlobalVision({
     ...visionConfig,
     enabled: true,
     debugPort,
   }, getWindow)
+  return launchError === undefined ? { ok: true } : { ok: true, launchError }
 }
 
 /** beta.34 S2.1.2: whether each of this module's

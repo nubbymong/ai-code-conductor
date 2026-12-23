@@ -6,16 +6,17 @@ import { join } from 'path'
 import { homedir } from 'os'
 import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
-import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
+import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
+import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
 import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
-import { holdsCodexGatewayToken } from './sessions/launch-bindings'
+import { gatewayTokenProvider } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
-import { submitRetry, submitMarker, providerOfSession } from './session-input'
-import { isRemoteHelperTab } from './remote-helper'
+import { submitRetry, submitMarker, providerOfSession, heldScreenFor } from './session-input'
+import { isRemoteHelperTab, resumeMachineReach, suspendMachineReach } from './remote-helper'
 import { atomicWriteFileSync } from './atomic-write'
 import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
 import { registerResumeHandlers } from './ipc/resume-handlers'
@@ -23,7 +24,9 @@ import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
+import { registerAppReadyHandlers } from './ipc/app-ready-handlers'
 import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
+import { sayStep, setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
 import { initIndexingGaps, flushIndexingGaps } from './logging/indexing-gaps'
@@ -74,6 +77,7 @@ import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
 import { startPicturesSweep } from './pictures-sweep'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics-handlers'
 import { registerWebviewHandlers } from './ipc/webview-handlers'
+import { registerTerminalLinkHandlers } from './ipc/terminal-link-handlers'
 import { closeAllWebviews } from './webview-manager'
 import { closeAllAccountPanes, closeAccountPanesForProfile } from './account-web/account-pane'
 import { onPartitionRevoked } from './account-web/partition-revocation'
@@ -95,6 +99,7 @@ import { updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
+import { lookWhenFront, noteCardsOnLoad } from './remote-helper/cards-note'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -164,7 +169,7 @@ import { createAppSessionDurability } from './app-session-durability'
 import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, readConfigChecked } from './config-manager'
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser, refuseVisionStartsAtQuit } from './vision-manager'
-import { startVisionAtBoot, applyVisionSwitch } from './vision-switch'
+import { startVisionAtBoot, applyVisionSwitch, noteVisionResume, onVisionBrowserChange, visionBrowserState } from './vision-switch'
 import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
@@ -175,6 +180,7 @@ import { resolveConductorMcpPort } from '../shared/mcp-ports'
 import { IPC } from '../shared/ipc-channels'
 import { safeExternalHttpsHref } from '../shared/safe-url'
 import { CSP_POLICY } from '../shared/csp-policy'
+import { PROVIDER_IDS } from '../shared/providers/ids'
 
 import { migrateRegistryKeys } from './registry'
 import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline, getLogDir } from './debug-logger'
@@ -210,6 +216,8 @@ const sessionDurability = createAppSessionDurability()
 // answer the tabs instead (session-helper/app-wiring.ts loadOrHelperRecords);
 // a saved file that reads is answered as it is.
 sessionDurability.loadNewest = seedConfigAccountsOnLoad(loadOrHelperRecords(sessionDurability.loadNewest))
+// 2.1.3-beta.42 (lane REACH41, PR 5): and what it answers is where main first reads the left-running cards (remote-helper/cards-note.ts).
+sessionDurability.loadNewest = noteCardsOnLoad(sessionDurability.loadNewest)
 
 // Multi-instance (dev alongside prod): a dev build must NOT share prod's data
 // dir (CONFIG/sessions/transcripts/profiles). Point it at a dedicated dev root
@@ -358,7 +366,7 @@ function registerMainWindowIpc(): void {
     return result.filePaths[0]
   })
 
-  registerClipboardHandlers()
+  registerClipboardHandlers(() => mainWindow)
   // ADR-032: the clipboard image paste's one channel (paste:imageKey).
   registerPasteHandlers(() => mainWindow)
   // 2.1.3-beta.38 (the remote tool list, ADR-046): the Conductor tool server
@@ -367,6 +375,10 @@ function registerMainWindowIpc(): void {
   registerAppHomeHandlers(() => mainWindow)
   // 2.1.3-beta.38: the Agent tools page's one reading (the sessions using each tool).
   registerAgentToolsHandlers(() => mainWindow)
+  // 2.1.3-beta.42 (WAIT42 PR 5): the one window that hears the steps of a close or an update (app-steps.ts), read per call.
+  setStepWindow(() => mainWindow)
+  // 2.1.3-beta.42 (WAIT42 PR 6, #825): the one word the app's window says to the splash (app:ready, one boolean), from the window's main frame only.
+  registerAppReadyHandlers(() => mainWindow, splashWord)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
@@ -421,7 +433,9 @@ function registerMainWindowIpc(): void {
     closeRequest: () => closeCoordinator.closeRequest(),
     hideWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide() },
     showWindow: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show() },
-    gracefulExitAll: () => gracefulExitAllPty(SESSION_CAP_MS),
+    gracefulExitAll: (progress) => gracefulExitAllPty(SESSION_CAP_MS, progress),
+    // 2.1.3-beta.42 (WAIT42 PR 5): the cover says how many sessions are closed and how many are kept, as they end.
+    say: sayStep,
   }))
 
   registerCliHandlers()
@@ -444,8 +458,8 @@ function createWindow(): void {
     height: state.height,
     x: state.x,
     y: state.y,
-    minWidth: 1280,
-    minHeight: 720,
+    minWidth: APP_WINDOW_MIN_WIDTH,
+    minHeight: APP_WINDOW_MIN_HEIGHT,
     // Windows: fully frameless with custom controls in the TitleBar.
     // macOS: keep the native traffic lights (hiddenInset) — frame:false there
     // removes them entirely and the custom right-docked controls read as a
@@ -473,6 +487,9 @@ function createWindow(): void {
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
   trackWindowTime(mainWindow)
+  // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
+  // rule says so (cards-note.ts); the window sends nothing for it.
+  lookWhenFront(mainWindow)
 
   // Prevent navigation away from the app
   mainWindow.webContents.on('will-navigate', (event) => {
@@ -494,19 +511,14 @@ function createWindow(): void {
       mainWindow!.showInactive()
       closeSplashWindow()
     } else {
-      // Hold the splash until its lockup has formed AND for a beat after the
-      // window is ready, so the finished brand mark is clearly shown before the
-      // reveal (the main window stays hidden behind the splash during the hold).
-      const elapsed = Date.now() - splashShownAt
-      const wait = Math.max(0, SPLASH_MIN_MS - elapsed) + SPLASH_POST_READY_MS
-      setTimeout(() => {
-        // Maximize BEFORE show to avoid flash of non-maximized window
-        if (state.isMaximized) mainWindow!.maximize()
-        mainWindow!.show()
-        closeSplashWindow()
-      }, wait)
+      // 2.1.3-beta.42 (WAIT42 PR 6, #825): the window is shown now, UNDER the splash, which stays on its own time (5.2 s from its first frame, or
+      // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
+      revealAppWindow(mainWindow!, { maximize: state.isMaximized })
     }
   })
+
+  // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
+  mainWindow.webContents.on('did-finish-load', () => noteAppPageLoaded())
 
   mainWindow.on('close', (e) => {
     if (mainWindow) saveWindowStateFor(mainWindow)
@@ -548,10 +560,11 @@ function createWindow(): void {
   }
 
   // Load renderer
+  // splash=1 goes into the address only while a splash window exists (splash-window.ts); the window draws nothing that waits for the user until it is gone.
   if (process.env.ELECTRON_RENDERER_URL) {
-    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+    mainWindow.loadURL(withSplashFlag(process.env.ELECTRON_RENDERER_URL))
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'), { query: appPageQuery() })
   }
 }
 
@@ -1090,6 +1103,7 @@ if (!gotTheLock) {
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)
     registerDiagnosticsHandlers(getWindow)
     registerWebviewHandlers(getWindow)
+    registerTerminalLinkHandlers(getWindow)
     registerInsightsHandlers(getWindow)
     registerNotesHandlers()
     registerVisionHandlers(getWindow)
@@ -1134,6 +1148,9 @@ if (!gotTheLock) {
       },
       // P3.12 (row 65): a Codex session's Session Context reads its own rollout.
       codexRolloutFor: codexRolloutForSessionContext,
+      // A session that runs on another machine is read nowhere here: the helper's own
+      // record of the tab, with the saved session's type, says which (runs-elsewhere.ts).
+      isRemoteTab: isRemoteHelperTab,
       saveSessions: async (sessions) => {
         let existing: SessionState | null
         try {
@@ -1192,7 +1209,8 @@ if (!gotTheLock) {
       // 2.1.3-beta.39: on, with no worker, it is asleep (Services reads Asleep).
       tokenomicsAsleep: () => isTokenomicsAsleep(),
       watchdog: () => getWatchdogManager(),
-      mcp: () => mcpKeeper.state(),
+      // The MCP server row also says where Vision's browser is (2.1.3-beta.42, #787): Idle while nothing has needed it.
+      mcp: () => ({ ...mcpKeeper.state(), browser: visionBrowserState() }),
       mcpRelaunch: () => mcpKeeper.relaunch(),
       // PTY-integrity monitor (D1 diagnostics). Lives in main; not a service
       // row, a block of its own in the same snapshot.
@@ -1214,6 +1232,8 @@ if (!gotTheLock) {
       try { logServiceStates(snap.services) } catch { /* the push goes on */ }
       emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
     }
+    // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
+    onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
@@ -1424,10 +1444,17 @@ if (!gotTheLock) {
       // make the tab's next run count as one whose turn events are heard.
       live: (sessionId) => isSessionWritable(sessionId),
     })
-    // P3.10 (row 47): Codex sessions' own hook events map to attention too;
-    // B1d: so do those of a session holding a Codex
-    // token with no PTY here yet (one kept for a restored tab not shown).
-    startAttentionSource({ isCodexSession: (id) => isCodexPtySession(id) || holdsCodexGatewayToken(id) })
+    // P3.10 (row 47), #861: every assistant's hook events drive Needs you by one
+    // rule; what one of them needs besides, its package declares. B1d: a session
+    // holding a gateway token with no PTY here yet (one kept for a restored tab
+    // not shown) is its assistant's too.
+    startAttentionSource({
+      assistantOf: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id); return p ? tryGetProvider(p) ?? undefined : undefined },
+      // #861: what a running session's screen says of a question (a permission given sends no event), by its CLI's own reading.
+      readScreen: async (id) => { const p = providerOfSession(id); return (p ? await tryGetProvider(p)?.runScreen?.readQuestion?.(id, heldScreenFor(id)) : null) ?? null },
+      // and the runs of a CLI that can ask before it has a hook to tell of it.
+      screenRuns: (sink) => { for (const id of PROVIDER_IDS) tryGetProvider(id)?.runScreen?.onRun?.(sink) },
+    })
     // P3.10 round 1 (B4): a conversation a Codex session's own Codex started
     // (its SessionStart hook) proves another session's inferred claim of it
     // wrong; the gateway hands the transcript path over before the event.
@@ -1439,6 +1466,11 @@ if (!gotTheLock) {
     // drives of the folders below, keeps the heartbeat beside app-run.json
     // and hands back the last run's (the next start's notice); on a beta it
     // also captures the main thread's stack once the loop has been held 2 s.
+    //
+    // The build that is running, read once: the watchdog writes it as `app` of each hourly line, the freeze
+    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records and hours that
+    // name it, so the three are given this one value.
+    const runningVersion = app.getVersion()
     try {
       const heartbeatPath = (() => {
         try { return instanceRecordPath(HEARTBEAT_FILE, { isPackaged: app.isPackaged, userData: () => app.getPath('userData') }) } catch { return null }
@@ -1450,7 +1482,7 @@ if (!gotTheLock) {
       // process ends right after it).
       const quitLog = (m: string): void => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } }
       startFreezeWatchdog({
-        version: app.getVersion(),
+        version: runningVersion,
         logDir: getLogDir(),
         heartbeatPath,
         // Under the e2e gate alone, CCC_E2E_WATCH_ALSO names one more folder
@@ -1492,14 +1524,20 @@ if (!gotTheLock) {
         quitGuard({ stuck: () => 0, late: () => fileThreadsHeldAtQuit(), log: quitLog })
       })
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
-      // folder, an app that is not packaged): the hang record's spec reaches
-      // these through Playwright's app.evaluate. No IPC channel, nothing the
+      // folder, an app that is not packaged): the hang record's spec and the Logs
+      // spec reach these through Playwright's app.evaluate. No IPC channel, nothing the
       // preload or a page can reach; without the gate they do not exist.
       if (e2eHooks) {
         const g = globalThis as Record<string, unknown>
         g.__cccHoldMainForTest = (ms: number, file: string) => holdMainThreadForTest(ms, file)
         g.__cccHangStateForTest = () => hangStateForTest()
         g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
+        // WAIT42 PR 4: the Transcripts process holds itself in one long call behind its job helper; the Logs spec reads
+        // whether the job's busy reached main while the call still ran (log-supervisor.ts holdWorkerForTest).
+        g.__cccTranscriptsHoldForTest = (ms: number) => {
+          const sup = getLogSupervisor()
+          return sup ? sup.holdWorkerForTest(ms) : Promise.reject(new Error('no transcripts supervisor'))
+        }
       }
     } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
     // The window's spans (window-watch.ts): to the watchdog's heartbeat (a
@@ -1515,11 +1553,12 @@ if (!gotTheLock) {
       // thread (betas); the panel is told when they are in.
       void startFreezeWeek({
         logDir: () => getLogDir(),
-        showFreezes: isPrereleaseVersion(app.getVersion()),
+        version: runningVersion,
+        showFreezes: isPrereleaseVersion(runningVersion),
         changed: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
       })
       void startFreezeRecord({
-        version: app.getVersion(),
+        version: runningVersion,
         logDir: () => getLogDir(),
         takeStack: takeStackCapture,
         watchdogState,
@@ -1543,6 +1582,18 @@ if (!gotTheLock) {
       powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
       powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
+    // 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again follows the PC's sleep: a suspend aborts the
+    // tries in flight (its timer stays), a resume starts the quick tries afresh. Its own guard, after the freeze record's: a
+    // freeze record that does not start leaves these armed, and these never stop the PC's own suspend or resume.
+    try {
+      powerMonitor.on('suspend', () => { try { suspendMachineReach() } catch { /* never stops the suspend */ } })
+      powerMonitor.on('resume', () => { try { resumeMachineReach() } catch { /* never stops the resume */ } })
+    } catch (err) { logWarn('[remote-helper] the owner of the tries does not follow the PC\'s sleep:', err) }
+    // 2.1.3-beta.42 (#787): the time the PC slept is not idle time for Vision's browser: its 15 minutes start again at the
+    // wake. Its own guard, so it never stops the PC's resume nor the guards above.
+    try {
+      powerMonitor.on('resume', () => { try { noteVisionResume() } catch { /* never stops the resume */ } })
+    } catch (err) { logWarn('[vision] the browser\'s idle clock does not follow the PC\'s sleep:', err) }
     // Main-process event-loop jank monitor: feeds the "Jank m/c" main half on the
     // Conductor services pill (the service registry stamps stallsLastMin() onto
     // every service). Stopped in before-quit.
@@ -1633,15 +1684,14 @@ if (!gotTheLock) {
     // push that fails there is caught and logged).
     void mcpKeeper.start()
 
-    // P7.3: Browser-vision sub-tool starts at boot (MCP server is always up),
-    // when the Vision switch wants it (2.1.3-beta.39: the master on and Vision
-    // not saved off; vision-switch.ts, which also follows later saves).
+    // P7.3: Browser-vision sub-tool: the boot only READS the Vision switch (2.1.3-beta.39: the master
+    // on and Vision not saved off; vision-switch.ts, which also follows later saves). Since
+    // 2.1.3-beta.42 (#787) it starts NO browser: the browser starts at the first vision call and
+    // ends 15 minutes after the last one (later while a session holding a page works), so the boot costs
+    // nothing and a Mac shows no second Chrome.
     //
-    // DEFERRED (boot resilience): launching headless Chrome is heavy and, on a
-    // busy machine, competing with the renderer's initial load could starve the
-    // main process and leave the window stuck/unshown. Wait until the renderer
-    // has finished loading (+ a short settle), so the UI paints first, then bring
-    // vision up. Fallback timer launches it anyway if the load signal never comes.
+    // Still after the renderer has loaded (+ a short settle) with a fallback timer, so the read
+    // never competes with the first paint and the Services row says Idle or Off as soon as it can.
     {
       let visionStarted = false
       const startVisionOnce = () => {

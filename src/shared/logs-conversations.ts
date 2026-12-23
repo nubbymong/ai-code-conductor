@@ -45,6 +45,10 @@ export interface ConversationGroup {
 export interface ConversationGroups {
   building: boolean
   failed?: boolean
+  /** WAIT42 PR 4: while it builds, how many runs are taken in (done) out of how many the file had when the build began
+   *  (total, counted once). Absent once it is built, and from a worker that has not taken a step yet. */
+  done?: number
+  total?: number
   groups: ConversationGroup[]
 }
 
@@ -207,6 +211,8 @@ export interface ResumeTarget {
   /** Only when the file is gone and the conversation is on this computer: whether the harness's launch keeps the opening text of a Start from this (it does not on every harness yet). */
   canStartFrom?: boolean
   startText?: string
+  /** Only on the press, for a file that is there, on a harness that reads it: the conversation may have had full access last (#852). */
+  fullAccess?: boolean
 }
 
 /** The format of an export: Markdown or JSON through a save dialog, or the text on the clipboard (the lines Plain shows). */
@@ -250,4 +256,7 @@ export interface LogsNewMessages {
   conversationId?: number | null
   mergedFrom?: number | null
   built?: true
+  /** WAIT42 PR 4: how far the one-time build is (count 0, sessionId ''): at most four a second, and only while a Transcripts
+   *  view is on screen. */
+  building?: { done: number; total: number }
 }

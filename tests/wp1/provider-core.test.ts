@@ -114,6 +114,34 @@ describe('provider registry (main core)', () => {
     expect(() => registerProviderPackage(pkg('codex', supportedAuth))).toThrow(/declare it unknown until wired/)
   })
 
+  it('refuses a settings part whose members are not what the contract takes (ADR-068)', () => {
+    // The settings part (ADR-068): four members, each of its shape, or the package is not registrable.
+    const part = { file: 'settings.json', accountFolder: '.x', whole: true, compose: () => ({ text: null, leftOut: [], own: [] }) }
+    const withSettings = (settings: unknown) => pkg('codex', fullCaps(), { settings: settings as ProviderPackage['settings'] })
+    expect(packageRegistrationProblem(withSettings(part))).toBeNull()
+    expect(packageRegistrationProblem(withSettings({ ...part, accountFolder: '', whole: false }))).toBeNull()
+    expect(packageRegistrationProblem(withSettings('yes'))).toMatch(/settings must be an object/)
+    expect(packageRegistrationProblem(withSettings(null))).toMatch(/settings must be an object/)
+    for (const file of ['', '.', '..', 'a/b', 'a\\b', undefined]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, file })), String(file)).toMatch(/settings\.file must be a plain file name/)
+    }
+    for (const accountFolder of ['.', '..', 'a/b', 'a\\b', undefined]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, accountFolder })), String(accountFolder)).toMatch(/settings\.accountFolder must be empty or a plain folder name/)
+    }
+    expect(packageRegistrationProblem(withSettings({ ...part, whole: 'yes' }))).toMatch(/settings\.whole must be true or false/)
+    expect(packageRegistrationProblem(withSettings({ ...part, compose: 'x' }))).toMatch(/settings\.compose\(\) must be a function/)
+    // #866: the user's instructions file, by names only: none, or a plain file and the names read before it.
+    for (const instructions of [null, { file: 'NOTES.md' }, { file: 'NOTES.md', readFirst: ['NOTES.first.md'] }]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, instructions })), JSON.stringify(instructions)).toBeNull()
+    }
+    for (const instructions of ['yes', {}, { file: '' }, { file: '..' }, { file: 'a/b' }, { file: 'a\\b' }]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, instructions })), JSON.stringify(instructions)).toMatch(/settings\.instructions must be null or name a plain file/)
+    }
+    for (const readFirst of ['x', [''], ['..'], ['a/b'], [1]]) {
+      expect(packageRegistrationProblem(withSettings({ ...part, instructions: { file: 'NOTES.md', readFirst } })), JSON.stringify(readFirst)).toMatch(/settings\.instructions\.readFirst must be plain file names/)
+    }
+  })
+
   it('the legacy session registration is refused once a package owns the id (no split brain)', () => {
     registerProviderPackage(pkg('claude'))
     expect(() => registerProvider(fakeSession('claude'))).toThrow(/a provider package owns this id/)

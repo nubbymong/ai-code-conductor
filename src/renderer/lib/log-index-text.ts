@@ -12,10 +12,10 @@ export function logIndexTransparencyText(on: { claude: boolean; codex: boolean }
   // Tokenomics is not fed by this index: it keeps its own (app knowledge, privacy).
   const own = 'Tokenomics reads them with an index of its own, which this switch does not change.'
   if (on.codex && !on.claude) {
-    return `Powers the Logs page by indexing Codex's own transcripts (each Codex account's sessions folder). ${own} ${tail} Your conversations stay in Codex's files either way.`
+    return `Powers the Transcripts page by indexing Codex's own transcripts (each Codex account's sessions folder). ${own} ${tail} Your conversations stay in Codex's files either way.`
   }
   if (on.codex && on.claude) {
-    return `Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects) and Codex's (each Codex account's sessions folder). ${own} ${tail} Your conversations stay in their own files either way.`
+    return `Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects) and Codex's (each Codex account's sessions folder). ${own} ${tail} Your conversations stay in their own files either way.`
   }
-  return `Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects). ${own} ${tail} Your conversations stay in Claude's files either way.`
+  return `Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects). ${own} ${tail} Your conversations stay in Claude's files either way.`
 }

@@ -104,12 +104,14 @@ import { IPC } from '../../shared/ipc-channels'
 import { TMUX_WHEEL_EXIT_KEY } from '../../shared/tmux-wheel'
 import type { SubmitTextResult, AskConductorNotice, PromptButtonResult } from '../../shared/types'
 import { MARKER_FALLBACK_FLUSH_MS } from '../canvas/canvas-marker-queue'
+import { typeLaunchFirstCommand } from './first-command'
 import { logInfo } from '../debug-logger'
 import { PasteQueue } from '../paste-queue'
 import { hold } from '../sessions/release-table'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
 import { isRemoteHelperTab, remoteTabScreen } from '../remote-helper'
 import type { OwedWritesRun } from '../remote-helper/session'
+import type { PictureKey } from '../session-helper/picture-press'
 import { PROMPT_ENTER_DELAY_MS, REPEAT_WINDOW_MS } from './enter-delay'
 
 /** What the PTY manager lends this module, registered when it loads. */
@@ -236,6 +238,12 @@ function typingFor(sessionId: string, run: IPty | undefined): RunScreenTyping {
   }
 }
 
+/** #861: the read of a session's run's holder's screen now, as its doors are
+ *  handed it; undefined where no session helper holds the run. Reads only. */
+export function heldScreenFor(sessionId: string): (() => Promise<HeldScreenRows>) | undefined {
+  return typingFor(sessionId, port().run(sessionId)).heldScreen
+}
+
 /** 2.1.3-beta.25: the run, when it takes writes owed to
  *  its session through a close, a Restart or a quit (a tab through the
  *  session helper on its machine: the remote helper's RemoteHelperPty), read
@@ -327,8 +335,7 @@ export function submitRetry(sessionId: string, text: string, stillWanted?: () =>
   }, typingFor(sessionId, port().run(sessionId)))
 }
 
-/** #333: how long a prompt button's Enter follows the last slice of its text
- *  (the delay the renderer's Codex rule uses, codexComposer.ts). Set in
+/** #333: how long a prompt button's Enter follows the last slice of its text. Set in
  *  ./enter-delay.ts, which the Claude Code and Codex packages' run screens
  *  read too (the wait their held terminals' queued lone Enter keeps). */
 export { PROMPT_ENTER_DELAY_MS }
@@ -355,8 +362,10 @@ export type PromptButtonMode = 'send' | 'type'
  *  one at a time in the order asked for: the tail of its chain, kept only
  *  while one is in hand. */
 const promptChains = new Map<string, Promise<unknown>>()
-/** Each session's last prompt press, for the repeat window, kept for that long. */
-const lastPromptPress = new Map<string, { text: string; at: number }>()
+/** Each session's last prompt press, for the repeat window: kept that long,
+ *  and while its text waits for a turn to end (`waiting`, 2.1.3-beta.42,
+ *  #853), so the same text is not queued to go twice. */
+const lastPromptPress = new Map<string, { text: string; at: number; waiting?: boolean; wanted?: () => boolean }>()
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
@@ -387,19 +396,20 @@ async function textSettled(data: string, delayMs: number = PROMPT_ENTER_DELAY_MS
  * it takes nothing (`session-gone`, and one log line). Never rejects: a
  * write that throws is the session gone.
  */
-async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined): Promise<PromptButtonResult> {
+async function typePrompt(sessionId: string, text: string, mode: PromptButtonMode, pressedFor: IPty | undefined, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
   const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
   try {
     const typing = typingFor(sessionId, pressedFor)
-    // No process: writePty would hold the text for a later start.
-    if (!typing.live()) return gone
+    // No process: writePty would hold the text for a later start. Taken back
+    // by its caller while it waited behind another: not typed.
+    if (!typing.live() || stillWanted?.() === false) return gone
     const screen = screenOf(sessionId)
     if (!screen?.prompt) {
       notTaken(sessionId, 'a prompt button\'s text')
       return gone
     }
     if (mode === 'send') {
-      return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS }, typing)
+      return await screen.prompt(sessionId, text, { readyWaitMs: PROMPT_CODEX_READY_WAIT_MS, maxCodePoints: PROMPT_CODEX_MAX_CODE_POINTS, enterDelayMs: PROMPT_ENTER_DELAY_MS, ...(onWaiting ? { onWaiting } : {}), ...(stillWanted ? { stillWanted } : {}) }, typing)
     }
     // L16.4: a run screen that can say whether
     // its CLI's prompt is up is asked first, so the text is never typed into
@@ -476,21 +486,32 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * section 4 moved it, unchanged, into the Claude Code package's run screen
  * (providers/claude/run-screen.ts).
  */
-export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode): Promise<PromptButtonResult> {
+export function submitPrompt(sessionId: string, text: string, mode: PromptButtonMode, onWaiting?: () => void, stillWanted?: () => boolean): Promise<PromptButtonResult> {
   const pressedFor = port().run(sessionId)
   const chars = [...text].length
   const now = Date.now()
   const last = lastPromptPress.get(sessionId)
-  if (last && last.text === text && now - last.at < PROMPT_REPEAT_WINDOW_MS) {
+  // A press its caller took back is not one a new press repeats.
+  if (last && last.text === text && last.wanted?.() !== false && (last.waiting || now - last.at < PROMPT_REPEAT_WINDOW_MS)) {
     logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords({ outcome: 'dropped' })}`)
     return Promise.resolve({ outcome: 'dropped' })
   }
-  const press = { text, at: now }
+  const press: { text: string; at: number; waiting?: boolean; wanted?: () => boolean } = { text, at: now, ...(stillWanted ? { wanted: stillWanted } : {}) }
+  const forget = (): void => { if (lastPromptPress.get(sessionId) === press && !press.waiting) lastPromptPress.delete(sessionId) }
+  const waits = (): void => {
+    if (press.waiting) return
+    press.waiting = true
+    onWaiting?.()
+  }
   lastPromptPress.set(sessionId, press)
-  setTimeout(() => { if (lastPromptPress.get(sessionId) === press) lastPromptPress.delete(sessionId) }, PROMPT_REPEAT_WINDOW_MS)
+  setTimeout(forget, PROMPT_REPEAT_WINDOW_MS)
+  // A press goes after the one before it, so it waits with one that waits.
+  if (last?.waiting) waits()
   const before = promptChains.get(sessionId)
-  const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor)
+  const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, stillWanted)
   const next = (before ? before.then(go, go) : go()).then((result) => {
+    press.waiting = false
+    if (Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()
     logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords(result)}`)
     return result
   })
@@ -593,7 +614,7 @@ export function providerOfSession(sessionId: string): ProviderId | null {
  * the PTY manager registers its ports, as every door does; otherwise never
  * rejects.
  */
-export function pasteFromClipboard(sessionId: string, key: string, sentence: string | null): Promise<ClipboardPasteDoorResult> {
+export function pasteFromClipboard(sessionId: string, key: string, sentence: string | null, press?: PictureKey): Promise<ClipboardPasteDoorResult> {
   const p = port()
   const done = (result: ClipboardPasteDoorResult): ClipboardPasteDoorResult => {
     logInfo(`[clipboard-paste] ${sessionId}: ${sentence === null ? 'a press in the terminal' : 'a press from outside the terminal'}: ${result.outcome}`)
@@ -608,7 +629,11 @@ export function pasteFromClipboard(sessionId: string, key: string, sentence: str
   const screen = screenOf(sessionId)
   const go = async (): Promise<ClipboardPasteDoorResult> => {
     try {
-      const typing = typingFor(sessionId, pressedFor)
+      const base = typingFor(sessionId, pressedFor)
+      // Lane MACP41 (stage 2): a picture into a tab on another machine presses its key through the picture's
+      // one-use press (session-helper/picture-press.ts), never through the write port: that port queues
+      // while the link is off and a reconnect carries its queue to the next connection.
+      const typing: RunScreenTyping = press ? { ...base, pressKey: (k) => press.press(k) } : base
       if (!typing.live()) return done({ outcome: 'session-gone' })
       if (!screen?.clipboard) {
         notTaken(sessionId, 'a clipboard image paste')
@@ -674,11 +699,10 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
 
 /**
  * 2.1.3-beta.25 plan phase 3: a launch's command for its
- * CLI's first ready prompt (RemoteLaunch.firstCommand: a Codex Plan mode
- * launch's /plan on another machine), asked by the remote helper module once
- * that launch's CLI runs in its holder. The run screen of the provider that
- * runs the session types it by its submit primitive as one of the CLI's own
- * commands (`command`: confirmed with its popup under it), at its ready,
+ * CLI's first ready prompt (a Codex Plan mode launch's /plan, here and on
+ * another machine), asked once that launch's CLI runs (first-command.ts). The
+ * run screen of the provider that runs the session types it by its submit
+ * primitive as one of the CLI's own commands (`command`: confirmed with its popup under it), at its ready,
  * empty composer only, within `readyWaitMs`, and only while `stillWanted`
  * says so (no prompt sent since the start, the tab still the same run), and
  * (fix round 1) at the FIRST ready prompt only: once the screen shows the
@@ -690,8 +714,16 @@ export function submitMarker(sessionId: string, line: string, canvasId?: string)
  */
 export function submitFirstCommand(sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted?: () => void }): Promise<SubmitTextResult> {
   return submitCommandBy(sessionId, command, "a launch's command for the first prompt", {
-    readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, firstReady: { interrupted: () => opts.interrupted?.() },
+    readyWaitMs: opts.readyWaitMs, stillWanted: opts.stillWanted, firstReady: { interrupted: () => opts.interrupted?.() }, explain: true,
   })
+}
+
+/** A launch here: its command for the CLI's first ready prompt, by the one
+ *  rule a launch on another machine uses (first-command.ts), which says above
+ *  the terminal why when it was not sent. `current`: the tab's terminal is
+ *  still the one this launch started. */
+export function typeFirstCommand(window: BrowserWindow, sessionId: string, command: string, current: () => boolean): void {
+  typeLaunchFirstCommand({ sessionId, command, type: submitFirstCommand, current, window, log: (line) => logInfo(`[session-input] ${sessionId}: ${line}`) })
 }
 
 /** 2.1.3-beta.25 plan phase 3: how long a command from the status strip or
@@ -704,31 +736,37 @@ export const CLI_COMMAND_READY_WAIT_MS = 2_000
  * 2.1.3-beta.25 plan phase 3: one of the CLI's own
  * commands from the status strip (Compact) or the command bar (the model
  * pill, which opens Codex's own model and effort picker), for a Codex session
- * on another machine through the session helper (pty:submitCommand). The run
- * screen of the provider that runs the session types it by its submit
- * primitive as a command, reading the holder's screen there with the stricter
- * check for a screen a remote machine drew (session-screen.ts), within
+ * here or on another machine (pty:submitCommand). The run screen of the
+ * provider that runs the session types it by its submit primitive as a
+ * command; a screen another machine drew is read there with the stricter
+ * check (session-screen.ts), within
  * CLI_COMMAND_READY_WAIT_MS. A session whose provider has no submit member
  * gets nothing typed, one log line, and the answer not delivered
  * (`session-gone`). Throws before the PTY manager registers its ports, as
  * every door does.
  */
-export function submitCliCommand(sessionId: string, command: string): Promise<SubmitTextResult> {
-  return submitCommandBy(sessionId, command, 'a command from the status strip or the command bar', { readyWaitMs: CLI_COMMAND_READY_WAIT_MS })
+export function submitCliCommand(sessionId: string, command: string, onWaiting?: () => void): Promise<SubmitTextResult> {
+  const screen = screenOf(sessionId)
+  // The CLI's own control lines only, by its package's list: this door is not
+  // a way to type any text. A package with no list types none.
+  const when = screen?.submit ? (screen.controlLine?.(command) ?? null) : null
+  if (screen?.submit && when === null) return Promise.resolve({ delivered: false, reason: 'refused-text' })
+  return submitCommandBy(sessionId, command, 'a command from the status strip or the command bar', {
+    readyWaitMs: CLI_COMMAND_READY_WAIT_MS, explain: true,
+    ...(when === 'take' ? { whileWorking: 'take' as const, ...(onWaiting ? { onWaiting } : {}) } : {}),
+  })
 }
 
 /** One of the CLI's own commands by the submit member of the session's run
  *  screen (`command`: confirmed with its popup under it); `what` names the
  *  door in the log line of a provider with no such member. */
-function submitCommandBy(sessionId: string, command: string, what: string, opts: { readyWaitMs: number; stillWanted?: () => boolean; firstReady?: { interrupted: () => void } }): Promise<SubmitTextResult> {
+function submitCommandBy(sessionId: string, command: string, what: string, opts: { readyWaitMs: number; stillWanted?: () => boolean; firstReady?: { interrupted: () => void }; whileWorking?: 'take'; onWaiting?: () => void; explain?: boolean }): Promise<SubmitTextResult> {
   const screen = screenOf(sessionId)
   if (!screen?.submit) {
     notTaken(sessionId, what)
     return Promise.resolve({ delivered: false, reason: 'session-gone' })
   }
-  return screen.submit(sessionId, command, {
-    readyWaitMs: opts.readyWaitMs, ...(opts.stillWanted ? { stillWanted: opts.stillWanted } : {}), ...(opts.firstReady ? { firstReady: opts.firstReady } : {}), command: true,
-  })
+  return screen.submit(sessionId, command, { ...opts, command: true })
 }
 
 /** WP2 PR 4, P4.3: how long an Ask question waits for Codex's ready, empty
@@ -771,7 +809,7 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
   } catch {
     result = { delivered: false, reason: 'session-gone' }
   }
-  if (!result.delivered) sendAskNotice(win, { sessionId, kind: 'not-delivered', reason: result.reason })
+  if (!result.delivered) sendAskNotice(win, { sessionId, kind: 'not-delivered', reason: result.reason, ...(result.typed ? { typed: true } : {}) })
   return result
 }
 

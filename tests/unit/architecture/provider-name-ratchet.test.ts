@@ -101,7 +101,7 @@
 //    lookup, or whose id is worked out in place (a conditional; an id
 //    defaulted to a name is counted as that);
 //  - the registries' other calls that take a provider id (realmEnvForProvider,
-//    ambientAuthVariablesForProvider, sanitizeManagedSettingsFor,
+//    ambientAuthVariablesForProvider, settingsPartFor,
 //    authoritySettingsKeysFor, managedLaunchPreflightFor,
 //    minimumManagedCliVersionFor, providerCapability), and the app's own that
 //    do (providerOnNow, providerProbeRefusal, the accounts service's);
@@ -180,7 +180,7 @@ const ceilings = JSON.parse(readSource(CEILINGS_FILE)) as { schema: string; tota
 const CEILING: Readonly<Record<string, Partial<Counts>>> = ceilings.files
 /** The sums as they stand, stated here as well so that a change to the
  *  ceilings file is a change to this test too. */
-const TOTAL: Counts = { comparisons: 215, rederivations: 79, lookups: 16, launchStyleTests: 2, remoteCliTerms: 0 }
+const TOTAL: Counts = { comparisons: 213, rederivations: 78, lookups: 16, launchStyleTests: 2, remoteCliTerms: 0 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const IDS = PROVIDER_IDS.map(escapeRe).join('|')

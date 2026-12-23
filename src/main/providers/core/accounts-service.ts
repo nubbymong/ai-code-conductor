@@ -31,7 +31,7 @@
 import {
   beginAccountSetup, abandonAccountSetup, commitAccountSetup, markSetupCredentialsWritten, markSetupDiscarding, createIdentity, updateIdentity,
   createGroup, renameGroup, deleteGroup, linkAccountIdentity, unlinkAccountIdentity, setAccountLifecycle, restoreArchivedAccount, setProviderDefault,
-  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
+  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, setAccountSettingsChoice, chooseReviewerAccount, chooseSessionAccount,
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
@@ -44,10 +44,10 @@ import type {
   CapabilityKey, CapabilityPlatform, ScopedCapabilityKey, ProviderPreference, SignInMethod, AccountsSnapshot, AccountsFailure,
   AccountsFailureCode, AccountsResult, AccountView, ProviderInstallationView, CapabilityView, PendingSetupView, ExternalDefaultView,
   SetupIdentityChoice, IdentityPatch, RegistryModeView, InstallRecipeView, CredentialClass, PathHintView,
-  ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
+  ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
   ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders, ProviderSettingsPart, SettingsChoice } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -93,6 +93,12 @@ export interface AccountsServiceDeps {
    *  throw counts as in use (fail closed). */
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
   log?: (message: string) => void
+  /** Brings the user's own settings of the program into an account before a program starts in it here (ADR-068):
+   *  main's one reader and writer of that file. `leftOut`: the choices the user turned off for the account. Absent:
+   *  nothing is brought. */
+  bringSettings?(o: { part: ProviderSettingsPart; userHome: string; home: string; providerAccountId: string; displayName: string; leftOut: readonly string[]
+    /** Whether the settings file goes too; the instructions file always does. */
+    settings: boolean }): void
   /** Usage track MP8: the fresh reads' clock and pacing. Absent: the
    *  shipped values (tests shorten them). */
   usageReads?: { now?: () => number; gapMs?: number; reuseMs?: number; retryFloorMs?: number; settleMaxMs?: number; accountFolderRetryMs?: readonly number[] }
@@ -491,6 +497,10 @@ export class AccountsService {
    *  lease does not make its account "in use" to the next ask, which queues
    *  behind it instead (MP8 round 2, Q1). */
   private readonly usageReadLeases = new Map<string, number>()
+  /** 2.1.3-beta.42 (PARI42 PR 5, D36): the sessions on another machine that run on each account (openTabUsage), in memory. They hold
+   *  no lease (nothing here is running in the account's folder, so a sign-out or an archive here is not stopped by them), but they
+   *  make the account "in use" for its figure: what they reported is read back through the provider's `live`. */
+  private readonly tabUsage = new Map<string, number>()
   /** CXF38 (ADR-052): when each account's own model list was last asked for,
    *  in memory only (nothing about an account is kept with a list). */
   private readonly modelListAskedAt = new Map<string, number>()
@@ -682,6 +692,8 @@ export class AccountsService {
       if (legacyId !== undefined) view.legacyId = legacyId
       const refusal = doc ? this.reviewRefusalOf(doc, a, memo) : undefined
       if (refusal) view.reviewRefusal = refusal
+      const offered = this.settingsChoicesOf(a, external)
+      if (offered.length > 0) view.settingsChoices = offered.map((c) => ({ id: c.id, label: c.label, help: c.help, on: !(a.settingsLeftOut ?? []).includes(c.id) }))
       return view
     })
     const pendingSetups: PendingSetupView[] = (doc?.journals ?? []).map((j) => ({
@@ -2431,6 +2443,26 @@ export class AccountsService {
     return { ok: true }
   }
 
+  /** The groups of the user's own settings an account may leave out, as its program's settings part offers them
+   *  (ADR-068). None for the user's own sign-in (its settings are the user's own) or a closed account. */
+  private settingsChoicesOf(a: ProviderAccount, external: boolean): readonly SettingsChoice[] {
+    if (external || a.lifecycle === 'archived') return []
+    return this.pkg(a.providerId)?.settings?.choices ?? []
+  }
+
+  /** The user's answer for one group of their own settings in one account. It takes effect at the account's next
+   *  start, wherever that is. */
+  async setSettingsChoice(input: SetSettingsChoiceRequest): Promise<AccountsResult> {
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    const a = findAccount(ready.doc, input.accountId)
+    if (!a) return failure('not-found')
+    const external = findRealm(ready.doc, a.authRealmId)?.ownership === 'external-default'
+    if (!this.settingsChoicesOf(a, external).some((c) => c.id === input.choice)) return failure('unsupported', 'This account has no such setting.')
+    const r = await ready.store.mutate((d, t) => setAccountSettingsChoice(d, input.accountId, input.choice, input.on, t))
+    return this.fromStore(r) ?? { ok: true }
+  }
+
   /** Why this account cannot host its provider's reviewer invocations here
    *  (the package's platform rule), as the surface shows it, or undefined.
    *  A rule that could not tell refuses (`unknown`): nothing is offered on a
@@ -2947,6 +2979,44 @@ export class AccountsService {
     return { ok: true, usage: await this.usageView(p, ready.doc, a, { reuse: false, read: opts?.read === true, ...(opts?.signal ? { signal: opts.signal } : {}) }) }
   }
 
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 5, D36): a session on another machine (a tab through the session helper, in the account's own folder
+   * there) runs on this account. Its reports go into the account's live figure (the provider's `tabSession`), and the account is in
+   * use for its views until `close` is called (once; it also lets the figure go when it was the last source). Holds no lease and
+   * starts nothing. Refused for an account that is not here, archived, or of a provider with no such figure or that is off.
+   */
+  async openTabUsage(input: { accountId: string }): Promise<AccountsResult<{ tab: TabUsageSession }>> {
+    const id = input && typeof input === 'object' ? (input as { accountId?: unknown }).accountId : undefined
+    if (typeof id !== 'string' || !id) return failure('not-found')
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    const a = findAccount(ready.doc, id)
+    if (!a || a.lifecycle === 'archived') return failure('not-found')
+    const p = this.usagePackage(a.providerId)
+    if (!p || !p.usage.tabSession) return failure('unsupported')
+    if (this.launchRefusal(p.id)) return failure('provider-disabled')
+    const realm = findRealm(ready.doc, a.authRealmId)
+    if (!realm || realm.lifecycle !== 'active') return failure('realm-unavailable')
+    const session = await p.usage.tabSession({ authRealmId: realm.id })
+    if (!session) return failure('realm-unavailable')
+    this.tabUsage.set(a.id, (this.tabUsage.get(a.id) ?? 0) + 1)
+    let open = true
+    return {
+      ok: true,
+      tab: {
+        record: (reading) => { if (open) session.record(reading) },
+        close: () => {
+          if (!open) return
+          open = false
+          const left = (this.tabUsage.get(a.id) ?? 1) - 1
+          if (left > 0) this.tabUsage.set(a.id, left)
+          else this.tabUsage.delete(a.id)
+          session.close()
+        },
+      },
+    }
+  }
+
   /** Every listed account of a provider, one view each, sent as it is ready.
    *  Listed: not archived (an account whose realm is not active shows as an
    *  error, and nothing of it is read). Nothing is read or sent for a
@@ -3008,7 +3078,7 @@ export class AccountsService {
     const ref: RealmRef = { authRealmId: realm.id }
     // In use: a session, review, sign-in or other operation; a fresh read's
     // own lease aside (the next ask queues behind it).
-    const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0
+    const inUse = this.signIns.has(a.id) || this.deps.leases.count(a.id) - (this.usageReadLeases.get(a.id) ?? 0) > 0 || (this.tabUsage.get(a.id) ?? 0) > 0
     const shown = (r: UsageReading | null, source: ProviderAccountUsageView['source'] | undefined, status: ProviderAccountUsageView['status'] = 'ok'): ProviderAccountUsageView => {
       const view: ProviderAccountUsageView = { ...base, status, ...(r ? allowanceOfReading(r) : {}) }
       if (r) {
@@ -3820,6 +3890,19 @@ export class AccountsService {
       env = realmEnvForProvider(p.id, prep.baseEnv, prep.realmEnv)
     } catch {
       return release(failure('internal', 'The launch environment could not be prepared.'))
+    }
+    // ADR-068: the user's own settings and instructions reach an account the app
+    // added before a program starts in it here. The instructions go before every
+    // run, a review and an analysis too, as each reads the user's own folder on
+    // the user's own sign-in. The settings go before a session or a background
+    // run; a review ignores that file and brings none. The user's own home is
+    // never written, and a failure never stops a launch.
+    if (p.settings && this.deps.bringSettings && prep.userHome && !external && input.remote !== true) {
+      try {
+        this.deps.bringSettings({ part: p.settings, userHome: prep.userHome, home: prep.home, providerAccountId: chosen.accountId, displayName: p.displayName, leftOut: a?.settingsLeftOut ?? [], settings: input.kind !== 'review' })
+      } catch {
+        this.deps.log?.('[accounts] the user\'s own settings could not be brought into the account; the launch goes on')
+      }
     }
     // ADR-025: a launch on this computer starts the executable on the main
     // thread, which on Windows holds for seconds at a new program's first

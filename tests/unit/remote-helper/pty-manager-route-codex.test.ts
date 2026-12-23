@@ -381,8 +381,11 @@ describe('a Codex SSH tab through the session helper', () => {
     // the launch. Plan phase 5: the account it is signed in as is read for its
     // label, by the helper's field mode: the email claim of the machine's own
     // Codex sign-in, the tab having no account of its own.
-    expect(ssh.scripts()).toEqual(['field', 'hold', 'files', 'bridge'])
-    expect(ssh.calls[0].values.slice(5)).toEqual(['.codex/auth.json', 'tokens.id_token.email'])
+    // 2.1.3-beta.42 (PARI42 PR 5, D16): this computer holds no Codex account here, which start-up and a Check do not read, so the tab's
+    // own start reads its machine once for the header's Codex part (the one exec of the accounts script; the launch is as it was).
+    expect(ssh.scripts().filter((x) => x !== 'accounts')).toEqual(['field', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts().filter((x) => x === 'accounts')).toHaveLength(1)
+    expect(ssh.calls.find((c) => c.script === 'field')!.values.slice(5)).toEqual(['.codex/auth.json', 'tokens.id_token.email'])
     expect(remoteTabConversation(id)).toBeUndefined()
     // Its hook event names its conversation: kept for the tab.
     holder.hookEvent('SessionStart', { hook_event_name: 'SessionStart', session_id: ID, transcript_path: '/home/ops/.codex/sessions/x.jsonl', prompt: 'never kept' })
@@ -540,7 +543,7 @@ describe('a Codex SSH tab through the session helper', () => {
     expect(logs.some((l) => l.startsWith(`[remote-helper] ${id}: through the session helper`) && l.includes('not kept (no re-attach'))).toBe(true)
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)
-    // One restored with no conversation saved carries on with the newest there, as a kept one's does.
+    // One restored with no conversation saved begins a new one (2.1.3-beta.42: never the newest there).
     const id2 = 'cx-anchored-2'
     const second = new FakeHolder(remoteSessionId(id2), id2, store)
     forgetRemoteHelperTab(id2)
@@ -552,7 +555,9 @@ describe('a Codex SSH tab through the session helper', () => {
     noteRestoredRemoteTabs([{ id: id2 }])
     spawnPty(tabWin, id2, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, configId: 'cfg-codex' })
     await until(() => second.attached !== null && second.launch !== null)
-    expect((second.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])
+    expect((second.launch as { argv: string[] }).argv[4]).toBe(MACHINE.codex!.path)
+    expect((second.launch as { argv: string[] }).argv).not.toContain('--last')
+    expect((second.launch as { argv: string[] }).argv).not.toContain('resume')
     await endRemoteTab(id2)
     forgetRemoteHelperTab(id2)
   })
@@ -594,7 +599,7 @@ describe('a Codex SSH tab through the session helper', () => {
     forgetRemoteHelperTab(id)
   })
 
-  it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, or --last for a kept one', async () => {
+  it('a restored tab\'s saved conversation of another shape is never put on the line: a new conversation, never --last', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-restored-bad-'))
     const id = 'cx-restored-bad'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -604,7 +609,9 @@ describe('a Codex SSH tab through the session helper', () => {
     noteRestoredRemoteTabs([{ id }])
     spawnPty(tabWin, id, { ssh: { ...SSH_TAB, detachable: true }, cols: 100, rows: 30, ...CODEX, remoteVia: 'helper', resume: { uuid: '--last; rm -rf ~', cwd: '/home/ops' } })
     await until(() => holder.attached !== null && holder.launch !== null)
-    expect((holder.launch as { argv: string[] }).argv.slice(4, 7)).toEqual([MACHINE.codex!.path, 'resume', '--last'])
+    expect((holder.launch as { argv: string[] }).argv[4]).toBe(MACHINE.codex!.path)
+    expect((holder.launch as { argv: string[] }).argv).not.toContain('--last')
+    expect((holder.launch as { argv: string[] }).argv).not.toContain('resume')
     expect(remoteTabResumeTarget(id)).toBeUndefined()
     await endRemoteTab(id)
     forgetRemoteHelperTab(id)

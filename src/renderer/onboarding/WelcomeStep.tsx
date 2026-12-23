@@ -87,7 +87,7 @@ export function WelcomeStep({ onNext }: { onNext: () => void }) {
               honest framing as Settings → GitHub ("No telemetry", then what the
               feature actually calls). */}
           <span>
-            No telemetry. Your sessions, logs and settings stay on your machine — only the features you switch on
+            No telemetry. Your sessions, transcripts and settings stay on your machine — only the features you switch on
             reach out (GitHub, Codex review, update checks). Any command the Conductor runs is shown to you first.
           </span>
         </div>

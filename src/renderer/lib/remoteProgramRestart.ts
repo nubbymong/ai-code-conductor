@@ -31,7 +31,7 @@ import type { ProviderId } from '../../shared/types'
 import type { RemoteActionResult } from '../../shared/remote-machines'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { ScreenLine } from '../components/terminal/screenRegistry'
-import { restartSessionNow, type RestartOptions } from '../hooks/useRestartSession'
+import { refuseRestart, restartSessionNow, type RestartOptions } from '../hooks/useRestartSession'
 import { tryGetRendererProvider } from '../providers/core'
 import { hostSignInWords } from '../utils/hostProviderAccounts'
 
@@ -60,50 +60,48 @@ export function backgroundTasksOnScreen(provider: ProviderId | undefined, lines:
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
 }
 
-/** What a far tab's Restart answers: main's own answer, or, for a tab whose
- *  terminal is not running, the plain restart's (`plain`: no CLI was ended on
- *  its machine, so the start may attach to the one kept there). */
-export type RestartOnMachineResult = RemoteActionResult & { plain?: true }
+/** What a far tab's Restart answers: main's own answer, or why the tab could not be restarted. */
+export type RestartOnMachineResult = RemoteActionResult
 
 export interface RestartProgramDeps {
-  /** Main's door (machines.remote.restartProgram). */
-  ask: (sessionId: string) => Promise<RemoteActionResult>
+  /** Main's door (machines.remote.restartProgram); `mark` false takes back what an ok took (the Restart did not go). */
+  ask: (sessionId: string, mark?: false) => Promise<RemoteActionResult>
   /** The tab's Restart, its partner terminal left running. */
   restart: (session: Session, options?: RestartOptions) => boolean
+  /** The tab's own refusal (the Multi Spawn rule), true when it refuses; nothing is killed or remounted then (useRestartSession.ts). */
+  refuse: (sessionId: string) => boolean
 }
 
 const defaultDeps: RestartProgramDeps = {
-  ask: (sessionId) => {
+  ask: (sessionId, mark) => {
     const door = window.electronAPI?.machines?.remote?.restartProgram
-    return typeof door === 'function' ? door(sessionId) : Promise.resolve({ ok: false, message: 'This app cannot restart a CLI on another machine here.' })
+    if (typeof door !== 'function') return Promise.resolve({ ok: false, message: 'This app cannot restart a CLI on another machine here.' })
+    return mark === false ? door(sessionId, false) : door(sessionId)
   },
   restart: (session, options) => restartSessionNow(session, undefined, { ...options, keepPartner: true }),
+  refuse: (sessionId) => refuseRestart(sessionId),
 }
 
 /**
  * The action: main is asked first; only on its ok does the tab restart (its
  * partner terminal kept), so a refusal changes nothing and its words are
- * answered for the caller to show. A Restart the tab refuses (the Multi
- * Spawn rule) answers that too.
+ * answered for the caller to show. A refusal by the tab itself is answered the same way.
  *
- * 2.1.3-beta.40 (issue 805): a tab whose terminal is not running (it ended, or
- * its start started nothing) has no transport main can end its CLI through:
- * its exit let go of it, so main would refuse it ("not running through the
- * session helper now ... Use Restart"), and Restart was a dead end. A CLI may
- * well run on, kept by the machine's session helper (the tab only lost its
- * link to it), but main cannot reach it from this tab. Its Restart is the
- * plain restart then, which starts the tab again, its partner terminal kept,
- * and main is not asked. That start attaches to the CLI the machine still
- * keeps, or launches one on the tab's conversation when none is kept; the
- * result says it was plain (`plain`), so an update installed first is not
- * reported as applied (lib/restartRun.ts). Ending the kept CLI first and
- * launching it again is the Restart this stands in for (issue 806).
+ * 2.1.3-beta.42 (PARI42 PR 4, D5): the tab's own
+ * refusal (the Multi Spawn rule) is asked BEFORE main, so a refused restart
+ * leaves nothing marked on its machine for a Reconnect to run into; a
+ * restart that fails after main said ok takes the mark back (`ask` with
+ * `false`), so the session kept there is attached to, not ended.
+ *
+ * Every tab goes through main, one that is not running too (it ended, or its
+ * start started nothing): main takes its mark with no link to end anything
+ * through, and the tab's next start ends a CLI the machine still keeps for it
+ * first and launches one on its conversation (remote-helper/index.ts
+ * restartRemoteProgram). Until beta.42 such a tab was restarted plainly (issue
+ * 805, then 806), which attached to that CLI and ended nothing.
  */
 export async function restartProgramOnMachine(session: Session, deps: RestartProgramDeps = defaultDeps, options?: RestartOptions): Promise<RestartOnMachineResult> {
-  if (session.ptyExited === true || session.neverStarted === true) {
-    if (!deps.restart(session, options)) return { ok: false, message: 'The tab could not be restarted now.' }
-    return { ok: true, message: 'Starting the tab again.', plain: true }
-  }
+  if (deps.refuse(session.id)) return { ok: false, message: 'The tab could not be restarted now.' }
   let asked: RemoteActionResult
   try {
     asked = await deps.ask(session.id)
@@ -111,6 +109,10 @@ export async function restartProgramOnMachine(session: Session, deps: RestartPro
     return { ok: false, message: `${remoteProgramName(session.provider)} was not restarted on its machine: ${(err as Error).message}` }
   }
   if (!asked.ok) return asked
-  if (!deps.restart(session, options)) return { ok: false, message: 'The tab could not be restarted now.' }
+  if (!deps.restart(session, options)) {
+    // The restart did not go after main's ok: what it took is given back, and the refusal is still the answer.
+    try { await deps.ask(session.id, false) } catch { /* the mark goes with the tab's next start or close */ }
+    return { ok: false, message: 'The tab could not be restarted now.' }
+  }
   return asked
 }

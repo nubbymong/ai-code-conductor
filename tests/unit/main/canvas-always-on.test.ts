@@ -16,6 +16,7 @@
  * agent-tools-in-use.test.ts does.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -61,13 +62,14 @@ const server = await import('../../../src/main/conductor-mcp-server')
 const { AGENT_TOOL_ROWS } = await import('../../../src/main/conductor-tools-groups')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 
+const nextPort = mcpTestPorts('canvas-always-on')
+
 const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
 
 let port = 0
 beforeAll(async () => {
-  // Its own range, below 32768 where Linux's outgoing ports start.
-  port = 24000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => null)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
 })
 afterAll(() => {
   server.stopMcpServer()

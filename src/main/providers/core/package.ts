@@ -12,9 +12,9 @@
 import type { ProviderId } from '../../../shared/providers'
 import type {
   ProviderCapabilities, CapabilityPlatform, RealmEnvPatch, AuthMethod, KnownAuthState, DiscoveryState, Compatibility,
-  SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
+  ManagedLaunchPreflightInput, ManagedLaunchPreflight, RealmKind, AuthRealm, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { AllowanceCredits, UsageBucket } from '../../../shared/usage-types'
+import type { AllowanceCredits, AllowanceReading, UsageBucket } from '../../../shared/usage-types'
 import type { SentinelFinding } from '../../../shared/sentinel-types'
 import type { HarnessClaim, HarnessPriceBasis } from '../../../shared/providers/harness'
 import type { SessionProvider } from '../types'
@@ -357,6 +357,9 @@ export interface LaunchPreparation {
   realmEnv: RealmEnvPatch
   /** Where the provider writes this realm's session transcripts. */
   sessionsDir: string
+  /** The user's own home of the program, as this preparation found it: an account the app added takes the user's
+   *  settings from it (ADR-068). Null where there is none, or where the launch's settings are not taken from it. */
+  userHome: string | null
 }
 
 /** Launching sessions and reviewer invocations in a bound realm. The account
@@ -589,6 +592,10 @@ export type InsightsRunResult =
 /** The package's report run, under its own deadline. Never rejects. */
 export interface ProviderInsightsOperations {
   run(input: InsightsRunInput): Promise<InsightsRunResult>
+  /** The sandbox one turn of the harness's own session record ran in, from
+   *  that turn's settings; 'read-only' for one that could change nothing;
+   *  null where the record does not say. */
+  turnSandbox(turnContext: Record<string, unknown>): string | null
 }
 
 /** An account's allowance as a package reports it: provider-neutral buckets
@@ -665,6 +672,18 @@ export interface ProviderUsageOperations {
    *  last word (`mayStart`), after a usage read of that account. Absent: the
    *  provider has none. Never rejects. */
   readModels?(realm: RealmRef, opts?: UsageReadOptions): Promise<ModelListReadResult>
+  /** 2.1.3-beta.42 (PARI42 PR 5, D36): a session that runs on this account somewhere else (a tab on a machine, in the account's own
+   *  folder there) reports its allowance into the same in-memory figure an open session here does, so the account in use reads it
+   *  back through `live`. `record` merges the report into the figure held (a limit by model another session reported stays) and
+   *  `close` lets the session go (once), the figure with it when it was the last. Memory only: no file, no process. Null when the
+   *  realm is refused by the same check `live` makes. Never rejects. Absent: the provider keeps no such figure. */
+  tabSession?(realm: RealmRef): Promise<TabUsageSession | null>
+}
+
+/** One session's report of an account's allowance, from elsewhere (ProviderUsageOperations.tabSession). */
+export interface TabUsageSession {
+  record(reading: AllowanceReading): void
+  close(): void
 }
 
 /** A fresh model list read and the end of what it started (CXF38): `ended`
@@ -729,6 +748,66 @@ export interface ProviderPricingOperations {
   basis?(model: string): HarnessPriceBasis
 }
 
+/** What one composition of the user's own settings gives (ADR-068). A log line may name the keys, never a value. */
+export interface ComposedSettings {
+  /** What the account's file shall hold; null: no file. */
+  readonly text: string | null
+  /** The keys left out, by name only. */
+  readonly leftOut: readonly string[]
+  /** The keys the account sets itself, by name only. */
+  readonly own: readonly string[]
+  /** Why nothing was taken: one sentence, with the line number where there is one; no path, no content. */
+  readonly refused?: string
+  /** With `refused`: which file it was about, and the line where there is one. `result`: both files read, and what
+   *  the composition made of them did not, so nothing in either is the user's to mend. */
+  readonly refusedAt?: { readonly file: 'user' | 'account' | 'result'; readonly line?: number }
+  /** The keys this composition put in the account's file or changed there, by name only. */
+  readonly brought?: readonly string[]
+  /** Entries of the user's file that the program can not load a file with, by name only: left out, and the user is told. */
+  readonly unloadable?: readonly string[]
+  /** Entries taken out of the account's file together with settings the account had made on them, by name only. */
+  readonly tookOwn?: readonly string[]
+}
+
+/** A group of the user's settings that the user may leave out of one account: the id the app keeps, and the words. */
+export interface SettingsChoice {
+  readonly id: string
+  readonly label: string
+  readonly help: string
+}
+
+/** The user's own instructions file of the program, as an account the app added on this computer holds it (#866). The
+ *  account's copy is `file`; `readFirst` are the names of the user's own folder the program reads in its place, in that
+ *  order, the first that is a file with text. */
+export interface ProviderInstructionsFile {
+  readonly file: string
+  readonly readFirst?: readonly string[]
+}
+
+/** The user's own settings of the program, as an account the app added takes them (ADR-068). One object is the
+ *  package's `settings` and its remote launch's accounts' `settings`, so what an account takes is one rule, here and
+ *  on another machine. Nothing in it reads a disk, knows a machine or names an assistant: each package says the
+ *  six members of its own program. */
+export interface ProviderSettingsPart {
+  /** The file's name, in the user's own folder of the program and in the account's. */
+  readonly file: string
+  /** The folder of the account's home on this computer that holds the account's file; '' for the home itself. Not
+   *  used on another machine, where the account's folder is the home. */
+  readonly accountFolder: string
+  /** True: the account's file is the app's copy, written whole from the user's file. False: it is the program's own
+   *  file, and the app keeps in it only the keys it brought. */
+  readonly whole: boolean
+  /** The user's instructions file of the program, which an added account takes on this computer (account-settings.ts);
+   *  null: the program has none, or the app brings it another way. Every package answers. */
+  readonly instructions: ProviderInstructionsFile | null
+  /** The groups the user may leave out of one account; none: the account shows no switch. */
+  readonly choices: readonly SettingsChoice[]
+  /** What the account's file shall hold, given the user's file and what the account's file holds (null: none).
+   *  Pure. The account's text is not used when `whole`. `leftOut`: the ids of the choices the user turned off for
+   *  this account. */
+  compose(user: string | null, account: string | null, leftOut?: readonly string[]): ComposedSettings
+}
+
 /** Managed-launch hardening a provider supplies for launches the APP owns.
  *
  *  Separate from `realms` on purpose. `realmEnvPatch` answers "which identity
@@ -738,14 +817,10 @@ export interface ProviderManagedLaunchOperations {
   /** The oldest CLI version on which this provider's host controls have been
    *  PROVEN. Not a guess at the oldest that might work: a floor of evidence. */
   readonly minimumCliVersion: string
-  /** Sanitise a settings file the APP ITSELF writes into a managed realm.
-   *  Pure: takes text, returns text. It never sees, and therefore can never
-   *  modify, the user's own settings or any repository-owned file. */
-  sanitizeManagedSettings(raw: string): SanitizedManagedSettings
   /** The authority-bearing keys a settings payload CONTAINS, canonically named
    *  and with no copy produced. For a file the app does NOT own -- a project's
    *  or a repository's -- where the only question is what the host control is
-   *  suppressing. Separate from `sanitizeManagedSettings` because producing the
+   *  suppressing. Separate from the settings part's compose because producing the
    *  sanitised TEXT is the expensive half and this caller discards it. */
   authoritySettingsKeys(raw: string): readonly string[]
   /** Report on one composed launch. A diagnostic, never the boundary. */
@@ -781,6 +856,9 @@ export interface ProviderPackage {
    *  and enforces no CLI floor for it -- which is only honest while that
    *  provider has no app-owned settings file. */
   readonly managedLaunch?: ProviderManagedLaunchOperations
+  /** Present when the user's own settings of the program reach an account the app added. The harness claim says so
+   *  at each place (the checklist's settings item), or names the gap. */
+  readonly settings?: ProviderSettingsPart
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts

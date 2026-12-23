@@ -6,6 +6,7 @@ import { clearSpawned } from '../ptyTracker'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
 import { ASK_CLAUDE_OFF, askConductorProviderNow, askProviderIsOn, askTabProviderOff, isAskConductorBlocked } from './askConductorGate'
 import { ASK_HELP_FOLDER_FAILED, type AskConductorProvider } from '../../shared/ask-conductor-provider'
+import { TOAST_WORDS } from './tab-toast-words'
 import type { AskConductorNotice, CodexOptions, SubmitNotDeliveredReason } from '../../shared/types'
 
 /**
@@ -132,11 +133,11 @@ const WORKSPACE_FAILED = ASK_HELP_FOLDER_FAILED
  *  (its session carries none, so no --permission-mode reaches the launch), so
  *  it runs in Claude's default mode, the session dialog's "Ask permissions"
  *  ("Claude asks before most actions"). P4.1 pairs the Codex presets with
- *  Claude's modes by their words (codexPresetApprovedTools,
- *  providers/codex/spawn.ts): Read Only with Ask permissions, Standard with
- *  Accept edits, Plan with Plan mode. So Read Only. Nothing relies on it to
- *  keep the help folder read-only: that folder is rebuilt before every Ask
- *  launch instead (help-workspace.ts). */
+ *  Claude's modes by their words: Read Only with Ask permissions, Standard
+ *  with Accept edits, Plan with Plan mode. So Read Only, whatever a new
+ *  session of the user's starts on (2.1.3-beta.42: Default). Nothing relies
+ *  on it to keep the help folder read-only: that folder is rebuilt before
+ *  every Ask launch instead (help-workspace.ts). */
 export const ASK_CODEX_PRESET: CodexOptions['permissionsPreset'] = 'read-only'
 
 /** The provider fields of an Ask session on `provider`. A Codex session needs
@@ -206,7 +207,7 @@ export function parseAskNotice(raw: unknown): AskConductorNotice | null {
     return { sessionId: n.sessionId, kind: 'removed', count: n.count }
   }
   if (n.kind === 'not-delivered' && isNotDeliveredReason(n.reason)) {
-    return { sessionId: n.sessionId, kind: 'not-delivered', reason: n.reason }
+    return { sessionId: n.sessionId, kind: 'not-delivered', reason: n.reason, ...(n.typed === true ? { typed: true } : {}) }
   }
   return null
 }
@@ -220,6 +221,8 @@ export function askNoticeText(notice: ShownAskNotice): string {
   if (notice.kind === 'removed') {
     return `Codex cannot take emoji or some rare characters typed into its prompt; ${notice.count} removed from your question.`
   }
+  // #853: written before the answer, so it may be there: the bar's words.
+  if (notice.typed === true) return TOAST_WORDS.mayBeSent
   return `Your question was not sent: ${notice.starting === true && notice.reason === 'session-gone' ? STILL_STARTING : NOT_DELIVERED[notice.reason]}`
 }
 
@@ -269,18 +272,18 @@ function handQuestionToRunning(id: string, provider: Session['provider'] | undef
     writeSessionInput(id, question + '\r')
     return
   }
-  const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false): void => {
+  const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false, typed = false): void => {
     useAskNoticeStore.getState().keep(id, question)
     // Main answered that it has no such running session while the tab is
     // open and has not ended: its process is still starting (a second click,
     // or a question handed over in its first moments), not closed (review
     // RASK-5).
     const tab = useSessionStore.getState().sessions.find((s) => s.id === id)
-    if (mainAnswered && reason === 'session-gone' && askSessionIsLive(tab)) {
+    if (mainAnswered && !typed && reason === 'session-gone' && askSessionIsLive(tab)) {
       useAskNoticeStore.getState().show({ sessionId: id, kind: 'not-delivered', reason, starting: true })
       return
     }
-    showAskNotice({ sessionId: id, kind: 'not-delivered', reason })
+    showAskNotice({ sessionId: id, kind: 'not-delivered', reason, typed })
   }
   const handOff = window.electronAPI?.askConductor?.handOff
   if (typeof handOff !== 'function') { notDelivered('session-gone'); return }
@@ -289,7 +292,7 @@ function handQuestionToRunning(id: string, provider: Session['provider'] | undef
     .then((answer) => {
       if (answer?.delivered === true) return
       const said = (answer as { reason?: unknown } | null | undefined)?.reason
-      notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said))
+      notDelivered(isNotDeliveredReason(said) ? said : 'session-gone', isNotDeliveredReason(said), (answer as { typed?: unknown } | null | undefined)?.typed === true)
     })
     .catch(() => notDelivered('session-gone'))
 }

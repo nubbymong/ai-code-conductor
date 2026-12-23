@@ -4,10 +4,11 @@
  * prompt). The window is sent the event as four small fields
  * (shared/hook-types.ts HookEventSignal), which is all this reads.
  *
- * Two things watch for it, and both end the watch when what they hold goes:
- * a paste hint about a picture that may be at the prompt
- * (utils/imagePaste.ts clearHintWhenPromptSent) and a tab's Conversation not
- * found toast (lib/conversationNotFoundToast.ts).
+ * Each watcher ends its watch when what it holds goes: a paste hint about a
+ * picture that may be at the prompt (utils/imagePaste.ts
+ * clearHintWhenPromptSent), a picture's press still waiting for its answer
+ * (watchForPrompt there) and a tab's Conversation not found toast
+ * (lib/conversationNotFoundToast.ts).
  */
 
 /**

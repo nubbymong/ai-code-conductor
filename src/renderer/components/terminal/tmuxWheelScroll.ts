@@ -44,6 +44,7 @@ import {
   TMUX_WHEEL_EXIT_KEY,
   TMUX_WHEEL_LINES_PER_NOTCH,
 } from '../../../shared/tmux-wheel'
+import { noteUserInput } from '../../stores/activeStore'
 
 /**
  * Pixels of `deltaY` per wheel notch. Chrome reports 100 per notch on Windows
@@ -127,6 +128,7 @@ export function tmuxCopyModeExitPrefix(sessionId: string): string {
  * scrollback viewer. Identical to `pty.write` for every other session.
  */
 export function writeSessionInput(sessionId: string, data: string): void {
+  noteUserInput(sessionId)
   const prefix = tmuxCopyModeExitPrefix(sessionId)
   if (prefix) window.electronAPI.pty.write(sessionId, prefix)
   window.electronAPI.pty.write(sessionId, data)

@@ -82,7 +82,7 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
   },
   {
     view: 'logs',
-    label: 'Logs',
+    label: 'Transcripts',
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -168,7 +168,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   // Agent tools (the server's state is the Services pill's and row's).
 
   const title = isLogsDisabled
-    ? 'Turn on "Logging" in Settings'
+    ? 'Turn on "Indexing" in Settings'
     : isCollapsed
     ? item.label
     : isInsightsAnimating

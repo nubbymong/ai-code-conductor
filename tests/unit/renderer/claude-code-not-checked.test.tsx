@@ -159,7 +159,10 @@ describe('the sidebar session menu', () => {
   })
 
   it("the sidebar hands the menu the account's not-checked state and the Claude-off rule", () => {
-    expect(SIDEBAR_SOURCE).toContain('codeNotChecked={actionProfileId ? claudeCodeNotChecked(authByProfile[actionProfileId], claudeOffForMenu) ?? undefined : undefined}')
+    // 2.1.3-beta.42 (PARI42 PR 5, D7): the menu's state is claudeCodeMenuState's (cliSignInOf's rule: this computer's setting is asked
+    // for a session here only), handed the acting profile's status or null with none, and the Claude-off rule.
+    expect(SIDEBAR_SOURCE).toContain('claudeCodeMenuState(s, actionProfileId ? authByProfile[actionProfileId] : null, claudeOffForMenu, cliMachines)')
+    expect(SIDEBAR_SOURCE).toContain('codeNotChecked={claudeMenu.codeNotChecked}')
     expect(SIDEBAR_SOURCE).toContain('const claudeOffForMenu = useClaudeOff()')
   })
 })

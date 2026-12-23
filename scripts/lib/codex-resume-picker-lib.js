@@ -268,7 +268,7 @@ function listedConversation(head, wt) {
   // P3.12 (row 32): the name the app wrote next to the rollout, if any.
   const name = readRolloutName(head.fp)
   const parsed = head.parsed
-  return { id: parsed.id, cwd: parsed.cwd, model: parsed.model, effort: parsed.effort, label: parsed.label, mtime: head.mtime, sourceCwd: wt.path, worktreeLabel: worktreeLabelFor(wt), ...(name ? { name } : {}) }
+  return { id: parsed.id, cwd: parsed.cwd, model: parsed.model, effort: parsed.effort, label: parsed.label, mtime: head.mtime, sourceCwd: wt.path, worktreeLabel: worktreeLabelFor(wt), file: head.fp, ...(name ? { name } : {}) }
 }
 
 function walkRollouts(home, maxDays, where, platform) {
@@ -716,8 +716,11 @@ function fallbackNotice(resumeUuid, openElsewhere) {
 // claims nothing before one): `{ id }` when it resumes that conversation,
 // `{ fresh: true }` when it starts a new one (New conversation, nothing to
 // list, or the fallback after a resume failed). The latest decision wins.
-function pickDecision(resumeUuid) {
-  return isResumeId(resumeUuid) ? { id: resumeUuid } : { fresh: true }
+// `full: true` beside either: the conversation picked may have had full access
+// last (#852).
+function pickDecision(resumeUuid, full) {
+  const what = isResumeId(resumeUuid) ? { id: resumeUuid } : { fresh: true }
+  return full ? { ...what, full: true } : what
 }
 
 // A rename Windows refuses for a moment (another program -- a virus
@@ -766,9 +769,11 @@ function writePick(file, decision, ops) {
   const folderIsMade = () => !checksFolder || (typeof io.dirId === 'string' && io.dirId !== '' && folderIdOf(path.dirname(file)) === io.dirId)
   let body = null
   if (decision && typeof decision === 'object') {
-    const keys = Object.keys(decision)
-    if (keys.length === 1 && keys[0] === 'id' && isResumeId(decision.id)) body = { id: decision.id }
-    else if (keys.length === 1 && keys[0] === 'fresh' && decision.fresh === true) body = { fresh: true }
+    const { full, ...what } = decision
+    const keys = Object.keys(what)
+    if (keys.length === 1 && keys[0] === 'id' && isResumeId(what.id)) body = { id: what.id }
+    else if (keys.length === 1 && keys[0] === 'fresh' && what.fresh === true) body = { fresh: true }
+    if (body && full === true) body.full = true
   }
   if (typeof file !== 'string' || !path.isAbsolute(file) || !body) return false
   if (!folderIsMade()) return false
@@ -806,9 +811,9 @@ const PICK_NOT_RECORDED_NOTICE = '\n  AI Code Conductor could not be told which 
 
 // `dirId`: the pick folder's identity as the app recorded it
 // (CCC_CODEX_PICK_DIR_ID); without it nothing is written.
-function recordPick(file, resumeUuid, dirId, ops) {
+function recordPick(file, resumeUuid, dirId, ops, full) {
   if (typeof file !== 'string' || file === '') return null
-  const written = writePick(file, pickDecision(resumeUuid), { ...(ops || {}), dirId: typeof dirId === 'string' ? dirId : '' })
+  const written = writePick(file, pickDecision(resumeUuid, full), { ...(ops || {}), dirId: typeof dirId === 'string' ? dirId : '' })
   return written ? null : PICK_NOT_RECORDED_NOTICE
 }
 
@@ -820,7 +825,7 @@ function childEnv(env) {
   const out = {}
   for (const k of Object.keys(env || {})) {
     const name = k.toUpperCase()
-    if (name === 'CCC_CODEX_PICK_FILE' || name === 'CCC_CODEX_PICK_DIR_ID' || name === OPEN_ELSEWHERE_VAR) continue
+    if (name === 'CCC_CODEX_PICK_FILE' || name === 'CCC_CODEX_PICK_DIR_ID' || name === 'CCC_CODEX_RESUME_WORDS' || name === OPEN_ELSEWHERE_VAR) continue
     out[k] = env[k]
   }
   return out
@@ -846,14 +851,60 @@ function resolveRetargetCwd(resumeId, sourceCwd, currentCwd, isDirFn, platform) 
   return { cwd: sourceCwd }
 }
 
+// -- resumeWords ----------------------------------------------------
+// What the app adds to a conversation the picker resumes, on top of the
+// flags every start gets (2.1.3-beta.42: Standard, in place of the full access
+// it may have had last). From CCC_CODEX_RESUME_WORDS, a JSON list of strings;
+// none when it is absent or not such a list.
+function resumeWords(env) {
+  try {
+    const words = JSON.parse((env || {}).CCC_CODEX_RESUME_WORDS || '[]')
+    return Array.isArray(words) && words.every((w) => typeof w === 'string') ? words : []
+  } catch { return [] }
+}
+
+// -- mayHaveFullAccess ----------------------------------------------
+// Whether the conversation of this rollout may have had full access last
+// (2.1.3-beta.42: the pick then gets the app's resume words; the one reading,
+// for this list and for the app's own Resume on its Transcripts page). Its last
+// turn_context decides, or full access set after it, read from the end of the
+// file. No only where that plainly shows a sandbox: sandbox_policy (up to
+// 0.155.1) or else the permission_profile, which alone is written at 0.179.0.
+const RIGHTS_TAIL_BYTES = 4 * 1024 * 1024
+const sandboxed = (p) => (p?.sandbox_policy ? ['read-only', 'workspace-write'].includes(p.sandbox_policy.type) : p?.permission_profile?.type === 'managed' && p.permission_profile.file_system?.type === 'restricted')
+async function mayHaveFullAccess(file) {
+  let handle = null
+  try {
+    handle = await fs.promises.open(file, 'r')
+    const { size } = await handle.stat()
+    const tail = Buffer.alloc(Math.min(RIGHTS_TAIL_BYTES, size))
+    // A read can come back with part of what was asked: read on until the end is whole, else the answer is yes.
+    for (let got = 0; got < tail.length;) {
+      const { bytesRead } = await handle.read(tail, got, tail.length - got, size - tail.length + got)
+      if (bytesRead <= 0) return true
+      got += bytesRead
+    }
+    const lines = tail.toString('utf-8').split('\n')
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let record
+      try { record = JSON.parse(lines[i]) } catch { continue }
+      if (record?.type === 'turn_context') return !sandboxed(record.payload)
+      if (record?.payload?.type === 'thread_settings_applied' && !sandboxed(record.payload.thread_settings)) return true
+    }
+  } catch { /* cannot be read */ } finally {
+    if (handle) await handle.close().catch(() => {})
+  }
+  return true
+}
+
 // -- buildResumeArgs ------------------------------------------------
 // Returns argv for `codex` (or the picker's wrapping spawn).
-//   uuid != null -> ['resume', uuid, ...flags]
+//   uuid != null -> ['resume', uuid, ...words, ...flags]
 //   uuid == null -> [...flags] (fresh session)
 // The id comes from a transcript file: only a UUID resumes (WP2), anything
 // else -- an option-shaped string included -- starts a fresh session.
-function buildResumeArgs(uuid, flags) {
-  if (isResumeId(uuid)) return ['resume', uuid, ...flags]
+function buildResumeArgs(uuid, flags, words = []) {
+  if (isResumeId(uuid)) return ['resume', uuid, ...words, ...flags]
   return [...flags]
 }
 
@@ -938,7 +989,7 @@ function isResumeId(id) {
 }
 
 module.exports = {
-  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
+  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
   samePath, parseWorktrees, listWorktrees, worktreeLabelFor, displayText, buildPickerRows, loadWorkNames, readRolloutName, pickDecision, writePick, recordPick, folderIdOf, childEnv, isDirectory, resolveRetargetCwd, timeAgo,
   openElsewhereIds, fallbackNotice,
 }

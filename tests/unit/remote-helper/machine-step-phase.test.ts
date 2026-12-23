@@ -23,6 +23,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { testReach } from './reach-fixtures'
 import { provisionalRecord } from '../../../src/main/remote-helper/container'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteSessionId, stepFailureWhy, stepPtyId, type ContainerStart } from '../../../src/main/remote-helper/session'
 import { LOST_EXIT_CODE, NO_EXIT_CODE } from '../../../src/main/session-helper/helper-pty'
@@ -83,7 +84,7 @@ function rig(o: { hold?: boolean } = {}): Rig {
   const outer = machineStepLaunchSpec(MACHINE, 'true', 'sh', {}, 80, 24).spec
   const pty = new RemoteHelperPty({
     appPtyId: ID, machine: MACHINE, installId: 'f'.repeat(32), runner: ssh, spec: outer, log: (m) => logs.push(m), container,
-    step: { spec: made.spec, machine: MACHINE }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    step: { spec: made.spec, machine: MACHINE }, reach: testReach({ runner: ssh, machine: MACHINE, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   })
   let text = ''
   pty.onData((d) => { text += d })
@@ -256,7 +257,7 @@ describe('a container tab on a Windows machine: the step runs from the machine\'
     expect(() => {
       pty = new RemoteHelperPty({
         appPtyId: ID, machine: provisional, installId: 'f'.repeat(32), runner: ssh, spec: outer, log: () => {}, container,
-        step: { spec: made.spec, machine: WIN }, reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+        step: { spec: made.spec, machine: WIN }, reach: testReach({ runner: ssh, machine: WIN, installId: 'f'.repeat(32), quickMs: [10, 10] }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       })
     }).not.toThrow()
     pty?.kill()

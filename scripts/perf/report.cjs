@@ -50,6 +50,7 @@ const P = require('./lib/probes.cjs')
 const HP = require('./lib/hook-pairs.cjs')
 const { freezeCell } = require('./lib/freezes.cjs')
 const DRAW = require('./lib/drawing.cjs')
+const RS = require('./lib/restore.cjs')
 
 /** A processor's name with its whitespace squeezed. */
 const squeeze = (n) => (typeof n === 'string' ? n.replace(/\s+/g, ' ').trim() : '')
@@ -241,7 +242,7 @@ const CPU_NOTE = 'Unmarked CPU is from the sampler\'s cycle counts (QueryProcess
 /** The runs that failed, and the planned runs that never started (the grid was cut short). */
 function failedRuns(record) {
   // A cold-starts run measures starts, not windows.
-  const measured = (r) => (r.kind === 'starts' ? (r.starts || []).some((x) => x && x.figures) : r.windows && r.windows.length)
+  const measured = (r) => (r.kind === 'starts' ? (r.starts || []).some((x) => x && x.figures) : r.kind === 'restore' ? !!r.restore : r.windows && r.windows.length)
   const out = (record.runs || []).filter((r) => (r.errors && r.errors.length) || !measured(r))
     .map((r) => ({ id: r.id, n: r.n, off: r.off, windows: (r.windows || []).length, errors: r.errors || [] }))
   const ran = new Set((record.runs || []).map((r) => r.id))
@@ -448,10 +449,15 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
   const raw = new Map()
   for (const runRec of record.runs) {
     json.cleanup.push({ id: runRec.id, stopWarning: runRec.stopWarning || null, stopNote: runRec.stopNote || null, treeAtStop: runRec.treeAtStop, leftovers: runRec.leftovers || [], freezes: runRec.freezes || null })
-    if (json.probes && runRec.kind !== 'starts') json.probeSetup.push({ id: runRec.id, reactHook: runRec.reactHook || null, mainProbe: runRec.mainProbe === undefined ? null : runRec.mainProbe, bridge: runRec.bridge || null })
+    if (json.probes && runRec.kind !== 'starts' && runRec.kind !== 'restore') json.probeSetup.push({ id: runRec.id, reactHook: runRec.reactHook || null, mainProbe: runRec.mainProbe === undefined ? null : runRec.mainProbe, bridge: runRec.bridge || null })
     // The hooks off/on pairs (OPT40 PR 8): a run of its own, read for what a hook event costs; its windows are in no other table.
     if (runRec.kind === 'hooks') {
       json.hooks = HP.hooksFigures(runRec, (tag) => { const ref = runRec.windows.find((x) => x.tag === tag); return ref ? readJson(ref.file) : null })
+      continue
+    }
+    // The restore reading (2.1.3-beta.42, WAIT42 PR 7): a run of its own, read for the starts in flight, the memory peak and main's holds; no window.
+    if (runRec.kind === 'restore') {
+      if (runRec.restore) { try { const { raw, ...figures } = readJson(runRec.restore.file); json.restore = figures } catch (e) { json.restore = null; json.restoreError = e.message } }
       continue
     }
     if (runRec.kind === 'starts') {
@@ -1256,6 +1262,8 @@ function readBuild(dir, serviceMap) {
     probes: analysed.filter((j) => j.kind === 'probes'),
     drawing: analysed.filter((j) => j.kind === 'drawing').flatMap((j) => j.drawing.map((r) => ({ ...r, build: first.label || path.basename(dir) }))),
     day: analysed.filter((j) => j.kind === 'day'),
+    // The restore reading of each probes run that had one (the same run twice on one runner).
+    restore: analysed.map((j) => j.restore).filter(Boolean),
     // The probes' hooks off/on pairs, where the run had them.
     hooks: analysed.filter((j) => j.kind === 'probes' && j.hooks).map((j) => j.hooks),
     folders: subs,
@@ -1273,6 +1281,8 @@ function buildsCli(argv) {
   // A dispatch of the drawing part alone has no cell of the table for stable: its own tables stand alone.
   const drawingOnly = drawing.length > 0 && builds.every((b) => !b.probes.length && !b.day.length)
   const md = drawingOnly ? [`# What draws the window: ${builds.map((b) => b.label).join(', ')}`, '', ...(argv.includes('--quick') ? ['A quick check: the harness runs. Not to be quoted.', ''] : [])] : renderStable(builds, { quick: argv.includes('--quick') })
+  // The restore reading, build against build (WAIT42 PR 7), where a build's probes had one.
+  md.push(...RS.renderRestore(builds))
   if (drawing.length) md.push('', ...DRAW.renderDrawing(drawing))
   fs.mkdirSync(path.dirname(out), { recursive: true })
   fs.writeFileSync(out, md.join('\n') + '\n')
@@ -1304,6 +1314,7 @@ function main() {
   folders.forEach((f, i) => {
     const md = renderFolder(f.record, f.json, serviceMap, { functions, pooledWith })
     if (f.json.drawing) md.push('', ...DRAW.renderDrawing(f.json.drawing))
+    if (f.json.restore) md.push(...RS.renderRestore([{ label: f.json.label || path.basename(f.json.dir), restore: [f.json.restore] }]))
     if (i === 0 && folders.length > 1) md.push(...renderSpread(folders))
     fs.writeFileSync(path.join(f.json.dir, 'report.json'), JSON.stringify(f.json, null, 1))
     fs.writeFileSync(path.join(f.json.dir, 'report.md'), md.join('\n') + '\n')

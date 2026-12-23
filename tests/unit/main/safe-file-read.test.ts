@@ -13,6 +13,7 @@
 // mock has to be the whole file — hence a suite of its own. The mock is a
 // PASSTHROUGH: every call reaches the real filesystem, it is only observed (and,
 // for the fail-closed case, one field of one result is masked).
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import * as realFs from 'node:fs'

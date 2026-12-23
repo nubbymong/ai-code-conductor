@@ -32,6 +32,8 @@ export function inProcessFileThreads(): FileThreads {
       // A program start is never made by a unit test: refused, so the caller starts the program the way it did
       // before the file thread had the job (and the test's own stand-in for child_process answers).
       if (job.kind === 'run') return false
+      // Nor a git start (GITS42): refused, and the caller answers as for a git that said nothing, never by starting git itself.
+      if (job.kind === 'git') return false
       done(runFileJob(job))
       return true
     },

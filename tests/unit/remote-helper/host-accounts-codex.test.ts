@@ -14,6 +14,7 @@
  * - each provider's read, sign-out and Remove touch only its own folders.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createHash } from 'crypto'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -34,7 +35,10 @@ import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 import { adoptRun } from '../../../src/main/sessions/session-directory'
+import { CODEX_SETTINGS } from '../../../src/main/providers/codex/settings'
+import { _resetManagedLaunchStateForTest, accountSettingsFindingsFor, recordAccountSettingsFindings } from '../../../src/main/managed-launch-state'
 import { accountMachineState, accountStateIn } from '../../../src/shared/account-state-words'
+import { listManagedLaunchReports } from '../../../src/main/managed-launch-diagnostics'
 /** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
  *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
 const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
@@ -52,6 +56,7 @@ const MACHINE: RemoteMachineRecord = {
 } as RemoteMachineRecord
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/proj', detachable: false }
 const INSTALL = 'f'.repeat(32)
+const sha256 = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex')
 
 const WORK = 'acct-00000000000000a1'
 const SPARE = 'acct-00000000000000a2'
@@ -87,6 +92,11 @@ let ssh: FakeSsh
 let holder: FakeHolder
 let store = ''
 let sent: Array<[string, unknown]>
+/** The machine's files a `reads` exec finds, by their path under home: their bytes, or the word of one there and not taken. */
+let there: Map<string, Buffer | { skip: string }>
+/** What the next `reads` exec leaves behind it: a change made on the machine after the app read. */
+let afterRead: (() => void) | null
+let logged: string[]
 const win = { webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } }, isDestroyed: () => false }
 
 /** The `accounts` exec as the real script runs it: every folder of this
@@ -114,10 +124,19 @@ function answer(c: ExecCall): FakeAnswer {
   switch (c.script) {
     case 'accounts': return { stdout: accountsOut(c) }
     case 'account': {
-      const [, , , id, mode] = c.values
+      const [, , , id, mode, , , , name, size, held] = c.values
       if (!folders.has(id)) {
         if (mode !== 'make') return { stdout: result(n, { gone: 'yes' }) }
         folders.set(id, { kind: id.startsWith('acct-') ? 'codex' : 'claude' })
+      }
+      if (size !== 'keep') {
+        // As the script: only over the file that was read, a removal too.
+        const path = `.aicc/accounts/${id}/${name}`
+        const now = there.get(path)
+        const is = Buffer.isBuffer(now) ? sha256(now) : now ? 'other' : '-'
+        if (held !== 'any' && held !== is) return { stdout: result(n, { settings: 'changed' }) }
+        if (size === '0') there.delete(path)
+        else there.set(path, Buffer.from(c.stdin))
       }
       return { stdout: result(n, {}) }
     }
@@ -138,7 +157,18 @@ function answer(c: ExecCall): FakeAnswer {
     case 'list': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept, removed: 0, skipped: 0 })}\n` }
     case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
-    case 'reads': return { stdout: result(n, {}) }
+    case 'reads': {
+      // The exec's input: the session's folder, then one `<from> <path>` line for each read.
+      const asked = c.stdin.toString('utf8').split('\n').slice(1).filter(Boolean)
+      const found: Record<string, string> = {}
+      asked.forEach((line, i) => {
+        const f = there.get(line.slice(line.indexOf(' ') + 1))
+        if (f) found[`f${i}`] = Buffer.isBuffer(f) ? `ok ${f.toString('hex')}` : `skip ${f.skip}`
+      })
+      afterRead?.()
+      afterRead = null
+      return { stdout: result(n, found) }
+    }
     case 'files': case 'unsession': return { stdout: result(n, {}) }
     default: return { code: 1 }
   }
@@ -153,7 +183,7 @@ function plugIn(machines?: RemoteMachines): void {
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
-    log: () => {},
+    log: (line) => { logged.push(line) },
     profileSignIn: () => ({}),
   })
 }
@@ -189,6 +219,10 @@ beforeEach(() => {
   codexArchived = []
   kept = []
   sent = []
+  there = new Map()
+  afterRead = null
+  logged = []
+  _resetManagedLaunchStateForTest()
   plugIn()
 })
 afterEach(() => {
@@ -206,11 +240,11 @@ describe('a Codex tab\'s account on its machine', () => {
     expect(tabAccountId(CODEX_VIA, { providerAccountId: '../x' })).toBeUndefined()
   })
 
-  it('signed in in its own folder: the folder is brought up to date (its own config kept), then Codex starts with it as CODEX_HOME', async () => {
+  it('signed in in its own folder: the folder is brought up to date (its own config kept, with nothing of the user\'s there to bring), then Codex starts with it as CODEX_HOME', async () => {
     const id = 'codex-on-work'
     const pty = start(id, { providerAccountId: WORK })
     await until(() => launchOf() !== null)
-    expect(ssh.scripts()).toEqual(['accounts', 'field', 'account', 'hold', 'files', 'bridge'])
+    expect(ssh.scripts()).toEqual(['accounts', 'reads', 'field', 'account', 'hold', 'files', 'bridge'])
     // The read is the Codex package's: its files and the claims of auth.json.
     expect(ssh.calls[0].values.slice(5)).toEqual(['.codex/auth.json', '.codex/auth.json', 'auth.json', 'auth.json', 'tokens.id_token.email', 'tokens.id_token.chatgpt_plan_type,tokens.id_token.exp'])
     // Plan phase 5: the tab's label is the email claim of the sign-in in the
@@ -218,7 +252,7 @@ describe('a Codex tab\'s account on its machine', () => {
     const field = ssh.calls.find((c) => c.script === 'field') as ExecCall
     expect(field.values.slice(5)).toEqual([`.aicc/accounts/${WORK}/auth.json`, 'tokens.id_token.email'])
     const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
-    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep'])
+    expect(refresh.values.slice(3)).toEqual([WORK, 'refresh', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any'])
     expect(refresh.stdin.length).toBe(0)
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${WORK}`)
     expect(launchOf()?.argv).toContain('/usr/local/bin/codex')
@@ -239,12 +273,84 @@ describe('a Codex tab\'s account on its machine', () => {
     forgetRemoteHelperTab(id)
   })
 
-  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts', async () => {
+  it('a config with no account runs on the machine\'s own Codex sign-in, and reads nothing for accounts once the start-up list has read the machine', async () => {
     const id = 'codex-own'
+    await readRemoteAccounts()
+    ssh.calls.length = 0
     const pty = start(id)
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).not.toContain('accounts')
     expect(ssh.scripts()).not.toContain('account')
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // 2.1.3-beta.42 (PARI42 PR 5, D16): the header's Codex part of a tab on the machine's own sign-in is that machine's own read. A
+  // provider this computer holds no Codex account of is read neither at start-up nor after a Check, so such a tab would read Not
+  // read for ever: its start reads the machine once for it.
+  it('a config with no account, with no Codex account held here: the tab\'s start reads the machine once, so its header has the machine\'s own sign-in to draw', async () => {
+    codexHeld = []
+    const id = 'codex-own-none-held'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    await until(() => ssh.scripts().includes('accounts'))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    expect(ssh.scripts()).not.toContain('account')
+    const read = machineAccounts(MACHINE.did, [], 'codex')
+    expect(read).toMatchObject({ ok: true, provider: 'codex', own: { identity: 'machine@example.com', credentials: true } })
+    expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('a second tab of that provider on the machine reads nothing more, and a machine the start-up list read is not read again at its tab\'s start', async () => {
+    codexHeld = []
+    const first = 'codex-own-none-held-1'
+    const one = start(first)
+    await until(() => launchOf() !== null)
+    await until(() => ssh.scripts().includes('accounts'))
+    one.kill()
+    forgetRemoteHelperTab(first)
+    const second = 'codex-own-none-held-2'
+    const two = start(second)
+    await until(() => launchOf() !== null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    two.kill()
+    forgetRemoteHelperTab(second)
+    // With accounts held, the start-up list reads the machine (readRemoteAccounts), and the tab's start, finding it read, makes none of its own.
+    _resetHostAccountsForTest()
+    codexHeld = CODEX_PROFILES
+    await readRemoteAccounts()
+    expect(machineAccounts(MACHINE.did, [], 'codex').readAt, 'the start-up list read the provider: accounts held').not.toBeNull()
+    ssh.calls.length = 0
+    const third = 'codex-own-held'
+    const three = start(third)
+    await until(() => launchOf() !== null)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts()).not.toContain('accounts')
+    three.kill()
+    forgetRemoteHelperTab(third)
+  })
+
+  // 2.1.3-beta.42 (PARI42 PR 5, D16; the recheck's second NIT): a user who adds the first account of a provider while the app runs was
+  // skipped at start-up (none held then). Their tab on a machine's own sign-in must still read the machine once, as one with none held
+  // does, or its part would say Not read until a Check or the next app start.
+  it('a first account added while the app runs: a tab on the machine\'s own sign-in then reads the machine once', async () => {
+    codexHeld = []
+    await readRemoteAccounts()
+    expect(machineAccounts(MACHINE.did, [], 'codex').readAt, 'start-up skipped the provider: none held then').toBeNull()
+    codexHeld = CODEX_PROFILES
+    ssh.calls.length = 0
+    const id = 'codex-own-first-added'
+    const pty = start(id)
+    await until(() => launchOf() !== null)
+    const read = await until(() => ssh.scripts().includes('accounts'), 600).then(() => true, () => false)
+    expect(read, 'its start read the machine').toBe(true)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(ssh.scripts().filter((s) => s === 'accounts')).toHaveLength(1)
+    expect(machineAccounts(MACHINE.did, [], 'codex')).toMatchObject({ ok: true, provider: 'codex', own: { identity: 'machine@example.com', credentials: true } })
     expect(launchOf()?.env).not.toHaveProperty('CODEX_HOME')
     pty.kill()
     forgetRemoteHelperTab(id)
@@ -334,7 +440,7 @@ describe('a Codex sign-in tab', () => {
     start(id, { providerAccountId: FRESH, remoteAccountSignIn: true, shellOnly: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'settings.json', 'keep'])
+    expect(ssh.calls[0].values.slice(3)).toEqual([FRESH, 'make', '.codex', 'sessions,prompts,skills', 'AGENTS.md', 'config.toml', 'keep', 'any'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/codex', 'login', '--device-auth'])
     expect(launchOf()?.env?.CODEX_HOME).toBe(`/home/dev/.aicc/accounts/${FRESH}`)
     folders.set(FRESH, codexSignIn('fresh@example.com'))
@@ -457,5 +563,172 @@ describe('reads, sign-out and Remove, per provider', () => {
     expect(r.ok).toBe(true)
     // The Codex folder of an account no longer held is left and named once, by the Codex sign-out only.
     expect(r.message).toBe('Signed out Personal there first. Signed out Work there first. An account no longer on this computer stays signed in there: sign it out there, or end that sign-in in your ChatGPT account settings on chatgpt.com.')
+  })
+})
+
+describe('a Codex account\'s config.toml on a machine: that machine\'s own settings reach it (ADR-068, #846)', () => {
+  const THEIRS = '.codex/config.toml'
+  const MINE = `.aicc/accounts/${WORK}/config.toml`
+  const file = (text: string): Buffer => Buffer.from(text, 'utf8')
+  const written = (): string | null => { const f = there.get(MINE); return Buffer.isBuffer(f) ? f.toString('utf8') : null }
+  const account = (): ExecCall => ssh.calls.find((c) => c.script === 'account') as ExecCall
+  /** A tab on the Work account, started to its launch; what was sent of the settings file: its size word and what it must still be. */
+  async function run(id: string, host = SSH_TAB.host): Promise<string[]> {
+    const pty = start(id, { providerAccountId: WORK, ssh: { ...SSH_TAB, host } })
+    await until(() => launchOf() !== null)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+    return account().values.slice(9)
+  }
+
+  it('reads both files of that machine and writes the account\'s with what it did not set itself, then starts', async () => {
+    there.set(THEIRS, file('model = "o3"\n'))
+    const [size, held] = await run('codex-brings')
+    expect(ssh.scripts().filter((s) => s === 'reads')).toHaveLength(1)
+    expect(ssh.calls.find((c) => c.script === 'reads')!.stdin.toString('utf8').split('\n').slice(1, -1)).toEqual([`home ${THEIRS}`, `home ${MINE}`])
+    expect(held).toBe('-')
+    expect(size).toBe(String(account().stdin.length))
+    expect(written()).toContain('model = "o3"')
+    expect(logged.some((l) => l.includes(`config.toml of ${WORK} on rocky.lan updated: brought model`))).toBe(true)
+    expect(accountSettingsFindingsFor(WORK)).toBeNull()
+  })
+
+  it('the account\'s own value wins, and the file it was read as is named by the SHA-256 of its bytes, its byte-order mark included', async () => {
+    const mine = file('\uFEFFmodel = "mine"\n')
+    there.set(MINE, mine)
+    there.set(THEIRS, file('model = "o3"\nhide_agent_reasoning = true\n'))
+    const [, held] = await run('codex-own-wins')
+    expect(held).toBe(sha256(mine))
+    expect(held).not.toBe(sha256(mine.toString('utf8').slice(1)))
+    expect(written()).toContain('model = "mine"')
+    expect(written()).not.toContain('"o3"')
+    expect(written()).toContain('hide_agent_reasoning = true')
+    expect(written()!.startsWith('\uFEFF')).toBe(true)
+  })
+
+  it('a start that changes nothing writes nothing', async () => {
+    there.set(THEIRS, file('model = "o3"\n'))
+    there.set(MINE, file(CODEX_SETTINGS.compose('model = "o3"\n', null).text!))
+    expect(await run('codex-same')).toEqual(['keep', 'any'])
+  })
+
+  it('a file there and not taken is not read as none: nothing is written, the Accounts page says it of that machine, the tab starts', async () => {
+    const held = file('model = "brought-before"\n')
+    there.set(MINE, held)
+    there.set(THEIRS, { skip: 'size' })
+    expect(await run('codex-too-large')).toEqual(['keep', 'any'])
+    expect(there.get(MINE)).toEqual(held)
+    expect(accountSettingsFindingsFor(WORK)?.findings).toMatchObject([{ id: 'settings-copy-refused', detail: 'Your own Codex settings on Rocky (dev@rocky.lan:22) are larger than 128 KB, so nothing from them was added at this start.' }])
+    there.set(THEIRS, file('model = "o3"\n'))
+    there.set(MINE, { skip: 'mode' })
+    ssh.calls.length = 0
+    expect(await run('codex-unreadable')).toEqual(['keep', 'any'])
+    expect(accountSettingsFindingsFor(WORK)?.findings[0].detail).toBe('This account\'s Codex settings on Rocky (dev@rocky.lan:22) could not be read, so your own settings were not added.')
+    expect(logged.some((l) => l.includes('this account\'s config.toml could not be read (mode), so nothing was brought'))).toBe(true)
+  })
+
+  it('a broken file of the user\'s writes nothing: fixed words and its line, never its text; a later good start clears the line', async () => {
+    there.set(THEIRS, file('model = "o3"\nstandInKey = "standInValue" oops\n'))
+    expect(await run('codex-broken')).toEqual(['keep', 'any'])
+    expect(accountSettingsFindingsFor(WORK)?.findings[0].detail).toBe('Line 2 of your own Codex settings on Rocky (dev@rocky.lan:22) could not be read, so nothing from them was added at this start.')
+    expect(logged.join('\n')).not.toContain('standIn')
+    there.set(THEIRS, file('model = "o3"\n'))
+    ssh.calls.length = 0
+    await run('codex-mended')
+    expect(accountSettingsFindingsFor(WORK)).toBeNull()
+  })
+
+  it('a good start on a machine does not take away the line a start on this computer left', async () => {
+    recordAccountSettingsFindings(WORK, [{ id: 'settings-copy-refused', severity: 'warning', title: 'here', detail: 'here', action: 'here' }])
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-here-kept')
+    expect(accountSettingsFindingsFor(WORK)?.findings[0].title).toBe('here')
+  })
+
+  it('each place keeps its own line: bad on two machines and good on the second leaves the first one\'s; this computer beside them; the newest first', async () => {
+    const studio = { ...MACHINE, did: 'fedcba98765432100123456789abcdef', host: 'studio.lan', label: 'Studio' } as RemoteMachineRecord
+    const both = [MACHINE, studio]
+    plugIn({ findByTarget: (t: { host: string }) => both.find((m) => m.host === t.host), get: (did: string) => both.find((m) => m.did === did), list: () => both, installId: () => INSTALL } as unknown as RemoteMachines)
+    const details = (): string[] => (accountSettingsFindingsFor(WORK)?.findings ?? []).map((f) => f.detail)
+    const on = (place: string): string => `Line 2 of your own Codex settings on ${place} could not be read, so nothing from them was added at this start.`
+    const rocky = on('Rocky (dev@rocky.lan:22)')
+    const second = on('Studio (dev@studio.lan:22)')
+    const broken = file('a = 1\noops\n')
+    there.set(THEIRS, broken)
+    await run('codex-first-machine')
+    await run('codex-second-machine', studio.host)
+    expect(details()).toEqual([second, rocky])
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-second-mended', studio.host)
+    expect(details()).toEqual([rocky])
+    // A line a start on this computer left stands beside a machine's, and each goes only by a start in its own place.
+    recordAccountSettingsFindings(WORK, [{ id: 'settings-copy-refused', severity: 'warning', title: 'here', detail: 'here', action: 'here' }])
+    expect(details()).toEqual(['here', rocky])
+    there.set(THEIRS, broken)
+    await run('codex-second-again', studio.host)
+    expect(listManagedLaunchReports(WORK)[0].preflight.findings.map((f) => f.detail)).toEqual([second, 'here', rocky])
+    recordAccountSettingsFindings(WORK, [])
+    expect(details()).toEqual([second, rocky])
+  })
+
+  it('a refusal is said in the log once for each machine and account: again only after a start there that took the files', async () => {
+    const studio = { ...MACHINE, did: 'fedcba98765432100123456789abcdef', host: 'studio.lan', label: 'Studio' } as RemoteMachineRecord
+    const both = [MACHINE, studio]
+    plugIn({ findByTarget: (t: { host: string }) => both.find((m) => m.host === t.host), get: (did: string) => both.find((m) => m.did === did), list: () => both, installId: () => INSTALL } as unknown as RemoteMachines)
+    const said = (host: string): number => logged.filter((l) => l.includes(`config.toml of ${WORK} on ${host}: your own Codex settings could not be read at line 3, so nothing was taken`)).length
+    const broken = file('a = 1\nb = 2\noops\n')
+    there.set(THEIRS, broken)
+    await run('codex-said-first')
+    await run('codex-said-second')
+    expect(said('rocky.lan')).toBe(1)
+    await run('codex-said-studio', studio.host)
+    expect(said('studio.lan')).toBe(1)
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-said-mended')
+    there.set(THEIRS, broken)
+    await run('codex-said-again')
+    await run('codex-said-studio-again', studio.host)
+    expect([said('rocky.lan'), said('studio.lan')]).toEqual([2, 1])
+  })
+
+  it('a part that throws while composing is a refusal with fixed words, never its own message', async () => {
+    const throwing: RemoteAccounts = { ...CODEX_VIA, settings: { ...CODEX_SETTINGS, compose: () => { throw new Error('could not parse near SECRETVALUE') } } }
+    registerProvider({ ...base, id: 'codex', displayName: 'Codex', remoteLaunch: { ...codexRemoteLaunch, accounts: () => throwing } } as unknown as SessionProvider)
+    there.set(THEIRS, file('model = "o3"\n'))
+    expect(await run('codex-throws')).toEqual(['keep', 'any'])
+    expect(logged.some((l) => l.includes('your own config.toml could not be read, so nothing was brought'))).toBe(true)
+    expect(logged.join('\n')).not.toContain('SECRETVALUE')
+  })
+
+  it('a file that changed after it was read is left as it is, one line says so, and the tab starts', async () => {
+    there.set(THEIRS, file('model = "o3"\n'))
+    there.set(MINE, file('a = 1\n'))
+    afterRead = () => { there.set(MINE, file('a = 2\n')) }
+    const [, held] = await run('codex-changed')
+    expect(held).toBe(sha256('a = 1\n'))
+    expect(written()).toBe('a = 2\n')
+    expect(logged.filter((l) => l.includes(`config.toml of ${WORK} on rocky.lan was not written`))).toHaveLength(1)
+    expect(logged.some((l) => l.includes('updated:'))).toBe(false)
+  })
+
+  it('the account\'s switch counts there too: with the tools turned off none of them comes along', async () => {
+    codexHeld = [{ id: WORK, name: 'Work', settingsLeftOut: ['tools'] }]
+    there.set(THEIRS, file('model = "o3"\n[mcp_servers.standin]\ncommand = "stand-in"\n'))
+    await run('codex-no-tools')
+    expect(written()).toContain('model = "o3"')
+    expect(written()).not.toContain('mcp_servers')
+    codexHeld = CODEX_PROFILES
+    ssh.calls.length = 0
+    await run('codex-tools')
+    expect(written()).toContain('[mcp_servers.standin]')
+  })
+
+  it('a helper installed there from an earlier build changes nothing: the script that writes is sent by the app at each start', async () => {
+    const older = { ...MACHINE, helper: { ...MACHINE.helper, version: '0.0.1', folder: `0.0.1-${SHA.slice(0, 12)}` } } as RemoteMachineRecord
+    plugIn({ findByTarget: () => older, get: () => older, list: () => [older], installId: () => INSTALL } as unknown as RemoteMachines)
+    there.set(THEIRS, file('model = "o3"\n'))
+    await run('codex-older-helper')
+    expect(account().values).toHaveLength(11)
+    expect(written()).toContain('model = "o3"')
   })
 })

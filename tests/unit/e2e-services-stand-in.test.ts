@@ -88,7 +88,7 @@ describe('the stubborn stand-in draws a Claude Code screen with a turn running a
 // Tell again, idle + 2 background tasks) whose layout it measures and shoots. The stubborn stand-in takes the closing note (in whatever
 // chunks it comes) and draws Claude Code idle with the same two background tasks, once; an exit key draws nothing (it stays stubborn).
 const ESC = String.fromCharCode(27)
-const NOTE = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+const NOTE = 'Closing soon: stop background agents and commands, write a resume prompt, then say ready.'
 const CLEAR = `${ESC}[2J${ESC}[H`
 
 describe('the stubborn stand-in takes the close dialog\'s Tell (QWARN40 round 2)', () => {

@@ -33,6 +33,14 @@
  *   "Review 1 not delivered" with "app restarted", Send again and More, and
  *   its needs-you icon beats. Its column is measured against the first tab's.
  * - Motion off: the same info toast is in place at once, no rise.
+ * - Nobody signed in there (2.1.3-beta.42, MACP41 stage 9): a third tab, on
+ *   another machine, is restored (the host name resolves nowhere, and main has
+ *   no added machine for it, so nothing is run). Main's answers for the
+ *   machine list and for a picture press are stand-ins: a Mac nobody is signed
+ *   into, and the outcome `signed-out`. The real Alt+V raises the real notice
+ *   with its button, Open Machines, and pressing it shows the real Machines
+ *   page with that Mac's bar at Setup and the Image paste row lit once. Shot
+ *   dark and light: the notice, and the page it opens.
  *
  * Disconnected cannot be raised by a real notice here: it needs a terminal
  * held by the session helper that is lost twice within a minute, which this
@@ -41,8 +49,10 @@
  * draws its giver through the real toast).
  *
  * Each measurement is printed as one `[tab-toast]` line and kept in
- * tab-toast-readings.json; the shots tab-toast-info.png, tab-toast-review.png
- * and tab-toast-disconnected.png go to TAB_TOAST_E2E_OUT (default
+ * tab-toast-readings.json; the shots tab-toast-info.png, tab-toast-review.png,
+ * tab-toast-disconnected.png, tab-toast-signed-out.png,
+ * tab-toast-signed-out-light.png, tab-toast-machines-page.png and
+ * tab-toast-machines-page-light.png go to TAB_TOAST_E2E_OUT (default
  * test-results/tab-toast). A native pane (a WebContentsView) is not in the
  * page's DOM or its shots, so what it is told is pinned where it is decided
  * (tests/unit/renderer/webview-pane-toast-band.test.tsx).
@@ -61,6 +71,23 @@ const OUT = process.env.TAB_TOAST_E2E_OUT ?? path.resolve(__dirname, '../../test
 const SETTLE_MS = 400
 const TAB_1 = 'toast-e2e-1'
 const TAB_2 = 'toast-e2e-2'
+/** A tab on another machine (a Mac whose name resolves nowhere). */
+const TAB_3 = 'toast-e2e-3'
+const MAC_HOST = 'mac-studio.invalid'
+const MAC_DID = 'e'.repeat(32)
+/** The sentence main gives the outcome `signed-out` (shared/clipboard-paste.ts PASTE_NOTES). */
+const SIGNED_OUT_NOTE = 'Image paste needs this account signed in on that machine\'s own screen.'
+/** What main answers to machines:remote:state: one Mac nobody is signed into (and that sleeps when idle). */
+const macState = (): Record<string, unknown> => ({
+  available: true,
+  bundled: { ok: true, version: '0.4.1', files: [] },
+  candidates: [],
+  machines: [{
+    did: MAC_DID, kind: 'macos', os: 'macOS 27.2', arch: 'arm64', reachable: true, label: 'mac-studio', name: 'mac-studio', target: `dev@${MAC_HOST}:22`, checked: true,
+    lastCheck: { at: Date.now(), ok: true }, hostName: 'mac-studio', customName: false, helperVersion: '0.4.1', inUse: 0,
+    setup: { system: 'mac', desktop: 'missing', sleep: 'missing', sleepSeconds: 600 },
+  }],
+})
 /** The seeded decision: review R1 of a canvas, for the second tab. */
 const CANVAS = 'toaste2ecanvas'
 const REVIEW_LINE = `Review R1 · 2 notes · canvas ${CANVAS}`
@@ -112,9 +139,15 @@ function installStandIn(dir: string): string {
 function seed(dataDir: string): void {
   const work = path.join(dataDir, 'work')
   fs.mkdirSync(work, { recursive: true })
-  const sessions = [TAB_1, TAB_2].map((id, i) => ({
-    id, label: `Toast ${i + 1}`, workingDirectory: work, color: i === 0 ? '#89b4fa' : '#a6e3a1', sessionType: 'local', provider: 'claude',
-  }))
+  const sessions = [
+    ...[TAB_1, TAB_2].map((id, i) => ({
+      id, label: `Toast ${i + 1}`, workingDirectory: work, color: i === 0 ? '#89b4fa' : '#a6e3a1', sessionType: 'local', provider: 'claude',
+    })),
+    {
+      id: TAB_3, label: 'Toast 3', workingDirectory: '~/work', color: '#f9e2af', sessionType: 'ssh', provider: 'claude',
+      sshConfig: { host: MAC_HOST, port: 22, username: 'dev', remotePath: '~/work' },
+    },
+  ]
   const config = path.join(dataDir, 'resources', 'CONFIG')
   fs.mkdirSync(config, { recursive: true })
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB_1, savedAt: Date.now() }, null, 2))
@@ -395,5 +428,72 @@ test.describe('A tab\'s notice is its toast', () => {
     await page().locator('[data-testid="tab-toast"]').evaluate((el) => { el.style.visibility = 'hidden' })
     await shot(b, 'tab-toast-disconnected.png')
     await page().evaluate(() => document.getElementById('tab-toast-probe')?.remove())
+  })
+
+  test('Nobody signed in there: the real notice with Open Machines, then the Machines page at that Mac\'s Setup, Image paste lit once (dark and light)', async () => {
+    test.setTimeout(60_000)
+    // The probe test hid the real toast for its shot.
+    await page().evaluate(() => document.querySelectorAll<HTMLElement>('[data-testid="tab-toast"]').forEach((el) => el.style.removeProperty('visibility')))
+    await ctx!.app.evaluate(({ ipcMain }, [state, note]) => {
+      ipcMain.removeHandler('machines:remote:state')
+      ipcMain.handle('machines:remote:state', () => state)
+      ipcMain.removeHandler('paste:imageKey')
+      ipcMain.handle('paste:imageKey', () => ({ outcome: 'not-pasted', reason: 'signed-out', note }))
+    }, [macState(), SIGNED_OUT_NOTE] as const)
+    // The Machines page reads the stand-in's list (the app keeps it), then is closed.
+    await page().locator('aside [data-tour="nav-machines"]').click()
+    const machinesTab = page().locator('[data-testid="tab-pages"] [data-testid="page-tab"][data-page="machines"]')
+    await expect(machinesTab).toHaveAttribute('aria-current', 'page', { timeout: 15_000 })
+    await page().waitForTimeout(1_500)
+    await page().keyboard.press('Control+w')
+    // Whatever this computer's own motion setting is, the light runs here.
+    await page().emulateMedia({ reducedMotion: 'no-preference' })
+    await showTab(TAB_3)
+    // What main says of a tab whose machine was never added comes first; the press's notice then stands in front of it.
+    await page().waitForTimeout(3_000)
+    // Alt+V with the focus outside the terminal (inside it, the terminal's own handler takes the key).
+    await page().evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page().keyboard.press('Alt+KeyV')
+    await expect(page().getByTestId('tab-toast-text')).toHaveText('Nobody signed in there', { timeout: 15_000 })
+    await expect(page().getByTestId('tab-toast-action')).toHaveText('Open Machines')
+    // The pointer on its words holds its time for the shots.
+    await page().getByTestId('tab-toast-text').hover()
+    await page().waitForTimeout(SETTLE_MS)
+    const cap = (await page().getByTestId('tab-toast-actions').boundingBox())!
+    record('signed-out', { toast: await toastBox(), cap })
+    expect(Math.abs(cap.height - 20)).toBeLessThan(0.5)
+    const was = await page().evaluate(() => document.documentElement.dataset.theme ?? 'dark')
+    // The theme's own colour changes run for a moment: a shot waits for them to end.
+    const theme = async (t: string) => {
+      await page().evaluate((v) => { document.documentElement.dataset.theme = v }, t)
+      await page().waitForTimeout(1_200)
+    }
+    const whole = (file: string) => page().screenshot({ path: path.join(OUT, file) })
+    await theme('dark')
+    await whole('tab-toast-signed-out.png')
+    await theme('light')
+    await whole('tab-toast-signed-out-light.png')
+    await theme('dark')
+    // The row's one run is held at its first frame for the shots, so no shot races it.
+    const held = await page().addStyleTag({ content: '.su-need[data-arrived] { animation-play-state: paused !important; }' })
+    await page().getByTestId('tab-toast-action').click()
+    await expect(page().getByTestId('machines-bar-title')).toContainText('mac-studio', { timeout: 15_000 })
+    const lit = page().locator('[data-testid="machines-bar-setup-row"][data-arrived]')
+    await expect(lit).toHaveAttribute('data-need', 'mac.image-paste', { timeout: 15_000 })
+    await expect(page().getByTestId('machines-bar-setup-title')).toBeFocused()
+    const tint = await lit.evaluate((el) => getComputedStyle(el).backgroundColor)
+    record('machines-lit', { dark: tint })
+    expect(tint).not.toBe('rgba(0, 0, 0, 0)')
+    await page().mouse.move(5, 5)
+    // The words of the row stand clear of the light's edge.
+    const [edge, words] = [(await lit.boundingBox())!, (await lit.getByTestId('machines-bar-setup-name').boundingBox())!]
+    expect(words.x - edge.x).toBeGreaterThanOrEqual(6)
+    await whole('tab-toast-machines-page.png')
+    await theme('light')
+    await whole('tab-toast-machines-page-light.png')
+    await theme(was)
+    await held.evaluate((el) => (el as Element).remove())
+    // Its one run over: the row is as every other row, and nothing lights it again.
+    await expect(page().locator('[data-testid="machines-bar-setup-row"][data-arrived]')).toHaveCount(0, { timeout: 10_000 })
   })
 })

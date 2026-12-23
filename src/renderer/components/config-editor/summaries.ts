@@ -75,7 +75,7 @@ function session(d: Draft): LinePart[] {
   // Persistent is the default on a machine: the line says it only when it is off.
   if (rows.has('session-persistent') && !persistent(d).on) out.push(['Persistent off'])
   if (d.multi) out.push([`Multi spawn ×${copiesShown(d)}`])
-  if (rows.has('session-logs') && v) out.push([v.logging ? 'logs indexed' : 'logs off'])
+  if (rows.has('session-logs') && v) out.push([v.logging ? 'transcripts indexed' : 'transcripts off'])
   if (rows.has('session-auto-memory') && v && !v.autoMemory) out.push(['auto memory off'])
   if (d.pinned) out.push(['Quick Start pin'])
   return out.length ? out : [['Default']]

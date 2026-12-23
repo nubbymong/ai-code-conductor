@@ -6,7 +6,7 @@
 // auth/realm operations). Only the composition root (`../compose.ts`)
 // registers packages; this module imports no concrete provider.
 import type {
-  ProviderId, RealmEnvPatch, SanitizedManagedSettings, ManagedLaunchPreflightInput, ManagedLaunchPreflight,
+  ProviderId, RealmEnvPatch, ManagedLaunchPreflightInput, ManagedLaunchPreflight,
 } from '../../../shared/providers'
 import {
   PROVIDER_IDS, isProviderId, isCapabilityPlatform, resolveCapability, missingCapabilityKeys, applyRealmEnvPatch,
@@ -14,7 +14,7 @@ import {
 } from '../../../shared/providers'
 import type { CapabilityKey, CapabilityPlatform, CapabilityResolution, ScopedCapabilityKey } from '../../../shared/providers'
 import type { SessionProvider } from '../types'
-import type { ProviderPackage } from './package'
+import type { ProviderPackage, ProviderSettingsPart } from './package'
 
 const sessions = new Map<ProviderId, SessionProvider>()
 const packages = new Map<ProviderId, ProviderPackage>()
@@ -73,6 +73,9 @@ export function providerMembers<K extends OptionalProviderMethod>(members: reado
   return out
 }
 
+/** A file or folder name of one part, never `.` or `..`: what a settings part names is joined onto a home. */
+const PLAIN_PART_NAME = /^(?!\.\.?$)[A-Za-z0-9._-]{1,128}$/
+
 /** A package's saved-prices file name: a plain lower-case .json name, no
  *  separator and no leading dot. Tokenomics joins it onto the app's config
  *  folder to read and to write the day's copy, so a name that is not plain
@@ -101,9 +104,23 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
   if (ml !== undefined) {
     if (typeof ml !== 'object' || ml === null) return 'managedLaunch must be an object when present'
     if (typeof ml.minimumCliVersion !== 'string' || !ml.minimumCliVersion) return 'managedLaunch.minimumCliVersion must be declared'
-    for (const fn of ['sanitizeManagedSettings', 'preflight', 'authoritySettingsKeys'] as const) {
+    for (const fn of ['preflight', 'authoritySettingsKeys'] as const) {
       if (typeof ml[fn] !== 'function') return `managedLaunch.${fn}() must be a function`
     }
+  }
+  const st = pkg.settings
+  if (st !== undefined) {
+    if (typeof st !== 'object' || st === null) return 'settings must be an object when present'
+    if (typeof st.file !== 'string' || !PLAIN_PART_NAME.test(st.file)) return 'settings.file must be a plain file name'
+    if (st.accountFolder !== '' && (typeof st.accountFolder !== 'string' || !PLAIN_PART_NAME.test(st.accountFolder))) return 'settings.accountFolder must be empty or a plain folder name'
+    if (typeof st.whole !== 'boolean') return 'settings.whole must be true or false'
+    const ins: unknown = st.instructions
+    if (ins !== undefined && ins !== null) {
+      const { file, readFirst } = (typeof ins === 'object' ? ins : {}) as { file?: unknown; readFirst?: unknown }
+      if (typeof file !== 'string' || !PLAIN_PART_NAME.test(file)) return 'settings.instructions must be null or name a plain file'
+      if (readFirst !== undefined && (!Array.isArray(readFirst) || !readFirst.every((n) => typeof n === 'string' && PLAIN_PART_NAME.test(n)))) return 'settings.instructions.readFirst must be plain file names'
+    }
+    if (typeof st.compose !== 'function') return 'settings.compose() must be a function'
   }
   const rf = pkg.realmFolders
   if (rf !== undefined) {
@@ -234,21 +251,10 @@ export function ambientAuthVariablesForProvider(id: ProviderId): readonly string
   return [...getProviderPackage(id).ambientAuthVariables]
 }
 
-/** Sanitise a settings file the app writes into a managed realm.
- *
- *  FAILS CLOSED on an UNREGISTERED provider. The distinction matters and is
- *  not pedantry: "registered, and declares no sanitiser" is a provider saying
- *  it has no app-owned settings file, so the text passes through. "Not
- *  registered" means the composition root has not run, which is a boot-order
- *  fault -- and passing the text through there would write an UNSANITISED
- *  settings file into a managed realm, the exact hole this slice closes. The
- *  caller must not write anything when `text` is null. */
-export function sanitizeManagedSettingsFor(id: ProviderId, raw: string): SanitizedManagedSettings {
-  const pkg = tryGetProviderPackage(id)
-  if (!pkg) {
-    return { text: null, removed: [], refused: `provider package "${id}" is not registered, so its settings sanitiser is unavailable` }
-  }
-  return pkg.managedLaunch ? pkg.managedLaunch.sanitizeManagedSettings(raw) : { text: raw, removed: [] }
+/** A provider's settings part (ADR-068), or undefined when it declares none or is not registered. A caller with none
+ *  writes nothing into an account: passing the user's file through unread would be the hole the part closes. */
+export function settingsPartFor(id: ProviderId): ProviderSettingsPart | undefined {
+  return tryGetProviderPackage(id)?.settings
 }
 
 /** The authority-bearing keys a settings payload contains, for a file the app
@@ -256,8 +262,7 @@ export function sanitizeManagedSettingsFor(id: ProviderId, raw: string): Sanitiz
  *
  *  NULL when there is nobody to ask -- the provider is not registered, or
  *  declares no managed-launch hardening. That is deliberately distinct from an
- *  empty list, for the same reason `sanitizeManagedSettingsFor` separates the
- *  two: an unregistered provider is a boot-order fault, and reporting it as
+ *  empty list: an unregistered provider is a boot-order fault, and reporting it as
  *  "this project carries no authority settings" would be an answer the data
  *  does not support (adversarial re-attack, MINOR). */
 export function authoritySettingsKeysFor(id: ProviderId, raw: string): readonly string[] | null {

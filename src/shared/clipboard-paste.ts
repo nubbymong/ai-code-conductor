@@ -12,6 +12,7 @@
  * was deleted in 2.1.3-beta.22, with its answers.
  */
 import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
+import { PICTURE_ROWS, PASTE_MAY_BE_SENT_WHY } from './picture-words'
 
 /** The renderer's report of one press (paste:imageKey). It carries no
  *  clipboard content and no path: main reads the clipboard itself. */
@@ -64,6 +65,10 @@ export type PasteNotPastedReason =
   | 'not-available'
   /** The session has no terminal, or its run ended. */
   | 'session-gone'
+  /** Lane MACP41: nobody is signed in at the machine's own screen (a picture needs the account's pasteboard). */
+  | 'signed-out'
+  /** Lane MACP41: another image held the machine's one turn for a picture for the whole wait. */
+  | 'machine-busy'
 
 /** Main's answer to one press, and to Snap's capture. */
 export type PasteKeyResult =
@@ -73,8 +78,10 @@ export type PasteKeyResult =
   /** The key went, the placeholder showed, then the sentence and Enter. */
   | { outcome: 'sent' }
   /** Nothing was pasted, or the picture is at the prompt and was not sent:
-   *  `note` is the paste hint's line. */
-  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string }
+   *  `note` is the paste hint's line. `why` (2.1.3-beta.42, #869): there only
+   *  where the door could not read the prompt to the end, so the picture may
+   *  be at it or sent with it. */
+  | { outcome: 'not-pasted'; reason: PasteNotPastedReason; note: string; why?: typeof PASTE_MAY_BE_SENT_WHY }
 
 /** What Snap's capture answers once it has a picture (plan 2.1.5): a token
  *  for the picture main keeps, never its path. The renderer then reports the
@@ -97,12 +104,18 @@ export const PASTE_SENTENCE = 'I just pasted an image, please view it.'
 export const SNAP_RECTANGLE_SENTENCE = 'I just snapped a region of my screen, please view it.'
 export const SNAP_WINDOW_SENTENCE = 'I just captured a window from my screen, please view it.'
 
+/** The most a copied image file may be, in bytes (a format-preserving copy skips the bitmap path's clamp): 10 MB,
+ *  for a paste into any tab. A picture into a tab on another machine may be 20 MB (session-helper/protocol.ts
+ *  PASTE_PICTURE_MAX), whichever it is: the "too large" row's hint reads its limit from the sentence, and each
+ *  sentence reads its limit from its own constant. */
+export const PASTE_COPIED_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+
 /** The paste hint's lines (ADR-032 decision 6: what a CLI does not take is
  *  reported, never typed; no path), as Windows and Linux name the image paste
  *  key (Alt+V); noteForPlatform gives a Mac's spelling. */
 export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
   'no-picture': 'No image in clipboard: copy an image or an image file, then press Alt+V.',
-  'too-large': 'Image too large to paste (max 10 MB).',
+  'too-large': `Image too large to paste (max ${PASTE_COPIED_IMAGE_MAX_BYTES / (1024 * 1024)} MB).`,
   'no-placeholder': 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.',
   'sentence-not-sent': 'The picture is at the prompt and was not sent. Press Enter in the session to send it.',
   'prompt-on-screen': 'The session is asking a question, so the picture was not sent. Answer the question in the session first; the picture may still be at its prompt.',
@@ -112,6 +125,8 @@ export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
   'not-written': 'The picture could not be put on the clipboard, so nothing was pasted.',
   'not-available': 'Image paste into this session is not available yet.',
   'session-gone': 'This session is not running, so nothing was pasted.',
+  'signed-out': PICTURE_ROWS['signed-out'].note,
+  'machine-busy': PICTURE_ROWS['machine-busy'].note,
 }
 
 /** The image paste key as the paste hint names it on `platform`: Option+V on
@@ -137,20 +152,8 @@ export function withNotSeenWhy(note: string, why: string | undefined): string {
   return `${note} The app could not see it because ${CLAUDE_NOT_READY_WORDS[why as keyof typeof CLAUDE_NOT_READY_WORDS]}.`
 }
 
-/** 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08):
- *  the word a clipboard paste's door answers with its `no-placeholder` when no
- *  new placeholder was seen but the session's prompt may have been sent after
- *  the key, so the picture may have gone with it: the prompt's pictures fell
- *  below the count it started from (a prompt sent reads empty), the
- *  session's UserPromptSubmit hook sent a prompt after the key (its text is
- *  not known to carry the placeholder), or the count it started from, read
- *  only after the key, already held a picture that may be the new one, or
- *  the prompt could not be read for part of the wait after the key (a turn's
- *  output under it, a failed read, never a question up) and was read again
- *  before the wait ended with no new picture, so a send inside that blind
- *  run was not seen. A plain word, as the door's `why` is (providers/types.ts
- *  RunScreenClipboardResult); not one of the screen's why words. */
-export const PASTE_MAY_BE_SENT_WHY = 'may-be-sent'
+/** The door's word for a picture that may be at the prompt all the same (picture-words.ts, where every package may import it). */
+export { PASTE_MAY_BE_SENT_WHY }
 
 /** 2.1.3-beta.31 (lane L7f): the paste hint's line for a picture the app
  *  cannot tell was not shown (its prompt may have been sent, or could not be
@@ -196,5 +199,7 @@ export function notSeenNote(notShown: string, maySent: string, why: string | und
 /** A result that pasted nothing, with its hint line; for a picture not
  *  shown, why, when the door said (notSeenNote). */
 export function notPasted(reason: PasteNotPastedReason, why?: string): PasteKeyResult {
-  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? notSeenNote(PASTE_NOTES[reason], PASTE_MAY_BE_SENT_NOTE, why) : PASTE_NOTES[reason] }
+  if (reason !== 'no-placeholder') return { outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] }
+  const note = notSeenNote(PASTE_NOTES[reason], PASTE_MAY_BE_SENT_NOTE, why)
+  return why === PASTE_MAY_BE_SENT_WHY ? { outcome: 'not-pasted', reason, note, why } : { outcome: 'not-pasted', reason, note }
 }

@@ -119,7 +119,7 @@ export function MachinesMoveStep({ onNext, isLast }: { onNext: () => void; isLas
     }
     else if (r.kind === 'needsSudo') setLeft((ls) => withLeft(ls, sessionId, { state: 'needsSudo', command: r.command }))
     else if (r.kind === 'notReached') setLeft((ls) => withLeft(ls, sessionId, { state: 'notReached', why: r.why }))
-    // Nothing ran on the machine (moved, refused): no reach was tried, so neither Not reachable nor End again.
+    // Nothing ran on the machine (moved, refused): no reach was tried, so neither Unreachable nor End again.
     else setLeft((ls) => withLeft(ls, sessionId, { state: 'unavailable' }))
   }
 

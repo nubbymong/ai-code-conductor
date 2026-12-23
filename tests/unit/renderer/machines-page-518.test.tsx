@@ -132,11 +132,11 @@ describe('section 3.4, the spots of the page', () => {
     expect(visible($('machines-bar-needs-check'))).toBe('Needs Check Helper file differs from this build Check')
   })
 
-  it('Not reachable at the top of the bar: Not reachable, Last seen and its time, Check', async () => {
+  it('Unreachable at the top of the bar: Unreachable, Last seen and its time, Check', async () => {
     install({ remote: remoteState([{ ...ONE, reachable: false, lastSeen: new Date(2026, 11, 8, 8, 15).getTime() }]) })
     await mount(page())
     await openRemote()
-    expect(visible($('machines-bar-needs-check'))).toMatch(/^Not reachable Last seen \S.* Check$/)
+    expect(visible($('machines-bar-needs-check'))).toMatch(/^Unreachable Last seen \S.* Check$/)
     expect($('machines-bar-needs-check-line')?.querySelector('[data-copy="data"]')).toBeTruthy()
   })
 
@@ -182,7 +182,7 @@ describe('section 3.4, the spots of the page', () => {
     await openRemote()
     await click(await pick($('machines-bar-menu'), 'remove'))
     await click($('machines-remove-question-confirm'))
-    expect(visible($('machines-remove-question'))).toBe('Not reachable: its helper stays there Remove anyway Keep it')
+    expect(visible($('machines-remove-question'))).toBe('Unreachable: its helper stays there Remove anyway Keep it')
   })
 
   it('Sign out for the machine\'s own sign-in: the row reads Machine\'s own; "Sign out <account>?", Sign out, Keep it', async () => {

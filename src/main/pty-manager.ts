@@ -3,12 +3,12 @@ import * as pty from 'node-pty'
 import { runChunkedWrite, WRITE_CHUNK_SIZE } from './pty-chunked-write'
 import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
-
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
-import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
+import { exitAllCounted, type QuitProgress } from './sessions/quit-count'
+import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys, typeFirstCommand } from './session-input'
 
 import * as os from 'os'
 
@@ -66,10 +66,10 @@ import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
-
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { questionScreenKey } from './question-watch'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
 import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
@@ -1430,7 +1430,7 @@ function spawnPtyResolved(
     codexOptions?: {
       model?: string
       reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-      permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+      permissionsPreset: import('../shared/types').CodexPermissionsPreset
       /** P3.11 (row 62): the IPC schema checks it; buildCodexSpawn again. */
       extraArgs?: string
     }
@@ -2162,7 +2162,7 @@ setLaunchBindingPorts({
  *  this module. */
 const localLaunchCore: LocalLaunchCore = {
   ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
-  closeRunScreens, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
+  closeRunScreens, typeAskQuestion, typeFirstCommand: (...a) => typeFirstCommand(...a), askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
   // What Claude Code's start takes back and reads (providers/claude/local-launch.ts). Each is read when it is called, so
   // a test that stands in for one of these modules is touched only by a launch that asks.
   releaseRunFiles: (id) => releaseRunFiles(id), releaseRunToken: (id) => releaseRunToken(id), removeFailedLaunchFiles: (id) => removeFailedLaunchFiles(id),
@@ -2205,7 +2205,7 @@ export function writePty(sessionId: string, data: string): void {
     logInfo(`[pty] DUPLICATE SUBMIT SUPPRESSED for ${sessionId} (${repeat}ms apart, ${Buffer.byteLength(data)} bytes)`)
     return
   }
-
+  questionScreenKey(sessionId, data) // #861: a key may answer a question, so a watched screen is read again.
   try {
     if (!session) {
       writeCliSetupPty(data)
@@ -2479,9 +2479,9 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
 
 /**
  * Gracefully exit all PTY sessions.
- * Returns when all have exited or timed out.
+ * Returns when all have exited or timed out. `progress` (WAIT42 PR 5): how far the quit is, for the cover of a close (quit-count.ts).
  */
-export async function gracefulExitAllPty(timeoutMs = 5000): Promise<void> {
+export async function gracefulExitAllPty(timeoutMs = 5000, progress?: QuitProgress): Promise<void> {
   // ADR-009 adversarial review (Lens C, R3 BLOCKER U13): cancel any spawn parked
   // on a refresh wait first -- it has no PTY to end, but left armed its
   // deferred spawn would start a PTY after this graceful shutdown returns. A
@@ -2492,7 +2492,7 @@ export async function gracefulExitAllPty(timeoutMs = 5000): Promise<void> {
   if (sessionIds.length === 0) return
 
   logInfo(`[pty-manager] Gracefully exiting ${sessionIds.length} sessions...`)
-  await Promise.all(sessionIds.map(id => gracefulExitPty(id, timeoutMs)))
+  await exitAllCounted(sessionIds, (id) => gracefulExitPty(id, timeoutMs), (id) => currentRun(id)?.ptyProcess, progress)
   logInfo('[pty-manager] All sessions exited')
 }
 

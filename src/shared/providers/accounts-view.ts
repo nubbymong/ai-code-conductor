@@ -92,6 +92,9 @@ export interface AccountView {
   isProviderDefault: boolean
   /** Reviewer invocations of this provider use it when a request names none. */
   isReviewerDefault: boolean
+  /** The groups of the user's own program settings this account may leave out (ADR-068), in the program's own words,
+   *  and whether each is on. Absent: none is offered for it. */
+  settingsChoices?: Array<{ id: string; label: string; help: string; on: boolean }>
   authMethod: AuthMethod
   providerLabel?: string
   planLabel?: string
@@ -486,6 +489,8 @@ export interface SecretDeposit { handle: string; secret: string }
 export interface ResolveConflictRequest { identityId: string; field: IdentityConflict['field']; providerId: ProviderId; legacyId: string; keep: 'registry' | 'legacy' }
 /** `accountId: null` clears the choice: reviews then use the provider default. */
 export interface SetReviewerDefaultRequest { providerId: ProviderId; accountId: string | null }
+/** One group of the user's own settings, on or off for one account (ADR-068). */
+export interface SetSettingsChoiceRequest { accountId: string; choice: string; on: boolean }
 
 /** A secret handle: main-issued, single use, bound to one pending sign-in. */
 export const SECRET_HANDLE_RE = /^sec-[0-9a-f]{32}$/

@@ -20,17 +20,21 @@ import { bundledConptyChoice, bundledConptyFailed, SYSTEM_CONPTY_OPTIONS, type C
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { describePathForLog } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
+import { codexVersionAtLeast } from './cli-contract'
+import { CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION } from '../../../shared/codex-screen'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
 import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
-import { codexWindowsSandboxFactsFor } from './discovery'
+import { codexProvenVersionOf, codexWindowsSandboxFactsFor } from './discovery'
+import { codexStartFolder, spellCodexTmpdir } from './rollout-lookup'
 import type { CodexSpawnPart } from './spawn'
 import { resumeUnlessFresh } from '../../fresh-conversation'
+import { CODEX_PLAN_COMMAND } from './permissions'
 
 function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const { win, sessionId, options, resolvedCwd, cols, rows } = localLaunch
   const {
     mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, takenCodexLeases,
-    releaseCodexLeaseOnExit, closeRunScreens, dropGatewayToken, typeAskQuestion,
+    releaseCodexLeaseOnExit, closeRunScreens, dropGatewayToken, typeAskQuestion, typeFirstCommand,
     askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder, codexRunWriters, watchBundledConptyEarlyExit,
   } = core
   let ptyProcess: pty.IPty
@@ -115,7 +119,8 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // process is started here). The builder chooses, gives and answers it
     // (built.codexWindowsSandbox), said once in the log below.
     const sandboxHome = launch.home ?? launch.env.CODEX_HOME
-    let codexSandbox: NonNullable<CodexSpawnPart['codexSandbox']> = { windows: false }
+    // Its version goes on every system: the line depends on it (--no-daemon).
+    let codexSandbox: NonNullable<CodexSpawnPart['codexSandbox']> = { windows: false, version: codexProvenVersionOf(launch.executable) }
     if (process.platform === 'win32') {
       try { codexSandbox = codexWindowsSandboxFactsFor(launch.executable, sandboxHome) } catch { codexSandbox = { windows: true } }
     }
@@ -157,7 +162,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv, commandLine } = built
     const sandboxChoice = built.codexWindowsSandbox ?? null
     if (codexSandbox.windows) {
-      logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none (Unrestricted)'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
+      logInfo(`[pty-manager] Codex ${sessionId}: Windows sandbox ${sandboxChoice ?? 'none'} (Codex ${codexSandbox.version ?? 'version not known'}; MXC check ${codexSandbox.mxc ? (codexSandbox.mxc.available ? 'passed' : 'not passed') : 'not asked'}; administrator sandbox ${codexSandbox.elevated ?? 'not read'}${codexSandbox.savedChoice ? `; saved choice ${codexSandbox.savedChoice}` : ''}${codexSandbox.elevatedFailed ? '; failed on this account' : ''})`)
     }
     const hooked = built.hooksInstalled === true && !!hookFile
     ;({ hookFile, tokenMinted } = keepCodexHooks(sessionId, { hookFile, tokenMinted }, hooked))
@@ -165,7 +170,9 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     if (built.resumeId) noteResumedById(sessionId, built.resumeId, core)
     logInfo(`[pty-manager] Codex hooks for ${sessionId}: ${hooked ? 'on' : 'off (the Hooks gateway is off or not listening, or the hook could not be given on this launch)'}`)
     // Where the CLI runs: the resumed conversation's own directory, else the configured one.
-    const codexCwd = built.cwd || resolvedCwd
+    // In its real spelling where only the letter case differs (#867).
+    const codexCwd = codexStartFolder(built.cwd || resolvedCwd)
+    spellCodexTmpdir(spawnEnv)
     // The tab is on the conversation it resumes; a launch that resumes
     // nothing (the picker, a fresh start) lets the kept one go until the
     // status line claims the next.
@@ -263,11 +270,22 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // composer, never into its trust or sandbox screens; scheduled for once
     // spawnPty has registered this run (below the provider branches).
     markAsk(sessionId, options?.isAsk === true, core)
+    // #853: Codex has no launch flag for Plan mode: the session started read-only, and main types its /plan at the
+    // first ready prompt, as a launch on another machine does, ahead of any opening question.
+    if (options?.codexOptions?.permissionsPreset === 'plan') {
+      const run = started
+      setImmediate(() => typeFirstCommand(win, sessionId, CODEX_PLAN_COMMAND, () => core.isCurrentProcess(sessionId, run)))
+    }
     if (askQuestion && !built.askPromptOnArgv) setImmediate(() => { void typeAskQuestion(win, sessionId, askQuestion) })
     CODEX_LIFECYCLE.bind({
       win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex',
       // CXSB: the sandbox this launch was given, for its run's sandbox states.
       sandbox: { home: sandboxHome, choice: sandboxChoice, executable: launch.executable, version: codexSandbox.version ?? null },
+      // #847: a resume by id that names no rights keeps full access the
+      // conversation had (Codex 0.160.0 and later; a version not known is
+      // read as one, the wider reading).
+      ...(built.resumeId && options?.codexOptions?.permissionsPreset === 'default' && options.codexOptions.resumePermissions === undefined
+        && (codexSandbox.version == null || codexVersionAtLeast(codexSandbox.version, CODEX_KEEPS_RIGHTS_ON_RESUME_VERSION)) ? { rights: { keepsFullAccess: true } } : {}),
     }, core)
   } catch (err) {
     // P3.10: a launch that failed keeps no hook file or hooked mark, and
@@ -291,5 +309,9 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
   return { ptyProcess, launchedAt: codexLaunchedAt }
 }
 
+// #852: the resume list's own reading of a conversation's last rights (one
+// reading, in the list's library, which the list also runs on its own).
+const resumeList = require('../../../../scripts/lib/codex-resume-picker-lib.js') as { mayHaveFullAccess(file: string): Promise<boolean> }
+
 /** Codex's local launch group: its CLI as the terminal's own program. */
-export const CODEX_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startCodexLocalLaunch, carriesStartFrom: true })
+export const CODEX_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startCodexLocalLaunch, carriesStartFrom: true, conversationMayHaveFullAccess: resumeList.mayHaveFullAccess })

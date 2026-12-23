@@ -64,6 +64,9 @@ export interface TabNotice {
    *  once a bar above the terminal. One given while another such note is up
    *  waits its turn behind it (queued), so each is seen. */
   queue?: boolean
+  /** #853: given while another giver's notice is up, it waits its turn behind
+   *  that one in place of taking its place (an older broadcast's count). */
+  behind?: boolean
   /** Its time starts only once the tab's toast draws it on screen (seen()):
    *  a note given to a tab not on show, or to the tab on show while a page
    *  (Machines, Accounts, Settings) hides the sessions column, waits there
@@ -129,11 +132,13 @@ function without<T>(map: Record<string, T>, id: string): Record<string, T> {
 export const usePasteHintStore = create<PasteHintState>((set, get) => {
   /** What comes on show when the notice up goes: the next start note that
    *  waits its turn (taken from the queue), else the one that waits for an
-   *  answer, else nothing. */
+   *  answer, else nothing. #853: one that waits behind comes after that one. */
   const next = (sessionId: string, held: TabNotice | undefined): TabNotice | undefined => {
     const q = get().queued[sessionId]
-    if (!q || q.length === 0) return held
+    if (!q || q.length === 0 || (q[0].behind && held)) return held
     set((s) => ({ queued: q.length > 1 ? { ...s.queued, [sessionId]: q.slice(1) } : without(s.queued, sessionId) }))
+    // One that waited behind and needs an answer is held from here on.
+    if (q[0].behind && q[0].ms === null) set((s) => ({ held: { ...s.held, [sessionId]: q[0] } }))
     return q[0]
   }
   /** Its time is up: the one that waits comes back, or the toast goes. */
@@ -166,8 +171,9 @@ export const usePasteHintStore = create<PasteHintState>((set, get) => {
     notify: (sessionId, input) => {
       lastKey += 1
       const notice: TabNotice = { ...input, key: lastKey }
-      // A start note while another is up: it waits its turn.
-      if (notice.queue && get().notices[sessionId]?.queue) {
+      // A start note while another is up, or one to wait behind: it waits its turn.
+      const up = get().notices[sessionId]
+      if (up && ((notice.queue && up.queue) || (notice.behind && up.origin !== notice.origin))) {
         set((s) => ({ queued: { ...s.queued, [sessionId]: [...(s.queued[sessionId] ?? []), notice] } }))
         return
       }

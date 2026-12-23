@@ -300,6 +300,11 @@ fn main() -> ExitCode {
         // picture's folder. Not a public command.
         #[cfg(windows)]
         "__clipboard" => aicc_helper::hostclip::command(rest),
+        // On a Mac, one picture the holder took, from its standard input onto
+        // the pasteboard, for its CLI's own paste there (picture.rs, from
+        // helper 0.5.0); the holder starts it. Not a public command.
+        #[cfg(target_os = "macos")]
+        "__clipboard" => aicc_helper::picture::command(rest),
         _ => usage(&format!("unknown command {command}")),
     }
 }
@@ -804,7 +809,9 @@ fn cmd_field(raw: &[OsString]) -> ExitCode {
     };
     let printed = match (a.get("--file"), a.get("--key"), a.get("--keys")) {
         (Some(file), Some(key), None) => {
-            if !field::key_allowed(key) {
+            // `usageLimits` is not a member of a file: the closed object of the
+            // limits read (`limits.rs`, from helper 0.5.0), for `--key` alone.
+            if !field::key_allowed(key) && key != aicc_helper::limits::FIELD_KEY {
                 return usage("field reads only the keys on its list");
             }
             field::run(file, key)

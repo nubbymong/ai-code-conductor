@@ -41,7 +41,7 @@ describe('a proposed id that is a known model\'s own name is refused', () => {
     ['a known id with a context size after it', 'claude-opus-4-8[1m]', 'opus', 'claude-opus-4-8'],
     ['a known id with its version written with a dot', 'claude-opus-5.5', 'opus', 'claude-opus-5-5'],
     ['an older known id written with a dot, dated', 'claude-opus-4.7-20260101', 'opus', 'claude-opus-4-7'],
-    ['a known alias', 'opus[1m]', 'opus', 'claude-opus-5-5'],
+    ['a known alias', 'opus[1m]', 'opus', 'claude-opus-5-6'],
     ['a known id of the other assistant with a date after it', 'gpt-5.5-20260101', OTHER_ASSISTANT, 'gpt-5.5'],
   ])('%s (%s)', (_what, id, family, holder) => {
     // Before the entry: the registry gives the name to the model it has.

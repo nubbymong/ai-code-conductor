@@ -7,11 +7,15 @@
  *
  * Per app session id (a tab's id): the machine it runs on, the account this
  * computer holds for it (a profile id or an account id), or none when it
- * holds none, and when the launch was. Ids and a time only: never an email,
- * a name or a credential.
+ * holds none, when the launch was, and (2.1.3-beta.42, PARI42 PR 8) a one-way
+ * digest of the address the launch named (launchAddressDigest), so that an
+ * attach can tell the session's own account from another when this computer
+ * does not hold it. Ids, a time and that digest only: never an email, a name
+ * or a credential. A record written before the digest has none.
  *
  * - A launch writes its entry (session-signals/helper-status.ts noteHelperStart).
- * - An attach reads it: the entry of the same machine is the tab's account.
+ * - An attach reads it: the entry of the same machine is the tab's account,
+ *   unless that account has since been signed in as another one here.
  *   An attach with no entry (one from before this record, or after it was
  *   dropped) keeps the account the start read, but its frames are filed only
  *   when they agree with the account's held reading (filesOnAgreement, read
@@ -31,6 +35,8 @@
  */
 import * as fs from 'fs'
 import * as path from 'path'
+import { createHash } from 'crypto'
+import { canonicaliseEmail } from '../../shared/account-chip-color'
 import { atomicWriteFileSync } from '../atomic-write'
 import { isOpaqueId } from '../../shared/providers/ids'
 import { isValidProfileId } from '../../shared/profile-id'
@@ -40,6 +46,14 @@ import { REATTACH_TAB_ID } from '../../shared/machines'
 export const TAB_LAUNCH_ACCOUNTS_FILE = 'tab-launch-accounts.json'
 /** The most entries kept. */
 export const TAB_LAUNCH_MAX = 200
+/** An address digest as a record keeps one. */
+const ADDRESS_DIGEST_RE = /^[0-9a-f]{64}$/
+
+/** A one-way SHA-256 digest of an account's address in its canonical form, with a fixed text in front: what a launch's record keeps
+ *  of the address, and what a machine's report is compared by. The address itself is never written. */
+export function launchAddressDigest(address: string): string {
+  return createHash('sha256').update(`aicc-launch-address\0${canonicaliseEmail(address)}`, 'utf8').digest('hex')
+}
 
 /** One tab's launch: where, on which account, when. */
 export interface TabLaunchRecord {
@@ -50,6 +64,8 @@ export interface TabLaunchRecord {
   profileId: string | null
   /** When it was launched, epoch ms. */
   at: number
+  /** launchAddressDigest of the address the launch named; none where it named none, or in a record from before it. */
+  addressDigest?: string
 }
 
 export interface TabLaunchAccountsDeps {
@@ -95,6 +111,11 @@ function isAccountId(v: unknown): v is string {
   return isOpaqueId(v, 'account') || isValidProfileId(v)
 }
 
+/** The digest field of a record, when the value is one; nothing otherwise, so no other text is ever kept in its place. */
+function digestOf(v: unknown): { addressDigest?: string } {
+  return typeof v === 'string' && ADDRESS_DIGEST_RE.test(v) ? { addressDigest: v } : {}
+}
+
 /** One entry as it was read, or null when it does not check. */
 function entryOf(raw: unknown): [string, TabLaunchRecord] | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -103,7 +124,7 @@ function entryOf(raw: unknown): [string, TabLaunchRecord] | null {
   if (typeof o.machineId !== 'string' || !REMOTE_DID_RE.test(o.machineId)) return null
   if (o.profileId !== null && !isAccountId(o.profileId)) return null
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || o.at < 0) return null
-  return [o.tabId, { machineId: o.machineId, profileId: o.profileId as string | null, at: o.at }]
+  return [o.tabId, { machineId: o.machineId, profileId: o.profileId as string | null, at: o.at, ...digestOf(o.addressDigest) }]
 }
 
 function load(): void {
@@ -152,14 +173,15 @@ function save(): void {
 }
 
 /** A launch of tab `tabId` on machine `machineId`, on the account this
- *  computer holds for it (`profileId`), or none. Never throws. */
-export function noteTabLaunch(tabId: string, machineId: string, profileId: string | null): void {
+ *  computer holds for it (`profileId`), or none, naming the address of this
+ *  digest (launchAddressDigest), or none. Never throws. */
+export function noteTabLaunch(tabId: string, machineId: string, profileId: string | null, addressDigest?: string): void {
   try {
     if (!REATTACH_TAB_ID.test(tabId) || !REMOTE_DID_RE.test(machineId)) return
     if (profileId !== null && !isAccountId(profileId)) return
     load()
     entries.delete(tabId)
-    entries.set(tabId, { machineId, profileId, at: now() })
+    entries.set(tabId, { machineId, profileId, at: now(), ...digestOf(addressDigest) })
     bound()
     onAgreement.delete(tabId)
     save()

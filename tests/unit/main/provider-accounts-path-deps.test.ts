@@ -43,6 +43,7 @@ vi.mock('../../../src/main/provider-account-registry', async () => {
     sameDirectory: () => false,
   }
 })
+vi.mock('../../../src/main/account-settings', () => ({ bringSettingsAtStart: vi.fn((o: unknown) => { calls.push(`bringSettings ${JSON.stringify(o)}`) }) }))
 vi.mock('../../../src/main/node-tools-probe', () => ({ nodeToolsFound: vi.fn(async () => { calls.push('nodeToolsFound'); return false }) }))
 vi.mock('../../../src/main/windows-path-refresh', () => ({ refreshWindowsPath: vi.fn(async () => { calls.push('refreshPath'); return [] }) }))
 vi.mock('../../../src/main/install-folder-path', () => ({
@@ -74,5 +75,13 @@ describe('the accounts service is built with the install helpers', () => {
     const r = await initProviderAccounts().addToPath('claude')
     expect(calls).toEqual(['addToPath claude', 'refreshPath', 'pathHint claude'])
     expect(r).toMatchObject({ ok: true, added: 'added' })
+  })
+})
+
+describe('the accounts service is built with the settings writer', () => {
+  it('a launch\'s settings go through main\'s one reader and writer, with the user\'s home, the account\'s and the choices', () => {
+    const deps = (initProviderAccounts() as unknown as { deps: { bringSettings: (o: Record<string, unknown>) => void } }).deps
+    deps.bringSettings({ part: { file: 'f' }, userHome: 'U', home: 'H', providerAccountId: 'a', displayName: 'N', leftOut: ['tools'] })
+    expect(calls).toEqual(['bringSettings {"part":{"file":"f"},"userHome":"U","home":"H","providerAccountId":"a","displayName":"N","leftOut":["tools"]}'])
   })
 })

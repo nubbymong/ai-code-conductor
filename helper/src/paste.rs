@@ -10,8 +10,13 @@
 //! clipboard, so a stored picture whose first bytes, as taken, begin as its
 //! name's type does is then put on the clipboard of the holder's window
 //! station by a short-lived child of it (`hostclip.rs`), which reads it
-//! there; the holder still does not. Nothing here opens a connection, and
-//! only that starts a process; `serve.rs` reads the frames and answers.
+//! there; the holder still does not. From helper 0.5.0 (lane MACP41, stage 4)
+//! that file is kept only while its writer reads it: `finish_removed` removes
+//! it once the writer has ended, whatever the writer answered, so a Windows
+//! session's folder is empty after each picture (a Mac never gives one a
+//! name, `begin_unnamed`; Linux keeps the newest, `finish`). Nothing here
+//! opens a connection, and only that starts a process; `serve.rs` reads the
+//! frames and answers.
 //!
 //! The rules: a name `paste-<n>.png` or `paste-<n>.jpg` (`<n>` 1 to 9 digits
 //! with no leading zero), never one already in the folder; 1 byte to 20 MiB,
@@ -32,7 +37,8 @@
 //! 0600. On Windows a folder must not be a link or any other reparse point,
 //! and its owner and access rules are not read: a folder made here takes
 //! those of the folder it is made in. A Windows host's holder puts a stored
-//! picture on its clipboard from 2.1.3-beta.30 (ADR-032; plan step L4.6).
+//! picture on its clipboard from 2.1.3-beta.30 (ADR-032; plan step L4.6) and,
+//! from helper 0.5.0, removes the file once the writer has ended.
 //!
 //! SHA-256 is here (`Sha256`, FIPS 180-4) rather than in a crate: the helper
 //! keeps under 25 crates (Cargo.toml).
@@ -40,6 +46,7 @@
 use crate::frame::CODE_IO;
 use crate::hello::valid_sha256;
 use crate::json::Value;
+use crate::picture::{self, Ticket};
 use crate::request::{Refusal, CODE_BAD_FIELD, CODE_TOO_LARGE};
 use std::fs;
 use std::io::{self, Write};
@@ -68,11 +75,20 @@ pub const CHUNK_WAIT_TEST: Duration = Duration::from_secs(3);
 pub const CHUNK_WAIT: Duration = if cfg!(debug_assertions) { CHUNK_WAIT_TEST } else { CHUNK_WAIT_RELEASE };
 /// The holder answers `file.stored` within this time of the last chunk: the
 /// hash is read as the bytes come, so only the rename is left, and on a
-/// Windows host the clipboard (`hostclip::WAIT`, 8 s at most).
+/// Windows host the clipboard (`hostclip::WAIT`, 8 s at most, then a writer
+/// that did not end is ended and waited for, `hostclip::END_WAIT`, and the
+/// file removed, `REMOVE_WITHIN`).
 pub const REPLY_WITHIN: Duration = Duration::from_secs(10);
+/// How long `finish_removed` tries to remove the stored file of a writer
+/// that has ended: Windows lets go of a closed file a moment after its
+/// process is gone. The tries are `REMOVE_EVERY_MS` apart.
+pub const REMOVE_WITHIN: Duration = Duration::from_millis(REMOVE_TRIES * REMOVE_EVERY_MS);
+/// The times `finish_removed` tries to remove the stored file.
+const REMOVE_TRIES: u64 = 20;
+/// The time between two such tries, in milliseconds.
+const REMOVE_EVERY_MS: u64 = 25;
 /// The most of a picture's first bytes an upload keeps, to check they begin
 /// as its type does: the longest signature, a PNG's 8.
-#[cfg(windows)]
 const HEAD: usize = 8;
 /// The session folder's picture folder.
 pub const FOLDER: &str = "paste";
@@ -82,7 +98,7 @@ const PART_PREFIX: &str = ".part-";
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
 
 fn refuse<T>(code: &'static str, re: Option<u64>, text: &str) -> Result<T, Refusal> {
-    Err(Refusal { code, re, text: text.to_string() })
+    Err(Refusal { code, re, text: text.to_string(), why: None })
 }
 
 /// A picture's type, by its name's ending: `.png` or `.jpg`.
@@ -330,6 +346,34 @@ fn new_private_file(path: &Path) -> io::Result<fs::File> {
     Ok(file)
 }
 
+/// A new file at `path` that can be read back too, made here as
+/// `new_private_file` makes one: the file of an upload that never has a name.
+#[cfg(unix)]
+fn new_private_file_rw(path: &Path) -> io::Result<fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true).write(true).create_new(true).mode(0o600);
+    let file = opts.open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    Ok(file)
+}
+
+/// The stored file at `at` goes, once its writer has ended: tried again for
+/// `REMOVE_WITHIN` while the system still says it is in use. Never fails: a
+/// file that stays is removed by the next picture or at the session's end.
+fn remove_stored(at: &Path) {
+    for tried in 1..=REMOVE_TRIES {
+        match fs::remove_file(at) {
+            Ok(()) => return,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+            Err(_) => {}
+        }
+        if tried < REMOVE_TRIES {
+            std::thread::sleep(Duration::from_millis(REMOVE_EVERY_MS));
+        }
+    }
+}
+
 /// Every picture in `dir` but `keep` goes: the session holds the newest only.
 fn remove_pictures_but(dir: &Path, keep: &str) {
     if let Ok(entries) = fs::read_dir(dir) {
@@ -407,9 +451,14 @@ pub struct Upload {
     last: Instant,
     /// Set once the picture is in place: its partial file is gone by then.
     stored: bool,
-    /// The first `HEAD` bytes taken, as they came (Windows: `finish`).
-    #[cfg(windows)]
+    /// The first `HEAD` bytes taken, as they came (`finish`).
     head: Vec<u8>,
+    /// True for a picture that never has a name (`begin_unnamed`, a Mac): its
+    /// file was unlinked before the first byte, so there is nothing to remove.
+    unnamed: bool,
+    /// The turn this upload holds on the account's clipboard (a Mac only);
+    /// dropped before `finish_unnamed` hands it on, it ends the turn.
+    ticket: Option<Ticket>,
     _slot: SlotGuard,
 }
 
@@ -421,7 +470,7 @@ impl Upload {
     /// refusal comes before a byte is taken.
     pub fn begin(put: Put, dir: &Path, slot: SlotGuard) -> Result<Upload, Refusal> {
         let re = Some(put.id);
-        let io_refusal = |e: io::Error| Refusal { code: CODE_IO, re, text: format!("the session's picture folder is not usable: {e}") };
+        let io_refusal = |e: io::Error| Refusal { code: CODE_IO, re, text: format!("the session's picture folder is not usable: {e}"), why: None };
         prepare(dir).map_err(io_refusal)?;
         match fs::symlink_metadata(dir.join(&put.name)) {
             Ok(_) => return refuse(CODE_BAD_FIELD, re, "a picture of that name is in the session's folder already"),
@@ -446,10 +495,58 @@ impl Upload {
             part,
             last: Instant::now(),
             stored: false,
-            #[cfg(windows)]
             head: Vec::with_capacity(HEAD),
+            unnamed: false,
+            ticket: None,
             _slot: slot,
         })
+    }
+
+    /// Begin `put` for a picture that never has a name (a Mac; `picture.rs`):
+    /// the folder made and checked (`io`), every partial file an earlier
+    /// upload left removed, then a new partial file, opened to read and
+    /// write, whose name is removed before the first byte is taken. The bytes
+    /// go to that open file and nowhere else, so nothing of the picture has
+    /// a name on the disk whatever happens next. The turn `ticket` is held
+    /// until `finish_unnamed` hands it on to be settled; every refusal comes
+    /// before a byte.
+    #[cfg(unix)]
+    pub fn begin_unnamed(put: Put, dir: &Path, slot: SlotGuard, ticket: Ticket) -> Result<Upload, Refusal> {
+        let re = Some(put.id);
+        let io_refusal = |e: io::Error| Refusal { code: CODE_IO, re, text: format!("the session's picture folder is not usable: {e}"), why: None };
+        prepare(dir).map_err(io_refusal)?;
+        clear_parts_and_measure(dir).map_err(io_refusal)?;
+        let part = dir.join(format!("{PART_PREFIX}{}", put.number));
+        let file = new_private_file_rw(&part).map_err(io_refusal)?;
+        if let Err(e) = fs::remove_file(&part) {
+            // Not unlinked: the file goes by name, and the upload is refused.
+            drop(file);
+            let _ = fs::remove_file(&part);
+            return Err(io_refusal(e));
+        }
+        Ok(Upload {
+            id: put.id,
+            name: put.name,
+            size: put.size,
+            want: put.sha256,
+            got: 0,
+            hash: Sha256::new(),
+            file: Some(file),
+            dir: dir.to_path_buf(),
+            part,
+            last: Instant::now(),
+            stored: false,
+            head: Vec::with_capacity(HEAD),
+            unnamed: true,
+            ticket: Some(ticket),
+            _slot: slot,
+        })
+    }
+
+    /// As `begin_unnamed`, on a system that has no such picture: refused `io`.
+    #[cfg(not(unix))]
+    pub fn begin_unnamed(put: Put, _dir: &Path, _slot: SlotGuard, _ticket: Ticket) -> Result<Upload, Refusal> {
+        refuse(CODE_IO, Some(put.id), "this system keeps no picture without a name")
     }
 
     /// When the next chunk is due: after that the upload ends with `timeout`.
@@ -473,15 +570,12 @@ impl Upload {
         }
         if let Some(file) = self.file.as_mut() {
             if let Err(e) = file.write_all(bytes) {
-                return Err(Refusal { code: CODE_IO, re, text: format!("the picture could not be written: {e}") });
+                return Err(Refusal { code: CODE_IO, re, text: format!("the picture could not be written: {e}"), why: None });
             }
         }
         self.hash.update(bytes);
-        #[cfg(windows)]
-        {
-            let more = HEAD.saturating_sub(self.head.len()).min(bytes.len());
-            self.head.extend_from_slice(&bytes[..more]);
-        }
+        let more = HEAD.saturating_sub(self.head.len()).min(bytes.len());
+        self.head.extend_from_slice(&bytes[..more]);
         self.got += bytes.len() as u64;
         Ok(self.got == self.size)
     }
@@ -489,10 +583,9 @@ impl Upload {
     /// After the last byte: the SHA-256 checked. Equal, the partial file is
     /// renamed to the picture's name, every other picture in the folder goes,
     /// and the hash is the answer. Not equal, `bad-field`, and the partial
-    /// file goes (the drop). On Windows a stored picture whose first bytes
-    /// begin as its type does is then put on the clipboard (`hostclip::put`);
-    /// when that fails the answer is `io` naming the clipboard, and the
-    /// picture stays stored.
+    /// file goes (the drop). The picture stays stored: Linux's assistant
+    /// reads it from the store (`finish_removed` is Windows's, `finish_unnamed`
+    /// a Mac's).
     pub fn finish(mut self) -> Result<String, Refusal> {
         let re = Some(self.id);
         // Closed before the rename: Windows renames no file held open.
@@ -503,21 +596,122 @@ impl Upload {
         }
         let at = self.dir.join(&self.name);
         if let Err(e) = fs::rename(&self.part, &at) {
-            return Err(Refusal { code: CODE_IO, re, text: format!("the picture could not be put in place: {e}") });
+            return Err(Refusal { code: CODE_IO, re, text: format!("the picture could not be put in place: {e}"), why: None });
         }
         self.stored = true;
         remove_pictures_but(&self.dir, &self.name);
-        #[cfg(windows)]
-        {
-            let begins_as_its_type = picture_name(&self.name).map_or(false, |(_, kind)| self.head.starts_with(kind.signature()));
-            if begins_as_its_type {
-                if let Err(why) = crate::hostclip::put(&at) {
-                    return Err(Refusal { code: CODE_IO, re, text: format!("the picture is stored but could not be put on this machine's clipboard: {why}") });
-                }
-            }
-        }
         Ok(got)
     }
+
+    /// As `finish`, for a system whose reader reads the stored file where it
+    /// is, so it is kept (Linux; `picture.rs` `KEEPS`): the first bytes are
+    /// checked against the name's type before anything is put in place
+    /// (`wrong-type`, and the partial file goes with the drop), then `finish`'s
+    /// own checks and rename. Nothing is delivered. Not taken for a picture of
+    /// a name that is none (`bad-field`: `file.put`'s own parse refused it
+    /// already).
+    pub fn finish_kept(self) -> Result<String, Refusal> {
+        let re = Some(self.id);
+        let kind = match picture_name(&self.name) {
+            Some((_, kind)) => kind,
+            None => return refuse(CODE_BAD_FIELD, re, "name must be paste-<n>.png or paste-<n>.jpg"),
+        };
+        if !self.head.starts_with(kind.signature()) {
+            return Err(picture::Delivery::WrongType.refusal(re));
+        }
+        self.finish()
+    }
+
+    /// As `finish`, for a system whose writer reads the stored file by its
+    /// name and the file is not kept (Windows; `picture.rs`, `hostclip.rs`):
+    /// the SHA-256 checked (`bad-field`), the first bytes checked against the
+    /// name's type (`wrong-type`, before any writer starts), the file renamed
+    /// into place and every other picture removed; then `deliver` is given its
+    /// path, and the writer is over when it returns (ended and waited for if it
+    /// did not end), and then the file is removed whatever `deliver` answered:
+    /// nothing of the picture is left, delivered or not. A file a writer that
+    /// has ended still seems to hold is tried again for `REMOVE_WITHIN`; one
+    /// that cannot be removed even then (a writer that could not be ended) is
+    /// left to the next picture or the session's end. The answer is the hash,
+    /// or `deliver`'s own, closed (`picture::Delivery`).
+    pub fn finish_removed<F>(mut self, deliver: F) -> Result<String, Refusal>
+    where
+        F: FnOnce(&Path) -> Result<(), picture::Delivery>,
+    {
+        let re = Some(self.id);
+        // Closed before the rename and before the writer opens it.
+        drop(self.file.take());
+        let got = hex(&std::mem::take(&mut self.hash).finish());
+        if got != self.want {
+            return refuse(CODE_BAD_FIELD, re, "the SHA-256 of the bytes is not the one file.put named: the picture was not kept");
+        }
+        let kind = match picture_name(&self.name) {
+            Some((_, kind)) => kind,
+            None => return refuse(CODE_BAD_FIELD, re, "name must be paste-<n>.png or paste-<n>.jpg"),
+        };
+        if !self.head.starts_with(kind.signature()) {
+            return Err(picture::Delivery::WrongType.refusal(re));
+        }
+        let at = self.dir.join(&self.name);
+        if let Err(e) = fs::rename(&self.part, &at) {
+            return Err(Refusal { code: CODE_IO, re, text: format!("the picture could not be put in place: {e}"), why: None });
+        }
+        self.stored = true;
+        remove_pictures_but(&self.dir, &self.name);
+        let delivered = deliver(&at);
+        remove_stored(&at);
+        delivered.map_err(|d| d.refusal(re))?;
+        Ok(got)
+    }
+
+    /// After the last byte of a picture that never has a name: the SHA-256
+    /// checked (`bad-field`), the first bytes checked against the name's type
+    /// (`wrong-type`), then `deliver` is given the open file, read from its
+    /// start, and its type. Delivered, the hash is the answer and the turn's
+    /// ticket comes back with it, not yet settled: the caller writes the
+    /// answer and then settles it (`Ticket::stored` when the answer was
+    /// written, `Ticket::failed` when it could not be), so the turn is never
+    /// kept for a `file.stored` the app did not get. Any refusal ends the
+    /// turn with the upload (the drop). The open file is closed before this
+    /// returns: nothing of the picture is left anywhere.
+    pub fn finish_unnamed<F>(mut self, deliver: F) -> Result<Delivered, Refusal>
+    where
+        F: FnOnce(&fs::File, Kind) -> Result<(), picture::Delivery>,
+    {
+        use std::io::{Seek, SeekFrom};
+        let re = Some(self.id);
+        let got = hex(&std::mem::take(&mut self.hash).finish());
+        if got != self.want {
+            return refuse(CODE_BAD_FIELD, re, "the SHA-256 of the bytes is not the one file.put named: the picture was not kept");
+        }
+        let kind = match picture_name(&self.name) {
+            Some((_, kind)) => kind,
+            None => return refuse(CODE_BAD_FIELD, re, "name must be paste-<n>.png or paste-<n>.jpg"),
+        };
+        if !self.head.starts_with(kind.signature()) {
+            return Err(picture::Delivery::WrongType.refusal(re));
+        }
+        let mut file = match self.file.take() {
+            Some(f) => f,
+            None => return refuse(CODE_IO, re, "the picture is not held open"),
+        };
+        if file.seek(SeekFrom::Start(0)).is_err() {
+            return refuse(CODE_IO, re, "the picture could not be read back to be put on the clipboard");
+        }
+        deliver(&file, kind).map_err(|d| d.refusal(re))?;
+        drop(file);
+        self.stored = true;
+        let ticket = self.ticket.take();
+        Ok(Delivered { sha: got, ticket })
+    }
+}
+
+/// A picture that never has a name, put where its assistant reads it: the
+/// SHA-256 that answers its `file.put`, and the turn's ticket, which whoever
+/// writes the answer settles. Dropped unsettled, the ticket ends the turn.
+pub struct Delivered {
+    pub sha: String,
+    pub ticket: Option<Ticket>,
 }
 
 impl Drop for Upload {
@@ -525,7 +719,9 @@ impl Drop for Upload {
     /// its partial file goes.
     fn drop(&mut self) {
         drop(self.file.take());
-        if !self.stored {
+        // A picture with no name has no file to remove, and its name may have
+        // been taken by another upload's partial file by now.
+        if !self.stored && !self.unnamed {
             let _ = fs::remove_file(&self.part);
         }
     }
@@ -905,6 +1101,141 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    /// A picture's bytes: its type's own first bytes, then `n` more.
+    fn begins_as(kind: Kind, n: usize) -> Vec<u8> {
+        let mut v = kind.signature().to_vec();
+        v.extend((0..n).map(|i| (i * 7 + 1) as u8));
+        v
+    }
+
+    /// Store `bytes` as `name` through `finish_removed` with `deliver`: the
+    /// answer.
+    fn stored_removed<F>(dir: &Path, slot: &Slot, name: &str, bytes: &[u8], deliver: F) -> Result<String, Refusal>
+    where
+        F: FnOnce(&Path) -> Result<(), picture::Delivery>,
+    {
+        let mut up = Upload::begin(put_of(name, bytes), dir, slot.take().unwrap()).unwrap();
+        assert!(up.take(bytes).unwrap());
+        up.finish_removed(deliver)
+    }
+
+    #[test]
+    fn a_picture_is_given_to_the_writer_by_its_name_and_removed_once_the_writer_has_ended() {
+        let s = Scratch::new("removed-ok");
+        let dir = s.paste();
+        let slot = Slot::new();
+        let bytes = begins_as(Kind::Png, 2000);
+        let mut seen: Option<(PathBuf, Vec<u8>)> = None;
+        let sha = stored_removed(&dir, &slot, "paste-1.png", &bytes, |at| {
+            seen = Some((at.to_path_buf(), fs::read(at).unwrap()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sha, digest(&bytes));
+        // The writer found the whole file under its name, in the session's folder.
+        let (at, read) = seen.expect("the writer was not given the picture");
+        assert_eq!(at, dir.join("paste-1.png"));
+        assert_eq!(read, bytes);
+        // And nothing is left: not the picture, not a partial file.
+        assert_eq!(names(&dir), Vec::<String>::new());
+        assert!(slot.take().is_some(), "the slot is given back");
+        // A picture of the same name is taken again at once (nothing was kept).
+        let jpg = begins_as(Kind::Jpeg, 300);
+        stored_removed(&dir, &slot, "paste-1.png", &bytes, |_| Ok(())).unwrap();
+        stored_removed(&dir, &slot, "paste-2.jpg", &jpg, |_| Ok(())).unwrap();
+        assert_eq!(names(&dir), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_writer_that_failed_leaves_nothing_and_its_closed_answer_is_the_picture_s() {
+        let s = Scratch::new("removed-failed");
+        let dir = s.paste();
+        let slot = Slot::new();
+        let bytes = begins_as(Kind::Png, 500);
+        for (delivery, code, text) in [
+            (picture::Delivery::Failed("the clipboard mode did not end in time"), CODE_IO, Some("the clipboard mode did not end in time")),
+            (picture::Delivery::WrongType, crate::request::CODE_WRONG_TYPE, None),
+            (picture::Delivery::SignedOut, crate::request::CODE_SIGNED_OUT, None),
+        ] {
+            let refusal = stored_removed(&dir, &slot, "paste-1.png", &bytes, |at| {
+                assert!(at.exists(), "the writer was given no file");
+                Err(delivery.clone())
+            })
+            .unwrap_err();
+            assert_eq!((refusal.code, refusal.re), (code, Some(2)), "{delivery:?}");
+            if let Some(text) = text {
+                assert_eq!(refusal.text, text);
+            }
+            assert_eq!(names(&dir), Vec::<String>::new(), "{delivery:?} left a file");
+            assert!(slot.take().is_some(), "the slot is given back");
+        }
+    }
+
+    #[test]
+    fn bytes_that_do_not_begin_as_their_type_and_a_bad_hash_end_before_any_writer_starts() {
+        let s = Scratch::new("removed-before");
+        let dir = s.paste();
+        let slot = Slot::new();
+        let started = std::cell::Cell::new(false);
+        // No picture: wrong-type, and the writer is never given a file.
+        let junk = vec![0x5au8; 400];
+        let refusal = stored_removed(&dir, &slot, "paste-1.png", &junk, |_| {
+            started.set(true);
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(refusal.code, crate::request::CODE_WRONG_TYPE);
+        assert_eq!(names(&dir), Vec::<String>::new());
+        // A PNG's bytes under a name that says JPEG: the same.
+        let png = begins_as(Kind::Png, 100);
+        let refusal = stored_removed(&dir, &slot, "paste-2.jpg", &png, |_| {
+            started.set(true);
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(refusal.code, crate::request::CODE_WRONG_TYPE);
+        // A bad hash: bad-field, and no writer.
+        let mut put = put_of("paste-3.png", &png);
+        put.sha256 = digest(b"another picture");
+        let mut up = Upload::begin(put, &dir, slot.take().unwrap()).unwrap();
+        assert!(up.take(&png).unwrap());
+        let refusal = up
+            .finish_removed(|_| {
+                started.set(true);
+                Ok(())
+            })
+            .unwrap_err();
+        assert_eq!(refusal.code, CODE_BAD_FIELD);
+        assert_eq!(names(&dir), Vec::<String>::new());
+        assert!(!started.get(), "a writer was started for bytes the holder refuses");
+        assert!(slot.take().is_some());
+    }
+
+    /// Windows lets go of a closed file a moment after its process is gone:
+    /// a file still held open without share-delete is removed by trying again.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_a_writer_has_just_let_go_of_is_removed_by_trying_again() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let s = Scratch::new("removed-late");
+        let dir = s.paste();
+        let slot = Slot::new();
+        let bytes = begins_as(Kind::Png, 200);
+        stored_removed(&dir, &slot, "paste-1.png", &bytes, |at| {
+            // FILE_SHARE_READ alone: no one may delete the file while this is open.
+            let held = fs::OpenOptions::new().read(true).share_mode(1).open(at).unwrap();
+            assert!(fs::remove_file(at).is_err(), "a file held open was removed");
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(80));
+                drop(held);
+            });
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(names(&dir), Vec::<String>::new());
+        assert!(REMOVE_WITHIN >= Duration::from_millis(400) && REMOVE_WITHIN < REPLY_WITHIN);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_folder_that_is_a_link_or_open_to_others_is_refused_io() {
@@ -930,5 +1261,205 @@ mod tests {
         fs::set_permissions(&session, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(Upload::begin(put_of("paste-1.png", b"x"), &dir, slot.take().unwrap()).err().unwrap().code, CODE_IO);
         assert!(!dir.exists());
+    }
+
+    /// The upload of a picture that never has a name (a Mac; `picture.rs`),
+    /// with a stand-in for the writer: on any end of it the folder is empty,
+    /// the picture reaches the writer whole through the open file, and the
+    /// turn is kept only for a picture that was delivered.
+    #[cfg(unix)]
+    mod unnamed {
+        use super::*;
+        use crate::picture::{Delivery, Turn};
+        use std::io::Read;
+
+        fn png(n: usize) -> Vec<u8> {
+            let mut v = Kind::Png.signature().to_vec();
+            v.extend((0..n).map(|i| (i * 7 + 1) as u8));
+            v
+        }
+
+        struct Rig {
+            /// Kept so the scratch folder lives as long as the rig.
+            _scratch: Scratch,
+            dir: PathBuf,
+            turn: Arc<Turn>,
+            slot: Slot,
+        }
+
+        fn rig(name: &str) -> Rig {
+            let scratch = Scratch::new(name);
+            let dir = scratch.paste();
+            let run = crate::test_folder::made(&scratch.0.join("run"));
+            Rig { _scratch: scratch, dir, turn: Turn::new(run), slot: Slot::new() }
+        }
+
+        impl Rig {
+            fn begin(&self, name: &str, bytes: &[u8]) -> Upload {
+                let ticket = self.turn.take(2, 2).expect("the turn");
+                Upload::begin_unnamed(put_of(name, bytes), &self.dir, self.slot.take().expect("the slot"), ticket).expect("an upload")
+            }
+
+            fn send(&self, up: &mut Upload, bytes: &[u8]) {
+                let mut whole = false;
+                for chunk in bytes.chunks(65536) {
+                    whole = up.take(chunk).expect("a chunk");
+                }
+                assert!(whole);
+            }
+
+            /// A whole picture sent and delivered by a writer that succeeds:
+            /// its ticket is unsettled.
+            fn delivered(&self, name: &str, bytes: &[u8]) -> Delivered {
+                let mut up = self.begin(name, bytes);
+                self.send(&mut up, bytes);
+                up.finish_unnamed(|_, _| Ok(())).ok().expect("delivered")
+            }
+        }
+
+        #[test]
+        fn a_picture_with_no_name_reaches_the_writer_whole_and_leaves_the_folder_empty() {
+            let r = rig("unnamed-ok");
+            let bytes = png(150_000);
+            let mut up = r.begin("paste-1.png", &bytes);
+            // No name from the first byte on.
+            assert_eq!(names(&r.dir), Vec::<String>::new(), "a name was left at the start");
+            r.send(&mut up, &bytes);
+            assert_eq!(names(&r.dir), Vec::<String>::new(), "a name was left at the end of the bytes");
+            let mut seen: Vec<u8> = Vec::new();
+            let mut kind_seen = None;
+            let delivered = up
+                .finish_unnamed(|file, kind| {
+                    let mut f = file;
+                    f.read_to_end(&mut seen).unwrap();
+                    kind_seen = Some(kind);
+                    Ok(())
+                })
+                .ok()
+                .expect("delivered");
+            assert_eq!(delivered.sha, digest(&bytes));
+            assert_eq!(seen, bytes, "the writer read other bytes than were sent");
+            assert_eq!(kind_seen, Some(Kind::Png));
+            assert_eq!(names(&r.dir), Vec::<String>::new());
+            assert!(r.turn.held(), "a delivered picture keeps the turn");
+            assert!(r.slot.take().is_some(), "the slot is given back");
+            assert!(delivered.ticket.is_some(), "the turn's ticket did not come back with the picture");
+        }
+
+        /// The ticket comes back unsettled: the turn is kept for the answer
+        /// only once the answer is written, and ends with the writer's end
+        /// when it could not be.
+        #[test]
+        fn a_delivered_picture_keeps_the_turn_only_once_its_answer_is_written() {
+            let r = rig("unnamed-settle");
+            let bytes = png(1000);
+            // Unsettled, the turn is held (no end is set): a clock does not free it.
+            let first = r.delivered("paste-1.png", &bytes);
+            r.turn.tick(Instant::now() + Duration::from_secs(3600));
+            assert!(r.turn.held(), "the turn was freed before its answer was written");
+            // The answer could not be written: the turn ends, nothing waits for a key that will not come.
+            first.ticket.expect("a ticket").failed(Instant::now());
+            assert!(!r.turn.held(), "the answer was not written and the turn was kept");
+            // The answer was written: the turn is kept for its length.
+            let second = r.delivered("paste-2.png", &bytes);
+            second.ticket.expect("a ticket").stored(Instant::now());
+            assert!(r.turn.held(), "a written answer did not keep the turn");
+        }
+
+        #[test]
+        fn a_delivered_picture_whose_ticket_is_let_go_ends_the_turn_as_a_failed_answer() {
+            let r = rig("unnamed-let-go");
+            let bytes = png(1000);
+            let delivered = r.delivered("paste-1.png", &bytes);
+            assert!(r.turn.held());
+            drop(delivered);
+            assert!(!r.turn.held(), "a ticket let go kept the turn");
+        }
+
+        #[test]
+        fn a_jpeg_is_checked_against_its_own_signature() {
+            let r = rig("unnamed-jpeg");
+            let mut bytes = Kind::Jpeg.signature().to_vec();
+            bytes.extend_from_slice(&[1, 2, 3, 4, 5]);
+            let mut up = r.begin("paste-1.jpg", &bytes);
+            r.send(&mut up, &bytes);
+            let mut kind_seen = None;
+            up.finish_unnamed(|_, kind| {
+                kind_seen = Some(kind);
+                Ok(())
+            })
+            .expect("delivered");
+            assert_eq!(kind_seen, Some(Kind::Jpeg));
+        }
+
+        #[test]
+        fn every_end_but_a_delivered_picture_leaves_the_folder_empty_and_the_turn_free() {
+            let r = rig("unnamed-ends");
+            let code = |res: Result<Delivered, Refusal>| match res {
+                Err(refusal) => refusal.code,
+                Ok(_) => panic!("a refusal was expected"),
+            };
+            // A bad hash: bad-field.
+            let bytes = png(1000);
+            let mut put = put_of("paste-1.png", &bytes);
+            put.sha256 = digest(b"another");
+            let ticket = r.turn.take(2, 2).unwrap();
+            let mut up = Upload::begin_unnamed(put, &r.dir, r.slot.take().unwrap(), ticket).unwrap();
+            r.send(&mut up, &bytes);
+            assert_eq!(code(up.finish_unnamed(|_, _| panic!("a picture with a bad hash was delivered"))), CODE_BAD_FIELD);
+            assert_eq!(names(&r.dir), Vec::<String>::new());
+            assert!(!r.turn.held(), "a bad hash kept the turn");
+            // Bytes that do not begin as their name's type: wrong-type, nothing delivered.
+            let junk: Vec<u8> = (0..1000u32).map(|i| (i * 13 + 5) as u8).collect();
+            let mut up = r.begin("paste-2.png", &junk);
+            r.send(&mut up, &junk);
+            assert_eq!(code(up.finish_unnamed(|_, _| panic!("bytes of no picture were delivered"))), crate::request::CODE_WRONG_TYPE);
+            assert_eq!(names(&r.dir), Vec::<String>::new());
+            assert!(!r.turn.held(), "wrong-type kept the turn");
+            // The writer says no desktop, or fails: signed-out and io.
+            for (delivery, want) in [(Delivery::SignedOut, crate::request::CODE_SIGNED_OUT), (Delivery::Failed("a fixed text"), CODE_IO)] {
+                let mut up = r.begin("paste-3.png", &bytes);
+                r.send(&mut up, &bytes);
+                assert_eq!(code(up.finish_unnamed(|_, _| Err(delivery))), want);
+                assert_eq!(names(&r.dir), Vec::<String>::new());
+                assert!(!r.turn.held(), "a failed writer kept the turn");
+            }
+            // A byte past size, and an upload dropped half way (a closed link, a detach, a timeout).
+            let mut up = r.begin("paste-4.png", &bytes);
+            assert_eq!(up.take(&vec![0u8; bytes.len() + 1]).unwrap_err().code, CODE_TOO_LARGE);
+            drop(up);
+            assert!(!r.turn.held());
+            let mut up = r.begin("paste-5.png", &bytes);
+            assert!(!up.take(&bytes[..300]).unwrap());
+            drop(up);
+            assert_eq!(names(&r.dir), Vec::<String>::new());
+            assert!(!r.turn.held(), "an upload dropped half way kept the turn");
+            assert!(r.slot.take().is_some());
+        }
+
+        #[test]
+        fn a_partial_file_a_killed_holder_left_is_removed_at_the_next_begin() {
+            let r = rig("unnamed-stale");
+            prepare(&r.dir).unwrap();
+            fs::write(r.dir.join(".part-9"), vec![0u8; 4096]).unwrap();
+            let bytes = png(100);
+            let up = r.begin("paste-1.png", &bytes);
+            assert_eq!(names(&r.dir), Vec::<String>::new(), "a partial file was left");
+            drop(up);
+        }
+
+        #[test]
+        fn the_name_is_taken_off_the_file_before_the_first_byte_even_while_it_is_open() {
+            let r = rig("unnamed-open");
+            let bytes = png(100);
+            let mut up = r.begin("paste-1.png", &bytes);
+            // The file is open, and no name in the folder leads to it.
+            assert!(up.file.is_some(), "the file is not held open");
+            assert!(fs::symlink_metadata(r.dir.join(".part-1")).is_err(), "the open file still has a name");
+            // Bytes go to it all the same.
+            assert!(!up.take(&bytes[..50]).unwrap());
+            assert_eq!(names(&r.dir), Vec::<String>::new());
+            drop(up);
+        }
     }
 }

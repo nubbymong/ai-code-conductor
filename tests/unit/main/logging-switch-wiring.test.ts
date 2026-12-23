@@ -104,7 +104,7 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
 
   it('P3.12 round 2 (W4): every text about the switch says off stops indexing at once and on applies to sessions started after it', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
-    // The config editor's hover on the Index logs row lives in its hints table.
+    // The config editor's hover on the Index transcripts row lives in its hints table.
     for (const [name, src] of Object.entries({ editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
       expect(flat(src), name).toMatch(/sessions started after/)
     }
@@ -117,7 +117,7 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     // The premise the texts follow: app knowledge says the two indexes are separate.
     expect(flat(knowledgeSource)).toMatch(/the Tokenomics cost index, which reads Claude and Codex transcripts locally, is separate and not affected by that switch/)
-    const tipAt = tipsSource.indexOf("title: 'Session Activity Logging'")
+    const tipAt = tipsSource.indexOf("title: 'Transcript indexing'")
     expect(tipAt).toBeGreaterThan(-1)
     const bodyAt = tipsSource.indexOf('body:', tipAt)
     const tipBody = tipsSource.slice(bodyAt, tipsSource.indexOf('\n', bodyAt))
@@ -125,7 +125,7 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     expect(privacyAt).toBeGreaterThan(-1)
     const surfaces: Record<string, string> = {
       'log-index-text.ts': logIndexTextSource,
-      'the Session Activity Logging tip': tipBody,
+      'the Transcript indexing tip': tipBody,
       'PRIVACY.md (the index entry)': privacySource.slice(privacyAt).split(/\r?\n- /)[0],
     }
     // A sentence that names Tokenomics beside power/powered/used to power would
@@ -135,8 +135,8 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     // and a regression after the path went unseen).
     const powersTokenomics = (text: string) => flat(text).split(/\.\s/)
       .some((s) => /(?:[Pp]owers?|powered by|used to power)\b.*\bTokenomics\b|\bTokenomics\b.*\b(?:is|are) powered by\b/.test(s))
-    expect(powersTokenomics("Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects) and the Tokenomics page.")).toBe(true)
-    expect(powersTokenomics("Powers the Logs page by indexing Claude's own transcripts (~/.claude/projects). Tokenomics reads them with an index of its own.")).toBe(false)
+    expect(powersTokenomics("Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects) and the Tokenomics page.")).toBe(true)
+    expect(powersTokenomics("Powers the Transcripts page by indexing Claude's own transcripts (~/.claude/projects). Tokenomics reads them with an index of its own.")).toBe(false)
     for (const [name, src] of Object.entries(surfaces)) expect(powersTokenomics(src), name).toBe(false)
   })
 

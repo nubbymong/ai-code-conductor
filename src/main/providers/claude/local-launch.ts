@@ -8,6 +8,7 @@ import { conductorToolsMasterOn } from '../../conductor-tools-switch'
 import { ensureCanvasPlugin } from '../../canvas/canvas-plugin'
 import { getGateway } from '../../hooks'
 import { injectHooks } from '../../hooks/session-hooks-writer'
+import { peekClaudeCliVersion } from '../../claude-cli-version'
 import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
 import { takeKey } from '../../sessions/session-directory'
 import { resumableTarget } from '../../restart-resume-target'
@@ -19,7 +20,7 @@ import { AGENTS_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningTex
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
-import { ptyUsualPathNoteChannel } from '../../../shared/ipc-channels'
+import { sendStartNote } from '../../start-notes'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../../shared/opening-text-note'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
 import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
@@ -339,7 +340,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
         // P3.10 round 1 (B1): this token is a Claude launch's.
         noteGatewayToken(sessionId, false)
-        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd })
+        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() })
       } catch (err) {
         logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
       }
@@ -429,9 +430,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // held (the end of spawnPty releases the input hold). Otherwise the line
   // typed into the shell. A refusal before a process started takes back what
   // this launch set up for it, as the manager's catch does once one has.
-  const tell = (word: string): void => {
-    try { if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), word) } catch { /* the window is going */ }
-  }
+  const tell = (word: string): void => { sendStartNote(win, sessionId, word) }
   let textNotSent = false
   try {
     if (startWay.direct) {

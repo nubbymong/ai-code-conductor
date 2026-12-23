@@ -31,8 +31,10 @@
  */
 
 import type { AllowanceCredits, AllowanceLimit, AllowanceReading, AllowanceWindow, UsageBucket } from '../../../shared/usage-types'
+import type { StatuslineData } from '../../../shared/types'
 import { planLabelFor } from '../../../shared/usage-types'
 import { windowLabel } from '../../../shared/usage-labels'
+import { FIVE_HOUR_WINDOW_KEY, WEEK_WINDOW_KEY } from '../../usage/reset-agreement'
 
 /** The account-wide limit's id; any other id is a separate metered limit. */
 export const CODEX_DEFAULT_LIMIT_ID = 'codex'
@@ -331,6 +333,43 @@ export function mergeRolloutRateLimits(held: AllowanceReading | null, raw: unkno
 }
 
 /**
+ * 2.1.3-beta.42 (PARI42 PR 5, D36): the account-wide windows of a Codex reading, under the two keys the check of a tab's frame
+ * compares by (usage/helper-frame-check.ts): the default limit's 5-hour window (`codex/300:`, or the primary slot of one with no
+ * length) is `FIVE_HOUR_WINDOW_KEY`, its week (`codex/10080:`, or the secondary slot) is `WEEK_WINDOW_KEY`. A limit by model, and any other
+ * window, is left out: the check compares the account's own two windows only. The buckets come as readingToBuckets keys them.
+ */
+export function codexCheckedWindows(buckets: readonly UsageBucket[] | null | undefined): UsageBucket[] {
+  const out: UsageBucket[] = []
+  for (const b of buckets ?? []) {
+    const key = b?.key
+    const checked = key === `${CODEX_DEFAULT_LIMIT_ID}/300:` || key === `${CODEX_DEFAULT_LIMIT_ID}/primary:` ? FIVE_HOUR_WINDOW_KEY
+      : key === `${CODEX_DEFAULT_LIMIT_ID}/10080:` || key === `${CODEX_DEFAULT_LIMIT_ID}/secondary:` ? WEEK_WINDOW_KEY
+      : undefined
+    if (checked) out.push({ ...b, key: checked })
+  }
+  return out
+}
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D36): one status frame's two windows as an allowance reading of the default limit (the 5-hour window
+ * and the week, each with the share used and when it resets), taken at `at`: what a session on a machine reports into the account's
+ * live figure. Null when the frame has neither window. A reset that does not read is none. The plan and the credits are not
+ * stated: a merge keeps the held ones.
+ */
+export function allowanceOfFrame(frame: readonly UsageBucket[], at: number): AllowanceReading | null {
+  const window = (key: string, windowMinutes: number): AllowanceWindow | null => {
+    const b = frame.find((x) => x.key === key)
+    if (!b || typeof b.percent !== 'number' || !Number.isFinite(b.percent)) return null
+    const resets = typeof b.resetsAt === 'string' && b.resetsAt ? Date.parse(b.resetsAt) : NaN
+    return { windowMinutes, usedPercent: Math.min(100, Math.max(0, b.percent)), resetsAt: Number.isFinite(resets) ? resets : null }
+  }
+  const primary = window(FIVE_HOUR_WINDOW_KEY, 300)
+  const secondary = window(WEEK_WINDOW_KEY, 10080)
+  if (!primary && !secondary) return null
+  return { limits: [{ limitId: CODEX_DEFAULT_LIMIT_ID, limitName: null, readingAt: at, primary, secondary }], planType: null, readingAt: at }
+}
+
+/**
  * The usage buckets a reading draws as. The default limit gives time-window
  * buckets keyed `codex/<minutes>:` and labelled from the window length ("5h",
  * "Weekly"); any other limit gives per-limit buckets keyed
@@ -338,6 +377,14 @@ export function mergeRolloutRateLimits(held: AllowanceReading | null, raw: unkno
  * `isModelBucket` treats them like Claude's per-model buckets. A window with
  * no length is labelled by its position, as the legacy fields always were
  * (primary "5h", secondary "Weekly"). A repeated key is dropped.
+ *
+ * Each window carries the time of ITS limit's own report (`readingAt`, or the
+ * mark `timeUnknown` for a limit with none: PARI42 PR 2, the rule of
+ * usage-labels.ts withWindowTime), never the reading's, which is as old as
+ * its oldest limit: a session that moved to another model's limit leaves the
+ * first one's figure behind with its own, older time, and the limit it
+ * reports every few seconds is not drawn as hours old. The strip, the footer
+ * and the Accounts page all map readings through here.
  */
 export function readingToBuckets(reading: AllowanceReading | null): UsageBucket[] {
   if (!reading) return []
@@ -361,8 +408,60 @@ export function readingToBuckets(reading: AllowanceReading | null): UsageBucket[
         percent: Math.round(w.usedPercent),
         resetsAt: isoFromEpochMs(w.resetsAt),
         severity: 'normal',
+        ...(limit.readingAt !== null ? { readingAt: limit.readingAt } : { timeUnknown: true as const }),
       })
     }
   }
   return out
+}
+
+/**
+ * Put a session's allowance on a status line update (usage track MP2), from
+ * the validated reading only: `usageBuckets` (one per window, labelled from
+ * its length, each with the time of its own limit's report: a figure left
+ * behind by a switch to another model's limit keeps its old time, and the
+ * limit now reported its new one), and the legacy `rateLimitCurrent` /
+ * `rateLimitWeekly` pair from the default limit with `rateLimitsAt`, that
+ * limit's own time (or the mark `windowsTimeUnknown` when it has none), never
+ * the oldest limit's: the pair is as old as the limit it comes from.
+ * These are the only source of those fields (mapTokenCountToStatusline sets
+ * none of them). With no reading none of them is set.
+ *
+ * CXF38 part 2 (2.1.3-beta.38): once a report arrived (`reported`: the
+ * rollout's own mark, RolloutReadState.allowanceReported; a reading is one
+ * too), also `allowanceReported` and the account-wide report's credits
+ * (ADR-023): `allowanceCredits`, a copy of the three validated fields, or
+ * null when the report gives none to show (null, unusable, absent, or a
+ * later null that cleared a figure). The strip draws them after the meters
+ * and stops waiting for a window the report left out. Neither is set before
+ * a report. The local tail (telemetry.ts) and a machine's status
+ * (remote-status.ts) both map by it.
+ */
+export function withAllowance<T extends Partial<StatuslineData>>(sl: T, reading: AllowanceReading | null, reported = false): T {
+  const out: Partial<StatuslineData> = { ...sl }
+  if (reading || reported) {
+    out.allowanceReported = true
+    const c = reading?.credits
+    out.allowanceCredits = c ? { hasCredits: c.hasCredits, unlimited: c.unlimited, balance: c.balance } : null
+  }
+  if (!reading) return out as T
+  const buckets = readingToBuckets(reading)
+  if (buckets.length > 0) out.usageBuckets = buckets
+  const main = reading.limits.find((l) => l.limitId === CODEX_DEFAULT_LIMIT_ID)
+  // The pair's time is the default limit's own (PARI42 PR 2): not the reading's, which is the oldest limit's.
+  if (main?.primary || main?.secondary) {
+    if (main.readingAt !== null) out.rateLimitsAt = main.readingAt
+    else out.windowsTimeUnknown = true
+  }
+  if (main?.primary) {
+    out.rateLimitCurrent = Math.round(main.primary.usedPercent)
+    const iso = isoFromEpochMs(main.primary.resetsAt)
+    if (iso) out.rateLimitCurrentResets = iso
+  }
+  if (main?.secondary) {
+    out.rateLimitWeekly = Math.round(main.secondary.usedPercent)
+    const iso = isoFromEpochMs(main.secondary.resetsAt)
+    if (iso) out.rateLimitWeeklyResets = iso
+  }
+  return out as T
 }

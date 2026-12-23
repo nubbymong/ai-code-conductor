@@ -86,7 +86,7 @@ import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
 const { default: AskConductorDock } = await import('../../../src/renderer/components/sidebar/AskConductorDock')
-const { default: RemoteResumableSection } = await import('../../../src/renderer/components/sidebar/RemoteResumableSection')
+const { default: LeftRunningSection } = await import('../../../src/renderer/components/sidebar/LeftRunningSection')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
@@ -471,9 +471,9 @@ function withSub(lines: string[], at: string, sub: string[]): string[] {
   return [...lines.slice(0, i + 1), ...sub.map((l) => `> ${l}`), ...lines.slice(i + 1)]
 }
 /** 16 for Fix, a Global prompt with no arguments. */
-const FIX_LINES = ['[Fix · Prompt · Agent · All configs]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', 'Send to all sessions…', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in All configs', 'Move to section', 'Move', '---', 'Delete… · red']
+const FIX_LINES = ['[Fix · Prompt · Agent · All configs]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', 'Broadcast…', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in All configs', 'Move to section', 'Move', '---', 'Delete… · red']
 /** 16 for Explain, a Global prompt with arguments in Tools: it cannot go to every session. */
-const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Send to all sessions… · off', '(Has arguments)', ...FIX_LINES.slice(5)]
+const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Broadcast… · off', '(Has arguments)', ...FIX_LINES.slice(5)]
 /** 17's end, after a tool's own items. */
 const TOOL_TAIL = ['---', 'Hide this tool']
 /** 19 for Tools, a Global section of one button. */
@@ -998,21 +998,21 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 8, menu: 'Remote resumable card',
+    n: 8, menu: 'Left running card',
     states: (['its config there', 'its config deleted', 'its config changed'] as const).map((state) => ({
       state,
       open: async () => {
-        ;(window as any).electronAPI = { ssh: { checkDetachedLive: vi.fn(async () => ({ configId: 'cfg-1', results: [] })), pingHost: vi.fn(async () => ({ host: 'pi.local', reachable: true, via: 'icmp' })), endRemote: vi.fn(async () => {}) }, session: { save: vi.fn() } }
+        ;(window as any).electronAPI = { ssh: { endRemote: vi.fn(async () => {}) }, session: { save: vi.fn() } }
         const ssh = { host: state === 'its config changed' ? 'other.local' : 'pi.local', port: 22, username: 'dev', remotePath: '~/work' }
         useConfigStore.setState({ configs: state === 'its config deleted' ? [] : [sideCfg('cfg-1', { sessionType: 'ssh', sshConfig: ssh })] } as never)
         useDetachedRemotesStore.setState({ entries: [{ sessionId: 'det-1', configId: 'cfg-1', host: 'pi.local', username: 'dev', remotePath: '~/work', mux: 'tmux', label: 'Pi-Miner', detachedAt: Date.now() - 60_000 }] } as never)
         useSettingsStore.setState((st: any) => ({ settings: { ...st.settings, remoteResumableCollapsed: false } }) as never)
-        await draw(<RemoteResumableSection liveSessionIds={[]} onRevealSession={() => {}} />)
-        await rightClick(byTest('remote-resumable-card'))
-        return byTest('rr-context-menu')
+        await draw(<LeftRunningSection liveSessionIds={[]} onRevealSession={() => {}} />)
+        await rightClick(byTest('left-running-card'))
+        return byTest('left-running-menu')
       },
       read: menuLines,
-      lines: state === 'its config there' ? ['Resume', 'Remove \u00b7 red'] : ['Resume \u00b7 off', state === 'its config deleted' ? '(Config deleted)' : '(Config changed)', 'Remove \u00b7 red'],
+      lines: state === 'its config there' ? ['Open', 'Remove \u00b7 red'] : ['Open \u00b7 off', state === 'its config deleted' ? '(Config deleted)' : '(Config changed)', 'Remove \u00b7 red'],
     })),
   },
   {
@@ -1131,7 +1131,7 @@ const PINS: Pin[] = [
         state: 'a broadcast prompt: Run asks first',
         open: async () => { await commandBar({ commands: [{ ...BAR_PROMPT, broadcast: true }] }); return commandMenu('g1') },
         read: menuLines,
-        lines: ['[Fix · Prompt · Agent · All configs · Send to all]', 'Run…', ...FIX_LINES.slice(2, 4), ...FIX_LINES.slice(5)],
+        lines: ['[Fix · Prompt · Agent · All configs · Broadcast]', 'Run…', ...FIX_LINES.slice(2, 4), ...FIX_LINES.slice(5)],
       },
       {
         state: 'a page',
@@ -1149,7 +1149,7 @@ const PINS: Pin[] = [
         },
         read: menuLines,
         // One state for the three refused items, said once under the last.
-        lines: [FIX_LINES[0], 'Run · off', 'Run with arguments… · Ctrl+click · off', 'Send to all sessions… · off', '(No agent)', ...FIX_LINES.slice(5)],
+        lines: [FIX_LINES[0], 'Run · off', 'Run with arguments… · Ctrl+click · off', 'Broadcast… · off', '(No agent)', ...FIX_LINES.slice(5)],
       },
       { state: 'Icon and colour open', open: async () => { await commandBar(); return commandMenu('g1', 'menu-icon-colour') }, read: menuLines, lines: withSub(FIX_LINES, 'Icon and colour', ['{F+29 more…}']) },
       { state: 'Show in open, a Global button', open: async () => { await commandBar(); return commandMenu('g1', 'menu-show-in') }, read: menuLines, lines: withSub(FIX_LINES, 'Show in All configs', ['All configs… · on', 'This config only…']) },
@@ -1184,8 +1184,8 @@ const PINS: Pin[] = [
   {
     n: 17, menu: 'Core tool', setup: barStores,
     states: [
-      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Logs]', ...TOOL_TAIL.slice(1)] },
-      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Logs]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
+      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Transcripts]', ...TOOL_TAIL.slice(1)] },
+      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Transcripts]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
       // R2: a press that opens the confirm card asks first, so its two places end in the ellipsis: the Partner tool, and Canvas or Browser while their pane is open.
       { state: 'Partner, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Partner]', 'Partner terminal', ...TOOL_TAIL], 'Hide this tool', ['In this session…', 'Everywhere…']) },
       { state: 'Canvas pane open, Hide this tool open', open: async () => { useExcalidrawStore.getState().setOpen('s-1', true); await commandBar(); await rightClick(byTest('core-tool-canvas')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Canvas]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session…', 'Everywhere…']) },
@@ -1269,7 +1269,7 @@ const PINS: Pin[] = [
         state: 'a tool hidden, Show hidden tools open',
         open: async () => { await commandBar({ bar: { hiddenCoreTools: { everywhere: ['logs'], bySession: {} } } }); await rightClick(byTest('command-bar')); await press(byTest('bar-show-hidden')); return byTest('bar-menu') },
         read: menuLines,
-        lines: withSub(BAR_LINES.filter((l) => l !== '(None hidden)').map((l) => (l === 'Show hidden tools · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Logs']),
+        lines: withSub(BAR_LINES.filter((l) => l !== '(None hidden)').map((l) => (l === 'Show hidden tools · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Transcripts']),
       },
       {
         state: 'the Ask Conductor bar',

@@ -7,6 +7,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import RemoteSignInDialog from '../../../src/renderer/components/RemoteSignInDialog'
+import { useSplashUp } from '../../../src/renderer/lib/splash-hold'
+import type { BootGate } from '../../../src/renderer/utils/bootGates'
+import { readTab, wouldAskTab } from '../../../src/renderer/lib/restore-run-app'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import type { RemoteSignInAsk } from '../../../src/shared/remote-sign-in'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -111,6 +115,83 @@ describe('RemoteSignInDialog', () => {
       act(() => { vi.advanceTimersByTime(60) })
       expect(q('remote-sign-in')).toBeNull()
       expect(answer).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+// 2.1.3-beta.42 (#825): a question main asks while sessions are restored behind the Restoring cover. The cover is over the app, so a dialog drawn
+// then would be a password box nobody can see, holding the keyboard: it waits, and the run reads the open question as an ask for the tabs of that
+// machine, which are kept with its word and not begun.
+describe('RemoteSignInDialog under the Restoring cover', () => {
+  const sshTab = (id: string, host: string, port: number) => ({
+    id, label: id, workingDirectory: '~', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'ssh', provider: 'claude',
+    sshConfig: { host, port, username: 'dev', remotePath: '~' },
+  })
+  beforeEach(() => {
+    useSessionStore.setState({ sessions: [sshTab('t1', 'Rocky.lan', 2222), sshTab('t2', 'other.lan', 22)] as never, activeSessionId: 't1' })
+    act(() => { root.render(<RemoteSignInDialog suppressed />) })
+  })
+
+  it('draws nothing while it is held, and shows the question once the cover has gone', () => {
+    act(() => push(ASK('p', { kind: 'password', subject: 'dev@rocky.lan' })))
+    expect(q('remote-sign-in')).toBeNull()
+    act(() => { root.render(<RemoteSignInDialog />) })
+    expect(q('remote-sign-in')?.textContent).toContain('asks for the password of dev@rocky.lan')
+  })
+
+  // The splash covers the window after the run too (it is over it until main says it is gone): App's own expression for this dialog, pinned in
+  // restore-run-wiring.test.ts, is what is rendered here, with no restoring turn left.
+  it('the run over and the splash still up: a waiting question is not drawn and takes no focus; the splash gone: drawn, and its field has the focus', async () => {
+    let gone = false
+    const waiting = new Set<() => void>()
+    window.history.replaceState(null, '', '/?splash=1')
+    try {
+      ;(window.electronAPI as unknown as { splash: unknown }).splash = { gone: () => gone, onGone: (cb: () => void) => { waiting.add(cb); return () => { waiting.delete(cb) } } }
+      const turnGate = null as BootGate | null
+      const AsAppDraws = () => {
+        const splashUp = useSplashUp()
+        return <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring'} />
+      }
+      act(() => { root.render(<AsAppDraws />) })
+      act(() => push(ASK('p', { kind: 'password', subject: 'dev@rocky.lan' })))
+      expect(q('remote-sign-in')).toBeNull()
+      expect(document.activeElement).toBe(document.body)
+      await act(async () => { gone = true; for (const cb of [...waiting]) cb() })
+      expect(q('remote-sign-in')).not.toBeNull()
+      expect(document.activeElement).toBe(q('remote-sign-in-value'))
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
+  })
+
+  it('the run reads a held question as an ask: the tab of that machine waits on the user and a next one is not begun; another machine is not', () => {
+    act(() => push(ASK('p', { kind: 'password', subject: 'dev@rocky.lan' })))
+    expect(readTab('t1')).toEqual({ asks: 'Password sign-in' })
+    expect(wouldAskTab('t1')).toBe('Password sign-in')
+    expect(readTab('t2')).toBe('pending')
+    expect(wouldAskTab('t2')).toBeNull()
+  })
+
+  it('a key passphrase has its own word, a terminal-only tab of the machine is read too, and an answered question is no ask', () => {
+    useSessionStore.setState({ sessions: [{ ...sshTab('t1', 'rocky.lan', 2222), shellOnly: true, provider: undefined }] as never })
+    act(() => push(ASK('k')))
+    expect(readTab('t1')).toEqual({ asks: 'Key passphrase' })
+    expect(wouldAskTab('t1')).toBe('Key passphrase')
+    act(() => { root.render(<RemoteSignInDialog />) })
+    act(() => { q('remote-sign-in-cancel')?.click() })
+    expect(readTab('t1')).toBe('pending')
+    expect(wouldAskTab('t1')).toBeNull()
+  })
+
+  it('a question whose wait has run out is no ask any more, though it was never drawn', () => {
+    vi.useFakeTimers()
+    try {
+      act(() => push(ASK('e', { waitMs: 5_000 })))
+      expect(readTab('t1')).toEqual({ asks: 'Key passphrase' })
+      vi.setSystemTime(Date.now() + 5_001)
+      expect(readTab('t1')).toBe('pending')
     } finally {
       vi.useRealTimers()
     }

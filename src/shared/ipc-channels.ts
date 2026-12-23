@@ -9,6 +9,19 @@ export const IPC = {
   // Command buttons v1 (ADR-040): this computer's home folder, for the header
   // of this computer's partner terminal. No argument; the app's window only.
   APP_HOME_DIR: 'app:homeDir',
+  // The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5, #823): main to the app's own window, one way, BEFORE the
+  // step's work starts. A closed union (shared/app-steps.ts); the window parses it, keeps the last one and sends nothing back.
+  APP_STEP: 'app:step',
+  /** Window to main, one way, one boolean (2.1.3-beta.42, WAIT42 PR 6): a restore is under way. Only the splash reads it. */
+  APP_READY: 'app:ready',
+
+  // A link clicked in a terminal (2.1.3-beta.42, MACU42 pull request 1): the
+  // address and the terminal's id, nothing else. Main parses the address
+  // itself (http and https only; shared/terminal-link.ts), opens nothing for an
+  // address of this computer printed on another machine, and answers
+  // { opened } or { opened: false, why }. The shared 'shell:openExternal'
+  // stays https only for every other caller. The app's window only.
+  SHELL_OPEN_TERMINAL_LINK: 'shell:openTerminalLink',
 
   // The Agent tools page (2.1.3-beta.38): for each of its rows (vision,
   // canvas, review), the ids of the sessions using it now. No argument; the
@@ -40,6 +53,11 @@ export const IPC = {
   // renderer's navigator.clipboard.readText(), and retried for Windows
   // delayed-render. Used by the terminal paste keybinding.
   CLIPBOARD_READ_TEXT: 'clipboard:readText',
+  // 2.1.3-beta.42 (#854, ADR-069): renderer -> main, the text a program in a
+  // terminal sent for the clipboard (OSC 52), taken by the window's rule
+  // (shared/program-clipboard.ts). Main checks the text's shape again, writes
+  // it for the app's own window alone, and logs none of it.
+  CLIPBOARD_WRITE_PROGRAM_COPY: 'clipboard:writeProgramCopy',
   // ADR-032 (plan 2.1.3-beta.21 phase 2): renderer -> main, PasteKeyPress ->
   // PasteKeyResult. The image paste key (or the text paste chord with no text
   // on the clipboard) was pressed in a session, focused or not. No clipboard
@@ -62,12 +80,14 @@ export const IPC = {
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
   PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data
-  PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
+  PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: PlanModeWhy, a Codex Plan mode launch whose /plan main could not type, here or on another machine
   PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_ROUTE_NOTE_MAX), `<reason key>: <sentence>` (shared/remote-machines.ts routeNoteOf), why this start of an SSH tab started nothing; the window reads the key for the tab's state and action (2.1.3-beta.30; the key from 2.1.3-beta.38, the remote cutover); a tab on this computer is sent one of two words (RESUME_NOT_FOUND_NOTE or RESUME_NOT_FOUND_NO_LIST_NOTE, shared/resume-not-found.ts: the resume list can or cannot start here) when the conversation it was asked to resume is nowhere, or OPENING_TEXT_NOT_SENT_NOTE (shared/opening-text-note.ts) when it started without its opening text (2.1.3-beta.40)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens
   PTY_HELD_LINK: 'pty:heldLink',   // main -> renderer, one channel (not suffixed), payload { sessionId, link: 'up' | 'off' | 'none', terminal }: a tab's own terminal on this computer that the session helper holds says its link to its holder (2.1.3-beta.34, the approved "Restart session" mockup v2: Reconnect beside Restart)
   PTY_LINK_RETRY: 'pty:linkRetry',   // main -> renderer, one channel (not suffixed), payload { sessionId, terminal, word: 'retrying' | 'back' | 'gaveup' }: a tab's own terminal, on this computer or another machine, starts to attach again, is attached again, or gave up (2.1.3-beta.40, the approved "Title bar statuses" v1: the title bar names the machine and the session that were lost). Read by shared/link-retry.ts; nothing from the terminal goes with it
-  PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34)
+  PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34); 2.1.3-beta.42 (REACH41 PR 3, PR 5): the payload may also be a left-running card's id, which main resolves from the saved state it read itself, and the answers are also 'ended' and 'restart' (a card never answers 'restart'); an id main did not hand out answers 'gone'
+  REMOTE_REACH: 'remote:reach',   // main -> renderer, one channel (not suffixed), on change only, to the app's window only: ReachView (shared/reach-view.ts), the machines tabs wait for (Reconnecting, Checking, Unreachable, Needs Check) and the tab ids that wait, were taken, ended or never launched (2.1.3-beta.42, lane REACH41 PR 3); only ids and words cross
+  REMOTE_REACH_READ: 'remote:reachRead',   // renderer -> main (invoke), no payload: the same view once, for a window that reloaded; the app's window only
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
   PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd? }[], the tabs Resume restored, a local agent tab with its folder (2.1.3-beta.19; its config id for an unmarked SSH Persistent tab went in 2.1.3-beta.40)
   PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored
@@ -86,17 +106,9 @@ export const IPC = {
   // item 4: renderer asks main to END the remote (tmux kill-session + sidecar
   // cleanup over a separate ssh exec) before/instead of a plain close.
   SSH_END_REMOTE: 'ssh:endRemote',
-  // SSH Persistent (resume liveness): renderer asks main whether a set of
-  // left-running sessions are still ALIVE on a config's host. Only a session the
-  // session helper keeps is asked of the machine (the helper's list mode, one exec);
-  // a session an earlier build left under tmux is never asked after, so it is never
-  // read as gone (2.1.3-beta.40, lane LEG39, PR 6). Returns DetachedRemoteLiveness.
-  SSH_CHECK_DETACHED_LIVE: 'ssh:checkDetachedLive',
-  // SSH Persistent (resume liveness, TIER 1): is a HOST answering at all? One
-  // ICMP echo with a TCP:22 fallback — no ssh, no auth, no credentials. Cheap
-  // enough to run on a slow timer, and DEMOTE-ONLY: a reachable host never
-  // promotes anything to live (only SSH_CHECK_DETACHED_LIVE can do that).
-  SSH_PING_HOST: 'ssh:pingHost',
+  // 2.1.3-beta.42 (REACH41 PR 5): the two doors that let the window ask main to dial a machine at its own word (ssh:checkDetachedLive,
+  // a list read over ssh; ssh:pingHost, an ICMP echo and a knock on the SSH port) are gone. The cards read what main says of each machine
+  // (REMOTE_REACH), and a press names a card main read from its own saved state (PTY_RECONNECT_HELD).
 
   // Statusline
   STATUSLINE_UPDATE: 'statusline:update',
@@ -270,6 +282,8 @@ export const IPC = {
   VISION_SAVE_CONFIG: 'vision:saveConfig',
   VISION_GET_CONFIG: 'vision:getConfig',
   VISION_STATUS_CHANGED: 'vision:statusChanged',
+  /** 2.1.3-beta.42 (#787): the window to main, one way: the sessions it draws working, when that list changes. */
+  VISION_SESSIONS_AT_WORK: 'vision:sessionsAtWork',
 
   // Cloud agents
   CLOUD_AGENT_DISPATCH: 'cloudAgent:dispatch',
@@ -391,8 +405,14 @@ export const IPC = {
   // strip) or the model pill (the command bar) on a Codex session on another
   // machine through the session helper. Main types the command by the run
   // screen's rule, reading the holder's screen there (session-input
-  // submitCliCommand); only /compact and /model are taken.
+  // submitCliCommand); only the CLI's own control lines are taken.
   PTY_SUBMIT_COMMAND: 'pty:submitCommand', // renderer -> main: { sessionId, command } -> SubmitTextResult
+  // 2.1.3-beta.42 (#853): a text of one of the two calls above waits for a
+  // turn to end. `waitId` is the number the preload sent with that call.
+  PTY_SUBMIT_WAITING: 'pty:submitWaiting', // main -> renderer: waitId
+  // renderer -> main: waitId. The caller takes back a pty:submitPrompt text
+  // that still waits (a dialog that closed); nothing not yet typed is typed.
+  PTY_SUBMIT_DROP: 'pty:submitDrop',
 
   // Tokenomics v2 — SQLite-backed summary/sessions/detail + index push
   TOKENOMICS2_SUMMARY: 'tokenomics2:summary',
@@ -448,6 +468,7 @@ export const IPC = {
   PROVIDER_ACCOUNTS_RECONCILE_SIGN_IN: 'providerAccounts:reconcileSignIn',
   PROVIDER_ACCOUNTS_RESOLVE_CONFLICT: 'providerAccounts:resolveConflict',
   PROVIDER_ACCOUNTS_SET_REVIEWER_DEFAULT: 'providerAccounts:setReviewerDefault',
+  PROVIDER_ACCOUNTS_SET_SETTINGS_CHOICE: 'providerAccounts:setSettingsChoice',
   // Usage track MP3: allowance views, provider-neutral. The stream sends each
   // account's view on the caller's private reply channel
   // (PROVIDER_USAGE_RESULT_PREFIX + 24 hex) as it is ready; nothing for a
@@ -603,7 +624,7 @@ export const IPC = {
   CHANNELS_RULE_CRUD: 'channels:ruleCRUD',                          // renderer -> main: payload { op: 'list'|'save'|'delete', ... }
   CHANNELS_STANDING_APPROVAL_CRUD: 'channels:standingApprovalCRUD', // renderer -> main: payload { op: 'list'|'add'|'remove', ... }
   CHANNELS_RENDERER_READY: 'channels:rendererReady',   // renderer -> main: listeners mounted (a handshake; main gates no permission)
-  CHANNELS_ATTENTION: 'channels:attention',            // main -> renderer: { sessionId, needsAttention }
+  CHANNELS_ATTENTION: 'channels:attention',            // main -> renderer: { sessionId, needsAttention, question? }
   CHANNELS_CAPABILITY_DIAGNOSTICS: 'channels:capabilityDiagnostics',// renderer -> main: capability + handshake history
   CHANNELS_INTRO_DISMISSED: 'channels:introDismissed',              // renderer -> main: persist first-run dismissal
   CHANNELS_KILL_SWITCH: 'channels:killSwitch',                      // renderer -> main: toggle disableConductorChannels
@@ -771,8 +792,8 @@ export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
 }
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: the per-session channel a Codex
- *  tab on another machine hears on why main could not type its Plan mode
- *  launch's /plan (RemotePlanModeWhy). */
+ *  tab hears on why main could not type its Plan mode launch's /plan
+ *  (PlanModeWhy). */
 export function ptyPlanModeNoteChannel(sessionId: string): string {
   return `${IPC.PTY_PLAN_MODE_NOTE}:${sessionId}`
 }

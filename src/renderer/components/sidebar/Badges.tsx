@@ -117,9 +117,9 @@ export const PERSISTENT_TITLE: Record<PersistentKeeper, string> = {
  */
 export function throughHelperTitle(hold: { anchored: boolean; notKept: boolean }): string {
   if (hold.notKept && hold.anchored) return 'SSH Persistent, but not kept on its machine, which ends your processes when you log out (no re-attach): the session is held by a connection kept open for it, so it ends with that connection, when you close the tab or when you quit, and its next start carries on with its conversation.'
-  if (hold.notKept) return 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a dropped connection comes back within two minutes with what you missed; closing the tab or quitting ends it, and its next start carries on with its conversation.'
+  if (hold.notKept) return 'SSH Persistent, but not kept on its machine (no re-attach; its card on the Machines page says why): a dropped connection comes back within about 95 seconds with what you missed; closing the tab or quitting ends it, and its next start carries on with its conversation.'
   if (hold.anchored) return 'Remote session over SSH through the session helper on its machine, held by a connection kept open for it, because its machine ends your processes when you log out: a lost connection ends it, and so does closing the tab.'
-  return 'Remote session over SSH through the session helper on its machine: a dropped connection comes back within two minutes with what you missed; closing the tab ends it.'
+  return 'Remote session over SSH through the session helper on its machine: a dropped connection comes back within about 95 seconds with what you missed; closing the tab ends it.'
 }
 
 // SSH tmux enhancement (item 9): a distinct badge for a PERSISTENT SSH session
@@ -153,7 +153,7 @@ export function SshReattachBadge({ count }: { count: number }) {
   return (
     <div
       className="flex items-center justify-center h-4 px-1 gap-0.5 rounded shrink-0 bg-peach/15 text-peach"
-      title={`${count} running session${count === 1 ? '' : 's'} left on the host — resume from Remote Resumable, at the foot of the Running tab`}
+      title={`${count} running session${count === 1 ? '' : 's'} left on the host — resume from Left running, at the foot of the Running tab`}
       style={{ fontSize: '8px', fontWeight: 700, letterSpacing: '0.5px' }}
       data-testid="ssh-reattach-badge"
     >

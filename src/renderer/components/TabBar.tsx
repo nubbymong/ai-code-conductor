@@ -21,7 +21,7 @@ import { claudeTabArgMarks, extraArgsMark, extraArgsTitleLines, type ExtraArgsMa
 import { isClaudeCodeTab } from '../hooks/useSwitchAccount'
 import { isAsleep, useSleepStore } from '../stores/sleepStore'
 import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
-import { cardStateOf } from './sidebar/cardState'
+import { attentionShown, cardStateOf } from './sidebar/cardState'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { useConfigStore } from '../stores/configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
@@ -356,6 +356,7 @@ function TabLabelEditor({
       }}
       className="tab-edit"
       aria-label="Session name"
+      data-testid="tab-rename"
     />
   )
 }
@@ -489,7 +490,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
         data-testid="tab-row"
       >
       {orderedSessions.map((session) => {
-        const needsAttention = session.needsAttention && !(activeSessionId === session.id && activeView === 'sessions')
+        const needsAttention = attentionShown(session, activeSessionId === session.id && activeView === 'sessions')
         const isActive = activeSessionId === session.id && activeView === 'sessions'
         const color = resolveIdentityColor(session.identityColorKey ?? bucketLegacyColorToKey(session.color), theme)
         const name = displayNameOf(session)
@@ -594,6 +595,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
               // keyboard reaches it), where the needs-you mark gives it its
               // place (the approved mockup's .tab-x:focus-visible).
               className="session-tab-close tab-x"
+              data-testid="session-tab-close"
             >
               <CardGlyph name="x" />
             </button>
@@ -685,6 +687,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
                   aria-label={`Close ${meta.label}`}
                   title={`Close ${meta.label}`}
                   className="tab-x"
+                  data-testid="page-tab-close"
                 >
                   <CardGlyph name="x" />
                 </button>

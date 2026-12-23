@@ -9,7 +9,7 @@
 // a system; a level says what a harness owes the app. The two lists are kept
 // apart and never merged.
 //
-// The checklist is 19 items. It is written to what a THIRD harness needs, not to
+// The checklist is 21 items. It is written to what a THIRD harness needs, not to
 // what two did: the program's own config rows, its models and effort, an image
 // pasted into its tab, the app's tools offered to it, its sign-in and its token
 // prices are items too, and the items that were already there say how a harness
@@ -63,6 +63,12 @@ export const HARNESS_ITEMS = [
   { id: 'agentTools', level: 'middle', places: true },
   // Full adds.
   { id: 'accountIsolation', level: 'full', places: true },
+  /** The user's own settings of the program reach an account the app added, less what would change who signs in or
+   *  where its work goes (ProviderSettingsPart, ADR-068). */
+  { id: 'settings', level: 'full', places: true },
+  /** The mode the session really runs in (what it may do without asking) is shown and changed in the running session, by the
+   *  harness's own window member (ModeControl, mode-control.ts), or the gap is named. */
+  { id: 'mode', level: 'full', places: true },
   /** Add an account, read whether it is signed in, sign it out. */
   { id: 'signIn', level: 'full', places: true },
   /** An account's allowance in windows, or a money budget or monthly allowance

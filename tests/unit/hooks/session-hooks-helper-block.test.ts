@@ -3,7 +3,7 @@
 // injected events at the helper's hook mode, quoted for the launcher Claude
 // Code starts a command hook with (Git for Windows' bash on Windows, ADR-030
 // probe P16 step 0; /bin/sh elsewhere). From 2.1.3-beta.14 (S16 step 2) that
-// is all nine, PreToolUse included, so nothing of the hooks gateway's (its
+// is all of them, PreToolUse included, so nothing of the hooks gateway's (its
 // URL, its token) is left in the file: Claude Code reads it once (probe P20).
 //
 // The writer's own secure write (owner-only folder and file) is swapped here
@@ -35,7 +35,10 @@ import {
 } from '../../../src/main/hooks/session-hooks-writer'
 import { compareVersions } from '../../../src/shared/version-order'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION } from '../../../src/main/providers/claude/managed-launch'
-import { HOOK_ARGS_MIN_CLAUDE, claudeStartsHookWithArgs, helperHookCommandForPowerShell, helperHookCommandFromEnv, helperHookEntry, isClaudeVersion } from '../../../src/main/hooks/helper-hook-commands'
+import { HOOK_ARGS_MIN_CLAUDE, claudeHookKinds, claudeStartsHookWithArgs, helperHookCommandForPowerShell, helperHookCommandFromEnv, helperHookEntry, isClaudeVersion } from '../../../src/main/hooks/helper-hook-commands'
+
+/** What a Claude Code of unknown version (or one before 2.1.335) is asked. */
+const ASKED = MVP_EVENTS.filter((k) => k !== 'Interrupt')
 
 const SID = 'ag0123456789abcdef0123456789abcd'
 const APP_ID = 'abcdef0123456789abcdef01'
@@ -204,13 +207,15 @@ describe('the hook mode command, quoted for the launcher', () => {
 })
 
 describe('buildHelperHooksBlock', () => {
-  it('nine command entries, PreToolUse one of them (2.1.3-beta.14), and nothing of the gateway\'s', () => {
+  it('the app\'s command entries, PreToolUse one of them (2.1.3-beta.14), and nothing of the gateway\'s', () => {
     const block = buildHelperHooksBlock(win)!
-    expect(Object.keys(block)).toEqual(MVP_EVENTS)
-    expect(MVP_EVENTS).toHaveLength(9)
+    expect(Object.keys(block)).toEqual(ASKED)
+    expect([MVP_EVENTS.length, ASKED.length]).toEqual([15, 14])
+    // PermissionDenied is older than the app's minimum (2.1.89), so no version of Claude Code the app takes is spared it.
+    expect(claudeHookKinds(MVP_EVENTS, CLAUDE_MIN_MANAGED_CLI_VERSION)).toContain('PermissionDenied')
     expect(MVP_EVENTS).toContain('PreToolUse')
     const command = helperHookCommand(win)
-    for (const kind of MVP_EVENTS) {
+    for (const kind of ASKED) {
       expect(block[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }])
     }
     // The PreToolUse entry runs the hook mode, not an http hook.
@@ -249,7 +254,7 @@ describe('switchHooksToHelper: the per-session settings file, in place', () => {
   })
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
-  it('all nine go to the hook mode, PreToolUse included; every inherited hook stays as it was, and so does the rest of the file', () => {
+  it('all of them go to the hook mode, PreToolUse included; every inherited hook stays as it was, and so does the rest of the file', () => {
     writeAsSpawned()
     expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win })).toBe('switched')
     const text = fs.readFileSync(file, 'utf8')
@@ -323,10 +328,10 @@ describe('switchHooksToHelper: the per-session settings file, in place', () => {
 // them, which knows `args` and which the app has not proved, gets the shell form.
 const SHELL_WORD_RE = /(^|\s)(bash|sh|cmd|powershell|pwsh)(\.exe)?(\s|$)|\s-c\s|\bhook --store\b/i
 
-/** The nine entries as the program form writes them, for `exe` and `store`. */
-function programEntries(exe: string, store: string): Record<string, unknown[]> {
+/** The entries as the program form writes them, for `exe` and `store`. */
+function programEntries(exe: string, store: string, kinds: readonly string[] = ASKED): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
-  for (const kind of MVP_EVENTS) out[kind] = [{ matcher: '', hooks: [{ type: 'command', command: exe, args: ['hook', '--store', store, '--session', SID], timeout: 10 }] }]
+  for (const kind of kinds) out[kind] = [{ matcher: '', hooks: [{ type: 'command', command: exe, args: ['hook', '--store', store, '--session', SID], timeout: 10 }] }]
   return out
 }
 
@@ -355,13 +360,13 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
     for (const v of [null, undefined, '', '   ', 'not a version', '2.1', '2.1.139 (Claude Code)', 7, {}]) expect(isClaudeVersion(v), String(v)).toBe(false)
   })
 
-  it('at the floor the nine entries are the helper program with its arguments, a timeout of 10, and no shell word', () => {
+  it('at the floor the entries are the helper program with its arguments, a timeout of 10, and no shell word', () => {
     for (const [target, exe, store] of [[win, WIN_EXE, WIN_STORE], [nix, NIX_EXE, NIX_STORE]] as const) {
       const block = buildHelperHooksBlock(target, HOOK_ARGS_MIN_CLAUDE)!
-      expect(Object.keys(block)).toEqual(MVP_EVENTS)
+      expect(Object.keys(block)).toEqual(ASKED)
       expect(block).toEqual(programEntries(exe, store))
       // The command is the program alone; every other word is an argument; no shell is named anywhere.
-      for (const kind of MVP_EVENTS) {
+      for (const kind of ASKED) {
         const hook = (block[kind][0] as { hooks: Array<Record<string, unknown>> }).hooks[0]
         expect(Object.keys(hook), kind).toEqual(['type', 'command', 'args', 'timeout'])
         expect(hook.command, kind).toBe(exe)
@@ -374,14 +379,14 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
   })
 
   it('a newer Claude Code takes it too', () => {
-    for (const v of ['2.1.279', '2.1.290', '2.2.0', '3.0.0']) expect(buildHelperHooksBlock(win, v), v).toEqual(programEntries(WIN_EXE, WIN_STORE))
+    for (const v of ['2.1.279', '2.1.290', '2.2.0', '3.0.0']) expect(buildHelperHooksBlock(win, v), v).toEqual(programEntries(WIN_EXE, WIN_STORE, claudeHookKinds(MVP_EVENTS, v)))
   })
 
   it('with 2.1.277, with null, with nothing and with a text that is no version, the shell form byte for byte as before', () => {
     const before = buildHelperHooksBlock(win)!
-    // As this build wrote it before the program form: nine entries of the command string and a timeout of 10.
+    // As this build wrote it before the program form: entries of the command string and a timeout of 10.
     const command = helperHookCommand(win)
-    for (const kind of MVP_EVENTS) expect(JSON.stringify(before[kind]), kind).toBe(JSON.stringify([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]))
+    for (const kind of ASKED) expect(JSON.stringify(before[kind]), kind).toBe(JSON.stringify([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]))
     for (const v of ['2.1.277', '2.0.0', null, undefined, '', 'not a version', '2.1', `${HOOK_ARGS_MIN_CLAUDE}-rc.1`, `${HOOK_ARGS_MIN_CLAUDE} (Claude Code)`]) {
       expect(JSON.stringify(buildHelperHooksBlock(win, v)), String(v)).toBe(JSON.stringify(before))
       expect(JSON.stringify(buildHelperHooksBlock(nix, v)), String(v)).toBe(JSON.stringify(buildHelperHooksBlock(nix)))
@@ -425,9 +430,9 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
     }
   })
 
-  it('the entry a kind gets is the same for every kind of the nine (a later step gives two of them an address)', () => {
+  it('the entry a kind gets is the same for every kind (a later step gives two of them an address)', () => {
     const entry = helperHookEntry(win, HOOK_ARGS_MIN_CLAUDE)
-    for (const kind of MVP_EVENTS) expect(((buildHelperHooksBlock(win, HOOK_ARGS_MIN_CLAUDE)![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual(entry)
+    for (const kind of ASKED) expect(((buildHelperHooksBlock(win, HOOK_ARGS_MIN_CLAUDE)![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual(entry)
   })
 })
 
@@ -455,7 +460,7 @@ describe('switchHooksToHelper with the program form', () => {
   })
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
 
-  it('the file holds the program form for all nine, the user\'s own hooks stay in their order (one of them with args of its own), and nothing of the gateway is left', () => {
+  it('the file holds the program form for all of them, the user\'s own hooks stay in their order (one of them with args of its own), and nothing of the gateway is left', () => {
     writeAsSpawned()
     expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: HOOK_ARGS_MIN_CLAUDE })).toBe('switched')
     const text = fs.readFileSync(file, 'utf8')
@@ -464,7 +469,7 @@ describe('switchHooksToHelper with the program form', () => {
     expect(after.hooks.PreToolUse).toEqual([...inherited.PreToolUse, ...block.PreToolUse])
     expect(after.hooks.Stop).toEqual([...inherited.Stop, ...block.Stop])
     expect(after.hooks.PreCompact).toEqual(inherited.PreCompact)
-    for (const kind of MVP_EVENTS) expect(after.hooks[kind].slice(-1), kind).toEqual(block[kind])
+    for (const kind of ASKED) expect(after.hooks[kind].slice(-1), kind).toEqual(block[kind])
     expect(text).not.toContain('/hook/')
     expect(text).not.toContain(SECRET)
     expect(text).not.toContain('X-CCC-Hook-Token')
@@ -496,7 +501,7 @@ describe('switchHooksToHelper with the program form', () => {
     const text = fs.readFileSync(file, 'utf8')
     const after = JSON.parse(text)
     const gateway = buildHooksBlock(APP_ID, PORT, SECRET)
-    for (const kind of MVP_EVENTS) expect(after.hooks[kind].slice(-1), kind).toEqual(gateway[kind])
+    for (const kind of ASKED) expect(after.hooks[kind].slice(-1), kind).toEqual(gateway[kind])
     expect(after.hooks.PreToolUse).toEqual([...inherited.PreToolUse, ...gateway.PreToolUse])
     expect(after.hooks.Stop).toEqual([...inherited.Stop, ...gateway.Stop])
     expect(text).not.toContain(WIN_EXE.replace(/\\/g, '\\\\'))
@@ -512,5 +517,51 @@ describe('switchHooksToHelper with the program form', () => {
     const once = fs.readFileSync(file, 'utf8')
     expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: HOOK_ARGS_MIN_CLAUDE })).toBe('no-gateway-hooks')
     expect(fs.readFileSync(file, 'utf8')).toBe(once)
+  })
+})
+
+// #861: the events Needs you is read from. An older Claude Code opens every
+// session with a warning about an event it does not know, so one newer than
+// the app's minimum is asked only where the version is known to have it.
+describe('the events asked for Needs you (#861)', () => {
+  let dir: string
+  let file: string
+  beforeEach(() => {
+    w.failWrites = false
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-hooks-events-'))
+    file = path.join(dir, `settings-${APP_ID}.json`)
+  })
+  afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+  it('every Claude Code the app manages is asked when it asks permission, when a tool fails, and about an MCP server\'s question', () => {
+    for (const v of [null, CLAUDE_MIN_MANAGED_CLI_VERSION, '2.1.335']) {
+      const block = buildHooksBlock(APP_ID, PORT, SECRET, v)
+      for (const kind of ['PermissionRequest', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult']) expect(Object.keys(block), `${kind} ${v}`).toContain(kind)
+    }
+  })
+
+  it('Interrupt is asked from 2.1.335 only, and never of a version not known', () => {
+    for (const v of [null, undefined, '', 'not a version', '2.1.334', CLAUDE_MIN_MANAGED_CLI_VERSION, '2.1.335-rc.1']) {
+      expect(Object.keys(buildHooksBlock(APP_ID, PORT, SECRET, v)), String(v)).not.toContain('Interrupt')
+      expect(Object.keys(buildHelperHooksBlock(win, v)!), String(v)).not.toContain('Interrupt')
+    }
+    for (const v of ['2.1.335', '2.1.400', '3.0.0']) {
+      expect(Object.keys(buildHooksBlock(APP_ID, PORT, SECRET, v)), v).toContain('Interrupt')
+      expect(Object.keys(buildHelperHooksBlock(win, v)!), v).toContain('Interrupt')
+    }
+  })
+
+  it('a switch takes out every gateway entry the file holds, whatever version it was written for', () => {
+    for (const [written, switched] of [['2.1.351', null], [null, '2.1.351']] as const) {
+      fs.writeFileSync(file, JSON.stringify({ hooks: buildHooksBlock(APP_ID, PORT, SECRET, written) }))
+      let back: (() => boolean) | undefined
+      expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: win, claudeVersion: switched, onSwitched: (b) => { back = b } })).toBe('switched')
+      expect(fs.readFileSync(file, 'utf8'), String(written)).not.toContain('/hook/')
+      // Back: the gateway's entries it held, and no event it did not.
+      expect(back!()).toBe(true)
+      const after = JSON.parse(fs.readFileSync(file, 'utf8')) as { hooks: Record<string, unknown[]> }
+      const gateway = buildHooksBlock(APP_ID, PORT, SECRET, written)
+      for (const [kind, entries] of Object.entries(after.hooks)) expect(entries, `${kind} ${written}`).toEqual(gateway[kind] ?? [])
+    }
   })
 })

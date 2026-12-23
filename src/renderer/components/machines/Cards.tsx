@@ -13,6 +13,8 @@
 // Check pill in place of its state.
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { useOnChange } from '../../stores/paneOcclusionStore'
+import { machineIn, useReachStore } from '../../stores/reachStore'
+import { REACH_HINT_WORDS, REACH_WORDS, reachChangedHover } from '../../../shared/machine-reach'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
@@ -25,7 +27,7 @@ import { machineLabel } from '../../utils/hostAccounts'
 import type { DotTone, RemoteState, RunningRow } from './model'
 import { REMOTE_STATE_TONES, REMOTE_STATE_WORDS } from './model'
 import { AccountsCount, MOTION, SessionChips, SessionsPill, StateTag, Stamps } from './parts'
-import { MACHINES_PAGE_WORDS as W, accountsCountText, sessionsCountText } from './words'
+import { MACHINES_PAGE_WORDS as W, accountsCountText, sessionsCountText, setUpCountText } from './words'
 
 /** Under this many px of list the other machines stand one to a row (a
  *  card would be under 295 px wide). */
@@ -169,7 +171,7 @@ function NameField({ initial, fallback, onDone }: { initial: string; fallback: s
   )
 }
 
-export function RemoteCard({ m, state, current, stepBack = false, rows, accounts, oneColumn, now, onOpen, onOpenAccounts, onCheck, onRename }: {
+export function RemoteCard({ m, state, current, stepBack = false, rows, accounts, setupCount = 0, oneColumn, now, onOpen, onOpenAccounts, onOpenSetup, onCheck, onRename }: {
   m: RemoteMachineView
   state: RemoteState
   current: boolean
@@ -177,10 +179,14 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
   stepBack?: boolean
   rows: readonly RunningRow[]
   accounts: number
+  /** How many settings its last Check found missing (MACP41 stage 8); 0 draws nothing. */
+  setupCount?: number
   oneColumn: boolean
   now: number
   onOpen: () => void
   onOpenAccounts: () => void
+  /** The count opens the bar on its Setup section. */
+  onOpenSetup?: () => void
   onCheck: () => void
   /** A new name ('' returns to the machine's own); the card shows it at once,
    *  and the machine's name again if main refuses it (false). */
@@ -198,6 +204,14 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
   const down = state === 'down'
   const attention = state === 'check'
   const step = stepBackClass(stepBack)
+  // 2.1.3-beta.42 (REACH41 PR 6): what main says of this machine's tries: how far the last one got (the row under the state) and
+  // whether this computer's address towards it changed (its hover holds both addresses and a possible cause; the words are
+  // shared/machine-reach.ts's table).
+  // Only a card that reads Unreachable or Checking says it (the page's state follows the owner's view while it lists the machine, so
+  // a machine the owner is trying never reads Reachable beside it: machines/model.ts remoteState).
+  const reachSaid = useReachStore((s) => machineIn(s.view, m.did))
+  const reach = state === 'down' || state === 'checking' ? reachSaid : undefined
+  const howWord = reach?.how !== undefined ? REACH_WORDS[reach.how] : null
   const head = (
     <div className={`${CARD_TEXT_EDGE} min-w-0 self-start ${step}`} style={{ ...(oneColumn ? { gridArea: '1 / 1' } : { gridRow: 1 }), transition: STEP }} data-testid="remote-machine-head">
       <div className="flex items-center gap-2 min-h-5 min-w-0">
@@ -246,6 +260,12 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
             )
           : <StateTag tone={REMOTE_STATE_TONES[state]} word={word} title={seen} testId="remote-machine-state" />}
       </div>
+      {(howWord || reach?.changed) && (
+        <div className="flex items-center gap-2 mt-1 min-w-0 text-[12px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="machine-reach-row">
+          {howWord && <span className="min-w-0 truncate" data-testid="machine-reach-how">{howWord}</span>}
+          {reach?.changed && <StateTag tone="amber" word={REACH_HINT_WORDS.changed} title={reachChangedHover(reach.changed)} testId="machine-address-changed" />}
+        </div>
+      )}
       {facts.length > 0 && (
         <Facts testId="remote-machine-facts">
           {facts.map((f, i) => <Fact key={i} strong={i === 0}>{f}</Fact>)}
@@ -279,9 +299,15 @@ export function RemoteCard({ m, state, current, stepBack = false, rows, accounts
       {head}
       {/* The stamps row only where a tool is there: a tile with none has no
           empty row (This computer's keeps its row while its reading runs). */}
-      {tools.some((t) => t.installed) && (
+      {(tools.some((t) => t.installed) || (setupCount > 0 && onOpenSetup)) && (
         <div className={`${CARD_TEXT_EDGE} mt-3 min-w-0 self-start ${step}`} style={{ ...(oneColumn ? { gridArea: '2 / 1 / 3 / 3' } : { gridRow: 2 }), transition: STEP }}>
-          <Stamps tools={tools} title={m.tools ? checkedLine(seenText(m.tools.at, now)) : undefined} down={down} testId="remote-machine-tools" />
+          {/* MACP41 stage 8: what its last Check found missing, one count that opens the bar on its Setup section. */}
+          {setupCount > 0 && onOpenSetup && (
+            <span className="flex -ml-1.5 mb-1" data-testid="remote-machine-setup-count">
+              <AccountsCount text={setUpCountText(setupCount)} label={`${W.setup}: ${setUpCountText(setupCount)}, ${name}`} onClick={onOpenSetup} testId="remote-machine-setup" />
+            </span>
+          )}
+          {tools.some((t) => t.installed) && <Stamps tools={tools} title={m.tools ? checkedLine(seenText(m.tools.at, now)) : undefined} down={down} testId="remote-machine-tools" />}
         </div>
       )}
       {(rows.length > 0 || accounts > 0) && (

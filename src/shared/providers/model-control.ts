@@ -77,6 +77,8 @@ export interface ModelControl<Registry, Rec, Patch> {
   readonly current: (registry: Registry, rec: Rec) => ModelReading
   readonly applyModel: (registry: Registry, rec: Rec, id: string) => ModelApply<Patch>
   readonly applyLevel: (registry: Registry, rec: Rec, id: string) => ModelApply<Patch>
-  /** The harness's existing typing door, for a line or its picker. */
-  readonly send: (rec: Rec, what: ModelSend) => ModelSent | Promise<ModelSent>
+  /** The harness's existing typing door, for a line or its picker. `waiting`:
+   *  told, in the words to show, when what was picked waits for the CLI's
+   *  turn to end (#853); the answer comes once it has gone. */
+  readonly send: (rec: Rec, what: ModelSend, waiting?: (note: string) => void) => ModelSent | Promise<ModelSent>
 }

@@ -2,8 +2,8 @@
 /**
  * useRestartSession hook -- unit tests (P4 Task A)
  *
- * Verifies that restart() and recover() behave identically to the
- * inline functions previously in SessionHeader:
+ * Verifies that restart() behaves identically to the
+ * inline function previously in SessionHeader (recover() went with REACH41 PR 3):
  *   1. restart() on a local non-shell session marks it for the resume picker
  *      and re-adds with status 'idle' and a fresh createdAt.
  *   2. restart(isShowingPartner=true) kills the partner PTY and calls
@@ -74,7 +74,7 @@ function HookHarness({
 }: {
   session: Session | null
   isShowingPartner?: boolean
-  onMount: (actions: { restart: () => void; recover: () => void }) => void
+  onMount: (actions: { restart: () => void }) => void
 }) {
   const actions = useRestartSession(session, isShowingPartner)
   React.useEffect(() => { onMount(actions) }, [actions, onMount])
@@ -86,7 +86,7 @@ function HookHarness({
 describe('useRestartSession (P4 Task A)', () => {
   let container: HTMLDivElement
   let root: Root
-  let capturedActions: { restart: () => void; recover: () => void } | null = null
+  let capturedActions: { restart: () => void } | null = null
 
   beforeEach(() => {
     // Reset store to a clean state
@@ -352,18 +352,14 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(stored!.resumeCwd).toBe('F:/wt')
   })
 
-  // P3.16a round 2 (Q5): every kill a Restart or a Recover makes says it is a
-  // Restart's, so main does not log the session's end on the Services page.
-  it('restart() and recover() kill as a Restart: the main view\'s kill and the partner\'s say so', () => {
+  // P3.16a round 2 (Q5): every kill a Restart makes says it is a Restart's, so main does not log the session's end on the
+  // Services page.
+  it('restart() kills as a Restart: the main view\'s kill says so', () => {
     const session = makeSession()
     useSessionStore.getState().addSession(session)
     renderHarness(session)
     act(() => { capturedActions!.restart() })
     expect(killSessionPtyMock).toHaveBeenCalledWith(session.id, { restart: true })
-    act(() => { capturedActions!.recover() })
-    // Both partners (Command buttons v1: a session on another machine has a
-    // second, on this computer), each as a Restart's.
-    expect(ptyKillMock.mock.calls).toEqual([[session.id, 'restart'], [session.id + '-partner', 'restart'], [session.id + '-partner-here', 'restart']])
   })
 
   // 2c. Walk fix W4: a Restart of a tab whose launch started nothing is a launch
@@ -386,7 +382,6 @@ describe('useRestartSession (P4 Task A)', () => {
       const view = listen('old')
       renderHarness(notStarted)
       act(() => { capturedActions!.restart() })
-      act(() => { capturedActions!.recover() })
       view.stop()
       expect(killSessionPtyMock).not.toHaveBeenCalled()
       expect(ptyKillMock).not.toHaveBeenCalled()
@@ -394,7 +389,7 @@ describe('useRestartSession (P4 Task A)', () => {
       expect(stored.neverStarted).toBe(true)
       expect(stored.createdAt).toBe(1_000_000)
       const line = "\r\n\x1b[90mNot started: Web App is already running. It isn't a Multi Spawn config, so it runs one at a time.\x1b[0m"
-      expect(view.heard).toEqual([line, line])
+      expect(view.heard).toEqual([line])
     })
 
     it('walk fix X3: restarting its PARTNER terminal goes ahead; the main tab keeps its Not started flag and is not mounted again', () => {

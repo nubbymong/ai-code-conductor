@@ -21,7 +21,7 @@ function mockupState(need = true) {
       { name: 'This computer', here: true, state: 'ready', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'App Dev', state: 'working' }, { name: 'Nightly build triage', state: 'needs-you' }] },
       { name: 'build-box', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.338', sessions: [] },
       { name: 'mac-studio', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [{ name: 'qa', state: 'idle' }] },
-      ...(need ? [{ name: 'pi5-1-nvme', here: false, state: 'ready', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [] }] : []),
+      ...(need ? [{ name: 'garage-pi', here: false, state: 'ready', helper: 'needs-check', helperVersion: '0.2.9', claudeCode: null, sessions: [] }] : []),
     ].map((m, i) => (need && i === 3 ? { ...m, state: 'needs-check' } : m)),
     accounts: [
       ['acct_1', 0, false], ['acct_2', 0, false], ['acct_3', 0, false], ['acct_4', 89, false], ['acct_5', 99, false],
@@ -108,7 +108,7 @@ describe('view: the /machines pane', () => {
     expect(rows[1]).toMatch(/^● This computer +Ready +● healthy 0\.3\.0 +2\.1\.341 +2$/)
     expect(rows[2]).toMatch(/^ {4}App Dev +working$/)
     expect(rows[3]).toMatch(/^ {4}Nightly build triage +● needs you$/)
-    expect(rows.some((r) => /^● pi5-1-nvme +Needs Check +● needs check 0\.2\.9/.test(r))).toBe(true)
+    expect(rows.some((r) => /^● garage-pi +Needs Check +● needs check 0\.2\.9/.test(r))).toBe(true)
   })
 
   it('86 columns: the Claude Code column goes', () => {
@@ -121,9 +121,30 @@ describe('view: the /machines pane', () => {
     for (const cols of [77, 69]) {
       const rows = text(view.machinesRows(mockupState(), cols))
       expect(rows[0], String(cols)).toMatch(/^Machine +State +Sessions$/)
-      expect(rows.some((r) => /^● pi5-1-nvme +● needs check +0$/.test(r)), String(cols)).toBe(true)
+      expect(rows.some((r) => /^● garage-pi +● needs check +0$/.test(r)), String(cols)).toBe(true)
       expect(rows.some((r) => /^● This computer +Ready +2$/.test(r)), String(cols)).toBe(true)
     }
+  })
+
+  it('a machine that does not answer reads Unreachable, in red, at every width (REACH41: one word for one state)', () => {
+    const state = view.stateOf({
+      machines: [
+        { name: 'build-box', here: false, state: 'not-reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.338', sessions: [] },
+        { name: 'mac-studio', here: false, state: 'reachable', helper: 'healthy', helperVersion: '0.3.0', claudeCode: '2.1.341', sessions: [] },
+      ],
+      accounts: [],
+    })
+    for (const cols of [106, 86, 77, 69]) {
+      const rows = view.machinesRows(state, cols)
+      const row = rows.find((r) => view.rowText(r).includes('build-box'))!
+      expect(view.rowText(row), String(cols)).toMatch(/^● build-box +Unreachable\b/)
+      expect(row[0], String(cols)).toEqual({ t: '●', c: view.RED })
+      expect(view.rowText(row), String(cols)).not.toMatch(/Needs Check|Not reachable/)
+    }
+    // The word is its own: a machine that answers keeps its green Reachable.
+    const ok = view.machinesRows(state, 106).find((r) => view.rowText(r).includes('mac-studio'))!
+    expect(view.rowText(ok)).toMatch(/^● mac-studio +Reachable\b/)
+    expect(ok[0]).toEqual({ t: '●', c: view.GREEN })
   })
 
   it('no state yet, and no machines', () => {

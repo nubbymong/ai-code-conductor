@@ -48,14 +48,13 @@ import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { usageHistory, weeklyReadingOf } from './usage-history'
 import { heldProfileFor } from './remote-tab-usage'
-import { windowsAgainstHeld } from './reset-agreement'
+import { helperFrameMayBeFiled } from './helper-frame-check'
 import { orphansOf } from './usage-repair'
-import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
 import { USAGE_HOST, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
 import type { ProviderAccountUsageView } from '../../shared/providers'
-import { noReadingSinceReset } from '../../shared/usage-labels'
+import { noReadingSinceReset, withWindowTime } from '../../shared/usage-labels'
 import { judgedBucket } from '../../shared/sentinel-account-pick'
 import { isValidProfileId } from '../../shared/profile-id'
 import { isOpaqueId } from '../../shared/providers/ids'
@@ -191,7 +190,7 @@ export function mergeReadings(newer: UsageSnapshot, older: UsageSnapshot | undef
   const keys = new Set(newer.buckets.map((b) => b.key))
   const kept = older.buckets
     .filter((b) => !keys.has(b.key))
-    .map((b) => ({ ...b, readingAt: b.readingAt ?? older.fetchedAt }))
+    .map((b) => withWindowTime(b, older.fetchedAt))
   const out: UsageSnapshot = { buckets: kept.length > 0 ? [...newer.buckets, ...kept] : newer.buckets, fetchedAt: newer.fetchedAt }
   if (newer.credits) {
     out.credits = newer.credits
@@ -391,7 +390,9 @@ function adoptPauseFiles(now: number = Date.now()): void {
 // such a session runs on that machine's own sign-in and no local profile id,
 // so its figure is matched by the email its status line reports), or a tab
 // through the session helper there whose start read this profile's account
-// (noteHelperTabSession, its 5-hour and weekly windows its reading). The other
+// (noteHelperTabSession, its 5-hour and weekly windows its reading) and that
+// has sent a status in this run and this start (noteHelperTabStatus: with the
+// app's status line off such a tab is sent none, and holds nothing). The other
 // things that hold a profile (the sign-in probe, headless and Insights runs,
 // cloud agents, a plain shell under the account) report no status line, so an
 // account only they hold is idle for the page. A session launched without the
@@ -518,6 +519,8 @@ export function recordLiveUsageForSession(sessionId: string, buckets: unknown, h
     // forgotten: the session no longer counts as open on the earlier one.
     noteRemoteSessionProfile(sessionId, profileId ?? '')
     noteStatusLineAccount(sessionId, profileId)
+    // The session's own status line named its account: it reports (PARI42 D18).
+    if (profileId) noteHelperTabStatus(sessionId)
     if (!profileId) { noteRemoteNotFiled(sessionId, 'no account profile on this computer has the email its status line names'); return }
   }
   fileLiveReading(sessionId, profileId, clean, now)
@@ -545,6 +548,26 @@ export function noteHelperTabSession(tabId: string, profileId: string | null): v
   noteRemoteSessionProfile(tabId, typeof profileId === 'string' ? profileId : '')
   liveUsageBySession.delete(tabId)
   helperRefusalLogged.delete(tabId)
+  // PARI42 D18: a new start, or the end, takes back what the earlier start's status said: the tab reports again from its first status.
+  statusSeenOnMachine.delete(tabId)
+}
+
+/** The tabs on other machines that have sent a status of their own in this run and this start (PARI42 D18). With the app's status
+ *  line off, a session on a machine runs on the user's own status line and is sent none: it reports no usage, and the account it
+ *  runs on is read by the background check like one a local session launched without the app's status line runs on. Memory only,
+ *  so an app restart holds none; set by a status of the tab (noteHelperTabStatus, a window of it recordHelperTabUsage, a session's
+ *  own report recordLiveUsageForSession) and cleared by the tab's next start or end (noteHelperTabSession). */
+const statusSeenOnMachine = new Set<string>()
+
+/** The tab has sent a status (a status line frame, with or without a window in it, also the one its holder kept and replays at an
+ *  attach): it reports, so the account it is open on is held by it from now (openSessionsOn), until its next start or end. */
+export function noteHelperTabStatus(tabId: string): void {
+  if (typeof tabId !== 'string' || !tabId) return
+  if (statusSeenOnMachine.has(tabId)) return
+  // Bounded: the one marked first goes (insertion order: a status of a tab already marked does not move it, and its next status after
+  // it went sets it again), so a tab that has reported counts again at its next status.
+  if (statusSeenOnMachine.size >= LIVE_SESSIONS_MAX) { const first = statusSeenOnMachine.values().next().value; if (first !== undefined) statusSeenOnMachine.delete(first) }
+  statusSeenOnMachine.add(tabId)
 }
 
 /** Helper tabs a refused frame has been logged for: one line per start of
@@ -582,20 +605,60 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   const clean = buckets.filter(isLiveBucket)
   if (clean.length === 0) return
   if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
+  noteHelperTabStatus(tabId) // a frame with windows is a status
   hydrateSnapshots()
-  const verdict = windowsAgainstHeld(clean, lastGoodUsage.get(profileId)?.buckets, now)
-  if (verdict === 'contradicts') {
-    noteHelperFrameRefused(tabId, `its windows reset at other times than the ${clean.length === 1 ? 'window' : 'windows'} held for it`)
-    return
-  }
-  if (filesOnAgreement(tabId)) {
-    if (verdict !== 'agrees') {
-      noteHelperFrameRefused(tabId, 'it attached to a session with no launch kept for it, and no window agrees with the reading held for it')
-      return
-    }
-    setFilesOnAgreement(tabId, false)
-  }
+  // The checks are one function handed the held reading (usage/helper-frame-check.ts), as every provider's source uses them.
+  if (!helperFrameMayBeFiled(tabId, clean, lastGoodUsage.get(profileId)?.buckets, now, (why) => noteHelperFrameRefused(tabId, why))) return
   fileLiveReading(tabId, profileId, clean, now)
+}
+
+/** A window's own time in the figure it is part of: its own (`readingAt`), else the figure's; a window of a time not known is older
+ *  than any. */
+function windowTimeIn(b: UsageBucket, figure: number): number {
+  if (b.timeUnknown === true) return Number.NEGATIVE_INFINITY
+  return typeof b.readingAt === 'number' ? b.readingAt : figure
+}
+
+/** A machine's saved copy over the figure held, window by window (PARI42 PR 8, scope 5.4): each by its own time, the newer wins and
+ *  the older only fills what the other lacks, and the credits by theirs. By the figure's time as a whole, a working tab's frames,
+ *  a few seconds apart, would freeze the copy's windows and credits at the first one filed. */
+function mergeCopy(held: UsageSnapshot | undefined, copy: UsageSnapshot): UsageSnapshot {
+  if (!held) return copy
+  const fetchedAt = Math.max(held.fetchedAt, copy.fetchedAt)
+  const byKey = new Map<string, { b: UsageBucket; at: number }>(held.buckets.map((b) => [b.key, { b, at: windowTimeIn(b, held.fetchedAt) }]))
+  for (const b of copy.buckets) {
+    const had = byKey.get(b.key)
+    if (!had || copy.fetchedAt > had.at) byKey.set(b.key, { b, at: copy.fetchedAt })
+  }
+  const out: UsageSnapshot = { buckets: [...byKey.values()].map(({ b, at }) => (at < fetchedAt ? withWindowTime(b, at) : b)), fetchedAt }
+  const mine = held.credits ? { credits: held.credits, at: creditsAt(held) } : undefined
+  const theirs = copy.credits ? { credits: copy.credits, at: copy.fetchedAt } : undefined
+  const kept = theirs && (!mine || theirs.at > mine.at) ? theirs : mine
+  if (kept) {
+    out.credits = kept.credits
+    if (kept.at !== fetchedAt) out.creditsFetchedAt = kept.at
+  }
+  return out
+}
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 8, scope 5.4): the saved copy of the limits the tab's machine keeps (both of its account names agreed),
+ * filed under the account the tab is open on by a frame's own checks, with the copy's own time, `at`, window by window (mergeCopy):
+ * an older copy never replaces a newer window, and a newer one renews its windows and credits however often the tab's frames file
+ * theirs. It is no status of the tab's (PARI42 D18) and no live reading of the session's.
+ */
+export function recordHelperTabCopy(tabId: string, profileId: string, reading: { buckets: unknown; credits?: CreditsInfo; at: number }, now: number = Date.now()): void {
+  if (typeof tabId !== 'string' || !tabId || typeof profileId !== 'string' || !profileId) return
+  if (!Array.isArray(reading.buckets) || !Number.isFinite(reading.at)) return
+  const clean = reading.buckets.filter(isLiveBucket)
+  if (clean.length === 0) return
+  if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
+  hydrateSnapshots()
+  if (!helperFrameMayBeFiled(tabId, clean, lastGoodUsage.get(profileId)?.buckets, now, (why) => noteHelperFrameRefused(tabId, why))) return
+  const buckets = clean.map(({ readingAt: _at, ...b }) => b)
+  const copy: UsageSnapshot = { buckets, fetchedAt: Math.min(reading.at, now), ...(reading.credits ? { credits: reading.credits } : {}) }
+  lastGoodUsage.set(profileId, mergeCopy(lastGoodUsage.get(profileId), copy))
+  saveSnapshotsSoon()
 }
 
 /** Whether a session reports usage on the app's status line: false for one
@@ -609,12 +672,18 @@ export function setLiveUsageSessionReports(fn: ((sessionId: string) => boolean) 
 
 /** The sessions open on the profile that report usage on a status line: this
  *  computer's launched with the app's status line, and those on other
- *  machines that report as its account (SSH tabs and helper tabs). */
+ *  machines that report as its account (SSH tabs and helper tabs) and have
+ *  sent a status in this run and this start. One question for both lists
+ *  (PARI42 D18): does the session report a status line? */
 function openSessionsOn(profileId: string): string[] {
-  const local = sessionsOnProfile(profileId).filter((sid) => {
+  const reports = (sid: string, onMachine: boolean): boolean => {
+    if (onMachine) return statusSeenOnMachine.has(sid)
     try { return sessionReports(sid) !== false } catch { return true }
-  })
-  return [...local, ...remoteSessionsOnProfile(profileId)]
+  }
+  return [
+    ...sessionsOnProfile(profileId).filter((sid) => reports(sid, false)),
+    ...remoteSessionsOnProfile(profileId).filter((sid) => reports(sid, true)),
+  ]
 }
 
 /** Whether a session is open on the profile: the page then shows the
@@ -646,7 +715,16 @@ function openSessionFigure(profileId: string): LiveUsageEntry | undefined {
   const keys = new Set(best.buckets.map((b) => b.key))
   const more: UsageBucket[] = []
   for (const r of readings.slice(1)) {
-    for (const b of r.buckets) if (!keys.has(b.key)) { keys.add(b.key); more.push(b) }
+    for (const b of r.buckets) {
+      if (keys.has(b.key)) continue
+      keys.add(b.key)
+      // The window keeps its own time, else the time of the reading it came
+      // from (PARI42 D2, usage-labels.ts withWindowTime): without it the
+      // window would pose as read when the newest session's figure was. Said
+      // only when older than that figure.
+      const timed = withWindowTime(b, r.fetchedAt)
+      more.push(typeof timed.readingAt === 'number' && timed.readingAt < best.fetchedAt ? timed : b)
+    }
   }
   return more.length === 0 ? best : { buckets: [...best.buckets, ...more], fetchedAt: best.fetchedAt }
 }
@@ -728,7 +806,7 @@ async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: 
 }
 
 /** Test seam: the live cache is module state and outlives a test file otherwise. */
-export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear(); helperRefusalLogged.clear() }
+export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear(); helperRefusalLogged.clear(); statusSeenOnMachine.clear() }
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */

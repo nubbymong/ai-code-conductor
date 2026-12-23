@@ -192,7 +192,7 @@ describe('SessionsTable', () => {
     expect(container.textContent).toContain('Load more')
   })
 
-  it('the Load more button reads Loading and is disabled while its own request runs', () => {
+  it('the Load more button gives its place to the waiting line (Loading) while its own request runs', async () => {
     mockStoreState = {
       sessions: [makeRow('s1')],
       nextCursor: { lastTs: 1, sessionId: 's1' },
@@ -204,9 +204,15 @@ describe('SessionsTable', () => {
     act(() => {
       root.render(createElement(SessionsTable, {}))
     })
-    const button = Array.from(container.querySelectorAll('button')).find((b) => /loading|load more/i.test(b.textContent ?? ''))!
-    expect(button.textContent).toContain('Loading')
-    expect(button.disabled).toBe(true)
+    expect(Array.from(container.querySelectorAll('button')).some((b) => /load more/i.test(b.textContent ?? ''))).toBe(false)
+    const wait = container.querySelector('[data-testid="sessions-wait"]')
+    expect(wait, 'the waiting line').not.toBeNull()
+    expect(wait!.getAttribute('data-wait-form')).toBe('edge')
+    // Nothing is drawn in its first 300 ms; after that the light moves and the word is said.
+    expect(wait!.querySelector('.wt-light')).toBeNull()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    expect(wait!.querySelector('.wt-light'), 'the light').not.toBeNull()
+    expect(wait!.querySelector('output')!.textContent).toBe('Loading')
   })
 
   it('the Load more button stays usable while only a pass read runs (loadingMore is its own flag)', () => {

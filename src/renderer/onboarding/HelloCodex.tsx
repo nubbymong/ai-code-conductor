@@ -355,6 +355,12 @@ export function HelloCodexTakeover({ replay = false, onClose, onStartSession }: 
   )
 }
 
+/** Is the introduction due? Its host's rule, read by App too, which holds the front tab's "shown" while it is about to open. */
+export function useHelloCodexDue(): boolean {
+  const seen = useAppMetaStore((s) => s.meta.helloCodexSeenVersion)
+  return useProviderAccountsStore((s) => helloCodexDue(s.snapshot, { helloCodexSeenVersion: seen }))
+}
+
 /**
  * App's host for the introduction outside onboarding. It opens the takeover
  * once, on the first snapshot that makes it due, when every boot gate has had
@@ -368,11 +374,9 @@ export function HelloCodexHost({ gatesClear, takeoverTurn, onStartSession }: {
   takeoverTurn: boolean
   onStartSession: () => void
 }) {
-  const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  const seen = useAppMetaStore((s) => s.meta.helloCodexSeenVersion)
   const overlays = usePaneOcclusionStore((s) => s.overlays)
   const open = useHelloCodexStore((s) => s.open)
-  const due = helloCodexDue(snapshot, { helloCodexSeenVersion: seen })
+  const due = useHelloCodexDue()
 
   useEffect(() => {
     if (helloCodexTakeoverReady({ due, open, gatesClear, overlays })) useHelloCodexStore.getState().openTakeover()

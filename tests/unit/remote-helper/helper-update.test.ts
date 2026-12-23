@@ -39,8 +39,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { readHelperUpdateNotice, helperUpdateReason, type HelperUpdateNotice } from '../../../src/shared/helper-update'
 import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
-import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, shellReadThisRun, sweepEarlierSoon, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
+import { forgetRemoteHelperTab, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
 import { RemoteMachines, type HelperUpdateResult, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { BundledHostHelper } from '../../../src/main/remote-helper/manifest'
@@ -110,15 +110,16 @@ describe('the route: another helper file there', () => {
   })
 
   // 2.1.3-beta.38 (the remote cutover): an unmarked tab took the usual path at notChecked until then; it starts nothing now.
-  it('any other failed Check still stops at notChecked, and so does an unreachable one with nothing to update', () => {
+  // 2.1.3-beta.42 (lane REACH41, PR 1): an unreachable Check no longer stops a tab whatever helper is there (it said nothing of the machine); the answer for it is pinned in route-unreachable-check.test.ts.
+  it('any other failed Check still stops at notChecked; an unreachable one no longer does', () => {
     const refused = { ...BETA31, check: REFUSED }
     const stop = { via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked }
     expect(routeSshTab(input(refused))).toEqual(stop)
     expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked })
-    // Unreachable with this build's helper there: nothing an update would do.
-    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual(stop)
-    // Unreachable and no helper of this build's for the machine: as before.
-    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual(stop)
+    // Unreachable with this build's helper there (the answer was notChecked until 2.1.3-beta.42): the tab goes through the helper, which looks at the machine itself.
+    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual({ via: 'helper', machine: { ...CURRENT, check: UNREACHABLE }, kind: 'until-ended' })
+    // Unreachable and no helper of this build's for the machine: the build's own gap is the reason, not the Check (it was notChecked until 2.1.3-beta.42).
+    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual({ via: 'nothing', reason: 'noHelper', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
   })
 
   // 2.1.3-beta.38 (the remote cutover): no machine added kept the usual path until then; it starts nothing now (Needs helper).
@@ -226,14 +227,15 @@ describe('a tab on a machine with another helper: updated with no user step, the
     a!.kill(); b!.kill()
   })
 
-  it('a failed update: a kept tab says Helper update failed with a coded reason and waits for Retry; Retry (its Restart) runs the update again', async () => {
-    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab whose update did not REACH its machine no longer says failed with Retry: it waits for the
+  // machine on the owner of the tries (helper-update-owner.test.ts), and an update the machine ANSWERED and failed is the one that keeps Retry.
+  it('a failed update the machine answered: a kept tab says Helper update failed with a coded reason and waits for Retry; Retry (its Restart) runs the update again', async () => {
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'no-answer' }))
     plugIn(machines)
     const pty = open('fail-kept', { remoteVia: 'helper' })
     await flush()
     const failed = notices().find((n) => n.state === 'failed')
-    expect(failed).toEqual({ sessionId: 'fail-kept', state: 'failed', unreachable: true })
-    expect(helperUpdateReason(failed!)).toBe('Not reachable')
+    expect(failed).toEqual({ sessionId: 'fail-kept', state: 'failed', code: 'no-answer' })
     pty!.kill()
     // Retry: the tab's Restart starts it again, and the machine is tried again (no loop of its own).
     const again = open('fail-kept', { remoteVia: 'helper' })
@@ -247,6 +249,39 @@ describe('a tab on a machine with another helper: updated with no user step, the
   // 2.1.3-beta.38 (the remote cutover): a tab with the usual path started
   // again there after a failed update (once, saying why) until then; now it
   // says the failure with Retry, as a kept tab does, and never takes it.
+  it('a kept tab whose update did not reach its machine does not say failed: it waits for the machine (no Retry), and a press on it goes on with that machine', async () => {
+    const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const pty = open('unr-kept-wait', { remoteVia: 'helper' })
+    await flush()
+    await flush()
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'waiting'])
+    expect(takeRetryPress('unr-kept-wait')).toBe(false)
+    // It stands waiting for its machine, and a press on it (the status line's Reconnect, the toast's Check) is the update's machine's.
+    expect(pressRemoteTab('unr-kept-wait')).toBe('started')
+    expect(calls.update.length).toBeGreaterThanOrEqual(1)
+    // Closed: it leaves the wait, and nothing stands.
+    pty!.kill()
+    expect(pressRemoteTab('unr-kept-wait')).toBe('gone')
+  })
+
+  // 2.1.3-beta.42 (lane REACH41, PR 4, review): only a tab that has run there (its kept mark) waits on the owner. A NEW Persistent tab has no mark: the door
+  // takes attachOnly only with it, so the start that follows a wait could not be held to attaching, and a start the user did not watch must not become a
+  // launch. It keeps the failure and its Retry, as before.
+  it('a new Persistent tab (no kept mark yet) whose update did not reach its machine still says Helper update failed with Retry, and no press waits for its machine', async () => {
+    const { machines } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
+    plugIn(machines)
+    const pty = open('unr-new-tab', {})
+    expect(pty).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    await flush()
+    expect(notices()).toEqual([{ sessionId: 'unr-new-tab', state: 'updating' }, { sessionId: 'unr-new-tab', state: 'failed', unreachable: true }])
+    expect(takeRetryPress('unr-new-tab')).toBe(true)
+    // It stands nowhere for the owner: a press on it finds nothing to go on with.
+    expect(pressRemoteTab('unr-new-tab')).not.toBe('started')
+    pty!.kill()
+  })
+
   it('a failed update: a plain tab says Helper update failed with Retry, as a kept one does; Retry runs the update again; another tab soon after starts nothing until its Retry', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'self-test-failed', data: 'frames' }))
     plugIn(machines)
@@ -457,7 +492,7 @@ describe('the update is bounded and one per machine', () => {
       ...CURRENT, host: 'win.lan', user: 'ops', os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\ops', shell: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', shellIsSh: false, claudePath: 'C:\\Users\\ops\\.local\\bin\\claude.exe', logind: undefined,
       helper: { ...CURRENT.helper, path: 'windows-x64/aicc-helper.exe' }, flavour: 'windows', outerShell: 'pwsh', outerShellPath: undefined, systemRoot: 'C:\\Windows', jobReading: 'left',
     }
-    const retry = () => routeSshTab({ platform: 'win32', ssh: { host: 'h', port: 22, username: 'u', remotePath: '~', detachable: false, postCommand: 'cd x' }, shellOnly: false, machine: MACHINE, bundledSha256: () => NEW, shellRead: shellReadThisRun(DID) })
+    const retry = () => routeSshTab({ platform: 'win32', ssh: { host: 'h', port: 22, username: 'u', remotePath: '~', detachable: false, postCommand: 'cd x' }, shellOnly: false, machine: MACHINE, bundledSha256: () => NEW, ...(shellReadThisRun(DID) ? { shellRead: true as const } : {}) })
     for (const failed of [{ ok: false, unreachable: true }, { ok: false, code: 'no-answer' }] as HelperUpdateResult[]) {
       answer = failed
       await updateHelperOnce(d, DID, undefined, true)
@@ -539,8 +574,8 @@ describe('the notice main sends is read strictly', () => {
     expect(readHelperUpdateNotice({ sessionId: 't', state: 'failed', data: 'x'.repeat(401) })).toBeNull()
   })
 
-  it('a failure\'s reason is one line: Not reachable, the code\'s line, or the machine\'s words', () => {
-    expect(helperUpdateReason({ unreachable: true, code: 'no-answer' })).toBe('Not reachable')
+  it('a failure\'s reason is one line: Unreachable, the code\'s line, or the machine\'s words', () => {
+    expect(helperUpdateReason({ unreachable: true, code: 'no-answer' })).toBe('Unreachable')
     expect(helperUpdateReason({ code: 'self-test-failed' })).toBe('Self-test: Failed')
     expect(helperUpdateReason({ data: 'no space left on device.' })).toBe('no space left on device')
   })

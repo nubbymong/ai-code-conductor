@@ -16,12 +16,21 @@ export interface UsageBucket {
   resetsAt: string
   /** API-provided colour hint; the renderer may map this or use its own ramp. */
   severity: UsageSeverity
-  /** When this window's figure was read (epoch ms), set only when it is older
-   *  than the reading it is shown with: a window a newer reading did not
-   *  report, kept from an older one with its own age.
-   *  The Account usage card shows it beside
-   *  the window ("as of 3 h ago"). */
+  /** When this window's figure was read (epoch ms): its own time, which the
+   *  window carries wherever it is known (usage-labels.ts withWindowTime, the
+   *  one rule). A window a newer reading did not report is kept from an older
+   *  one with its own age; a helper tab's own windows have the time their
+   *  frame came (session-signals/helper-status.ts); a window of a provider
+   *  that reports several limits has the time of its own limit's report (the
+   *  provider's readingToBuckets). The strip, the footer and the Accounts page
+   *  say how old the figure is from it ("3h old", usage-labels.ts windowShown). */
   readingAt?: number
+  /** True when the time of this window's figure is not known: the status a
+   *  machine kept and sent again after an attach or a link that came back
+   *  (session-signals/helper-status.ts), which may be hours old. Drawn muted
+   *  with no age (usage-labels.ts windowShown); never filed. One optional
+   *  flag, kept by the bucket checkers as any other boolean. */
+  timeUnknown?: boolean
 }
 
 export interface CreditsInfo {

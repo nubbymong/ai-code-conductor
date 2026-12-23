@@ -32,6 +32,7 @@ import { hasSpawned } from '../ptyTracker'
 import { signInTabStartsClaude } from './signInBanner'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_MS } from '../lib/tab-toast-words'
+import { sayLinkNotOpened } from './linkNotOpened'
 import { NORMAL_WINDOW_WORD } from '../components/accounts/words'
 
 /** The account's name as the app's lists name it (its profile's name, else
@@ -148,17 +149,21 @@ export function signInLinkDoor(s: SignInTabFields | null | undefined): SignInLin
 
 /**
  * Open a link a tab's terminal shows, past the terminal's one door
- * (terminalLinks.ts openTerminalLink: https only). A sign-in tab's link goes
+ * (terminalLinks.ts openTerminalLink: http and https only). A sign-in tab's link goes
  * to main's account door (signInLinkDoor): the CLI's sign-in address of a
  * Claude account's tab on another machine opens in that account's own
  * window, on its own partition, and any other link, every link of a sign-in
  * tab on this computer included, in a private window of the default browser,
  * so the browser's session for another account does not take the sign-in.
  * Where main could only open the normal browser, the tab's toast
- * says so with its one short reason. Every other tab's link opens in the
- * system browser. A door that fails, or answers that it did not open the
- * link (a request it refused), sends it to the system browser instead, so a
- * click is never silently lost.
+ * says so with its one short reason. A sign-in tab's account door takes https
+ * only (main checks), so an http address there asks no door and says Not
+ * opened. Every other tab's link goes to main's terminal-link channel with
+ * the terminal's id (main opens http and https, and nothing of this
+ * computer's own printed on another machine), and a link that did not open is
+ * said in the tab's toast (sayLinkNotOpened). A door that fails, or answers
+ * that it did not open the link (a request it refused), sends it to the
+ * system browser instead, so a click is never silently lost.
  */
 export function openHostTabLink(sessionId: string, href: string): void {
   const api = window.electronAPI
@@ -167,6 +172,8 @@ export function openHostTabLink(sessionId: string, href: string): void {
   const web = api?.accountWeb
   const toDoor = door?.kind === 'registry' ? web?.openRegistrySignInLink : door?.kind === 'local' ? web?.openLocalSignInLink : web?.openSignInLink
   if (door && typeof toDoor === 'function') {
+    // The account's door stays https only: an http address asks no door.
+    if (!/^https:/i.test(href)) { sayLinkNotOpened(sessionId); return }
     const toSystem = (): void => { void api.shell.openExternal(href) }
     void Promise.resolve(toDoor(door.id, href)).then((r) => {
       if (r?.ok === true) {
@@ -180,8 +187,16 @@ export function openHostTabLink(sessionId: string, href: string): void {
     }, toSystem)
     return
   }
-  void api?.shell?.openExternal(href)
+  const toTerminal = api?.shell?.openTerminalLink
+  if (typeof toTerminal !== 'function') { sayLinkNotOpened(sessionId); return }
+  void Promise.resolve(toTerminal(href, sessionId)).then((answer) => {
+    if (answer?.opened === true) return
+    sayLinkNotOpened(sessionId, answer?.opened === false ? answer.why : 'refused')
+  }, () => sayLinkNotOpened(sessionId))
 }
+
+/** A link that did not open, said once in the tab's own toast (utils/linkNotOpened.ts; the same name as ever). */
+export { sayLinkNotOpened }
 
 /** How a sign-in tab ends (D49): it closes, or it stays with one reason line. */
 export type SignInTabEnd = { close: true } | { close: false; reason: string }

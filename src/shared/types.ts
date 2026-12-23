@@ -182,6 +182,18 @@ export interface TerminalOptions {
   noCommandSecrets?: boolean
 }
 
+/** The permission choices a Codex session can be set to, in the order they
+ *  are shown: the ONE list (2.1.3-beta.42, #852). The spawn's schema, the
+ *  restored-session floor, the session dialog and the strip import it, and
+ *  tests/unit/architecture/codex-preset-list.test.ts fails on a second one.
+ *  'default' gives Codex no permission flag, so its own settings
+ *  (config.toml) decide for a new conversation; a conversation that is there
+ *  keeps how it asks and full access if it was given that, and from 0.160.0
+ *  takes its sandbox from config.toml again. Every other name says at the
+ *  launch what it is. */
+export const CODEX_PERMISSION_PRESETS = ['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'] as const
+export type CodexPermissionsPreset = typeof CODEX_PERMISSION_PRESETS[number]
+
 export interface CodexOptions {
   /** A Codex model id: one the Codex picker offers (the installed Codex's own
    *  list once main has read it; else the registry's Codex
@@ -191,7 +203,13 @@ export interface CodexOptions {
   /** Absent (or 'none') = the model's own default; the spawn allowlist is
    *  CODEX_EFFORTS (sanitize-restored-spawn-options.ts). */
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-  permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+  permissionsPreset: CodexPermissionsPreset
+  /** 2.1.3-beta.42 (#852): on a start's request only, never saved. A resumed
+   *  conversation keeps full access if it was given that, so a tab the app gave
+   *  full access asks on Default that a conversation this start resumes go on as
+   *  Standard; a conversation the start begins follows Codex's own settings as
+   *  any Default one does. */
+  resumePermissions?: 'standard'
   /** P3.11 (row 62): the extraArgs field for Codex. Each word is one launch
    *  argument, after every flag the app sets. One rule (codexExtraArgsProblem,
    *  src/shared/extra-args.ts) in the dialog, which says why and holds Save
@@ -277,6 +295,15 @@ export interface SavedSession {
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
+  /** #852: the permissions preset the tab's run was started with, for a
+   *  session that is kept across the restart. */
+  launchedCodexPreset?: CodexPermissionsPreset
+  /** #847: and the version of the CLI that run was started with, so a kept session is typed to as it was started. */
+  launchedCliVersion?: string
+  /** #852: yes where the app gave this tab full access, or its conversation
+   *  may have had it, where the harness's resumed conversations can keep it
+   *  (the renderer provider's conversationRights). */
+  fullAccessGiven?: boolean
   /** WP2: the provider account a Codex session runs under -- an opaque
    *  registry id, never a path or a credential. Absent = the provider
    *  default. A launch acknowledgement is never stored here or anywhere. */
@@ -307,6 +334,8 @@ export interface SavedSession {
  * capped host-side), never a credential.
  */
 export interface DetachedRemote {
+  /** #852: the tab record's yes or no of full access; the tab made from the card starts with it. */
+  fullAccessGiven?: boolean
   /** The CCC session id the detached remote was running under. Reused verbatim
    *  on resume so the tmux target `ccc-<sessionId>` matches again. */
   sessionId: string
@@ -341,6 +370,14 @@ export interface DetachedRemote {
   label: string
   /** Epoch ms the remote was left running, for the "left running Xm ago" copy. */
   detachedAt: number
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 5), with mux 'helper' only: the conversation the session was on and its folder there, stamped by main at
+   * the save (session-resume-enrich.ts, the same checks as a tab's: a conversation id and a folder). An Ended card (its session is
+   * over on the machine) is pressed to carry on that conversation in a new session. Absent on entries written before, and on a card
+   * main knows no conversation of (the card then starts afresh when pressed).
+   */
+  resumeUuid?: string
+  resumeCwd?: string
 }
 
 export interface SessionState {
@@ -386,9 +423,8 @@ export interface SessionState {
 /**
  * SSH Persistent — liveness result for a set of candidate detached remotes.
  *
- * Returned by the `ssh:checkDetachedLive` IPC after a main-side list of the
- * session helper's kept sessions on the machine the SAVED config reaches (one
- * exec). A candidate the helper does not keep (a session an earlier build left
+ * What main's list of the session helper's kept sessions on a machine answers (remoteHelperLiveness, read by the update's handover; the
+ * window's own `ssh:checkDetachedLive` door is gone, 2.1.3-beta.42, REACH41 PR 5). A candidate the helper does not keep (a session an earlier build left
  * under tmux) is never asked after: it comes back in `liveSessionIds` of a
  * verified answer unchecked, and a question with none the helper keeps is
  * 'unverified' (2.1.3-beta.40, lane LEG39, PR 6). `outcome`:
@@ -434,23 +470,6 @@ export interface SshEndRemoteResult {
   container?: { engine: 'docker' | 'podman'; name: string; host?: string }
 }
 
-/**
- * SSH Persistent — TIER 1 reachability result for one HOST (`ssh:pingHost`).
- *
- * `reachable` means the box answered an ICMP echo, or accepted a TCP connection
- * on the SSH port when ICMP was filtered. It says NOTHING about any tmux session
- * running on it — only DetachedRemoteLiveness can, and only a tier-2 SSH verify
- * produces one. Consequently this result is used demote-only: consecutive
- * failures mark a host's entries unreachable, a success never marks one live.
- * `via` records which tier answered; `reason` is a short machine-readable why.
- */
-export interface HostPingResult {
-  host: string
-  reachable: boolean
-  via: 'icmp' | 'tcp' | 'none'
-  reason?: string
-}
-
 // ── Statusline ──
 
 export interface RateLimitExtra {
@@ -462,9 +481,11 @@ export interface RateLimitExtra {
 
 /** Why a tab through the session helper names no account (2.1.3-beta.19
  *  section 3): Claude Code on its machine names none in the field the app
- *  reads (`no-account`), or that read did not answer (`not-read`). */
-export type RemoteAccountNotShown = 'no-account' | 'not-read'
-export const REMOTE_ACCOUNT_NOT_SHOWN: readonly RemoteAccountNotShown[] = ['no-account', 'not-read']
+ *  reads (`no-account`), or that read did not answer (`not-read`), or at an
+ *  attach it names another account than the kept session was launched on
+ *  (`other-account`, 2.1.3-beta.42). */
+export type RemoteAccountNotShown = 'no-account' | 'not-read' | 'other-account'
+export const REMOTE_ACCOUNT_NOT_SHOWN: readonly RemoteAccountNotShown[] = ['no-account', 'not-read', 'other-account']
 
 /** Why such a tab shows no per-model weekly bars or extra usage: its machine
  *  uses its own sign-in, which this computer does not hold, or its provider
@@ -506,9 +527,29 @@ export interface StatuslineData {
    *  returns limits[]; the strip renders one bar per bucket (minus the user's
    *  hidden set). Legacy rateLimit* fields stay for older CLIs + the footer. */
   usageBuckets?: import('./usage-types').UsageBucket[]
-  /** When the allowance in `usageBuckets` was reported, epoch ms: the time of
-   *  the event that carried it (Codex: the rollout's token_count), so a figure
-   *  from an idle session can be told apart from a fresh one. */
+  /** Main's mark on a status whose own windows (rateLimitCurrent,
+   *  rateLimitWeekly) were read at a time that is not known: a status of a
+   *  tab through the session helper that the machine kept and sent again
+   *  (the first after an attach, or after a link that came back), or a
+   *  default limit that carries no time. The strip draws them muted with no
+   *  age (usage-labels.ts withWindowTime) and, for a tab through the helper,
+   *  nothing files them (session-signals/helper-status.ts). Main's own:
+   *  dropped from every payload a host or a file sends (status-post.ts). */
+  windowsTimeUnknown?: boolean
+  /** #852: the resume list on this computer says this run's pick may have had full access; the tab keeps it. Main's own. */
+  fullAccessGiven?: true
+  /** When the extra usage in `rateLimitExtra` was read (epoch ms, this
+   *  computer's clock), where it is not as current as the status that carries
+   *  it: the time of the reading a tab through the session helper takes it
+   *  from, or of the status a local tab's last read came with. Main's own:
+   *  dropped from every payload a host or a file sends (status-post.ts). */
+  rateLimitExtraAt?: number
+  /** When the status's own windows (rateLimitCurrent, rateLimitWeekly) were
+   *  reported, epoch ms: the time of the event that carried them (Codex: the
+   *  rollout's token_count of the default limit they come from), so a figure
+   *  from an idle session can be told apart from a fresh one. It is the
+   *  last resort for a window with no time of its own (usage-labels.ts
+   *  withWindowTime): every bucket a builder makes carries its own. */
   rateLimitsAt?: number
   /** Sent once when nothing will report this session's allowance: 'no-reading'
    *  (Codex: no rollout was claimed within 30 s). D3 of the usage UX. */
@@ -543,6 +584,11 @@ export interface StatuslineData {
    *  usage are not shown, and why (the strip says "not available" with it).
    *  Set and dropped as `remoteAccountNotShown` is. */
   remoteUsageNotShown?: RemoteUsageNotShown
+  /** 2.1.3-beta.42 (PARI42 PR 8): such a tab runs on its account's own folder on its machine, or on the machine's own sign-in
+   *  (the start's binding, so the header judges its sign-in as main does). Set and dropped as `remoteAccountNotShown` is. */
+  remoteAccountBinding?: 'own' | 'folder'
+  /** 2.1.3-beta.42 (PARI42 PR 8, D15): how the CLI on a tab's machine is signed in (main's own read): an API key has no limits. */
+  remoteSignInMethod?: 'apiKey' | 'account'
   /** Active-account email surfaced by the bridge script. Renderer displays it left of the model name. */
   accountEmail?: string
   /** Pre-computed by main process via `colourForEmail()` as an identity-palette KEY;
@@ -579,6 +625,34 @@ export interface StatuslineData {
    *  its sandbox (MXC, for the rest of the run), and since when (ms); null:
    *  none any more. */
   sandboxState?: SessionSandboxState | null
+  /** 2.1.3-beta.42 (#847): what the session's own record says it may do. Main's own, from the provider's reading: a payload
+   *  cannot set it (the status sanitiser drops every object it names). Absent: nothing new to say. */
+  rights?: RunRightsReport
+  /** 2.1.3-beta.42 (#847): the version of the program this run was started with, as main resolved it for the launch; null:
+   *  not known. Main's own; never a payload's. */
+  cliVersion?: string | null
+}
+
+/** What a run may do, in the app's words (2.1.3-beta.42, #847), as the session's own record says it. `sandbox`: what its
+ *  commands may write (`none`: no sandbox holds them). `asks`: whether it asks before it acts. `reviewer`: who answers
+ *  (`assistant`: the program's own reviewer). `wider`: the network, or writing outside the project folder and the temporary
+ *  folders. `plan`: the program's own Plan mode. Anything not known is `other`. */
+export interface RunRights {
+  sandbox: 'read-only' | 'workspace' | 'none' | 'other'
+  asks: 'on-request' | 'never' | 'other'
+  reviewer: 'user' | 'assistant' | 'other'
+  wider?: true
+  plan?: true
+}
+
+/** The rights a session's record says now: `turn` those of the running turn (absent: none runs, or not known) and `conv` those
+ *  of the conversation, which the next turn takes. `unknown`: part of the record was not read and the running turn has not
+ *  been read since, so the mode is not known; `conv` may stand beside it and is not what runs. All absent: the run has
+ *  written none yet. */
+export interface RunRightsReport {
+  turn?: RunRights
+  conv?: RunRights
+  unknown?: true
 }
 
 /** A session's sandbox screen (StatuslineData.sandboxState). */
@@ -827,20 +901,29 @@ export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'to
  *  the key. Absent for a question that was up for the whole wait, when
  *  nothing was written. A caller that writes the same text again later must
  *  not do so on `typed`: the agent could get it twice. */
-export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true }
+export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true; why?: SubmitNotSentWhy }
 
-/** 2.1.3-beta.25 plan phase 3: the CLI commands the
- *  status strip (Compact) and the command bar (the model pill) have main type
- *  into a Codex session on another machine (pty:submitCommand). */
-export type CliBarCommand = '/compact' | '/model'
+/** 2.1.3-beta.42 (#853): what was in the way of a text that was not sent, for
+ *  a caller with a rule for a running turn: the CLI was working, something
+ *  was already typed at its prompt, it was still starting, or its screen did
+ *  not read. A question on screen is said by the reason (`prompt-on-screen`). */
+export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unreadable'
+
+/** 2.1.3-beta.25 plan phase 3, widened in 2.1.3-beta.42 (#847, #853): a
+ *  control line of the CLI's own that the window asks main to type
+ *  (pty:submitCommand): Compact, /model with or without a pick,
+ *  /permissions. Main asks the session's package which lines it has
+ *  (controlLine) and types no other text. */
+export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}`
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type a Codex
- *  Plan mode launch's /plan on another machine (pty:planModeNote), as the
- *  renderer's own Plan mode wait words it on this computer (planModeNote):
- *  its prompt did not come in time; the user typed, or a turn ran, first; a
- *  question of Codex's was up; or it could not be sent. */
-export type RemotePlanModeWhy = 'timeout' | 'interrupted' | 'blocked' | 'not-sent'
-export const REMOTE_PLAN_MODE_WHYS: readonly RemotePlanModeWhy[] = ['timeout', 'interrupted', 'blocked', 'not-sent']
+ *  Plan mode launch's /plan (pty:planModeNote), here or on another machine
+ *  (the note's words: planModeNote): its prompt did not come in time; the user
+ *  typed, or a turn ran, first; a question of Codex's was up; its prompt could
+ *  not be read; it was still starting (its MCP servers) each time; or it could
+ *  not be sent. */
+export type PlanModeWhy = 'timeout' | 'interrupted' | 'blocked' | 'unreadable' | 'starting' | 'not-sent'
+export const PLAN_MODE_WHYS: readonly PlanModeWhy[] = ['timeout', 'interrupted', 'blocked', 'unreadable', 'starting', 'not-sent']
 
 /** What a command bar prompt button's press did (pty:submitPrompt, #333):
  *  - `sent`: typed and submitted (on Codex, confirmed on screen first);
@@ -858,7 +941,9 @@ export type PromptButtonResult =
   | { outcome: 'sent' }
   | { outcome: 'typed'; reason?: 'refused-text' }
   | { outcome: 'dropped' }
-  | { outcome: 'not-sent'; reason: SubmitNotDeliveredReason }
+  /** `typed` (2.1.3-beta.42, #853): the text was written before the answer,
+   *  so it may already be at the session: no second send is offered. */
+  | { outcome: 'not-sent'; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** Ask Conductor's one-line notices from main, drawn in the dock (P4.3):
  *  `removed` counts the characters taken out of a question before it was
@@ -867,7 +952,7 @@ export type PromptButtonResult =
  *  keeps the question. */
 export type AskConductorNotice =
   | { sessionId: string; kind: 'removed'; count: number }
-  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason }
+  | { sessionId: string; kind: 'not-delivered'; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped

@@ -381,7 +381,7 @@ describe('codex_review sends the change itself in the request', () => {
     expect(codexRange).toBe(claudeRange)
     expect(codexRange).toContain('two revisions joined by ".." or "..."')
     expect(seen[0].desc).toContain('"working" for uncommitted changes to tracked files')
-    expect(seen[0].desc).toContain('Runs on the Codex reviewer account (Accounts), and cannot run commands or read or change files: it reviews what the request carries (the diff, or for "paths" the named files\' content; 512 KB at most), with the project\'s AGENTS.md if there is one, which Codex loads itself.')
+    expect(seen[0].desc).toContain('Runs on the Codex reviewer account (Accounts), and cannot run commands or read or change files: it reviews what the request carries (the diff, or for "paths" the named files\' content; 512 KB at most), with the AGENTS.md files Codex loads itself, where there are any: the reviewer account\'s (the user\'s own instructions, unless that account has its own) and the project\'s.')
   })
 
   it('the running app gives the Codex reviewer the diff and the files, and the Claude reviewer the diff', async () => {

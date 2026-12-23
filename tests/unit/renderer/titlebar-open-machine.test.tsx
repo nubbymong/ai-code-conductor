@@ -58,6 +58,8 @@ async function click(el: Element | null): Promise<void> {
   await settle()
 }
 const panel = () => container.querySelector('[data-testid="services-panel"]') as HTMLElement | null
+/** Closed: the panel says data-open false while it fades, or it has gone (it unmounts 200 ms after it closes). */
+const panelClosed = () => (panel()?.getAttribute('data-open') ?? 'false') === 'false'
 const card = (key: string) => container.querySelector(`[data-helper="${key}"]`) as HTMLElement
 const items = () => (Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLElement[]).map((b) => b.textContent)
 
@@ -100,7 +102,7 @@ describe('the title bar carries onOpenMachine to the Services overlay', () => {
     await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
     expect(onOpenMachine).toHaveBeenCalledOnce()
     expect(onOpenMachine).toHaveBeenCalledWith(DID)
-    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(panelClosed()).toBe(true)
   })
 
   it('This computer\'s card asks for null, the way the Machines page names it', async () => {
@@ -109,11 +111,23 @@ describe('the title bar carries onOpenMachine to the Services overlay', () => {
     await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
     expect(onOpenMachine).toHaveBeenCalledOnce()
     expect(onOpenMachine).toHaveBeenCalledWith(null)
-    expect(panel()?.getAttribute('data-open')).toBe('false')
+    expect(panelClosed()).toBe(true)
   })
 
   it('with nothing to open a machine with, no Open machine is drawn (never one that does nothing)', async () => {
     await menuOf(undefined, DID)
     expect(items()).toEqual(['Check now', 'Show log', 'Copy report'])
+  })
+
+  // A closed overlay stays mounted for its 200 ms fade (CLOSE_FADE_MS in TitleBar) and then goes. A run that reads it
+  // after that (a loaded runner stalls the test between the press and the read) finds no panel: that is closed too.
+  it('read after its fade, the overlay is gone, and a gone overlay counts as closed', async () => {
+    const onOpenMachine = vi.fn()
+    await menuOf(onOpenMachine, DID)
+    await click(Array.from(document.querySelectorAll('[role="menuitem"]')).find((b) => b.textContent === 'Open machine') ?? null)
+    await act(async () => { await new Promise((r) => setTimeout(r, 400)) })
+    expect(onOpenMachine).toHaveBeenCalledWith(DID)
+    expect(panel()).toBeNull()
+    expect(panelClosed()).toBe(true)
   })
 })

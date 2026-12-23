@@ -6,6 +6,7 @@
 // through the resume picker. The resume picker's launch gets a place to record
 // the conversation it opens and the app's config folder (its names). Real
 // files in temp folders; the CLI lookups mocked, nothing is started.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, linkSync, rmSync, rmdirSync, unlinkSync, existsSync, readdirSync, statSync } from 'fs'
 import { join, isAbsolute, dirname, basename } from 'path'
@@ -71,7 +72,7 @@ import { flatBuild } from '../../../helpers/flat-launch'
 
 const ID = '019dd000-0001-7000-8000-0000000000c1'
 const codexOptions = { model: 'gpt-5.5', permissionsPreset: 'standard' as const }
-const FLAGS = ['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request']
+const FLAGS = ['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request', '-c', 'approvals_reviewer=user', '-c', 'features.daemon_auto_start=false']
 const temps: string[] = []
 const temp = (tag: string) => { const d = mkdtempSync(join(tmpdir(), `ccc-p35-${tag}-`)); temps.push(d); return d }
 /** Removes, recursively, only a folder this file made: its own prefix, directly in the temp folder. */

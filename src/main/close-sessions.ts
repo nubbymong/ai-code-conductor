@@ -33,8 +33,14 @@
  *     is queued while the teardown runs, so it lands after the flag was read) makes the relaunch at once,
  *     through relaunchOnce, which the quit's own relaunch shares: the quit can no longer be taken back.
  *
+ * 2.1.3-beta.42 (WAIT42 PR 5, #823): the wait is given a `progress` callback, and each count it reports (the whole count before any session is
+ * asked to end, then one more closed as each ends) is said to the cover as a `sessions` step, before the work it names is over. The steps are seen
+ * when the window stays or comes back; a quick close is still a window that goes. No limit of this file moves.
+ *
  * Pure: Electron reaches it only through the deps. No default export (project convention).
  */
+
+import type { AppStep, SessionsProgress } from '../shared/app-steps'
 
 /** How long after the sessions have ended an unanswered close gets its window back. A page that answers allows the close in a few ms. */
 export const GIVE_BACK_MS = 5_000
@@ -49,8 +55,12 @@ export interface EndSessionsDeps {
   hideWindow: () => void
   /** Bring it back. */
   showWindow: () => void
-  /** End every session: exit keys, then a force kill at the cap (pty-manager gracefulExitAllPty). */
-  gracefulExitAll: () => Promise<unknown>
+  /** End every session: exit keys, then a force kill at the cap (pty-manager gracefulExitAllPty). It tells `progress` the whole count before the
+   *  first session is asked to end and then each session as it ends. */
+  gracefulExitAll: (progress?: (p: SessionsProgress) => void) => Promise<unknown>
+  /** 2.1.3-beta.42 (WAIT42 PR 5): say a step to the cover (app-steps.ts sayStep); each count the wait reports goes out as a `sessions` step, before the
+   *  work it names is over. May throw: a word on a cover never fails a close. Absent: nothing is said. */
+  say?: (step: AppStep) => void
 }
 
 let hidden = false
@@ -131,7 +141,10 @@ export function relaunchOptions(env: Readonly<Record<string, string | undefined>
  */
 export async function endSessionsForClose(deps: EndSessionsDeps): Promise<true> {
   const request = deps.closeRequest()
-  if (request === null || request === givenBack) { await deps.gracefulExitAll(); return true }
+  const progress = (p: SessionsProgress): void => {
+    try { deps.say?.({ step: 'sessions', closed: p.closed, kept: p.kept, total: p.total }) } catch { /* a word on a cover never fails a close */ }
+  }
+  if (request === null || request === givenBack) { await deps.gracefulExitAll(progress); return true }
   hiddenFor = request
   hidden = true
   const mine = epoch
@@ -141,7 +154,7 @@ export async function endSessionsForClose(deps: EndSessionsDeps): Promise<true> 
   // Armed at the hide: it never depends on the wait settling. The end of the wait moves it earlier, never later.
   armGiveBack(deps, bound)
   try {
-    await deps.gracefulExitAll()
+    await deps.gracefulExitAll(progress)
   } finally {
     // A window made while the wait ran is not this close's to give back, and a window already given back (the bound ran out first) is not hidden again.
     if (epoch === mine && giveBack) armGiveBack(deps, Math.max(0, Math.min(GIVE_BACK_MS, hiddenAt + bound - Date.now())))

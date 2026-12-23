@@ -29,7 +29,7 @@ export function askHelperState(card: Pick<HelperCardModel, 'state'>): AskHelperS
 }
 
 /** The machine's state as the Machines page words it: This computer is
- *  Ready; an added machine is Not reachable at its last Check, Needs Check
+ *  Ready; an added machine is Unreachable at its last Check, Needs Check
  *  before one answered, else Reachable. */
 export function askMachineState(card: Pick<HelperCardModel, 'remote' | 'reachable'>, view: Pick<RemoteMachineView, 'reachable' | 'checked'> | undefined): AskMachineState {
   if (!card.remote) return 'ready'

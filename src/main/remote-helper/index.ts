@@ -61,11 +61,12 @@
  * needs.
  */
 import type { IPty } from 'node-pty'
-import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
+import { IPC, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
+import { typeLaunchFirstCommand } from '../session-input/first-command'
 import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
-import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SshEndRemoteResult, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
+import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
@@ -74,23 +75,29 @@ import type { SSHOptions } from '../ssh-options'
 import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, postConnectShell, routeSshTab, type ContainerRun, type ContainerStepRoute, type PersistentStanding, type Route, type RouteReason } from './route'
 import { ContainerRefusal, openContainer, provisionalRecord, type ContainerDeps } from './container'
 import { persistentTab } from '../../shared/ssh-persistent'
-import { NoticePty, RemoteDriver, type ContainerStart, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
+import { NoticePty, RemoteDriver, type ContainerStart, type DriverStanding, RemoteHelperPty, WindowsStartRefused, machineStepLaunchSpec, newSudoToken, postConnectFilesOf, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionEnding, remoteSessionId, stepPtyId, waitBeforeNextStart, type PlainTerminal, type RemoteLaunchPlan, type RemoteSessionOptions, type RemoteTabAccount, type SudoLaunch } from './session'
 import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
+import type { PictureKey } from '../session-helper/picture-press'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, accountSettingsReadOf, userSettingsReadOf, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
+import { hostFlavour, type HostFlavour } from './host-flavour'
 import { listKept, machineSessions } from './kept'
-import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate } from './helper-update'
+import { createReach, systemAddresses, systemReachClock, type Reach, type ReachClock } from './reach'
+import { getActiveSessionId } from '../active-session'
+import { noteLinkGivenUp } from '../helper-health'
+import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisRun, sweepEarlierSoon, takeRetryPress, updateFailedLately, waitForHelperUpdate, type UpdateOwner } from './helper-update'
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
+import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import { updateOnMachine } from './program-update'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
@@ -99,11 +106,18 @@ import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
 import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { sendStartNote } from '../start-notes'
+import { conversationWord } from './conversation-word'
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts, sayLaunch } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
+import { createReachPush, type ReachPush } from './reach-push'
+import { createReachCards, type ReachCards } from './reach-cards'
+import { bindCards, cardsView, pressCard } from './cards-note'
+import { EMPTY_REACH_VIEW, type ReachView, type TabStanding } from '../../shared/reach-view'
+import type { HeldReconnectAnswer } from '../../shared/held-link'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -146,6 +160,21 @@ export interface RemoteHelperDeps {
    *  MINOR-5: as this computer's own sign-in of it uses). Absent, or a field
    *  left out: none is named, and the method is the CLI's default. */
   profileSignIn?: (profileId: string) => { email?: string; method?: string }
+  /** The clock of the owner of the tries (reach.ts) and of the view it tells the window (reach-push.ts). Absent: the system's. A seam for tests, which move a fake one by hand. */
+  reachClock?: ReachClock
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 6): the ONE echo to a machine's host that the owner of the tries asks for after an outage's first silent
+   * try and after a change of this computer's network (host-ping.ts `pingOnce`: it refuses what is not a host and runs a fixed argv,
+   * never a shell). Given by the app's own wiring only (ipc/remote-machines-handlers.ts). Absent, as in every test: the owner has no
+   * ping and starts no process.
+   */
+  reachPing?: (host: string, signal?: AbortSignal) => Promise<boolean | null>
+  /**
+   * PR 6: this computer's address towards a host and port (reach-address.ts `addressToward`: a name lookup at most, and a UDP socket
+   * connected to it that sends nothing). Given by the app's own wiring only. Absent, as in every test: the owner reads no address,
+   * nothing is remembered on a success, and no name is resolved.
+   */
+  reachAddress?: (host: string, port: number, signal?: AbortSignal) => Promise<string | null>
 }
 
 /** What a tab through the helper needs of the Session Watchdog
@@ -179,20 +208,244 @@ function passwordSignInOf(d: RemoteHelperDeps, ssh: Pick<SSHOptions, 'host' | 'p
 
 /** The user is at machine `m` (they opened a tab there): its ssh may ask them
  *  for a key passphrase or a password for a while (askpass.ts asking). */
-function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+function askingOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'> & { did?: string }): void {
   try { d.runner.signIn?.asking?.({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+  pressOn(m)
 }
 
 /** 2.1.3-beta.32 (lane L15 review, MAJOR): Retry after a helper update
  *  failed is the user's own press, as Check is (machines.ts check): a saved
  *  password the machine refused is tried again, and its ssh may ask them. */
-function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'>): void {
+function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 'user'> & { did?: string }): void {
   try { d.runner.signIn?.retry({ host: m.host, port: m.port, user: m.user }) } catch { /* it asks nothing */ }
+  pressOn(m)
+}
+
+/** 2.1.3-beta.42 (lane REACH41, PR 2): the user is at the machine, so this is a press on the owner of the tries there (reach.ts
+ *  `press`): the quick tries afresh, now, and a machine that needed a Check tried again. Only these two doors call it, and both are
+ *  the user's own (a tab a restore brought back asks nothing): an automatic try never presses. */
+function pressOn(m: { did?: string }): void {
+  try { if (typeof m.did === 'string') reach?.press(m.did) } catch { /* the owner's own */ }
+}
+
+/**
+ * A Check (or the helper update a start runs) of the machine ended: the answer the owner kept for askers is let go of (the list
+ * asked for right after is a new look), and one that passed lets go of what the owner kept (reach.ts `stale`, `checked`).
+ */
+export function noteMachineChecked(did: string, passed = true): void {
+  try {
+    reach?.stale(did)
+    if (passed) reach?.checked(did)
+  } catch { /* the owner's own */ }
+}
+
+/** The PC is going to sleep: the tries in flight are aborted and the owner's timer stays (reach.ts `suspend`). */
+export function suspendMachineReach(): void {
+  try { reach?.suspend() } catch { /* the owner's own */ }
+}
+
+/** The PC woke: the quick tries afresh, once (reach.ts `resume`). */
+export function resumeMachineReach(): void {
+  try { reach?.resume() } catch { /* the owner's own */ }
+}
+
+/** The machine was removed from the list: every wait on it ends now (reach.ts `forget`). */
+export function forgetMachineReach(did: string): void {
+  try { reach?.forget(did) } catch { /* the owner's own */ }
 }
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
   endsAsked.clear()
+  bindCards(null)
+  cards = null
+  reachPush?.stop()
+  reachPush = null
+  reach?.stop()
+  reach = d ? remoteReach(d) : null
+  if (reach) {
+    const owner = reach
+    reachPush = createReachPush({
+      clock: d?.reachClock ?? systemReachClock(),
+      machines: () => owner.machines(),
+      tabs: () => tabsStanding(),
+      cards: () => cardsView(),
+      send: (view) => { try { reachSink?.(view) } catch { /* the window's own */ } },
+    })
+    // 2.1.3-beta.42 (REACH41 PR 5): the left-running cards are waits of the same owner. The list main read of the saved state
+    // before this point (cards-note.ts) is handed over as they bind.
+    cards = createReachCards({
+      reach: owner,
+      machineAdded: (did) => { try { return deps?.machines.get(did) !== undefined } catch { return false } },
+      sidOf: remoteSessionId,
+      pressMachine: retryPressFor,
+      changed: () => { reachPush?.changed() },
+      log: (m) => { try { d?.log(m) } catch { /* the log is not the cards' */ } },
+    })
+    bindCards(cards)
+  }
+}
+
+/** The left-running cards (reach-cards.ts): waits of the owner of the tries, read from the saved state (cards-note.ts). */
+let cards: ReachCards | null = null
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3): where the tabs that wait for their machine stand, for the window (shared/reach-view.ts):
+ * tab ids only, set by each tab's own start (RemoteSessionOptions.onStanding), on the tab's transport part (TransportPart.standing)
+ * and gone with the tab. A tab that is not kept is never here.
+ */
+let reachPush: ReachPush | null = null
+let reachSink: ((view: ReachView) => void) | null = null
+
+function setStanding(sessionId: string, s: DriverStanding | null): void {
+  const before = transportOf(sessionId)?.standing ?? null
+  if (before === s) return
+  setTransport(sessionId, 'standing', s)
+  try { reachPush?.changed() } catch { /* the window's own */ }
+}
+
+function tabsStanding(): Pick<ReachView, 'waiting' | 'taken' | 'ended' | 'notMade' | 'check'> {
+  const out = { waiting: [] as string[], taken: [] as string[], ended: [] as string[], notMade: [] as string[], check: [] as string[] }
+  // A tab that waits and that the owner parked alone (its own attach failed three times in a row while its machine answered).
+  const parked = new Set(reach?.parked() ?? [])
+  for (const [id, part] of transportParts()) {
+    const s = (part as TransportPart).standing
+    // A program's own exit, shown while linked, is the tab's alone to show (as on this computer): in no list of the window's.
+    if (s === null || s === 'exited') continue
+    ;(s === 'waiting' ? out.waiting : s === 'taken' ? out.taken : s === 'ended' ? out.ended : out.notMade).push(id)
+    if (s === 'waiting' && parked.has(id)) out.check.push(id)
+  }
+  return out
+}
+
+/** The app's window listens for the view of the machines tabs wait for (ipc/pty-handlers.ts); none: nobody does. */
+export function setRemoteReachSink(sink: ((view: ReachView) => void) | null): void {
+  reachSink = sink
+  if (sink) { try { reachPush?.changed() } catch { /* the window's own */ } }
+}
+
+/** The view now: what a window that reloaded reads. */
+export function remoteReachView(): ReachView {
+  return reachPush?.current() ?? EMPTY_REACH_VIEW
+}
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3): the press on a tab of another machine (the status line's Reconnect, the toast's Check). It
+ * only attaches or says what the tab's own control is; it never starts a program. Answers: `started` (a tab that waits for its
+ * machine: the owner tries it now; a session another connection took: taken back in place, on the same terminal and holder; an
+ * attached tab: its link made again to the same holder), `linked` (attached already), `ended` (its session is over there),
+ * `restart` (a kept tab with no live terminal and no standing, so nothing the app can attach to: its start ended with nothing started,
+ * or its machine was removed while it waited; the tab's own Restart, the user's own start, is the way on; a session another connection
+ * took never answers it), `gone` (not a tab of another machine, or it is closing).
+ *
+ * 2.1.3-beta.42 (REACH41 PR 5): an id that is no tab may be a left-running card main read from its own saved state (cards-note.ts): it
+ * answers `started` (its machine is tried now, or looked at again), `ended` (its session is over there: the window's own start, on the
+ * card's conversation, is the way on) or `gone` (an id main did not read, or a card of a machine this app has not added). The press
+ * never starts anything for a card either; the machine is named by main's own record of the card, never by the window.
+ */
+export function pressRemoteTab(sessionId: string): HeldReconnectAnswer {
+  const part = transportOf(sessionId)
+  if (!part) return pressCard(sessionId)
+  const stand = part?.standing ?? null
+  if (stand === 'ended' || stand === 'exited') return 'ended'
+  if (stand === 'notMade') return 'restart'
+  const open = part?.open
+  if (stand === 'waiting') {
+    // A tab whose helper update waits for its machine (helper-update.ts waitOnOwner) has no terminal of its own yet: its machine is the update's.
+    const did = open?.hostDid ?? keptOn.get(sessionId) ?? (part?.started instanceof HelperUpdateWait ? part.started.waitDid : undefined)
+    if (!did) return 'gone'
+    retryPressFor(did)
+    return 'started'
+  }
+  // Another connection took the session: the terminal stayed, its link off, and the press attaches the SAME holder again, in place.
+  if (stand === 'taken') return open?.retake() ? 'started' : 'gone'
+  // Attached: the connection is closed and made again to the same holder (nothing is held or launched).
+  if (open) return open.linkUp ? (open.linkAgain() ? 'started' : 'linked') : 'gone'
+  // A kept tab with no live terminal and no standing: its start ended with nothing started (a refusal of its own), or its machine was
+  // removed while it waited. Its Restart is the way on. A tab that is not kept is not the press's (its Check and Restart are as they were).
+  return part?.started && keptOn.has(sessionId) ? 'restart' : 'gone'
+}
+
+/** A press on a waiting tab is the user's own: its machine's quick tries afresh, now, and a refused saved password asked again (pressOn, retryPressOn). */
+function retryPressFor(did: string): void {
+  const d = deps
+  let m: RemoteMachineRecord | undefined
+  try { m = d?.machines.get(did) } catch { m = undefined }
+  if (d && m) retryPressOn(d, { host: m.host, port: m.port, user: m.user, did })
+  else pressOn({ did })
+}
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 2): the ONE owner of trying a machine again for every tab of this app (reach.ts). A look
+ * is the helper's list mode over the plugged-in runner; the machine's list is told (machineSessions), once for each look
+ * that was not aborted. The tab in front settles first.
+ */
+let reach: Reach | null = null
+
+/** The owner of the tries the app's tabs wait on (none before the deps are plugged in: a tab then makes its own). */
+function remoteReach(d: RemoteHelperDeps): Reach {
+  // PR 6: the machines whose address is being read for the record now (one read at a time for a machine).
+  const reading = new Set<string>()
+  const recordOf = (did: string): RemoteMachineRecord | undefined => { try { return d.machines.get(did) } catch { return undefined } }
+  const ping = d.reachPing
+  const toward = d.reachAddress
+  return createReach({
+    clock: d.reachClock ?? systemReachClock(),
+    look: async (did, signal) => {
+      const m = d.machines.get(did)
+      if (!m) return null
+      const listing = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m, signal)
+      return { listing, ...(signal.aborted ? {} : { view: machineSessions(did, listing) }) }
+    },
+    addresses: systemAddresses,
+    front: () => getActiveSessionId(),
+    label: (did) => { try { return d.machines.get(did)?.host ?? did } catch { return did } },
+    givenUp: (did) => noteLinkGivenUp(did),
+    // A look that listed: the machine's record that only did not reach it reads reachable again.
+    reached: (did, seen) => {
+      try { d.machines.noteLookAnswered(did) } catch { /* an older store, or the record's own */ }
+      // The cards of the machine are as new as this answer (the window coming to the front looks again only when it is old), and a Ready
+      // card that the list no longer holds is Ended by it, whoever asked for the list.
+      try { cards?.looked(did, seen) } catch { /* the cards' own */ }
+    },
+    // What the window reads of the machines tabs wait for changed (reach-push.ts compares and sends on change only).
+    changed: () => { reachPush?.changed() },
+    // 2.1.3-beta.42 (PR 6): the one ping of an outage, to the record's host (host-ping.ts refuses anything that is not a host and runs
+    // a fixed argv, never a shell), and this computer's address towards the machine with the one its record remembers (reach-address.ts:
+    // a UDP socket connected to it, which sends nothing). The addresses go to the window only, through the view; never the log.
+    // (Each is the app's own wiring's to give, never this file's to import: where the deps do not carry them the owner has no ping, no
+    // address read and nothing to remember, and no test that plugs the remote helper in starts a process or resolves a name.)
+    ...(ping ? {
+      ping: async (did: string, signal: AbortSignal) => {
+        const m = recordOf(did)
+        return m ? ping(m.host, signal) : null
+      },
+    } : {}),
+    ...(toward ? {
+      address: async (did: string, signal: AbortSignal) => {
+        const m = recordOf(did)
+        if (!m) return null
+        let now: string | null
+        try { now = await toward(m.host, m.port, signal) } catch { return null }
+        return now === null ? null : { now, was: m.seenFrom ?? null }
+      },
+      // A success of the machine (a look that listed, a Check that passed, a link): the record keeps this computer's address towards it,
+      // when it differs. The log line of a write (machines.ts noteSeenFrom) names the machine and never an address.
+      succeeded: (did: string) => {
+        if (typeof d.machines.noteSeenFrom !== 'function' || reading.has(did)) return
+        const m = recordOf(did)
+        if (!m) return
+        reading.add(did)
+        void (async () => {
+          try {
+            const now = await toward(m.host, m.port)
+            if (now !== null) d.machines.noteSeenFrom(did, now)
+          } catch { /* the address is a hint: a read or a write that fails costs nothing */ } finally { reading.delete(did) }
+        })()
+      },
+    } : {}),
+    log: d.log,
+  })
 }
 
 /** 2.1.3-beta.38 fix round (the remote cutover, ADR-046): why this run of the
@@ -245,6 +498,7 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
   const m = o.machine
   return new RemoteHelperPty({
     ...o,
+    ...(reach ? { reach } : {}),
     onJobReading: (reading) => {
       try { d.machines.noteJobReading(m.did, reading) } catch (err) { d.log(`[remote-helper] ${m.host}: its record's job reading was not corrected (${(err as Error).message})`) }
     },
@@ -263,15 +517,19 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
  *  its machine's helper update (before S2.8 startedThroughHelper). `held`:
  *  how the helper holds the session its latest start through the helper
  *  started (HelperHold, below), until the tab's next such start or the
- *  renderer's kill door (before S2.8 heldAs). */
-interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null }
+ *  renderer's kill door (before S2.8 heldAs). 2.1.3-beta.42 (lane REACH41, PR 3), two more facts of the tab, on its record and not
+ *  in a store of this file's own: `standing`, where the tab stands for the window while it waits for its machine, took, or has
+ *  nothing to attach to (shared/reach-view.ts; set by the tab's own start, so a tab that is not kept never has one), kept across a
+ *  Restart (the new start sets it again) and gone at the tab's close. */
+interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null; standing: DriverStanding | null }
 function transportOf(sessionId: string): TransportPart | null {
   return transportPartOf<TransportPart>(sessionId)
 }
-const holdsNothing = (part: TransportPart): boolean => part.open === null && part.started === null && part.held === null
+const holdsNothing = (part: TransportPart): boolean =>
+  part.open === null && part.started === null && part.held === null && part.standing === null
 /** The tab's `fact` is `value` now; a write that leaves its part holding nothing lets go of the part. */
 function setTransport<K extends keyof TransportPart>(sessionId: string, fact: K, value: TransportPart[K]): void {
-  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null, held: null }))
+  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null, held: null, standing: null }))
   if (!part) return
   part[fact] = value
   if (holdsNothing(part)) dropTransportPart(sessionId)
@@ -332,8 +590,10 @@ const keptShown = new Set<string>()
 /** 2.1.3-beta.25: the tabs with the away clock (whose
  *  Connection is SSH) whose terminal attached at least once this run, by app
  *  session id, until the tab is closed. A Restart ends such a tab's holder,
- *  so its next start launches again on its conversation (--continue); a tab
- *  whose first start failed starts fresh. */
+ *  so its next start launches again on its conversation (`--resume <id>`,
+ *  the one its own events and statuses named; with none known a new one,
+ *  said in the tab: never the newest); a tab whose first start failed
+ *  starts fresh. */
 const clockShown = new Set<string>()
 /** 2.1.3-beta.25 phase 2: the conversation each tab's CLI is on, by app
  *  session id, as its provider read it from the tab's newest hook event that
@@ -343,8 +603,19 @@ const clockShown = new Set<string>()
  *  tab's folder on its machine; until the tab is closed. A Restart keeps it, so the
  *  tab's next launch carries on with it, and each save of the app's tabs
  *  writes it to the tab's record (remoteTabResumeTarget), so a tab the next
- *  run restores carries on with it too. */
-const conversations = new Map<string, { id: string; cwd: string }>()
+ *  run restores carries on with it too. 2.1.3-beta.42 (PARI42 PR 4, D4): the tab's
+ *  status line names it too, once it shows tokens (ProviderRemoteLaunch.conversationOfStatus),
+ *  for a tab whose hook events were never heard; `did` is the machine it was learned on
+ *  (none for a restored tab's saved one: its config's own machine), and a start on another
+ *  machine lets it go rather than put it on that machine's launch line. The same record holds, as `empty`,
+ *  the conversation the tab's CLI has just begun and has no turn in yet (ProviderRemoteLaunch.emptyConversationOf:
+ *  Claude Code's SessionStart at a start or a /clear), until a turn or a status with tokens names a conversation
+ *  for the tab, the tab starts a new conversation on purpose, or it is closed (a Restart keeps it): a tab in it has
+ *  nothing to lose at its next start, so no word is said (conversation-word.ts), and a status that names it with a
+ *  stale figure is not taken for a conversation with a transcript. A record with an `empty` and no `id` is a tab
+ *  that has no conversation to carry on yet. */
+const conversations = new Map<string, TabConversation>()
+interface TabConversation { id: string | null; cwd: string; did?: string; empty?: string }
 /** L5.2; plan D32: the tabs that asked for a new conversation
  *  at main's spawn door (a Switch Account's "Start a new conversation",
  *  the spawn option `freshConversation`), by app session id, until a hook
@@ -353,11 +624,10 @@ const conversations = new Map<string, { id: string; cwd: string }>()
  *  refusal (fresh-conversation.ts). But a start that is refused (its
  *  provider is off, another copy of its config runs, its account is not
  *  signed in there) leaves the tab with no conversation of its own, and a
- *  later plain Restart would carry on with `--continue`, the newest
- *  conversation in its folder: the one the user chose not to carry on. So
- *  every start of the tab until it has one of its own begins a new
- *  conversation, as the asked one would have. It can only remove a
- *  resume, never add one. */
+ *  later plain Restart would carry on with the conversation the tab was on:
+ *  the one the user chose not to carry on. So every start of the tab until it
+ *  has one of its own begins a new conversation, as the asked one would have.
+ *  It can only remove a resume, never add one. */
 const freshAsked = new Set<string>()
 /** beta.33 lane V5: each tab's start's account, and the
  *  carry of its workflow journals a Switch Account that carried its
@@ -376,7 +646,7 @@ const SAVED_CONVERSATION_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 /** The conversation this app session's tab is on (see `conversations`);
  *  undefined when none is known. */
 export function remoteTabConversation(sessionId: string): string | undefined {
-  return conversations.get(sessionId)?.id
+  return conversations.get(sessionId)?.id ?? undefined
 }
 
 /** The same as a save's resume target (session-resume-enrich.ts
@@ -385,7 +655,7 @@ export function remoteTabConversation(sessionId: string): string | undefined {
  *  (RemoteSpawnOptions.resume); only its id is used there. */
 export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
   const c = conversations.get(sessionId)
-  return c ? { uuid: c.id, cwd: c.cwd } : undefined
+  return c?.id ? { uuid: c.id, cwd: c.cwd } : undefined
 }
 
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
@@ -407,15 +677,17 @@ export function isRemoteHelperTab(sessionId: string): boolean {
  *  whether the clipboard stand-in serves its CLI, the key its launch gave
  *  for the CLI's image paste, and its picture to its session's folder on the
  *  machine by file.put (the name it took and its hash back, never a path).
- *  2.1.3-beta.25 plan phase 5: `standIn` is true too while the session's
- *  data-control socket serves its CLI (Codex: `dataControl`), and
- *  `notAvailable` says why it does not, when its launch asked for one. */
+ *  Lane MACP41 (stage 6): `standIn` is true when the tab's holder takes its
+ *  pictures (it offers `picture`, or is kept from before with `clipboard` or
+ *  `wayland`), `pngOnly` when the CLI reads the clipboard itself through a
+ *  socket a holder kept from before made for it (Codex: a PNG only), and
+ *  `notAvailable` says why the tab takes none, when it knows. */
 export interface RemoteTabPaste {
   readonly standIn: boolean
   readonly key: PasteKey | undefined
-  readonly dataControl?: boolean
+  readonly pngOnly?: boolean
   readonly notAvailable?: string
-  put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string }>
+  put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
 }
 
 /** The paste of this app session's open tab through the helper, or null:
@@ -426,7 +698,7 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const notAvailable = pty.pasteNotAvailable
   return {
     standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
-    ...(pty.pasteByDataControl ? { dataControl: true } : {}),
+    ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
   }
 }
@@ -447,6 +719,9 @@ export function forgetRemoteHelperTab(sessionId: string, restart = false): void 
   // session under tmux ends that session first; the tab's next start is a new
   // session of the helper's, which never attaches, and waits for the End.
   if (restart) endUnderTmuxAtRestart(sessionId)
+  // 2.1.3-beta.42: a tab closed or restarted waits no more on the machine's owner of the tries.
+  reach?.leave(sessionId)
+  setStanding(sessionId, null)
   forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
@@ -558,16 +833,36 @@ const programRestarts = new Set<string>()
  * does (its kill, then its start): that kill ends the session there
  * whatever its kind (RemoteHelperPty.endAtRestart; an SSH Persistent tab's
  * Restart otherwise attaches to it again), and that start launches the CLI
- * again on the conversation the tab is on (`--resume <id>`, else
- * `--continue`, as a reconnect does: the tab showed its session, so its next
- * start resumes), with the tab's account, folder and options, never
+ * again on the conversation the tab is on (`--resume <id>`, the id its own
+ * events and statuses named; with none known a new conversation, said in the
+ * tab, never the newest one in the folder), with the tab's account, folder and options, never
  * attaching to the session that ran (replaceKept). Refused, with why, for a
  * tab not open through the helper now, a plain terminal or a sign-in tab,
  * and one whose CLI has not shown yet. Nothing is ended here.
+ *
+ * 2.1.3-beta.42 (PARI42 PR 4, D5): a tab with no link now (its terminal ended, or its start started nothing) that this app has
+ * started or restored takes the mark too: it has nothing open to end through, so the tab's next start ends a CLI still kept for it
+ * on its machine first (replaceKept) and launches one, as a live tab's Restart does; it no longer attaches to that CLI. A tab this
+ * app knows nothing of, and a sign-in tab, are refused as before. `mark` false takes the mark (and a live tab's end at its kill)
+ * back: the Restart did not go after this said ok, so a Reconnect or a plain Restart finds the session kept as it was.
  */
-export function restartRemoteProgram(sessionId: string): RemoteActionResult {
+export function restartRemoteProgram(sessionId: string, mark = true): RemoteActionResult {
+  if (!mark) {
+    programRestarts.delete(sessionId)
+    transportOf(sessionId)?.open?.keepAtRestart()
+    return { ok: true, message: 'Not restarting its CLI on its machine.' }
+  }
   const open = transportOf(sessionId)?.open
-  if (!open) return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+  if (!open) {
+    if (signInTabs.has(sessionId) || !(lastPath.has(sessionId) || restoredTabs.has(sessionId) || transportOf(sessionId) !== null)) {
+      return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
+    }
+    // End asked, or a kill still waiting for a write owed to its session: the tab is going, and no mark is left on it.
+    if (remoteSessionEnding(remoteSessionId(sessionId))) return { ok: false, message: 'This tab is being ended on its machine, so its CLI cannot be restarted from it now.' }
+    programRestarts.add(sessionId)
+    deps?.log(`[remote-helper] ${sessionId}: its CLI is restarted on its machine at the user's ask (no link now: a session still kept there for it is ended first, and the CLI launched again on its conversation)`)
+    return { ok: true, message: 'Restarting its CLI on its machine.' }
+  }
   const name = open.program
   if (name === null) return { ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' }
   if (!open.endAtRestart()) return { ok: false, message: `${name} has not started on its machine in this tab yet, or the tab is closing. Use Restart.` }
@@ -692,7 +987,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -717,13 +1012,23 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
 /** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
  *  update of machine `m`'s helper (helper-update.ts), through the helper as
  *  far as the app's other parts can tell, with nothing started yet. */
-function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean }): IPty {
+function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number; readShell?: boolean; attachOnly?: boolean; waitsOnOwner?: boolean }): IPty {
   // An update that put this build's helper there reads the machine's
   // accounts again, as a Check that passed does (remote-machines-handlers.ts).
   const onInstalled = (did: string): void => {
     void readRemoteAccounts([did]).catch((err: Error) => d.log(`[remote-helper] ${did.slice(0, 8)}: the accounts after a helper update were not read (${err.message})`))
   }
-  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, opts)
+  // 2.1.3-beta.42 (lane REACH41, PR 4): a tab its machine keeps waits for its machine on the one owner of the tries when its update does not reach it
+  // (helper-update.ts), standing waiting for the window as every such tab does; any other tab keeps the failure and its Retry.
+  const owner: UpdateOwner | undefined = opts.waitsOnOwner === true && reach
+    ? { reach, sid: remoteSessionId(sessionId), stand: (s) => setStanding(sessionId, s), dot: nothingReporter(win, sessionId) }
+    : undefined
+  const wait = waitForHelperUpdate(win, { machines: d.machines, bundledSha256: d.bundledSha256, log: d.log, onInstalled }, sessionId, m, {
+    cols: opts.cols, rows: opts.rows,
+    ...(opts.readShell ? { readShell: true } : {}),
+    ...(opts.attachOnly ? { attachOnly: true } : {}),
+    ...(owner ? { owner } : {}),
+  })
   setTransport(sessionId, 'started', wait)
   const kill = wait.kill.bind(wait)
   wait.kill = () => {
@@ -740,6 +1045,25 @@ function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: s
  *  command bar does not count a partner terminal of that kind as at its shell
  *  and type into its note. */
 const NOTHING_STARTED_FLOW = { state: SSH_THROUGH_HELPER, nothing: true } as const
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 3: the dot): how one start reports that it has started nothing, in the flow state the window already
+ * reads (`nothing`; `unreached` where the machine was not reached, which is red; `clear` when a tab that waited attached). One
+ * reporter for each start (its last word is a variable of the closure, not a store): a refusal that follows a not-reached reading
+ * clears it first, so the dot reads where the start stands now, not the worst it has been.
+ */
+function nothingReporter(win: OutputWindow, sessionId: string): (how: 'unreached' | 'refused' | null) => void {
+  let last: 'unreached' | 'refused' | null = null
+  return (how) => {
+    if (how === last || win.isDestroyed()) return
+    const did = keptOn.get(sessionId)
+    const state = { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}) }
+    const send = (msg: RemoteHelperFlow): void => { win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, msg) }
+    if (last === 'unreached' && how === 'refused') send({ ...state, clear: true })
+    last = how
+    send(how === null ? { ...state, clear: true } : { ...state, nothing: true, ...(how === 'unreached' ? { unreached: true as const } : {}) })
+  }
+}
 
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 1): whether tab `sessionId`'s own session was
@@ -818,6 +1142,10 @@ export interface RemoteSpawnOptions {
    *  HOST_SIGN_IN_SPAWN_FIELD): a sign-in tab for `profileId` on the tab's
    *  machine. */
   remoteAccountSignIn?: boolean
+  /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach (ipc/pty-handlers.ts spawnOptionsSchema.attachOnly: a strict
+   *  true, with ssh and the kept mark). It is read as exactly `true` and nothing else, and taken only on the route of a tab its
+   *  machine keeps (startThroughHelper): it reaches the driver as RemoteSessionOptions.attachOnly, which never holds or launches. */
+  attachOnly?: true
 }
 
 /** 2.1.3-beta.20 section 3: the providers whose accounts sign in on hosts,
@@ -915,7 +1243,15 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     settings,
     tools,
   }
-  const reads = via.hostReads(launchOptions, m)
+  const own = via.hostReads(launchOptions, m)
+  // A start on an added account reads the user's own settings file too, for the program's settings part (ADR-068),
+  // and the account's own where that file is the program's, unless its launch reads them already. Asked by the app for
+  // every program whose accounts have the part, not by each.
+  const onAccount = launchAs.configDir && !launchAs.signIn ? launchAs.configDir : null
+  const reads = [...own]
+  for (const also of onAccount ? [userSettingsReadOf(via.accounts?.()), accountSettingsReadOf(via.accounts?.(), m, onAccount)] : []) {
+    if (also && !reads.some((r) => r.from === also.from && r.path === also.path)) reads.push(also)
+  }
   if (reads.length > HOST_READS_MAX) throw new Error(`its provider asks for more than ${HOST_READS_MAX} files on the host`)
   for (const r of reads) {
     const why = hostReadProblem(r)
@@ -935,7 +1271,7 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   // 2.1.3-beta.26: the sudo answer's variables beside the
   // command, when the tab's start made a token for its saved sudo password.
   const sudo = preLaunch && sudoToken ? sudoLaunchOf(helper, sudoToken) : undefined
-  // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in.
+  // 2.1.3-beta.21: the session's own folder, whose bin/ the clipboard stand-in's scripts go in (made by the holder since 2.1.3-beta.42).
   const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo, tmuxName)
   // 2.1.3-beta.39 (lane LEG39, PR 3): the file a Windows machine's post-connect command runs from.
   const ownFiles = postConnectFilesOf(m, preLaunch?.command, false)
@@ -1002,7 +1338,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   const d = deps
   const ssh = options.ssh
   // 2.1.3-beta.20 section 3.1.4: a sign-in tab only ever goes through the helper.
-  if (ssh && options.remoteAccountSignIn === true) return signInPty(win, sessionId, options, ssh, cols, rows)
+  // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach starts nothing here: a sign-in tab runs a program, and the door refuses the pair too.
+  if (ssh && options.remoteAccountSignIn === true) return options.attachOnly === true ? machinesUnavailableNotStarted(win, sessionId, ATTACH_ONLY_REFUSED, cols, rows) : signInPty(win, sessionId, options, ssh, cols, rows)
   // The launch is the tab's provider's, asked through the registry by its id.
   const providerId = options.provider ?? DEFAULT_PROVIDER_ID
   const provider = tryGetProvider(providerId)
@@ -1020,10 +1357,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // first start this run, before anything decides whether the tab can start:
   // a start that starts nothing (a machine not checked, and the rest) keeps it for the next save and the next Restart, as one that
   // starts does, while no hook event of the tab has named another.
-  if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.has(sessionId)) {
+  if (ssh && provider?.remoteLaunch?.conversationOf && !conversations.get(sessionId)?.id) {
     const saved = savedConversation(resumeUnlessFresh(options, options.resume))
     const savedCwd = options.resume?.cwd
-    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
+    if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { ...conversations.get(sessionId), id: saved, cwd: savedCwd })
   }
   // 2.1.3-beta.38 fix round (the remote cutover, ADR-046): a run with no
   // remote machines starts no SSH tab on either path. Nothing starts, and the
@@ -1130,6 +1467,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     return cannotTake(`the session helper's records could not be read (${(err as Error).message})`, HELPER_ONLY_STEP.launch)
   }
   if (route.via === 'nothing') return startsNothing(route)
+  // 2.1.3-beta.42 (lane REACH41, PR 4): the spawn flag `attachOnly` (a strict `true`, anything else is no flag) makes this start one
+  // that only attaches to the session its machine keeps for the tab, and says so when there is none: it never holds, launches or ends
+  // anything (session.ts RemoteDriver.attachOnly). It is taken only on the route of a tab its machine keeps, where a start can attach
+  // (keptRouteHere); any other route starts nothing with it and says why (the tab's own note: Launch not made for a tab with no kept mark),
+  // whatever the window sent: the window can only take a start's rights away.
+  const attachOnly = options.attachOnly === true
+  const keptHere = keptRouteHere(route, sessionId, marked)
+  if (attachOnly && !keptHere) return cannotTake(ATTACH_ONLY_REFUSED, MARKED_STEP.restart)
   // 2.1.3-beta.32 (lane L15): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
@@ -1144,7 +1489,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // the asking window, and a restored one asks nothing.
     if (retryPress) retryPressOn(d, route.machine)
     else if (!restoredTabs.has(sessionId) || ssh.reconnect === true) askingOn(d, route.machine)
-    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}) })
+    // 2.1.3-beta.42 (REACH41 PR 4): a start that can only attach stays so through the update; a tab its machine keeps (its kept mark, until it is ended,
+    // on the machine itself) waits on the owner of the tries where the update does not reach it, never for Retry.
+    return helperUpdateWaitOf(win, d, sessionId, route.machine, { cols, rows, ...(route.readShell ? { readShell: true } : {}), ...(attachOnly ? { attachOnly: true } : {}), ...(keptHere ? { waitsOnOwner: true } : {}) })
   }
   const m = route.machine
   // 2.1.3-beta.39 (containers under machines): a tab in a container is launched from a provisional record of
@@ -1201,9 +1548,18 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   if (!provider?.remoteLaunch) return cannotTake(`its provider (${provider?.displayName ?? providerId}) has no launch through the session helper`, marked ? MARKED_STEP.end : HELPER_ONLY_STEP.launch)
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
+  let restoredStart = false
   let firstCommand: string | undefined
   /** The account this start named (its provider's spawn option), if any. */
   let namedAccount: string | undefined
+  /** Whether the launch carries an id or the CLI's own list to carry on with (the package's resume arguments are not empty). */
+  let carriesOn = false
+  /** Whether what the launch carries is the CLI's own list (a pick), not an id. */
+  let opensList = false
+  /** Whether the tab's conversation had just begun, with no turn in it, BEFORE this start (its provider said so: emptyConversationOf).
+   *  Read before the launch: this start's own CLI sets the mark too, and its SessionStart can be heard before the first attach (a link
+   *  that dropped between the launch and the attach has its missed events replayed ahead of the answer), where it would hide the word. */
+  let emptyBefore = false
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -1214,14 +1570,26 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // round 2: a Restart and pick a conversation opens its CLI's own list
     // there instead, never that one.
     const pick = !!remote.conversationOf && options.useResumePicker === true
-    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, conversations.get(sessionId)) : undefined
+    const held = conversations.get(sessionId)
+    emptyBefore = held?.empty !== undefined
+    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
     // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
-    // a launch in that folder; a reconnect elsewhere carries on with the
-    // newest one there, as before.
+    // a launch in that folder; a reconnect elsewhere begins a new conversation
+    // there (2.1.3-beta.42: never the newest one in the folder).
     const sameFolder = !kept || remote.resumesInItsFolder !== true || kept.cwd === remoteCwd(sshHere.remotePath, mm.home)
     if (!sameFolder) d.log(`[remote-helper] ${sessionId}: its conversation ran in another folder on its machine, so this start does not resume it by id`)
-    const conversation = kept && sameFolder ? kept.id : undefined
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): an id learned on another machine is never put on this one's launch line, and is let go.
+    const sameMachine = !kept?.did || kept.did === mm.did
+    if (!sameMachine) {
+      d.log(`[remote-helper] ${sessionId}: its conversation was learned on another machine, so this start does not resume it by id`)
+      // Its empty mark, if any, is the tab's own and stays.
+      const { empty } = held ?? {}
+      if (empty !== undefined && held) conversations.set(sessionId, { id: null, cwd: held.cwd, empty })
+      else conversations.delete(sessionId)
+    }
+    const conversation = kept && sameFolder && sameMachine ? kept.id : undefined
+    opensList = pick
     // 2.1.3-beta.26: one sudo token for this start, in both
     // launches a tab on an account may run.
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
@@ -1237,11 +1605,18 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
+    // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
+    // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
+    // newest one in the folder, and the tab says so (onRunning below).
+    carriesOn = (remote.resumeArgs?.({ conversation: plan.options.conversation, reconnect: plan.options.reconnect, pickConversation: plan.options.pickConversation }) ?? []).length > 0
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
       const own = launchOn()
       account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
+    // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
+    restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
     pty = helperPtyOf(d, {
       appPtyId: sessionId,
       machine: mm,
@@ -1253,14 +1628,32 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       ...(run ? { container: containerStartOf(d, win, sessionId, m, run, ssh.sudoPassword, (dm) => { const rebuilt = launchFor(dm); return { plan: rebuilt, spec: rebuilt.spec } }) } : {}),
       ...(run && route.step && run.postCommand !== undefined ? { step: containerStepOf(d, sessionId, m, run.postCommand, route.step, settings, cols, rows) } : {}),
       ...(anchored ? { anchored: true } : {}),
-      ...(d.signals ? { signals: notingTyping(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home)) : d.signals) } : {}),
+      // 2.1.3-beta.42 (PARI42 PR 5, D8): a sign-in inside the session (its provider's notice) reads this machine once, and the tab takes the
+      // account found, with the usage source of the launch the start made (the driver's current plan: a tab bound to the machine's own
+      // sign-in started on that, not on its account folder's plan). A tab in a container reads its container's own door instead (its
+      // account is the container's: PARI42 PR 8's `limits.read`, for a provider that keeps a copy of the limits), and none for a
+      // provider that names no notice or has no accounts on hosts.
+      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
+      // 2.1.3-beta.42 (lane REACH41, PR 4): the flag, on the route that keeps the session (above): the driver only attaches, from its first step.
+      ...(attachOnly ? { attachOnly: true as const } : {}),
+      // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start (never a later Restart: its mark is made at the end of this
+      // start, lastPath) asks the machine's one owner of the tries for a look shared with the others of its machine; the app
+      // knows a session of this tab ran there when it showed it this run, it is a Re-attach, or a conversation of it is saved; where
+      // the tab stands for the window (waiting, taken, ended, launch not made) is told as it changes. A press on a session another
+      // connection took takes it back in place (the same terminal and holder) and makes no start; the driver's attachOnly is set by the
+      // spawn flag (above) from its first step, and by waitToAttach when this start's first try did not reach its machine.
+      ...(restoredStart ? { restored: true } : {}),
+      ...(kind === 'until-ended' && (keptShown.has(sessionId) || ssh.reconnect === true || !!conversations.get(sessionId)?.id) ? { ranBefore: true } : {}),
+      ...(kind === 'until-ended' ? { onStanding: (s: DriverStanding | null) => setStanding(sessionId, s), onNothing: nothingReporter(win, sessionId) } : {}),
       log: d.log,
     })
     firstCommand = plan.first.firstCommand
+    // 2.1.3-beta.42 (PARI42 PR 5, D16): a tab on the machine's own sign-in has that machine's read to draw (cliSignInOf).
+    if (accounts && !profileId && !apart) void readOwnSignInOnce(d, m, accounts)
     // A start on another account than the tab's start
     // before, resuming its conversation by id, carries that conversation's
     // workflow journals to the id the CLI goes on under there.
@@ -1285,7 +1678,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   promptsSeen.delete(sessionId)
   // A start's run has reported no model yet (tabModels).
   statusModels.delete(sessionId)
-  openRemoteRunScreen(provider, sessionId, pty, options, cols, rows, d.log, win)
+  openRemoteRunScreen(provider, sessionId, pty, options, hostFlavour(m), cols, rows, d.log, win)
   // 2.1.3-beta.26: whether its post-connect command runs first; never the command. A container tab's is the step's (route.step,
   // the test that builds it): a 2.1.2 docker exec line stays in ssh.postCommand as the way in, is never run, and is no step.
   const stepRuns = run !== undefined && route.step !== undefined && run.postCommand !== undefined
@@ -1404,7 +1797,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
           sayUnderTmux(win, sessionId, false)
         }
         d.log(`[remote-helper] ${sessionId}: ${attached ? 'its attach to its session under tmux' : 'no session of its under tmux'} on ${m.user}@${m.host}:${m.port} ${attached ? 'did not hold' : 'was there'}; it starts again as a new tab, kept as any is`)
-        tellStartAgain(win, sessionId)
+        // 2.1.3-beta.42: not for a tab its machine keeps, nor once this start's link dropped: its tab ends as its launch did, and its own Restart is live.
+        if (!pty.untilEnded && !pty.linkDropped) tellStartAgain(win, sessionId)
         return
       }
     })
@@ -1425,9 +1819,39 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // typed there, once, by the run screen's rule; never on an attach to a
     // session kept for the tab, which launched nothing.
     if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
+    // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab's start that LAUNCHED its program on the tab's conversation (its session was over) says so:
+    // one push of its own on the flow state, here at its first attach, never in the catch-up answer (remoteHelperFlowState), which a reloaded
+    // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,
+    // never a partner terminal's, and not the start after the status line's Restart of the program (`replacing`): the user asked for that one and
+    // watched it start, and a local tab's Restart says nothing either.
+    // 2.1.3-beta.42 (#825): at a restored tab's first attach the push says that its machine has answered (`running`: the CLI runs there), whatever
+    // the tab has printed. The restore run reads it, so that a tab with nothing on its screen yet is not read as a machine that does not answer.
+    // Not for a start that had to wait for its machine (the run has let it go, and its clear is the last word), never a partner terminal's, and
+    // never in the catch-up answer. A resumed start says both in the one push.
+    const answered = restoredStart && !pty.waited
+    // PARI42 PR 4, D4: `resumed` only for a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
+    const resumed = resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept
+    if ((answered || resumed) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+      win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
+    }
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in
+    // the folder, and says so as a local start does: one word on the tab's start-note channel, at this start's first attach (also the
+    // start after the status line's Restart: a conversation that is nowhere is not found, whoever asked).
+    const word = conversationWord({
+      conversational: remote.conversationOf !== undefined,
+      meantToCarryOn: resumes,
+      carriesOn,
+      empty: emptyBefore,
+      // An attach to the tmux session an earlier build kept for the tab is no launch either: the conversation is in that session.
+      attached: pty.attachedToKept || tmuxName !== undefined,
+      partner: isPartnerPtyId(sessionId),
+      // The word offers Pick one only where the package's own launch can open a list for a pick (its resume arguments for one are not empty).
+      canPick: (remote.resumeArgs?.({ pickConversation: true, reconnect: true }) ?? []).length > 0,
+    })
+    if (word) sendStartNote(win, sessionId, word)
   })
   // The tab showed its session: a kept tab's, or (2.1.3-beta.25)
-  // one with the away clock's, for its next start's --continue.
+  // one with the away clock's, for its next start's resume.
   const noteShown = (): void => {
     if (!pty.everShown) return
     if (pty.untilEnded) keptShown.add(sessionId)
@@ -1645,18 +2069,39 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
 /** 2.1.3-beta.25 phase 2: a tab's signals, with the conversation each of its
  *  hook events names (the provider's conversationOf, on the event as cut to
  *  its launch's keep-list) kept for the tab while it is open, with its
- *  folder on its machine (`cwd`); a late event of a tab already closed keeps
- *  nothing. */
-function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string): RemoteSignalDeps {
+ *  folder on its machine (`cwd`) and the machine (`did`); a late event of a
+ *  tab already closed keeps nothing. 2.1.3-beta.42 (PARI42 PR 4, D4): and the
+ *  conversation its status lines name once they show tokens. */
+function keepingConversation(signals: RemoteSignalDeps, via: ProviderRemoteLaunch, cwd: string, did: string): RemoteSignalDeps {
+  /** The tab has a conversation of its own now: not empty, and no new one asked for (freshAsked). */
+  const keep = (appPtyId: string, id: string): void => {
+    conversations.set(appPtyId, { id, cwd, did })
+    freshAsked.delete(appPtyId)
+  }
   return {
     ...signals,
+    // 2.1.3-beta.42 (PARI42 PR 4, D4): a status that shows tokens names its conversation too, for a tab whose hook events were never
+    // heard; never one that an event said has no turn yet (a stale figure after a /clear), never for a tab no longer open.
+    status: (appPtyId, line) => {
+      let id: string | null = null
+      try { id = via.conversationOfStatus?.(line) ?? null } catch { id = null }
+      if (id && lastPath.has(appPtyId) && conversations.get(appPtyId)?.empty !== id) keep(appPtyId, id)
+      signals.status(appPtyId, line)
+    },
     event: (appPtyId, e) => {
       let id: string | null = null
       try { id = via.conversationOf?.(e.payload) ?? null } catch { id = null }
+      if (!id && lastPath.has(appPtyId)) {
+        // A conversation just begun, with no turn yet: nothing of it to lose, and no id to resume.
+        let empty: string | null = null
+        try { empty = via.emptyConversationOf?.(e.payload) ?? null } catch { empty = null }
+        if (empty) {
+          const was = conversations.get(appPtyId)
+          conversations.set(appPtyId, { id: was?.id ?? null, cwd: was?.cwd ?? cwd, ...(was?.did ? { did: was.did } : {}), empty })
+        }
+      }
       if (id && lastPath.has(appPtyId)) {
-        conversations.set(appPtyId, { id, cwd })
-        // The tab has a conversation of its own now (freshAsked).
-        freshAsked.delete(appPtyId)
+        keep(appPtyId, id)
         // The id a switched start goes on under takes its
         // journals; a prompt on the carried id itself means the CLI stayed on
         // it. Never in the way of the tab's signal below.
@@ -1737,7 +2182,7 @@ function tabModels(sessionId: string, options: RemoteSpawnOptions): CodexFooterM
  *  each time a door looks, never a pane (no byte of the tab's output is
  *  parsed for it), current while the tab's terminal is this one. A provider
  *  that reads no screen of its own does nothing; a throw is logged. */
-function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, cols: number, rows: number, log: (m: string) => void, win?: OutputWindow): void {
+function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: RemoteHelperPty, options: RemoteSpawnOptions, system: HostFlavour, cols: number, rows: number, log: (m: string) => void, win?: OutputWindow): void {
   const screen = provider.runScreen
   if (!screen) return
   try {
@@ -1754,6 +2199,8 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
           return read ? read() : Promise.reject(new Error('the tab reads no screen of its holder now'))
         },
         models: () => tabModels(sessionId, options),
+        // #853: what may be typed into a turn there follows its system.
+        system,
         // 2.1.3-beta.35 (CXSB): the run's sandbox state (a setup under way,
         // its failure or its menu) to the tab, on its status message, as a
         // run on this computer tells it; a state only while the tab's
@@ -1771,62 +2218,22 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
   }
 }
 
-/** How long a command for the CLI's first ready prompt waits for it: as long
- *  as the renderer's Plan mode launch waits on this computer (the user may be
- *  answering the folder-trust or the hooks review prompt first). */
-export const REMOTE_FIRST_COMMAND_WAIT_MS = 120_000
-
-/** 2.1.3-beta.25 plan phase 3: a launch's command for its CLI's first ready
- *  prompt (RemoteLaunch.firstCommand: a Codex Plan mode launch's /plan),
- *  through the session input module's door (RemoteHelperDeps.typeFirstCommand:
- *  the run screen's rule, as one of the CLI's commands, at its ready, empty
- *  composer only), within REMOTE_FIRST_COMMAND_WAIT_MS, and only while no
- *  prompt was sent since the start (the tab's hook events) and the tab's
- *  terminal is this one. Fix round 1: at the FIRST ready prompt only, as on
- *  this computer: once its screen shows the prompt taken first (the user's
- *  typing, a turn running), the door gives up (`interrupted`). One log line
- *  says what came of it, and when it was not sent while the tab is still this
- *  one, the tab is told why (pty:planModeNote), so the note above its terminal
- *  says Plan mode is not on and the session started read-only, as a Plan mode
- *  launch on this computer says. */
+/** A launch's command for its CLI's first ready prompt on another machine (RemoteLaunch.firstCommand), through the
+ *  session input module's door (RemoteHelperDeps.typeFirstCommand), by the one rule a launch here follows
+ *  (session-input/first-command.ts). Here a prompt sent since the start is read from the tab's hook events too, and the
+ *  tab's run is the terminal on the machine. */
 function typeFirstCommand(d: RemoteHelperDeps, win: OutputWindow, sessionId: string, pty: RemoteHelperPty, command: string): void {
   const type = d.typeFirstCommand
   if (typeof type !== 'function') return
-  let taken = false
-  const current = (): boolean => transportOf(sessionId)?.started === pty
-  const wanted = (): boolean => !promptsSeen.has(sessionId) && current()
-  const log = d.log
-  const tell = (why: RemotePlanModeWhy): void => {
-    if (!current() || win.isDestroyed()) return
-    try { win.webContents.send(ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
-  }
-  let typed: Promise<SubmitTextResult>
-  try {
-    typed = type(sessionId, command, { readyWaitMs: REMOTE_FIRST_COMMAND_WAIT_MS, stillWanted: wanted, interrupted: () => { taken = true } })
-  } catch (err) {
-    typed = Promise.reject(err)
-  }
-  void typed.then(
-    (r) => {
-      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was ${r.delivered ? 'typed and sent' : `not sent (${taken ? 'the prompt was taken first' : r.reason})`}`)
-      if (!r.delivered) tell(firstCommandWhy(r.reason, taken || promptsSeen.has(sessionId)))
-    },
-    () => {
-      log(`[remote-helper] ${sessionId}: the launch's command for the first prompt was not sent`)
-      tell('not-sent')
-    },
-  )
-}
-
-/** Why a launch's command for the first prompt was not sent, in the words of
- *  the tab's Plan mode note: the prompt taken first (`taken`: the user's
- *  typing or a turn on screen, or a prompt sent by the hook events), the wait
- *  run out, a question of the CLI's up, or anything else. */
-function firstCommandWhy(reason: SubmitNotDeliveredReason, taken: boolean): RemotePlanModeWhy {
-  if (taken) return 'interrupted'
-  if (reason === 'busy-timeout') return 'timeout'
-  if (reason === 'prompt-on-screen') return 'blocked'
-  return 'not-sent'
+  typeLaunchFirstCommand({
+    sessionId,
+    command,
+    type,
+    current: () => transportOf(sessionId)?.started === pty,
+    promptSent: () => promptsSeen.has(sessionId),
+    window: win,
+    log: (line) => d.log(`[remote-helper] ${sessionId}: ${line}`),
+  })
 }
 
 /** The conversation id a restored tab's spawn carries (RemoteSpawnOptions.resume),
@@ -1841,6 +2248,19 @@ function savedConversation(resume: RemoteSpawnOptions['resume']): string | undef
  *  same words on every system from 2.1.3-beta.30, where the
  *  deps are plugged in on each. */
 const HELPER_NOT_READY = 'the session helper is not ready on this computer yet'
+
+/**
+ * 2.1.3-beta.42 (lane REACH41, PR 4): whether `route` is the route of a tab its machine keeps, on the machine itself: the tab's kept mark, a holder that
+ * runs until it is ended, no container, no step, no tmux, no away clock, and not a partner terminal. The one rule behind the spawn flag's gate and the
+ * helper update's wait on the owner of the tries, and RemoteDriver.waitsOnOwner's (session.ts) read off the route: a start the gate lets through is one
+ * the driver can be built for, with the flag.
+ */
+function keptRouteHere(route: Extract<Route, { via: 'helper' }>, sessionId: string, marked: boolean): boolean {
+  return marked && route.kind === 'until-ended' && route.container === undefined && route.step === undefined && route.tmux === undefined && route.noReattach !== true && !isPartnerPtyId(sessionId)
+}
+
+/** 2.1.3-beta.42 (lane REACH41, PR 4): why a start that can only attach (the spawn flag) was refused on a route that keeps no session of the tab to attach to. Its tab's state is Launch not made, and its own Restart starts it. */
+const ATTACH_ONLY_REFUSED = 'this start only attaches to a session its machine keeps for the tab, and this tab keeps none'
 
 /** A note that stands as a tab's terminal (NoticePty): what it says reaches
  *  the tab through the one output pipeline (session-output.ts), as a helper
@@ -1941,6 +2361,33 @@ function tellStartAgain(win: OutputWindow, sessionId: string): void {
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */
 function sendNotice(win: OutputWindow, n: HostAccountNotice): void {
   if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_ACCOUNT_NOTICE, n)
+}
+
+/** Reads in flight for `readOwnSignInOnce`, by the machine and provider (their own sign-in's read). */
+const ownReadsOut = new Set<string>()
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 5, D16): a tab on a machine's own sign-in is judged by that machine's own read (renderer cliSignInOf: the
+ * header's CLI part, the same for both assistants). A provider other than the default is read at start-up and after a Check only while
+ * this computer holds an account of it (readRemoteAccounts: nothing of it to list), so for a user who held none then, or who adds
+ * their first while the app runs, the tab's part would say Not read until a Check or the next app start. Its start reads the machine
+ * for it ONCE, this run: one exec of the accounts script the other reads make (no new script, no capability of the helper, no timer),
+ * only when the machine has never been read for that provider this run (a read that failed is a read: it is not asked again; Check is
+ * the way) and none is in flight from a start of its own. A machine the start-up list or a Check already read is not read again (a
+ * start-up read still in flight is not seen: a tab that starts then costs one more exec), and the default provider's accounts are always
+ * read at start-up.
+ * Never throws; the answer reaches the app as every read's does (the listener).
+ */
+async function readOwnSignInOnce(d: RemoteHelperDeps, m: RemoteMachineRecord, via: RemoteAccounts): Promise<void> {
+  if (!via.provider) return
+  const key = `${via.provider}:${m.did}`
+  if (ownReadsOut.has(key) || machineAccounts(m.did, [], via.provider).readAt !== null) return
+  ownReadsOut.add(key)
+  try {
+    await readMachineAccounts(accountsCtx(d), m, via)
+  } catch { /* the read never throws; nothing here may fail a start */ } finally {
+    ownReadsOut.delete(key)
+  }
 }
 
 /** Where the account execs run. */
@@ -2366,6 +2813,12 @@ async function accountsLeftTextOf(m: RemoteMachineRecord, via: RemoteAccounts): 
 
 /** One machine's sessions, by list mode (2.1.3-beta.19 section 1.2). */
 async function sessionsOn(d: RemoteHelperDeps, m: RemoteMachineRecord): Promise<RemoteMachineSessions> {
+  // 2.1.3-beta.42 (lane REACH41, PR 2): the look in flight, or an answer less than 10 s old, or a new one: the machine's one owner's.
+  const look = await reach?.ask(m.did)
+  // An answer of the owner is the answer, a look cut as the PC slept too (not reached): the asker never makes an ssh of its own. Null: the
+  // machine is not known any more; none: no owner yet.
+  if (look) return (look.view as RemoteMachineSessions | undefined) ?? machineSessions(m.did, look.listing)
+  if (look === null) return machineSessions(m.did, { ok: false, why: 'that machine was removed' })
   return machineSessions(m.did, await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m))
 }
 
@@ -2396,6 +2849,8 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   if (!rec) return { ok: true, message: 'That session had ended already.' }
   const driver = RemoteDriver.forEnd({ appPtyId: rec.label, machine: m, installId: d.machines.installId(), runner: d.runner, log: d.log, ...(d.signals ? { signals: d.signals } : {}) })
   const r = await driver.endKept(rec)
+  // The list asked for after this End is a new look, not an answer from before it.
+  try { reach?.stale(did) } catch { /* the owner's own */ }
   d.log(`[remote-helper] ${sid}: ${r.ok ? 'ended' : `not ended (${r.why})`} on ${m.host} from the Machines page`)
   // 2.1.3-beta.32 (lane L15): an earlier helper copy kept for it may go now.
   if (r.ok) sweepEarlierSoon(d, m.did)
@@ -2410,7 +2865,12 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
 export async function endRemoteTab(sessionId: string, did?: string): Promise<RemoteActionResult> {
   const open = transportOf(sessionId)?.open
   if (open) {
-    const r = await open.end()
+    // 2.1.3-beta.42 (PARI42 PR 4, D5): the tab's session is marked ending from the ask, not only from its terminal's exit, so a Restart
+    // asked of the tab meanwhile finds it going (restartRemoteProgram) and a start of the same id waits for the end, as it does for a close.
+    const ending = open.end()
+    waitBeforeNextStart(remoteSessionId(sessionId), ending.then(() => undefined, () => undefined))
+    const r = await ending
+    try { reach?.stale(open.machineDid) } catch { /* the owner's own */ }
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
   }
   if (!did) return { ok: false, message: 'No machine keeps that session.' }
@@ -2430,7 +2890,10 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
   let m: RemoteMachineRecord | undefined
   try { m = d.machines.findByTarget(target) } catch { m = undefined }
   if (!m) return unverified
-  const listed = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
+  // 2.1.3-beta.42 (lane REACH41, PR 2): through the machine's one owner of the looks, as the Machines page's list is.
+  const look = await reach?.ask(m.did)
+  if (look === null) return unverified
+  const listed = look?.listing ?? await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
   if (!listed.ok) return unverified
   const held = new Set(listed.sessions.map((s) => s.session))
   return { outcome: 'verified', liveSessionIds: sessionIds.filter((id) => held.has(remoteSessionId(id))) }
@@ -2446,5 +2909,6 @@ export function remoteTabStoresForTest(sessionId: string): Readonly<Record<strin
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
     lastPath: lastPath.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
     keptShown: keptShown.has(sessionId), clockShown: clockShown.has(sessionId), conversations: conversations.has(sessionId),
+    standings: !!transportOf(sessionId)?.standing,
   }
 }

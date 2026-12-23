@@ -238,7 +238,7 @@ describe('ConductorHealthPill', () => {
   // --- worst-of-all-services: hooks listening + logging crashed -> red ---
   it('picks the worst state when multiple services are present (hooks ok + logging crashed -> red)', async () => {
     const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as const, host: 'utility-process' as const }
-    const logging = { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'crashed' as const, host: 'utility-process' as const }
+    const logging = { ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state: 'crashed' as const, host: 'utility-process' as const }
     const snap: DiagnosticsSnapshot = { capturedAt: 1, services: [hooks, logging], log: [] }
     ;(globalThis as any).window.electronAPI = {
       serviceHealth: {
@@ -257,7 +257,7 @@ describe('ConductorHealthPill', () => {
   // --- worst-of-all-services: both listening -> green ---
   it('stays green when all services are listening (hooks + logging both ok)', async () => {
     const hooks = { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as const, host: 'utility-process' as const }
-    const logging = { ...createInitialHealth('logging', 'Session logging', 'utility-process'), state: 'listening' as const, host: 'utility-process' as const }
+    const logging = { ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state: 'listening' as const, host: 'utility-process' as const }
     const snap: DiagnosticsSnapshot = { capturedAt: 1, services: [hooks, logging], log: [] }
     ;(globalThis as any).window.electronAPI = {
       serviceHealth: {

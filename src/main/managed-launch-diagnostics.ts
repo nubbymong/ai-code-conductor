@@ -32,7 +32,7 @@ import { GitPointerChangedError, readFully, isGitRootEntry, canonicalGitRootOf, 
 // From the shared state module, NOT from account-profiles: the choke point in
 // account-profiles calls this recorder, so importing back would make the launch
 // path and its own diagnostics a cycle (see ./managed-launch-state.ts).
-import { lastSettingsSanitiseFor, lastAmbientStripFor } from './managed-launch-state'
+import { lastSettingsSanitiseFor, lastAmbientStripFor, accountSettingsFindingsFor } from './managed-launch-state'
 import { boundNames } from '../shared/providers'
 import { stripSpoofableText } from '../shared/safe-text'
 import type { ManagedLaunchPreflight, ManagedLaunchPreflightInput, ProjectGateResult, ProjectScanSkipReason } from '../shared/providers'
@@ -1045,10 +1045,16 @@ export function listManagedLaunchReports(profileId: string): readonly ManagedLau
   // EVICT a launch, not so the caller sees a different set: the panel still
   // wants a probe when a profile has nothing else, and `kind` is what lets it
   // prefer one over the other.
-  return [...reports, ...probeReports]
+  const launches = [...reports, ...probeReports]
     .filter((r) => r.profileId === profileId)
     .sort((a, b) => b.seq - a.seq)
     .map((r) => ({ profileId: r.profileId, sessionId: r.sessionId, kind: r.kind, at: r.at, preflight: r.preflight }))
+  // ADR-068: what bringing the user's own settings into an account could not do, asked by the account's id (a profile's
+  // id and an account's are never the same). No version was checked for it, and nothing was refused.
+  const own = accountSettingsFindingsFor(profileId)
+  if (!own) return launches
+  const compatibility = { state: 'unknown' as const, required: '', found: null, message: '' }
+  return [{ profileId, sessionId: '', kind: 'launch', at: own.at, preflight: { ok: true, findings: own.findings, compatibility } }, ...launches]
 }
 
 export function _resetManagedLaunchReportsForTest(): void {

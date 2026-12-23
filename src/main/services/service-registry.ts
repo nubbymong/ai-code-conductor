@@ -20,7 +20,7 @@
  *
  * No default export (project convention).
  */
-import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP, WEEK_ROWS_MAX } from '../../shared/service-health'
+import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP, WEEK_ROWS_MAX, type VisionBrowserState } from '../../shared/service-health'
 import type {
   DiagnosticsSnapshot,
   FreezeEntry,
@@ -71,6 +71,9 @@ export interface McpServerState {
   restarts?: number
   /** 2.1.3-beta.38: the keeper's own log, oldest first. */
   log?: ServiceLogEntry[]
+  /** 2.1.3-beta.42 (#787): where Vision's browser is (vision-switch.ts): Idle
+   *  while nothing has needed it. Not a state of the server, so never a fault. */
+  browser?: VisionBrowserState
 }
 
 /** What the session helper says of itself (src/main/session-helper/manager.ts). */
@@ -181,6 +184,7 @@ export function mcpServerRow(m: McpServerState): ServiceHealth {
   // is a real one: the keeper counts every relaunch that worked).
   row.startedAt = row.state === 'listening' ? (m.startedAt ?? null) : null
   row.restartCount = m.restarts ?? 0
+  if (m.browser !== undefined) row.browser = m.browser
   return row
 }
 

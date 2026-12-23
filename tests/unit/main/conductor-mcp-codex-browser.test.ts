@@ -11,6 +11,7 @@
 // vision tools from a Codex connection (A42-2).
 
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -44,6 +45,8 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => {
 const server = await import('../../../src/main/conductor-mcp-server')
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
+const nextPort = mcpTestPorts('conductor-mcp-codex-browser')
+
 const visionCalls: Array<{ command: string; sessionId?: string }> = []
 const sent: Array<{ channel: string; payload: unknown }> = []
 const vm = { executeCommand: async (cmd: { command: string; sessionId?: string }) => { visionCalls.push(cmd); return { ok: true, data: 'page text' } } }
@@ -51,9 +54,8 @@ const win = { isDestroyed: () => false, webContents: { send: (channel: string, p
 
 let port = 0
 beforeAll(async () => {
-  // Its own range, below 32768 where Linux's outgoing ports start: no other MCP test or outgoing socket takes it.
-  port = 27000 + Math.floor(Math.random() * 1000)
-  await server.startMcpServer(port, () => vm as never, () => win as never)
+  // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => vm as never, () => win as never))
 })
 afterAll(() => { server.stopMcpServer() })
 beforeEach(() => { visionCalls.length = 0; sent.length = 0; settings.value = null })

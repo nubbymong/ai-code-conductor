@@ -49,7 +49,7 @@ the two share one home folder (3.4). Each claim holds from its step in 2.1.
 | Host folders per device id; clean-up and removal only behind this install's marker, another install's folder read-only to the app; sessions `elsewhere` or `unknown` never ended or removed by the app, an `unmanaged` or `orphaned` one only on the user's explicit end, shown by the CLI's stopped state (protocol 7); removal reads a session as dead only on positive proof | fixed scripts, app | R2; states R6, R9 |
 | Fixed ssh options, minimal environment and per-connection pins; on a terminal `-e none` and the environment first, the rest later | app | R2 (execs), R6 (side channel); terminal R2, R10 |
 | Saved ssh passwords only through askpass, under its release rules | app | R2 (execs), R10 (terminal) |
-| Host home recorded once; no host text is pasted or typed into a terminal (ADR-032, from 2.1.3-beta.21; before it, the only pasted host text was a checked upload path); remote terminal: no clipboard read or write in answer to anything the host sends (the user's own Alt+V or Snap is 3.3's ADR-032 row), links `http` or `https` only, on a click | app | R2; ADR-032 rows from 2.1.3-beta.21 |
+| Host home recorded once; no host text is pasted or typed into a terminal (ADR-032, from 2.1.3-beta.21; before it, the only pasted host text was a checked upload path); remote terminal: never a clipboard read in answer to anything the host sends, and a clipboard write only within every limit of ADR-069, from 2.1.3-beta.42 (before it, none); the user's own Alt+V or Snap is 3.3's ADR-032 row; links `http` or `https` only, on a click | app | R2; ADR-032 rows from 2.1.3-beta.21; ADR-069 from 2.1.3-beta.42 |
 | Remote allow-list: tools list filtered, argument rules, no local render roots, inline canvas content under the egress-confined policy, remote-session flag | app (Conductor server) | R2 (route before R8), R8 (side channel) |
 | Browser tools for a remote session: `http` and `https` only, filtering proxy, throwaway context | app | R8 (refused before) |
 | Device records under a MAC, the only store of host-key pins; consent re-checked against pin and hash | app | R2 (pins), R3 (records) |
@@ -106,7 +106,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   install also checks that ~/.aicc and the device folder are private and that
   the device folder carries this install's owner marker; install makes them
   when they are missing, checks that they are private, and checks the marker
-  when the device folder is already there. No Claude token, and no address, port or credential of the app's computer, goes to the host. From 2.1.3-beta.18 a remote session's own settings.json and mcp.json go to `~/.aicc/<did>/sessions/<sid>/` (0700, files 0600) by the fixed `files` script, contents on standard input; besides the host user's own `~/.claude/settings.json` keys (less `mcpServers`, written back to that host only, as the usual SSH session file carries them), they name the helper's status, hook and relay modes, its store and the session id only, and go at the session's end (`unsession`) or at the next Check (`sweep`). The host settings files a launch reads first (`reads`) are printed as hex and parsed in the app as data, never run. Until the security round, a tab through the helper has the tool set an SSH tab has today, served through its holder with no credential.
+  when the device folder is already there. No Claude token, and no address, port or credential of the app's computer, goes to the host. From 2.1.3-beta.18 a remote session's own settings.json and mcp.json go to `~/.aicc/<did>/sessions/<sid>/` (0700, files 0600) by the fixed `files` script, contents on standard input; besides the host user's own `~/.claude/settings.json` keys (less `mcpServers`, written back to that host only, as the usual SSH session file carries them), they name the helper's status, hook and relay modes, its store and the session id only, and go at the session's end (`unsession`) or at the next Check (`sweep`). The host settings files a launch reads first (`reads`) are printed as hex and parsed in the app as data, never run. From 2.1.3-beta.42, where a program's settings file in an added account is its own (Codex's config.toml), that file under the account's folder is read the same way, and the `account` script takes one more value, `settings held` (`any`, `-` for no file, or the SHA-256 of the bytes read): it writes or removes the file only while it still holds them, never through a link, and otherwise answers `settings changed` and writes nothing (what is promised about a write that lands between that look and the move: ADR-068, rule 5). Until the security round, a tab through the helper has the tool set an SSH tab has today, served through its holder with no credential.
   No value a host reported is put on a command line. Remove also takes away
   the holders' run folder, /tmp/aicc-<uid>, when it is the user's and empty
   (rmdir only). A machine's first connection takes an unknown host key
@@ -256,8 +256,15 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   a hello naming another `sid` fails. Host text has control and format characters
   removed wherever it is shown.
 - **The terminal view.** Not parsed (from R11). For a remote terminal the app
-  neither reads nor writes the local clipboard in answer to anything the host
-  sends (no OSC 52); the user's own Alt+V or Snap is ADR-032's row (below). The
+  never reads the local clipboard in answer to anything the host sends. From
+  2.1.3-beta.42 it writes it for an OSC 52 the host sends that passes every
+  limit of ADR-069, and for nothing else: a write, never a query; the `c`
+  selection alone; text only, at most 100,000 bytes, control characters other
+  than tab and newline removed; from the tab in front of a focused window; and
+  within two seconds of the user's own click or right press that the program
+  is given, or of a copy key the terminal gives it. What those limits do not
+  stop is said in ADR-069. The user's own Alt+V or Snap is ADR-032's row
+  (below). The
   app cleans window titles. Links open only on a click, only `http` or `https`
   after normalisation, through one checked open path, showing the real target
   when an OSC 8 link's text differs (tested with `file:` and UNC links).
@@ -279,7 +286,10 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the CLI. It is reached through a two-line fixed sh script per name (`xclip`,
   `wl-paste`) in `sessions/<sid>/bin/` (folder 0700, each script 0700), put
   first on the CLI's `PATH`, which runs the helper by absolute path for that
-  one session. It answers only the list and read shapes Claude Code sends,
+  one session. Until 2.1.3-beta.41 the app wrote the scripts through its fixed
+  `files` script; from 2.1.3-beta.42 the holder does (the last bullet of this
+  list), and the app's launch only puts the folder first on `PATH` where it is
+  there. It answers only the list and read shapes Claude Code sends,
   only with the current picture from its own session's `paste/`, and only an
   image type; it reads no other file, and touches no host clipboard or display.
   Anything else goes to the real tool by the absolute path recorded at launch,
@@ -289,7 +299,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   session. The picture stays in the session folder until the next picture or
   the session's end.
 - **The data-control socket serving it** (ADR-032 R4, from 2.1.3-beta.25,
-  Linux only). For a launch that asks for it (`wayland`, protocol section 15)
+  Linux only). For a launch that asks for it (`pictures` `clipboard`, or
+  `wayland` from an app before 2.1.3-beta.42; protocol section 15)
   the holder serves a Wayland socket, `sessions/<sid>/wl` (the session folder
   and `sessions/` checked open to nobody else, the socket 0600, every peer's
   user id checked, a socket of another kind in its place left and none made),
@@ -339,6 +350,120 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   attach to a kept session reads only whether the session folder's `wl` is
   a 0600 socket of the user's own, never a link, and connects to nothing
   (the `wlsock` fixed script).
+- **The Mac writer and the turn serving it** (ADR-032 amendment, helper
+  0.5.0, lane MACP41; a Mac host only, capability `picture`). The holder puts
+  the picture on the account's general pasteboard itself. The upload never has
+  a name on the disk: its partial file is opened and its name removed before
+  the first byte, so `paste/` is empty whatever the end, and the writer takes
+  that open file as its standard input. The writer is the helper's own program
+  started once more as `__clipboard png|jpg <holder pid>` (the one hidden mode
+  of that name on a Mac; Windows has its own, below), with no terminal, a
+  cleared environment, and ended by the holder after 8 s. It takes a type word
+  and the holder's process id, never a path, and nothing the host sends
+  reaches it. It loads the Objective-C runtime and AppKit by their full system
+  paths at run time (no other mode does; no crate and no link-time
+  framework), checks the size (at most 20 MiB) and the first bytes of its
+  type itself, and checks just before it writes that its parent is still the
+  holder that started it, else it writes nothing. It writes `public.png` or
+  `public.jpeg` for this computer only, so the picture is not handed on to the
+  person's other Apple devices, and replaces whatever was copied there; it
+  reads nothing from the clipboard. Where nobody is signed in at the desktop
+  there is no pasteboard service: the holder looks it up before it takes a
+  byte, and answers `signed-out`; it never loads that service itself (ADR-032
+  amendment). A Mac's pasteboard is the account's, not the session's, so the
+  holder keeps one picture at a time per account: an exclusive, non-waiting
+  lock on its own run folder (or on `picture.lock` in it, only where the
+  system refuses a lock on a folder), taken at `file.put` before any byte and
+  freed by the system if the holder dies. The turn ends when an upload is
+  refused, fails or its link closes before `file.stored`, at the app's
+  `file.done` (counted only from the connection that sent the picture, and
+  only for that picture), 30 s after `file.stored`, or when the holder ends,
+  and it is never freed while a writer this holder started is alive. What this
+  does not stop: any program of the same account can read the pasteboard, and
+  can hold the lock to block image paste (it could already do far more); a
+  person, a clipboard manager or a local session on that Mac copying something
+  in the one to four seconds between `file.stored` and the assistant's read
+  replaces the picture, and a clipboard manager may keep it; and macOS may ask
+  the person before an assistant reads the clipboard (macOS 15.4 and later).
+  An assistant that does not read its terminal for 15 to 30 s (the key may go
+  up to 15 s after `file.stored`, and the turn ends 30 s after it), and then
+  takes the key, may read another picture.
+- **The Windows writer and the file it reads** (ADR-032 amendment, helper
+  0.5.0, lane MACP41 stage 4; a Windows host only, capability `picture`). The
+  holder stores the picture under its name in the session's own `paste/`
+  folder (the session's folder, `sessions/` and `paste/` are refused when they
+  are a link, a junction or any other reparse point; their owner and access
+  rules come from the profile folder they are made in and are not read (there
+  is no mode check on Windows, as there is on Linux); a name that is a plain one, at
+  most one picture kept, 20 MiB per picture), then, only when its hash and its first bytes are right, starts its
+  own program once more as `__clipboard <name>` (the one hidden mode of that
+  name on Windows; a Mac has its own, above), in that folder, with none of its
+  handles and no console. The mode takes a name and nothing else (a build with
+  debug assertions takes a delay in milliseconds too; a release build refuses
+  it), opens the file once, not a link, and keeps it open share-read, so no
+  program can write to, delete or replace the file that GDI+ reads, and writes
+  the clipboard of its own window station (each SSH connection's own, never the
+  console user's). It reads nothing from the clipboard. The holder waits 8 s,
+  or until it is itself ending, ends a mode still running and waits for it to
+  be gone, then removes the file whatever the mode answered, so `paste/` is empty
+  after every picture and every end, and the answer is closed: `file.stored`,
+  `wrong-type`, or `io` with a fixed text that names the clipboard. What this
+  does not stop: a holder killed while the mode reads leaves the file in the
+  user's own session folder (inside their profile folder, with the access rules
+  it gives, never read by the app) until the session's folder is cleared; any program of the same account on that host can read the
+  clipboard of a window station it can open, as it could before; a clipboard
+  manager there may keep the picture; and a person or program copying something
+  in between replaces it.
+- **The scripts a Linux holder writes** (ADR-032 amendment, helper 0.5.0, lane
+  MACP41 stages 5 and 6; a Linux host only; the capability `picture` is offered
+  there from 2.1.3-beta.42, in the place of `wayland`, and the app writes no
+  script of its own). For a launch that names `pictures` `programs` or
+  `programs-path`, the holder writes two text files, `xclip` and `wl-paste`,
+  in `sessions/<sid>/bin/` beside its store, the folder 0700 and each script
+  0700 of the user's own, the bytes the app's fixed `files` script wrote until
+  2.1.3-beta.41 (two lines: `exec '<helper>' clip --store '<store>' --session
+  '<sid>' --as <name> [--real '<path>'] -- "$@"`, held to one shared vector
+  file by the helper's own tests). Nothing else is written and nothing is run
+  by this step; the scripts are run later by the assistant, by the user's own
+  `PATH`, and run only the helper's `clip` mode, which serves the one stored
+  picture and hands anything else to the real tool. The folder is the
+  session's own, private as the folder above it is (a link, a file, another
+  user's folder or any mode but 0700 is refused, `not-private`, and nothing is
+  written through a link); a script's place that holds a folder, a socket, a
+  pipe or a device is left as it is (`in-the-way`); one that holds a plain file
+  with other bytes, another mode or owner, or a link, is replaced by the new
+  script's rename, which replaces a link itself and never writes through it; a
+  script that is already there with the same bytes is left untouched. Each new
+  script is made new under a name of its own, closed, and renamed into place,
+  so no file open for writing is ever run and no half of a script is seen. What
+  the scripts cannot hold is refused before anything is made, whole, and
+  answered `io` (the one word the closed set has for it): a single quote, a
+  backslash, a colon (the `PATH` separator) or an ASCII control character in
+  the helper's, the store's or the folder's path (a newline included); the
+  session still starts, with no pictures, and a `file.put` is answered
+  `no-reader` with that word, which the tab says in the one set of words that
+  names no system and no path. A real tool's path with a single quote, a
+  backslash or a control character is left out of the script, which then has no
+  `--real`. A space, a leading dash, a double quote, `$`, a backtick and glob
+  characters are held by the quotes; a test runs the scripts with such folder
+  names and compares the arguments the helper gets. For `programs-path` the
+  holder also puts that folder first on the program's `PATH` once the scripts
+  are there, made or found (the folder was checked as private and the user's
+  own); for `programs` the launch's own text puts it first, where it is a folder
+  and no link (`[ -d ] && [ ! -L ]`, the same refusal of a link as the
+  holder's, which writes nothing through one). A picture put by `file.put` is stored in the session's `paste/`
+  (0600, the one picture kept, 20 MiB at most, as on the other systems), and
+  stays there for the scripts and the socket to read until the next picture or
+  the holder's end; its first bytes are checked against its name's type before
+  it is kept (`wrong-type`, nothing kept), a session whose assistant reads the
+  clipboard itself refuses a `.jpg` name `wrong-type` before a byte, and a
+  session that could not be given pictures refuses `file.put` `no-reader` with
+  its reason before a byte. One owner: the holder's end removes `paste/`; `bin/`
+  goes with the session's folder, by the app's `unsession` as before. What this
+  does not cover: the scripts name the helper by the path its folder spells, so
+  a helper moved or deleted while a session runs makes its scripts fail, and
+  the real tool is named as the holder's own `PATH` finds it, which may not be
+  the one a login shell would find.
 
 ### 3.4 Other users, shared homes and containers
 
@@ -364,7 +489,29 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   app checks again before showing it. The app reads one host field at each
   helper tab start, named by the provider package; the value is display text
   only, bounded to one line of 1 KiB with no control character, and shown only
-  after the account label's display gate.
+  after the account label's display gate. From helper 0.5.0 two more names are
+  on its list: `signIn.method`, which answers only `apiKey` or `account` for
+  Codex's `auth.json` and gives back nothing of a key or a token, and
+  `usageLimits`, the object of the limits read below.
+- **The limits read** (helper 0.5.0, 2.1.3-beta.42, capability `limits`). The
+  app sends the path under the home folder that its provider package names, and
+  the holder answers one closed object made from that `.claude.json`: the
+  limits the CLI last read, their time and account id, and the folder's
+  account id and address. The walk is the field mode's (at most 5 MiB, a
+  regular file of the user's own, checked again once open), and a link that
+  leads out of the home folder gives nothing. Bounds: 16 limits, every text at
+  most 128 bytes with no control character, percentages from 0 to 100, the
+  report at most 8 KiB; anything of another shape gives no copy at all. Nothing
+  else of the file leaves, and nothing is written or run. A hostile machine
+  can send figures of another account: the app draws and files a copy only
+  when the copy's account id is the folder's and the folder's address is the
+  tab's account, never moves the tab's account by it, and checks every field
+  again (`src/shared/helper-limits.ts`).
+- **The Codex session file** (from 2.1.3-beta.25; from helper 0.5.0 on
+  Windows too, and every 15 seconds of a turn and once after it). The holder
+  reads the one session file a hook event named, under the Codex home folder, with no link below
+  `sessions`, and posts numbers and labels only; a file the event names
+  outside that folder is never read.
 - **Remote kept sessions** (from 2.1.3-beta.19, section 1.2). Three doors for
   the app's window only (`machines:remote:sessions`; `endSession` with a device
   id and an `rm` plus 30 hex helper session id; `endTab` with an app session id
@@ -1131,7 +1278,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   most 16384 pixels on a side and a run at most 16 displays, so one run writes
   at most 16 files, each at most 1 GiB of pixels after a 54-byte header.
   Its window-manager DLLs (user32, gdi32, shcore) load only when the mode
-  or the clipboard mode (`__clipboard`, whose own code calls user32 alone;
+  or the clipboard mode (`__clipboard` on Windows, whose own code calls user32 alone;
   its process also loads gdi32, which user32 itself imports) runs; no other
   mode loads them (they are delay-loaded, and
   `scripts/check-pe-imports.mjs` fails a build that imports one at load

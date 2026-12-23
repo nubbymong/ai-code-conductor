@@ -37,7 +37,8 @@ const { useAccountSessions, tabsWithRecord, SESSIONS_REREAD_MS } = await import(
 type Tab = Parameters<typeof useAccountSessions>[0][number]
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
-const { useDetachedLivenessStore } = await import('../../../src/renderer/stores/livenessStore')
+const { applyReachView, _resetReachForTest } = await import('../../../src/renderer/stores/reachStore')
+const { EMPTY_REACH_VIEW } = await import('../../../src/shared/reach-view')
 
 let container: HTMLDivElement
 let root: Root
@@ -61,7 +62,7 @@ beforeEach(() => {
   for (const f of [record, held, kept, remoteState, usageHistory]) f.mockClear()
   record.mockResolvedValue([]); held.mockResolvedValue({ sessions: [] }); kept.mockResolvedValue({ machines: [] })
   useDetachedRemotesStore.setState({ entries: [] })
-  useDetachedLivenessStore.setState({ bySession: {} })
+  _resetReachForTest()
   got = new Map()
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
 })
@@ -88,10 +89,10 @@ describe('useAccountSessions: the sessions on each account', () => {
     expect(got.get('claude:p-2')![0].from).toBe('held')
   })
 
-  it('a left-running entry known to be dead is not counted; one not known to be dead is', async () => {
+  it('a left-running entry main says has ended is not counted; one it does not is', async () => {
     record.mockResolvedValue([entry('lr-dead', 'p-3'), entry('lr-live', 'p-3')])
     useDetachedRemotesStore.setState({ entries: [{ sessionId: 'lr-dead', label: 'old' }, { sessionId: 'lr-live', label: 'new' }] as never })
-    useDetachedLivenessStore.setState({ bySession: { 'lr-dead': 'dead' } as never })
+    applyReachView({ ...EMPTY_REACH_VIEW, cards: { ready: ['lr-live'], ended: ['lr-dead'] } } as never)
     await mount([])
     expect(ids('claude:p-3')).toEqual(['lr-live'])
   })

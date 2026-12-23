@@ -74,15 +74,15 @@ const press = (value: string) => {
 }
 
 /** Today's sends, byte for byte, in the menu's order: the 5 alias rows, the
- *  16 pinned versions (the Opus, Fable, Sonnet and Haiku groups), the 6
+ *  18 pinned versions (the Opus, Fable, Sonnet and Haiku groups), the 6
  *  effort levels. */
 const TODAY_SENT: ReadonlyArray<readonly [string, string]> = [
   ['opus', '/model opus\n'], ['opus[1m]', '/model opus[1m]\n'], ['fable', '/model fable\n'], ['sonnet', '/model sonnet\n'], ['haiku', '/model haiku\n'],
-  ['claude-opus-5-5', '/model claude-opus-5-5\n'], ['claude-opus-5', '/model claude-opus-5\n'], ['claude-opus-4-8-fast', '/model claude-opus-4-8-fast\n'],
+  ['claude-opus-5-6', '/model claude-opus-5-6\n'], ['claude-opus-5-5', '/model claude-opus-5-5\n'], ['claude-opus-5', '/model claude-opus-5\n'], ['claude-opus-4-8-fast', '/model claude-opus-4-8-fast\n'],
   ['claude-opus-4-8', '/model claude-opus-4-8\n'], ['claude-opus-4-7', '/model claude-opus-4-7\n'], ['claude-opus-4-6', '/model claude-opus-4-6\n'],
   ['claude-opus-4-5', '/model claude-opus-4-5\n'],
   ['claude-fable-5-2', '/model claude-fable-5-2\n'], ['claude-fable-5-1', '/model claude-fable-5-1\n'], ['claude-fable-5', '/model claude-fable-5\n'],
-  ['claude-sonnet-5-5', '/model claude-sonnet-5-5\n'], ['claude-sonnet-5', '/model claude-sonnet-5\n'], ['claude-sonnet-4-6', '/model claude-sonnet-4-6\n'],
+  ['claude-sonnet-5-6', '/model claude-sonnet-5-6\n'], ['claude-sonnet-5-5', '/model claude-sonnet-5-5\n'], ['claude-sonnet-5', '/model claude-sonnet-5\n'], ['claude-sonnet-4-6', '/model claude-sonnet-4-6\n'],
   ['claude-sonnet-4-5', '/model claude-sonnet-4-5\n'],
   ['claude-haiku-5-5', '/model claude-haiku-5-5\n'], ['claude-haiku-4-5', '/model claude-haiku-4-5\n'],
   ['low', '/effort low\n'], ['medium', '/effort medium\n'], ['high', '/effort high\n'], ['xhigh', '/effort xhigh\n'], ['max', '/effort max\n'], ['ultracode', '/effort ultracode\n'],
@@ -109,17 +109,17 @@ afterEach(() => {
 })
 
 describe('Claude Code on the Model and Effort controls (test B)', () => {
-  it('Model: the 5 alias rows, each with the version it runs, then More versions holding the 16 pinned; Effort: the levels the model runs', () => {
+  it('Model: the 5 alias rows, each with the version it runs, then More versions holding the 18 pinned; Effort: the levels the model runs', () => {
     sessionState.sessions = [claude({ model: 'claude-opus-4-5', modelName: 'Opus 4.5' })]
     render()
     expect(button('Model')!.textContent).toBe('Opus 4.5')
     act(() => { button('Model')!.click() })
     expect(menu()!.getAttribute('aria-label')).toBe('Model')
     expect(rows()).toEqual([
-      'Opus 5.5', 'Opus 1M 5.5', 'Fable 5.2', 'Sonnet 5.5', 'Haiku 5.5', 'More versions',
-      '> Opus 5.5', '> Opus 5', '> Opus 4.8 Fast', '> Opus 4.8', '> Opus 4.7', '> Opus 4.6', '> Opus 4.5 on',
+      'Opus 5.6', 'Opus 1M 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5', 'More versions',
+      '> Opus 5.6', '> Opus 5.5', '> Opus 5', '> Opus 4.8 Fast', '> Opus 4.8', '> Opus 4.7', '> Opus 4.6', '> Opus 4.5 on',
       '> Fable 5.2', '> Fable 5.1', '> Fable 5',
-      '> Sonnet 5.5', '> Sonnet 5', '> Sonnet 4.6', '> Sonnet 4.5',
+      '> Sonnet 5.6', '> Sonnet 5.5', '> Sonnet 5', '> Sonnet 4.6', '> Sonnet 4.5',
       '> Haiku 5.5', '> Haiku 4.5',
     ])
     act(() => { button('Model')!.click() })
@@ -145,6 +145,27 @@ describe('Claude Code on the Model and Effort controls (test B)', () => {
     press('high')
     expect(typed.lines).toEqual([['s1', '/effort high\n']])
     expect(sessionState.updateSession).not.toHaveBeenCalled()
+  })
+})
+
+// #841: a running session reads the name Claude Code sends. The pill shows it
+// as sent, and the menu ticks the one row that is that model: the family
+// choice for the newest (5.6), the pinned row under More versions for 5.5.
+describe('a session running a 5.6 or a 5.5 model', () => {
+  const ticked = () => rows().filter((r) => r.endsWith(' on'))
+
+  it.each([
+    ['Opus 5.6', 'claude-opus-5-6', 'Opus 5.6 on'],
+    ['Sonnet 5.6', 'claude-sonnet-5-6', 'Sonnet 5.6 on'],
+    ['Opus 5.6 (1M context)', 'claude-opus-5-6[1m]', 'Opus 1M 5.6 on'],
+    ['Opus 5.5', 'claude-opus-5-5', '> Opus 5.5 on'],
+    ['Sonnet 5.5', 'claude-sonnet-5-5', '> Sonnet 5.5 on'],
+  ])('%s reads as sent and ticks its own row', (modelName, model, row) => {
+    sessionState.sessions = [claude({ model, modelName })]
+    render()
+    expect(button('Model')!.textContent).toBe(modelName)
+    act(() => { button('Model')!.click() })
+    expect(ticked()).toEqual([row])
   })
 })
 

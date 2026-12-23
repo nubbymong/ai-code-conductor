@@ -129,21 +129,24 @@ import * as os from 'os'
 import * as path from 'path'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
-import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
+import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
+import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
+import { codexRemoteLaunch, CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
 import { submitToCodexComposer } from '../../src/main/providers/codex/composer-submit'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { hostTools, legOf, legTarget } from './host-tools'
 import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
+import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
+import { drawnFromLimits } from './drawn-limits'
 import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
-import { accountFolder, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine } from '../../src/main/remote-helper/host-accounts'
+import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -157,6 +160,16 @@ const readings: Record<string, unknown> = {}
  *  file) and the host's own commands for its system (tests/live/host-tools.ts). */
 const LEG = legOf()
 const TOOLS = hostTools(LEG)
+/** A picture's bytes: its type's own first bytes, then random ones. From helper
+ *  0.5.0 (MACP41) a Mac checks them (`wrong-type`), so every system is sent a
+ *  real PNG or JPEG signature; the rest is as random as it was. */
+const PNG_HEAD = Buffer.from('89504e470d0a1a0a', 'hex')
+const JPEG_HEAD = Buffer.from('ffd8ff', 'hex')
+const pictureBytes = (head: Buffer, n: number): Buffer => Buffer.concat([head, randomBytes(Math.max(0, n - head.length))])
+/** What the session's picture folder holds after a stored picture: a Mac keeps
+ *  no name for it (it is put on the pasteboard, helper 0.5.0), the others the
+ *  picture itself. */
+const KEEPS_NAMES = LEG.os !== 'Darwin'
 const note = (k: string, v: unknown) => { readings[k] = v }
 
 let target: SshTarget
@@ -318,6 +331,8 @@ const got = {
   ended: [] as string[],
   /** Each start's account read (2.1.3-beta.19 section 3), by tab. */
   accounts: [] as Array<{ id: string; read: HostAccountRead }>,
+  /** Each answer of the limits read (PARI42 PR 8), by tab. */
+  limits: [] as Array<{ id: string; report: HelperLimitsReport }>,
 }
 /** The app's side of a tab, with no Electron: a status strip and a hook sink
  *  that keep what they are given, and a tool host that answers each call with
@@ -337,6 +352,7 @@ const signals: RemoteSignalDeps = {
   },
   ended: (id) => { got.ended.push(id) },
   account: (id, read) => { got.accounts.push({ id, read }) },
+  limits: (id, report) => { got.limits.push({ id, report }) },
 }
 const statusOf = (id: string) => got.status.filter((s) => s.id === id).map((s) => s.line)
 const accountsOf = (id: string) => got.accounts.filter((a) => a.id === id).map((a) => a.read)
@@ -468,7 +484,7 @@ async function tabSettings(id: string, remotePath: string): Promise<{ stop: stri
 }
 
 /** The line a tab logs for a host file it did not read. */
-const notReadLine = (sid: string, from: string, file: string, why: string): string => `[remote-helper] ${sid}: ${from} ${file} on ${target.host} was not read (${why}), so nothing it sets is in the session's settings`
+const notReadLine = (sid: string, from: string, file: string, why: string): string => `[remote-helper] ${sid}: ${from} ${file} on ${target.host} was not read (${why})`
 
 /** On the CI runner, the home folder step's undo: the account's own
  *  ~/.claude as it was (only what the step made is removed, then what it
@@ -662,6 +678,22 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const mcp = sshRun(`cat "${folder}/mcp.json"`).out
       expect(JSON.parse(mcp)).toEqual({ mcpServers: { conductor: { type: 'stdio', command: plan.helper.helperPath, args: ['mcp', '--store', plan.helper.store, '--session', plan.helper.sid] } } })
       expect(`${JSON.stringify(settings)}${mcp}`).not.toMatch(/localhost|127\.0\.0\.1|https?:|token/i)
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, in the session's own folder, made by the machine's `plugin` script from the
+      // files the `files` exec wrote flat: each folder 0700 and each file 0600, the user's; the four flat names gone; and the CLI was
+      // started with --plugin-dir on that folder, as the fake CLI's own argument list shows. The tree goes with the folder (the
+      // "its folder to go" check below).
+      const treeFolders = ['plugin', ...new Set(PLUGIN_TREE.flatMap(([, rel]) => { const parts = rel.split('/').slice(0, -1); return parts.map((_, i) => `plugin/${parts.slice(0, i + 1).join('/')}`) }))]
+      const treeFiles = PLUGIN_TREE.map(([, rel]) => `plugin/${rel}`)
+      const tree = sshRun(`${TOOLS.modeAndUid} ${[...treeFolders, ...treeFiles].map((p) => `"${folder}/${p}"`).join(' ')}; for n in ${PLUGIN_FLAT_NAMES.join(' ')}; do test -e "${folder}/$n" && echo there || echo gone; done`).out.trim().split('\n')
+      note('session-1-plugin', tree)
+      expect(tree, 'the plugin tree, its rights, and the flat names it was moved from').toEqual([...treeFolders.map(() => `700 ${uid}`), ...treeFiles.map(() => `600 ${uid}`), ...PLUGIN_FLAT_NAMES.map(() => 'gone')])
+      pty.write('argv\r')
+      await until('the CLI\'s own argument list', () => ARGV_LINE.test(out))
+      const given = ARGV_LINE.exec(out)![2].split(',').map((h) => Buffer.from(h, 'hex').toString('utf8'))
+      note('session-1-cli-argv', given)
+      const planned = plan.first.args[plan.first.args.indexOf('--plugin-dir') + 1]
+      expect(planned, 'the launch names the plugin folder').toMatch(/[\\/]plugin$/)
+      expect(given[given.indexOf('--plugin-dir') + 1], 'the CLI was started with --plugin-dir on the session\'s own plugin folder').toBe(planned)
       pty.write('hello\r')
       await until('the echo', () => out.includes('echo: hello'))
       pty.write('pwd\r')
@@ -1294,7 +1326,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       if (hasGit) expect(stop.slice(-3)).toEqual(['echo project', 'echo root', own])
       else expect(stop.slice(-2)).toEqual(['echo project', own])
       const skipped = sessionLogs.slice(before).filter((l) => l.includes('was not read'))
-      expect(skipped).toEqual([`[remote-helper] ${plan.helper.sid}: cwd .claude/settings.local.json on ${target.host} was not read (link), so nothing it sets is in the session's settings`])
+      expect(skipped).toEqual([`[remote-helper] ${plan.helper.sid}: cwd .claude/settings.local.json on ${target.host} was not read (link)`])
     } finally {
       pty.kill()
       await pty.ended
@@ -1477,7 +1509,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       b.call(2, 'during')
       b.send([{ jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'e2e_echo', arguments: { word: 'probe' } } }])
       await until('the relay to answer the batch as away', () => b.answers.length === 1)
-      expect(b.answers).toEqual([[{ jsonrpc: '2.0', id: 99, result: { content: [{ type: 'text', text: 'AI Code Conductor is updating, try again shortly' }], isError: true } }]])
+      expect(b.answers).toEqual([[{ jsonrpc: '2.0', id: 99, result: { content: [{ type: 'text', text: 'The app is not connected, try again shortly' }], isError: true } }]])
       expect([statusOf(id).length, eventsOf(id).length, pty.linkPid]).toEqual([1, 1, link])
 
       // The new link: the tab attaches again, and gets the newest status once,
@@ -1708,13 +1740,10 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const relays: Relay[] = []
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
-      // 2.1.3-beta.25: a Claude launch on a Linux host
-      // asks for the clipboard stand-in, and its `files` exec wrote it here.
-      // On a Mac host it asks for none (session.ts clipStandInFolder: Linux
-      // hosts only; 2.1.3-beta.29, plan step L5.8).
-      const standInLines = () => sessionLogs.filter((l) => l.includes('clipboard stand-in')).join('\n')
-      const standIn = LEG.os === 'Linux'
-      expect(first.clipStandInReady, standInLines()).toBe(standIn)
+      // 2.1.3-beta.42 (lane MACP41, stage 6): a Claude launch names `pictures` on every system, and the holder, which offers
+      // `picture` on a Linux host as on a Mac, writes the clipboard programs itself; the app's `files` exec writes none.
+      const pictureLines = () => sessionLogs.filter((l) => l.includes('offers no way to paste a picture')).join('\n')
+      expect(first.pasteStandIn, pictureLines()).toBe(true)
       first.write('before\r')
       await until('the echo', () => out.includes('echo: before'))
       // Let go, as Leave running and a quit do: no term.end.
@@ -1747,11 +1776,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await until('the replay', () => again.includes('echo: before'))
       expect(second.attachedToKept).toBe(true)
       expect(sessionLogs).toContain(`[remote-helper] ${plan.helper.sid}: a session kept for this tab runs on ${target.host}; attaching to it, nothing is launched`)
-      // The attach wrote no files: its `standin` read, over this real sshd,
-      // found the stand-in the launch above wrote, so the tab takes pictures
-      // again (2.1.3-beta.25).
-      expect(second.clipStandInReady, standInLines()).toBe(standIn)
-      expect(second.pasteStandIn, standInLines()).toBe(standIn)
+      // The attach wrote no files and reads nothing for pictures (stage 6: no `standin` or `wlsock` read): the holder
+      // kept from the launch above offers `picture`, so the tab takes pictures again on any system.
+      expect(second.pasteStandIn, pictureLines()).toBe(true)
       // 1.1's contract: the attach ran the host reads and the field read again
       // (section 3's readHostForStart), through this machine's real helper.
       note('kept-account-reads', accountsOf(id))
@@ -1893,6 +1920,50 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       if (OUT) fs.writeFileSync(path.join(OUT, 'codex-session.txt'), out)
     }
     await untilHost('the Codex tab\'s holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
+    await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  it('the saved copy of the limits on the machine: read by the field mode, and sent to a tab\'s own connection by the holder\'s limits read (PARI42 PR 8)', async () => {
+    // A made-up file of the run's own inside the device folder (never the account's own ~/.claude.json; Remove takes it
+    // with the folder), named to the read as a provider package names its file.
+    const file = `.aicc/${machine.did}/e2e-limits.json`
+    const uuid = '00000000-0000-4000-8000-000000000001'
+    const fetched = Date.now() - 60_000
+    const doc = JSON.stringify({ oauthAccount: { accountUuid: uuid, emailAddress: 'e2e@example.com' }, cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resets_at: '2030-03-17T17:46:40Z', severity: 'normal', scope: { model: { display_name: 'E2E' } } }] } } })
+    expect(sshRun(`umask 077 && printf '%s' '${doc}' > "$HOME/${file}" && echo made`).out.trim()).toBe('made')
+    const copy = { at: fetched, accountUuid: uuid, limits: [{ group: 'weekly', kind: 'weekly_scoped', percent: 10, resetsAt: '2030-03-17T17:46:40Z', severity: 'normal', model: 'E2E' }], extra: null }
+    const account = { uuid, email: 'e2e@example.com' }
+    // The field mode, by the app's own field script (an older holder's path).
+    const nonce = newNonce()
+    const field = sshRun(scriptCommand('field', [nonce, machine.did, machines.installId(), machine.helper.folder, machine.helper.sha256, file, 'usageLimits']))
+    const read = readLimitsObject(afterHashLine(field.out, nonce).replace(/\r?\n$/, ''))
+    note('limits-field', { out: field.out, err: field.err, code: field.code })
+    expect([read?.copy, read?.account], field.err).toEqual([copy, account])
+    // The holder's limits read, over a tab's own connection.
+    const m: RemoteMachineRecord = { ...machine, claudePath: `${remoteFakeDir}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+    const id = 'e2e-limits-1'
+    inUse = 1
+    const plan = remoteLaunchOf(via, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 100, 30, true)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
+    try {
+      await until('the copy of the limits', () => got.limits.some((l) => l.id === id))
+      const sent = got.limits.find((l) => l.id === id)!.report
+      note('limits-read', sent)
+      expect([sent.copy, sent.account]).toEqual([copy, account])
+      // Followed to what the strip draws (noteHelperLimits): the made-up window by its name, with the time it was read; its
+      // reset, further ahead than a week, is left out.
+      const drawn = await drawnFromLimits(id, sent, account.email)
+      note('limits-drawn', drawn)
+      expect(drawn.usageBuckets).toEqual([expect.objectContaining({ key: 'weekly_scoped:E2E', label: 'E2E', percent: 10, resetsAt: '', readingAt: expect.any(Number) })])
+      expect(await pty.end()).toEqual({ ok: true })
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      sshRun(`rm -f -- "$HOME/${file}"`)
+    }
+    await untilHost('the limits tab\'s holder to end', `pgrep -f -- "--session [r]${plan.helper.sid.slice(1)}" | wc -l`, '0')
     await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
   })
 
@@ -2142,6 +2213,83 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     }
   })
 
+  // 2.1.3-beta.42 (ADR-068, #846): the user's own Codex settings of a machine reach an account's folder there, through the
+  // app's own reads and account scripts in a real shell, on a stand-in Codex home of the run's own (never the user's
+  // ~/.codex): both files read, composed by the one merge, written only over the file that was read.
+  it('a stand-in Codex home\'s own settings reach an account folder there, written only over the file that was read (2.1.3-beta.42, #846)', async () => {
+    const list = current ?? machines
+    const rec = list.get(machine.did)!
+    const tag = newNonce().slice(0, 8)
+    const id = `acct-${tag}${newNonce().slice(0, 8)}`
+    const home = `.aicc-e2e-${tag}`
+    const ctx = { runner, installId: list.installId(), log: (x: string) => { sessionLog(x) } }
+    const via = { ...CODEX_REMOTE_ACCOUNTS, links: { ...CODEX_REMOTE_ACCOUNTS.links, home }, profiles: async () => [{ id, name: 'E2E Codex' }] }
+    const folder = accountFolder(rec, id)
+    const theirs = `${rec.home}/${home}/config.toml`
+    const mine = `${folder}/config.toml`
+    const put = (file: string, text: string): void => {
+      const r = sshRun(`umask 077 && cat > "${file}" && echo made`, Buffer.from(text))
+      expect(r.out.trim(), r.err).toBe('made')
+    }
+    const there = (file: string): string => sshRun(`cat "${file}"`).out
+    const sha = (text: string): string => createHash('sha256').update(text).digest('hex')
+    const plan = { via, options: { cwd: rec.home }, reads: [userSettingsReadOf(via)!, accountSettingsReadOf(via, rec, folder)!] } as unknown as RemoteLaunchPlan
+    const compose = async () => {
+      const got = await readHostForStart({ runner, machine: rec, installId: list.installId(), log: ctx.log }, plan, remoteSessionId(`e2e-cx-${tag}`))
+      return accountSettingsMergeOf(via, rec, id, got.files, [])!
+    }
+    const textOf = (m: Awaited<ReturnType<typeof compose>>): string => {
+      if ('refused' in m.merge || m.merge.text === null) throw new Error(`nothing was composed: ${JSON.stringify('refused' in m.merge ? m.merge.words : 'no change')}`)
+      return m.merge.text
+    }
+    const write = (text: string, held: string) => prepareAccountFolder(ctx, rec, via, id, 'refresh', text, held)
+    const changed = { ok: true, own: [], settingsChanged: true }
+    try {
+      expect(await prepareAccountFolder(ctx, rec, via, id, 'make', 'keep')).toEqual({ ok: true, own: [] })
+      put(theirs, 'model = "e2e-model"\n')
+      // No file of the account's: held is `-`, and the merge goes in.
+      const first = await compose()
+      expect(first.held).toBe('-')
+      expect(textOf(first)).toContain('model = "e2e-model"')
+      // The app's own last line, by its opening words: this file takes no other module of the app for it.
+      expect(textOf(first)).toContain('# AI Code Conductor: from your own Codex settings.')
+      expect(await write(textOf(first), first.held)).toEqual({ ok: true, own: [] })
+      expect(there(mine)).toBe(textOf(first))
+      // `-` again is refused now that the file is there.
+      expect(await write('x = 1\n', '-')).toEqual(changed)
+      expect(there(mine)).toBe(textOf(first))
+      // The account's own value wins, the user's other key comes in, written over the bytes read; a file changed after the
+      // read is left as it is.
+      put(mine, 'model = "own"\n')
+      put(theirs, 'model = "e2e-model"\nhide_agent_reasoning = true\n')
+      const second = await compose()
+      expect(second.held).toBe(sha('model = "own"\n'))
+      put(mine, 'model = "changed"\n')
+      expect(await write(textOf(second), second.held)).toEqual(changed)
+      expect(there(mine)).toBe('model = "changed"\n')
+      const third = await compose()
+      expect(await write(textOf(third), third.held)).toEqual({ ok: true, own: [] })
+      expect(there(mine)).toBe(textOf(third))
+      expect(textOf(third)).toContain('model = "changed"')
+      expect(textOf(third)).toContain('hide_agent_reasoning = true')
+      // A link where the file goes is never written through, whatever it was read as.
+      expect(sshRun(`rm -f -- "${mine}" && printf x > "${folder}/e2e-other" && ln -s "${folder}/e2e-other" "${mine}" && echo made`).out.trim()).toBe('made')
+      expect(await write('y = 2\n', sha('x'))).toEqual(changed)
+      expect(sshRun(`test -L "${mine}" && cat "${folder}/e2e-other"`).out).toBe('x')
+      // A user's file that is there and cannot be opened is not taken for none.
+      expect(sshRun(`rm -f -- "${mine}" && chmod 000 "${theirs}" && echo done`).out.trim()).toBe('done')
+      const closed = await compose()
+      expect('refused' in closed.merge && closed.merge.refused).toEqual({ file: 'user', why: 'unreadable' })
+      // No staged file is left beside it.
+      expect(sshRun(`ls -A "${folder}"`).out).not.toContain('.config.toml.')
+    } finally {
+      // Only the run's own folders: the account's by its marker's name, the stand-in home by the run's tag.
+      sshRun(`test -f "${folder}/.aicc-account" && rm -rf -- "${folder}"`)
+      sshRun(`chmod -R u+rw "\${HOME:?}/${home}" 2>/dev/null; rm -rf -- "\${HOME:?}/${home}"`)
+      sshRun('rmdir -- "$HOME/.aicc/accounts" 2>/dev/null; true')
+    }
+  })
+
   // 2.1.3-beta.21 (phase 4; ADR-032; helper protocol section 15, capability
   // paste; probe PH1 on this host). The CI line: a helper tab's picture goes
   // into its session folder on the host by file.put, is read back there by
@@ -2168,16 +2316,23 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     pty.onData((x) => { out += x })
     try {
       await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
-      const png = randomBytes(200_000)
+      const png = pictureBytes(PNG_HEAD, 200_000)
       const first = await pty.putPicture(png, 'png')
       expect(first.sha256).toBe(sha(png))
-      const read = sshRun(`${TOOLS.sha256} "${pictures}/${first.name}" | cut -d' ' -f1; ${TOOLS.modeAndUid} "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
-      note('paste-tab-read', read)
-      const uid = read.pop()
-      expect(read).toEqual([sha(png), `700 ${uid}`, `600 ${uid}`])
-      const jpg = randomBytes(5_000)
+      // This check presses no key: end the picture's turn so the next put is not refused as taken.
+      first.press.done()
+      if (KEEPS_NAMES) {
+        const read = sshRun(`${TOOLS.sha256} "${pictures}/${first.name}" | cut -d' ' -f1; ${TOOLS.modeAndUid} "${pictures}" "${pictures}/${first.name}"; id -u`).out.trim().split('\n')
+        note('paste-tab-read', read)
+        const uid = read.pop()
+        expect(read).toEqual([sha(png), `700 ${uid}`, `600 ${uid}`])
+      } else {
+        // A Mac: stored, and the folder is empty (the picture has no name).
+        expect(sshRun(`ls -A "${pictures}"`).out.trim()).toBe('')
+      }
+      const jpg = pictureBytes(JPEG_HEAD, 5_000)
       const second = await pty.putPicture(jpg, 'jpg')
-      expect(sshRun(`ls -A "${pictures}"`).out.trim().split('\n')).toEqual([second.name])
+      expect(sshRun(`ls -A "${pictures}"`).out.trim().split('\n').filter(Boolean)).toEqual(KEEPS_NAMES ? [second.name] : [])
       // Nothing was typed into the session for either.
       expect(out).not.toContain('echo:')
       note('paste-tab', { first, second })
@@ -2210,7 +2365,10 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect([conn.hello.caps.includes('paste'), conn.paste]).toEqual([true, true])
       await conn.request({ t: 'term.launch', argv: [`${d}/aicc-fake-cli`], cwd: machine.home, env: { PATH: '/usr/bin:/bin', HOME: machine.home }, cols: 80, rows: 24 })
       await conn.request({ t: 'term.attach', from: 0 })
-      const data = randomBytes(150_000)
+      const data = pictureBytes(PNG_HEAD, 150_000)
+      // What the folder holds after the first picture was stored: it, on
+      // Windows and Linux; nothing on a Mac.
+      const kept = KEEPS_NAMES ? ['paste-1.png'] : []
       // The caps and the names: each refused before a byte, the link stays.
       const refused: string[] = []
       for (const [name, size, code] of [['paste-01.png', 10, 'bad-field'], ['../paste-1.png', 10, 'bad-field'], ['paste-1.gif', 10, 'bad-field'], ['paste-1.png', 0, 'bad-field'], ['paste-1.png', PASTE_PICTURE_MAX + 1, 'too-large']] as const) {
@@ -2221,26 +2379,29 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // A round trip: stored, and read back on the host by its hash.
       const stored = await conn.putFile('paste-1.png', data)
       expect(stored.sha256).toBe(sha(data))
-      expect(sshRun(`${TOOLS.sha256} "${ph1Pictures}/paste-1.png" | cut -d' ' -f1`).out.trim()).toBe(sha(data))
+      if (KEEPS_NAMES) expect(sshRun(`${TOOLS.sha256} "${ph1Pictures}/paste-1.png" | cut -d' ' -f1`).out.trim()).toBe(sha(data))
       ph1.roundTrip = stored.sha256
       // The session's 100 MiB, which the holder reads from its own folder on
       // the host: a sparse file there makes what it holds, with one more
       // picture of this size, one byte over. Refused before a byte, with no
       // partial file and no picture left; then the file goes.
-      expect(ls()).toEqual(['paste-1.png'])
-      const filler = PASTE_SESSION_MAX - 2 * data.length + 1
-      expect(sshRun(`truncate -s ${filler} "${ph1Pictures}/paste-9.png" && echo made`).out.trim()).toBe('made')
-      await expect(conn.request({ t: 'file.put', name: 'paste-4.png', size: data.length, sha256: sha(data) })).rejects.toMatchObject({ code: 'too-large' })
-      const atCap = ls()
-      expect(atCap).toEqual(['paste-1.png', 'paste-9.png'])
-      expect(sshRun(`rm -f -- "${ph1Pictures}/paste-9.png" && echo gone`).out.trim()).toBe('gone')
-      ph1.sessionCap = { filler, refused: 'too-large', left: atCap }
-      expect(ls()).toEqual(['paste-1.png'])
+      expect(ls()).toEqual(kept)
+      // (A Mac keeps nothing in the folder, so it has no sum to cap.)
+      if (KEEPS_NAMES) {
+        const filler = PASTE_SESSION_MAX - 2 * data.length + 1
+        expect(sshRun(`truncate -s ${filler} "${ph1Pictures}/paste-9.png" && echo made`).out.trim()).toBe('made')
+        await expect(conn.request({ t: 'file.put', name: 'paste-4.png', size: data.length, sha256: sha(data) })).rejects.toMatchObject({ code: 'too-large' })
+        const atCap = ls()
+        expect(atCap).toEqual(['paste-1.png', 'paste-9.png'])
+        expect(sshRun(`rm -f -- "${ph1Pictures}/paste-9.png" && echo gone`).out.trim()).toBe('gone')
+        ph1.sessionCap = { filler, refused: 'too-large', left: atCap }
+      }
+      expect(ls()).toEqual(kept)
       // A bad hash: refused after the last byte, nothing new kept.
       const bad = conn.request({ t: 'file.put', name: 'paste-2.png', size: data.length, sha256: '0'.repeat(64) })
       for (let at = 0; at < data.length; at += 65536) opened.stream.write(encodeRawFrame(data.subarray(at, at + 65536), PASTE_CHANNEL))
       await expect(bad).rejects.toMatchObject({ code: 'bad-field' })
-      expect(ls()).toEqual(['paste-1.png'])
+      expect(ls()).toEqual(kept)
       ph1.badHash = ls()
       // A stalled upload: timeout once its chunk wait passed, nothing new kept.
       const started = Date.now()
@@ -2250,7 +2411,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const waited = Date.now() - started
       ph1.stall = { waitedMs: waited, left: ls() }
       expect(waited).toBeGreaterThanOrEqual(PASTE_CHUNK_WAIT_MS - 2_000)
-      expect(ls()).toEqual(['paste-1.png'])
+      expect(ls()).toEqual(kept)
       // The holder's end removes the folder.
       await conn.request({ t: 'term.end' })
       await untilHost('PH1\'s picture folder to go', `test -e "${ph1Pictures}" && echo there || echo gone`, 'gone')
@@ -2266,6 +2427,126 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
     }
     await untilHost('PH1\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  // 2.1.3-beta.42 (lane MACP41 stages 5 and 6, issue #813): the Linux holder's part of the picture request, which it offers from stage 6, so
+  // the app asks for it and writes no script of its own. A Claude tab of the app's own is given the stand-in's two scripts in its session
+  // folder on this host by the holder (the app's `files` exec writes none), and a launch of the test's own that names `pictures` is given
+  // them the same way: the same bytes (a session id apart), the same real tools found, the same modes. A picture put into that session is
+  // served through them by the helper's own `clip` mode. The real tools: where this host has no `xclip` or `wl-paste` and sudo runs with
+  // no password (always on the CI runner, as the project-file test above), the test puts a program of that name in /usr/local/bin first,
+  // which the holder's own search path finds, and removes it when the test ends; so both launches name `--real` and the comparison covers
+  // it. On a host where sudo does not run it covers what the host has (the reading `holder-standin` says which). Linux legs only: the other
+  // systems' parts are tested above and in the helper's own tests, so the test is not registered on the other legs, which then count what
+  // they ran (not a test that returned at once, and not a skipped one: the job's gate, scripts/ci/vitest-ran.mjs, fails a report in which a
+  // test did not pass, and a skipped one did not). What this does not show: a real Claude Code or Codex reading a picture through the
+  // holder's scripts (the paste check, tests/live/remote-paste.live.ts, does).
+  if (LEG.os !== 'Linux') note('holder-standin', 'not registered: not a Linux leg')
+  else it('the Linux holder writes the stand-in\'s scripts from a launch\'s pictures, for the app\'s own tab and a launch of the test\'s own alike, and they serve a picture put by file.put (lane MACP41 stage 6)', async () => {
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
+    const list = current ?? machines
+    const rec = list.get(machine.did)!
+    const TOOL_NAMES = ['xclip', 'wl-paste']
+    // A real program of each name, put in /usr/local/bin for this test where the host has none and sudo runs with no password.
+    const sudo = sshRun('sudo -n true >/dev/null 2>&1 && echo yes || echo no').out.trim() === 'yes'
+    if (onRunner()) expect(sudo, 'sudo with no password on the CI runner').toBe(true)
+    const installed: string[] = []
+    onTestFinished(() => { for (const tool of installed) sshRun(`sudo -n rm -f /usr/local/bin/${tool}`) })
+    if (sudo && onRunner()) {
+      for (const tool of TOOL_NAMES) {
+        if (sshRun(`command -v ${tool} >/dev/null 2>&1 && echo yes || echo no`).out.trim() === 'yes') continue
+        installed.push(tool)
+        const made = sshRun(`printf '#!/bin/sh\\necho real\\n' | sudo -n tee /usr/local/bin/${tool} >/dev/null && sudo -n chmod 755 /usr/local/bin/${tool} && echo made`)
+        expect(made.out.trim(), made.err).toBe('made')
+      }
+    }
+    // What the host's own search finds, which both writers must name: a path, or nothing.
+    const real: Record<string, string> = {}
+    for (const tool of TOOL_NAMES) real[tool] = sshRun(`command -v ${tool} || true`).out.trim()
+    if (onRunner()) for (const tool of TOOL_NAMES) expect(real[tool], `a real ${tool} on the CI runner's search path`).toMatch(/^\/.*\/[^/]+$/)
+    // The app's: a Claude tab, whose scripts its holder wrote (the app's `files` exec writes none), read while it is up.
+    const m: RemoteMachineRecord = { ...rec, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
+    const id = 'e2e-tab-standin'
+    const appSid = remoteSessionId(id)
+    inUse = 1
+    const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, appSid, 100, 30, true)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: list.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
+    let out = ''
+    pty.onData((x) => { out += x })
+    const app: Record<string, string> = {}
+    const appModes: string[] = []
+    try {
+      await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
+      for (const tool of TOOL_NAMES) app[tool] = sshRun(`cat "${plan.helper.folder}/bin/${tool}"`).out
+      appModes.push(...sshRun(`${TOOLS.modeAndUid} "${plan.helper.folder}/bin" "${plan.helper.folder}/bin/xclip" "${plan.helper.folder}/bin/wl-paste"; id -u`).out.trim().split('\n'))
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+    await untilHost('its folder to go', `test -e "${plan.helper.folder}" && echo there || echo gone`, 'gone')
+    for (const tool of TOOL_NAMES) expect(app[tool], tool).toMatch(new RegExp(`^#!/bin/sh\\nexec '[^']+' clip --store '[^']+' --session '${appSid}' --as ${tool}( --real '[^']+')? -- "\\$@"\\n$`))
+    // With a real tool on the host the app's script names the one the host's search finds.
+    for (const tool of TOOL_NAMES) expect(app[tool].includes(` --real '${real[tool]}' -- `), `${tool}: the app's script and the real tool ${real[tool] || '(none)'}`).toBe(real[tool] !== '')
+
+    // The holder's: a holder of the test's own (no session files) given a launch that names `pictures`.
+    const sid = remoteSessionId('e2e-ph5')
+    const own = remoteHelperCommands(rec, sid)
+    const values = (n: string, ...more: string[]) => [n, rec.did, list.installId(), rec.helper.folder, rec.helper.sha256, ...more]
+    const holdNonce = newNonce()
+    const held = await runScript(runner, target, 'hold', values(holdNonce, sid, holderLabel('e2e-ph5'), 'away'))
+    const line = afterHashLine(held.stdout, holdNonce).split(/\r?\n/).find((l) => l.startsWith('{'))
+    expect(line, held.stderr).toBeDefined()
+    const record = readRecord(JSON.parse(line!), 'unix')
+    expect(record?.session).toBe(sid)
+    const bridgeNonce = newNonce()
+    const opened = await openScriptStream(runner, target, 'bridge', values(bridgeNonce, sid), bridgeNonce, 30_000)
+    let conn: HolderConnection | undefined
+    const ph5: Record<string, unknown> = {}
+    try {
+      conn = await HolderConnection.open({ record: record!, os: 'unix', checkEndpointFolder: () => null, openStream: async () => opened.stream, helloTimeoutMs: 20_000, replyTimeoutMs: 60_000, paste: true })
+      // Offered from stage 6, in place of `wayland`: the app's rule (a tab asks for what the holder offers) gives the Linux tab the one request.
+      expect([conn.hello.caps.includes('picture'), conn.picture, conn.hello.caps.includes('wayland')]).toEqual([true, true, false])
+      await conn.request({ t: 'term.launch', argv: [`${d}/aicc-fake-cli`], cwd: machine.home, env: { PATH: '/usr/bin:/bin', HOME: machine.home }, cols: 80, rows: 24, pictures: 'programs' })
+      await conn.request({ t: 'term.attach', from: 0 })
+      const bin = `${own.folder}/bin`
+      const holder: Record<string, string> = {}
+      for (const tool of TOOL_NAMES) holder[tool] = sshRun(`cat "${bin}/${tool}"`).out
+      const modes = sshRun(`${TOOLS.modeAndUid} "${bin}" "${bin}/xclip" "${bin}/wl-paste"; id -u; ls -A "${bin}"`).out.trim().split('\n')
+      const uid = modes[3]
+      expect(modes.slice(0, 3), 'bin and each script: 0700, the user\'s own').toEqual([`700 ${uid}`, `700 ${uid}`, `700 ${uid}`])
+      expect(modes.slice(4).sort(), 'nothing else in bin').toEqual(['wl-paste', 'xclip'])
+      expect(appModes, 'the app\'s own tab\'s folder and scripts: the same modes and owner').toEqual(modes.slice(0, 4))
+      // The same bytes, a session id apart, and the same real tool named, or none where the host has none.
+      for (const tool of TOOL_NAMES) expect(holder[tool].split(sid).join('SID'), tool).toBe(app[tool].split(appSid).join('SID'))
+      for (const tool of TOOL_NAMES) expect(holder[tool].includes(` --real '${real[tool]}' -- `), `${tool}: the holder's script and the real tool ${real[tool] || '(none)'}`).toBe(real[tool] !== '')
+      ph5.same = TOOL_NAMES.map((t) => holder[t].split('\n')[1])
+      ph5.real = { found: real, put: installed, covered: TOOL_NAMES.every((t) => real[t] !== '') }
+      // A picture put into that session is served through the holder's scripts by the helper's clip mode.
+      const data = pictureBytes(PNG_HEAD, 120_000)
+      const stored = await conn.putFile('paste-1.png', data)
+      expect(stored.sha256).toBe(sha(data))
+      const types = sshRun(`PATH="${bin}:$PATH" xclip -selection clipboard -o -t TARGETS; echo "exit $?"; PATH="${bin}:$PATH" wl-paste --list-types; echo "exit $?"`).out
+      expect(types).toBe('image/png\nexit 0\nimage/png\nexit 0\n')
+      const read = sshRun(`PATH="${bin}:$PATH" xclip -selection clipboard -o -t image/png | ${TOOLS.sha256} | cut -d' ' -f1; PATH="${bin}:$PATH" wl-paste --type image/png --no-newline | ${TOOLS.sha256} | cut -d' ' -f1`).out.trim().split('\n')
+      expect(read).toEqual([sha(data), sha(data)])
+      ph5.served = { types: types.trim().split('\n'), sha256: read[0] }
+      // The holder's end removes the pictures; `bin` goes with the session folder, by the app's own `unsession` (below): one owner.
+      await conn.request({ t: 'term.end' })
+      await untilHost('PH5\'s picture folder to go', `test -e "${own.folder}/paste" && echo there || echo gone`, 'gone')
+      ph5.removedAtEnd = true
+    } finally {
+      note('holder-standin', ph5)
+      if (!ph5.removedAtEnd) await conn?.request({ t: 'term.end' }).catch(() => undefined)
+      conn?.close()
+      opened.stream.destroy()
+      const un = newNonce()
+      await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
+    }
+    await untilHost('PH5\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
   })
 
   it('Remove takes it away: nothing of the run is left under ~/.aicc, and no helper process', async () => {

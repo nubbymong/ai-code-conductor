@@ -16,12 +16,16 @@
  *   Ctrl+V with no text there says nothing to paste, as before.
  */
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
+import { ACTIVITY_GRACE_MS, noteUserInput } from '../stores/activeStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
 import { whenPromptSent } from './promptSent'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
-import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
+import { PASTE_MAY_BE_SENT_WHY, PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
+import { pictureRow } from '../../shared/picture-words'
+import { TOAST_MS } from '../lib/tab-toast-words'
+import { PICTURE_NOTE_ORIGIN, pictureNoteAction } from '../lib/pictureToast'
 import type { Session } from '../stores/sessionStore'
 
 /** Alt+V as a terminal sends it: what a plain terminal or a partner shell gets. */
@@ -100,18 +104,61 @@ export function clearHintWhenPromptSent(sessionId: string, note: string): void {
  * no text, whose "nothing to paste" the caller shows itself. Returns whether
  * the press found nothing to paste. 2.1.3-beta.31 (lane L7f): a hint about a
  * picture that may be at the prompt goes once that prompt is sent
- * (clearHintWhenPromptSent).
+ * (clearHintWhenPromptSent); where that prompt was sent already, since the
+ * press (`how.promptSent`), one that says the picture may be at it or sent
+ * with it is not shown at all (#869): it would be stale at once.
  */
-export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean }): boolean {
+export function applyPasteResult(sessionId: string, result: PasteKeyResult, how: { focused: boolean; textChord: boolean; promptSent?: boolean }): boolean {
   switch (result.outcome) {
     case 'pasted':
     case 'sent':
       return false
     case 'not-pasted':
       if (how.textChord && result.reason === 'no-picture') return true
-      usePasteHintStore.getState().show(sessionId, result.note)
+      if (how.promptSent && result.why === PASTE_MAY_BE_SENT_WHY) return false
+      {
+        // Lane MACP41: the rows a picture into a tab on another machine adds are read by their code, in the
+        // toast's own words, with the sentence as the hover; every other reason is shown by its sentence.
+        const row = pictureRow(result.reason)
+        // Stage 9: a cause the machine's page can mend has Open Machines in place of a hint that says what to do in the tab.
+        const action = pictureNoteAction(sessionId, result.reason)
+        const offer = action ? { action, origin: PICTURE_NOTE_ORIGIN } : undefined
+        if (row) usePasteHintStore.getState().notify(sessionId, { text: row.text, ...(offer ?? { hint: [row.hint] }), title: result.note, tone: 'info', ms: TOAST_MS.paste })
+        else usePasteHintStore.getState().show(sessionId, result.note)
+      }
       if (PROMPT_PICTURE_HINTS.has(result.reason)) clearHintWhenPromptSent(sessionId, result.note)
       return false
+  }
+}
+
+/** How long the hold lasts should main's answer not come. A bound chosen to be
+ *  well past main's own waits, not a measured figure. */
+const PICTURE_TYPED_MS = 30_000
+
+/** Ask main to type a picture into a session. What it types is the user's own
+ *  input, and its echo can come before the answer: the session's output does
+ *  not start the working mark from the request until a moment after the answer
+ *  (stores/activeStore.ts). */
+async function typedForUser(sessionId: string, ask: () => Promise<PasteKeyResult>): Promise<PasteKeyResult> {
+  noteUserInput(sessionId, PICTURE_TYPED_MS)
+  try {
+    return await ask()
+  } finally {
+    noteUserInput(sessionId, ACTIVITY_GRACE_MS, true)
+  }
+}
+
+/** #869 (2.1.3-beta.42): whether the session's prompt is sent from here on,
+ *  for a press whose answer is still to come. `end` lets the watch go and
+ *  says whether it was. */
+function watchForPrompt(sessionId: string): { end(): boolean } {
+  let sent = false
+  const stop = whenPromptSent(sessionId, () => { sent = true })
+  return {
+    end: () => {
+      stop?.()
+      return sent
+    },
   }
 }
 
@@ -120,13 +167,15 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
 export async function reportImagePaste(sessionId: string, chord: 'image' | 'text', focused: boolean): Promise<boolean> {
   const api = window.electronAPI?.paste
   if (typeof api?.imageKey !== 'function') return chord === 'text'
+  const prompt = watchForPrompt(sessionId)
   let result: PasteKeyResult
   try {
-    result = await api.imageKey({ sessionId, chord, focused })
+    result = await typedForUser(sessionId, () => api.imageKey({ sessionId, chord, focused }))
   } catch {
+    prompt.end()
     return chord === 'text'
   }
-  return applyPasteResult(sessionId, result, { focused, textChord: chord === 'text' })
+  return applyPasteResult(sessionId, result, { focused, textChord: chord === 'text', promptSent: prompt.end() })
 }
 
 /** Snap's picture (plan 2.1.5): the token its capture answered, reported to
@@ -135,13 +184,15 @@ export async function reportImagePaste(sessionId: string, chord: 'image' | 'text
 export async function reportSnapPaste(sessionId: string, token: string, item: SnapItem): Promise<void> {
   const api = window.electronAPI?.paste
   if (typeof api?.imageKey !== 'function') return
+  const prompt = watchForPrompt(sessionId)
   let result: PasteKeyResult
   try {
-    result = await api.imageKey({ sessionId, chord: 'snap', focused: false, snap: { token, item } })
+    result = await typedForUser(sessionId, () => api.imageKey({ sessionId, chord: 'snap', focused: false, snap: { token, item } }))
   } catch {
+    prompt.end()
     return
   }
-  applyPasteResult(sessionId, result, { focused: false, textChord: false })
+  applyPasteResult(sessionId, result, { focused: false, textChord: false, promptSent: prompt.end() })
 }
 
 /** Alt+V with the focus outside the terminal, for the active session. */

@@ -115,7 +115,7 @@ describe('focus hand-off after a chip runs', () => {
     act(() => { chip.click() })
     // #333: main types a prompt button; the bar passes the text and no Enter.
     expect(submitPrompt).toHaveBeenCalledTimes(1)
-    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 'pty-1', text: 'resume from the handoff' })
+    expect(submitPrompt).toHaveBeenCalledWith({ sessionId: 'pty-1', text: 'resume from the handoff' }, expect.any(Function))
     expect(ptyWrite).not.toHaveBeenCalled()
     // The whole bug: Enter must not find the chip focused any more.
     expect(document.activeElement).not.toBe(chip)
@@ -305,7 +305,7 @@ describe('#399, #413: a broadcast press asks, and All goes through the same prom
     await act(async () => { buttonNamed('Review all')!.click(); await new Promise((r) => setTimeout(r, 0)) })
     // #413: the press asks first; nothing is sent until the chooser is answered.
     expect(submitPrompt).not.toHaveBeenCalled()
-    await act(async () => { container.querySelector<HTMLElement>('[data-testid="broadcast-chooser-all"]')!.click(); await new Promise((r) => setTimeout(r, 0)) })
+    await act(async () => { container.querySelector<HTMLElement>('[data-testid="broadcast-chooser-send"]')!.click(); await new Promise((r) => setTimeout(r, 0)) })
     expect(submitPrompt.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
       { sessionId: 's-1', text: 'review the open diff' },
       { sessionId: 'cx', text: 'review the open diff' },

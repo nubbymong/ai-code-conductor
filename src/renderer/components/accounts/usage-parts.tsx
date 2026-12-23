@@ -194,18 +194,21 @@ export function figuresAreEstimate(row: AccountUsage | null | undefined, inUse: 
 
 /** #509: when an account in use's figure is from: live from its open
  *  session (with its age once that is a couple of minutes or more), or,
- *  before the session's first report, that it waits for it. */
-export function inSessionLine(row: AccountUsage, now: number): string {
-  if (row.sessionReading === false) return `${WAITING_FIRST_LINE} · last reading ${relAgo(row.fetchedAt, now)}`
-  return now - row.fetchedAt >= LIVE_AGE_AFTER_MS ? `Live from its open session · ${relAgo(row.fetchedAt, now)}` : 'Live from its open session'
+ *  before the session's first report, that it waits for it. `at`: the time
+ *  the Usage heading shows (headingTimeOf), the one the heading's own words
+ *  say: the reading's, `fetchedAt`, when none is given. */
+export function inSessionLine(row: AccountUsage, now: number, at: number = row.fetchedAt): string {
+  if (row.sessionReading === false) return `${WAITING_FIRST_LINE} · last reading ${relAgo(at, now)}`
+  return now - at >= LIVE_AGE_AFTER_MS ? `Live from its open session · ${relAgo(at, now)}` : 'Live from its open session'
 }
 
 /** #509: an idle account no background check will read (its sign-in lapsed,
  *  or was refused): its last reading's age, and that the bars are an
  *  estimate from it until a session opens on it. #517: said in the details
- *  bar only; the account's line marks its figure "~" instead. */
-export function estimateLine(row: AccountUsage, now: number): string {
-  const ago = relAgo(row.fetchedAt, now)
+ *  bar only; the account's line marks its figure "~" instead. `at`: the time
+ *  the Usage heading shows, as for inSessionLine. */
+export function estimateLine(row: AccountUsage, now: number, at: number = row.fetchedAt): string {
+  const ago = relAgo(at, now)
   return ago ? `Last reading ${ago} · estimate` : 'Estimate from its last reading'
 }
 
@@ -310,9 +313,12 @@ export function signInWhy(row: AccountUsage, auth: ProfileAuthInfo | undefined, 
 
 /** When a Codex account's figure is from: "Updated <age>" for a fresh read,
  *  "Updated <age>, from its open session" for an open session's figure, "As
- *  of <age>, from its latest session" for the last one in its history. */
-export function readingLine(view: ProviderAccountUsageView, now: number): string | null {
-  const age = typeof view.readingAt === 'number' ? relAgo(view.readingAt, now) : ''
+ *  of <age>, from its latest session" for the last one in its history. `at`:
+ *  the time the Usage heading shows (headingTimeOf), the one the heading's own
+ *  words say: the view's own `readingAt` when none is given (undefined); null
+ *  says no time is known. */
+export function readingLine(view: ProviderAccountUsageView, now: number, at: number | null = typeof view.readingAt === 'number' ? view.readingAt : null): string | null {
+  const age = at !== null ? relAgo(at, now) : ''
   if (view.source === 'last-seen') return age ? `As of ${age}, from its latest session` : 'From its latest session'
   if (view.source === 'live') return age ? `Updated ${age}, from its open session` : 'From its open session'
   return age ? `Updated ${age}` : null

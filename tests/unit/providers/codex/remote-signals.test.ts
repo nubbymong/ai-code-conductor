@@ -19,8 +19,10 @@ import { describe, it, expect } from 'vitest'
 import { RemoteSignals, type RemoteSignalDeps } from '../../../../src/main/remote-helper/signals'
 import { codexRemoteLaunch, CODEX_REMOTE_HOOK_KEEP, CODEX_REMOTE_STATUS_KEEP } from '../../../../src/main/providers/codex/remote-launch'
 import { codexRemoteStatusLine } from '../../../../src/main/providers/codex/remote-status'
+import { computeCodexCostUsd } from '../../../../src/main/providers/codex/pricing'
 import { routeAttentionEvent } from '../../../../src/main/attention-source'
 import { CODEX_HOOK_EVENTS } from '../../../../src/main/providers/codex/hooks'
+import { CodexProvider } from '../../../../src/main/providers/codex'
 import type { HolderConnection } from '../../../../src/main/session-helper/connection'
 import type { HookEventFrame } from '../../../../src/main/session-helper/protocol'
 import type { RemoteStatusLine } from '../../../../src/main/providers/types'
@@ -118,7 +120,7 @@ describe('a Codex hook event from another machine', () => {
     const pushed: Array<[string, boolean]> = []
     for (const [i, e] of t.events.entries()) {
       const event: HookEvent = { sessionId: TAB, event: e.kind as HookEvent['event'], ts: 1_000 + i, payload: e.payload, toolName: typeof e.payload.tool_name === 'string' ? e.payload.tool_name : undefined } as HookEvent
-      routeAttentionEvent(event, { isCodexSession: () => true, push: (id, v) => { pushed.push([id, v]) } })
+      routeAttentionEvent(event, { assistantOf: () => new CodexProvider(), push: (id, v) => { pushed.push([id, v]) } })
     }
     expect(pushed).toEqual([[TAB, true], [TAB, false]])
   })
@@ -145,6 +147,8 @@ describe('a Codex status line from another machine', () => {
       reasoningEffort: 'high',
       inputTokens: 10_000,
       outputTokens: 3_000,
+      // 2.1.3-beta.42 (PARI42 PR 6, D33): the counts at this computer's prices, the local tail's sum.
+      costUsd: computeCodexCostUsd('gpt-5.5', { inputTokens: 12_000, cachedInputTokens: 4_000, outputTokens: 3_000 }),
       contextWindowSize: 200_000,
       contextUsedPercent: 5,
       rateLimitCurrent: 12,
@@ -192,7 +196,7 @@ describe('a Codex status line from another machine', () => {
   it('a field too long, of another type, or a path shows none of it', () => {
     const hostile = codexRemoteStatusLine(status({
       model: '/home/dev/.codex/auth.json',
-      effort: 'x'.repeat(17),
+      effort: 'x'.repeat(33),
       window: '200000',
       tokens: { input: -1, output: 1.5, total: Number.MAX_SAFE_INTEGER + 2 },
       limits: { id: '../x', primary: { used: 'all' }, secondary: { used: Infinity } },

@@ -21,7 +21,9 @@ const STATE_SEVERITY: Record<string, number> = {
   starting: 2,
   restarting: 3,
   degraded: 4,
-  crashed: 5,
+  // WAIT42 PR 4: a process that is up and says nothing is worse than a degraded one and better than one that is gone.
+  'not-answering': 5,
+  crashed: 6,
 }
 
 /** The part's hover: its state in a word or two, in the overlay's own words
@@ -54,8 +56,12 @@ export function holdWrong(services: ServiceHealth[]): ServiceHealth[] {
 /** Whether a reading is news (2.1.3-beta.40, the title bar's fold): Down, Degraded, Fallback (each after the 10 s that make
  *  them news) and Slow. Starting and Restarting are states, never news: they stay in the fly-out and the dot. */
 export function isServicesNews(reading: Pick<Reading, 'word'>): boolean {
-  return reading.word === 'Down' || reading.word === 'Degraded' || reading.word === 'Fallback' || reading.word === SLOW_WORD
+  return reading.word === 'Down' || reading.word === 'Degraded' || reading.word === 'Fallback' || reading.word === NOT_ANSWERING_WORD || reading.word === SLOW_WORD
 }
+
+/** WAIT42 PR 4: a service that is up and says nothing. News at once: it is not held for WRONG_HOLD_MS (a process that hangs does not
+ *  come back by itself the way a crash's restart does). */
+export const NOT_ANSWERING_WORD = 'Not answering'
 
 /** Whether a reading is the one before anything has been read (no snapshot yet, or the read failed): the fold's button is grey
  *  until Services has been read, and is green only for "read and well" (2.1.3-beta.40). */
@@ -92,6 +98,8 @@ export function worstService(services: ServiceHealth[], slow = false): Reading {
       return slow ? slowReading : { tone: 'green', word: null, tip: SERVICES_TIP.allRunning }
     case 'crashed':
       return { tone: 'red', word: 'Down', tip }
+    case 'not-answering':
+      return { tone: 'amber', word: NOT_ANSWERING_WORD, tip }
     case 'stopped':
       // Only reached when every row is stopped.
       return slow ? slowReading : { tone: 'grey', word: null, tip: SERVICES_TIP.off }
@@ -101,15 +109,24 @@ export function worstService(services: ServiceHealth[], slow = false): Reading {
       return slow ? slowReading : { tone: 'amber', word: 'Starting', tip }
     case 'restarting':
       return slow ? slowReading : { tone: 'amber', word: 'Restarting', tip }
+    case 'degraded':
+      return degradedReading(s, tip)
     default: {
-      // degraded (and any state this part does not know). A hooks gateway
-      // that fell back into the app says so, and its hover in the same word.
-      const fallback = s.host === 'in-process-fallback'
-      return {
-        tone: 'amber',
-        word: fallback ? 'Fallback' : 'Degraded',
-        tip: fallback ? SERVICES_TIP.state('fallback') : tip,
-      }
+      // Every state has its case: a new one fails typecheck here. A row read from an older or newer main (a state this
+      // part does not know) reads as degraded, as it always has.
+      const unknown: never = s.state
+      void unknown
+      return degradedReading(s, tip)
     }
+  }
+}
+
+/** Degraded, or Fallback for a hooks gateway that fell back into the app (its hover in the same word). */
+function degradedReading(s: ServiceHealth, tip: string): Reading {
+  const fallback = s.host === 'in-process-fallback'
+  return {
+    tone: 'amber',
+    word: fallback ? 'Fallback' : 'Degraded',
+    tip: fallback ? SERVICES_TIP.state('fallback') : tip,
   }
 }

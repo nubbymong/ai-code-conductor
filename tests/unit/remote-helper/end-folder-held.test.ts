@@ -5,8 +5,9 @@
  *
  * The `unsession` exec keeps a folder whose holder still has a record
  * (`held`). Two ways a holder End has ended still has one when End's removal
- * runs: the holder answers term.end before it drops its record
- * (helper/src/serve.rs carry_out_end), and a holder killed on the host
+ * runs: a holder from before 2.1.3-beta.42 answers term.end before it drops
+ * its record (from then it drops it first: helper/src/serve.rs
+ * carry_out_end), and a holder killed on the host
  * leaves its record until list mode drops it. Until 2.1.3-beta.24 the
  * start-up list removed what End left, unnamed and on a connection the user
  * did not start; from beta.25 it removes nothing, so End finishes its own

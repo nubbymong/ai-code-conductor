@@ -81,7 +81,11 @@ import {
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
 import { hostHelperOs, hostPathIsAbsolute, isHostFlavour, isWindowsJobReading, isWindowsOuterShell, type HostFlavour, type WindowsJobReading, type WindowsOuterShell } from './host-flavour'
 import { hexText, readProbeRelease, readRecordRelease } from './os-release'
+import { isIpAddressText, sameAddress } from '../../shared/machine-reach'
 import { REMOTE_TOOLS_TIMEOUT_MS, readStoredTools, readToolsLine, toolsSystemOf } from '../machine-tools'
+import { readSetup, setupLogText, setupReadingsOf, type MachineSetup } from '../../shared/machine-setup'
+import { setupViewOf } from '../../shared/machine-setup-rows'
+import { REMOTE_SETUP_TIMEOUT_MS, setupFromAnswer } from './setup-reads'
 import type { MachineToolsReading } from '../../shared/machine-tools'
 import { REMOTE_MEMORY_TIMEOUT_MS, readMemoryLine } from '../memory-remote'
 import type { RemoteMemoryAnswer } from '../../shared/memory-map'
@@ -168,7 +172,7 @@ export interface RemoteMachineRecord {
   /** The last Add or Check: when, whether it passed, why not, and (from
    *  2.1.3-beta.23) `unreachable` when its ssh could not
    *  reach the machine at all (no answer, no route, refused, a name not
-   *  found, a connection lost): the card reads Not reachable. A sign-in it
+   *  found, a connection lost): the card reads Unreachable. A sign-in it
    *  refused, a stop at the user's own ssh configuration, or a probe that
    *  answered, is not that. */
   check: { at: number; ok: boolean; detail?: string; unreachable?: true }
@@ -178,6 +182,14 @@ export interface RemoteMachineRecord {
    *  a session there sweeps again (sweepEarlier), with no user step; the
    *  sweep itself keeps any copy a kept session still names. Absent: none. */
   earlierKept?: number
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 6): the address THIS computer reached the machine from at its last success, as text (an IP
+   * address, at most 45 characters: shared/machine-reach.ts isIpAddressText). Kept only in this computer's own records file, never the shared resources
+   * folder, and shown only in the app's own window (the Machines page's hint "Address changed", while the machine is out). Read
+   * strictly: anything that is not an address is dropped. Written after a success, and only when it differs (noteSeenFrom).
+   * Absent: none remembered yet.
+   */
+  seenFrom?: string
   /** 2.1.3-beta.23: what the last probe that answered
    *  read of the machine's system (os-release.ts), for its card's mark and
    *  name, kept so the card shows it while the machine is off. Absent on a
@@ -192,6 +204,11 @@ export interface RemoteMachineRecord {
    *  not read) and its KillExcludeUsers (user names). Absent on a record no
    *  Check of this build wrote: read as not known (logoutCleanUp). */
   logind?: { kill: string; exclude: string; linger: string }
+  /** 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, as its last
+   *  Check that passed read it (src/shared/machine-setup.ts): fine, missing or
+   *  not read, for the readings its system has. Absent on a record no Check of
+   *  this build wrote: every reading reads as not read. Shown nowhere yet. */
+  setup?: MachineSetup
   /** 2.1.3-beta.21: where `codex` is there, from the
    *  same `-il` lookup as Claude Code's (else the exec's PATH), its version
    *  (`codex --version`; null when it did not read), and the models its own
@@ -729,8 +746,10 @@ function readRecord(v: unknown, log?: (line: string) => void): RemoteMachineReco
     ...(!windows && r.wslOwnServer === true ? { wslOwnServer: true as const } : {}),
     check: { at: check.at, ok: check.ok, ...(typeof check.detail === 'string' ? { detail: check.detail.slice(0, 300) } : {}), ...(check.unreachable === true ? { unreachable: true as const } : {}) },
     ...(typeof r.earlierKept === 'number' && Number.isInteger(r.earlierKept) && r.earlierKept > 0 && r.earlierKept <= EARLIER_COPIES_MAX ? { earlierKept: r.earlierKept } : {}),
+    ...(isIpAddressText(r.seenFrom) ? { seenFrom: r.seenFrom } : {}),
     ...readSystemFields(r, check.at, check.ok),
     ...(r.logind && typeof r.logind === 'object' ? { logind: readLogind((r.logind as Record<string, unknown>).kill, (r.logind as Record<string, unknown>).exclude, (r.logind as Record<string, unknown>).linger) } : {}),
+    ...((): Pick<RemoteMachineRecord, 'setup'> => { const t = readSetup(r.setup, os); return t ? { setup: t } : {} })(),
     ...readReviewFields(r, flavour),
     ...readContainersField(r, log),
     ...own,
@@ -1345,6 +1364,10 @@ export interface MachinesDeps {
   /** A machine Remove took off the list: what the app keeps of it for the
    *  run goes (its accounts' last read). */
   forgotten?: (did: string) => void
+  /** 2.1.3-beta.42 (lane REACH41, PR 2): a Check (or the helper update a tab's start runs) of this machine ended, `passed` or not:
+   *  the app's one owner of the tries for it lets go of the answer it kept for askers, and of what it kept when it passed
+   *  (remote-helper/reach.ts `stale`, `checked`). Absent: none. */
+  checked?: (did: string, passed: boolean) => void
   /** 2.1.3-beta.21: the reviewing package's review on
    *  another machine (core's ProviderRemoteReview: how its CLI's version and
    *  model list read). A Check reads the version of Codex there and its model
@@ -1556,7 +1579,8 @@ export function helperHasTools(version: string): boolean {
  *  now, past what the probe made: how it signs in, its key file (step
  *  L5.5), and its host keys where this Check read none. */
 function withConnectOf(rec: RemoteMachineRecord, cur: RemoteMachineRecord): RemoteMachineRecord {
-  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}) }
+  // 2.1.3-beta.42: and the address it was last reached from (a Check makes its record afresh from its probe).
+  return { ...rec, ...(cur.signIn ? { signIn: cur.signIn } : {}), ...(cur.keyFile ? { keyFile: cur.keyFile } : {}), ...(!rec.hostKeys && cur.hostKeys ? { hostKeys: cur.hostKeys } : {}), ...(cur.seenFrom ? { seenFrom: cur.seenFrom } : {}) }
 }
 
 /** 2.1.3-beta.39: `rec` with the container entries of `from` (a Check makes its
@@ -1695,6 +1719,39 @@ export class RemoteMachines {
     this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a session started there read its job reading as ${reading}, not the record's (${m.jobReading ?? 'none'}); the record now keeps ${reading}`)
   }
 
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 2): a look at this machine listed its sessions (the app's one owner of the tries,
+   * remote-helper/reach.ts), so it answered and its helper ran: a record whose last Check only did not reach it (`unreachable`)
+   * reads reachable again, with the Check's own time. Any other record (a Check that failed for another reason, one that
+   * passed, none by that id) is left as it is, and so is a machine that is not reached. Writes the record only.
+   */
+  noteLookAnswered(did: string): void {
+    if (typeof did !== 'string' || !DID_RE.test(did)) return
+    const f = this.load(true)
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || m.check.ok || m.check.unreachable !== true) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, check: { at: x.check.at, ok: true } } : x))
+    this.saveSoon(f, `${did.slice(0, 8)}'s reachability`)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): a look listed its sessions there, so its last Check's "not reached" no longer stands`)
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 6): a try of this machine succeeded, from `address` (this computer's address towards it, read
+   * by reach-address.ts): the record keeps it, so a later outage can say whether this computer's address has changed since.
+   * Written only when it differs (the same address, or the same first 64 bits of an IPv6 one, is the same place), so a machine
+   * that answers all day makes no write. Nothing is written for a value that is no address or a machine that is not added. The
+   * log line names the machine and never the address: the address goes to this computer's own record and the app's own window only.
+   */
+  noteSeenFrom(did: string, address: string): void {
+    if (typeof did !== 'string' || !DID_RE.test(did) || !isIpAddressText(address)) return
+    const f = this.load(true)
+    const m = f.machines.find((x) => x.did === did)
+    if (!m || (m.seenFrom !== undefined && sameAddress(m.seenFrom, address))) return
+    f.machines = f.machines.map((x) => (x.did === did ? { ...x, seenFrom: address } : x))
+    this.saveSoon(f, `${did.slice(0, 8)}'s address`)
+    this.deps.log(`[remote-helper] ${m.user}@${m.host}:${m.port} (${did.slice(0, 8)}): the record keeps the address this computer reached it from, ${m.seenFrom === undefined ? 'the first' : 'a new one'}`)
+  }
+
   /** The machine added for this host, port and user. */
   findByTarget(t: { host: string; port: number; username: string }): RemoteMachineRecord | undefined {
     return this.list().find((m) => m.host === t.host && m.port === t.port && m.user === t.username)
@@ -1765,6 +1822,7 @@ export class RemoteMachines {
       // 2.1.3-beta.23: its mark, its system by name and
       // version, its board, and when it last answered, as its record keeps them.
       const board = m.release?.board ? boardName(m.release.board) : ''
+      const setupView = setupViewOf(m.os, m.setup)
       return {
         did: m.did, label: m.label, name: machineName(m), target: `${m.user}@${m.host}:${m.port}`, checked: lastCheck.ok, lastCheck, ...checkReason,
         // 2.1.3-beta.32 (plan D39, D43): its own name, and whether the user named it.
@@ -1801,6 +1859,9 @@ export class RemoteMachines {
         // 2.1.3-beta.30: a Check that passed with no Claude
         // Code found says so, as its tabs then do not go through the helper.
         ...(want !== null && lastCheck.ok && !noCliRow(m) && !m.claudePath ? { noClaudeNote: m.flavour === 'windows' ? REMOTE_NO_CLAUDE_NOTE_WINDOWS : REMOTE_NO_CLAUDE_NOTE } : {}),
+        // 2.1.3-beta.42 (lane MACP41, stage 8): what its last Check read of what the machine needs (its own system's readings and a
+        // sleep's time), for the Setup section of its bar and the count on its card. Never anything the machine printed.
+        ...(setupView ? { setup: setupView } : {}),
       }
     })
   }
@@ -2073,6 +2134,7 @@ export class RemoteMachines {
       // 2.1.3-beta.39: the entries as they are now (one saved while the Check ran counts).
       f.machines = f.machines.map((x) => (x.did === m.did ? withContainersOf(record, cur) : x))
       await this.save(f)
+      try { this.deps.checked?.(m.did, !failure) } catch { /* the owner's own */ }
       if (auto && failure) this.deps.log(`[remote-helper] ${key} (${m.did.slice(0, 8)}): its helper update did not pass (${failure.detail}); its record and its last Check stand`)
       else this.deps.log(`[remote-helper] checked ${key} (${m.did.slice(0, 8)}): ${record.check.ok ? 'passed' : `failed: ${record.check.detail ?? ''}`}`)
       // 2.1.3-beta.19 text smoke (#33): a Check that put this build's helper there says so.
@@ -2562,7 +2624,7 @@ export class RemoteMachines {
     // words the outcome.
     // A probe's own ssh failure (but an unexplained one), said as itself. Its
     // ssh reached nothing (no answer, no route, refused, a name not found,
-    // a connection lost): the card reads Not reachable. One this computer
+    // a connection lost): the card reads Unreachable. One this computer
     // could not start, a sign-in or host key the machine refused, or a file
     // of this computer's own ssh configuration that stopped ssh, had an
     // answer or none to have.
@@ -2714,11 +2776,14 @@ export class RemoteMachines {
       const winKeys = readHostKeys(w.values)
       // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
       const winTools = checked.ok ? await this.readTools(target, did, install, helper, launch, WINDOWS_SYSTEM, host) : null
+      // 2.1.3-beta.42 (lane MACP41, stage 7): what the PC needs, once its self-test passed; a Check that did not pass keeps the earlier reading.
+      const winSetup = checked.ok ? await this.readSetup(target, did, install, WINDOWS_SYSTEM, host) : null
       const record: RemoteMachineRecord = {
         did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
         ...(winHostName ? { hostName: winHostName } : {}),
         ...(winKeys.length > 0 ? { hostKeys: winKeys } : {}),
         ...(winTools ? { tools: winTools } : {}),
+        ...(winSetup ? { setup: winSetup } : !checked.ok && known?.setup ? { setup: known.setup } : {}),
         os: WINDOWS_SYSTEM, arch, home: p.home,
         // The shell every script and launch there runs in (C1), under any outer shell.
         shell: `${p.systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, shellIsSh: false, claudePath,
@@ -2871,11 +2936,14 @@ export class RemoteMachines {
     const hostKeys = readHostKeys(probe.values)
     // 2.1.3-beta.32 (plan D34): its tools reading, once its self-test passed.
     const tools = checked.ok ? await this.readTools(target, did, install, helper, helper.sha256, os) : null
+    // 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs, once its self-test passed; a Check that did not pass keeps the earlier reading.
+    const setup = checked.ok ? await this.readSetup(target, did, install, os, undefined, wsl) : null
     const record: RemoteMachineRecord = {
       did, host: target.host, port: target.port, user: target.user, label: a.label, addedAt: a.addedAt,
       ...(hostName ? { hostName } : {}),
       ...(hostKeys.length > 0 ? { hostKeys } : {}),
       ...(tools ? { tools } : {}),
+      ...(setup ? { setup } : !checked.ok && a.known?.setup ? { setup: a.known.setup } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
       ...(seen.release ? { release: seen.release } : {}), seenAt: seen.at,
@@ -3117,6 +3185,34 @@ export class RemoteMachines {
       if (cut) this.deps.log(`[remote-helper] ${target.host}: ${cut}`)
     }
     return { copies: { removed: copies.removed, kept: copies.kept }, ended: { removed: ended.removed, kept: ended.kept }, ...(res?.ok ? { answered: true as const } : {}) }
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane MACP41, stage 7): what the machine needs (src/shared/
+   * machine-setup.ts), by the `setup` script, as the last exec of a Check
+   * whose self-test passed. It only asks (scripts.ts SETUP_READS, scripts-
+   * windows.ts setup) and changes nothing there. Its time is bounded by
+   * REMOTE_SETUP_TIMEOUT_MS. Null for a system with no readings. A read that
+   * did not run, ran out of time, was refused or printed no answer reads as
+   * not read: the Check passes either way. One log line, of the three states
+   * and the first eight characters of the machine's id, and nothing the
+   * machine printed (no host, user, path or id of its own). Never throws.
+   * `wsl` is the probe's word that the machine is a WSL distribution reached
+   * by its own ssh server: its Linux sleep is not read (the PC that sleeps is
+   * the Windows host).
+   */
+  private async readSetup(target: SshTarget, did: string, install: string, os: string, host?: ScriptHost, wsl = false): Promise<MachineSetup | null> {
+    if (setupReadingsOf(os).length === 0) return null
+    const nonce = newNonce()
+    let values: ReadonlyMap<string, string> | undefined
+    try {
+      const r = await runScript(this.deps.runner, target, 'setup', [nonce, did, install], { timeoutMs: REMOTE_SETUP_TIMEOUT_MS, ...(host ? { host } : {}) })
+      const res = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
+      if (res?.ok) values = res.values
+    } catch { /* an ssh that did not start: not read */ }
+    const setup = setupFromAnswer(os, values, { wsl })
+    this.deps.log(`[remote-helper] setup ${did.slice(0, 8)}: ${setupLogText(setup, os)}`)
+    return setup
   }
 
   /**

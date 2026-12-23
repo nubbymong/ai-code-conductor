@@ -21,6 +21,9 @@ import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
 import { secretsGoWords, secretsRideWords, sectionSecretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
+import { refuseOwnAddressOfAnotherMachine } from '../utils/ownAddress'
+import { useRunsOnAMachine } from '../hooks/useRunsOnAMachine'
+import { isThisMachinesOwnAddress } from '../../shared/terminal-link'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -49,11 +52,11 @@ import NotesTool, { type NotesToolHandle } from './command-bar/NotesTool'
 import { CommandIcon } from './command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { writeSessionInput, dropTmuxCopyModeBelief } from './terminal/tmuxWheelScroll'
-import { usePasteHintStore } from '../stores/pasteHintStore'
-import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
+import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
+import type { PromptButtonResult, SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
-import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
+import { BROADCAST_SIDES, broadcastTargets, broadcastTargetsOn, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, savedBroadcastSide, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, submitNotSentWhyOf, waitingName, newBroadcast, type Broadcast, type BroadcastSide, type BroadcastTally } from '../lib/commandBroadcast'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentWithout, waitingFor } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { configListOf, showsInConfig } from '../../shared/command-shows-in'
@@ -61,7 +64,7 @@ import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
 import { tabRunStamp } from './TabToast'
-import BroadcastChooser from './command-bar/BroadcastChooser'
+import BroadcastChooser, { type BroadcastAnswer } from './command-bar/BroadcastChooser'
 
 // User-picked section colours are Mocha pastels tuned for dark surfaces;
 // rendered as bare text on the light theme they wash out. Darken them toward
@@ -112,6 +115,16 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
   'text-at-prompt': 'Not sent: text at prompt',
 }
 
+/** 2.1.3-beta.42 (#853): a session that takes a text into a running turn
+ *  says what was in the way of one not sent, by its why word, in place of
+ *  "session busy". `name`: its assistant. */
+const SUBMIT_NOT_SENT: Record<SubmitNotSentWhy, (name: string) => string> = {
+  working: (name) => `Not sent: ${name} is working`,
+  'text-at-prompt': () => 'Not sent: text at prompt',
+  starting: (name) => `Not sent: ${name} starting`,
+  unreadable: () => 'Not sent: prompt not readable',
+}
+
 /** The bar's note for a prompt button's answer, or null when there is nothing
  *  to say. Plan D24: a prompt sent without characters the
  *  session's prompt could not take says how many, as a state (lane L18's
@@ -119,9 +132,12 @@ const CLAUDE_PROMPT_NOT_UP: Record<ClaudeNotReadyWhy, string> = {
  *  nothing: since 2.1.3-beta.31 only "Type it only" gives one (lane L11
  *  removed the note for a text left unsent in the prompt, which no prompt
  *  door gives any more: the answer type still allows its reason). */
-function promptButtonNote(result: PromptButtonResult): string | null {
+function promptButtonNote(result: PromptButtonResult, name: string): string | null {
   if (!result || typeof result !== 'object') return null
   if (result.outcome === 'not-sent') {
+    if (result.typed === true) return TOAST_WORDS.mayBeSent
+    const inTheWay = result.reason === 'busy-timeout' ? submitNotSentWhyOf(result) : null
+    if (inTheWay) return SUBMIT_NOT_SENT[inTheWay](name)
     const why = result.reason === 'prompt-on-screen' ? claudeNotReadyWhyOf((result as { why?: unknown }).why) : null
     return why ? CLAUDE_PROMPT_NOT_UP[why] : PROMPT_NOT_SENT[result.reason] ?? PROMPT_NOT_SENT['session-gone']
   }
@@ -150,6 +166,10 @@ const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotD
  *  partner id, overwritten by its next connection. */
 const partnersAtShell = new Map<string, string>()
 
+/** #853: the broadcast each tab's user pressed, or sent again, last. Outside
+ *  the component, which is made again when the tab changes. */
+const latestBroadcast = new Map<string, Broadcast>()
+
 /** The key of the session's machine's partner connection: the session's
  *  createdAt (a Restart of the session) and that partner's own restart count
  *  (a Restart or Retry of the partner alone moves partnerGeneration, not
@@ -173,7 +193,7 @@ const PANE_SWITCH_MS = 100
  *  partner's first output. */
 const SHELL_UP_CAP_MS = 10_000
 
-const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
+const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Transcripts', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const NO_HIDDEN: HiddenCoreTools = { everywhere: [], bySession: {} }
 
 interface Props {
@@ -235,12 +255,14 @@ type ConfirmState =
   | { kind: 'section-band'; sectionId: string; band: CommandBand }
   /** #413: every broadcast press asks, All or the sessions picked.
    *  `listed`: the sessions a broadcast reached when it asked, in tab order.
+   *  `side`: the side the chooser's switch opens on (#819): the button's
+   *  saved side, All for a one-off or a button with none.
    *  `press`: this press's number, the chooser's key, so each press starts
    *  from the default (design point 2: a button keeps no pick). */
-  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number }
+  | { kind: 'broadcast'; commandId: string; listed: string[]; press: number; side: BroadcastSide }
   /** Announce's chooser, "Send announcement to". The text
    *  is the app's one draft (commandBarStore), read again at the answer. */
-  | { kind: 'announce'; listed: string[]; press: number }
+  | { kind: 'announce'; listed: string[]; press: number; side: BroadcastSide }
 
 export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, partnerInView, openPartners, onShowPartner, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
@@ -293,6 +315,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // empty draft.
   const announceDraft = useCommandBarStore((s) => s.announceDraft) ?? ''
   const setAnnounceDraft = useCommandBarStore((s) => s.setAnnounceDraft)
+  // 2.1.3-beta.42 (#819): the side Announce's switch is on. A store mocked
+  // without it reads as All; anything but a side we know reads as All too.
+  const announceSideStored = useCommandBarStore((s) => s.announceSide)
+  const announceSide: BroadcastSide = BROADCAST_SIDES.includes(announceSideStored as BroadcastSide) ? announceSideStored : 'all'
+  const setAnnounceSide = useCommandBarStore((s) => s.setAnnounceSide)
   const [announceAt, setAnnounceAt] = useState<DOMRect | null>(null)
   // "Type it only" (Settings > Custom Commands > Prompt buttons): main reads
   // it at each send, so Announce types without sending too, and says so.
@@ -383,6 +410,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const markFailed = useWebviewStore((s) => s.markFailed)
 
   const startWebviewPolling = (url: string) => {
+    // D11 (PARI42 PR 7): the poll is a request from this computer, and the pane this computer's: an address of this computer's own is not the
+    // server a command on another machine started, so nothing is polled or opened, and the press says so once.
+    if (refuseOwnAddressOfAnotherMachine(webviewKey, url)) return
     const token = startActivation(webviewKey, url)
     pollUrlForContent(url).then((reachable) => {
       if (reachable) markAvailable(webviewKey, url, token)
@@ -390,7 +420,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     })
   }
 
-  const webviewUrls = visibleCommands.filter((c) => c.webView?.enabled && c.webView.url).map((c) => c.webView!.url)
+  // D11 (PARI42 PR 7): the same address is left out of the probe for a tab on another machine, in silence (nothing was pressed to say it to).
+  const tabOnAMachine = useRunsOnAMachine(webviewKey)
+  const webviewUrls = visibleCommands.filter((c) => c.webView?.enabled && c.webView.url).map((c) => c.webView!.url).filter((u) => !(tabOnAMachine && isThisMachinesOwnAddress(u)))
   const webviewUrlsKey = webviewUrls.join('|')
   useEffect(() => {
     if (webviewUrls.length === 0) return
@@ -479,11 +511,20 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // The tab's run at the press (TabToast tabRunStamp): a Restart of the
     // tab resolves the refusal, whose session is then a new one.
     const run = tabRunStamp(session ?? undefined)
+    const name = waitingName(session ? [session] : [], session ? [session.id] : [])
+    // #853: the text waits for the turn to end; the tab says so until it went.
+    let waited = false
+    const waiting = () => {
+      waited = true
+      usePasteHintStore.getState().notify(tab, { text: waitingFor(name), tone: 'info', ms: null, origin: 'prompt', run, copy: text })
+    }
     const say = (result: PromptButtonResult) => {
+      // A repeat of a text still in hand: its first press answers for both.
+      if (result && typeof result === 'object' && result.outcome === 'dropped') return
       const store = usePasteHintStore.getState()
-      const note = promptButtonNote(result)
+      const note = promptButtonNote(result, name)
       if (note && result && typeof result === 'object' && result.outcome === 'not-sent') {
-        const offer = NOT_SENT_AGAIN.has(result.reason) ? {} : {
+        const offer = result.typed === true || NOT_SENT_AGAIN.has(result.reason) ? {} : {
           action: {
             label: TOAST_WORDS.sendAgain,
             run: () => {
@@ -497,10 +538,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return
       }
       if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
-      else if (again) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      else if (again || waited) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
       else store.resolve(tab, 'prompt')
     }
-    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text })
+    void window.electronAPI.pty.submitPrompt({ sessionId: ptyId, text }, waiting)
       .then(say, () => say({ outcome: 'not-sent', reason: 'session-gone' }))
   }
 
@@ -515,48 +556,63 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * read back, where the text may still sit); with none, the note is an
    * error that says so and goes by its time. `keepCopy`: an announcement,
    * whose draft is gone, waits until its text is copied and it is dismissed,
-   * so nothing is lost without the user's word.
+   * so nothing is lost without the user's word. #853: `cast` is the broadcast
+   * the count is of: its toast is its own, it speaks only when its record says
+   * something not yet told, and once a newer press is in the tab it says only
+   * a miss, behind that one's toast.
    */
-  const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean) => {
-    const note = broadcastNote(tally)
-    if (!note) return
+  const sayBroadcast = (tally: BroadcastTally, text: string, keepCopy: boolean, cast?: Broadcast) => {
+    const note = broadcastNote(tally, tally.waits.length ? waitingName(useSessionStore.getState().sessions, tally.waits) : undefined)
     const store = usePasteHintStore.getState()
+    const origin = cast?.origin ?? 'broadcast'
+    const older = !!cast && latestBroadcast.get(sessionId) !== cast
+    // #853: a note that said some wait is resolved by the count that follows.
+    if (!note || (older && missedCount(tally) === 0)) { store.resolve(sessionId, origin); return }
     const hint = note.hint ? [note.hint] : undefined
     const resend = resendIdsOf(tally)
+    if (cast) {
+      const telling = JSON.stringify([note, resend])
+      if (cast.told === telling) return
+      cast.told = telling
+    }
+    if (older) store.resolve(sessionId, origin)
+    const notify = (notice: Omit<TabNoticeInput, 'text' | 'hint' | 'origin'>) => store.notify(sessionId, { text: note.text, hint, origin, behind: older, ...notice })
     if (resend.length > 0) {
-      store.notify(sessionId, {
-        text: note.text, hint, tone: note.tone, ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: keepCopy,
-        action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(resend, text, keepCopy) },
+      notify({
+        tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy,
+        action: { label: TOAST_WORDS.sendAgain, run: () => sendBroadcastAgain(resend, text, keepCopy, cast!) },
       })
       return
     }
     if (note.tone === 'error' && keepCopy) {
-      store.notify(sessionId, { text: note.text, hint, tone: 'error', ms: null, origin: 'broadcast', copy: text, dismissAfterCopy: true })
+      notify({ tone: 'error', ms: null, copy: text, dismissAfterCopy: true })
       return
     }
-    store.notify(sessionId, { text: note.text, hint, tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste, origin: 'broadcast' })
+    if (tally.waits.length > 0) {
+      // Stays until the count that follows takes its place.
+      notify({ tone: note.tone, ms: null, copy: text, dismissAfterCopy: keepCopy })
+      return
+    }
+    notify({ tone: note.tone, ms: note.tone === 'ok' ? TOAST_MS.sent : TOAST_MS.paste })
   }
 
-  /** Send again: the text to the sessions it can help. One that has ended
-   *  since gets nothing and is counted as ended. All reached: "Sent to 2
-   *  sessions". */
-  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean) => {
+  /** Send again: the text to the sessions it can help, their answers written
+   *  into the broadcast's record. One that has ended since gets nothing and is
+   *  counted as ended. */
+  const sendBroadcastAgain = (ids: readonly string[], text: string, keepCopy: boolean, cast: Broadcast) => {
+    latestBroadcast.set(sessionId, cast)
+    cast.told = '' // the answer to a press is news, whatever it says: the toast it was pressed on may be gone by then
     const live = new Set(liveBroadcastPick(useSessionStore.getState().sessions, ids))
     const gone: PromptButtonResult = { outcome: 'not-sent', reason: 'session-gone' }
+    const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
     void broadcastPrompt(
       text,
       ids,
-      (args) => (live.has(args.sessionId) ? window.electronAPI.pty.submitPrompt(args) : Promise.resolve(gone)),
+      (args, onWaiting) => (live.has(args.sessionId) ? window.electronAPI.pty.submitPrompt(args, onWaiting) : Promise.resolve(gone)),
       (id) => { if (live.has(id)) dropTmuxCopyModeBelief(id) },
-    ).then((tally) => {
-      const reached = tally.sent + tally.typed
-      if (missedCount(tally) === 0 && reached > 0) {
-        usePasteHintStore.getState().notify(sessionId, { text: sentTo(reached), tone: 'ok', ms: TOAST_MS.sent, origin: 'broadcast' })
-        return
-      }
-      if (missedCount(tally) === 0) usePasteHintStore.getState().resolve(sessionId, 'broadcast')
-      else sayBroadcast(tally, text, keepCopy)
-    })
+      say,
+      cast.answers,
+    ).then(say)
   }
 
   /**
@@ -840,7 +896,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   /**
    * Whether this button's prompt can go to all sessions
-   * ONCE, from its right-click menu's "Send to all sessions…": canBroadcast
+   * ONCE, from its right-click menu's "Broadcast…": canBroadcast
    * with broadcastBlocker's Global line left out (oneOffBroadcastBlocker), so
    * a Session prompt can too. The menu's enabled state (layout.ts
    * sendToAllOffer) must stay in step with this rule; the menu also hides the
@@ -848,6 +904,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    */
   const canBroadcastOnce = (cmd: CustomCommand): boolean =>
     !!caps.agent && !caps.isAsk && oneOffBroadcastBlocker(cmd) === null && typeof window.electronAPI?.pty?.submitPrompt === 'function'
+
+  /** One press that sends to many sessions, with its own record and toast. */
+  const sendToMany = (text: string, targets: readonly string[], keepCopy: boolean) => {
+    const cast = newBroadcast()
+    latestBroadcast.set(sessionId, cast)
+    const say = (tally: BroadcastTally) => sayBroadcast(tally, text, keepCopy, cast)
+    void broadcastPrompt(text, targets, (args, onWaiting) => window.electronAPI.pty.submitPrompt(args, onWaiting), dropTmuxCopyModeBelief, say, cast.answers)
+      .then(say)
+  }
 
   /**
    * #399: send this button's prompt to each of `targets` (the sessions the
@@ -863,8 +928,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     trackUsage('commands.broadcast')
     const showAgentPane = !!isPartnerActive && !!onTogglePartner && targets.includes(sessionId)
     if (showAgentPane) onTogglePartner?.()
-    void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => sayBroadcast(tally, text, false))
+    sendToMany(text, targets, false)
     const webViewUrl = cmd.webView?.enabled ? cmd.webView.url : null
     if (webViewUrl) startWebviewPolling(webViewUrl)
     else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
@@ -886,7 +950,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  are read from the session store at the press, so the bar does not redraw
    *  on every session change to keep a list nobody is looking at. With no
    *  session to send to, the tab says so and nothing asks. `once`: asked
-   *  from the right-click menu's "Send to all sessions…" (#450), so the
+   *  from the right-click menu's "Broadcast…" (#450), so the
    *  answer is read again by that route's own rule. */
   const askedBroadcast = useRef<{ id: string; once: boolean } | null>(null)
   const broadcastPresses = useRef(0)
@@ -898,28 +962,47 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     }
     askedBroadcast.current = { id: cmd.id, once }
     broadcastPresses.current += 1
-    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current })
+    // #819: it opens on the button's saved side (a one-off, and a button that
+    // does not broadcast, on All). The chooser changes the side for this press
+    // only: nothing here writes the button.
+    setConfirm({ kind: 'broadcast', commandId: cmd.id, listed, press: broadcastPresses.current, side: once ? 'all' : savedBroadcastSide(cmd) })
   }
-  const answerBroadcast = (picked: readonly string[] | null) => {
+  const answerBroadcast = (answer: BroadcastAnswer | null) => {
     const asked = askedBroadcast.current
     askedBroadcast.current = null
     setConfirm(null)
-    if (!picked || !asked) return
+    if (!answer || !asked) return
     // Read again: the button may have been edited while the chooser was up,
-    // and a picked session may have ended (it gets nothing). A one-off from
-    // the menu is read by the one-off rule, so a Session prompt still goes.
+    // and a picked session may have ended or changed side (it gets nothing:
+    // the side is read again with the ids). A one-off from the menu is read by
+    // the one-off rule, so a Session prompt still goes.
     const cmd = commands.find((c) => c.id === asked.id)
-    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, picked))
+    if (cmd && (asked.once ? canBroadcastOnce(cmd) : canBroadcast(cmd))) broadcastCommand(cmd, liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side))
   }
 
   /**
    * 2.1.3-beta.31, changes 3 and 4: Announce's Send. The
    * gate is "is there an open agent session" (broadcastTargets), not "is this
    * tab an agent", so a terminal-only tab can announce too. With none, the tab
-   * says so, nothing asks and the draft stays; else the chooser asks, All or
-   * the sessions picked, titled "Send announcement to".
+   * says so, nothing asks and the draft stays.
+   *
+   * 2.1.3-beta.42 (#819): the box says where it goes (its switch: All, Local
+   * or Remote), so Send sends at once to the sessions of that side, read at
+   * the press (broadcastTargetsOn); the chooser no longer follows it. A side
+   * with none open sends nothing and never widens to All: the tab says so and
+   * the draft stays. Choose sessions (askAnnounce) opens the chooser's list
+   * for that side, titled "Send announcement to".
    */
   const announcePresses = useRef(0)
+  const sendAnnounce = (text: string) => {
+    setAnnounceAt(null)
+    const targets = broadcastTargetsOn(useSessionStore.getState().sessions, announceSide)
+    if (targets.length === 0) {
+      sayBroadcast(tallyBroadcast([]), '', true)
+      return
+    }
+    deliverAnnouncement(text, targets)
+  }
   const askAnnounce = () => {
     const listed = broadcastTargets(useSessionStore.getState().sessions)
     setAnnounceAt(null)
@@ -928,7 +1011,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       return
     }
     announcePresses.current += 1
-    setConfirm({ kind: 'announce', listed, press: announcePresses.current })
+    setConfirm({ kind: 'announce', listed, press: announcePresses.current, side: announceSide })
   }
   /** The chooser's answer. Cancel (or Escape) goes back to the compose box,
    *  the text kept. A pick sends the draft to each session it still reaches,
@@ -936,27 +1019,33 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  agent's submit rule and "Type it only" hold), clears the draft, and shows
    *  one note with the count on this tab. */
   const announceAnchor = useRef<DOMRect | null>(null)
-  const answerAnnounce = (picked: readonly string[] | null) => {
+  const answerAnnounce = (answer: BroadcastAnswer | null) => {
     setConfirm(null)
-    if (!picked) {
+    if (!answer) {
       if (announceAnchor.current) setAnnounceAt(announceAnchor.current)
       return
     }
     const text = announcementText(announceDraft)
     if (text === null) return
-    const targets = liveBroadcastPick(useSessionStore.getState().sessions, picked)
+    const targets = liveBroadcastPick(useSessionStore.getState().sessions, answer.ids, answer.side)
     if (targets.length === 0) {
       // Every session picked ended while the chooser was up: nothing went, so
       // the draft stays.
       sayBroadcast(tallyBroadcast([]), '', true)
       return
     }
+    deliverAnnouncement(text, targets)
+  }
+  /** One announcement to these sessions (already read at the press), by the
+   *  one path Send and the chooser share: the draft goes, the usage is counted,
+   *  each session takes it through its own prompt path, the tab says how many,
+   *  and the keyboard goes back to the pane this tab shows. */
+  const deliverAnnouncement = (text: string, targets: string[]) => {
     setAnnounceDraft?.('')
     // The broadcast feature's own id: an announcement is a send to many
     // sessions (a dedicated id needs its tips-store entry first).
     trackUsage('commands.broadcast')
-    void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
-      .then((tally) => sayBroadcast(tally, text, true))
+    sendToMany(text, targets, true)
     // The keyboard goes back to the pane this tab shows.
     const keyboardTo = isPartnerActive && partnerInViewId ? partnerInViewId : sessionId
     window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
@@ -968,6 +1057,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const runCommand = (cmd: CustomCommand, withArgsAt?: DOMRect, shift = false) => {
     if (cmd.kind === 'page') {
       if (!isAllowedBrowserUrl(cmd.pageUrl)) { console.warn('[CommandBar] page command has no usable URL:', cmd.label); return }
+      // D11 (PARI42 PR 7): an address of this computer's own is not a page of a tab on another machine; the tab says so and no pane opens.
+      if (refuseOwnAddressOfAnotherMachine(webviewKey, cmd.pageUrl)) return
       trackUsage('webview.opened')
       useWebviewStore.getState().navigate(webviewKey, cmd.pageUrl) // opens the browser pane; the store evicts canvas/logs itself
       return
@@ -979,9 +1070,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     }
     // #413: every broadcast press asks, All or the sessions picked (the
     // owner: "they should be given the option of all or select session"): a
-    // plain press (or a Shift+click) of a button set to "Send to every open
-    // session", and a Shift+click on any other simple Global prompt. A slip
-    // sends nothing.
+    // plain press (or a Shift+click) of a button set to Broadcast, and a
+    // Shift+click on any other simple Global prompt. A slip sends nothing.
     if (canBroadcast(cmd) && (shift || isBroadcastButton(cmd))) { askBroadcast(cmd); return }
     sendCommand(cmd, buildFullCommand(cmd))
   }
@@ -1226,7 +1316,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             <AnnounceButton
               open={announceAt !== null}
               typeOnly={typeOnly}
-              onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
+              onPress={(rect) => {
+                announceAnchor.current = rect
+                // 2.1.3-beta.42 (#819): a box that opens with nothing written
+                // starts on All; one that opens on a draft kept stays where it
+                // was left.
+                if (announceAt === null && announcementText(announceDraft) === null) setAnnounceSide?.('all')
+                setAnnounceAt((at) => (at ? null : rect))
+              }}
               onKeyDown={announceKeyDown}
               compact={compact}
             />
@@ -1719,8 +1816,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           rect={announceAt}
           draft={announceDraft}
           typeOnly={typeOnly}
+          side={announceSide}
+          onSide={(side) => setAnnounceSide?.(side)}
           onDraft={(text) => setAnnounceDraft?.(text)}
-          onSend={askAnnounce}
+          onSend={sendAnnounce}
+          onChoose={askAnnounce}
           onClose={() => setAnnounceAt(null)}
         />
       )}
@@ -1802,6 +1902,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           label={confirmCmd.label}
           listed={confirm.listed}
           pressedId={sessionId}
+          side={confirm.side}
           onAnswer={answerBroadcast}
         />
       )}
@@ -1812,6 +1913,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           title="Send announcement to"
           listed={confirm.listed}
           pressedId={sessionId}
+          side={confirm.side}
+          startChoosing
           onAnswer={answerAnnounce}
         />
       )}

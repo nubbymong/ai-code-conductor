@@ -74,7 +74,7 @@ function host(holder: FakeHolder): void {
       if (c.script === 'reads') return { stdout: result(n, {}) }
       if (c.script === 'field') return { stdout: `AICC-HASH ${n} ok ${SHA}\n` }
       if (c.script === 'hold') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
-      if (c.script === 'files' || c.script === 'unsession') return { stdout: result(n, {}) }
+      if (c.script === 'files' || c.script === 'plugin' || c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
     bridge: () => (holder.ended ? null : holder.connect()),
@@ -92,10 +92,12 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
 const argv = (h: FakeHolder): string[] => (h.launch as { argv: string[] }).argv
 
 /** Starts tab `id` against a new holder and waits for its launch and attach. */
-async function started(id: string): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>> }> {
+/** A conversation a restored tab was saved on, which the start keeps for its next launch (2.1.3-beta.42: a launch carries on by id, never by being the newest). */
+const SAVED = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: '/home/dev/work' }
+async function started(id: string, extra: Record<string, unknown> = {}): Promise<{ holder: FakeHolder; pty: NonNullable<ReturnType<typeof remoteHelperPty>> }> {
   const holder = new FakeHolder(remoteSessionId(id), id, store)
   host(holder)
-  const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)
+  const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...extra }, 100, 30)
   expect(pty).not.toBeNull()
   await until('the launch', () => holder.launch !== null && holder.attached !== null)
   return { holder, pty: pty! }
@@ -112,25 +114,26 @@ afterEach(() => {
 })
 
 describe('a Restart of a helper tab whose Connection is SSH', () => {
-  it('after the tab showed its session: the new launch continues the conversation (--continue)', async () => {
+  it('after the tab showed its session: the new launch carries on its own conversation, by id', async () => {
     const id = 'ssh-restart-shown'
     forgetRemoteHelperTab(id)
-    const first = await started(id)
-    expect(argv(first.holder)).not.toContain('--continue')
+    const first = await started(id, { resume: SAVED })
+    expect(argv(first.holder)).not.toContain('--resume')
     // The Restart: the renderer's kill (the PTY manager's), then the kill door's forget.
     first.pty.kill()
     forgetRemoteHelperTab(id, true)
     await until('the first holder ended', () => first.holder.ended)
     const second = await started(id)
-    expect(argv(second.holder)).toContain('--continue')
+    expect(argv(second.holder)).toContain(SAVED.uuid)
+    expect(argv(second.holder)).not.toContain('--continue')
     second.pty.kill()
     forgetRemoteHelperTab(id)
   })
 
-  it('after its CLI ended by itself (its holder over): the new launch continues the conversation (--continue)', async () => {
+  it('after its CLI ended by itself (its holder over): the new launch carries on its own conversation, by id', async () => {
     const id = 'ssh-restart-exited'
     forgetRemoteHelperTab(id)
-    const first = await started(id)
+    const first = await started(id, { resume: SAVED })
     let over = false
     first.pty.onExit(() => { over = true })
     // The CLI ends (/exit typed in the tab): its holder reports the exit and ends.
@@ -139,16 +142,17 @@ describe('a Restart of a helper tab whose Connection is SSH', () => {
     // The Restart: its terminal is over already, so no kill reaches it.
     forgetRemoteHelperTab(id, true)
     const second = await started(id)
-    expect(argv(second.holder)).toContain('--continue')
+    expect(argv(second.holder)).toContain(SAVED.uuid)
+    expect(argv(second.holder)).not.toContain('--continue')
     second.pty.kill()
     forgetRemoteHelperTab(id)
   })
 
-  it('after a first start that failed: a new conversation (no --continue)', async () => {
+  it('after a first start that failed: a new conversation (no --resume, no --continue), the saved one too', async () => {
     const id = 'ssh-restart-failed'
     forgetRemoteHelperTab(id)
     // The first start: the host cannot be reached.
-    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)!
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, resume: SAVED }, 100, 30)!
     let out = ''
     pty.onData((d) => { out += d })
     await until('the note', () => out.includes('could not start through the session helper'))
@@ -156,19 +160,21 @@ describe('a Restart of a helper tab whose Connection is SSH', () => {
     forgetRemoteHelperTab(id, true)
     const second = await started(id)
     expect(argv(second.holder)).not.toContain('--continue')
+    expect(argv(second.holder)).not.toContain('--resume')
     second.pty.kill()
     forgetRemoteHelperTab(id)
   })
 
-  it('a close, then the same tab started again: a new conversation (no --continue)', async () => {
+  it('a close, then the same tab started again: a new conversation (no --resume, no --continue)', async () => {
     const id = 'ssh-restart-closed'
     forgetRemoteHelperTab(id)
-    const first = await started(id)
+    const first = await started(id, { resume: SAVED })
     first.pty.kill()
     forgetRemoteHelperTab(id)
     await until('the first holder ended', () => first.holder.ended)
     const second = await started(id)
     expect(argv(second.holder)).not.toContain('--continue')
+    expect(argv(second.holder)).not.toContain('--resume')
     second.pty.kill()
     forgetRemoteHelperTab(id)
   })

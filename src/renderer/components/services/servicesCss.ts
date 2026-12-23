@@ -96,6 +96,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-row:is(:hover, :focus-within, [data-menu-open]) { background-color: var(--row-lit); --name: var(--text-primary); }
 .svc-panel .svc-line { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 3px 0 10px; }
 .svc-panel .svc-name { flex: none; max-width: 100%; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-wait { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 10px; line-height: 14px; }
 .svc-panel .svc-port { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity var(--svc-motion) var(--svc-ease); }
 .svc-panel[data-view="advanced"] .svc-port, .svc-panel [aria-current="true"] .svc-port { opacity: 1; }
 
@@ -198,6 +199,7 @@ export const SERVICES_CSS = `
 .svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 38px 52px; }
 .svc-panel .svc-tbl--wk .svc-wk-c { display: flex; align-items: baseline; gap: 6px; }
 .svc-panel .svc-tbl--wk .svc-wk-c > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.svc-panel .svc-tbl--wk [data-raised-mark] { flex: none; align-self: center; width: 6px; height: 6px; border-radius: 50%; background-color: var(--status-warning); }
 .svc-panel .svc-tbl--wk [data-new-mark] { flex: none; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
 .svc-panel .svc-label > .svc-act { margin-left: auto; height: 16px; padding: 0 7px; font-size: 10px; line-height: 12px; }
 .svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

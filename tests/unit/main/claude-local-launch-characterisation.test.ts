@@ -17,6 +17,9 @@
 // now read from the app's own registry (reviewRegistrationOf, below) in place
 // of a stand-in. Each time the moved start produced it case for case, which is
 // what the move is held to.
+// 2.1.3-beta.42 (#861) took it again for a change of behaviour: the launch asks
+// Claude Code for five more hook events (four, then PermissionDenied). Those
+// keys in the recorded hooks blocks are all that differed.
 //
 // What is recorded, for each case, in order: the program, arguments, folder
 // and the app's own environment names the terminal was started with (node-pty

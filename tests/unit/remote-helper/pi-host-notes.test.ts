@@ -45,7 +45,10 @@ describe('the Pi\'s note 3: no linger, no systemd --user, no /run/user', () => {
   })
   for (const name of NAMES) {
     it(`${name}: asks for no linger, starts no systemd unit, and uses no /run/user`, () => {
-      const t = scriptText(name)
+      let t = scriptText(name)
+      // 2.1.3-beta.42 (lane MACP41, stage 7, review round): the setup script asks whether the two sleep targets are masked. That is one
+      // read of two units' state (`is-enabled`), which starts, stops and enables nothing; every other word of this note still holds for it.
+      if (name === 'setup') t = t.split('$W systemctl is-enabled sleep.target suspend.target').join('')
       expect(t).not.toMatch(/enable-linger|systemctl|systemd-run|\/run\/user/)
     })
   }

@@ -390,6 +390,57 @@ describe('a tab hidden before its first fit starts its terminal at its own size'
     expect(shownTold, 'not again for a tab that started').toHaveLength(1)
   })
 
+  /**
+   * 2.1.3-beta.42 (#825): main's five minutes for a kept session start at the word "shown", so a view says it only when its tab is on screen with
+   * no cover over it. The restore run starts the tabs behind the Restoring cover, most of them out of sight: a start there says nothing, and the
+   * front tab says it when the cover goes (useTellFrontShown). A kept tab nobody started says it at the user's first look, as the case above.
+   */
+  describe('the word "shown" is for a tab on screen with no cover over it (#825)', () => {
+    /** The cover's store, by a path built at run time so this file still loads where it is absent (the old head). */
+    const COVER = ['..', '..', '..', 'src', 'renderer', 'stores', 'restoreCoverStore'].join('/')
+    const loadCover = (): Promise<typeof import('../../../src/renderer/stores/restoreCoverStore') | null> => import(/* @vite-ignore */ COVER).catch(() => null)
+    const frames = async (n: number) => { for (let i = 0; i < n; i++) await act(async () => { frame(); await microtasks() }) }
+
+    it('a start behind another tab (a pane with a size, not the one on screen) says nothing, and the PTY starts', async () => {
+      H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
+      render(false)
+      await frames(4)
+      expect(spawn).toHaveBeenCalledTimes(1)
+      expect(shownTold, 'a hidden start does not start main\'s limit').toEqual([])
+    })
+
+    it('the tab on screen starts under the cover and says nothing; the same tab without the cover says it, just before it starts', async () => {
+      const cover = await loadCover()
+      cover?.useRestoreCoverStore.setState({ covered: true })
+      try {
+        mount()
+        await frames(4)
+        expect(spawn).toHaveBeenCalledTimes(1)
+        expect(shownTold, 'under the cover nothing is shown to the user').toEqual([])
+      } finally {
+        cover?.useRestoreCoverStore.setState({ covered: false })
+      }
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      spawn.mockClear()
+      H.spawned.clear()
+      mount()
+      await frames(4)
+      expect(shownTold).toEqual([{ id: 's-1', spawnsBefore: 0 }])
+    })
+
+    it('a kept tab nobody started (mounted behind, waiting for a size) says it at the first look, once, before its start', async () => {
+      H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
+      H.rect.width = 0; H.rect.height = 0
+      render(false)
+      await frames(6)
+      expect(shownTold).toEqual([])
+      show()
+      await frames(3)
+      expect(shownTold).toEqual([{ id: 's-1', spawnsBefore: 0 }])
+    })
+  })
+
   it('a view that takes over a running PTY (a remount) tells main nothing', async () => {
     H.spawned.add('s-1')
     mount()

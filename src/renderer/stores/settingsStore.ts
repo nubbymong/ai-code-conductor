@@ -310,7 +310,7 @@ export interface AppSettings {
   /** Sessions panel: the Quick Start section on the Running tab is collapsed.
    *  Absent = expanded. Persisted so the choice survives restarts. */
   quickStartCollapsed?: boolean
-  /** Sessions panel: the Remote Resumable section docked at the bottom of the
+  /** Sessions panel: the Left running section (it was Remote Resumable; the key keeps its name) docked at the bottom of the
    *  Running tab is collapsed. Absent = expanded. Persisted like Quick Start's,
    *  and read via resolveRemoteResumableCollapsed — never by comparing the
    *  field, so an older settings file with no value opens expanded. */
@@ -383,7 +383,8 @@ export interface AppSettings {
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
   /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
-   *  Slow for and Services was opened on, kept so a restart does not say them again. A cause is
+   *  Slow for and whose row of This week has been drawn (2.1.3-beta.42, #827: Services open in
+   *  Advanced; opening it in Simple sees none), kept so a restart does not say them again. A cause is
    *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
    *  seenOf and nextSeen). Absent = none seen. */
   servicesWeekSeen?: string[]

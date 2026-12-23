@@ -41,6 +41,24 @@
  * first frame. When focus returns the tint pulses again, and a pending meter
  * whose sweeps had ended does not sweep again (D58).
  *
+ * Part 3, the waiting part (#823, 2.1.3-beta.42): a wait is watched from another
+ * window, so its two loops (wt-run, wt-step) keep running while the window is
+ * shown without focus, with another window in front, and stop only when the page
+ * is hidden (the window minimised or hidden). A cover is mounted as the part
+ * draws it (a line and a column of digits, the app's own stylesheet), read
+ * focused, then without focus, then minimised (or hidden; where the page does not
+ * read hidden, as on the harness window that sits off every display, the mark
+ * is set by hand and the reading says so), then shown again. Each reading is
+ * shown red in the same run: v1's pause (every animation paused without focus)
+ * stops the loops without focus, and a rule that keeps them running puts them
+ * back while hidden. The processor time of the app's renderer and GPU processes
+ * over 5 seconds, with a cover up and with none, is recorded for the pull
+ * request (no budget: it is a reading).
+ *
+ * The two loops are named apart from the app's own endless animations (`wait` in
+ * `endless()`): parts 1 and 2 hold that nothing of the app runs for ever, and a
+ * wait that is on screen while they measure is the part doing what it should.
+ *
  * Readings go to MOTION_E2E_OUT when the job names it (else the test's output
  * folder), and each fact is printed as one `[window-motion]` line.
  *
@@ -228,7 +246,7 @@ async function closeHelperWindow(): Promise<void> {
 
 // ── What runs ───────────────────────────────────────────────────────────────
 
-interface Endless { app: string[]; cursorBlink: string[] }
+interface Endless { app: string[]; cursorBlink: string[]; wait: string[] }
 
 /** Every endless animation running on the page, named, in two lists: the
  *  app's own, and xterm's cursor blink. xterm's DOM renderer (where WebGL is
@@ -238,7 +256,7 @@ interface Endless { app: string[]; cursorBlink: string[] }
  *  (windowMotion.ts), and the frame budget counts it; anything else inside a
  *  terminal is the app's. */
 const endless = (): Promise<Endless> => ctx!.page.evaluate(() => {
-  const found = { app: [] as string[], cursorBlink: [] as string[] }
+  const found = { app: [] as string[], cursorBlink: [] as string[], wait: [] as string[] }
   for (const a of document.getAnimations()) {
     if (a.playState !== 'running' || a.effect?.getComputedTiming().iterations !== Infinity) continue
     const effect = a.effect as KeyframeEffect
@@ -247,7 +265,9 @@ const endless = (): Promise<Endless> => ctx!.page.evaluate(() => {
     const where = t ? `${t.tagName.toLowerCase()}.${[...t.classList].join('.')}` : '?'
     const label = `${name} on ${where}${effect.pseudoElement ?? ''}`
     const blink = !!t?.closest('.xterm') && /^blink_(bar|block|underline)_/.test(name)
-    ;(blink ? found.cursorBlink : found.app).push(label)
+    // The waiting part's two loops (windowMotion.ts WAIT_LOOPS): a wait on screen is not the app's own endless motion.
+    const wait = name === 'wt-run' || name === 'wt-step'
+    ;(wait ? found.wait : blink ? found.cursorBlink : found.app).push(label)
   }
   return found
 })
@@ -324,6 +344,48 @@ const probeEntry = (): Promise<number> => ctx!.page.evaluate(async () => {
   slot.remove()
   return opacity
 })
+
+/** The loops of the cover this spec mounts (#823): which run, which are paused. */
+const waitLoops = (): Promise<{ running: string[]; paused: string[] }> => ctx!.page.evaluate(() => {
+  const root = document.getElementById('motion-e2e-wait')
+  const all = root ? root.getAnimations({ subtree: true }) : []
+  const named = (a: Animation): string => (a as CSSAnimation).animationName ?? 'animation'
+  return { running: all.filter((a) => a.playState === 'running').map(named).sort(), paused: all.filter((a) => a.playState === 'paused').map(named).sort() }
+})
+
+/**
+ * A cover as the part draws it, in the app's own stylesheet: the line with its light, the late word's column of digits.
+ * The markup is a COPY of what components/ui/Waiting.tsx draws (its class names: wt-line, wt-light, wt-d), made by hand
+ * because the harness page cannot mount a component of the renderer. If the part renames one of those classes this spec
+ * keeps passing on a page that no longer looks like it: motion-census.test.ts reads the part's classes from the stylesheet
+ * and tests/unit/renderer/waiting.test.tsx holds the markup the part draws, so a rename fails there first.
+ * The hidden state is reached the same way when the harness window's page will not read hidden (it sits off every
+ * display): the mark is set by hand on the page and the reading says so.
+ */
+const mountCover = (): Promise<void> => ctx!.page.evaluate(() => {
+  document.getElementById('motion-e2e-wait')?.remove()
+  const cover = document.createElement('div')
+  cover.id = 'motion-e2e-wait'
+  cover.setAttribute('style', 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--color-base, #1e1e2e)')
+  cover.innerHTML = '<span class="wt-line" style="width:230px"><i class="wt-light"></i></span><span class="wt-d" style="width:20px"><i><b>0</b><b>1</b><b>2</b><b>3</b><b>4</b><b>5</b><b>6</b><b>7</b><b>8</b><b>9</b></i></span>'
+  document.body.appendChild(cover)
+})
+const unmountCover = (): Promise<void> => ctx!.page.evaluate(() => { document.getElementById('motion-e2e-wait')?.remove() })
+
+/** Processor seconds the app's processes used over `ms`, by kind (Electron's own metrics). */
+async function cpuOver(ms: number): Promise<Record<string, number>> {
+  const read = () => ctx!.app.evaluate(({ app }) => {
+    const sums: Record<string, number> = {}
+    for (const m of app.getAppMetrics()) sums[m.type] = (sums[m.type] ?? 0) + (m.cpu.cumulativeCPUUsage ?? 0)
+    return sums
+  })
+  const before = await read()
+  await ctx!.page.waitForTimeout(ms)
+  const after = await read()
+  const out: Record<string, number> = {}
+  for (const k of ['Browser', 'Tab', 'GPU']) out[k] = Math.round(((after[k] ?? 0) - (before[k] ?? 0)) * 1000) / 1000
+  return out
+}
 
 const V1_PAUSE = "html[data-window-motion='unfocused'] *, html[data-window-motion='unfocused'] *::before, html[data-window-motion='unfocused'] *::after { animation-play-state: paused; }"
 const CHIP_LOOP = '@keyframes motion-e2e-chip-loop { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } } [data-testid="working-badge"] { animation: motion-e2e-chip-loop 1.6s ease-in-out infinite; }'
@@ -482,5 +544,94 @@ test.describe('The window\'s motion (#555)', () => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('channels:attention', { sessionId, needsAttention: false })
     }, ASKING)
     await ctx!.page.evaluate(() => document.getElementById('motion-e2e-meter')?.remove())
+  })
+
+  test('part 3: a wait moves with another window in front and stops only when the window is hidden', async () => {
+    test.setTimeout(120_000)
+    await placeWindow()
+    await mountCover()
+    const BOTH = ['wt-run', 'wt-step']
+    try {
+      // Focused: the light runs along the line, the digits step.
+      const focus = await giveFocus()
+      expect(focusedState(focus.state), `the window could not be given focus: ${JSON.stringify(focus)}`).toBe(true)
+      const focused = await waitLoops()
+      record('wait focused', focused)
+      expect(focused.running, 'a wait runs both loops while the window has focus').toEqual(BOTH)
+
+      // Another window in front: the page has no focus and is still shown. The loops run.
+      const blur = await takeFocus()
+      record('wait blur', blur)
+      expect(blurredState(blur.state), `the window could not be shown without focus: ${JSON.stringify(blur)}`).toBe(true)
+      const blurred = await waitLoops()
+      const app = await endless()
+      record('wait without focus', { loops: blurred, waitAnimations: app.wait.length, appEndless: app.app })
+      expect(blurred.running, 'a wait keeps both loops with another window in front').toEqual(BOTH)
+      expect(app.wait.length, 'the page counts the part\'s loops apart from the app\'s own').toBeGreaterThanOrEqual(2)
+
+      // The check, red: v1's rule pauses every animation without focus, and the same reading sees the loops stop.
+      await mutant('motion-e2e-v1-wait', V1_PAUSE)
+      const underV1 = await waitLoops()
+      await mutant('motion-e2e-v1-wait', null)
+      record('wait under v1', underV1)
+      expect(underV1.running, 'under v1\'s pause the loops stop: the reading sees a pause').toEqual([])
+      expect(underV1.paused).toEqual(BOTH)
+
+      // Processor time with a cover up, and with none: a reading for the pull request, not a budget.
+      const coverUp = await cpuOver(5000)
+      await unmountCover()
+      const coverDown = await cpuOver(5000)
+      record('wait processor seconds in 5 s', { coverUp, coverDown, window: 'shown, without focus, eight working tabs' })
+      for (const v of [...Object.values(coverUp), ...Object.values(coverDown)]) expect(Number.isFinite(v)).toBe(true)
+      await mountCover()
+
+      // Hidden: the one state that stops them. The window is minimised, then hidden; where the page does not read
+      // hidden (the harness window sits off every display, and on the Windows runner neither call changed what the page
+      // reads: the first CI run recorded visible and unfocused after both), the mark is set by hand: the rule under
+      // test reads the mark, and the mapping from the page's visibility to the mark is held by window-motion.test.ts.
+      const win = await ctx!.app.browserWindow(ctx!.page)
+      await win.evaluate((w) => w.minimize())
+      let hidden = await waitForState((s) => s.visibility === 'hidden' && s.mark === 'hidden', 4000)
+      let how = 'minimize()'
+      if (hidden.mark !== 'hidden') {
+        await win.evaluate((w) => w.hide())
+        hidden = await waitForState((s) => s.visibility === 'hidden' && s.mark === 'hidden', 4000)
+        how = 'hide()'
+      }
+      if (hidden.mark !== 'hidden') {
+        await ctx!.page.evaluate(() => document.documentElement.setAttribute('data-window-motion', 'hidden'))
+        hidden = await pageState()
+        how = 'the page did not read hidden after minimize() or hide(): the mark set by hand'
+      }
+      record('wait hidden state', { how, state: hidden })
+      expect(hidden.mark, `the hidden mark could not be put on the page: ${JSON.stringify(hidden)}`).toBe('hidden')
+      const stopped = await waitLoops()
+      record('wait hidden', stopped)
+      expect(stopped.running, 'no loop of a wait runs while the window is hidden').toEqual([])
+      expect(stopped.paused, 'both loops are paused, not removed').toEqual(BOTH)
+
+      // The check, red: a rule that keeps them running puts them back while hidden.
+      await mutant('motion-e2e-hidden-off', "html[data-window-motion='hidden'] .wt-light, html[data-window-motion='hidden'] .wt-d i { animation-play-state: running !important; }")
+      const keptRunning = await waitLoops()
+      await mutant('motion-e2e-hidden-off', null)
+      record('wait hidden, rule off', keptRunning)
+      expect(keptRunning.running, 'the reading sees a loop that is kept running while hidden').toEqual(BOTH)
+
+      // Shown again: they run again.
+      await win.evaluate((w) => { if (w.isMinimized()) w.restore() })
+      await placeWindow()
+      const back = await giveFocus()
+      record('wait shown again', back)
+      expect(focusedState(back.state), `focus could not be given back: ${JSON.stringify(back)}`).toBe(true)
+      expect((await waitLoops()).running, 'the loops run again when the window is shown').toEqual(BOTH)
+    } finally {
+      await mutant('motion-e2e-v1-wait', null)
+      await mutant('motion-e2e-hidden-off', null)
+      await unmountCover()
+      try {
+        const win = await ctx!.app.browserWindow(ctx!.page)
+        await win.evaluate((w) => { if (w.isMinimized()) w.restore(); w.show() })
+      } catch { /* the app is already gone */ }
+    }
   })
 })

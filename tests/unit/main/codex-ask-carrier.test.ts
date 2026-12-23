@@ -94,15 +94,19 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { handOffAskQuestion, ASK_READY_WAIT_MS } = await import('../../../src/main/session-input')
+const { FIRST_COMMAND_WAIT_MS } = await import('../../../src/main/session-input/first-command')
 const { askConductorProjectDocMaxBytes } = await import('../../../src/main/help-workspace')
-const { IPC } = await import('../../../src/shared/ipc-channels')
+const { IPC, ptyPlanModeNoteChannel } = await import('../../../src/shared/ipc-channels')
 const { codexPromptKeeps } = await import('../../../src/shared/codex-screen')
 const screen = await import('../../../src/main/providers/codex/session-screen')
 type SpawnOpts = NonNullable<Parameters<typeof spawnPty>[2]>
 
 const fakeWin = {
   isDestroyed: () => false,
-  webContents: { send: (channel: string, payload: unknown) => { if (channel === IPC.ASK_CONDUCTOR_NOTICE) { h.sent.push({ channel, payload: payload as Record<string, unknown> }); h.events.push(`notice ${(payload as { kind: string }).kind}`) } } },
+  webContents: { send: (channel: string, payload: unknown) => {
+    if (channel === ptyPlanModeNoteChannel(SID)) h.events.push(`plan note ${String(payload)}`)
+    if (channel === IPC.ASK_CONDUCTOR_NOTICE) { h.sent.push({ channel, payload: payload as Record<string, unknown> }); h.events.push(`notice ${(payload as { kind: string }).kind}`) }
+  } },
 } as unknown as Parameters<typeof spawnPty>[0]
 const HOME = path.resolve(os.tmpdir(), 'ccc-ask-home')
 const launch = () => ({ lease: { release: vi.fn() }, executable: '/proven/codex', env: { CODEX_HOME: HOME }, sessionsDir: path.join(HOME, 'sessions'), home: HOME }) as unknown as SpawnOpts['codexLaunch']
@@ -148,6 +152,32 @@ beforeEach(() => {
   h.provider = fakeProvider()
 })
 
+// 2.1.3-beta.42: the launch builder is told the version of the program it
+// runs, on every system (the line of a session with nothing of the app's that
+// runs Codex embedded depends on it).
+describe('every local launch carries the version of the program it runs', () => {
+  it('[host] as the last check of that program read it, and none for one not checked', async () => {
+    const { noteCodexProven } = await import('../../../src/main/providers/codex/discovery')
+    // Off Windows, where no sandbox is read from the program: the version goes all the same.
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    try {
+      noteCodexProven({ state: 'found', executable: '/proven/codex', version: '0.179.0' } as never)
+      start()
+      expect((h.built[0].codexSandbox as { version?: string | null }).version).toBe('0.179.0')
+      killPty(SID)
+      noteCodexProven({ state: 'found', executable: '/another/codex', version: '0.179.0' } as never)
+      SID = `askc${String(++seq).padStart(20, '0')}`
+      start()
+      expect((h.built[1].codexSandbox as { version?: string | null }).version ?? null).toBeNull()
+      killPty(SID)
+    } finally {
+      noteCodexProven({ state: 'not-found' } as never)
+      Object.defineProperty(process, 'platform', platform)
+    }
+  })
+})
+
 describe('every Ask launch scopes the help folder\'s AGENTS.md', () => {
   it('[host] an Ask launch passes the byte bound of the AGENTS.md written there', () => {
     start({ isAsk: true })
@@ -165,6 +195,48 @@ describe('every Ask launch scopes the help folder\'s AGENTS.md', () => {
     start()
     expect(h.built[0]).not.toHaveProperty('askProjectDocMaxBytes')
     killPty(SID)
+  })
+})
+
+// 2.1.3-beta.42 (#853): Codex has no launch flag for Plan mode, so a Plan mode launch starts read-only and main types
+// its /plan at the first ready prompt, here as on another machine (session-input/first-command.ts).
+describe('a Plan mode launch here', () => {
+  const PLAN = { codexOptions: { permissionsPreset: 'plan' } } as const
+
+  it('[host] has /plan typed by main once the run is registered, at the first ready prompt, ahead of any opening question', async () => {
+    start({ ...PLAN, isAsk: true, askPrompt: 'how do I add an account?' })
+    expect(h.submits).toEqual([])
+    await tick(20)
+    expect(h.submits.map((x) => [x.sessionId, x.text])).toEqual([[SID, '/plan'], [SID, 'how do I add an account?']])
+    expect(h.submits[0].readyWaitMs).toBe(FIRST_COMMAND_WAIT_MS)
+    expect(h.events.filter((e) => e.startsWith('plan note'))).toEqual([])
+    killPty(SID)
+  })
+
+  it('[host] any other choice types nothing of its own', async () => {
+    start({ codexOptions: { permissionsPreset: 'read-only' } })
+    await tick(20)
+    expect(h.submits).toEqual([])
+    killPty(SID)
+  })
+
+  it('[host] not sent while the tab is still that run: the tab is told why', async () => {
+    h.submitAnswer = { delivered: false, reason: 'busy-timeout', why: 'starting' }
+    start(PLAN)
+    await tick(20)
+    expect(h.events.filter((e) => e.startsWith('plan note'))).toEqual(['plan note starting'])
+    killPty(SID)
+  })
+
+  it('[host] the run over before the answer: the tab is told nothing', async () => {
+    let answer: (v: Record<string, unknown>) => void = () => {}
+    h.submitAnswer = new Promise<Record<string, unknown>>((r) => { answer = r }) as unknown as Record<string, unknown>
+    start(PLAN)
+    await tick(20)
+    killPty(SID)
+    answer({ delivered: false, reason: 'busy-timeout' })
+    await tick(20)
+    expect(h.events.filter((e) => e.startsWith('plan note'))).toEqual([])
   })
 })
 
@@ -354,7 +426,17 @@ describe('end to end with the real pane: never typed into Codex\'s trust prompt'
   const TRUST = draw(['  Tip: New Build faster with Codex.', '', '  Do you trust the contents of this directory?', `${P} 1. Yes, continue`, '  Press enter to continue'])
   const composer = (text: string): string => draw(['  Tip: New Build faster with Codex.', '', text ? `${P} ${text}` : `${P} ${DIM('Ask Codex to do anything')}`, '', FOOTER])
 
-  it('[host] the question waits through the trust prompt and is typed at the ready composer, then submitted', async () => {
+  const QUESTION = 'how do I add an account?'
+  const PASTE_FROM = '\x1b[200~'
+  const PASTE_TO = '\x1b[201~'
+  const DELETE_KEY = '\x1b[3~'
+  // Whether a turn may run that the screen does not show is a fact of the
+  // system the session's Codex runs on: each case states it (read as the
+  // session's screen opens), whatever system runs the test.
+  it.each([
+    ['where no turn can go unseen: the text, then its Enter', 'linux', [QUESTION, '\r']],
+    ['where a turn may go unseen: typed with the turn\'s care', 'darwin', ['/', `\x7f${PASTE_FROM}${QUESTION}${PASTE_TO}`, `${DELETE_KEY}\r`]],
+  ] as const)('[host] the question waits through the trust prompt and is typed at the ready composer, %s', async (_name, system, writes) => {
     h.provider = {
       ...fakeProvider(),
       runScreen: { open: screen.openCodexScreen, feed: screen.feedCodexScreen, resize: screen.resizeCodexScreen, close: screen.closeCodexScreen, has: screen.hasCodexScreen, submit: screen.submitCodexText },
@@ -362,20 +444,33 @@ describe('end to end with the real pane: never typed into Codex\'s trust prompt'
     let typed = ''
     let trusted = false
     const emit = (d: string): void => { for (const cb of h.onData) cb(d) }
+    // A "/" command's popup stands in the footer's place.
+    const popup = (): string => draw(['  Tip: New Build faster with Codex.', '', `${P} /`, '  /model        choose what model and reasoning effort to use', '  /permissions  choose what Codex is allowed to do'])
+    const shown = (): string => (typed === '/' ? popup() : composer(typed))
+    /** One write as Codex takes it: Backspace, a paste, Delete and Enter, or plain text. */
+    const take = (data: string): void => {
+      let d = data
+      if (d.startsWith(DELETE_KEY)) d = d.slice(DELETE_KEY.length)
+      if (d === '\r') { typed = ''; return }
+      if (d.startsWith('\x7f')) { typed = typed.slice(0, -1); d = d.slice(1) }
+      typed += d.startsWith(PASTE_FROM) ? d.slice(PASTE_FROM.length, -PASTE_TO.length) : d
+    }
     h.onPtyWrite = (d) => {
       if (!trusted) return
-      if (d === '\r') { typed = ''; setTimeout(() => emit(composer('')), 20); return }
-      typed += d
-      setTimeout(() => emit(composer(typed)), 20)
+      take(d)
+      setTimeout(() => emit(shown()), 20)
     }
-    start({ isAsk: true, askPrompt: 'how do I add an account?' })
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: system, configurable: true })
+    try { start({ isAsk: true, askPrompt: QUESTION }) } finally { Object.defineProperty(process, 'platform', real) }
     emit(TRUST)
     await tick(900)
     expect(h.ptyWrites).toEqual([])
     trusted = true
     emit(composer(''))
-    for (let i = 0; i < 60 && !h.ptyWrites.includes('\r'); i++) await tick(100)
-    expect(h.ptyWrites).toEqual(['how do I add an account?', '\r'])
+    for (let i = 0; i < 60 && h.ptyWrites.length < writes.length; i++) await tick(100)
+    await tick(400)
+    expect(h.ptyWrites).toEqual(writes)
     killPty(SID)
   }, 20_000)
 })

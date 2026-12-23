@@ -67,6 +67,8 @@ import {
   PASTE_CHUNK_WAIT_MS,
   PASTE_NAME_RE,
   PASTE_PICTURE_MAX,
+  PICTURE_CAP,
+  PICTURE_NO_READER_WHYS,
   PROTO_VERSION,
   SCREEN_CAP,
   STATUS_CAP,
@@ -77,6 +79,7 @@ import {
   encodeJsonFrame,
   encodeRawFrame,
   endpointUid,
+  fileDoneFrame,
   helloAck,
   INBOX_CAP,
   INBOX_KEY_RE,
@@ -99,15 +102,19 @@ import {
   type HolderRecord,
   type InboxStateItem,
   type InboxTook,
+  type PictureNoReaderWhy,
   type ScreenRows,
   type StatusFrame,
 } from './protocol'
+import { PictureTurn, type PressClock, type PictureKey } from './picture-press'
 import { HELPER_STATUS_CAP, HELPER_STATUS_READ } from '../../shared/helper-status'
 import { HELPER_USAGE_CAP, HELPER_USAGE_READ } from '../../shared/helper-usage'
+import { HELPER_LIMITS_CAP, HELPER_LIMITS_READ } from '../../shared/helper-limits'
 
 /** A refusal or failure, with the protocol's code when the holder named one. */
 export class HolderError extends Error {
-  constructor(readonly code: string, message: string) {
+  /** `why`: the closed word a `no-reader` answer carries (lane MACP41); never the holder's own text. */
+  constructor(readonly code: string, message: string, readonly why?: PictureNoReaderWhy) {
     super(message)
   }
 }
@@ -130,7 +137,7 @@ export interface ConnectionOptions {
    *  declares, SessionProvider.heldHookKinds; a session whose CLI runs the
    *  hook mode from its own environment declares them in its launch too, as
    *  `hookKinds`): only an event of one of these is reported. Absent: the
-   *  nine (HELPER_HOOK_KINDS). */
+   *  holder's defaults (HELPER_HOOK_KINDS). */
   hookKinds?: readonly string[]
   /** This connection carries the session's tool streams: `mcp` is acked when
    *  the holder offers it. The manager sets it only when the app gives it the
@@ -331,6 +338,12 @@ export function unixEndpointFolderProblem(endpoint: string): string | null {
   return null
 }
 
+/** The closed word a `no-reader` answer carries (lane MACP41); any other answer, and any other word, carries none. */
+function noReaderWhy(m: Json): PictureNoReaderWhy | undefined {
+  if (m.code !== 'no-reader') return undefined
+  return PICTURE_NO_READER_WHYS.find((w) => w === m.why)
+}
+
 /** Let go of a stream the hello was refused on: what it reports after this is not news. */
 function drop(stream: Duplex): void {
   stream.on('error', () => { /* already let go */ })
@@ -416,6 +429,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   /** True when this connection acked `paste`: the holder offered it and the
    *  connection asked for it. Only then may it send a picture (putFile). */
   readonly paste: boolean
+  /** True when the holder offers `picture` (helper 0.5.0; lane MACP41): its `file.stored` means the
+   *  picture is where the assistant reads it, and it takes `file.done`. Nothing is acked for it. */
+  readonly picture: boolean
   /** True when this connection acked `sudo`: the holder offered it and the
    *  connection asked for it. Only then are sudo asks reported, and answered. */
   readonly sudo: boolean
@@ -434,6 +450,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  read-only request and nothing else (section 15, "The usage read").
    *  Only then may readUsage() ask. */
   readonly usage: boolean
+  /** 2.1.3-beta.42 (PARI42 PR 8): true when the holder offered `limits` (helper 0.5.0): it is acked then, on every connection,
+   *  since it allows one read-only request and nothing else (section 15, "The limits read"). Only then may readLimits() ask. */
+  readonly limits: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -451,6 +470,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   private readonly replyTimeoutMs: number
   /** Typed input not sent yet: it waits for a pong, or to be sent again. */
   private unsent: Buffer[] = []
+  /** The frames that are a picture's paste key, with the picture's turn each belongs to (a press,
+   *  picture-press.ts). Never a typed byte: a key is dropped with its connection, not carried. */
+  private readonly pressKeys = new Map<Buffer, PictureTurn>()
   /** Typed input sent since the last ping went: what its pong accounts for. */
   private window: Buffer[] = []
   /** Raw frames, and their bytes, sent since the last ping went: typed input
@@ -487,10 +509,12 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.title = this.screen && opts.title === true && hello.caps.includes(TITLE_CAP)
     this.status = opts.status === true && hello.caps.includes(STATUS_CAP)
     this.paste = opts.paste === true && hello.caps.includes(PASTE_CAP)
+    this.picture = this.paste && hello.caps.includes(PICTURE_CAP)
     this.sudo = opts.sudo === true && hello.caps.includes(SUDO_CAP)
     this.inbox = opts.inbox === true && hello.caps.includes(INBOX_CAP)
     this.health = hello.caps.includes(HELPER_STATUS_CAP)
     this.usage = hello.caps.includes(HELPER_USAGE_CAP)
+    this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
@@ -504,6 +528,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (this.health) ack.caps.push(HELPER_STATUS_CAP)
     // `usage` after it, the same way (helper 0.4.0).
     if (this.usage) ack.caps.push(HELPER_USAGE_CAP)
+    // `limits` last, the same way (helper 0.5.0).
+    if (this.limits) ack.caps.push(HELPER_LIMITS_CAP)
     stream.write(encodeJsonFrame(ack))
     openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
@@ -693,6 +719,19 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   }
 
   /**
+   * 2.1.3-beta.42 (PARI42 PR 8; section 15, "The limits read"): one `limits.read` of the file `file` under the home folder, on
+   * a connection that acked `limits`. Resolves the holder's reply as it came and its size in bytes, unread: the caller reads
+   * it strictly (shared/helper-limits.ts readLimitsReport). Rejects with nothing sent on a connection that did not ack it, and
+   * as request() rejects.
+   */
+  async readLimits(file: string): Promise<{ reply: Json; size: number }> {
+    if (!this.limits) throw new HolderError('unknown-type', 'this connection did not ack limits')
+    let size = 0
+    const reply = await this.request({ t: HELPER_LIMITS_READ, file }, (_m, s) => { size = s })
+    return { reply, size }
+  }
+
+  /**
    * 2.1.3-beta.21 (ADR-032; section 15, capability `paste`): one picture into
    * the session's own `paste/` folder on the holder's machine, for its CLI's
    * own clipboard paste there. `file.put` {id, name, size, sha256} first, and
@@ -722,6 +761,30 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    * the picture waits for no more turns.
    */
   async putFile(name: string, bytes: Buffer): Promise<{ sha256: string }> {
+    const { sha256 } = await this.putWithId(name, bytes)
+    return { sha256 }
+  }
+
+  /**
+   * putFile, for a picture whose turn the app keeps (lane MACP41, stage 2): the answer also carries
+   * the number of the `file.put` and the one-use press of its paste key (picture-press.ts), tied to
+   * this connection, whose 15 s window runs from the holder's `file.stored`. `current` says the tab
+   * still uses this connection; the clock is passed in.
+   */
+  async putPicture(name: string, bytes: Buffer, opts: { current: () => boolean; clock?: PressClock }): Promise<{ sha256: string; put: number; press: PictureKey }> {
+    const { sha256, id } = await this.putWithId(name, bytes)
+    const turn = new PictureTurn({
+      isOpen: () => !this.closed,
+      isCurrent: opts.current,
+      enqueue: (chunk, t) => this.queueKey(chunk, t),
+      withdraw: (chunk) => this.withdrawKey(chunk),
+      offersDone: () => this.picture,
+      sendDone: (put) => this.sendFileDone(put),
+    }, id, opts.clock)
+    return { sha256, put: id, press: turn }
+  }
+
+  private async putWithId(name: string, bytes: Buffer): Promise<{ sha256: string; id: number }> {
     if (this.closed) throw new HolderError('io', 'the connection is closed')
     if (!this.paste) throw new HolderError('unknown-type', 'this connection did not ack paste')
     if (!PASTE_NAME_RE.test(name)) throw new HolderError('bad-field', 'a picture is named paste-<n>.png or paste-<n>.jpg, <n> 1 to 9 digits with no leading zero')
@@ -750,7 +813,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       }
       await this.pongAfterNow(unanswered)
       // Refused (or the connection went): no byte is sent, and the refusal is the answer.
-      if (!unanswered()) return this.stored(await replied, sha256)
+      if (!unanswered()) return { sha256: this.stored(await replied, sha256).sha256, id }
       this.rearm(id, 'file.put', wait)
       for (let at = 0; at < bytes.length; at += RAW_MAX) {
         // Paced as typed input is (section 15): no chunk while a ping waits
@@ -780,9 +843,34 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         if (!more) await this.drained()
         this.rearm(id, 'file.put', wait)
       }
-      return this.stored(await replied, sha256)
+      return { sha256: this.stored(await replied, sha256).sha256, id }
     } finally {
       this.putting = false
+    }
+  }
+
+  /** A picture's paste key: one frame in the input queue, behind what was typed, paced by the pings
+   *  as typed input is. The connection tells its turn when it is written, sent back, or dropped. */
+  private queueKey(chunk: Buffer, turn: PictureTurn): void {
+    if (this.closed) { turn.closed(); return }
+    this.pressKeys.set(chunk, turn)
+    this.unsent.push(chunk)
+    this.pump()
+  }
+
+  /** Take a key's frame out of the queue for good (it is never sent again, nor carried). */
+  private withdrawKey(chunk: Buffer): void {
+    this.pressKeys.delete(chunk)
+    const at = this.unsent.indexOf(chunk)
+    if (at >= 0) this.unsent.splice(at, 1)
+  }
+
+  private sendFileDone(put: number): void {
+    if (this.closed) return
+    try {
+      this.stream.write(encodeJsonFrame(fileDoneFrame(put)))
+    } catch {
+      this.close()
     }
   }
 
@@ -876,8 +964,11 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    * not answered for by then is not in it, so nothing is ever typed twice.
    */
   takeUnsent(): Buffer[] {
-    const out = this.unsent
+    // A picture's paste key is never carried to the next connection: a key that arrives late pastes
+    // somebody else's picture. It is dropped with this connection (its press says so).
+    const out = this.unsent.filter((b) => !this.pressKeys.has(b))
     this.unsent = []
+    for (const [chunk, turn] of this.pressKeys) { this.pressKeys.delete(chunk); turn.closed() }
     return out
   }
 
@@ -971,6 +1062,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   private pump(): void {
     while (!this.closed && !this.ping && this.resendTimer === undefined && this.unsent.length > 0) {
       const chunk = this.unsent.shift()!
+      const key = this.pressKeys.get(chunk)
+      // A key whose press says no (the window is over, the door answered, the tab moved on) is not written.
+      if (key && !key.mayWrite()) { this.pressKeys.delete(chunk); continue }
       try {
         this.stream.write(encodeRawFrame(chunk))
       } catch {
@@ -979,6 +1073,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         return
       }
       this.window.push(chunk)
+      key?.written()
       this.counted(chunk.length)
     }
   }
@@ -1021,13 +1116,24 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.ping = null
     const refused = Math.min(this.busySincePong, ping.frames.length)
     this.busySincePong = 0
+    // The frames this pong counts as taken are done with: a picture's key among them is forgotten, not
+    // held to the close (one entry for every paste of a long session). A key sent back stays for its resend.
+    for (const taken of ping.frames.slice(0, ping.frames.length - refused)) this.pressKeys.delete(taken)
     this.wakePongWaiters()
     if (refused === 0) {
       this.resendWait = 0
       this.pump()
       return
     }
-    this.unsent.unshift(...ping.frames.slice(ping.frames.length - refused))
+    // A key the holder did not take goes back only if its press still wants it (sentBack); else it is dropped.
+    const back = ping.frames.slice(ping.frames.length - refused).filter((f) => {
+      const key = this.pressKeys.get(f)
+      if (!key) return true
+      if (key.sentBack()) return true
+      this.pressKeys.delete(f)
+      return false
+    })
+    this.unsent.unshift(...back)
     this.resendWait = Math.min(RESEND_WAIT_MAX_MS, Math.max(RESEND_WAIT_MIN_MS, this.resendWait * 2))
     this.resendTimer = setTimeout(() => {
       this.resendTimer = undefined
@@ -1098,6 +1204,13 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.mcpStreams.clear()
     this.mcpEnded.clear()
     this.mcpCalls.clear()
+    // A picture's key waiting in the queue dies with the connection (never carried: takeUnsent skips it).
+    for (const [chunk, turn] of [...this.pressKeys]) {
+      turn.closed()
+      const at = this.unsent.indexOf(chunk)
+      if (at >= 0) this.unsent.splice(at, 1)
+    }
+    this.pressKeys.clear()
     this.wakePongWaiters()
     this.emit('close')
   }
@@ -1192,7 +1305,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         this.waiting.delete(re)
         clearTimeout(w.timer)
         if (m.t === 'error') {
-          w.reject(new HolderError(String(m.code ?? 'internal'), String(m.text ?? '')))
+          w.reject(new HolderError(String(m.code ?? 'internal'), String(m.text ?? ''), noReaderWhy(m)))
         } else {
           try { w.onReply?.(m, f.size) } catch { /* the caller's own */ }
           w.resolve(m)

@@ -26,7 +26,7 @@
  * - logs-head.png, logs-conversation-more.png and logs-more.png (PR 3): the head with Resume (the one brand button,
  *   on the config the conversation last ran on, a saved config of this app) and its Export menu open; the open
  *   conversation's More (Rename, Open project folder, Open in Tokenomics, a rule, Delete); the page's More (Export
- *   all, Logging settings, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
+ *   all, Transcripts settings, a rule, Delete all). Nothing is pressed that does something: the channels of the actions answer a made-up
  *   target, and the menus are shot open and closed again.
  *
  * - logs-resume-off.png, logs-resume-start.png and logs-rename.png (PR 3, the same test): the head of a live conversation with
@@ -40,6 +40,10 @@
  *   for 90 days, which asks first (the count, Export first, Delete, Cancel; focus is on Cancel), shot with the dialog open, and
  *   closed again with Escape with nothing saved; then Reclaim space with no room for it, shot with its word. Nothing that
  *   deletes anything is pressed: the sizes, and the answer that there is no room, are made up.
+ *
+ * - busy-order (2.1.3-beta.42, WAIT42 PR 4, the last test, in an app of its own under the e2e gate): a job of the
+ *   Transcripts process says busy before its long call, and main hears it while the call still runs (no shot; its
+ *   readings only). See the test's own head.
  *
  * Every shot is at rest: the pointer is moved off everything and the focus is
  * off the rows, so no hover or focus fill is in it.
@@ -273,8 +277,6 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     test.setTimeout(150_000)
     fs.mkdirSync(OUT, { recursive: true })
     ctx = await launchIsolatedApp({ seedExtra: seedConfig })
-    // Whatever the boot left open (a notice, a tour step), closed.
-    for (let i = 0; i < 3; i++) { await page().keyboard.press('Escape'); await page().waitForTimeout(200) }
     await takeOver()
     await size(1440, 900)
     await page().locator('aside [data-tour="nav-logs"]').click()
@@ -523,12 +525,12 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       await page().screenshot({ path: path.join(OUT, 'logs-conversation-more.png') })
       await page().keyboard.press('Escape')
       await expect(conversationMenu).toHaveCount(0)
-      // The page's More: Export all, Logging settings, a rule, Delete all
+      // The page's More: Export all, Transcripts settings, a rule, Delete all
       await page().locator('[data-testid="logs-more"]').click()
       const pageMenu = page().locator('[data-testid="logs-menu"]')
       await expect(pageMenu).toBeVisible()
       expect(await pageMenu.locator('[role="menuitem"], [role="separator"]').evaluateAll((els) => els.map((e) => (e.getAttribute('role') === 'separator' ? '---' : e.textContent?.trim())))).toEqual(
-        ['Export all', 'Logging settings', '---', 'Delete all'],
+        ['Export all', 'Transcripts settings', '---', 'Delete all'],
       )
       await page().mouse.move(2, 2)
       await page().waitForTimeout(500)
@@ -601,11 +603,11 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
       ipcMain.removeHandler('logs2:storage')
       ipcMain.handle('logs2:storage', () => s)
     }, STORAGE)
-    // The page's More, Logging settings: Settings opens on General with the group scrolled into view.
+    // The page's More, Transcripts settings: Settings opens on General with the group scrolled into view.
     await page().locator('aside [data-tour="nav-logs"]').click()
     await expect(page().locator('[data-testid="page-tab"][data-page="logs"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
     await page().locator('[data-testid="logs-more"]').click()
-    await page().locator('[data-testid="logs-menu"] [role="menuitem"]', { hasText: 'Logging settings' }).click()
+    await page().locator('[data-testid="logs-menu"] [role="menuitem"]', { hasText: 'Transcripts settings' }).click()
     await expect(page().locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]')).toBeVisible({ timeout: 15_000 })
     const section = page().locator('[data-testid="settings-logs"]')
     // (0.95, not 1: the runner drew it with 0.9992 of its height in view, a pixel under a sticky edge)
@@ -614,7 +616,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     expect(top, 'the group was scrolled to, not left where the page puts it').toBeLessThan(450)
     // After Sentinel; the words of each row; the switches on; Forever; the size as it reads it.
     await expect(page().locator('[data-testid="settings-sentinel"] + [data-testid="settings-logs"]')).toHaveCount(1)
-    await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Logging')
+    await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Indexing')
     // An Index row for each assistant in use: this app's one config is for the first assistant, so the others have none.
     const [first, ...others] = PROVIDER_IDS
     await expect(section.locator(`[data-testid="settings-logs-row-${first}"]`)).toHaveText(`Index ${PROVIDER_NAMES[first]}`)
@@ -662,5 +664,67 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await atRest()
     await section.screenshot({ path: path.join(OUT, 'settings-logs-noroom.png') })
     record('settings-logs', { top, size: formatPictureBytes(STORAGE.bytes) })
+  })
+})
+
+/**
+ * WAIT42 PR 4 (#823): a job's busy reaches main while the job's own synchronous call still holds the Transcripts process,
+ * through the pipe that ships (Electron's utility process, fork-transcripts-worker.ts), in the built app. Its own app,
+ * started under the e2e gate (CCC_E2E_WATCHDOG=1 with the e2e data folder, an app that is not packaged), so main has the
+ * hook index.ts sets only then; the page is not touched.
+ *
+ * The process is asked to hold itself for HOLD_MS in ONE synchronous call behind the same job helper as every long call of
+ * the index (worker-job.ts: busy, the call, done), started on its next turn as a timer's job is, so that no question of
+ * main's is open meanwhile and only the busy keeps the ask from naming it. Main stamps when busy and done arrived; the
+ * process stamps when its call began and ended; both are Date.now() on the one machine. Judged:
+ * - busy arrived while the call still ran, at least a second before it ended (it is posted just before the call);
+ * - done arrived after the call ended;
+ * - during a hold longer than the ask's slowest naming (a ping 30 s after the last word, two 5 s misses: 40 s), main sent
+ *   no ping and never named the process silent, and the row listens after it.
+ * The readings are printed as one `[logs-page] busy-order` line and kept in logs-readings.json.
+ *
+ * Windows only: the proof through the utility process pipe is made on the Windows runner alone. The Snap e2e job, the one job
+ * that runs this spec, has one runner (windows-2025) and no input of the workflow runs the spec on macOS or Linux, and no CI
+ * plumbing was added for them. The order itself (busy before the call, done after it, also when the call throws, no ping while
+ * busy holds) is proved on every system by worker-job.test.ts and transcripts-worker-answers.test.ts, which the Windows, Ubuntu
+ * and macOS test jobs run; what this test adds, the pipe, rests on the same Electron on the other two systems and is unproved there.
+ */
+test.describe('Transcripts: a job says busy before its long call, and main hears it while the call runs (WAIT42 PR 4)', () => {
+  test.skip(process.platform !== 'win32', 'the pipe proof runs on the Windows runner of the Snap e2e job only; the unit tests prove the order on every system')
+  const HOLD_MS = 50_000
+
+  test('the busy of a 50 s synchronous call reaches main while the call runs; no ping, no silence, the row listening', async () => {
+    test.setTimeout(180_000)
+    const own = await launchIsolatedApp({ env: () => ({ CCC_E2E_WATCHDOG: '1' }) })
+    try {
+      type Hold = { askedAt: number; busyAt: number | null; doneAt: number | null; pings: number; silences: number; startedAt: number | null; endedAt: number | null; answeredAt: number; state: string }
+      // The process answers once it has opened its index (a question before that is refused at once): ask until it takes it.
+      let r: Hold | { error: string } = { error: 'not asked' }
+      const until = Date.now() + 60_000
+      while (Date.now() < until) {
+        r = await own.app.evaluate(async (_electron, ms) => {
+          const hold = (globalThis as Record<string, unknown>).__cccTranscriptsHoldForTest as ((n: number) => Promise<unknown>) | undefined
+          if (typeof hold !== 'function') return { error: 'no hook: the e2e gate is not on' }
+          try { return await hold(ms) } catch (e) { return { error: String((e as Error)?.message ?? e) } }
+        }, HOLD_MS) as Hold | { error: string }
+        if (!('error' in r) || /no hook/.test(r.error)) break
+        await new Promise((res) => setTimeout(res, 1_000))
+      }
+      if ('error' in r) throw new Error(`the hold was not taken: ${r.error}`)
+      const lead = r.busyAt !== null && r.endedAt !== null ? r.endedAt - r.busyAt : null
+      record('busy-order', { holdMs: HOLD_MS, ...r, busyLeadMs: lead, busyAfterStartMs: r.busyAt !== null && r.startedAt !== null ? r.busyAt - r.startedAt : null })
+      expect(r.startedAt, 'the process stamped the start of its call').not.toBeNull()
+      expect(r.endedAt, 'the process stamped the end of its call').not.toBeNull()
+      expect(r.endedAt! - r.startedAt!, 'the call held the process for the whole hold').toBeGreaterThanOrEqual(HOLD_MS)
+      expect(r.busyAt, 'busy reached main').not.toBeNull()
+      expect(lead!, 'busy reached main at least a second before the call ended').toBeGreaterThanOrEqual(1_000)
+      expect(r.doneAt, 'done reached main').not.toBeNull()
+      expect(r.doneAt!, 'done reached main after the call ended').toBeGreaterThanOrEqual(r.endedAt! - 50)
+      expect(r.pings, 'no ping went while the job said it was busy').toBe(0)
+      expect(r.silences, 'the working process was never named not answering').toBe(0)
+      expect(r.state).toBe('listening')
+    } finally {
+      await closeIsolatedApp(own)
+    }
   })
 })

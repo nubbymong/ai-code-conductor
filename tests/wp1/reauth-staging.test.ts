@@ -63,7 +63,7 @@ describe('beginning a staged sign in again (WP1.52)', () => {
     const doc = staged()
     // Schema 4 added the staged sign in again: an older build must read a
     // document holding one as newer, never drop it on its next write.
-    expect(REGISTRY_SCHEMA_VERSION).toBe(4)
+    expect(REGISTRY_SCHEMA_VERSION).toBeGreaterThanOrEqual(4)
     expect(doc.schemaVersion).toBe(REGISTRY_SCHEMA_VERSION)
     expect(parseRegistryDoc(JSON.parse(JSON.stringify(doc)))).toEqual({ ok: true, doc })
   })

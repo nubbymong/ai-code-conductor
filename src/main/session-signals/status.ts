@@ -11,8 +11,11 @@ import { tryGetProvider } from '../providers'
 import { sentinelObserve } from '../sentinel/index'
 import { isBackgroundContext } from '../background-context'
 import { logWarn } from '../debug-logger'
-import { helperFrameBuckets } from '../usage/remote-tab-usage'
-import type { StatuslineData } from '../../shared/types'
+import { hold } from '../sessions/release-table'
+import { EXTRA_USAGE_OFF, helperFrameBuckets } from '../usage/remote-tab-usage'
+import { windowsAgainstHeld, windowsDrawn } from '../usage/reset-agreement'
+import { withWindowTime } from '../../shared/usage-labels'
+import type { RateLimitExtra, StatuslineData } from '../../shared/types'
 import type { UsageBucket } from '../../shared/usage-types'
 
 /**
@@ -38,6 +41,100 @@ export function statuslineUsageOf(data: StatuslineData): UsageBucket[] {
   })
   const missing = own.filter((b) => !used.has(b.key))
   return missing.length > 0 ? [...missing, ...out] : out
+}
+
+/** What the status line script last read for one local session: the windows it
+ *  read, its extra usage with them, and the time the status that carried them
+ *  came (PARI42 D24). */
+interface LocalRead { at: number; buckets: UsageBucket[]; extra?: RateLimitExtra }
+
+/** The last read of each tab, held under the release table's 'keptRead' row: it goes when the tab's run ends. */
+const localReads = new Map<string, LocalRead>()
+/** The row's one release: the tab's read is let go of. */
+const forgetKeptRead = (tabId: string): void => { localReads.delete(tabId) }
+/** The kept reads, for the teardown ledger. */
+export const localReadsForTest = (): ReadonlyMap<string, LocalRead> => localReads
+
+/**
+ * A local status that carries the session's own windows and no read of the
+ * script's (its usage read paused, failed or timed out, which Claude Code's
+ * own figures do not wait for) is drawn over the last read the session had,
+ * each window with the time of the status that carried it (readingAt), so the
+ * limit by model says how old it is and the live figures are laid over what
+ * the read has of the same windows (withLocalWindowsDrawn). A read that came
+ * empty clears what was kept. Only what is drawn: the filing is not changed.
+ */
+function withKeptRead(data: StatuslineData, now: number): StatuslineData {
+  if (!data.sessionId) return data
+  if (Array.isArray(data.usageBuckets)) {
+    localReads.delete(data.sessionId)
+    if (data.usageBuckets.length > 0) {
+      localReads.set(data.sessionId, { at: now, buckets: data.usageBuckets as UsageBucket[], ...(data.rateLimitExtra ? { extra: data.rateLimitExtra } : {}) })
+      hold(data.sessionId, 'keptRead', forgetKeptRead)
+    }
+    return data
+  }
+  const kept = localReads.get(data.sessionId)
+  if (!kept || helperFrameBuckets(data).length === 0) return data
+  // Each window of the read keeps the time of its own, else the time of the status that carried the read (usage-labels.ts withWindowTime).
+  const timed = kept.buckets.map((b) => withWindowTime(b, kept.at))
+  // Its extra usage comes back with it and the time of that read, unless this status has its own.
+  const extra = data.rateLimitExtra === undefined && kept.extra ? { rateLimitExtra: kept.extra, rateLimitExtraAt: kept.at } : {}
+  return { ...data, usageBuckets: timed as StatuslineData['usageBuckets'], ...extra }
+}
+
+/**
+ * What a LOCAL tab's strip draws of the windows its status carries
+ * (PARI42 D24): the strip draws the windows the status line script read first
+ * and its own figures (Claude Code's own 5-hour and weekly ones, live) only
+ * without any, so a read taken hours before hid the live figure. For the
+ * windows whose keys are in both, usage/reset-agreement.ts windowsDrawn decides
+ * (the higher percent of one window; a read the live windows contradict is
+ * another account's, so the live two stand alone); a live figure with no reset
+ * of its own takes the read window's, as the filing does (statuslineUsageOf).
+ * A read the live windows contradict has its extra usage switched off with the
+ * rest of it.
+ * Windows with no key in common are left as they came: a provider whose limits
+ * have other keys than these two is untouched, by key and not by name. Once one
+ * key is shared, a live figure the read has no window for is drawn as well. The
+ * session's own windows stand first, the 5-hour before the weekly, then the read's
+ * others in the read's order; the same payload comes back when nothing changed.
+ * Only what is drawn: the filing (statuslineUsageOf) is not changed.
+ */
+export function withLocalWindowsDrawn(data: StatuslineData, now: number): StatuslineData {
+  const read = Array.isArray(data.usageBuckets) ? (data.usageBuckets as UsageBucket[]) : []
+  if (read.length === 0) return data
+  const own = helperFrameBuckets(data)
+  const wasOf = (key: string) => read.find((b) => b && typeof b === 'object' && b.key === key)
+  // Windows with no key in common: left as they came.
+  if (!own.some((o) => wasOf(o.key))) return data
+  // Once one is shared, both live windows are handed over: one the read does not
+  // have stands as it is, and the read's other windows stay beside them.
+  const live: UsageBucket[] = own.map((o) => {
+    const was = wasOf(o.key)
+    if (!was) return o
+    const resetsAt = o.resetsAt || was.resetsAt
+    const timed = typeof was.readingAt === 'number' || was.timeUnknown === true
+    // The same window at the same figure, the read with no time of its own: the read's own object, so a tie changes nothing.
+    if (!timed && o.percent === was.percent && resetsAt === was.resetsAt) return was
+    // The live figure is as current as the status: it takes nothing of the time of the read it stands in for.
+    const { readingAt: _at, timeUnknown: _unknown, ...rest } = was
+    return { ...rest, percent: o.percent, resetsAt }
+  })
+  const another = windowsAgainstHeld(live, read, now) === 'contradicts'
+  const kept = windowsDrawn(live, [read], now)
+  // Nothing changed: every window of the read stands as it came (the list keeps the order the read had).
+  if (!another && kept.length === read.length && kept.every((b) => read.includes(b))) return data
+  // The session's own windows first (the 5-hour before the weekly, as helperFrameBuckets lists them), then the read's others in its order.
+  const ownAt = (b: UsageBucket) => own.findIndex((o) => o.key === b.key)
+  const readAt = (b: UsageBucket) => read.findIndex((r) => r && r.key === b.key)
+  const out = [
+    ...kept.filter((b) => ownAt(b) >= 0).sort((a, b) => ownAt(a) - ownAt(b)),
+    ...kept.filter((b) => ownAt(b) < 0).sort((a, b) => readAt(a) - readAt(b)),
+  ]
+  // Another account's read: its extra usage is not this session's.
+  const extra = another ? { rateLimitExtra: { ...EXTRA_USAGE_OFF }, rateLimitExtraAt: undefined } : {}
+  return { ...data, usageBuckets: out as StatuslineData['usageBuckets'], ...extra }
 }
 
 /** The two steps before the sinks, whose throw is logged once per run, not
@@ -91,7 +188,8 @@ export interface DeliverStatusOptions {
    *  statusline-watcher.ts joins from what main already holds. They go to the
    *  strip, never to the usage sink, which would file main's own reading back
    *  as the tab's live one. The tab's own windows reach its account through
-   *  noteHelperReading and recordHelperTabUsage instead. */
+   *  fileHelperWindows (session-signals/helper-status.ts) and
+   *  recordHelperTabUsage instead. */
   usageIsThisComputers?: boolean
 }
 
@@ -122,6 +220,12 @@ export function deliverStatus(data: StatuslineData, getWindow: (() => BrowserWin
     delete forDisplay.model
     delete forDisplay.modelId
     delete forDisplay.effortLevel
+  }
+  // A local tab's windows as the strip draws them (PARI42 D24); a helper tab's
+  // are joined in helper-status.ts from its own windows and the reading held.
+  if (!opts.usageIsThisComputers) {
+    const now = Date.now()
+    forDisplay = withLocalWindowsDrawn(withKeptRead(forDisplay, now), now)
   }
   // The window send and the provider's step are guarded as the three sinks
   // below are, each on its own: a window torn down between

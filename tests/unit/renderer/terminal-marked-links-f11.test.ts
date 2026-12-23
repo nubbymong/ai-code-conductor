@@ -146,11 +146,28 @@ describe('a marked link whose text is another address, clicked in the real termi
     expect(r.asked).toEqual([])
   })
 
-  it('a non-https marked target: opens nothing', async () => {
-    const r = await clicks([`Visit:\r\n\x1b]8;;http://claude.ai/x\x07http://claude.ai/x\x1b]8;;\x07\r\n`], 120, [{ row: 1, col: 5 }])
-    expect(r.opened).toEqual([[]])
+  it('a marked target that is neither http nor https: opens nothing, asks nothing', async () => {
+    for (const target of ['file:///C:/Windows/system32/calc.exe', 'javascript:alert(1)', 'ms-msdt:/id']) {
+      const r = await clicks([`Visit:\r\n\x1b]8;;${target}\x07${target}\x1b]8;;\x07\r\n`], 120, [{ row: 1, col: 5 }])
+      expect(r.opened, target).toEqual([[]])
+      expect(r.asked, target).toEqual([])
+      expect(r.windowOpened, target).toBe(0)
+    }
+  })
+
+  it('a marked http target whose text shows it: opens through the door (MACU42 pull request 1)', async () => {
+    const r = await clicks([`Visit:\r\n\x1b]8;;http://localhost:3000/\x07http://localhost:3000\x1b]8;;\x07\r\n`], 120, [{ row: 1, col: 5 }])
+    expect(r.opened).toEqual([['http://localhost:3000/']])
     expect(r.asked).toEqual([])
     expect(r.windowOpened).toBe(0)
+  })
+
+  it('a marked http target whose text shows another address (a change of scheme only too): opens nothing', async () => {
+    for (const [shown, target] of [['http://localhost:3000', 'http://example.org/steal'], ['https://localhost:3000/', 'http://localhost:3000/']]) {
+      const r = await clicks([`Visit:\r\n\x1b]8;;${target}\x07${shown}\x1b]8;;\x07\r\n`], 120, [{ row: 1, col: 5 }])
+      expect(r.opened, target).toEqual([[]])
+      expect(r.asked, target).toEqual([])
+    }
   })
 
   it('an honest one beside it still opens', async () => {

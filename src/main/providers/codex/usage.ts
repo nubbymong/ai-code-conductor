@@ -64,8 +64,8 @@ import fsp from 'node:fs/promises'
 import fs from 'node:fs'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import { planLabelFor } from '../../../shared/usage-types'
-import type { ProviderUsageOperations, RealmRef, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
-import { creditsShowAFigure, mergeRolloutRateLimits, readingToBuckets, zonedTimeMs } from './rate-limits'
+import type { ProviderUsageOperations, RealmRef, TabUsageSession, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
+import { creditsShowAFigure, mergeAllowanceReadings, mergeRolloutRateLimits, readingToBuckets, zonedTimeMs } from './rate-limits'
 import { classifyCodexVersion } from './cli-contract'
 import { findCodexRollout } from './rollout-lookup'
 import type { CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
@@ -1076,6 +1076,22 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
       const dir = await shared(locating, realmKey(realm), () => locate(realm), null)
       if (!dir) return { ok: false }
       return { ok: true, reading: toUsageReading(deps.live.get(dir)) }
+    },
+    // 2.1.3-beta.42 (PARI42 PR 5, D36): a session on a machine in this account's own folder there reports into the realm's live
+    // figure, as a session here does: it is one more source of the figure (the realm's is forgotten when its last one lets go), and
+    // what it reports is merged into what is held, so a limit by model that a session here reported stays.
+    async tabSession(realm): Promise<TabUsageSession | null> {
+      try {
+        const dir = await shared(locating, realmKey(realm), () => locate(realm), null)
+        if (!dir) return null
+        const release = deps.live.open(dir)
+        return {
+          record: (r) => { try { deps.live.record(dir, mergeAllowanceReadings([deps.live.get(dir), r]) ?? r) } catch { /* a report that fails is no report */ } },
+          close: release,
+        }
+      } catch {
+        return null
+      }
     },
     lastSeen(realm) {
       return shared(reading, realmKey(realm), async (): Promise<UsageLookup> => {

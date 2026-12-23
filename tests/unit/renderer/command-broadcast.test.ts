@@ -34,7 +34,8 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   broadcastTargets, isBroadcastTarget, broadcastBlocker, isBroadcastButton,
   tallyBroadcast, broadcastNote, broadcastPrompt, broadcastChoices, liveBroadcastPick, chooserStartPick, leftOutOf, announcementText,
-  missCauseOf, missedCount, resendIdsOf,
+  missCauseOf, missedCount, resendIdsOf, waitingName,
+  sessionSide, broadcastTargetsOn, broadcastCounts, savedBroadcastSide, choicesOnSide, BROADCAST_SIDES,
   type BroadcastSession, type BroadcastChoiceSession, type BroadcastTally,
 } from '../../../src/renderer/lib/commandBroadcast'
 import type { PromptButtonResult } from '../../../src/shared/types'
@@ -113,7 +114,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { sessionId: 'b', text: 'review the diff' },
     ])
     expect(order).toEqual(['before a', 'send a', 'before b', 'send b'])
-    expect(t).toEqual({ total: 2, sent: 2, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, misses: [] })
+    expect(t).toEqual({ total: 2, sent: 2, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, misses: [], waits: [] })
   })
 
   it('a bridge that rejects or throws for one session counts that session as gone and still reaches the rest', async () => {
@@ -143,8 +144,8 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
     ])
     expect(t).toEqual({
       total: 10, sent: 1, typed: 2, repeats: 1, leftOut: 0, leftOutChars: 0,
-      missed: { busy: 1, ended: 2, question: 1, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 1, 'not-drawn': 0, refused: 1 },
-      misses: [],
+      missed: { busy: 1, working: 0, ended: 2, question: 1, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 1, 'not-drawn': 0, refused: 1 },
+      misses: [], waits: [],
     })
   })
 
@@ -222,7 +223,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
       { outcome: 'sent', leftOut: 1 } as PromptButtonResult,
       { outcome: 'not-sent', reason: 'busy-timeout' },
     ])
-    expect(t).toEqual({ total: 4, sent: 3, typed: 0, repeats: 0, leftOut: 2, leftOutChars: 2, missed: { ...{ busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, busy: 1 }, misses: [] })
+    expect(t).toEqual({ total: 4, sent: 3, typed: 0, repeats: 0, leftOut: 2, leftOutChars: 2, missed: { ...{ busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, busy: 1 }, misses: [], waits: [] })
   })
 
   it('plan D24: leftOutOf reads only a whole positive count on a sent answer', () => {
@@ -235,7 +236,7 @@ describe('each session\'s own path decides, and one note counts it (#399 Q3)', (
 
   const tally = (over: Partial<BroadcastTally> & { miss?: Partial<BroadcastTally['missed']> }): BroadcastTally => {
     const { miss, ...rest } = over
-    return { total: 0, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { ...{ busy: 0, ended: 0, question: 0, 'not-found': 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, ...miss }, misses: [], ...rest }
+    return { total: 0, sent: 0, typed: 0, repeats: 0, leftOut: 0, leftOutChars: 0, missed: { ...{ busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0 }, ...miss }, misses: [], waits: [], ...rest }
   }
   // The words the approved mockup's NOTES table draws.
   it.each([
@@ -311,9 +312,9 @@ describe('the chooser\'s list and the sessions its answer reaches (#413)', () =>
 
   it('lists each listed agent tab in tab order: its name as the tab strip shows it, its agent, the host of an SSH tab', () => {
     expect(broadcastChoices(SESSIONS, ['c', 'b', 'a'])).toEqual([
-      { id: 'a', name: 'alpha', agent: 'Claude Code', machine: null },
-      { id: 'b', name: 'beta', agent: 'Claude Code', machine: 'build-box' },
-      { id: 'c', name: 'gamma work', agent: 'Codex', machine: null },
+      { id: 'a', name: 'alpha', agent: 'Claude Code', machine: null, side: 'local' },
+      { id: 'b', name: 'beta', agent: 'Claude Code', machine: 'build-box', side: 'remote' },
+      { id: 'c', name: 'gamma work', agent: 'Codex', machine: null, side: 'local' },
     ])
   })
 
@@ -341,5 +342,224 @@ describe('where the chooser\'s ticks start (#413, design point 1, its default)',
     expect(start).toEqual(['a', 'b', 'c'])
     start.pop()
     expect(listed).toEqual(['a', 'b', 'c'])
+  })
+})
+
+// 2.1.3-beta.42 (lane ASKS41, #819): a broadcast goes to all, local or remote
+// sessions. A session is REMOTE when its agent runs on another machine
+// (sessionCapabilities mainRunsOn, the reading the chooser's machine badge
+// already uses), LOCAL otherwise; sessionSide is the one place that says it.
+describe('which side a session is on (#819)', () => {
+  const SSH = { host: 'build-box', port: 22, username: 'u', remotePath: '/' }
+  /** Each kind of tab, with the side its agent runs on, or null for one a broadcast never reaches. */
+  const KINDS: Array<[string, BroadcastSession, 'local' | 'remote' | null]> = [
+    ['local Claude Code', agent('lc'), 'local'],
+    ['local Codex', agent('lx', { provider: 'codex' }), 'local'],
+    ['remote Claude Code', agent('rc', { sessionType: 'ssh', sshConfig: SSH }), 'remote'],
+    ['remote Codex', agent('rx', { sessionType: 'ssh', provider: 'codex', sshConfig: SSH }), 'remote'],
+    // A container is always reached through a machine in this build: its agent runs there.
+    ['a container on another machine', agent('rk', { sessionType: 'ssh', sshConfig: { ...SSH, runtime: { type: 'container', container: 'dev' } } }), 'remote'],
+    // A saved container block on a tab that runs here (an old or hand-edited record) runs here.
+    ['a tab here whose record still names a container', agent('lk', { sshConfig: { ...SSH, containerRef: 'dev' } }), 'local'],
+    // Reached over SSH, so another machine's, even when that machine is this computer: the badge says its host.
+    ['a container reached over SSH to this computer', agent('lh', { sessionType: 'ssh', sshConfig: { ...SSH, host: 'localhost', runtime: { type: 'container', container: 'dev' } } }), 'remote'],
+    ['a plain terminal', agent('sh', { shellOnly: true }), null],
+    ['a plain terminal on another machine', agent('rsh', { shellOnly: true, sessionType: 'ssh', sshConfig: SSH }), null],
+    ['Ask Conductor', agent('ask', { kind: 'ask' }), null],
+    ['an ended tab', agent('ended', { ptyExited: true }), null],
+    ['a remote tab that ended', agent('rend', { sessionType: 'ssh', sshConfig: SSH, ptyExited: true }), null],
+    ['a tab not started', agent('never', { neverStarted: true }), null],
+    ['a remote tab not started', agent('rnever', { sessionType: 'ssh', sshConfig: SSH, neverStarted: true }), null],
+  ]
+  const SESSIONS = KINDS.map(([, s]) => s)
+
+  it.each(KINDS.filter(([, , side]) => side !== null))('%s is %s', (_name, s, side) => {
+    expect(sessionSide(s)).toBe(side)
+  })
+
+  it('a session with no type at all is local, as the bar reads it', () => {
+    expect(sessionSide({ id: 'x' } as BroadcastSession)).toBe('local')
+  })
+
+  it('All is every open agent tab, Local the ones that run here, Remote the ones that run elsewhere, each in tab order', () => {
+    expect(broadcastTargetsOn(SESSIONS, 'all')).toEqual(['lc', 'lx', 'rc', 'rx', 'rk', 'lk', 'lh'])
+    expect(broadcastTargetsOn(SESSIONS, 'local')).toEqual(['lc', 'lx', 'lk'])
+    expect(broadcastTargetsOn(SESSIONS, 'remote')).toEqual(['rc', 'rx', 'rk', 'lh'])
+    expect(broadcastTargetsOn(SESSIONS, 'all')).toEqual(broadcastTargets(SESSIONS))
+  })
+
+  it('never a tab a broadcast does not reach, on any side', () => {
+    const never = KINDS.filter(([, , side]) => side === null).map(([, s]) => s.id)
+    for (const side of BROADCAST_SIDES) for (const id of never) expect(broadcastTargetsOn(SESSIONS, side)).not.toContain(id)
+  })
+
+  it('the two halves are the whole, and no session is on both', () => {
+    const local = broadcastTargetsOn(SESSIONS, 'local')
+    const remote = broadcastTargetsOn(SESSIONS, 'remote')
+    expect(local.filter((id) => remote.includes(id))).toEqual([])
+    expect([...local, ...remote].sort()).toEqual([...broadcastTargetsOn(SESSIONS, 'all')].sort())
+  })
+
+  it('counts each side now: All is the sum of Local and Remote', () => {
+    expect(broadcastCounts(SESSIONS)).toEqual({ all: 7, local: 3, remote: 4 })
+    expect(broadcastCounts([])).toEqual({ all: 0, local: 0, remote: 0 })
+    expect(broadcastCounts([agent('a'), agent('b')])).toEqual({ all: 2, local: 2, remote: 0 })
+  })
+
+  it('counts only the sessions listed when a list is given, so a tab opened since is not counted', () => {
+    expect(broadcastCounts(SESSIONS, ['lc', 'rc', 'sh', 'nobody'])).toEqual({ all: 2, local: 1, remote: 1 })
+  })
+
+  it('the sides are All, Local, Remote, in that order', () => {
+    expect([...BROADCAST_SIDES]).toEqual(['all', 'local', 'remote'])
+  })
+})
+
+describe('a button\'s saved side (#819)', () => {
+  const SIMPLE = { scope: 'global' as const, kind: 'prompt' as const, target: 'claude' as const, broadcast: true as const }
+
+  it('is all when the button names none: an older record, every button saved before', () => {
+    expect(savedBroadcastSide(SIMPLE)).toBe('all')
+  })
+
+  it('is the side a broadcast button names', () => {
+    expect(savedBroadcastSide({ ...SIMPLE, broadcastTo: 'local' })).toBe('local')
+    expect(savedBroadcastSide({ ...SIMPLE, broadcastTo: 'remote' })).toBe('remote')
+  })
+
+  it.each([
+    ['all, written out', 'all'], ['a word of another build', 'both'], ['upper case', 'Remote'], ['an empty string', ''],
+    ['a number', 7], ['a list', ['remote']], ['an object', { side: 'remote' }], ['null', null], ['true', true],
+  ])('a record with %s reads as absent: all', (_name, value) => {
+    expect(savedBroadcastSide({ ...SIMPLE, broadcastTo: value as never })).toBe('all')
+  })
+
+  it('is read only on a button that broadcasts: with the option off, or a button that no longer is a simple prompt, it is all', () => {
+    expect(savedBroadcastSide({ ...SIMPLE, broadcast: undefined, broadcastTo: 'remote' })).toBe('all')
+    expect(savedBroadcastSide({ ...SIMPLE, broadcast: false as never, broadcastTo: 'remote' })).toBe('all')
+    expect(savedBroadcastSide({ ...SIMPLE, scope: 'config', broadcastTo: 'remote' })).toBe('all')
+    expect(savedBroadcastSide({ ...SIMPLE, defaultArgs: ['--x'], broadcastTo: 'remote' })).toBe('all')
+    expect(savedBroadcastSide({ ...SIMPLE, kind: 'shell', target: 'partner', broadcastTo: 'remote' })).toBe('all')
+  })
+})
+
+describe('the sessions a chosen side reaches at the press (#819: never wider than asked)', () => {
+  const SSH = { host: 'build-box', port: 22, username: 'u', remotePath: '/' }
+  const SESSIONS: BroadcastChoiceSession[] = [
+    { ...agent('l1'), label: 'one' },
+    { ...agent('r1', { sessionType: 'ssh', sshConfig: SSH }), label: 'two' },
+    { ...agent('l2'), label: 'three' },
+    { ...agent('r2', { sessionType: 'ssh', sshConfig: SSH }), label: 'four' },
+  ]
+
+  it('a pick on a side reaches only that side\'s sessions among those picked', () => {
+    expect(liveBroadcastPick(SESSIONS, ['l1', 'r1', 'l2', 'r2'], 'remote')).toEqual(['r1', 'r2'])
+    expect(liveBroadcastPick(SESSIONS, ['l1', 'r1', 'l2', 'r2'], 'local')).toEqual(['l1', 'l2'])
+    expect(liveBroadcastPick(SESSIONS, ['l1', 'r1', 'l2', 'r2'], 'all')).toEqual(['l1', 'r1', 'l2', 'r2'])
+    expect(liveBroadcastPick(SESSIONS, ['l1', 'r1'])).toEqual(['l1', 'r1'])
+  })
+
+  it('a session that changed side between the choice and the press gets nothing on the side it left', () => {
+    const moved = SESSIONS.map((s) => (s.id === 'r1' ? { ...s, sessionType: 'local' as const, sshConfig: undefined } : s))
+    expect(liveBroadcastPick(moved, ['r1', 'r2'], 'remote')).toEqual(['r2'])
+    expect(liveBroadcastPick(moved, ['r1', 'r2'], 'local')).toEqual(['r1'])
+    const other = SESSIONS.map((s) => (s.id === 'l1' ? { ...s, sessionType: 'ssh' as const, sshConfig: SSH } : s))
+    expect(liveBroadcastPick(other, ['l1', 'l2'], 'local')).toEqual(['l2'])
+  })
+
+  it('a session that ended in between gets nothing, on any side', () => {
+    const later = SESSIONS.map((s) => (s.id === 'r2' ? { ...s, ptyExited: true } : s))
+    expect(liveBroadcastPick(later, ['r1', 'r2'], 'remote')).toEqual(['r1'])
+    expect(liveBroadcastPick(later, ['r1', 'r2'], 'all')).toEqual(['r1'])
+  })
+
+  it('a side with no session reaches nobody: never a fall back to all', () => {
+    const onlyLocal = SESSIONS.filter((s) => s.id.startsWith('l'))
+    expect(liveBroadcastPick(onlyLocal, ['l1', 'l2'], 'remote')).toEqual([])
+    expect(broadcastTargetsOn(onlyLocal, 'remote')).toEqual([])
+  })
+
+  it('the chooser\'s rows of a side are that side\'s, in tab order', () => {
+    const choices = broadcastChoices(SESSIONS, ['l1', 'r1', 'l2', 'r2'])
+    expect(choices.map((c) => c.side)).toEqual(['local', 'remote', 'local', 'remote'])
+    expect(choicesOnSide(choices, 'remote').map((c) => c.id)).toEqual(['r1', 'r2'])
+    expect(choicesOnSide(choices, 'local').map((c) => c.id)).toEqual(['l1', 'l2'])
+    expect(choicesOnSide(choices, 'all').map((c) => c.id)).toEqual(['l1', 'r1', 'l2', 'r2'])
+  })
+
+  it('a remote row names its machine by the name the user gave it, as the Memory page and the Transcripts button do; an address only when the machine is not added', () => {
+    const machines = [{ did: 'd1', name: 'Build box (u@build-box:22)', target: 'u@build-box:22', label: 'Build box' }]
+    expect(broadcastChoices(SESSIONS, ['r1'], machines)[0].machine).toBe('Build box')
+    expect(broadcastChoices(SESSIONS, ['r1'], [])[0].machine).toBe('build-box')
+    expect(broadcastChoices(SESSIONS, ['r1'])[0].machine).toBe('build-box')
+    // A session kept on its machine by id is that machine, even if its address changed.
+    const kept = [{ ...SESSIONS[1], remoteDid: 'd9', sshConfig: { ...SSH, host: '10.9.9.9' } }] as unknown as BroadcastChoiceSession[]
+    expect(broadcastChoices(kept, ['r1'], [{ did: 'd9', name: 'Nine', target: 'u@elsewhere:22', label: 'Nine' }])[0].machine).toBe('Nine')
+    // Nothing of a local row.
+    expect(broadcastChoices(SESSIONS, ['l1'], machines)[0].machine).toBeNull()
+  })
+
+  it('a machine named with control characters is shown plain', () => {
+    const machines = [{ did: 'd1', name: 'x', target: 'u@build-box:22', label: 'Box\u202eevil\u0007' }]
+    const row = broadcastChoices(SESSIONS, ['r1'], machines)[0]
+    expect(row.machine).not.toMatch(/[\u202e\u0007]/)
+  })
+})
+
+// 2.1.3-beta.42 (#853): a session whose turn keeps a text for later.
+describe('a text that waits for a turn to end', () => {
+  it.each([
+    ['working', 'working'],
+    ['text-at-prompt', 'text-at-prompt'],
+    ['starting', 'starting'],
+    ['unreadable', 'not-found'],
+    ['a word this window does not know', 'busy'],
+    [undefined, 'busy'],
+  ])('a busy answer that says %s is counted as %s', (why, cause) => {
+    expect(missCauseOf({ outcome: 'not-sent', reason: 'busy-timeout', why } as unknown as PromptButtonResult)).toBe(cause)
+  })
+
+  it('is counted as waiting at once, and the whole count follows when it has answered', async () => {
+    let go: (r: PromptButtonResult) => void = () => {}
+    const later: BroadcastTally[] = []
+    const first = await broadcastPrompt('x', ['a', 'b'], (args, onWaiting) => {
+      if (args.sessionId === 'a') return Promise.resolve({ outcome: 'sent' })
+      onWaiting?.()
+      return new Promise((resolve) => { go = resolve })
+    }, undefined, (t) => { later.push(t) })
+    expect(first).toMatchObject({ total: 2, sent: 1, waits: ['b'], misses: [] })
+    expect(broadcastNote(first, 'Codex')).toEqual({ text: 'Waiting for Codex', hint: '1 sent', tone: 'info' })
+    expect(later).toEqual([])
+    go({ outcome: 'sent' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(later).toEqual([expect.objectContaining({ total: 2, sent: 2, waits: [] })])
+  })
+
+  it('beside a miss, the note says how many wait; two waiting say so', () => {
+    const t = tallyBroadcast([{ outcome: 'not-sent', reason: 'prompt-on-screen' }, 'waiting', 'waiting'], ['q', 'b', 'c'])
+    expect(broadcastNote(t, 'Codex')).toEqual({ text: 'Not delivered to 1 session', hint: '1 question on screen, 2 waiting', tone: 'needs' })
+    expect(broadcastNote(tallyBroadcast(['waiting', 'waiting'], ['b', 'c']), 'Codex')).toEqual({ text: '2 waiting for Codex', tone: 'info' })
+  })
+
+  it('names the waiting sessions\' assistant, or agents where they differ', () => {
+    const sessions = [agent('a', { provider: 'codex' }), agent('b', { provider: 'codex' }), agent('c')]
+    expect(waitingName(sessions, ['a', 'b'])).toBe('Codex')
+    expect(waitingName(sessions, ['a', 'c'])).toBe('agents')
+  })
+})
+
+describe('a session whose text may already be there is not offered it again (2.1.3-beta.42, #853)', () => {
+  it('counts it apart, says so, and leaves it out of Send again', () => {
+    const results = [
+      { outcome: 'not-sent', reason: 'prompt-on-screen', typed: true },
+      { outcome: 'not-sent', reason: 'prompt-on-screen' },
+      { outcome: 'not-sent', reason: 'session-gone', typed: true },
+    ] as const
+    const t = tallyBroadcast(results, ['a', 'b', 'c'])
+    expect(resendIdsOf(t)).toEqual(['b'])
+    expect(broadcastNote(t)).toEqual({ text: 'Not delivered to 1 session', hint: '1 question on screen, 2 may be sent', tone: 'needs' })
+    // Where that is all there is to say, the note says so itself.
+    const only = tallyBroadcast([results[0], results[2]], ['a', 'c'])
+    expect(broadcastNote(only)).toEqual({ text: 'May already be sent', hint: '2 sessions', tone: 'error' })
   })
 })

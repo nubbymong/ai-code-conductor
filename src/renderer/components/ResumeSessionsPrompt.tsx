@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { DialogButton } from './ui/Dialog'
+import { WaitEdge } from './ui/Waiting'
 import { launchBlockedTabText, launchBlockedTag, useLaunchGateSettings, type LaunchGateConfig } from '../hooks/useLaunchConfig'
 
 /** Who keeps the conversations of these sessions resumable, by provider (a
@@ -105,7 +106,7 @@ export default function ResumeSessionsPrompt({
             disabled={refreshing}
             title="Refresh — pick up sessions restarted since launch"
             aria-label="Refresh sessions"
-            className="shrink-0 rounded-md p-1 transition-colors hover:text-[var(--text-primary)] disabled:opacity-60"
+            className="relative shrink-0 overflow-hidden rounded-md p-1 transition-colors hover:text-[var(--text-primary)] disabled:opacity-60"
             style={{ color: 'var(--text-secondary)' }}
           >
             <svg
@@ -117,11 +118,12 @@ export default function ResumeSessionsPrompt({
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className={refreshing ? 'animate-spin' : ''}
             >
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <path d="M21 3v6h-6" />
             </svg>
+            {/* The read under way: the part's line along the button's lower edge (the card goes with the Resume window; the word is for a reader only). */}
+            {refreshing && <WaitEdge word="Refreshing" showWord={false} appearAfterMs={0} testId="resume-refresh-wait" />}
           </button>
         )}
       </div>

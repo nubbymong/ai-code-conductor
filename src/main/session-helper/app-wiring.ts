@@ -22,6 +22,7 @@ import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
+import { noteSavedCards } from '../remote-helper/cards-note'
 import { killedEndsWait } from '../sessions/process-gone'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
@@ -196,8 +197,21 @@ const toolHost: Pick<HelperToolDeps, 'serve' | 'serving'> = {
   serving: () => getConductorMcpPort() > 0,
 }
 const helperToolDeps: Partial<Record<ProviderId, HelperToolDeps>> = {
-  claude: { ...toolHost, listsAgain: true, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
+  claude: { ...toolHost, useRelayConfig: (appPtyId, relay, onSwitched) => switchMcpConfigToHelper({ configPath: getLocalSessionMcpConfigPath(appPtyId), sessionId: appPtyId, relay, ...(onSwitched ? { onSwitched } : {}) }) },
   codex: { ...toolHost, relayLaunch: (appPtyId, launch, relay) => tryGetProvider('codex')?.heldToolLaunch?.(appPtyId, launch, relay) ?? { refused: 'no-tools' } },
+}
+
+/** Each provider's tool deps with `listsAgain` read from the provider's own package when it is asked
+ *  (ProviderRemoteLaunch.listsToolsAgain), the one word a tab on a machine asks too (remote-helper/signals.ts): a CLI that lists its
+ *  tools again on being told is declared once, on its package (2.1.3-beta.42, PARI42 PR 6). Read at each use, so a package registered
+ *  later is seen. */
+function withListsAgainOfPackage(deps: Partial<Record<ProviderId, HelperToolDeps>>): Partial<Record<ProviderId, HelperToolDeps>> {
+  const out: Partial<Record<ProviderId, HelperToolDeps>> = {}
+  for (const id of Object.keys(deps) as ProviderId[]) {
+    const one = deps[id]
+    if (one) out[id] = { ...one, get listsAgain() { return tryGetProvider(id)?.remoteLaunch?.listsToolsAgain === true ? true : undefined } }
+  }
+  return out
 }
 
 function ensureManager(): SessionHelperManager {
@@ -210,7 +224,7 @@ function ensureManager(): SessionHelperManager {
     // Claude Code's sessions by their settings file; Codex's by their launch
     // (2.1.3-beta.18). Another provider's session keeps its hooks as they are.
     hooks: { claude: hookDeps('claude', 'settings'), codex: hookDeps('codex', 'launch') },
-    tools: helperToolDeps,
+    tools: withListsAgainOfPackage(helperToolDeps),
     // 2.1.3-beta.14 B2: Codex's composer rule reads a held session's screen
     // and title from its holder (providers/codex/session-screen.ts).
     // 2.1.3-beta.31 (plan section 3.4): Claude Code's too: a
@@ -294,6 +308,8 @@ export function noteSessionHelperWindow(sinceMs: number | null): void {
 export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }> } | null | undefined): void {
   getSessionHelper()?.noteSavedTabs(Array.isArray(state?.sessions) ? state!.sessions : [])
   noteSavedSessions(state)
+  // 2.1.3-beta.42 (REACH41 PR 5): the left-running cards of the same state wait on their machines' owner (remote-helper/cards-note.ts).
+  noteSavedCards(state)
 }
 
 /**
@@ -342,6 +358,18 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
   const kept = m.tabsKeptThroughUpdate(new Set([...tabs.agents, ...tabs.terminals]))
   const count = (ids: readonly string[]) => new Set(ids.filter((id) => kept.has(id))).size
   return { agents: count(tabs.agents), terminals: count(tabs.terminals) }
+}
+
+/**
+ * 2.1.3-beta.42 (WAIT42 PR 5, #823): how many sessions THIS update keeps running, read before the hand-over starts so the cover says it
+ * before the work: the tabs the saved file names, by the update's own rule (the manager's tabsKeptThroughUpdate, the rule the dialog's count
+ * and releaseHeldTerminalsForUpdate go by), and none for "Close sessions" (the choice passed on from the install call). None where the helper
+ * was never switched on this run. Lets go of nothing and writes nothing.
+ */
+export function keptThroughThisUpdate(choice: UpdateChoice = {}): number {
+  const m = getSessionHelper()
+  if (!m || choice.discarded === true) return 0
+  try { return m.tabsKeptThroughUpdate(savedTabIds()).size } catch { return 0 }
 }
 
 /**

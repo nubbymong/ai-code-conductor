@@ -354,6 +354,38 @@ export function windowsCommand(body: readonly string[]): WindowsCommand {
   return Object.freeze({ command: wrapper(encode(s.text)) as string, nonce: s.nonce })
 }
 
+/** What cmd.exe reads of a command line: the most any ssh shell of the Windows
+ *  rounds takes (PowerShell takes 32,767). The C1 wrapper sends a script as
+ *  `-EncodedCommand <base64>`, 8/3 characters of the line for each
+ *  character of the script; a line over this is refused ("The command line
+ *  is too long.") or cut ("-EncodedCommand ... is not properly encoded"). */
+export const COMMAND_LINE_MOST = 8191
+
+/** The longest command line a tool's batch is given by fitToCommandLine: what
+ *  is left of COMMAND_LINE_MOST is kept in hand for the shell's own words in
+ *  front of the command (`cmd.exe /c`), which windowsCommand does not count. */
+export const COMMAND_LINE_BUDGET = 8000
+
+/** `paths` in order, in the fewest batches whose command (windowsCommand of
+ *  tool(batch)) is at most `budget` characters: each batch is as long as it
+ *  can be, none is empty, and every path is in exactly one. A path that does
+ *  not fit alone is an error, not a line cmd.exe would refuse. */
+export function fitToCommandLine(tool: (paths: readonly string[]) => readonly string[], paths: readonly string[], budget: number = COMMAND_LINE_BUDGET): string[][] {
+  const fits = (batch: readonly string[]): boolean => windowsCommand(tool(batch)).command.length <= budget
+  const batches: string[][] = []
+  let batch: string[] = []
+  for (const p of paths) {
+    if (batch.length > 0 && !fits([...batch, p])) {
+      batches.push(batch)
+      batch = []
+    }
+    batch.push(p)
+    if (!fits(batch)) throw new Error(`a command line of ${budget} characters does not hold even this one path: ${p}`)
+  }
+  if (batch.length > 0) batches.push(batch)
+  return batches
+}
+
 /** What came back: the closing step's status (null when its line did not
  *  come back) and what stood in front of that line on standard error. */
 export function readWindowsAnswer(stderr: Buffer | string, nonce: string): { readonly status: number | null; readonly inFront: string | null } {

@@ -70,6 +70,7 @@ A test makes its folders under `os.tmpdir()`, never a fixed temp path: under the
 - **Zustand** for state management - keep stores focused and minimal
 - **No unnecessary abstractions** - prefer simple, direct code over premature generalization
 - **Catppuccin Mocha** color palette - use theme tokens (`text`, `subtext0`, `surface0`, `blue`, etc.)
+- **A session on another machine shows and does what a local one does** - a new field of a status, a setting, variable or flag a start is given, a tool, or a question about where a session runs goes through `tests/wp1/remote-parity.json`: make one rule serve both sides, or add the line with its reason (ADR-067); `tests/unit/architecture/remote-parity.test.ts` fails otherwise
 
 ## Branching Model
 

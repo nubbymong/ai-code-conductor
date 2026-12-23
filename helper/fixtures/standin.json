@@ -1,0 +1,153 @@
+{
+  "_doc": "The clipboard stand-in's two scripts, byte for byte, as the helper's holder writes them from `pictures` (helper/src/picture.rs `standin_script`, lane MACP41 stages 5 and 6, issue 813). Until 2.1.3-beta.41 the app's own `files` script wrote the same bytes (two `echo` lines into `sessions/<sid>/bin/xclip` and `wl-paste`); from beta.42 the app writes none, and a session kept from before has scripts of these bytes. `scripts`: the helper's file, the store, the session id, the tool's name and its real path (null: none) go in, `text` (the whole file, each line ended by a line feed) comes out. `shell` marks the four (each tool, with and without a real one) that a real sh ran with its own paths in the app's own test until beta.41; helper/tests/fixtures.rs still requires them (helper/tests/standin.rs runs the written scripts). `refused` and `allowed`: a path as it goes into a script or onto PATH. The helper refuses one with a single quote, a backslash, a colon or an ASCII control character (`standin_text_refused`); a session whose folder is refused starts with no pictures and the tab says why (`no-reader`, why `io`). Read by helper/tests/fixtures.rs.",
+  "version": 1,
+  "tools": [
+    "xclip",
+    "wl-paste"
+  ],
+  "scripts": [
+    {
+      "name": "xclip, the real xclip found on the search path",
+      "helper": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "xclip",
+      "real": "/usr/local/bin/xclip",
+      "text": "#!/bin/sh\nexec '/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/sample/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as xclip --real '/usr/local/bin/xclip' -- \"$@\"\n",
+      "shell": true
+    },
+    {
+      "name": "wl-paste, the real wl-paste found on the search path",
+      "helper": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "wl-paste",
+      "real": "/usr/local/bin/wl-paste",
+      "text": "#!/bin/sh\nexec '/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/sample/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as wl-paste --real '/usr/local/bin/wl-paste' -- \"$@\"\n",
+      "shell": true
+    },
+    {
+      "name": "xclip, no real xclip found (or its path is left out)",
+      "helper": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "xclip",
+      "real": null,
+      "text": "#!/bin/sh\nexec '/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/sample/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as xclip -- \"$@\"\n",
+      "shell": true
+    },
+    {
+      "name": "wl-paste, no real wl-paste found (or its path is left out)",
+      "helper": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/sample/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "wl-paste",
+      "real": null,
+      "text": "#!/bin/sh\nexec '/home/sample/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/sample/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as wl-paste -- \"$@\"\n",
+      "shell": true
+    },
+    {
+      "name": "a home with a space, a leading dash, a double quote, a dollar sign, a backtick and a glob; a real tool path with a space",
+      "helper": "/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "xclip",
+      "real": "/opt/my tools/-t/xclip",
+      "text": "#!/bin/sh\nexec '/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as xclip --real '/opt/my tools/-t/xclip' -- \"$@\"\n"
+    },
+    {
+      "name": "the same, wl-paste with no real tool",
+      "helper": "/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "wl-paste",
+      "real": null,
+      "text": "#!/bin/sh\nexec '/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/my user/-rf/a\"b$HOME`x`*/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as wl-paste -- \"$@\"\n"
+    },
+    {
+      "name": "a home with non-ASCII letters",
+      "helper": "/home/\u00fcn\u00ef/\u65e5\u672c/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper",
+      "store": "/home/\u00fcn\u00ef/\u65e5\u672c/.aicc/0123456789abcdef0123456789abcdef/store",
+      "session": "rm0123456789abcdef0123456789abcd",
+      "tool": "wl-paste",
+      "real": "/usr/bin/wl-paste",
+      "text": "#!/bin/sh\nexec '/home/\u00fcn\u00ef/\u65e5\u672c/.aicc/0123456789abcdef0123456789abcdef/helper/0.5.0-aaaaaaaaaaaa/aicc-helper' clip --store '/home/\u00fcn\u00ef/\u65e5\u672c/.aicc/0123456789abcdef0123456789abcdef/store' --session 'rm0123456789abcdef0123456789abcd' --as wl-paste --real '/usr/bin/wl-paste' -- \"$@\"\n"
+    }
+  ],
+  "refused": [
+    {
+      "name": "a single quote",
+      "text": "/home/o'brien/.aicc/x"
+    },
+    {
+      "name": "a backslash",
+      "text": "/home/a\\b/.aicc/x"
+    },
+    {
+      "name": "a colon (PATH's separator)",
+      "text": "/home/a:b/.aicc/x"
+    },
+    {
+      "name": "a newline",
+      "text": "/home/a\nb/.aicc/x"
+    },
+    {
+      "name": "a tab",
+      "text": "/home/a\tb/.aicc/x"
+    },
+    {
+      "name": "a carriage return",
+      "text": "/home/a\rb/.aicc/x"
+    },
+    {
+      "name": "a control character",
+      "text": "/home/a\u0001b/.aicc/x"
+    },
+    {
+      "name": "DEL",
+      "text": "/home/a\u007fb/.aicc/x"
+    },
+    {
+      "name": "a quote at the end",
+      "text": "/home/brien'"
+    }
+  ],
+  "allowed": [
+    {
+      "name": "a space",
+      "text": "/home/my user/.aicc/x"
+    },
+    {
+      "name": "a leading dash in a name",
+      "text": "/home/-rf/.aicc/x"
+    },
+    {
+      "name": "a name that looks like an option",
+      "text": "/home/--help/.aicc/x"
+    },
+    {
+      "name": "a double quote",
+      "text": "/home/a\"b/.aicc/x"
+    },
+    {
+      "name": "a dollar sign",
+      "text": "/home/a$HOME/.aicc/x"
+    },
+    {
+      "name": "a backtick",
+      "text": "/home/a`id`b/.aicc/x"
+    },
+    {
+      "name": "glob characters",
+      "text": "/home/a*b?[c]/.aicc/x"
+    },
+    {
+      "name": "non-ASCII letters",
+      "text": "/home/\u00fcn\u00ef/.aicc/x"
+    },
+    {
+      "name": "a semicolon and an ampersand",
+      "text": "/home/a;b&c/.aicc/x"
+    }
+  ]
+}

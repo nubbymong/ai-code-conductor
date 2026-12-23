@@ -568,13 +568,15 @@ function routeOf(i: RouteInput): Route {
   // which a beta.31 build stored too) and whose helper file is another one
   // goes on to the update, as a machine with no failed Check does: its tab
   // is no longer stopped at "press Check" for a machine that was only out of
-  // reach. Any other failed Check, and an unreachable one whose helper is
-  // this build's (nothing to update) or that this build carries none for,
-  // still stops here.
-  if (!i.machine.check.ok) {
-    const want = i.machine.check.unreachable === true ? i.bundledSha256(i.machine) : null
-    if (!want || i.machine.helper.sha256 === want) return nothing('notChecked', MARKED_STEP.check)
-  }
+  // reach. 2.1.3-beta.42 (lane REACH41, PR 1): and whatever helper is there.
+  // Such a record's Check never got to the machine, so it says nothing of the
+  // machine: it is no reason to stop a tab (the start's own connection is the
+  // better look, and says how far it got), and a build with no helper for the
+  // machine's system says so (`noHelper`, below), not "press Check". Any
+  // other failed Check (a hash that did not match, a launcher that refused, a
+  // host key that changed: the machine answered, and no) still stops here,
+  // and only a flag that is exactly `true` is "only unreachable".
+  if (!i.machine.check.ok && i.machine.check.unreachable !== true) return nothing('notChecked', MARKED_STEP.check)
   const bundled = i.bundledSha256(i.machine)
   if (!bundled) return nothing('noHelper', MARKED_STEP.check)
   // 2.1.3-beta.32 (lane L15; the owner: "if the helper needs

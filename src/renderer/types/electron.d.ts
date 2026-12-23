@@ -53,12 +53,13 @@ import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } f
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../../shared/update-keep'
+import type { AppStep } from '../../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../../shared/update-handover'
 export type { ModelRegistry } from '../../shared/model-registry'
 import type {
   AccountsSnapshot as ProviderAccountsSnapshot, AccountsResult as ProviderAccountsResult, ProviderInstallationView, InstallRecipeView, PathHintView,
   SignInOutputEvent, BeginSetupRequest, SignInRequest, SignInAgainRequest, SignInAgainResult, CompleteSetupRequest, LogoutRequest, SetLifecycleRequest, UpdateIdentityRequest,
-  SecretDeposit, KnownAuthState, ProviderId as ProviderAccountsProviderId, ResolveConflictRequest, SetReviewerDefaultRequest,
+  SecretDeposit, KnownAuthState, ProviderId as ProviderAccountsProviderId, ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest,
   ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../../shared/providers'
 import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
@@ -158,6 +159,19 @@ export interface ElectronAPI {
    *  header of this computer's partner terminal; null when main does not
    *  answer. Asked once, on demand (utils/homeFolder.ts). */
   appHomeDir: () => Promise<string | null>
+  /** The step a close or an update is on (2.1.3-beta.42, WAIT42 PR 5): main tells it one way, before the step's work starts, and the
+   *  cover says it. `on` hands a subscriber the last step that parsed at once, then each new one; `forget` drops the kept one. */
+  steps: {
+    on: (cb: (step: AppStep) => void) => () => void
+    forget: () => void
+  }
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. */
+  appReady: (restoring: boolean) => void
+  /** The splash: `gone` is true once main has said its window is destroyed (a latch); `onGone` calls back once at that word, or at once. */
+  splash: {
+    gone: () => boolean
+    onGone: (cb: () => void) => () => void
+  }
   /** The Agent tools page (2.1.3-beta.38): for each of its rows, the ids of
    *  the sessions using it now (the page groups them by machine); null when
    *  main does not answer. */
@@ -231,6 +245,8 @@ export interface ElectronAPI {
     // for the path route only (ADR-032).
     /** Focus-independent clipboard text read, retried for Windows delayed-render (#145). */
     readText: () => Promise<string>
+    /** #854 (ADR-069): write the text a program in a terminal sent for the clipboard, once the window's rule has taken it. False where main refused it. */
+    writeProgramCopy: (text: string) => Promise<boolean>
   }
   /** ADR-032 (plan 2.1.3-beta.21 phase 2, 2.1.4): the image paste key (or
    *  the text paste chord with no text on the clipboard) was pressed in a
@@ -258,6 +274,8 @@ export interface ElectronAPI {
       remoteAccountSignIn?: true
       /** A sign-in tab on this computer: main starts the installed Claude Code in it, so the user only signs in, when it asks or with /login. */
       localAccountSignIn?: true
+      /** 2.1.3-beta.42 (lane REACH41, PR 4): a start that can only attach to the session its machine keeps for this tab, never launching one (a strict `true`: the spawn door refuses any other value, and it needs ssh and the kept mark). */
+      attachOnly?: true
       ssh?: {
         host: string
         port: number
@@ -324,7 +342,7 @@ export interface ElectronAPI {
       codexOptions?: {
         model?: string
         reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
-        permissionsPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan'
+        permissionsPreset: import('../../shared/types').CodexPermissionsPreset
         /** P3.11 (row 62): extra CLI arguments; main checks them. */
         extraArgs?: string
       }
@@ -357,19 +375,19 @@ export interface ElectronAPI {
        *  kept a session for this tab may have taken it over, so the CLI it
        *  runs is not the one the launch resolved (`keptAtStart`): the window
        *  records no CLI version for that run. */
-    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }>
+    }) => Promise<void | { started: false } | ({ started: false } & import('../../shared/providers').SpawnRefused) | { started: true; carry?: import('../../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }>
     write: (sessionId: string, data: string) => void
     /** 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent
      *  in a session's main pane. Main types it by one rule for every session
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
-    submitPrompt: (args: { sessionId: string; text: string }) => Promise<PromptButtonResult>
-    /** 2.1.3-beta.25 plan phase 3: Compact (the status
-     *  strip) or the model pill (the command bar) on a Codex session on
-     *  another machine through the session helper. Main types the command by
-     *  the run screen's rule, reading the holder's screen there; the answer
-     *  says whether it was sent, and why not. */
-    submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }) => Promise<import('../../shared/types').SubmitTextResult>
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => Promise<PromptButtonResult>
+    /** 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from
+     *  the status strip or the command bar. Main types it by the run
+     *  screen's rule, reading the run's screen; the answer says whether it
+     *  was sent, and why not. `onWaiting` (both calls, #853): told once when
+     *  the text waits for a turn to end; the answer comes when it has gone. */
+    submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }, onWaiting?: () => void) => Promise<import('../../shared/types').SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032).
     resize: (sessionId: string, cols: number, rows: number) => void
@@ -394,8 +412,8 @@ export interface ElectronAPI {
      *  notice with readReplayAtHolderSize). */
     onReplayAtHolderSize: (sessionId: string, callback: (notice: unknown) => void) => () => void
     /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type this
-     *  Codex session's Plan mode /plan on another machine. */
-    onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').RemotePlanModeWhy) => void) => () => void
+     *  Codex session's Plan mode /plan. */
+    onPlanModeNote: (sessionId: string, callback: (why: import('../../shared/types').PlanModeWhy) => void) => () => void
     /** 2.1.3-beta.30: why this SSH tab's start started
      *  nothing, as one line (its reason key and sentence). */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
@@ -412,6 +430,11 @@ export interface ElectronAPI {
      *  another machine, starts to attach again, is attached again, or gave up
      *  (lib/linkRetry.ts). One channel for every tab. */
     onLinkRetry: (callback: (word: import('../../shared/link-retry').LinkRetryWord) => void) => () => void
+    /** 2.1.3-beta.42 (lane REACH41, PR 3): the machines tabs wait for, and the tabs that wait, were taken, ended or never launched, on
+     *  change only (stores/reachStore.ts). */
+    onRemoteReach: (callback: (view: import('../../shared/reach-view').ReachView) => void) => () => void
+    /** The same view once, for a window that reloaded. */
+    readRemoteReach: () => Promise<import('../../shared/reach-view').ReachView>
     /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
      *  such a tab whose link is off: its terminal attaches again to the
      *  session its holder kept; nothing is ended or started. */
@@ -431,21 +454,14 @@ export interface ElectronAPI {
     runPostCommand: (sessionId: string) => Promise<void>
     launchClaude: (sessionId: string) => Promise<void | import('../../shared/providers').ProviderLaunchRefused>
     skip: (sessionId: string) => Promise<void>
-    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }>
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
     /** END a remote session. A bare id for a LIVE one (main holds its spawn
      *  target); `{ sessionId, configId }` for a DETACHED one, which main
      *  reconnects to from the SAVED config (Phase 3.5). Resolves with what End
      *  did once its exec finishes; read it with readSshEndRemoteResult. */
     endRemote: (target: string | { sessionId: string; configId?: string; restart?: true }) => Promise<import('../../shared/types').SshEndRemoteResult>
-    /** SSH Persistent (resume liveness): ask main whether a config's
-     *  left-running sessions (the ones the session helper keeps, asked through
-     *  its list mode) are still alive on the host. */
-    checkDetachedLive: (payload: { configId: string; sessionIds: string[] }) => Promise<import('../../shared/types').DetachedRemoteLiveness>
-    /** SSH Persistent (resume liveness, tier 1): is a host answering at all?
-     *  ICMP + TCP:22 fallback, no ssh/auth. Demote-only — see host-ping.ts. */
-    pingHost: (payload: { host: string }) => Promise<import('../../shared/types').HostPingResult>
   }
   statusline: {
     onUpdate: (callback: (data: StatuslineData) => void) => () => void
@@ -928,6 +944,8 @@ export interface ElectronAPI {
      *  caller must not present defaults as saved settings in the latter case. */
     getConfig: () => Promise<{ config: { enabled?: boolean; browser: 'chrome' | 'edge'; debugPort: number; mcpPort?: number; url?: string; headless?: boolean } | null; generation: number; readFailed: boolean }>
     onStatusChanged: (callback: (data: { connected: boolean; browser: string; mcpPort: number }) => void) => () => void
+    /** 2.1.3-beta.42 (#787): the sessions the window draws working, sent when that list changes; a page one of them holds keeps Vision's browser. */
+    sessionsAtWork: (ids: string[]) => void
   }
   legacyVersion: {
     fetchVersions: () => Promise<string[]>
@@ -997,7 +1015,7 @@ export interface ElectronAPI {
       endSession: (did: string, sid: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       endTab: (sessionId: string, did?: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** The tab's next Restart ends its CLI on its machine and launches it again on its conversation (refused, with why, for a tab that runs none there). */
-      restartProgram: (sessionId: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
+      restartProgram: (sessionId: string, mark?: false) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.20 section 3 (Sign in on this machine): each machine's accounts as its last read found them (no exec). */
       accounts: () => Promise<import('../../shared/host-accounts').HostAccountsState>
       /** Sign out of one account on one machine (Q5: the machine's own sign-in only with confirmMachineOwn). */
@@ -1083,6 +1101,10 @@ export interface ElectronAPI {
   }
   shell: {
     openExternal: (url: string) => Promise<void>
+    /** A link clicked in a terminal (MACU42 pull request 1): the address and the
+     *  terminal's id, nothing else. Main decides (http and https only; an address
+     *  of this computer printed on another machine opens nothing). */
+    openTerminalLink: (url: string, sessionId: string) => Promise<import('../../shared/terminal-link').TerminalLinkAnswer>
   }
   github: {
     // The config (null when there is none) and whether github-config.json is
@@ -1141,16 +1163,19 @@ export interface ElectronAPI {
     oauthCancel: (flowId: string) => Promise<{ ok: boolean }>
     reauthProfile: (profileId: string) => Promise<import('../../shared/github-types').ReauthResult>
     ghcliDetect: () => Promise<{ ok: boolean; users: string[] }>
-    repoDetect: (cwd: string) => Promise<{ ok: boolean; slug: string | null }>
+    repoDetect: (cwd: string, sessionId: string) => Promise<{ ok: boolean; slug: string | null; notRead?: boolean }>
     updateSessionConfig: (
       sessionId: string,
       patch: Partial<import('../../shared/github-types').SessionGitHubIntegration>,
     ) => Promise<{ ok: boolean; error?: string }>
     getLocalGit: (
       cwd: string,
+      sessionId: string,
     ) => Promise<{
       ok: boolean
-      state: import('../../shared/github-types').LocalGitState
+      state: import('../../shared/github-types').LocalGitState | null
+      /** Main did not read it: the session runs on another machine. */
+      notRead?: boolean
     }>
     syncNow: (sessionId: string) => Promise<{ ok: boolean }>
     syncFocusedNow: () => Promise<{ ok: boolean }>
@@ -1240,7 +1265,7 @@ export interface ElectronAPI {
     killSwitch: (p: { disabled: boolean }) => Promise<FeatureState>
     onLedgerEvent: (cb: (r: LedgerRecord) => void) => () => void
     rendererReady: () => Promise<unknown>
-    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean }) => void) => () => void
+    onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   /** WP2: the provider-neutral Accounts surface (mirrors the preload's
    *  typing). Opaque ids in, views out; an API key goes only through
@@ -1284,6 +1309,8 @@ export interface ElectronAPI {
     reconcileSignIn: (accountId: string) => Promise<ProviderAccountsResult<{ state: KnownAuthState }>>
     resolveConflict: (req: ResolveConflictRequest) => Promise<ProviderAccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<ProviderAccountsResult>
+    /** One group of the user's own settings, on or off for one account (ADR-068). */
+    setSettingsChoice: (req: SetSettingsChoiceRequest) => Promise<ProviderAccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what

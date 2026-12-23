@@ -44,7 +44,7 @@ describe('merged diagnostics', () => {
     const line = (serviceId: string, ts: number): ServiceLogEntry => ({ ts, serviceId, level: 'info', code: 'x', message: `${serviceId}@${ts}` })
     const logging: DiagnosticsSnapshot = {
       capturedAt: 1,
-      services: [{ ...supSnap.services[0], id: 'logging', label: 'Session logging' }],
+      services: [{ ...supSnap.services[0], id: 'logging', label: 'Transcripts' }],
       log: [line('logging', 10)],
     }
     const out = merged(supervisor({ ...supSnap, log: [line('hooks', 5), line('hooks', 30)] }), {
@@ -57,7 +57,7 @@ describe('merged diagnostics', () => {
   it('the PTY block and the logging row arrive in the same snapshot', () => {
     const logging: DiagnosticsSnapshot = {
       capturedAt: 1,
-      services: [{ ...supSnap.services[0], id: 'logging', label: 'Session logging', port: null }],
+      services: [{ ...supSnap.services[0], id: 'logging', label: 'Transcripts', port: null }],
       log: [],
     }
     const out = merged(supervisor(supSnap), {

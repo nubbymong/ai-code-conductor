@@ -23,5 +23,5 @@ export { providerCapability } from './core'
 export { requestPartProblems, terminalTabEnvOf } from './core'
 export {
   realmEnvForProvider, ambientAuthVariablesForProvider,
-  sanitizeManagedSettingsFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
+  settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,
 } from './core'

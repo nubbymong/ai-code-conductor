@@ -121,11 +121,11 @@ describe('Settings, General: the Logs group', () => {
   const dialog = () => document.querySelector('[data-testid="settings-logs-keep-dialog"]') as HTMLElement | null
   const dialogButton = (text: string) => ([...(dialog()?.querySelectorAll('button') ?? [])] as HTMLElement[]).find((b) => b.textContent?.trim() === text)
 
-  it('one group "Logs" straight after Sentinel, with a row each for Logging, every assistant, Index subagents, Keep for and Size, in that order', async () => {
+  it('one group "Transcripts" straight after Sentinel, with a row each for Indexing, every assistant, Index subagents, Keep for and Size, in that order', async () => {
     await render()
     expect(section()).not.toBeNull()
     expect(byId('settings-sentinel').nextElementSibling).toBe(section())
-    expect(section().firstElementChild!.textContent).toBe('Logs')
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
     const body = section().lastElementChild as HTMLElement
     expect([...body.children].map((r) => r.getAttribute('data-testid'))).toEqual([
       'settings-logs-row-logging',
@@ -136,9 +136,20 @@ describe('Settings, General: the Logs group', () => {
     ])
   })
 
-  it('Logging says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
+  it('the group\'s heading says on hover what it was called before 2.1.3, and its words stay Transcripts: a search for logs finds where the group went', async () => {
     await render()
-    expect(byId('settings-logs-row-logging').textContent).toBe('Logging')
+    const heading = section().firstElementChild as HTMLElement
+    expect(heading.getAttribute('title')).toBe('Logs before 2.1.3')
+    expect(heading.textContent).toBe('Transcripts')
+    // no other group of Settings carries a hover of its own: the part takes one only when a caller gives it
+    const others = [...container.querySelectorAll('.settings-card')].filter((c) => c !== section())
+    expect(others.length).toBeGreaterThan(0)
+    for (const c of others) expect((c.firstElementChild as HTMLElement).hasAttribute('title')).toBe(false)
+  })
+
+  it('Indexing says one word and has no sentence; each assistant row says "Index" and its registry name beside its mark; Index subagents likewise', async () => {
+    await render()
+    expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
     for (const id of PROVIDER_IDS) {
       const row = byId(`settings-logs-row-${id}`)
       expect(row.textContent).toBe(`Index ${PROVIDER_NAMES[id]}`)
@@ -153,6 +164,31 @@ describe('Settings, General: the Logs group', () => {
     expect(logsSettingsSource).toMatch(/PROVIDER_IDS/)
     expect(logsSettingsSource).toMatch(/PROVIDER_NAMES/)
     expect(logsSettingsSource).toMatch(/ProviderMark/)
+  })
+
+  it('a settings file of 2.1.2 and one of 2.1.3-beta.41 read the same under the new words: the group Transcripts, its switch Indexing', async () => {
+    // 2.1.2 wrote the switch and the notice; the beta wrote the assistants left out, the subagents and the age beside them.
+    store.settings = { ...BOTH, loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 2 }
+    await render()
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
+    expect(byId('settings-logs-row-logging').textContent).toBe('Indexing')
+    expect(switchOf('logging').getAttribute('aria-label')).toBe('Indexing')
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+    for (const id of PROVIDER_IDS) expect(switchOf(id).getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('subagents').getAttribute('aria-checked')).toBe('true')
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('')
+    store.settings = { ...BOTH, loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: 2, loggingOffProviders: [A], loggingSubagents: false, loggingKeepDays: 90 }
+    await render()
+    expect(section().firstElementChild!.textContent).toBe('Transcripts')
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('true')
+    expect(switchOf(A).getAttribute('aria-checked')).toBe('false')
+    expect(switchOf(B).getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('subagents').getAttribute('aria-checked')).toBe('false')
+    expect((byId('settings-logs-keep') as HTMLSelectElement).value).toBe('90')
+    store.settings = { ...BOTH, loggingEnabled: false }
+    await render()
+    expect(switchOf('logging').getAttribute('aria-checked')).toBe('false')
+    expect(byId('settings-logs-row-subagents')).toBeNull()
   })
 
   it('Logging is a switch: on while nothing is saved; a press saves the other state', async () => {
@@ -313,7 +349,16 @@ describe('Settings, General: the Logs group', () => {
     await choose('90')
     await press(dialogButton('Export first')!)
     expect(dialog()!.textContent).toContain('Exporting')
-    expect((dialogButton('Export first') as HTMLButtonElement).disabled).toBe(true)
+    // The button keeps its label and holds the reader-only word inside it, so it is found by its id while it works.
+    const keep = dialog()!.querySelector('[data-testid="settings-logs-keep-export"]') as HTMLButtonElement
+    expect(keep.disabled).toBe(true)
+    // The waiting part: the line runs on the edge of the button, which keeps its label, and says its word to a reader alone.
+    const wait = dialog()!.querySelector('[data-testid="settings-logs-export-wait"]') as HTMLElement
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.className).toMatch(/\bsr-only\b/)
+    expect(wait.querySelector('output')!.textContent).toBe('Exporting')
+    expect(keep.textContent).toContain('Export first')
     await act(async () => { done({ written: 3 }); await Promise.resolve() })
     await flush()
     expect(dialog()!.textContent).toContain('3 saved')
@@ -458,6 +503,11 @@ describe('Settings, General: the Logs group', () => {
     expect(byId('settings-logs-reclaimed')).toBe(word)
     expect(word.textContent).toBe('Reclaiming')
     expect(word.getAttribute('data-tone')).toBeNull()
+    // The word is the waiting part: an edge with the light running, the word it had.
+    const wait = byId('settings-logs-reclaim-wait')
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Reclaiming')
     await press(button)
     expect(api.reclaim).toHaveBeenCalledTimes(1)
     await act(async () => { done({ before: 3_500_000, after: 1_200_000 }); await Promise.resolve() })
@@ -553,7 +603,8 @@ describe('Settings, General: the Logs group', () => {
     await render()
     await press(byId('settings-logs-delete-all'))
     await press(inDialog('Delete all')!)
-    expect((inDialog('Delete all') as HTMLButtonElement).disabled).toBe(true)
+    // The button keeps its label and holds the reader-only word inside it, so it is found by its id while it works.
+    expect((deleteDialog()!.querySelector('[data-testid="logs-delete-confirm"]') as HTMLButtonElement).disabled).toBe(true)
     expect((inDialog('Cancel') as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { fail(new Error('worker gone')); await Promise.resolve() })
     await flush()
@@ -921,5 +972,84 @@ describe('Settings: a link to the Logs group', () => {
     expect(flat(appSource)).toMatch(/const askSettingsTab = useCallback\(\(tab: SettingsTab, section\?: SettingsSection\) => \{/)
     expect(flat(appSource)).toMatch(/setPendingSettingsTab\(\{ tab, \.\.\.\(section \? \{ section \} : \{\}\), n: \+\+settingsAsks\.current \}\)/)
     expect(flat(pageHostSource)).toMatch(/<SettingsPage initialTab=\{settingsTab\?\.tab\} initialSection=\{settingsTab\?\.section\} tabRequest=\{settingsTab\?\.n\}/)
+  })
+})
+
+// WAIT42 PR 4 (#823): the Size line says when Transcripts does not answer, with Restart, where it said Unavailable.
+import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
+import { createInitialHealth } from '../../../src/shared/service-health'
+import type { ServiceHealth } from '../../../src/shared/service-health'
+
+describe('Settings, General, Transcripts: not answering (WAIT42 PR 4)', () => {
+  let container: HTMLDivElement
+  let root: Root
+  const restart = vi.fn().mockResolvedValue({ ok: true })
+  beforeEach(() => {
+    store.saved = []
+    store.settings = { ...BOTH }
+    api.storage.mockReset().mockRejectedValue(new Error('transcripts worker is not answering'))
+    api.onNewMessages.mockReset().mockImplementation(() => api.off)
+    restart.mockClear()
+    ;(window as any).electronAPI.serviceHealth = { restart }
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    useTitleStatusStore.setState({ snap: null })
+    act(() => { root.unmount() })
+    container.remove()
+  })
+  const flush = async () => { await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve() }) }
+  const say = async (state: ServiceHealth['state']) => {
+    await act(async () => { useTitleStatusStore.setState({ snap: { capturedAt: 1, services: [{ ...createInitialHealth('logging', 'Transcripts', 'utility-process'), state, pid: 4242, ...(state === 'not-answering' ? { silentSince: 1_000 } : {}) }], log: [] } }) })
+    await flush()
+  }
+  const byId = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement
+  const render = async () => {
+    await act(async () => { root.render(React.createElement(SettingsPage as React.ComponentType<{ initialTab?: string }>, { initialTab: 'general' })) })
+    await flush()
+  }
+
+  it('the Size line says Not answering where it said Unavailable, with Restart beside it, and what needs the index is off', async () => {
+    await render()
+    expect(byId('settings-logs-size').textContent).toBe('Unavailable')
+    await say('not-answering')
+    expect(byId('settings-logs-size').textContent).toBe('Not answering')
+    const button = byId('settings-logs-restart') as HTMLButtonElement
+    expect(button.textContent).toBe('Restart')
+    await act(async () => { button.click() })
+    expect(restart).toHaveBeenCalledWith('logging')
+    expect((byId('settings-logs-reclaim') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId('settings-logs-delete-all') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('while it restarts the Size line says Restarting, with no Restart', async () => {
+    await render()
+    await say('restarting')
+    expect(byId('settings-logs-size').textContent).toBe('Restarting')
+    // the part's own line, drawn at once (the state is known), under the word the row already has
+    expect(byId('settings-logs-size').querySelector('[data-testid="settings-logs-restarting-wait"]')).not.toBeNull()
+    expect(byId('settings-logs-restart')).toBeNull()
+  })
+
+  it('when it listens again the Size is read again, and the line says the size', async () => {
+    await render()
+    await say('not-answering')
+    api.storage.mockReset().mockResolvedValue(STORAGE)
+    await say('restarting')
+    await say('listening')
+    await flush()
+    expect(api.storage).toHaveBeenCalled()
+    expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(3_500_000))
+    expect(byId('settings-logs-restart')).toBeNull()
+  })
+
+  it('a service that listens leaves the line as it was, and it has no Restart', async () => {
+    api.storage.mockReset().mockResolvedValue(STORAGE)
+    await render()
+    await say('listening')
+    expect(byId('settings-logs-size').textContent).toBe(formatPictureBytes(3_500_000))
+    expect(byId('settings-logs-restart')).toBeNull()
   })
 })

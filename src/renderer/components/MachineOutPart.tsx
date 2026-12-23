@@ -4,8 +4,27 @@ import { partSessionText, partSessionTitle, reconnectPart, type MachinePart } fr
 import { useMachineParts } from './statuses/useMachineParts'
 import { MachineGlyph } from './MachineMark'
 
-/** A machine's state, by its dot and tint: Unreachable is down (red), the other two amber. */
-const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { unreachable: 'down', reconnecting: 'warn', 'not-reporting': 'warn' }
+/** A machine's state, by its dot and tint: Unreachable is down (red), every other word amber (Needs Check too, as the fold, the toast and the header draw it). */
+const TONE: Record<MachinePart['state'], 'down' | 'warn'> = { 'needs-check': 'warn', unreachable: 'down', checking: 'warn', reconnecting: 'warn', 'not-reporting': 'warn' }
+
+/** The session beside the machine: one button. It opens its tab; when only cards wait on the machine there is no tab to go to, so it is switched off
+ *  (aria-disabled, out of the tab order, no action) and reads as a label. One intrinsic element in both cases, which is what the feature map counts. */
+function SessionName({ title, onClick, text }: { title: string; onClick?: () => void; text: string }) {
+  const off = onClick === undefined
+  return (
+    <button
+      type="button"
+      className={off ? 'cap-go' : 'cap-go titlebar-no-drag'}
+      title={title}
+      aria-disabled={off ? true : undefined}
+      tabIndex={off ? -1 : undefined}
+      onClick={onClick}
+      data-testid="status-out-session-name"
+    >
+      {text}
+    </button>
+  )
+}
 
 interface Props {
   /** Opens (or closes) Services; `from` is the button that asked, which Escape gives focus back to. */
@@ -18,10 +37,10 @@ interface Props {
  * 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a machine
  * whose link is news, in front of Services and Sentinel in the title bar's AI
  * Code Conductor group, while a session of the user's is open on it. The machine
- * (its dot, its mark, its name, one word: Reconnecting, Unreachable or Not
- * reporting) opens Services; beside it the session (its name, or "2 sessions")
- * opens that tab, and Reconnect, only while the machine is Unreachable, asks
- * for it again. No sentence: a reason is the hover. What is news, and for which
+ * (its dot, its mark, its name, one word: Reconnecting, Checking, Unreachable,
+ * Needs Check or Not reporting) opens Services; beside it the session (its name,
+ * or "2 sessions") opens that tab, and Reconnect, only while the machine is
+ * Unreachable or needs a Check, asks for it again. No sentence: a reason is the hover. What is news, and for which
  * machines, is lib/linkRetry.ts machinePartsOf; this draws it. Two machines or
  * more are one part ("2 machines"), and the part gives way to Services and
  * Sentinel when the group is full (styles.css .cap-lost), its names ending in an
@@ -59,16 +78,14 @@ export default function MachineOutPart({ onOpenServices, servicesOpen = false }:
               <span className="cap-word" data-on="" data-testid="status-out-machine-state">{part.word}</span>
             </button>
             <span className="cap-part cap-sess cap-lost" data-testid="status-out-session" data-ux-id="status-out-session">
-              <button
-                type="button"
-                className="cap-go titlebar-no-drag"
+              {/* Cards alone (REACH41 PR 7): no tab to go to, so the button is switched off and reads as a label. */}
+              <SessionName
                 title={partSessionTitle(part)}
-                onClick={() => goToSession(part.tabs[0].id)}
-                data-testid="status-out-session-name"
-              >
-                {sessionText}
-              </button>
-              {part.state === 'unreachable' && (
+                onClick={part.tabs.length > 0 ? () => goToSession(part.tabs[0].id) : undefined}
+                text={sessionText}
+              />
+
+              {(part.state === 'unreachable' || part.state === 'needs-check') && (
                 <button
                   type="button"
                   className="cap-act titlebar-no-drag"

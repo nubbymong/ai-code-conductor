@@ -14,7 +14,8 @@
  *              where it does not (no view, a batch xterm has not parsed);
  *              the Watchdog's sub-flow flag when the screen reads no count
  *   background the descriptor's count of background tasks (Claude Code's
- *              footer), 0 for a harness that draws none (Codex)
+ *              footer, Codex's background terminals), 0 for a harness with
+ *              no rule for them
  * A Terminal only, sign-in, install or not-started tab is nothing: its output
  * is not work and no agent runs in it. An ended process is `ended`.
  *
@@ -46,7 +47,8 @@ export interface SignReads {
   lines: readonly ScreenLine[] | null
   /** The tab's window title, where it keeps one. */
   title: string | null
-  /** Its output moved within the activity window (stores/activeStore.ts). */
+  /** The activity store counts it working (stores/activeStore.ts): output in about the last minute, ended sooner
+   *  where its turn's end is heard. */
   moving: boolean
   /** The Watchdog flags it as running sub-flows. */
   subflow: boolean

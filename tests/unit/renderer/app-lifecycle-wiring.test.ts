@@ -75,12 +75,15 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       window: { allowClose: vi.fn() },
     }
     const setIsClosing = vi.fn()
+    const setCloseSaves = vi.fn()
     const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
-      closeDialog: 'close', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating: vi.fn(),
+      closeDialog: 'close', setCloseDialog: vi.fn(), setCloseSaves, setIsClosing, setIsUpdating: vi.fn(),
       discardAndClose, flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
       window: { electronAPI: api },
     })
     await handler()
+    // Close sessions saves nothing, so the cover says no Saving sessions step (2.1.3-beta.42, WAIT42 PR 5)
+    expect(setCloseSaves).toHaveBeenCalledWith(false)
     expect(discardAndClose).toHaveBeenCalledTimes(1)
     const deps = discardAndClose.mock.calls[0][0] as Record<string, () => unknown>
     expect(deps.isUpdate).toBe(false)
@@ -100,7 +103,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const discardAndClose = vi.fn(async () => true)
     const setIsUpdating = vi.fn()
     const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
-      closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating,
+      closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating,
       discardAndClose, flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
       window: { electronAPI: { session: {}, update: {}, window: {} } },
     })
@@ -112,8 +115,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
   it('Save on the update dialog, and an update with no tab open (no dialog, so no choice), pass no discard: main keeps what the user kept (section B3, PR review)', async () => {
     const noDiscard = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.every((c) => (c[0] as { discarded?: unknown } | undefined)?.discarded !== true)
     const saveApi = { session: { save: vi.fn(async () => true) }, update: { installAndRestart: vi.fn(async () => true) }, window: { allowClose: vi.fn() } }
+    const setCloseSaves = vi.fn()
     const save = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-      closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+      closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves, setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
       cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }), __APP_VERSION__: '2.1.3-beta.27',
@@ -121,6 +125,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       window: { electronAPI: saveApi },
     })
     await save()
+    // Save sessions saves, so the cover begins on its Saving sessions step
+    expect(setCloseSaves).toHaveBeenCalledWith(true)
     expect(saveApi.session.save).toHaveBeenCalledTimes(1)
     expect(saveApi.update.installAndRestart).toHaveBeenCalledTimes(1)
     expect(noDiscard(saveApi.update.installAndRestart)).toBe(true)
@@ -130,7 +136,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const update = run<() => void>(`${namedArrow(APP, 'handleUpdateRequested')}, [])`, {
       useCallback: (fn: unknown) => fn,
       useSessionStore: { getState: () => ({ sessions: [] }) },
-      setCloseDialog, setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+      setCloseDialog, setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
       window: { electronAPI: noTabApi },
     })
     update()
@@ -150,7 +156,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       }
       const markSavedForUpdate = vi.fn((s: object, v: string) => { order.push(`mark:${v}`); return { ...s, savedForUpdate: { fromVersion: v } } })
       const handler = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-        closeDialog, setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        closeDialog, setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
         flushPendingConfigSaves: vi.fn(async () => {}),
         buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [{ id: 'a' }] })), buildSessionState: vi.fn(() => ({ sessions: [{ id: 'a' }] })),
         cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
@@ -183,7 +189,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const markSavedForUpdate = vi.fn((s: object, v: string) => ({ ...s, savedForUpdate: { fromVersion: v } }))
       const written = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }] }
       const fn = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-        closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
+        closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing: vi.fn(), setIsUpdating: vi.fn(),
         flushPendingConfigSaves: vi.fn(async () => {}),
         buildSessionStateWithResumeTargets: vi.fn(async () => written), buildSessionState: vi.fn(() => written),
         cancelSessionAutosave: () => { order.push('cancelAutosave') }, markSavedForUpdate, persistSessionState: vi.fn(async () => {}), __APP_VERSION__: '2.1.3-beta.27',
@@ -227,7 +233,6 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const setPendingRestore = vi.fn()
       const setRestoreAtOnce = vi.fn()
       const setRestoreTally = vi.fn()
-      const pingAllDetachedHosts = vi.fn()
       const reconcile = vi.fn()
       // What this start offers, and whether at once, is
       // the plan's answer for the saved set and this version (restoreOfferAtStart's;
@@ -244,13 +249,13 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
         loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, crashStoppedRef, __APP_VERSION__: '2.1.3-beta.28',
-        setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
+        setRestoreTally, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef, crashStoppedRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, reconcile, restoreUnsettledRef, crashStoppedRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -284,8 +289,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // (restorePlanAtStart, awaited here before any page of the boot chain).
     expect(atOnce.restorePlanAtStart).toHaveBeenCalledTimes(1)
     expect(withCards.restoreUnsettledRef.current, 'cleared once the load resolved with cards').toBe(false)
-    const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { pingHosts: () => void; reconcile: () => void }
-    deps.pingHosts(); expect(withCards.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
+    // 2.1.3-beta.42 (REACH41 PR 5): the start pings nothing: the load's deps are the load and the reconcile.
+    const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { reconcile: () => void }
+    expect(Object.keys(deps).sort()).toEqual(['load', 'reconcile'])
     deps.reconcile(); expect(withCards.reconcile).toHaveBeenCalledWith([])
     // Walk fix N5: the restore-time tally is taken where the restore is
     // decided. With cards, that is the prompt's answer (below); with none,
@@ -344,7 +350,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(depsList).toContain('isClosing')
   })
 
-  it("Don't open keeps the remotes (hydrate, ping, persist) after cancelling the autosave, and clears the prompt", () => {
+  it("Don't open keeps the remotes (hydrate, close and add, count, persist) after cancelling the autosave, and clears the prompt", () => {
     const order: string[] = []
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1, detachedRemotes: [{ sessionId: 'r' }] }
     const handler = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
@@ -357,7 +363,6 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useSessionStore: { getState: () => ({ sessions: [] }) },
       cancelSessionAutosave: () => { order.push('cancelAutosave') },
       hydrateDetachedFromSavedState: (s: unknown) => { order.push(`hydrate:${s === saved}`); return 1 },
-      pingAllDetachedHosts: () => { order.push('ping') },
       // 2.1.3-beta.38: the tabs open now are saved, not cleared with the
       // rest (session-persistence.ts persistAfterDontOpen; its cases are in
       // session-persistence-crash-restore.test.ts), and the tally counts the
@@ -370,7 +375,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       closeDeclinedTabs: (s: unknown) => { order.push(`close:${s === saved}`) },
     })
     handler()
-    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'ping', 'tally:0:1', 'close:true', 'persist'])
+    // 2.1.3-beta.42 (lane WAIT42, PR 1): the saved registry is hydrated, the
+    // declined tabs are closed and their remotes added (closeDeclinedTabs),
+    // then the count and the save. 2.1.3-beta.42 (REACH41 PR 5): no ping: nothing is asked of a host here.
+    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'close:true', 'tally:0:1', 'persist'])
     order.length = 0
     const afterLive = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
       pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
@@ -378,29 +386,62 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useDetachedRemotesStore: { getState: () => ({ entries: [] }) },
       useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
       useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => {},
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0,
       persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] },
       closeDeclinedTabs: () => { order.push('close') },
     })
     afterLive()
-    expect(order).toEqual(['tally:2:0', 'close', 'persist'])
+    expect(order).toEqual(['close', 'tally:2:0', 'persist'])
+    // 2.1.3-beta.42: the registry the count reads is the one AFTER
+    // the adding. The saved file has no registry (nothing hydrated), and a
+    // declined remote tab its machine keeps is added by closeDeclinedTabs:
+    // the count holds it, before the save.
+    order.length = 0
+    const entries: Array<{ sessionId: string }> = []
+    const afterAdding = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
+      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
+      setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
+      useDetachedRemotesStore: { getState: () => ({ entries }) },
+      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
+      useSessionStore: { getState: () => ({ sessions: [] }) },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => { order.push('hydrate'); return 0 },
+      persistAfterDontOpen: async () => { order.push(`persist:${entries.length}`); return 'saved' },
+      liveBackRef: { current: [] },
+      closeDeclinedTabs: () => { order.push('close'); entries.push({ sessionId: 'kept-remote' }) },
+    })
+    afterAdding()
+    expect(order).toEqual(['hydrate', 'close', 'tally:0:1', 'persist:1'])
+    // With nothing in the registry after the adding, there is nothing to count or keep.
+    order.length = 0
+    entries.length = 0
+    const nothingKept = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
+      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
+      setRestoreTally: () => {},
+      useDetachedRemotesStore: { getState: () => ({ entries }) },
+      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
+      useSessionStore: { getState: () => ({ sessions: [] }) },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0,
+      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
+      liveBackRef: { current: [] },
+      closeDeclinedTabs: () => { order.push('close') },
+    })
+    nothingKept()
+    expect(order).toEqual(['close', 'persist'])
   })
 
-  it('Resume hands the WHOLE saved set to restoreSavedSessions (none dropped), and clears the prompt first', async () => {
+  it('Resume hands the WHOLE saved set to the restore (none dropped), and clears the prompt first', async () => {
     const order: string[] = []
+    // 2.1.3-beta.42 (#825): the run is given the answer that its tabs are in the store, not the restore's, which waits for its write.
+    const TABS_IN = Promise.resolve(true)
     const savedOrderRef: { current: string[] | null } = { current: null }
     const crashStoppedRef: { current: ReadonlySet<string> | null } = { current: null }
     // Walk fix W1: a session whose provider cannot launch is restored too (it
     // reopens as Not started and keeps its conversation); nothing is dropped.
     const saved = { sessions: [{ id: 'a' }, { id: 'x', provider: 'codex' }], activeSessionId: 'a', savedAt: 1 }
     const restoreUnsettledRef = { current: false }
-    // 2.1.1 (ADR-021): App injects the two liveness helpers -- session-persistence
-    // must not import the stores that import it back -- so the call site hands
-    // them over as deps. This pins the WIRING (both named bindings reach the
-    // call, unrenamed); that they are the stores' exports is App's import list.
-    const probeGoneSessions = async () => []
-    const pingAllDetachedHosts = () => {}
+    // 2.1.3-beta.42 (REACH41 PR 5): App hands the restore no liveness helper any more (no probe of a restored tab, no ping): the
+    // deps are the restore's own words and nothing else.
     let tally: unknown
     // The prompt's Resume and the restore after an update
     // are one named restore, resumeSaved(saved, afterUpdate).
@@ -410,37 +451,40 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
       setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
       setRestoreTally: (t: unknown) => { tally = t; order.push('tally') },
-      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { probeGoneSessions: unknown; pingAllDetachedHosts: unknown; afterUpdate?: unknown; order?: unknown }) => {
+      // 2.1.3-beta.42 (#825): each tab's output is heard from before the restore puts it in the store.
+      hearFirstOutput: (ids: string[]) => { order.push(`hear:${ids.join()}`) },
+      restoreForRun: (s: unknown, _ref: unknown, deps: { afterUpdate?: unknown; order?: unknown }) => {
         order.push(`restore:${s === saved}`)
-        order.push(`deps:${deps.probeGoneSessions === probeGoneSessions && deps.pingAllDetachedHosts === pingAllDetachedHosts}`)
+        order.push(`deps:${Object.keys(deps).every((k) => k === 'afterUpdate' || k === 'order')}`)
         order.push(`afterUpdate:${deps.afterUpdate}`)
         if ('order' in deps) order.push(`order:${(deps.order as string[]).join()}`)
-        return true
+        return { tabsIn: TABS_IN, landed: Promise.resolve(true) }
       },
       restoreUnsettledRef,
-      probeGoneSessions,
-      pingAllDetachedHosts,
       // 2.1.3-beta.38: none restored live before the prompt here.
       liveBackRef: { current: [] },
       savedOrderRef,
       crashStoppedRef,
-      reportCrashRestore: async () => { order.push('report') },
+      // 2.1.3-beta.42 (#825): the restore is a run behind the Restoring cover. It begins with the restore (the cover is up from the answer), and once
+      // the restored tabs are in the store the run starts them (runRestored), then tells the notice what ended: 'crash' when the load found a
+      // session ended, the way it was asked for otherwise.
+      beginRestoreRun: () => { order.push('begin') },
+      runRestored: (tabsIn: unknown, ids: string[], report: string) => { order.push(`${tabsIn === TABS_IN ? 'run' : 'run-on-another-answer'}:${ids.join()}:${report}`) },
     })
     handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'hear:a,x', 'restore:true', 'deps:true', 'afterUpdate:false', 'run:a,x:none'])
     order.length = 0
-    handler(saved, true)
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:true'])
+    handler(saved, true, 'update')
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'hear:a,x', 'restore:true', 'deps:true', 'afterUpdate:true', 'run:a,x:update'])
     // Fix round 1: after a live restore the rest keeps the saved order; after
     // a crash whose load found a session ended, the restore notice says so
-    // once the restore has landed.
+    // once the run has ended.
     order.length = 0
     savedOrderRef.current = ['x', 'a']
     crashStoppedRef.current = new Set(['x'])
     await handler(saved, false)
-    await Promise.resolve()
-    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'report'])
+    expect(order).toEqual(['tally', 'begin', 'setPendingRestore:null', 'unanswered:null', 'hear:a,x', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'run:a,x:crash'])
     savedOrderRef.current = null
     crashStoppedRef.current = null
     // Walk fix N5: tallied from the saved set itself, every session in it
@@ -453,6 +497,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
 
   it('2.1.3-beta.38: the live restore after a crash restores the live tabs on their own accounts (afterUpdate) and leaves the rest to the prompt; none left, it is the whole answer (resumeSaved)', () => {
     const order: string[] = []
+    const TABS_IN = Promise.resolve(true)
     const offer = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], activeSessionId: 'a', savedAt: 1 }
     const restoreUnsettledRef = { current: false }
     const liveBackRef = { current: [] as unknown[] }
@@ -463,29 +508,47 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       splitRestoreOffer,
       setLiveAtOnce: (v: unknown) => { order.push(`live:${v}`) },
       setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
-      resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}`) },
-      restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`) },
-      restoreUnsettledRef, liveBackRef, probeGoneSessions: async () => [], pingAllDetachedHosts: () => {},
+      resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean, report: string) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}:${report}`) },
+      hearFirstOutput: (ids: string[]) => { order.push(`hear:${ids.join()}`) },
+      restoreForRun: (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`); return { tabsIn: TABS_IN, landed: Promise.resolve(true) } },
+      beginRestoreRun: () => { order.push('begin') },
+      runRestored: (tabsIn: unknown, ids: string[], report: string) => { order.push(`${tabsIn === TABS_IN ? 'run' : 'run-on-another-answer'}:${ids.join()}:${report}`) },
+      restoreUnsettledRef, liveBackRef,
       savedOrderRef,
     })
     handler(offer, new Set(['a', 'c']))
-    // Fix round 1: the saved order kept for the rest's restore.
-    expect(order).toEqual(['live:null', 'pending:b', 'restore:a,c:true:a/b/c'])
+    // Fix round 1: the saved order kept for the rest's restore. 2.1.3-beta.42 (#825): the live tabs are a run behind the cover too, and the
+    // rest stays offered by the prompt, which comes after the run.
+    expect(order).toEqual(['live:null', 'begin', 'pending:b', 'hear:a,c', 'restore:a,c:true:a/b/c', 'run:a,c:crash'])
     expect(savedOrderRef.current).toEqual(['a', 'b', 'c'])
     expect(liveBackRef.current).toEqual([{ id: 'a' }, { id: 'c' }])
     expect(restoreUnsettledRef.current).toBe(true)
     order.length = 0
     handler(offer, new Set(['a', 'b', 'c']))
-    expect(order).toEqual(['live:null', 'resumeSaved:a,b,c:true'])
+    expect(order).toEqual(['live:null', 'resumeSaved:a,b,c:true:crash'])
   })
 
-  it('at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
+  it('a set saved for an update (afterUpdate true) and the live tabs after a crash are restored with nothing asked, at the restoring turn; any other set shows the prompt at the resume turn', () => {
     // 2.1.3-beta.38: after a crash the live tabs are restored the same way
     // (resumeLive), and the prompt offers the rest.
-    const at = APP.indexOf("{bootGate === 'resume' && pendingRestore && (")
+    // 2.1.3-beta.42 (WAIT42 PR 6): what asks nothing keeps the turn that STANDS (turnGate), so it starts under the splash; the prompt
+    // is the turn that is DRAWN (bootGate, none while the splash is up), so nothing is asked behind it.
+    // 2.1.3-beta.42 (#825): that restore is the restoring turn (RestoreAfterUpdate is gone): an effect starts it once when that turn stands, the
+    // prompt's Resume answer makes the same turn, and the prompt itself stays at the resume turn, ahead of the release notes.
+    const at = APP.indexOf("{turnGate === 'resume' && pendingRestore && (")
     expect(at, 'the resume gate').toBeGreaterThan(-1)
     const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
-    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} /> ) : (")
+    expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && ( bootGate === 'resume' && ")
+    expect(APP).not.toContain('RestoreAfterUpdate')
+    const effectAt = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
+    expect(effectAt, 'the effect that starts the restore').toBeGreaterThan(-1)
+    const effect = APP.slice(effectAt, APP.indexOf('}, [turnGate', effectAt))
+    expect(effect).toContain("if (restoreAtOnce) {")
+    expect(effect).toContain("void resumeSaved(pendingRestore, true, 'update')")
+    expect(effect).toContain('void resumeLive(pendingRestore, liveAtOnce)')
+    expect(effect.match(/restoreStartedRef\.current = true/g)?.length, 'once').toBe(2)
+    // Under the turn the chain reads: the unasked restore, or a run under way.
+    expect(APP).toContain('restoring: unaskedRestore || restoreRunOn,')
     // Set only by the startup load, from restoreOfferAtStart.
     expect(APP.match(/setRestoreAtOnce\([^\n]*/g)).toEqual(['setRestoreAtOnce(atOnce)'])
     expect(APP).toContain('const [restoreAtOnce, setRestoreAtOnce] = useState(false)')
@@ -506,8 +569,10 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const m = /\n {4}resumePending: ([^\n]+),\n/.exec(APP)
     expect(m, 'the resumePending entry').not.toBeNull()
     const codexOnly = { sessions: [{ id: 'x', provider: 'codex' }], activeSessionId: 'x', savedAt: 1 }
-    expect(run<boolean>(m![1], { pendingRestore: codexOnly })).toBe(true)
-    expect(run<boolean>(m![1], { pendingRestore: null })).toBe(false)
+    expect(run<boolean>(m![1], { pendingRestore: codexOnly, unaskedRestore: false })).toBe(true)
+    expect(run<boolean>(m![1], { pendingRestore: null, unaskedRestore: false })).toBe(false)
+    // 2.1.3-beta.42 (#825): a restore that asks nothing is the restoring turn's, not the prompt's.
+    expect(run<boolean>(m![1], { pendingRestore: codexOnly, unaskedRestore: true })).toBe(false)
     // (b) The one thing that sets a saved set is the startup load, which runs
     // once (hasRestoredRef); everything else clears it or is the Refresh below.
     const setters = APP.match(/setPendingRestore\((?!null\))[^\n]*/g) ?? []
@@ -589,7 +654,7 @@ describe('App tells Settings when an update is under way, and lets go of it when
     }
     const persistSessionState = vi.fn(async () => {})
     const save = run<() => Promise<void>>(namedArrow(APP, 'handleSaveAndClose'), {
-      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
+      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing, setIsUpdating,
       flushPendingConfigSaves: vi.fn(async () => {}),
       buildSessionStateWithResumeTargets: vi.fn(async () => ({ sessions: [] })), buildSessionState: vi.fn(() => ({ sessions: [] })),
       cancelSessionAutosave: vi.fn(), markSavedForUpdate: (s: object) => s, persistSessionState, __APP_VERSION__: '2.1.3-beta.27',
@@ -611,7 +676,7 @@ describe('App tells Settings when an update is under way, and lets go of it when
     const setIsClosing = vi.fn()
     const setIsUpdating = vi.fn()
     const handler = run<() => Promise<void>>(namedArrow(APP, 'handleCloseWithoutSaving'), {
-      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setIsClosing, setIsUpdating,
+      console: quiet, closeDialog: 'update', setCloseDialog: vi.fn(), setCloseSaves: vi.fn(), setIsClosing, setIsUpdating,
       discardAndClose: vi.fn(async () => false), flushPendingConfigSaves: vi.fn(async () => {}), cancelSessionAutosave: vi.fn(),
       window: { electronAPI: { session: {}, update: {}, window: {} } },
     })

@@ -238,7 +238,7 @@ pub fn is_app_type(t: &str) -> bool {
 }
 
 fn refuse<T>(re: Option<u64>, code: &'static str, text: &str) -> Result<T, Refusal> {
-    Err(Refusal { code, re, text: text.to_string() })
+    Err(Refusal { code, re, text: text.to_string(), why: None })
 }
 
 /// Check one of the app's frames (`is_app_type`): its fields exactly, each
@@ -652,6 +652,11 @@ mod tests {
         assert_eq!(hook_output("Stop", &[]), None);
         assert_eq!(hook_output("PreToolUse", &offer), None);
         assert_eq!(hook_output("SubagentStop", &offer), None);
+        // #861: an event whose answer could decide a permission or a question
+        // prints nothing, whatever the holder offers.
+        for kind in ["PermissionRequest", "PermissionDenied", "Elicitation", "ElicitationResult"] {
+            assert_eq!(hook_output(kind, &offer), None, "{kind}");
+        }
     }
 
     #[test]

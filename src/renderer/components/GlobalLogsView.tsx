@@ -7,7 +7,7 @@
 //
 // The page reads what it shows and nothing else: the groups' names and counts, the
 // rows of each open group, one conversation's messages (through the windowed hook),
-// its outline once its first page is in. Every state is a few words or grey bars.
+// its outline once its first page is in. Every state is a few words or the waiting line.
 //
 // Effects: each READS and sets what it read when the answer lands, never in the
 // effect's own body (the page host sets every effect up again at a show; a reading
@@ -17,8 +17,9 @@ import PageFrame from './PageFrame'
 import { ConversationList, focusListItem, type ListState } from './logs/ConversationList'
 import OpenConversation, { type JumpRequest } from './logs/OpenConversation'
 import LogState from './logs/LogState'
-import Skeleton from './logs/Skeleton'
+import { WaitColumn, WaitEdge } from './ui/Waiting'
 import { CLOCK_TICK_MS, countOf, LIST_REFRESH_MS, SEARCH_LIMIT } from './logs/list-words'
+import { useLoggingNow, useOnLoggingBack } from '../lib/logging-service'
 import { exportNames, runExport, useFlash } from './logs/useConversationActions'
 import { FlashWord } from './logs/FlashWord'
 import { DotsButton, ItemMenu, menuRule, type MenuEntry } from './ui/ItemMenu'
@@ -44,7 +45,7 @@ const NO_HITS: PlacedHit[] = []
 export function logsMenu(act: { exportAll: () => void; loggingSettings: () => void; deleteAll: () => void; exporting?: boolean }): MenuEntry[] {
   return [
     { id: 'export-all', label: 'Export all', run: act.exportAll, why: act.exporting ? 'Exporting' : null },
-    { id: 'logging-settings', label: 'Logging settings', run: act.loggingSettings },
+    { id: 'logging-settings', label: 'Transcripts settings', run: act.loggingSettings },
     menuRule('rule'),
     { id: 'delete-all', label: 'Delete all', run: act.deleteAll, red: true },
   ]
@@ -135,7 +136,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       (res) => {
         if (!live) return
         const ok = !!res && Array.isArray(res.groups)
-        setRead({ by, res: ok ? { building: !!res.building, ...(res.failed ? { failed: true } : {}), groups: res.groups } : { building: false, groups: [] } })
+        setRead({ by, res: ok ? { building: !!res.building, ...(res.failed ? { failed: true } : {}), ...(res.building && typeof res.done === 'number' && typeof res.total === 'number' ? { done: res.done, total: res.total } : {}), groups: res.groups } : { building: false, groups: [] } })
       },
       () => { if (live) setRead({ by, res: 'failed' }) },
     )
@@ -150,6 +151,11 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     let openMoved = false
     const off = window.electronAPI.logs2.onNewMessages((e) => {
       if (e.built) { setVersion((v) => v + 1); setChanged((c) => c + 1); return }
+      // How far the one-time build is: the count moves at once; the list is read again at the refresh, as for any push.
+      if (e.building) {
+        const { done, total } = e.building
+        setRead((r) => (r && r.res !== 'failed' && r.res.building ? { ...r, res: { ...r.res, done, total } } : r))
+      }
       if (typeof e.conversationId === 'number' && e.conversationId === openIdRef.current) openMoved = true
       // Rows joined this conversation into an older one: the one that was open is gone, and the page goes on in the one that took it.
       if (typeof e.mergedFrom === 'number' && typeof e.conversationId === 'number') {
@@ -202,9 +208,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     if (read.res === 'failed') return { kind: 'failed' }
     // The one-time build stopped on an error: the list says so, with a Retry that builds again.
     if (read.res.building && read.res.failed) return { kind: 'failed', build: true }
-    return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups }
+    return { kind: 'ready', by: read.by, building: read.res.building, groups: read.res.groups, ...(read.res.building && typeof read.res.done === 'number' && typeof read.res.total === 'number' ? { done: read.res.done, total: read.res.total } : {}) }
   }, [read, by])
   const groups = list.kind === 'ready' && !list.building ? list.groups : null
+  // WAIT42 PR 4: Transcripts silent or restarting is said in the list's own place, and the page reads again when it listens.
+  const logging = useLoggingNow()
+  useOnLoggingBack(() => { setVersion((v) => v + 1); setChanged((c) => c + 1) })
 
   // Nothing open and a list to open from: the latest finished conversation (Recent's
   // first day; the first group of any other grouping), else the live one.
@@ -225,7 +234,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
 
   // The search: read once the typing stops, tagged with the words it was read for. Not while the
   // one-time build is running (or has stopped on an error): the worker has not placed every row yet,
-  // so what it found would be too little and "No matches" would be wrong. The page shows grey bars
+  // so what it found would be too little and "No matches" would be wrong. The page shows the waiting line
   // for it, and the search is read when the build has ended (the list reads again at its notice).
   const q = query.trim()
   const buildWait = list.kind === 'loading' || (list.kind === 'ready' && list.building) || (list.kind === 'failed' && !!list.build)
@@ -337,8 +346,8 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
 
   if (loggingEnabled === false) {
     return (
-      <PageFrame icon={logsIcon} iconAccent="mauve" title="Logs" scrollable={false}>
-        <LogState className="lg-off" words="Logging is off" action="Turn on" onAction={() => void updateSettings({ loggingEnabled: true })} />
+      <PageFrame icon={logsIcon} iconAccent="mauve" title="Transcripts" scrollable={false}>
+        <LogState className="lg-off" words="Indexing is off" action="Turn on" onAction={() => void updateSettings({ loggingEnabled: true })} />
       </PageFrame>
     )
   }
@@ -351,10 +360,12 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
   const totalKnown = totalRead.current && list.kind !== 'failed'
   const open = openId !== null ? known[openId] : undefined
   const now = Date.now()
-  const pending = openId === null && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
+  const pending = openId === null && logging !== 'not-answering' && logging !== 'restarting' && (list.kind === 'loading' || (list.kind === 'ready' && (list.building || list.groups.length > 0)))
 
   const head = (
-    <div className="lg-acts">
+    <div className="lg-acts relative">
+      {/* The page's Export all, under way: the line along the lower edge of this row, there at once (the press asked for it). */}
+      {exporting && <WaitEdge word="Exporting" showWord={false} appearAfterMs={0} testId="logs-export-wait" />}
       <div className="lg-find" onClick={() => searchRef.current?.focus()}>
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true" focusable="false"><circle cx="6" cy="6" r="4.2" /><path d="M9.2 9.2L12.5 12.5" /></svg>
         <input
@@ -382,7 +393,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
       <DotsButton label="More" expanded={moreAt !== null} onOpen={(el) => setMoreAt((x) => (x ? null : el))} testId="logs-more" className="lg-ib" />
       {moreAt && (
         <ItemMenu
-          label="Logs"
+          label="Transcripts"
           items={logsMenu({
             exportAll: () => {
               if (exporting) return
@@ -405,7 +416,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
     <PageFrame
       icon={logsIcon}
       iconAccent="mauve"
-      title="Logs"
+      title="Transcripts"
       context={total > 0 ? <span data-testid="logs-count">{countOf(total, 'conversation')}</span> : undefined}
       actions={head}
       scrollable={false}
@@ -415,6 +426,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           by={by}
           onBy={setBy}
           list={list}
+          logging={logging}
           search={searching && !(list.kind === 'failed' && list.build) ? { hits: shownHits, more: moreHits } : null}
           now={now}
           version={version}
@@ -444,7 +456,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
             onOpenTokenomics={onOpenTokenomics}
           />
         ) : (
-          <div className="lg-conv">{pending && <Skeleton className="lg-rskel" />}</div>
+          <div className="lg-conv">{pending && <WaitColumn word="Loading" className="lg-rskel" testId="logs-page-wait" />}</div>
         )}
       </div>
       {ask && (

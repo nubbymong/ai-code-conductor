@@ -53,6 +53,8 @@ const HIGHLIGHT = 'Deprecated `-c` and `--config` and restricted them to legacy 
 const CHANGE_LINE = '#65357 Deprecate `--config` and limit it to legacy keys'
 const MENTION = '@example-dev'
 const ENTRY_ID = 'config-overrides-legacy-keys'
+const NOTICE_LINE = '#68347 Warn once per TUI launch about deprecated `-c` overrides'
+const NOTICE_ID = 'startup-notice-on-config-overrides'
 
 const analysis = (evidence: string, over: Partial<SentinelFinding> = {}): SentinelFinding => ({
   id: 'codex-update:0.177.4:0123456789ab', kind: 'compat', severity: 'warn', title: 'CLI configuration overrides restrict the keys', evidence,
@@ -60,9 +62,9 @@ const analysis = (evidence: string, over: Partial<SentinelFinding> = {}): Sentin
 })
 
 describe('HANDLED_UPSTREAM: the guard', () => {
-  it('the list is frozen and holds the -c entry', () => {
+  it('the list is frozen and holds the two -c entries', () => {
     expect(Object.isFrozen(HANDLED_UPSTREAM)).toBe(true)
-    expect(HANDLED_UPSTREAM.map((e) => e.id)).toContain(ENTRY_ID)
+    expect(HANDLED_UPSTREAM.map((e) => e.id)).toEqual([ENTRY_ID, NOTICE_ID])
   })
 
   it('each entry has a unique id that names no assistant, an assistant the app has, and lines as the release notes print them', () => {
@@ -149,6 +151,14 @@ describe('handledBy: a finding of a change the app is proven to handle', () => {
     ['a line stored as the analysis stores it (whitespace collapsed)', `-   ${HIGHLIGHT.replace(/ /g, '  ')}`],
   ])('matches %s', (_why, evidence) => {
     expect(handledBy(analysis(evidence))?.id).toBe(ENTRY_ID)
+  })
+
+  // 2.1.3-beta.42 (#845): Codex 0.179.0 warns at startup about the -c keys the app passes, which still load.
+  it.each([
+    ['the change-list line with its list mark and the author\'s mention', `- ${NOTICE_LINE} ${MENTION}`],
+    ['the change-list line alone', NOTICE_LINE],
+  ])('matches the startup notice of 0.179.0: %s', (_why, evidence) => {
+    expect(handledBy(analysis(evidence))?.id).toBe(NOTICE_ID)
   })
 
   it('reads the evidence, never the title: an unrelated title with the quote matches', () => {

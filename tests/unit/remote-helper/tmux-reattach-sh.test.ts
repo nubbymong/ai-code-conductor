@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (/bin/sh, bash, dash and zsh where present) running the tmux re-attach step against a stand-in tmux, in a temporary home. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * The tmux re-attach step (2.1.3-beta.39, lane LEG39, PR 1) on the real shells
  * of the CI runners: /bin/sh (dash on Linux, bash in its POSIX mode on macOS),
@@ -42,7 +43,7 @@
  * remote-helper-e2e legs, which name their report folder, a runner with none
  * fails its own row), and a system with no /bin/sh one row that says so.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { spawnSync } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'

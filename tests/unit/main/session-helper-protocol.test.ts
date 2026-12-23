@@ -55,6 +55,18 @@ import {
   readScreenRows,
   MOUSE_ENCODING_WORDS,
   MOUSE_WORDS,
+  PICTURE_ANSWERS,
+  PICTURE_CAP,
+  PICTURE_NO_READER_WHYS,
+  PICTURE_READERS,
+  PICTURE_TURN_MS,
+  PICTURE_WRITER_MS,
+  APP_CAP,
+  CLIPBOARD_CAP,
+  PASTE_CAP,
+  SUDO_CAP,
+  WAYLAND_CAP,
+  fileDoneFrame,
   SCREEN_CAP,
   SCREEN_TAIL_MAX,
   SCREEN_TITLE_MAX,
@@ -382,11 +394,11 @@ describe('session helper protocol: hook events (capability hooks, section 15)', 
     expect(HELPER_HOOK_KINDS).toHaveLength(MVP_EVENTS.length)
   })
 
-  it("the caps, the nine kinds and the payload limit are the helper's", () => {
+  it("the caps, the app's kinds and the payload limit are the helper's", () => {
     expect(HOOKS_CAP).toBe('hooks')
     expect(H.caps).toEqual(['core', 'local', HOOKS_CAP])
     expect([...HELPER_HOOK_KINDS]).toEqual(H.kinds)
-    // The kinds the app injects into a session's settings are the same nine.
+    // The kinds the app injects into a session's settings are the same.
     expect(MVP_EVENTS).toEqual(H.kinds)
     expect(HOOK_PAYLOAD_MAX).toBe(H.limits.payload_bytes)
     expect(HOOK_EVENT_JSON_MAX).toBe(64 * 1024)
@@ -650,14 +662,17 @@ describe('session helper protocol: the hook kinds a launch declares (hookKinds, 
     expect(validHookKinds('Stop')).toBe(false)
   })
 
-  it("an event is read when its kind is one its session takes: the launch's kinds when given, the nine otherwise", () => {
+  it("an event is read when its kind is one its session takes: the launch's kinds when given, the app's own otherwise", () => {
     const six = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Stop']
     const ev = (kind: string) => ({ t: 'event', seq: 1, kind, payload: { hook_event_name: kind } })
     const size = (m: unknown) => Buffer.byteLength(JSON.stringify(m), 'utf8')
     const permission = ev('PermissionRequest')
     expect(readEventFrame(permission, size(permission), six)).toEqual({ seq: 1, kind: 'PermissionRequest', payload: { hook_event_name: 'PermissionRequest' } })
-    expect(readEventFrame(permission, size(permission))).toBeNull()
-    expect(readEventFrame(permission, size(permission), HELPER_HOOK_KINDS)).toBeNull()
+    const compact = ev('PreCompact')
+    expect(readEventFrame(compact, size(compact))).toBeNull()
+    expect(readEventFrame(compact, size(compact), HELPER_HOOK_KINDS)).toBeNull()
+    // #861: the app's own kinds include a permission request.
+    expect(readEventFrame(permission, size(permission))).not.toBeNull()
     const notification = ev('Notification')
     expect(readEventFrame(notification, size(notification))).not.toBeNull()
     expect(readEventFrame(notification, size(notification), six)).toBeNull()
@@ -948,5 +963,98 @@ describe('session helper protocol: the inbox of canvas decisions (capability inb
         expect(checkLaunch(without(m) as never, v.os), v.name).toBeNull()
       }
     })
+  })
+})
+
+// Helper 0.5.0 (lane MACP41, issue #813): the session's picture, one request
+// for every system. The shared vectors (helper/fixtures/local.json `picture`)
+// are read here and by helper/tests/fixtures.rs: one list of capabilities for
+// every system with the system's own at index 10, the launch's `pictures`
+// word, the app's `file.done`, and the closed answers.
+describe('session helper protocol: the session\'s picture (capability picture, helper 0.5.0)', () => {
+  const P = local.picture as {
+    cap: string
+    offered: Record<'linux' | 'windows' | 'macos', string[]>
+    offered_picture: string[]
+    limits: { turn_ms: number; writer_ms: number; lock_file: string }
+    readers: string[]
+    whys: string[]
+    launch: { valid: { name: string; json: string; expect: Record<string, unknown> }[]; invalid: { name: string; json: string; error: string }[] }
+    done: { valid: { name: string; json: string; put: number }[]; invalid: { name: string; json: string; error: string }[] }
+    answers: { name: string; kind: string; why?: string; re: number; json: string }[]
+  }
+
+  it('the capability, its words and its bounds are the helper\'s', () => {
+    expect(P.cap).toBe(PICTURE_CAP)
+    expect(PICTURE_CAP).toBe('picture')
+    expect(P.readers).toEqual([...PICTURE_READERS])
+    expect(P.whys).toEqual([...PICTURE_NO_READER_WHYS])
+    expect(P.limits.turn_ms).toBe(PICTURE_TURN_MS)
+    expect(P.limits.writer_ms).toBe(PICTURE_WRITER_MS)
+    // Every system: a Mac, Windows from stage 4 (its holder no longer offers clipboard) and Linux from stage 6 (it no longer offers wayland).
+    expect(P.offered_picture).toEqual(['linux', 'macos', 'windows'])
+    // The app acks nothing for it.
+    expect(helloAck(true, true, true, true, true, true, true).caps).not.toContain(PICTURE_CAP)
+  })
+
+  it('every system offers one list, its own capability at index 10, before sudo', () => {
+    const first = ['core', 'local', HOOKS_CAP, MCP_CAP, 'away', SCREEN_CAP, TITLE_CAP, 'status', PASTE_CAP, APP_CAP]
+    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits']
+    const own = { linux: PICTURE_CAP, windows: PICTURE_CAP, macos: PICTURE_CAP }
+    for (const system of ['linux', 'windows', 'macos'] as const) {
+      expect(P.offered[system], system).toEqual([...first, own[system], ...last])
+      // No holder of this build offers the capability Windows offered from beta.30 to beta.41; the app still reads it from one kept.
+      expect(P.offered[system], system).not.toContain(CLIPBOARD_CAP)
+      // Nor the one Linux offered from beta.25 to beta.41 (a holder kept from before still offers it; the app reads it from there).
+      expect(P.offered[system], system).not.toContain(WAYLAND_CAP)
+    }
+  })
+
+  it('a launch says how its assistant reads a picture, or says nothing', () => {
+    expect(P.launch.valid.length).toBeGreaterThanOrEqual(4)
+    expect(P.launch.invalid.length).toBeGreaterThanOrEqual(6)
+    for (const v of P.launch.valid) {
+      const m = JSON.parse(v.json) as Record<string, unknown>
+      if ('pictures' in m) expect(PICTURE_READERS as readonly unknown[], v.name).toContain(m.pictures)
+      expect(v.expect.pictures, v.name).toBe(m.pictures)
+    }
+    expect(P.launch.valid.some((v) => !('pictures' in JSON.parse(v.json)))).toBe(true)
+    for (const v of P.launch.invalid) {
+      const m = JSON.parse(v.json) as Record<string, unknown>
+      expect(v.error, v.name).toBe('bad-field')
+      expect(PICTURE_READERS as readonly unknown[], v.name).not.toContain(m.pictures)
+    }
+  })
+
+  it('file.done is the frame the app builds, and the holder refuses every other form', () => {
+    const ok = (put: unknown): boolean => typeof put === 'number' && Number.isSafeInteger(put) && put >= 0 && put % 2 === 0
+    for (const v of P.done.valid) {
+      expect(fileDoneFrame(v.put), v.name).toEqual(JSON.parse(v.json))
+      expect(JSON.stringify(fileDoneFrame(v.put)), v.name).toBe(v.json)
+      expect(ok(v.put), v.name).toBe(true)
+    }
+    for (const v of P.done.invalid) {
+      expect(v.error, v.name).toBe('bad-field')
+      const m = JSON.parse(v.json) as Record<string, unknown>
+      const members = (v.json.match(/"put":/g) ?? []).length
+      // Each is refused for its put, or for a member it does not take, or given twice.
+      expect(!ok(m.put) || Object.keys(m).length !== 2 || members > 1, v.name).toBe(true)
+    }
+  })
+
+  it('the closed answers carry a closed code, a closed why for no-reader only, and no path', () => {
+    const kinds = new Set<string>()
+    for (const a of P.answers) {
+      const m = JSON.parse(a.json) as Record<string, unknown>
+      expect(m.t, a.name).toBe('error')
+      expect(m.re, a.name).toBe(a.re)
+      expect(PICTURE_ANSWERS as readonly unknown[], a.name).toContain(m.code)
+      expect(m.code, a.name).toBe(a.kind)
+      if (m.code === 'no-reader') expect(PICTURE_NO_READER_WHYS as readonly unknown[], a.name).toContain(m.why)
+      else expect('why' in m, a.name).toBe(false)
+      expect(String(m.text), a.name).not.toMatch(/[\\/]/)
+      kinds.add(a.kind)
+    }
+    expect([...kinds].sort()).toEqual([...PICTURE_ANSWERS].sort())
   })
 })

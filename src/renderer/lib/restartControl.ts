@@ -66,17 +66,22 @@ export function stateChipWords(working: boolean, background: number): string {
   return RESTART_WORDS.idle
 }
 
+/** What a Tell asks a session to stop before it is ended: its background agents
+ *  and the commands it left running (Claude Code's shells, Codex's background
+ *  terminals), one wording for every assistant (#857). */
+const TELL_STOP = 'stop background agents and commands'
+
 /** What Tell session types into the session (the mockup's heads-up). */
 export function tellWords(updateName: string | null): string {
   return updateName
-    ? `Restarting soon to apply the ${updateName} update: stop background agents, write a resume prompt, then say ready.`
-    : 'Restarting soon: stop background agents, write a resume prompt, then say ready.'
+    ? `Restarting soon to apply the ${updateName} update: ${TELL_STOP}, write a resume prompt, then say ready.`
+    : `Restarting soon: ${TELL_STOP}, write a resume prompt, then say ready.`
 }
 
 /** QWARN40: what Tell session types into a session from the close dialog (Close the
  *  app, Update and restart): the approved heads-up of tellWords, with its one
  *  word changed for what is about to happen. */
-export const CLOSE_TELL_WORDS = 'Closing soon: stop background agents, write a resume prompt, then say ready.'
+export const CLOSE_TELL_WORDS = `Closing soon: ${TELL_STOP}, write a resume prompt, then say ready.`
 
 /**
  * Where a tab runs, for its restart:

@@ -35,9 +35,9 @@ describe('the Vision switch reaches the browser: main start-up wiring', () => {
   })
 
   it('main start-up imports the switch and no longer starts the browser by itself', () => {
-    expect(indexSource).toMatch(/import \{ startVisionAtBoot, applyVisionSwitch \} from '\.\/vision-switch'/)
-    // startBrowserAtBoot starts the browser whatever the switch says: only
-    // vision-switch.ts (which asks the switch first) may call it.
-    expect(indexSource).not.toMatch(/startBrowserAtBoot/)
+    expect(indexSource).toMatch(/import \{ startVisionAtBoot, applyVisionSwitch, [^}]*\} from '\.\/vision-switch'/)
+    // startVisionBrowser (named startBrowserAtBoot before 2.1.3-beta.42) starts the browser whatever the switch says:
+    // only vision-switch.ts (which asks the switch first) may call it.
+    expect(indexSource).not.toMatch(/startBrowserAtBoot|startVisionBrowser/)
   })
 })

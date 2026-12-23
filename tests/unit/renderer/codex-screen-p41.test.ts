@@ -4,14 +4,14 @@
 // (PB2: the MCP approval form; PB4: the sandbox set-up menu; PB9: the paste
 // fold and a composer taller than the pane allows), on 0.155.1 and 0.153.4,
 // with the probe server's name and the paths anonymised. The reading is the
-// one module the renderer, the Watchdog and main's primitive all use
+// one module the window, the Watchdog and main's primitive all use
 // (src/shared/codex-screen.ts).
 import { describe, it, expect } from 'vitest'
+import { codexComposerState } from './codex-screen-readings'
 import {
-  readCodexScreen, codexComposerState, codexPastedContentShown, codexComposerRows, codexTextTyped, codexCommandTyped,
+  readCodexScreen, codexPastedContentShown, codexComposerRows, codexTextTyped, codexCommandTyped,
   type ScreenLine,
 } from '../../../src/shared/codex-screen'
-import { readCodexScreen as rendererRead, codexComposerState as rendererState } from '../../../src/renderer/lib/codexComposer'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -78,13 +78,6 @@ describe('blocking screens added in P4.1: nothing is typed into them', () => {
     expect(codexCommandTyped(screen, '/plan')).toBe(false)
   })
 
-  it('the renderer reads them through the same module (Compact, Plan mode, image paste, the command bar)', () => {
-    for (const screen of [sandboxMenu('0.153.4'), approvalForm('canvas_snapshot')]) {
-      expect(rendererRead(screen).screen).toBe('blocked')
-      expect(rendererState(screen)).toBe('not-ready')
-    }
-  })
-
   it('an ordinary ready composer is still ready (the new patterns are not too wide)', () => {
     expect(readCodexScreen(READY).screen).toBe('ready')
     const typed = [...banner('0.155.1'), plain(`${P} Allow the user to set up the sandbox later`), FOOTER]
@@ -118,7 +111,6 @@ const modelOffer = (sel: 1 | 2): ScreenLine[] => [
 describe('the offer of a newer model is a blocking screen: nothing is typed into it, and a prompt sent meanwhile is told so', () => {
   it.each([1, 2] as const)('reads as blocked, not as no prompt, with option %i selected', (sel) => {
     expect(readCodexScreen(modelOffer(sel)).screen).toBe('blocked')
-    expect(rendererRead(modelOffer(sel)).screen).toBe('blocked')
     expect(codexComposerState(modelOffer(sel))).toBe('not-ready')
     expect(codexTextTyped(modelOffer(sel), 'anything')).toBe(false)
     expect(codexCommandTyped(modelOffer(sel), '/plan')).toBe(false)
@@ -225,9 +217,7 @@ describe('CXSB: the sandbox screens', async () => {
   ] as const)('%s: read as %s, the composer %s, never ready', (_n, lines, which, kind) => {
     expect(shared.codexSandboxScreen(lines)).toBe(which)
     expect(readCodexScreen(lines).screen).toBe(kind)
-    expect(rendererRead(lines).screen).toBe(kind)
     expect(codexComposerState(lines)).toBe('not-ready')
-    expect(rendererState(lines)).toBe('not-ready')
   })
 
   it('a reply that quotes one row of each, over a ready composer: none of them, and ready', () => {

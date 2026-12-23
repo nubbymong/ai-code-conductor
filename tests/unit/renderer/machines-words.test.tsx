@@ -17,6 +17,7 @@
 // PURE: the real page over a fake window.electronAPI.machines, no IPC.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { act } from 'react'
 import { $, $$, click, heldSession, install, machine, mount, pick, remoteState, textNodes, thisStatus, tool, type, unmount } from './machines-harness'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
@@ -200,6 +201,32 @@ describe('the walker: every text the page draws, in each state', () => {
   })
 })
 
+// 2.1.3-beta.42 (lane MACP41, stage 8): the Setup section and the card's count, on a Mac, a Windows PC and a Linux machine, with the
+// longest state (a time in hours) and a Windows machine that signs in by key and keeps its sessions.
+describe('the walker: the Setup section of each system, and the count on the card', () => {
+  const MAC = machine({ did: '4'.repeat(32), label: 'mac-studio', kind: 'macos', os: 'macOS 27.2.1', setup: { system: 'mac', desktop: 'missing', sleep: 'missing' } } as never)
+  const WIN = machine({ did: '5'.repeat(32), label: 'office-pc', kind: 'windows', os: 'Windows 11', signIn: 'key', persistentCode: 'persistent-kept', persistentNote: 'x', persistentTone: 'none', setup: { system: 'windows', sshStart: 'missing', sleep: 'missing', sleepSeconds: 18_000 }, tools: { at: 1, tools: [tool({ tool: 'docker-desktop', count: 2, runningCount: 1 })] } } as never)
+  const LIN = machine({ did: '6'.repeat(32), label: 'rack-7', setup: { system: 'linux', sleep: 'missing', sleepSeconds: 90 } } as never)
+
+  it('the cards with their counts, each bar with its rows and Works, a Check again that is running, and its toast', async () => {
+    const f = install({ remote: remoteState([MAC, WIN, LIN]) })
+    let done: (() => void) | undefined
+    f.remote.check.mockImplementation(() => new Promise((res) => { done = () => res({ ok: true, message: '' }) }))
+    await mount(page())
+    expect($$('remote-machine-setup').map((b) => b.textContent)).toEqual(['2 to set up', '2 to set up', '1 to set up'])
+    expect(broken()).toEqual([])
+    for (const card of $$('remote-machine')) {
+      await click(card)
+      expect($('machines-bar-setup'), card.dataset.did).toBeTruthy()
+      expect(broken(), card.dataset.did).toEqual([])
+    }
+    await click($('machines-bar-setup-check'))
+    expect(broken()).toEqual([])
+    await act(async () => { done?.() })
+    expect(broken()).toEqual([])
+  })
+})
+
 describe('the words the lane keeps', () => {
   it('every word: at most four words, no full stop', () => {
     for (const [k, v] of Object.entries(W.MACHINES_PAGE_WORDS)) {
@@ -212,11 +239,11 @@ describe('the words the lane keeps', () => {
     const made = [
       W.accountsCountText(1), W.accountsCountText(13), W.signedInCountText(13), W.sessionsCountText(1), W.sessionsCountText(4),
       W.tabsOpenText(1), W.tabsOpenText(2), W.machinesScopeText(3, 8), W.endedText('x'), W.selfTestAtText(true, '09:14'), W.selfTestAtText(false, '09:14'),
-      W.inUseLabel(2), W.installQuestion('x'),
+      W.inUseLabel(2), W.installQuestion('x'), W.setUpCountText(1), W.setUpCountText(2),
     ]
     expect(made).toEqual([
       '1 account', '13 accounts', '13 signed in', '1 session', '4 sessions', '1 tab open', '2 tabs open', '3 machines · 8 sessions running',
-      'x ended', 'Passed 09:14', 'Failed 09:14', 'In use: 2 sessions', 'Install helper on x?',
+      'x ended', 'Passed 09:14', 'Failed 09:14', 'In use: 2 sessions', 'Install helper on x?', '1 to set up', '2 to set up',
     ])
     for (const t of made) {
       expect(words(t.replace(/\bx\b/, '')).length, t).toBeLessThanOrEqual(4)

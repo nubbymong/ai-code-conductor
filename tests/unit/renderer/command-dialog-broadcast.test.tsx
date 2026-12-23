@@ -71,8 +71,10 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     expect(toggle().disabled).toBe(false)
     expect(toggle().checked).toBe(false)
     expect(toggle().getAttribute('role')).toBe('switch')
-    expect(byTest('command-field-broadcast')!.textContent).toBe('Send to all')
-    expect(toggle().getAttribute('aria-label')).toBe('Send to every open session')
+    // 2.1.3-beta.42 (#819): the row is Broadcast; with the switch off nothing else is drawn in it.
+    expect(byTest('command-field-broadcast')!.textContent).toBe('Broadcast')
+    expect(toggle().getAttribute('aria-label')).toBe('Broadcast')
+    expect(byTest('command-broadcast-side')).toBeNull()
     expect(byTest('command-broadcast-hint')).toBeNull()
     act(() => { toggle().click() })
     expect(toggle().checked).toBe(true)
@@ -162,5 +164,137 @@ describe('the dialog\'s preview draws the pill the bar will show (#399)', () => 
   it('not on a button that cannot take it, whatever its record says', () => {
     render({ initial: { ...PROMPT, broadcast: true, scope: 'config', configId: 'cfg' }, configId: 'cfg' })
     expect(previewPill()).toBeNull()
+  })
+})
+
+// 2.1.3-beta.42 (lane ASKS41, #819): a button that broadcasts saves which side
+// it goes to. The radio switch stands beside the row's own switch while it is
+// on; it is a setting, so it carries no counts.
+describe('the side a broadcast button saves (#819)', () => {
+  const side = () => byTest('command-broadcast-side')!
+  const seg = (s: string) => byTest<HTMLButtonElement>(`command-broadcast-side-${s}`)!
+  const lit = () => ['all', 'local', 'remote'].filter((s) => seg(s).getAttribute('aria-checked') === 'true')
+  const pick = (s: string) => act(() => { seg(s).click() })
+  const saved = (onConfirm: ReturnType<typeof vi.fn>) => onConfirm.mock.calls.at(-1)![0]
+
+  it('stands beside the row while Broadcast is on, as a radio group of All, Local, Remote with no counts, All lit', () => {
+    newPrompt()
+    expect(byTest('command-broadcast-side')).toBeNull()
+    act(() => { toggle().click() })
+    expect(side().getAttribute('role')).toBe('radiogroup')
+    expect(Array.from(side().querySelectorAll('[role="radio"]')).map((b) => b.textContent)).toEqual(['All', 'Local', 'Remote'])
+    expect(side().textContent).not.toMatch(/\d/)
+    expect(lit()).toEqual(['all'])
+    // Beside the row's name, in its row.
+    expect(byTest('command-field-broadcast')!.contains(side())).toBe(true)
+    // Gone again when the option is turned off.
+    act(() => { toggle().click() })
+    expect(byTest('command-broadcast-side')).toBeNull()
+  })
+
+  it('a new button saved on Remote or Local writes that side; on All it writes the field cleared, not left out', () => {
+    for (const [pickSide, expected] of [['remote', 'remote'], ['local', 'local'], ['all', undefined]] as const) {
+      act(() => { root.unmount() }); container.remove()
+      container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+      const { onConfirm } = newPrompt()
+      act(() => { toggle().click() })
+      pick(pickSide)
+      save()
+      const data = saved(onConfirm)
+      expect(data.broadcast).toBe(true)
+      expect('broadcastTo' in data).toBe(true)
+      expect(data.broadcastTo).toBe(expected)
+    }
+  })
+
+  it('an edit opens on the side the button saved, and a save with no change keeps it', () => {
+    const { onConfirm } = render({ initial: { ...PROMPT, broadcast: true, broadcastTo: 'remote' } })
+    expect(lit()).toEqual(['remote'])
+    save()
+    expect(saved(onConfirm)).toMatchObject({ broadcast: true, broadcastTo: 'remote' })
+  })
+
+  it('an edit changes the side, and back to All clears it', () => {
+    const { onConfirm } = render({ initial: { ...PROMPT, broadcast: true, broadcastTo: 'remote' } })
+    pick('local')
+    save()
+    expect(saved(onConfirm).broadcastTo).toBe('local')
+    pick('all')
+    save()
+    expect(saved(onConfirm).broadcastTo).toBeUndefined()
+  })
+
+  it('a record that names a side it should not (any other value, or the option off) opens on All and saves none', () => {
+    for (const initial of [{ ...PROMPT, broadcast: true, broadcastTo: 'both' }, { ...PROMPT, broadcast: true, broadcastTo: 7 }]) {
+      act(() => { root.unmount() }); container.remove()
+      container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+      const { onConfirm } = render({ initial })
+      expect(lit()).toEqual(['all'])
+      save()
+      expect(saved(onConfirm).broadcastTo).toBeUndefined()
+    }
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    const { onConfirm } = render({ initial: { ...PROMPT, broadcastTo: 'remote' } })
+    expect(byTest('command-broadcast-side')).toBeNull()
+    save()
+    expect(saved(onConfirm).broadcastTo).toBeUndefined()
+  })
+
+  it('turning Broadcast off clears the side, and back on starts from the side picked before', () => {
+    const { onConfirm } = render({ initial: { ...PROMPT, broadcast: true, broadcastTo: 'remote' } })
+    act(() => { toggle().click() })
+    save()
+    expect(saved(onConfirm).broadcast).toBeUndefined()
+    expect(saved(onConfirm).broadcastTo).toBeUndefined()
+    act(() => { toggle().click() })
+    expect(lit()).toEqual(['remote'])
+  })
+
+  it('a button that stops being a simple prompt saves no side: an argument added, This config only, a page', () => {
+    const { onConfirm } = render({ initial: { ...PROMPT, broadcast: true, broadcastTo: 'local' } })
+    act(() => { byTest('command-arg-add')!.click() })
+    act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, '--verbose') })
+    act(() => { byTest('command-arg-confirm')!.click() })
+    expect(byTest('command-broadcast-side')).toBeNull()
+    save()
+    expect(saved(onConfirm).broadcast).toBeUndefined()
+    expect(saved(onConfirm).broadcastTo).toBeUndefined()
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    const page = render({ initial: { id: 'g1', label: 'Docs', prompt: '', scope: 'global', kind: 'page', pageUrl: 'https://docs.example.com/', broadcast: true, broadcastTo: 'remote' } })
+    save()
+    expect(saved(page.onConfirm).broadcast).toBeUndefined()
+    expect('broadcastTo' in saved(page.onConfirm)).toBe(true)
+    expect(saved(page.onConfirm).broadcastTo).toBeUndefined()
+  })
+
+  it('the preview pill and its hover say the side; a button with none says all', () => {
+    const pill = () => byTest('command-preview')!.querySelector('[data-testid="command-broadcast-pill"]')!
+    newPrompt()
+    act(() => { toggle().click() })
+    expect(pill().textContent).toBe('all')
+    pick('remote')
+    expect(pill().textContent).toBe('remote')
+    expect(pill().getAttribute('aria-label')).toBe('Sends to every open session on another machine, or the ones you pick')
+    pick('local')
+    expect(pill().textContent).toBe('local')
+    expect(pill().getAttribute('aria-label')).toBe('Sends to every open session on this computer, or the ones you pick')
+  })
+
+  it('the arrow keys move between the segments', () => {
+    render({ initial: { ...PROMPT, broadcast: true } })
+    act(() => { side().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })) })
+    expect(lit()).toEqual(['local'])
+    act(() => { side().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })) })
+    expect(lit()).toEqual(['all'])
+  })
+
+  it('the switch says no sentence and the segments take the focus ring', () => {
+    render({ initial: { ...PROMPT, broadcast: true } })
+    expect(side().className).toContain('cb-kind--row')
+    expect(seg('all').tabIndex).toBe(0)
+    expect(seg('local').tabIndex).toBe(-1)
+    expect(side().textContent).toBe('AllLocalRemote')
   })
 })

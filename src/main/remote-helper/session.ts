@@ -18,22 +18,25 @@
  * section 2); this file names no flag or variable of a CLI.
  *
  * The clipboard stand-in (2.1.3-beta.21; ADR-032; docs/remote/helper-protocol.md
- * section 15): a launch on a Linux host that asks for it (its `clipStandIn`;
- * clipStandInFolder) has the session's `files` exec write the stand-in's two
- * scripts, `xclip` and `wl-paste`, into the session's `bin/` folder there,
- * and that folder goes first on the CLI's PATH: inside the `-c` wrapper,
+ * section 15): from 2.1.3-beta.42 (lane MACP41, stage 6) the session helper on
+ * the host writes it, not the app: a launch whose CLI runs clipboard programs
+ * (`pictures: 'programs'`) names that to the holder, which makes the two
+ * scripts, `xclip` and `wl-paste`, in the session's `bin/` folder there. The
+ * launch's own text puts that folder first on the CLI's PATH where it is there
+ * (`[ -d ] && [ ! -L ]`: a folder never made, or a link in its place, which
+ * the holder refuses too, changes nothing): inside the `-c` wrapper,
  * after the rc files, for a login shell of the sh family
- * (CLIP_STAND_IN_WRAPPER), else in front of the host account's PATH. The
- * CLI's own image paste then reads the picture the app sent the session;
- * nothing of this computer is named there. The app's paste route for the tab
- * (src/main/paste/helper-route.ts, through the remote helper's
- * remoteTabPaste) sends the picture by putPicture, then the key the launch
- * read from the host's own keybindings file (imagePasteKey); such a tab's
- * own connection also reads its holder's screen (screenRead), where the
- * Claude package reads the paste's placeholder. A start that attaches to a
- * session kept for its tab writes no files: it reads whether the stand-in
- * that session's own launch wrote is still there (2.1.3-beta.25,
- * the `standin` exec), and its image paste works when it is.
+ * (CLIP_STAND_IN_WRAPPER), else, where no shell text runs, the holder does it
+ * (`pictures: 'programs-path'`). The CLI's own image paste then reads the
+ * picture the app sent the session; nothing of this computer is named there.
+ * The app's paste route for the tab (src/main/paste/helper-route.ts, through
+ * the remote helper's remoteTabPaste) sends the picture by putPicture, then
+ * the key the launch read from the host's own keybindings file
+ * (imagePasteKey); such a tab's own connection also reads its holder's screen
+ * (screenRead), where the Claude package reads the paste's placeholder. A
+ * start that attaches to a session kept for its tab reads nothing more: the
+ * holder says in its hello whether it takes pictures (`picture`; one kept
+ * from before offers `wayland` or `clipboard`, and takes a PNG only).
  *
  * Its own files (2.1.3-beta.18 section 3.2): before the hold, one exec reads
  * the host files the provider names (its hostReads: for Claude Code, the
@@ -114,22 +117,36 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
+import type { PictureKey } from '../session-helper/picture-press'
+import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type ConnectHooks, type HelperPtyDriver } from '../session-helper/helper-pty'
+import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
+import { isFinalReach, startedNothingAs, type ReachState, type SignInMissed } from '../../shared/machine-reach'
+import { refusalPlaceOf } from '../../shared/machine-setup-rows'
+import type { TabStanding } from '../../shared/reach-view'
+
+/** Where a tab stands for main: the window's standings, and `exited` (its program's own exit, shown while linked), which is main's alone. */
+export type DriverStanding = TabStanding | 'exited'
+import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, type ReachFailure, type ReachWaiter } from './reach'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
-import { accountBinding, machineAccounts, prepareAccountFolder, readMachineAccounts, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
+import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
+import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
-import { scriptHostOf, untilEnded } from './kept'
-import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
+import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
+import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
 import { sessionFilesInput } from './session-files'
-import { readHostForStart } from './host-reads'
+import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
+import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
+import { limitsTabOf } from './machine-limits'
+import type { HelperLimitsReport } from '../../shared/helper-limits'
 import { launchFailure, launchHash, machineName, refusalText, type LaunchWords, type RemoteMachineRecord } from './machines'
 import type { ScriptHost } from './host-scripts'
 import { hasWindowsScript, windowsUploadLines } from './scripts-windows'
@@ -149,12 +166,11 @@ export function remoteSessionId(appPtyId: string): string {
   return `rm${createHash('sha256').update(`aicc-remote-session\0${appPtyId}`, 'utf8').digest('hex').slice(0, 30)}`
 }
 
-/** The waits between tries for a dropped link: section 11's 1, 2, 4, 8, 16 s, then 32 s twice; 95 s in all, inside a plain SSH tab's two-minute away clock. */
-export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 32000, 32000]
 /** End's folder removal, asked again after `held` (2.1.3-beta.25, found by
  *  the remote e2e): the waits before each new try,
- *  3.25 s in all. A holder answers term.end before it drops its record
- *  (helper/src/serve.rs carry_out_end), and one killed on the host leaves
+ *  3.25 s in all. A holder from before 2.1.3-beta.42 answers term.end before
+ *  it drops its record (from then it drops it first: helper/src/serve.rs
+ *  carry_out_end), and one killed on the host leaves
  *  its record until list mode drops it; until beta.24 the start-up list
  *  removed what End left. */
 export const END_FOLDER_RETRY_MS: readonly number[] = [250, 1_000, 2_000]
@@ -207,15 +223,6 @@ function launchAccountEnv(m: RemoteMachineRecord): Record<string, string> {
   return hostFlavour(m) === 'windows' ? {} : { ...hostAccountEnv(m), LANG: hostLang(m) }
 }
 
-/** 2.1.3-beta.25 plan phase 5: why the holder made no data-control socket
- *  (its `term.launched` `wayland` answer), in the paste hint's words. */
-const WAYLAND_WHY: Readonly<Record<Exclude<WaylandAnswer, 'ok'>, string>> = {
-  'path-too-long': 'the session\'s folder on that machine has a path too long for the socket Codex reads pictures from',
-  'not-private': 'the session\'s folder on that machine, or its run folder, is a link or open to other users, so the socket Codex reads pictures from was not made there',
-  'in-the-way': 'something else is where the socket Codex reads pictures from goes on that machine',
-  io: 'the socket Codex reads pictures from could not be made on that machine',
-}
-
 /** The login shell's `-c` text that starts the CLI (ADR-030 D8): the program
  *  is `$0`, its arguments follow. */
 export const PLAIN_WRAPPER = 'exec "$0" "$@"'
@@ -224,58 +231,59 @@ export const PLAIN_WRAPPER = 'exec "$0" "$@"'
  * 2.1.3-beta.21 (ADR-032; docs/remote/helper-protocol.md section 15, the
  * clipboard stand-in): the `-c` text for a launch whose CLI reads a picture
  * through the stand-in. After the rc files it puts the session's bin/ folder
- * first on PATH, then starts the program as PLAIN_WRAPPER does. The folder is
- * the first argument after the program (`$1`, shifted off before the exec),
- * so no host path is in the text; an empty PATH gets the folder alone, never
- * a trailing colon, which would put the working folder on PATH.
+ * first on PATH, where that folder is (the holder makes it; 2.1.3-beta.42, lane
+ * MACP41 stage 6: a folder that was never made, or was taken away, or a link
+ * in its place, changes nothing, as a start with no stand-in), then starts the program as
+ * PLAIN_WRAPPER does. The folder is the first argument after the program (`$1`,
+ * shifted off before the exec), so no host path is in the text; an empty PATH
+ * gets the folder alone, never a trailing colon, which would put the working
+ * folder on PATH.
  */
-export const CLIP_STAND_IN_WRAPPER = 'PATH="$1${PATH:+:$PATH}"; export PATH; shift; exec "$0" "$@"'
+export const CLIP_STAND_IN_WRAPPER = 'if [ -d "$1" ] && [ ! -L "$1" ]; then PATH="$1${PATH:+:$PATH}"; export PATH; fi; shift; exec "$0" "$@"'
 
 /** What the stand-in's folder may not hold: PATH's separator, a control
- *  character, and the two characters the `files` script never writes into a
- *  script (a single quote and a backslash; scripts.ts CLIP_STAND_IN). */
-const STAND_IN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
+ *  character, a single quote and a backslash (the holder's own scripts hold
+ *  none of them: helper/src/picture.rs prepare, which answers `io` for such a
+ *  folder, and the opened shell's text single-quotes the folder whole). A
+ *  folder like that still starts the session, with no picture. */
+const BIN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
-/**
- * 2.1.3-beta.30 (lane L8 part 2, step L8.3; ADR-032 R1 and probe PR4): a
- * launch on machine `m` whose CLI reads its pictures from that machine's own
- * clipboard, through its holder: a Windows machine (its record's flavour),
- * where Claude Code and Codex each read a pasted picture from the clipboard
- * of the window station they run in, the holder's, and the launch reads
- * pictures (it asks for the stand-in, Claude Code's, or the data-control
- * socket, Codex's, which a Windows machine has neither of). The holder puts
- * each picture `file.put` stores there (helper/src/hostclip.rs), and offers
- * CLIPBOARD_CAP when it does, so the tab's paste is served only then
- * (RemoteDriver hostClipboardReady). Never a typed path.
- */
-export function hostClipboardPaste(m: Pick<RemoteMachineRecord, 'flavour'>, cli: Pick<RemoteLaunch, 'clipStandIn' | 'wayland'>): boolean {
-  return hostFlavour(m) === 'windows' && (cli.clipStandIn === true || cli.wayland === true)
+/** Lane MACP41 (stage 2, issue 813; the design's section 5): why a tab whose launch asks for pictures has none, when its
+ *  holder offers none of `picture`, `clipboard` and `wayland`: a holder kept from before the update (a new launch always
+ *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast
+ *  reads "start this tab again" as "restart tab". It names no system and no mechanism: a new system needs no new words.
+ *  Stage 4: a Windows holder from before beta.30 is told the same; the words of its own branch are gone. */
+export const PICTURE_OLD_HOLDER = 'the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it'
+
+/** The two variables a holder may set for a session whose CLI reads the clipboard itself (a Linux holder's data-control
+ *  socket's address): a launch whose environment names either, in any case, is refused `bad-field` by it, so such a
+ *  launch says no reader and starts. Asked of no system (lane MACP41, stage 6): the rule is the same on every one, and
+ *  no provider's launch names them. */
+const HOLDER_SET_ENV_RE = /^(wayland_display|dbus_session_bus_address)$/i
+
+/** Why a tab whose CLI reads the clipboard itself has no picture when its launch names a variable the holder sets (the
+ *  old plan phase 5 words, kept). */
+export const PICTURE_NO_ASK = 'its launch could not ask for it'
+
+/** True for a launch that would ask for the clipboard reader beside an environment naming a variable its holder sets. */
+function namesHolderVariable(pictures: string | undefined, env: Readonly<Record<string, string>>): boolean {
+  return pictures === 'clipboard' && Object.keys(env).some((k) => HOLDER_SET_ENV_RE.test(k))
 }
 
-/** Why a Windows tab's image paste is not available when its holder does not
- *  offer CLIPBOARD_CAP (one from before 2.1.3-beta.30), in the paste hint's
- *  words, after "Image paste is not available in this tab: ". */
-export const HOST_CLIPBOARD_OLD_HELPER = 'the session helper on that machine is from an earlier version of the app, which does not put a picture on that machine\'s clipboard. Press Check on the Machines page to update it, then Restart this tab'
-
-/** 2.1.3-beta.40 (issue 813): why a Mac's tab has no image paste, in the paste hint's words (after "Image paste is not
- *  available in this tab: "). The session helper has no way yet to put a picture where the CLI on a Mac reads it, so a
- *  paste or a Snap sends and types nothing; the route for it is a later version's. Not one of the socket's reasons, and
- *  no Check or Restart: nothing there helps. */
-export const HOST_CLIPBOARD_MAC = 'the session helper does not paste pictures into a Mac yet'
-
 /**
- * The clipboard stand-in's folder for a launch, `<session folder>/bin`, when
- * the launch asks for the stand-in, machine `m` is a Linux host (where Claude
- * Code reads a picture through `xclip` or `wl-paste`, ADR-032's table; on
- * macOS it reads the pasteboard, which the stand-in does not serve) and the
- * folder can go on PATH and into the stand-in's scripts; null otherwise: then
- * no bin/ is written and PATH is the host account's. `sessionFolder`: the
+ * The folder the holder makes the clipboard programs in for a launch,
+ * `<session folder>/bin`, when the launch's CLI runs clipboard programs
+ * (`pictures: 'programs'`) and the folder can go on PATH; null otherwise: then
+ * PATH is the host account's. It asks nothing of the machine's system (lane
+ * MACP41, stage 6): the holder decides what a system makes, and the text built
+ * on this folder uses it only where it is there (the launch's own POSIX forms
+ * only: a Windows machine's launch text has none). `sessionFolder`: the
  * session's own folder on the host (RemoteHelperCommands' `folder`).
  */
-export function clipStandInFolder(m: Pick<RemoteMachineRecord, 'os'>, cli: Pick<RemoteLaunch, 'clipStandIn'>, sessionFolder: string | undefined): string | null {
-  if (cli.clipStandIn !== true || m.os !== 'Linux' || typeof sessionFolder !== 'string') return null
+export function pictureBinFolder(cli: Pick<RemoteLaunch, 'pictures'>, sessionFolder: string | undefined): string | null {
+  if (cli.pictures !== 'programs' || typeof sessionFolder !== 'string') return null
   const folder = sessionFolder.replace(/\/+$/, '')
-  if (!folder.startsWith('/') || STAND_IN_UNSAFE_RE.test(folder)) return null
+  if (!folder.startsWith('/') || BIN_UNSAFE_RE.test(folder)) return null
   return `${folder}/bin`
 }
 
@@ -382,16 +390,25 @@ export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchP
  * 2.1.3-beta.30 (plan step L8.2): the `files` exec's values and standard
  * input for a launch's files on machine `m`, after its nonce, device id,
  * install id and session (`head`). On a POSIX machine the sh table's: the
- * layout, this build's helper folder and the stand-in word, and the bytes as
- * they are. On a Windows machine the Windows table's: the layout alone (that
- * table has no clipboard stand-in, step L8.3), and the bytes as the upload's
- * are, base64 lines (plan C1: never raw bytes through an outer shell).
- * Throws as sessionFilesInput does.
+ * layout and the bytes as they are (from 2.1.3-beta.42, lane MACP41 stage 6,
+ * no stand-in word and no helper folder: the holder makes the scripts). On a
+ * Windows machine the Windows table's: the layout alone, and the bytes as the
+ * upload's are, base64 lines (plan C1: never raw bytes through an outer
+ * shell). Throws as sessionFilesInput does.
  */
-export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string, string, string, string], files: RemoteLaunch['files'], standIn: boolean): { values: string[]; stdin: Buffer } {
+export function sessionFilesExec(m: RemoteMachineRecord, head: readonly [string, string, string, string], files: RemoteLaunch['files']): { values: string[]; stdin: Buffer } {
   const { layout, stdin } = sessionFilesInput(files)
   if (hostFlavour(m) === 'windows') return { values: [...head, layout], stdin: windowsUploadLines(stdin) }
-  return { values: [...head, layout, m.helper.folder, standIn ? 'clip' : 'none'], stdin }
+  return { values: [...head, layout], stdin }
+}
+
+/**
+ * 2.1.3-beta.42 (PARI42 PR 6, D45): the values of the `plugin` exec a launch asks for (RemoteLaunch.pluginFiles): the session and
+ * the four flat names of the plugin's files, which the `files` exec wrote into the session's folder, comma-joined. The same on
+ * both flavours: each table's `plugin` script moves them into the folder's own plugin/ tree.
+ */
+export function pluginFilesExec(head: readonly [string, string, string, string]): string[] {
+  return [...head, PLUGIN_FLAT_NAMES.join(',')]
 }
 
 /** Lane L6's second fix round (review item 6a): above, the gate's refusal
@@ -415,13 +432,16 @@ export class WindowsStartRefused extends Error {
  * light or dark scheme) last. Throws when `cli.env` names a variable this
  * sets itself: the provider's launch never replaces one.
  *
- * 2.1.3-beta.21: a launch that asks for the clipboard stand-in
- * (`cli.clipStandIn`, with `sessionFolder` the session's own folder on the
- * host), on a Linux host (clipStandInFolder), gets that folder's bin/ first
- * on PATH: inside the `-c` wrapper, after the rc files (CLIP_STAND_IN_WRAPPER,
- * the folder its first argument after the program), for a login shell of the
- * sh family; for one outside it, which runs no rc file here, in front of the
- * host account's PATH.
+ * 2.1.3-beta.21: a launch whose CLI runs clipboard programs (`cli.pictures`
+ * `programs`, with `sessionFolder` the session's own folder on the host)
+ * gets that folder's bin/ first on PATH where it is there (pictureBinFolder;
+ * 2.1.3-beta.42, lane MACP41 stage 6: the holder makes it, so the text
+ * guards it with `[ -d ] && [ ! -L ]`, a folder and no link, as the holder's own
+ * check of it): inside the `-c` wrapper, after the rc files
+ * (CLIP_STAND_IN_WRAPPER, the folder its first argument after the program),
+ * for a login shell of the sh family. A launch outside it, which runs no rc
+ * file here, is asked of the holder instead (`pictures: 'programs-path'`: the
+ * holder puts the folder first on the program's PATH when it made the scripts).
  *
  * 2.1.3-beta.26 (ADR-030 D8): with its config's post-connect
  * command (`preLaunch`), the launch is `<shell> -il -c
@@ -445,7 +465,7 @@ export class WindowsStartRefused extends Error {
  * and the app starts the tab again with no step (index.ts). Throws for a name
  * outside the gate and for a Windows machine (no tmux there).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'clipStandIn'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'pictures'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
   if (tmuxName !== undefined) {
     if (!TMUX_SID_RE.test(tmuxName)) throw new Error('the tmux session name is outside the gate (letters, digits, _ and -, at most 128)')
     if (hostFlavour(m) === 'windows') throw new Error(`${m.host} is a Windows machine: there is no tmux to attach to`)
@@ -453,7 +473,6 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // The step and its argument, where a name is given: the machine's shell reads the name first.
   const step = tmuxName === undefined ? '' : `${TMUX_REATTACH_STEP}; `
   const sid = tmuxName === undefined ? [] : [tmuxName]
-  const bin = clipStandInFolder(m, cli, sessionFolder)
   // 2.1.3-beta.26 (ADR-030 D8): a post-connect command runs
   // first, in the home folder (POST_CONNECT_CLI_WRAPPER); none when it is
   // only spaces. The route sends one only to a login shell of the sh family.
@@ -492,6 +511,8 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
       : runsIn === 'powershell' || runsIn === 'pwsh'
         ? { argv: [windowsOuterShellProgram(m), '-NoExit', '-EncodedCommand', powershellEncoded(powershellCliScript(m, folder, name, cli.program, cli.args))] }
         : windowsProgramStart(m, cli.program, cli.args)
+  // Lane MACP41 (stage 6): the POSIX forms below put the session's bin/ on PATH where it is there; a Windows machine's launch text has none.
+  const bin = windows === undefined ? pictureBinFolder(cli, sessionFolder) : null
   const argv = windows
     ? windows.argv
     : opens?.kind === 'table'
@@ -509,8 +530,6 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
           ? [m.shell, '-il', '-c', step + CLIP_STAND_IN_WRAPPER, cli.program, ...sid, bin, ...cli.args]
           : [m.shell, '-il', '-c', step + PLAIN_WRAPPER, cli.program, ...sid, ...cli.args]
   const own: Record<string, string> = { ...launchAccountEnv(m), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-  // (A wrapper of a post-connect command puts it there itself, after the command.)
-  if (bin && !m.shellIsSh && !wrapped) own.PATH = m.path ? `${bin}:${m.path}` : bin
   // 2.1.3-beta.26: the sudo answer's variables, only beside a
   // post-connect command (the wrapper takes them; SUDO_STEP). None for the
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
@@ -533,9 +552,12 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   // follows the step) is given no command; the sh family's wrapper follows the step as it always did, and keeps its.
   const carriesCommand = command !== undefined && fileStep === undefined && (wrapped || runsIn === 'sh')
   const env: Record<string, string> = { ...own, ...cli.env, ...terminalEnv, ...(windows?.env ?? {}), ...(carriesCommand ? { [POST_CONNECT_ENV]: opened ?? command, ...sudoEnv } : {}), ...loginEnv }
+  // Lane MACP41 (stage 6): where the program starts itself (a login shell outside the sh family, no wrapper of a command), no shell
+  // text can put the folder on PATH, so the holder does it where it made the scripts; every other form says what the provider said.
+  const pictures = bin !== null && !m.shellIsSh && !wrapped ? 'programs-path' : namesHolderVariable(cli.pictures, env) ? undefined : cli.pictures
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...windowsLaunchFields(m) }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...(pictures !== undefined ? { pictures } : {}), ...windowsLaunchFields(m) }
 }
 
 /** 2.1.3-beta.30 (plan C11, step L6.2): cmd.exe on a Windows machine, from
@@ -1007,7 +1029,8 @@ function opensCliStart(folder: string, bin: string | null, program: string, args
     ...defaulted.map((k) => (k === 'TERM' ? `case \${TERM-} in ''|dumb) TERM=${bashLiteral(defaults[k])} ;; esac` : `[ -n "\${${k}-}" ] || ${k}=${bashLiteral(defaults[k])}`)),
     ...(defaulted.length > 0 ? [`export ${defaulted.join(' ')}`] : []),
     ...(names.length > 0 ? [`export ${names.map((k) => `${k}=${bashLiteral(vars[k])}`).join(' ')}`] : []),
-    ...(bin ? [`PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"`, 'export PATH'] : []),
+    // Where the folder is (the holder makes it: lane MACP41, stage 6), as the other forms put it.
+    ...(bin ? [`if [ -d ${bashLiteral(bin)} ] && [ ! -L ${bashLiteral(bin)} ]; then PATH=${bashLiteral(bin)}"\${PATH:+:$PATH}"; export PATH; fi`] : []),
     `exec ${[program, ...args].map(bashLiteral).join(' ')}`,
   ].join('; ')
 }
@@ -1041,7 +1064,7 @@ const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not star
 const CLI_AFTER_COMMAND: readonly string[] = [
   `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
   `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
-  `case $aicc_bin in '') ;; *) PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH ;; esac`,
+  `case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH; fi ;; esac`,
   'eval "set -- $aicc_exec"',
   `unset ${WRAPPER_VARIABLES}`,
   forgetOnBash('exit logout aicc_plain'),
@@ -1570,9 +1593,11 @@ export const powershellEncoded = (script: string): string => Buffer.from(script,
  *  it is read. */
 export const powershellLiteral = (value: string): string => `'${value.replace(/['\u2018\u2019\u201a\u201b]/g, (q) => q + q)}'`
 
-/** The PowerShell text that takes a post-connect command from
- *  POST_CONNECT_ENV into `$aicc_post_connect` and clears that variable. */
-const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath Env:${POST_CONNECT_ENV}`
+/** The PowerShell expression that gives a post-connect command from
+ *  POST_CONNECT_ENV and clears that variable, in a scope of its own: the text
+ *  goes straight to Invoke-Expression, so no variable of the user's shell ever
+ *  holds it, and a Ctrl-C that stops the command leaves nothing behind (#865). */
+const PS_TAKE_COMMAND = `(& { $env:${POST_CONNECT_ENV}; Remove-Item -LiteralPath Env:${POST_CONNECT_ENV} })`
 
 /**
  * 2.1.3-beta.30 (plan C7, step L6.5): Windows PowerShell's script for a
@@ -1581,14 +1606,15 @@ const PS_TAKE_COMMAND = `$aicc_post_connect = $env:${POST_CONNECT_ENV}; Remove-I
  * command from POST_CONNECT_ENV (that variable cleared), run by
  * Invoke-Expression in the global scope, as the usual path's typed line
  * runs at its prompt, so its folder, variables and functions stay; the
- * script's own variable goes after it, after Ctrl-C too. `-NoExit` keeps
- * PowerShell as the tab's shell after the command, and `exit` in it ends
- * the tab.
+ * script has no variable of its own (PS_TAKE_COMMAND). The `try` is kept so
+ * that an error that stops a statement stops the rest of the command, as it
+ * did before. `-NoExit` keeps PowerShell as the tab's shell after the
+ * command, and `exit` in it ends the tab.
  */
-export const POWERSHELL_PLAIN_SCRIPT = `${PS_TAKE_COMMAND}; try { Invoke-Expression $aicc_post_connect } finally { Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue }`
+export const POWERSHELL_PLAIN_SCRIPT = `try { Invoke-Expression ${PS_TAKE_COMMAND} } finally { }`
 
-/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` set. */
-const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }'
+/** The command's last step's own success (`$?`), read on a line after it, as sh reads the status of a command's last step; an error that stops it leaves `$aicc_failed` as the script had it. */
+const PS_RUN_COMMAND = `try { Invoke-Expression (${PS_TAKE_COMMAND} + [char]10 + '$global:aicc_failed = -not $?') } catch { Write-Host $_ }`
 
 /**
  * 2.1.3-beta.39 (lane CPC39): Windows PowerShell's (or PowerShell 7's) script for
@@ -1601,10 +1627,8 @@ const PS_RUN_COMMAND = 'try { Invoke-Expression ($aicc_post_connect + [char]10 +
  * ends PowerShell with N. Nothing is handed on and no sudo answer is made.
  */
 export const POWERSHELL_STEP_SCRIPT = [
-  PS_TAKE_COMMAND,
   '$aicc_failed = $true',
   PS_RUN_COMMAND,
-  'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
   'if ($aicc_failed) { exit 1 } else { exit 0 }',
 ].join('\n')
 
@@ -1655,12 +1679,12 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
   const say = (text: string): string => `Write-Host ''; Write-Host ${powershellLiteral(text)}`
   const mine = 'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue'
   return [
-    PS_TAKE_COMMAND,
-    '$aicc_failed = $true',
-    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND).
+    // The command's last step's own success ($?), read on a line after it (PS_RUN_COMMAND). No flag is set before it:
+    // Ctrl+C stops the whole script, and the shell stays (-NoExit), so a flag set here would stay in it (#865). No flag
+    // afterwards (an error stopped the command) is a failure; it is asked for first, as a profile's strict mode refuses
+    // to read a variable that was never set.
     PS_RUN_COMMAND,
-    'Remove-Variable -Name aicc_post_connect -Scope Global -ErrorAction SilentlyContinue',
-    `if ($aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
+    `if (-not (Test-Path -LiteralPath variable:aicc_failed) -or $aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
     `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
     `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
     mine,
@@ -1921,21 +1945,14 @@ export function waitBeforeNextStart(sid: string, until: Promise<void>): void {
  *  go of its holder. */
 export const OWED_WRITE_WAIT_MS = 3_000
 
-/** 2.1.3-beta.25: the longest an attach to a kept
- *  session waits for its `standin` read (readKeptStandIn), which runs before
- *  the terminal is shown. Just over ssh's own ConnectTimeout (8 s, ssh-exec.ts),
- *  so a slow connect still answers; a host that stalls past it holds the
- *  attach this long, not the 60 s of any other exec, and image paste in that
- *  tab is then not available. */
-export const STANDIN_READ_MS = 10_000
-
 /** An error that no new try will mend: no reconnect after it (section 11). That is all it says by itself. Whether the
  *  machine ANSWERED it is `answered`, which its CALLER decides and a tab's terminal (HelperPty fallBack, lost) reads, so
  *  that the title bar says the retry is over (back) where the machine answered and Unreachable (gaveup) where nothing did.
  *  A final answer of the bridge or the holder (no holder runs for the tab, its launcher refuses) is an answer, hence the
  *  default; a refusal built from a read that never reached the machine (refuseForAccount) is not, and says so. */
 class FinalError extends Error {
-  constructor(why: string, readonly answered: boolean = true) {
+  /** `reach` (2.1.3-beta.42): how far ssh got, when ssh itself stopped (a refused sign-in, a host key, its own configuration). */
+  constructor(why: string, readonly answered: boolean = true, readonly reach?: ReachState, readonly missed?: SignInMissed) {
     super(why)
   }
 }
@@ -1945,7 +1962,8 @@ class FinalError extends Error {
  *  open then closes it with back. Never set for a failure that did not reach the machine (no route, no read, no answer),
  *  nor for one decided here before the machine was asked. */
 class StartFailure extends Error {
-  constructor(why: string, readonly answered: boolean) {
+  /** `reach` (2.1.3-beta.42): how far ssh got, when the start failed because ssh did not reach the machine or lost it (reachOf); never set for an answer of the machine's own. */
+  constructor(why: string, readonly answered: boolean, readonly reach?: ReachState, readonly missed?: SignInMissed) {
     super(why)
   }
 }
@@ -1993,6 +2011,39 @@ export interface RemoteTabAccount {
 /** The bridge found no holder for the session (exit 3): it is gone. */
 class GoneError extends FinalError {}
 
+/** 2.1.3-beta.42: what a tab that ran says when its session is over on its machine (noSession, and an attach that finds no holder): Restart is the user's own. */
+const sessionOverWhy = (host: string): string =>
+  `its session on ${host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation`
+
+/**
+ * 2.1.3-beta.42: what an attach of a tab's own that failed says of its machine, for the owner of the tries (reach.ts): no
+ * holder runs for it (gone), ssh itself stopped (final: a refused sign-in, a host key, its own configuration), ssh did not
+ * reach the machine or lost it (machine: how far it got), the launcher or the helper there refused (helper), or the machine
+ * answered and the attach failed on another count (attach).
+ */
+function classifyAttach(err: unknown, kept: boolean): ReachFailure {
+  // A holder that is gone, and (for a tab that is not kept) any other answer of the machine's own that ends its tries as it
+  // always did: its wait ends with that error, and says nothing of the machine's state to the others.
+  if (err instanceof GoneError) return { kind: 'gone' }
+  const how = (err as { reach?: ReachState } | null)?.reach
+  if (how !== undefined) return isFinalReach(how) ? { kind: 'final', how } : { kind: 'machine', how }
+  if (err instanceof FinalError) return kept ? { kind: 'helper' } : { kind: 'gone' }
+  return { kind: 'attach' }
+}
+
+/** The owner a tab makes for itself when it was given none: the app's clock and addresses, a look of its own over its runner. */
+function ownReach(o: RemoteSessionOptions): Reach {
+  const host = o.machine
+  return createReach({
+    clock: systemReachClock(),
+    look: async (_did, signal) => ({ listing: await listKept({ runner: o.runner, installId: o.installId, log: o.log }, host, signal) }),
+    addresses: systemAddresses,
+    label: (did) => `${host.did === did ? host.host : did}`,
+    givenUp: (did) => noteLinkGivenUp(did),
+    log: o.log,
+  })
+}
+
 /** What a start of a tab's session found: a holder it started (`attach`
  *  false: its launch follows), or one that runs until it is ended, kept for
  *  this tab's session (`attach` true: attached to, nothing launched). */
@@ -2029,8 +2080,12 @@ export interface RemoteSessionOptions {
   /** Where the tab's status line, hook events and tool streams go. Absent:
    *  its connections ask for none of them. */
   signals?: RemoteSignalDeps
-  /** The back-off for a dropped link; tests shorten it. */
-  reconnectDelaysMs?: readonly number[]
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again (reach.ts), the app's own (index.ts): the
+   * tries after a dropped link are its (a delay of 1, 2, 4, 8, 16, 32 and 32 s, 95 s in all, inside a plain SSH tab's
+   * two-minute away clock, was a tab's own before). None: this tab's driver makes an owner of its own.
+   */
+  reach?: Reach
   sleep?: (ms: number) => Promise<void>
   /** The holder's kind (2.1.3-beta.19 section 1.2): `away` (a plain SSH
    *  tab's; the default) or `until-ended` (an SSH Persistent tab's). */
@@ -2077,6 +2132,40 @@ export interface RemoteSessionOptions {
   step?: { spec: LaunchSpec; machine: RemoteMachineRecord; ownFiles?: RemoteLaunch['files']; anchored?: boolean }
   /** 2.1.3-beta.39 (lane CPC39): this session IS a container tab's step (its holder's exit with no status ends it with NO_EXIT_CODE, never 0). Set by RemoteHelperPty for the session it nests; no caller sets it. */
   asStep?: true
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): this is the FIRST start of a tab the app restored (index.ts sets it for that start only,
+   * never for a Restart the user presses later). Before its own try it asks the machine's one owner of the tries for a look,
+   * joined with the looks of the machine's other restored tabs (or an answer less than 10 s old), so ten tabs make one look; it
+   * waits only when that look did not reach the machine (RemoteDriver.firstLook).
+   */
+  restored?: boolean
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 4): this start only attaches, from its first step (the spawn flag `attachOnly`, read by index.ts,
+   * which takes it only on the route of a tab its machine keeps). It never holds, launches or ends a holder: the machine's list says
+   * whether it still holds this tab's session, which it attaches to, else says there is none (Ended where the app knows one ran
+   * there, `ranBefore`; else Launch not made), and the tab's own Restart is a new start without it. Only for a tab its machine keeps
+   * until it is ended (not a container tab, a step, a partner terminal or a tab under an away clock): the constructor refuses any
+   * other. The same state a start that waited for its machine reaches by waitToAttach.
+   */
+  attachOnly?: true
+  /**
+   * 2.1.3-beta.42: the app knows a session of this tab ran on its machine before this start (the tab showed it this run, it is a
+   * Re-attach, or a conversation of it is saved). Only that is proof: a machine that does not list its session then says Ended;
+   * with no proof the tab never ran, and its launch was not made.
+   */
+  ranBefore?: boolean
+  /**
+   * 2.1.3-beta.42: where the tab stands for the window (waiting, taken, ended, launch not made), or null when it stands in none.
+   * `exited`: main's alone, never the window's: the tab showed its program's own exit while linked, as a tab on this computer does,
+   * so the window draws it as that tab after the same exit, and the press answers ended.
+   */
+  onStanding?: (standing: DriverStanding | null) => void
+  /**
+   * 2.1.3-beta.42: how this start stands for the tab's header dot while it has started nothing: `unreached` where its machine was
+   * not reached (it waits, or it ended so), `refused` where the machine answered and refused or the app refused, and null once the
+   * tab attached after it waited. A start that attaches at once reports nothing.
+   */
+  onNothing?: (how: 'unreached' | 'refused' | null) => void
 }
 
 /** What a tab in a container needs of its start (index.ts makes it from the route's container). */
@@ -2166,8 +2255,24 @@ export function bundledConsoleUnusable(err: unknown, conn: Pick<HolderConnection
 
 /** HelperPty's driver for a remote tab: every step is an exec over ssh. */
 export class RemoteDriver implements HelperPtyDriver {
-  /** Set once the tab is closed: no new try starts. */
-  closed = false
+  /** Set once the tab is closed: no new try starts, and a wait on the owner of the tries ends. */
+  private closedFlag = false
+  get closed(): boolean { return this.closedFlag }
+  set closed(v: boolean) {
+    this.closedFlag = v
+    if (v) {
+      this.reach.leave(this.o.appPtyId)
+      // A tab closed (not ended) while its first look is out stops waiting for it; one that was ended carries on, as it always did.
+      if (!this.endAsked) for (const stop of this.whenClosed.splice(0)) stop()
+    }
+  }
+  /** What stops waiting for an answer when the tab is closed (firstLook). */
+  private readonly whenClosed: Array<() => void> = []
+  /** 2.1.3-beta.42: the owner of the tries this tab waits on (reach.ts), the machine it waits for, and when its link last held. */
+  private readonly reach: Reach
+  private readonly hostDid: string
+  private linkAt = 0
+  private lastTryError: Error | undefined
   /** The bridge exec's ssh process now (for the host line and the e2e job). */
   linkPid: number | undefined
   /** The anchored hold's exec, open from the hold until the
@@ -2198,47 +2303,27 @@ export class RemoteDriver implements HelperPtyDriver {
   /** The connection attached to the terminal last that acked `inbox`, and
    *  the port the app's record holds for it (attachInbox). */
   private inboxPort: { conn: HolderConnection; port: InboxHolderPort } | undefined
-  /** 2.1.3-beta.21 (ADR-032): true exactly when this driver's `files` exec
-   *  (one per driver, at its launch) answered `clip ok`, so the CLI it
-   *  launched has the session's bin/ first on PATH and its image paste reads
-   *  the picture the app sends. False when the launch did not ask, the host
-   *  is not Linux, or the scripts were not written. It stays as it is while
-   *  the tab re-attaches over its link (bin/ stays with the session's
-   *  folder). A start that attaches to a kept session runs no `files` exec:
-   *  from 2.1.3-beta.25 it reads that session's own
-   *  stand-in instead (readKeptStandIn, the `standin` exec), true when it
-   *  answers `clip ok` (the launch that wrote it put bin/ first on that
-   *  CLI's PATH). The app's paste route reads this (RemoteHelperPty
-   *  pasteStandIn, plan block 5.1): false is "image paste is not available
-   *  yet", so such a tab sends no picture and types no key, never a path. */
-  clipStandInReady = false
   /** 2.1.3-beta.21 (ADR-032 row 14): the key this start's launch gave for
    *  the CLI's image paste, from the host reads it made (the host's own
    *  keybindings file), set again at every start, launch or attach; none
    *  for a start that made no host read (an attach its account's read
    *  stopped from launching), never Ctrl+V unread. */
   imagePasteKey: PasteKey | undefined
-  /** 2.1.3-beta.25 plan phase 5 (ADR-032 R4): true exactly when the CLI this
-   *  start runs reads its pictures from the session's private data-control
-   *  socket on the machine (Codex): its launch asked for it and the holder
-   *  answered `ok` (waylandLaunched), or, for an attach to a kept session,
-   *  the `wlsock` read found that session's socket (readKeptWayland). The
-   *  app's paste route reads this as it reads clipStandInReady. */
-  waylandReady = false
-  /** Why that socket does not serve this tab, in the paste hint's words
-   *  (after "Image paste is not available in this tab: "), when its launch
-   *  asked for one; undefined otherwise. */
-  waylandWhy: string | undefined
-  /** 2.1.3-beta.30 (lane L8 part 2, step L8.3): true exactly when the CLI
-   *  this start runs reads its pictures from its Windows machine's own
-   *  clipboard (hostClipboardPaste) and the holder its tab's own connection
-   *  reached offers CLIPBOARD_CAP, so it puts each picture `file.put` stores
-   *  on that clipboard; read at each such connection, launch or attach. The
-   *  app's paste route reads this as it reads clipStandInReady. */
-  hostClipboardReady = false
-  /** Why that clipboard does not serve this tab, in the paste hint's words,
-   *  when its launch reads pictures there; undefined otherwise. */
-  hostClipboardWhy: string | undefined
+  /** Lane MACP41 (stage 2, issue 813): true exactly when this tab's launch names how its CLI reads a picture
+   *  (`pictures`) and the holder its tab's own connection reached offers `picture`: `file.stored` then means the
+   *  picture is where the CLI reads it, whatever the system. Read at each such connection, launch or attach. Stage 4:
+   *  a holder kept from 2.1.3-beta.30 to beta.41 offers `clipboard` instead (it puts each stored picture on its
+   *  machine's clipboard), and the tab is served through it as it was; a holder kept from 2.1.3-beta.25 to beta.41 on
+   *  Linux offers `wayland` and serves it through the scripts and the socket its own launch made (a PNG only: its
+   *  answer is the tab's `pngOnly`). The app's paste route reads this (RemoteHelperPty pasteStandIn): false is "image
+   *  paste is not available", so such a tab sends no picture and types no key, never a path. */
+  pictureReady = false
+  /** Lane MACP41 (stage 6): the tab's launch reads the clipboard itself (Codex) and its holder does not offer `picture`
+   *  (a Linux holder kept from before): its socket serves a PNG only, so the paste route sends no JPEG there. */
+  pngOnly = false
+  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
+   *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
+  pictureWhy: string | undefined
   /** 2.1.3-beta.21: a take-over of a kept session reads no holder size first
    *  (HelperPtyDriver): the tab's connection acks `screen` only for its
    *  paste's placeholder read, and its replay is shown as before. */
@@ -2259,20 +2344,31 @@ export class RemoteDriver implements HelperPtyDriver {
   keptLost = false
   /** The tab's attach again found no holder for its session (the bridge's exit 3): it is over on the machine. */
   keptGone = false
+  /** Its machine was removed while the tab waited for it (reach.ts ReachLeft.removed): the tab says that and nothing else. */
+  machineRemoved = false
   /** 2.1.3-beta.20 section 3.1.7: the launch this start runs: the session
    *  options' (on the account's own folder, for a tab on an account), or the
    *  account's launch on the machine's own sign-in once its read found that. */
   private current: { plan: RemoteLaunchPlan | undefined; spec: LaunchSpec }
   /** Where this start's account read put it: its own folder, or the machine's own sign-in. */
   private boundTo: 'folder' | 'own' | undefined
+  /** The account's switches for the user's own settings, from that read; undefined when this computer's accounts did not read. */
+  private settingsLeftOut: readonly string[] | undefined
   /** The tab started nothing for its account: why, for its note. */
   private accountRefused: AccountRefusal | undefined
   /** Whether this start's read of the machine's accounts was ANSWERED by the machine (HostMachineAccounts.ok). False before
    *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
    *  read that never reached the machine says nothing of the link (refuseForAccount). */
   private accountsAnswered = false
+  /** How far ssh got when the accounts read did not reach the machine (bindAccount); undefined when it reached it or was not made. */
+  private accountsUnreached: ReachState | undefined
+  private accountsMissed: SignInMissed | undefined
   /** The launch this start runs (section 3.1.7): its spec is what the CLI starts with. */
   get spec(): LaunchSpec { return this.current.spec }
+  /** 2.1.3-beta.42 (PARI42 PR 5, D8): the options of the launch this start made, as its own account read was handed them: the account
+   *  folder's plan for a tab bound to its folder, the machine's own sign-in's for one bound to that (bindAccount moves `current`). None
+   *  for a start with no plan. */
+  get launchOptions(): RemoteLaunchPlan['options'] | undefined { return this.current.plan?.options }
 
   /** 2.1.3-beta.26: the sudo answer still to give
    *  (RemoteSessionOptions.sudo), until it is given, its CLI's first hook
@@ -2296,12 +2392,108 @@ export class RemoteDriver implements HelperPtyDriver {
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     const plan = o.plan
     if (plan && o.signals) {
-      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, deps: o.signals, log: o.log })
+      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, waitsForUser: plan.options.pickConversation === true, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
     // A session kept until it is ended outlives every connection; an anchored one ends with its exec.
     if (o.anchored && o.kind === 'until-ended') throw new Error('a holder kept until it is ended is never anchored')
+    // The machine a tab's link is to is the HOST's, a container tab's too (`o.machine` is replaced when its container opens).
+    this.hostDid = o.machine.did
+    this.reach = o.reach ?? ownReach(o)
+    // 2.1.3-beta.42 (REACH41 PR 4): a start the spawn flag made attach-only (index.ts read it, and refuses it on any route that keeps no
+    // session of the tab) only attaches from its first step: nothing holds, launches or ends. A kind or a route a session cannot be kept
+    // on is refused here too, rather than started: the flag takes a start's rights away, and a start that cannot honour it makes none.
+    if (o.attachOnly === true) {
+      if (!this.waitsOnOwner) throw new Error('a start that only attaches is for a tab its machine keeps until it is ended, on the machine itself')
+      this.attachOnly = true
+    }
   }
+
+  /**
+   * 2.1.3-beta.42: a tab whose session its machine keeps (until it is ended): the tries after its link drops are the
+   * owner's (reach.ts), and the tab stays until its machine answers. Not a partner terminal, a container tab or a
+   * step, which the machine's list never settles.
+   */
+  get waitsOnOwner(): boolean {
+    return this.untilEnded && !this.o.container && this.o.asStep !== true && !isPartnerPtyId(this.o.appPtyId)
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): this start only attaches. It is set, one way, when the tab's own try did not reach its
+   * machine and the tab waits for it: from then on nothing starts a holder or launches a program for the tab; a start that finds
+   * its session kept attaches to it, and one that finds none does not make one (attachKept). The user's own Restart makes a new
+   * start (a new driver), which is not this one. 2.1.3-beta.42 (PR 4): the spawn flag `attachOnly` sets it from the first step
+   * (RemoteSessionOptions.attachOnly, read at construction), for a start the window made that must never launch: a press on a
+   * left-running card, a Re-attach, and the start after a helper update.
+   */
+  attachOnly = false
+  /** 2.1.3-beta.42: this start's link dropped and was attached again at least once (index.ts: the "start again" word is not sent for it). */
+  linkDropped = false
+  /** 2.1.3-beta.42: the record of this tab's session as the restored start's first look listed it (firstLook), taken once by startHolder. */
+  private listed: HolderRecord | undefined
+
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3, review round): the first start of a restored tab asks the owner of the tries for a look before it makes
+   * a try of its own: the look the machine's other restored tabs joined, or an answer less than 10 s old, so ten tabs make one.
+   * Returns what a start that did not reach its machine throws (how far ssh got); null when the machine answered, whatever it said (the
+   * start then goes on as it always did) or is not known to the owner; `left` when the tab was closed meanwhile. It starts nothing.
+   * A look that lists this tab's session `sid` (kept until it is ended, its program launched: keptFor's rule) leaves its record for the
+   * start (startHolder), which attaches to it from that record with no hold exec of its own (plan 3.2).
+   */
+  async firstLook(sid: string): Promise<StartFailure | 'left' | null> {
+    let stop: () => void = () => {}
+    const left = new Promise<'left'>((resolve) => { stop = () => resolve('left'); this.whenClosed.push(stop) })
+    try {
+      const look = await Promise.race([this.reach.ask(this.hostDid), left])
+      if (look === 'left') return 'left'
+      const l = look?.listing
+      if (l?.ok) {
+        const found = l.sessions.find((s) => s.session === sid)
+        if (found && untilEnded(found) && found.child !== 'waiting' && this.o.replaceKept !== true) this.listed = found
+      }
+      if (!l || l.ok || l.how === undefined) return null
+      this.why = l.why
+      this.reached(l.why, l.how, l.missed)
+      return new StartFailure(l.why, false, l.how, l.missed)
+    } finally {
+      const at = this.whenClosed.indexOf(stop)
+      if (at >= 0) this.whenClosed.splice(at, 1)
+    }
+  }
+
+  /** The tab's note says `why`, with its own next step: no other is added (a session that is over, or a launch that was not made). */
+  explain(why: string): void {
+    this.why = why
+    this.whySteps = why
+  }
+
+  /** Where the tab stands for the window now (waiting, taken, ended, launch not made), or null. */
+  stand(standing: DriverStanding | null): void {
+    try { this.o.onStanding?.(standing) } catch { /* the app's own */ }
+  }
+
+  /** Another connection took this tab's terminal (HelperPty.takenAway): the tab stands as taken, its terminal kept, link off. */
+  taken(): void {
+    this.stand('taken')
+  }
+
+  /**
+   * 2.1.3-beta.42 (REACH41 PR 3): this tab's holder answered its attach (again, or the first attach of a session it adopted) that its
+   * session is ending: the session is over there, as a holder that is not there says (GoneError). The tab then stands Ended (its Restart
+   * is the user's own), and the press starts nothing. A tab that has not attached yet ends with its note (direct), so that note says
+   * what a start that found no session says for a tab that ran (noSession), not the words of a failed start.
+   */
+  sessionOver(): void {
+    this.keptGone = true
+    if (this.everAttached || this.closed) return
+    this.stand('ended')
+    this.explain(sessionOverWhy(this.o.machine.host))
+  }
+
+  /** The device id of the machine this tab's link is to (a container tab's is its host's). */
+  get machineId(): string { return this.hostDid }
+  /** The owner of the tries this tab waits on. */
+  get owner(): Reach { return this.reach }
 
   /**
    * 2.1.3-beta.26: a sudo ask the holder passed on, from the
@@ -2373,13 +2565,20 @@ export class RemoteDriver implements HelperPtyDriver {
     return scriptHostOf(this.o.machine)
   }
 
-  private failWith(why: string, ownSteps = false, answered = false): never {
+  /** MACP41 stage 9: how far ssh got for the words `why` (absent: no ssh failure behind them), for the setting a refusal names. */
+  private whyReach: { why: string; reach: ReachState; missed?: SignInMissed } | null = null
+  private reached(why: string, reach: ReachState | undefined, missed?: SignInMissed): void {
+    this.whyReach = reach ? { why, reach, ...(missed ? { missed } : {}) } : null
+  }
+
+  private failWith(why: string, ownSteps = false, answered = false, reach?: ReachState, missed?: SignInMissed): never {
     this.why = why
+    this.reached(why, reach, missed)
     this.whySteps = ownSteps ? why : undefined
     // A start that fails lets go of its anchored hold's exec
     // (every caller is a step of the start; a holder it made was ended first).
     this.closeAnchor()
-    throw new StartFailure(why, answered)
+    throw new StartFailure(why, answered, reach, missed)
   }
 
   /**
@@ -2493,7 +2692,12 @@ export class RemoteDriver implements HelperPtyDriver {
         // account's read only names its state (the read went to the
         // renderer) and never stops the attach; a launch it does stop.
         // Never the session a Restart of its CLI ended.
-        const kept = this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
+        // 2.1.3-beta.42 (REACH41 PR 3, review round): a start that only attaches (it waited for its machine) asks the machine's list
+        // alone, whatever its account's state: held, it attaches; not held, the machine's own answer (GoneError); not reached, it waits again.
+        const kept = this.attachOnly ? (await this.attachKept(sid)).record : this.untilEnded && this.o.replaceKept !== true && !abandoned() ? await this.keptFor(sid) : null
+        // An accounts read that never reached the machine says nothing of its accounts: a tab its machine keeps waits for it
+        // (prepareOrWait), as a tab tied to no account does, and starts nothing. Any other tab ends as it did.
+        if (!kept && this.accountsUnreached !== undefined && this.waitsOnOwner) this.failWith(refused.text, false, false, this.accountsUnreached, this.accountsMissed)
         if (!kept) this.refuseForAccount(this.o.account, refused)
         this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched (its account ${refusedState(refused)})`)
         const first = this.current.plan?.first
@@ -2509,6 +2713,7 @@ export class RemoteDriver implements HelperPtyDriver {
         // An attach: the tab's usage is filed under the account its launch
         // was on (no host read was made at this start).
         this.signals?.started('attach')
+        this.signals?.runFacts(this.current.plan?.via.runFacts?.(this.o.machine, 'attach'))
         return { record: kept, attach: true }
       }
     }
@@ -2518,7 +2723,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const launch = read?.launch
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // Its own folder's links and settings copy, before any holder starts.
-    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder') await this.refreshAccountFolder(this.o.account, read.files)
+    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder' && !this.attachOnly) await this.refreshAccountFolder(this.o.account, read.files)
     const held = await this.startHolder(sid, label, abandoned)
     if (held.attach) {
       this.adopted = true
@@ -2528,19 +2733,25 @@ export class RemoteDriver implements HelperPtyDriver {
     // Launch or attach, now that the holder answered: which account the
     // tab's usage is filed under (session-signals/helper-status.ts noteHelperStart).
     this.signals?.started(held.attach ? 'attach' : 'launch')
+    this.signals?.runFacts(plan?.via.runFacts?.(this.o.machine, held.attach ? 'attach' : 'launch'))
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
       this.imagePasteKey = launch.imagePasteKey
       if (held.attach) {
         this.filesSent = launch.files.length > 0
-        // 2.1.3-beta.25: the stand-in its own launch wrote.
-        await this.readKeptStandIn(sid, launch)
-        // Plan phase 5: the data-control socket its own launch was given.
-        await this.readKeptWayland(sid, launch)
       } else if (launch.files.length + own.length > 0) await this.writeFiles(sid, held.record, { ...launch, files: [...launch.files, ...own] })
     } else if (own.length > 0 && !held.attach) await this.writeFiles(sid, held.record, { files: own })
+    // The start stands: what it read of how the CLI is signed in goes to the tab when it lands.
+    if (read?.signInMethod) this.tellSignInMethod(read.signInMethod)
     return held
+  }
+
+  /** PARI42 PR 8 (D15): how the CLI on the machine is signed in, handed to the tab when the read lands, after its account. A start
+   *  that failed never comes here, a closed tab is told nothing, and one that moved to another account since drops it
+   *  (session-signals/helper-status.ts noteHelperSignInMethod). Nothing waits for it. */
+  private tellSignInMethod(read: Promise<'apiKey' | 'account' | null>): void {
+    void read.then((method) => { if (method && !this.closed) this.signals?.signInMethod(method) }).catch(() => { /* the app's own */ })
   }
 
   /** 2.1.3-beta.21: the tab's own connection reads its holder's screen (for
@@ -2552,7 +2763,9 @@ export class RemoteDriver implements HelperPtyDriver {
    *  launch asked before any host read, which an attach has too). */
   private readsScreen(): boolean {
     const plan = this.current.plan
-    return !!plan && (clipStandInFolder(this.o.machine, plan.first, plan.helper.folder) !== null || hostClipboardPaste(this.o.machine, plan.first) || plan.first.readsScreen === true)
+    // Lane MACP41: the LAUNCH decides (it names how its CLI reads a picture, or reads the screen), not the
+    // system: the same rule for a Mac, a Linux host and a Windows machine.
+    return !!plan && (plan.first.pictures !== undefined || plan.first.readsScreen === true)
   }
 
   /** 2.1.3-beta.31: the tab's own connection asks for
@@ -2584,12 +2797,47 @@ export class RemoteDriver implements HelperPtyDriver {
    * helper copy the app put on the machine (review MINOR).
    */
   attachedOn(conn: HolderConnection): void {
+    this.askLimits(conn)
     if (conn.isClosed || !this.takesInbox()) return
     if (!conn.inbox) {
       try { decisionInbox()?.noteRoute(this.o.appPtyId, noInboxWhy(conn.hello.helperVersion, this.o.machine.helper?.version)) } catch { /* the record's own */ }
       return
     }
     this.attachInbox(conn)
+  }
+
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.3): the tab's connection is up (its holder answered its attach, so the ask is at no
+   *  start's expense): it asks its machine, or the container on it, for the saved copy of the limits of the sign-in folder the tab
+   *  runs on (machine-limits.ts, at most once a minute for each), for a provider that names the file
+   *  (ProviderRemoteLaunch.limitsCopyFile). A connection that did not ack `limits` is a holder from before the read, kept running
+   *  since before the update: the installed helper is asked for the same copy instead (readOlderHolderCopy). */
+  private askLimits(conn: HolderConnection): void {
+    const plan = this.current.plan
+    if (conn.isClosed || !plan || !this.signals) return
+    let file: string | null = null
+    try { file = plan.via.limitsCopyFile?.(plan.options, this.o.machine) ?? null } catch { file = null }
+    const tab = limitsTabOf({ conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at) })
+    if (tab) this.signals.limitsFrom(tab)
+    else if (!conn.limits && file) this.readOlderHolderCopy(file)
+  }
+
+  /** Whether this start has asked the installed helper for an older holder's copy. */
+  private olderCopyAsked = false
+
+  /** 2.1.3-beta.42 (PARI42 PR 8, scope 5.5): once per start, one ssh call after the attach that nothing waits for; an installed
+   *  helper older than the read is not asked at all (host-reads.ts readLimitsCopyOnHost). */
+  private readOlderHolderCopy(file: string): void {
+    if (this.olderCopyAsked) return
+    this.olderCopyAsked = true
+    const ctx = { runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log }
+    void readLimitsCopyOnHost(ctx, file, remoteSessionId(this.o.appPtyId)).then((read) => {
+      if (read && !this.closed) this.signals?.limits(read.report, read.at)
+    })
+  }
+
+  /** PARI42 PR 8: the machine's copy of the limits asked at once on the tab's connection (a sign-in inside a container tab). */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.signals ? this.signals.askLimitsNow() : Promise.resolve(null)
   }
 
   /** 2.1.3-beta.31: one connection that acked `inbox`, attached to the
@@ -2621,26 +2869,33 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /**
-   * 2.1.3-beta.30 (lane L8 part 2, step L8.3): whether the holder the tab's
-   * own connection `conn` reached puts the pictures this tab sends on its
-   * Windows machine's clipboard (it offers CLIPBOARD_CAP), when the tab's
-   * CLI reads them there (hostClipboardPaste). One from before it stores
-   * the picture and puts it on no clipboard, so the CLI's own key would
-   * paste whatever that clipboard held: then image paste in the tab is not
-   * available, saying why, and the log says so once.
+   * Lane MACP41 (stage 2, issue 813): whether the holder the tab's own connection `conn` reached takes pictures
+   * through the one request, when the tab's launch names how its CLI reads them (`pictures`). `picture` says so
+   * (HelperPty then sends `pictures` in the launch); a holder from before it that offers neither `clipboard` nor
+   * `wayland` has no way for this tab, and the tab says to start it again. Decided by what the holder offers, never
+   * by the system it runs on. Stage 4: `clipboard` is the offer of a Windows holder from 2.1.3-beta.30 to beta.41,
+   * which puts each stored picture on its machine's clipboard: it serves the tab as it did (no `pictures` is sent to
+   * it, and no `file.done`); helper 0.5.0 and later offer `picture` there instead.
    */
-  private hostClipboardFrom(conn: HolderConnection): void {
+  private pictureFrom(conn: HolderConnection): void {
     const plan = this.current.plan
-    if (!plan || !hostClipboardPaste(this.o.machine, plan.first)) return
-    if (conn.hello.caps.includes(CLIPBOARD_CAP)) {
-      this.hostClipboardReady = true
-      this.hostClipboardWhy = undefined
+    if (!plan || plan.first.pictures === undefined) {
+      this.pictureReady = false
+      this.pngOnly = false
+      this.pictureWhy = undefined
       return
     }
-    const said = this.hostClipboardWhy !== undefined
-    this.hostClipboardReady = false
-    this.hostClipboardWhy = HOST_CLIPBOARD_OLD_HELPER
-    if (!said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} does not offer clipboard; image paste in this tab is not available`)
+    const clipboard = conn.hello.caps.includes(CLIPBOARD_CAP)
+    const wayland = conn.hello.caps.includes(WAYLAND_CAP)
+    this.pictureReady = conn.picture || clipboard || wayland
+    // A Linux holder kept from before (it offers `wayland`) serves a Codex session through the socket its own launch made, a PNG only.
+    this.pngOnly = wayland && !conn.picture && !clipboard && plan.first.pictures === 'clipboard'
+    const said = this.pictureWhy !== undefined
+    // A launch that could not ask for the reader (its environment names a variable the holder sets) starts, with no picture.
+    const noAsk = conn.picture && plan.first.pictures === 'clipboard' && namesHolderVariable('clipboard', plan.spec.env)
+    if (noAsk) this.pictureReady = false
+    this.pictureWhy = this.pictureReady ? undefined : noAsk ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER
+    if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
   }
 
   /** What prepare() made, for HelperPty's hold to take. */
@@ -2674,14 +2929,16 @@ export class RemoteDriver implements HelperPtyDriver {
    * not be reached, the exec refused, or the launch's program, arguments or
    * variables are not the ones its spec was built from.
    */
-  private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[] }> {
-    let files: Awaited<ReturnType<typeof readHostForStart>>['files']
+  private async launchWithReads(plan: RemoteLaunchPlan, sid: string): Promise<{ launch: RemoteLaunch; files: RemoteHostFile[]; signInMethod?: Promise<'apiKey' | 'account' | null> }> {
+    let reads: Awaited<ReturnType<typeof readHostForStart>>
+    if (this.boundTo) this.signals?.bound(this.boundTo)
     try {
-      files = (await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)).files
+      reads = await readHostForStart({ runner: this.o.runner, machine: this.o.machine, installId: this.o.installId, log: this.o.log, ...(this.signals ? { signals: this.signals } : {}) }, plan, sid)
     } catch (err) {
       // readHostFiles flags a refusal of the machine's own script `answered`; no route and no answer are not.
-      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true)
+      this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
+    const { files, signInMethod } = reads
     let launch: RemoteLaunch
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
@@ -2691,12 +2948,11 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     const same = launch.program === plan.first.program && JSON.stringify(launch.args) === JSON.stringify(plan.first.args) && JSON.stringify(launch.env) === JSON.stringify(plan.first.env)
     if (!same) this.failWith('its provider\'s launch changed its program, arguments or variables with what was read on the host', false, true)
-    // 2.1.3-beta.21: the spec's PATH was built with the first launch's stand-in.
-    if ((launch.clipStandIn === true) !== (plan.first.clipStandIn === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the clipboard stand-in with what was read on the host', false, true)
-    if ((launch.wayland === true) !== (plan.first.wayland === true)) this.failWith('its provider\'s launch changed whether it reads pictures through the data-control socket with what was read on the host', false, true)
+    // 2.1.3-beta.21: the spec's PATH step was built with the first launch's way to read a picture.
+    if (launch.pictures !== plan.first.pictures) this.failWith('its provider\'s launch changed how its CLI reads a picture with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
-    return { launch, files }
+    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
   }
 
   /**
@@ -2707,7 +2963,7 @@ export class RemoteDriver implements HelperPtyDriver {
    * as the session helper this app installs does). The environment is the
    * spec's as it is: the launch's own variables already name the hook mode's
    * store and session. Undefined: the frame as before, and the holder passes
-   * on the nine (HELPER_HOOK_KINDS).
+   * on its own default kinds (HELPER_HOOK_KINDS; nine from a 0.4.0 holder).
    */
   launchHooks(conn: HolderConnection, env: Readonly<Record<string, string>>): { env: Record<string, string>; hookKinds: readonly string[] } | undefined {
     const kinds = this.current.plan?.first.hookKinds
@@ -2717,90 +2973,6 @@ export class RemoteDriver implements HelperPtyDriver {
       return undefined
     }
     return { env: { ...env }, hookKinds: [...kinds] }
-  }
-
-  /** 2.1.3-beta.25 plan phase 5: a launch whose CLI reads pictures through
-   *  the data-control socket (RemoteLaunch.wayland), on a Linux host. */
-  private asksWayland(): boolean {
-    return this.current.plan?.first.wayland === true && this.o.machine.os === 'Linux'
-  }
-
-  /** Image paste in this tab is not available, and why (the paste hint's
-   *  words, `why`), with one log line naming `logged`. */
-  private waylandNotReady(sid: string, why: string, logged: string): void {
-    this.waylandReady = false
-    this.waylandWhy = why
-    this.o.log(`[remote-helper] ${sid}: no data-control socket for this tab on ${this.o.machine.host} (${logged}); image paste in this tab is not available`)
-  }
-
-  /**
-   * 2.1.3-beta.25 plan phase 5 (ADR-032 R4; HelperPtyDriver launchWayland):
-   * the launch on `conn` asks for the session's private data-control socket
-   * when its CLI reads pictures through it on a Linux host, the holder offers
-   * `wayland` (an older one would refuse the launch for the field), and the
-   * launch's `env` names neither variable the holder sets (it would refuse
-   * that too). Otherwise the launch goes as before, with no socket, and image
-   * paste in the tab is not available, saying why.
-   */
-  launchWayland(conn: HolderConnection, env: Readonly<Record<string, string>>): boolean {
-    if (!this.asksWayland()) return false
-    const sid = this.o.appPtyId
-    if (!conn.hello.caps.includes(WAYLAND_CAP)) {
-      this.waylandNotReady(sid, 'the session helper on that machine is from an earlier version of the app. Press Check on the Machines page to update it, then Restart this tab', 'its holder does not offer wayland')
-      return false
-    }
-    if (Object.keys(env).some((k) => WAYLAND_SET_ENV_RE.test(k))) {
-      this.waylandNotReady(sid, 'its launch could not ask for it', 'the launch names a variable the holder sets')
-      return false
-    }
-    return true
-  }
-
-  /** The holder's answer for the socket this start's launch asked for
-   *  (HelperPtyDriver waylandLaunched): `ok`, or why there is none, which the
-   *  paste hint then says. The program started either way. */
-  waylandLaunched(answer: unknown): void {
-    const sid = this.o.appPtyId
-    const word = readWaylandAnswer(answer)
-    if (word === 'ok') {
-      this.waylandReady = true
-      this.waylandWhy = undefined
-      return
-    }
-    this.waylandNotReady(sid, word === null ? 'the session helper on that machine did not say whether it made the socket Codex reads pictures from' : WAYLAND_WHY[word], word ?? 'no answer')
-  }
-
-  /** 2.1.3-beta.25 plan phase 5: an attach to a session kept for this tab
-   *  sends no launch, so it reads whether the data-control socket that
-   *  session's own launch was given is still there (the `wlsock` exec, which
-   *  writes nothing): the holder makes it only for a launch that asked, and
-   *  only when it then named it in that CLI's WAYLAND_DISPLAY. Asked only when
-   *  this start's launch asks for it on a Linux host, as that launch did. A
-   *  socket that is not there (a session kept since before 2.1.3-beta.25, or
-   *  one whose launch got none), or a host that does not answer, leaves image
-   *  paste not available, saying why. Never fails the attach; bounded as the
-   *  stand-in's read is (STANDIN_READ_MS). */
-  private async readKeptWayland(sid: string, launch: RemoteLaunch): Promise<void> {
-    if (launch.wayland !== true || this.o.machine.os !== 'Linux') return
-    let said: string | undefined
-    try {
-      const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'wlsock', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
-      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
-      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
-      said = result?.ok ? result.values.get('wl') : undefined
-    } catch {
-      said = undefined
-    }
-    if (said === 'ok') {
-      this.waylandReady = true
-      this.waylandWhy = undefined
-      return
-    }
-    const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    this.waylandNotReady(sid, why === 'no answer'
-      ? 'the session kept for this tab on that machine could not be read for the socket Codex reads pictures from'
-      : 'the session kept for this tab on that machine was started without the socket Codex reads pictures from. End it and start this tab again to paste pictures into it', `kept: ${why}`)
   }
 
   /**
@@ -2818,6 +2990,8 @@ export class RemoteDriver implements HelperPtyDriver {
     const m = this.o.machine
     const ctx = { runner: this.o.runner, installId: this.o.installId, log: this.o.log }
     this.accountsAnswered = false
+    this.accountsUnreached = undefined
+    this.accountsMissed = undefined
     if (a.signIn) {
       // Final review round 4 (F4-1): a sign-in tab for an account this
       // computer no longer holds makes no folder and signs nothing in there:
@@ -2845,7 +3019,7 @@ export class RemoteDriver implements HelperPtyDriver {
         if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true, true)
         this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
-      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined)
+      if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
       this.boundTo = 'folder'
       return null
     }
@@ -2855,12 +3029,19 @@ export class RemoteDriver implements HelperPtyDriver {
     // tab still goes on (prepare), as for any refusal here.
     let profiles: readonly HostProfile[] | null
     try { profiles = await a.via.profiles() } catch { profiles = null }
+    // The account's switches for the user's own settings, from this read of this computer's accounts (ADR-068).
+    this.settingsLeftOut = profiles ? profiles.find((p) => p.id === a.profileId)?.settingsLeftOut ?? [] : undefined
     // `accountsAnswered` is false until the read below: an account stopped here is refused with the machine not asked.
     const stopped = stoppedAccountText(profiles, a.profileId, a.aliases, this.press(this.accountsAnswered)) ?? (await this.archivedAccountText(a, profiles))
     if (stopped !== null) return { stopped: true, text: stopped }
-    const accounts = await readMachineAccounts(ctx, m, a.via)
+    const read = await readMachineAccountsReach(ctx, m, a.via)
+    const accounts = read.accounts
+    // This computer's own accounts not reading is the refusal's reason then (accountBinding), not the machine's silence: that ends as it did.
+    this.accountsUnreached = profiles !== null ? read.reach : undefined
+    this.accountsMissed = profiles !== null ? read.missed : undefined
     this.accountsAnswered = accounts.ok
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered))
+    // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed))
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
@@ -2911,92 +3092,88 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   /** The account's own folder brought up to date before a launch on it
-   *  (`account refresh`): its links, and its settings copy made from the
-   *  host user's own settings this start read. A folder that went since the
-   *  read, or one that does not take the refresh, fails the start. */
+   *  (`account refresh`): its links, and its settings file made from the
+   *  host user's own settings this start read: a copy of the app's, or, for a
+   *  program's own file, composed with it and written only over what was
+   *  read. A folder that went since the read, or one that does not take the
+   *  refresh, fails the start. */
   private async refreshAccountFolder(a: RemoteTabAccount, files: readonly RemoteHostFile[]): Promise<void> {
     const m = this.o.machine
-    let content: string | null
-    try {
-      // 2.1.3-beta.25 phase 4: a provider with no settings copy keeps its CLI's own file (prepareAccountFolder).
-      content = a.via.settingsCopy ? a.via.settingsCopy(files).content : null
-    } catch (err) {
-      this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made (${(err as Error).message}); it has none`)
-      content = null
+    const part = a.via.settings
+    const own = part && !part.whole && this.settingsLeftOut ? accountSettingsMergeOf(a.via, m, a.profileId, files, this.settingsLeftOut) : null
+    let content: string | null = own && 'text' in own.merge ? own.merge.text : null
+    if (!part || part.whole) {
+      try {
+        // A program with no settings part keeps its own file (prepareAccountFolder).
+        content = accountSettingsText(a.via, files)
+      } catch {
+        // Never the error's message: it can hold text of the user's file.
+        this.o.log(`[remote-helper] ${this.o.appPtyId}: the account's settings copy could not be made from your own settings; it has none`)
+      }
     }
-    const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content)
+    const done = await prepareAccountFolder({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, m, a.via, a.profileId, 'refresh', content, own?.held)
     // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
-    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined)
+    if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach, done.missed)
+    else if (part && own) this.noteOwnSettings(a, part.file, own.merge, done.settingsChanged === true)
+  }
+
+  /** What a start did with the account's own settings file on the machine: one log line by names, and the account's line
+   *  on the Accounts page for what could not be brought, as a start on this computer says it (account-settings.ts). */
+  private noteOwnSettings(a: RemoteTabAccount, file: string, merge: SettingsMerge, changed: boolean): void {
+    const m = this.o.machine
+    const of = `${file} of ${a.profileId} on ${m.host}`
+    // As here: by machine and account, and a refusal once.
+    const key = `${m.did}/${a.profileId}`
+    const news = accountSettingsRefusalNews(key, 'refused' in merge ? merge.words : null)
+    let line: string | null
+    if ('refused' in merge) line = news ? `${of}: ${merge.words}` : null
+    else if (changed) line = `${of} was not written: it is not the file the app read (it changed, or it is not a plain file)`
+    else line = accountSettingsLine(key, of, merge.composed, merge.text !== null)
+    if (line) this.o.log(`[remote-helper] ${this.o.appPtyId}: ${line}`)
+    const outcome = 'refused' in merge ? { refused: merge.refused } : merge.outcome
+    recordAccountSettingsFindings(a.profileId, accountSettingsFindings(outcome, this.current.plan?.name ?? 'CLI', machineName(m)), m.did)
   }
 
   /** The session's own files into its folder on the host (the `files` exec).
    *  On any failure its holder is ended first, then the start fails saying why.
-   *  2.1.3-beta.21: the same exec writes the clipboard stand-in's two scripts
-   *  into the session's bin/ folder when the launch asks for them (`clip`,
-   *  with the helper's folder, which they name); a stand-in it could not write
-   *  fails nothing: the start goes on, and the log says why. */
-  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'clipStandIn'>): Promise<void> {
+   *  (Until 2.1.3-beta.41 the same exec wrote the clipboard stand-in's two
+   *  scripts; from 2.1.3-beta.42 the holder makes them, at the launch.) */
+  private async writeFiles(sid: string, record: HolderRecord, launch: Pick<RemoteLaunch, 'files' | 'pluginFiles'>): Promise<void> {
     const host = this.o.machine.host
     let why: string | null = null
     // The machine's `files` script ANSWERED with a refusal (no route and no answer did not).
     let answered = false
-    const standIn = clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) !== null
+    // How far ssh got, when it did not reach the machine or lost it while the files were written.
+    let reach: ReachState | undefined
+    let missed: SignInMissed | undefined
     try {
       const nonce = newNonce()
-      const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files, standIn)
+      const { values, stdin } = sessionFilesExec(this.o.machine, [nonce, this.o.machine.did, this.o.installId, sid], launch.files)
       this.filesSent = true
       const r = await runScript(this.o.runner, this.target, 'files', values, { stdin, host: this.scriptHost })
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
       const failed = sshFailure(r)
       const result = failed ? null : readScriptResult(r.stdout, nonce)
-      if (failed) why = `${host} could not be reached: ${failed}`
+      if (failed) { why = `${host} could not be reached: ${failed}`; reach = reachOf(r) ?? undefined; missed = r.signInMissed }
       else if (!result) why = `${host} did not answer the session helper's write of the session's files`
       else if (!result.ok) { why = `the session's files could not be written on ${host}: ${refusalText(result.refused)}`; answered = true }
-      else if (standIn) this.standInWritten(sid, result.values.get('clip'))
+      // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's files, written flat above, go into the session folder's own plugin/ tree.
+      if (why === null && launch.pluginFiles === true) {
+        const pluginNonce = newNonce()
+        const moved = await runScript(this.o.runner, this.target, 'plugin', pluginFilesExec([pluginNonce, this.o.machine.did, this.o.installId, sid]), { host: this.scriptHost })
+        if (moved.notStarted) this.o.log(notStartedLogLine(host, moved.stderr))
+        const movedFailed = sshFailure(moved)
+        const movedResult = movedFailed ? null : readScriptResult(moved.stdout, pluginNonce)
+        if (movedFailed) { why = `${host} could not be reached: ${movedFailed}`; reach = reachOf(moved) ?? undefined; missed = moved.signInMissed }
+        else if (!movedResult) why = `${host} did not answer the session helper's placing of the session's plugin`
+        else if (!movedResult.ok) { why = `the session's plugin could not be placed on ${host}: ${refusalText(movedResult.refused)}`; answered = true }
+      }
     } catch (err) {
       why = (err as Error).message
     }
     if (why === null) return
     await this.endHolder(record)
-    this.failWith(why, false, answered)
-  }
-
-  /** What the `files` exec said of the clipboard stand-in (`clip ok`, or the
-   *  word for why it wrote none), or (`kept`) what the `standin` exec read of
-   *  a kept session's: one log line when it is not there. */
-  private standInWritten(sid: string, said: string | undefined, kept = false): void {
-    this.clipStandInReady = said === 'ok'
-    if (this.clipStandInReady) return
-    const why = said !== undefined && /^[a-z-]{1,40}$/.test(said) ? said : 'no answer'
-    const what = kept ? 'the clipboard stand-in of the session kept for this tab is not there' : 'the clipboard stand-in was not written'
-    this.o.log(`[remote-helper] ${sid}: ${what} on ${this.o.machine.host} (${why}); image paste in this tab is not available`)
-  }
-
-  /** 2.1.3-beta.25: an attach to a session kept for this
-   *  tab writes no files, so it reads the clipboard stand-in that session's
-   *  own launch wrote (the `standin` exec, which writes nothing): that launch
-   *  put the session's bin/ first on its CLI's PATH, so both scripts still
-   *  there serve its image paste. Asked only when this start's launch asks
-   *  for the stand-in on a Linux host (clipStandInFolder), as the launch that
-   *  wrote it did. A stand-in that is not there (a session kept since before
-   *  2.1.3-beta.21, or one its launch could not write), or a host that does
-   *  not answer, leaves image paste not available, and the log says why
-   *  once. Never fails the attach. It stays on the attach's way (one more
-   *  ssh connection before the terminal is shown), so the paste route reads
-   *  a settled answer from the start; STANDIN_READ_MS bounds it. */
-  private async readKeptStandIn(sid: string, launch: RemoteLaunch): Promise<void> {
-    if (clipStandInFolder(this.o.machine, launch, this.current.plan?.helper.folder) === null) return
-    let said: string | undefined
-    try {
-      const nonce = newNonce()
-      const r = await runScript(this.o.runner, this.target, 'standin', [nonce, this.o.machine.did, this.o.installId, sid], { timeoutMs: STANDIN_READ_MS, host: this.scriptHost })
-      if (r.notStarted) this.o.log(notStartedLogLine(this.o.machine.host, r.stderr))
-      const result = sshFailure(r) ? null : readScriptResult(r.stdout, nonce)
-      said = result?.ok ? result.values.get('clip') : undefined
-    } catch {
-      said = undefined
-    }
-    this.standInWritten(sid, said, true)
+    this.failWith(why, false, answered, reach, missed)
   }
 
   /** A holder this start made and cannot use: ended over a link of its own. */
@@ -3045,7 +3222,16 @@ export class RemoteDriver implements HelperPtyDriver {
   }
 
   private async startHolder(sid: string, label: string, abandoned: () => boolean): Promise<HeldStart> {
+    if (this.attachOnly) return this.attachKept(sid)
     const host = this.o.machine.host
+    // 2.1.3-beta.42 (REACH41 PR 3): the restored start's first look listed this tab's session: it is attached to from that record,
+    // with no hold exec (the helper would answer it with code 3, and its list would be asked again). Never after a Restart of its CLI.
+    const listed = this.listed
+    this.listed = undefined
+    if (listed && listed.session === sid && this.o.replaceKept !== true) {
+      this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${host} (its machine's list said so); attaching to it, nothing is launched`)
+      return { record: listed, attach: true }
+    }
     // The launcher's refusal (scripts.ts EXISTING, before its
     // hash line) is named, as a Check names it (machines.ts launchFailure).
     // None of these sentences says what to do next: the tab's note (direct)
@@ -3063,7 +3249,7 @@ export class RemoteDriver implements HelperPtyDriver {
       const r = await this.holdExec(nonce, sid, label)
       const failed = sshFailure(r)
       if (r.notStarted) this.o.log(notStartedLogLine(host, r.stderr))
-      if (failed) this.failWith(`${host} could not be reached: ${failed}`)
+      if (failed) this.failWith(`${host} could not be reached: ${failed}`, false, false, reachOf(r) ?? undefined, r.signInMissed)
       launcherSpoke = false
       const launch = launchFailure(r.stdout, nonce, words)
       if (launch) this.failWith(launch, false, launcherSpoke)
@@ -3136,6 +3322,61 @@ export class RemoteDriver implements HelperPtyDriver {
     return listing?.sessions.find((s) => s.session === sid) ?? null
   }
 
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): the start of a tab that waited for its machine (attachOnly): the machine's list says
+   * whether it still holds this tab's session, and nothing is started either way. One kept for the tab (until it is ended, its
+   * program launched) is attached to, whatever a Restart of its CLI asked for (replaceKept is not read: this start only attaches).
+   * A list that did not come is not an answer (the machine was not reached: the tab waits again); one that came and does not hold
+   * it ends the wait (GoneError: the tab's own state says whether a session ever ran there). What the machine holds is asked by
+   * kept.ts machineHolds, the one function that answers it with no start behind it (the Resume window calls it too).
+   */
+  private async attachKept(sid: string): Promise<HeldStart> {
+    const host = this.o.machine.host
+    const found = await machineHolds({ runner: this.o.runner, installId: this.o.installId, log: this.o.log }, this.o.machine, sid)
+    // ssh did not reach the machine, or lost it (`how`): not an answer. Any other failure is an answer of the machine's own that is not a list.
+    if (found.state === 'not-reached') this.failWith(found.why, false, found.answered === true, found.how, found.missed)
+    if (found.state === 'held') {
+      this.o.log(`[remote-helper] ${sid}: its machine ${host} is back and keeps its session; attaching to it, nothing is launched`)
+      return { record: found.record, attach: true }
+    }
+    this.why = `no session helper on ${host} holds this tab's session`
+    throw new GoneError(this.why)
+  }
+
+  /**
+   * 2.1.3-beta.42: the tab's start did not reach its machine: it waits on the owner of the tries (reach.ts) and only attaches
+   * (attachOnly). The owner looks, then calls this start's attempt, which asks the machine's list again and attaches. Ends with
+   * the start's holder (attach true), GoneError (the machine answered and does not hold the session), or a ReachLeft when the tab
+   * leaves; the machine's own final answer ends it as it ends any wait.
+   */
+  async waitToAttach(sid: string, label: string, abandoned: () => boolean, hooks?: { slowed?: () => void }): Promise<HeldStart> {
+    this.attachOnly = true
+    const w: ReachWaiter<HeldStart> = {
+      id: this.o.appPtyId,
+      did: this.hostDid,
+      kept: true,
+      sid,
+      // Nothing of this tab was launched or attached by this run: a list that does not hold its session settles it (the wait's own start still has to precede the look).
+      launchedAt: () => 0,
+      attempt: async () => {
+        try {
+          return await this.prepare(sid, label, abandoned)
+        } catch (err) {
+          this.lastTryError = err as Error
+          throw err
+        }
+      },
+      classify: (err) => classifyAttach(err, true),
+      gone: () => new GoneError(`no session helper on ${this.o.machine.host} holds this tab's session`),
+      spent: (why) => this.lastTryError ?? new Error(why),
+      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
+      ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
+      // A start that waited stays at a final answer too: Needs Check, and a press goes on from there.
+      stays: true,
+    }
+    return this.reach.wait(w)
+  }
+
   /** A holder an earlier run left for this tab's session that is not attached to: a clock holder (a crash or an update within its away clock), or an until-ended one with nothing launched in it. Ended. */
   private async endLeftover(rec: HolderRecord): Promise<void> {
     this.o.log(`[remote-helper] ${rec.session}: a holder an earlier run left for this tab is ended first`)
@@ -3168,47 +3409,104 @@ export class RemoteDriver implements HelperPtyDriver {
       conn?.close()
     }
     await this.removeFolder(record.session, true)
+    this.signals?.stop()
     try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ }
     return { ok: true }
   }
 
-  async connect(record: HolderRecord): Promise<HolderConnection> {
+  async connect(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection> {
     // A kept session let go of (its link stayed down, or no holder was found
     // for it) is ended only by End, over a link of its own (endKept): no link
     // is tried here for the end the tab's give-up sends, which wrapRequests
     // would refuse; it used to go through every try again.
     if (this.keptLost && this.untilEnded && !this.endAsked) throw new FinalError('a session kept until it is ended was let go of: only End ends it')
     const again = this.connected.has(record.nonce)
-    // A closed tab gets one try (its end, term.end); only a tab still open
-    // waits out a dropped link.
-    const delays = again && !this.closed ? [0, ...(this.o.reconnectDelaysMs ?? RECONNECT_DELAYS_MS)] : [0]
-    let last: Error = new Error('no try was made')
-    for (const d of delays) {
-      if (d > 0) await this.sleep(d)
-      if (d > 0 && this.closed) break
-      try {
-        const conn = await this.connectOnce(record, true, true)
-        this.connected.add(record.nonce)
-        return conn
-      } catch (err) {
-        last = err as Error
-        if (err instanceof GoneError) this.keptGone = true
-        if (err instanceof FinalError) break
-        // The reason says which side ended (ssh-exec.ts openScriptStream): the
-        // ssh link on this computer, or the helper on the machine.
-        if (again) this.o.log(`[remote-helper] ${record.session}: the link to ${this.o.machine.host} is not back yet (${last.message})`)
+    // 2.1.3-beta.42: a tab whose link dropped (its terminal's attach again: `hooks`) waits on the machine's one owner of the tries:
+    // a tab whose session its machine keeps for as long as it takes, any other for its own quick times (95 s). A closed tab
+    // gets one try (its end, term.end), and so does a first link and the end a terminal that gave up sends over a link of its own.
+    if (again && !this.closed && hooks !== undefined) return this.waitOnOwner(record, hooks)
+    try {
+      const conn = await this.connectOnce(record, true, true)
+      this.connected.add(record.nonce)
+      this.linkAt = this.reach.now()
+      // A link to the machine came up (a start's, a first link's): tabs that wait for it are owed one try (reach.ts `linked`).
+      this.reach.linked(this.hostDid)
+      return conn
+    } catch (err) {
+      // 2.1.3-beta.42 (PR 3): a start that only attaches (it waited for its machine) or that adopted the session its machine keeps
+      // for the tab (a restored tab whose hold found it), whose first attach does not get through, goes back to the owner of the
+      // tries, whatever stopped it but a holder that is gone: the machine lost again, ssh stopped on its own account, a refusal of
+      // the helper's, or a failure on the tab's own account (the owner parks it alone at the third in a row). Its session is still
+      // there, so nothing falls back to a note whose press would start a program in its place: nothing starts.
+      if ((this.attachOnly || this.adopted) && !this.closed && this.waitsOnOwner && classifyAttach(err, true).kind !== 'gone') return this.waitOnOwner(record, hooks)
+      if (err instanceof GoneError) this.keptGone = true
+      this.why = (err as Error).message
+      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
+      // 2.1.3-beta.42 (PR 3): a start that attached to the session its machine kept for this tab (a restored tab's look record, which can be
+      // a few seconds old; the machine listed it, so it ran there, whatever the app remembers) and finds no holder at its FIRST attach says
+      // what a start that found no session says for a tab that ran: Ended, with Restart the user's own, not the note of a failed start.
+      // Nothing is held or launched here.
+      if (err instanceof GoneError && !again && this.adopted && !this.everAttached && this.waitsOnOwner && !this.closed) {
+        this.stand('ended')
+        this.explain(sessionOverWhy(this.o.machine.host))
       }
+      throw err
     }
-    this.why = last.message
-    // 2.1.3-beta.32 (lane L17 step L17.2): a tab that had a
-    // link, still open, whose every try failed with the machine saying
-    // nothing of its holder: the link stayed down. The Services overlay keeps
-    // the machine's helper lost, with this tab ended, until a link opens
-    // again (src/main/helper-health.ts). Not a holder that is gone, nor any
-    // other final answer (the machine answered), nor a tab that is closing,
-    // nor a first link that was never made.
-    if (again && !this.closed && !(last instanceof FinalError)) noteLinkGivenUp(this.o.machine.did)
-    throw last
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 2): the wait of a tab whose link dropped, on the one owner of the tries (reach.ts). The
+   * owner looks at the machine, then attaches this tab by its own attempt (once its session is listed there, for a tab its
+   * machine keeps; once the machine answers, for any other); a program is never started from here (connectOnce attaches to
+   * the holder this tab already has).
+   */
+  private async waitOnOwner(record: HolderRecord, hooks?: ConnectHooks): Promise<HolderConnection> {
+    const kept = this.waitsOnOwner
+    const w: ReachWaiter<HolderConnection> = {
+      id: this.o.appPtyId,
+      did: this.hostDid,
+      kept,
+      sid: record.session,
+      launchedAt: () => this.linkAt,
+      attempt: async () => {
+        try {
+          const conn = await this.connectOnce(record, true, true)
+          this.connected.add(record.nonce)
+          this.linkAt = this.reach.now()
+          return conn
+        } catch (err) {
+          this.lastTryError = err as Error
+          // The tab's own attach: the reason says which side ended (ssh-exec.ts openScriptStream), the ssh link on this
+          // computer or the helper on the machine. The owner's own looks are not logged one by one (reach.ts).
+          if (!(err instanceof FinalError)) this.o.log(`[remote-helper] ${record.session}: the link to ${this.o.machine.host} is not back yet (${(err as Error).message})`)
+          throw err
+        }
+      },
+      classify: (err) => classifyAttach(err, kept),
+      gone: () => new GoneError(`no holder runs for this tab on ${this.o.machine.host} any more`),
+      spent: (why) => this.lastTryError ?? new Error(why),
+      final: (how, cause) => (cause instanceof FinalError ? cause : new FinalError(cause instanceof Error ? cause.message : `it stopped the tries (${how})`, false, how)),
+      ...(hooks?.slowed ? { slowed: hooks.slowed } : {}),
+      discard: (c) => c.close(),
+      // A kept tab does not end at a final answer: its terminal stays, with no tries, and a press goes on through the owner.
+      ...(kept ? { stays: true } : {}),
+    }
+    this.linkDropped = true
+    if (kept) this.stand('waiting')
+    try {
+      const conn = await this.reach.wait(w, hooks?.overBudget === true ? { overBudget: true } : {})
+      if (kept) this.stand(null)
+      return conn
+    } catch (err) {
+      if (err instanceof GoneError) this.keptGone = true
+      if (err instanceof ReachLeft && err.removed) this.machineRemoved = true
+      // A kept tab that left (closed, restarted) stands in no list; one whose session is over there stands as Ended; any other end
+      // (a final answer) leaves the machine's own state to say what it needs.
+      if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
+      this.why = (err as Error).message
+      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
+      throw err
+    }
   }
 
   /**
@@ -3309,7 +3607,7 @@ export class RemoteDriver implements HelperPtyDriver {
       if (typeof e.refused === 'string') throw new FinalError(launcherRefusedText(this.o.machine.host, refusalText(e.refused)))
       // What ssh itself ends on this computer (a bad line in its configuration, a sign-in refused or cancelled, a host key
       // that does not match) is final and is no answer of the machine's: a reconnect it stops reads gaveup, as a launch does.
-      throw e.final ? new FinalError(e.message, e.sshStop !== true) : e
+      throw e.final ? new FinalError(e.message, e.sshStop !== true, (e as { reach?: ReachState }).reach, (e as { missed?: SignInMissed }).missed) : e
     }
     this.linkPid = opened.pid
     const asks = tabs ? this.signals?.asks : undefined
@@ -3346,7 +3644,7 @@ export class RemoteDriver implements HelperPtyDriver {
       })
       if (endAgain) this.wrapRequests(conn, record)
       if (tabs) this.watchSudo(conn)
-      if (tabs) this.hostClipboardFrom(conn)
+      if (tabs) this.pictureFrom(conn)
       if (asks) this.signals?.connected(conn)
       // 2.1.3-beta.31 fix round 1 (review BLOCKER 1): the tab's canvas
       // decisions are attached to a connection only once its holder answered
@@ -3413,7 +3711,11 @@ export class RemoteDriver implements HelperPtyDriver {
         // none; 2.1.3-beta.38 (the remote cutover): no tab names one, as
         // the remote sessions switch that chose it is gone.
         : `Press Check on the Machines page, then ${this.press(answered)}${this.untilEnded ? '; a session it keeps there is listed on that page, with End.' : '.'}`
-    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
+    // MACP41 stage 9: a refusal of a connection to a machine whose record knows its system names the setting no Check can read.
+    // Named once: an account's refusal that a kept tab waits on already says it (accountBinding).
+    const place = this.whyReach?.why === this.why ? refusalPlaceOf(m, this.whyReach.reach, this.whyReach.missed) : ''
+    const add = place && !this.why.includes(place) ? ` ${place}.` : ''
+    return new NoticePty(`This tab could not start through the session helper on ${m.host}: ${this.why || 'it did not answer'}.${add}${next ? ` ${next}` : ''}`, this.o.spec.cols, this.o.spec.rows)
   }
 
   ending(sid: string, done: Promise<void>): void {
@@ -3429,7 +3731,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // A kept session only let go of runs on, and the tab's Reconnect attaches
     // to it again: the app is told so (the account its launch was on stays kept).
     const whole = done.catch(() => { /* ended either way */ })
-      .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
+      .then(() => { this.signals?.stop(); try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
       .finally(() => { this.closeAnchor(); this.dropContainer() })
     endings.set(sid, whole)
@@ -3451,6 +3753,8 @@ export class RemoteDriver implements HelperPtyDriver {
     // session shown once may be ended from here only by End.
     if (!attached || this.everAttached) return
     this.everAttached = true
+    // A session runs there now: the machine's list asked for after this is a new look.
+    this.reach.stale(this.hostDid)
     try { this.onFirstAttach?.() } catch { /* the app's own */ }
   }
 
@@ -3518,6 +3822,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  failed. End asked before it settles waits for it (end()). */
   private readonly preparing: Promise<HeldStart | Error>
   private exited = false
+  /** This start's own try did not reach its machine, so it waited for it (prepareOrWait). */
+  private didWait = false
   /** 2.1.3-beta.39 (lane CPC39): the container config's command's step session, once started (RemoteSessionOptions.step), and how it ended. */
   private stepPty: RemoteHelperPty | undefined
   private stepExited: Promise<{ exitCode: number }> | undefined
@@ -3554,9 +3860,70 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     // 2.1.3-beta.39 (lane CPC39): the container config's own command runs first, on the machine, as a step session of its own;
     // the container is read and entered only when it ended with exit status 0.
     if (o.step) this.startStep(o, o.step)
-    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.driver.prepare(this.sid, o.appPtyId, abandoned)
+    const prepared = this.stepPty ? this.afterStep(this.stepPty, abandoned) : this.prepareOrWait(abandoned)
     this.preparing = prepared.then((held) => held, (err: unknown) => (err instanceof Error ? err : new Error(String(err))))
     void prepared.then((held) => this.started(held), (err: Error) => this.startFailed(err))
+  }
+
+  /**
+   * 2.1.3-beta.42 (lane REACH41, PR 3): the start. A tab its machine keeps (SSH Persistent, until it is ended) whose own try did
+   * not reach the machine does not end: it waits on the machine's one owner of the tries and only attaches (RemoteDriver.attachOnly),
+   * so nothing starts a holder or launches a program for it behind the user's back. The machine back with its session: attached.
+   * Back without it: Ended where the app knows a session of the tab ran there (ranBefore), else its launch was not made; either
+   * way nothing is launched and the tab's own Restart is live. A final answer (a refused sign-in, a host key) or any answer of the
+   * machine's own ends the start as it always did. Leaving (close, End, Restart) ends the wait at once: nothing is tried then.
+   * The first start of a restored tab (`restored`, which index.ts sets for that start only) asks the owner for a look before its
+   * own try (RemoteDriver.firstLook), joined with the looks of the machine's other restored tabs, so ten of them make one.
+   */
+  private async prepareOrWait(abandoned: () => boolean): Promise<HeldStart> {
+    const driver = this.driver
+    let first: unknown
+    try {
+      const looked = driver.waitsOnOwner && this.o.restored === true ? await driver.firstLook(this.sid) : null
+      if (looked === 'left' || (looked !== null && abandoned())) throw new NothingStartedError('the tab was closed while it started')
+      if (looked !== null) throw looked
+      return await driver.prepare(this.sid, this.o.appPtyId, abandoned)
+    } catch (err) {
+      first = err
+    }
+    // A start on a driver that only attaches (attachOnly, set by waitToAttach alone) and finds no session of the tab held: the machine's own answer.
+    if (first instanceof GoneError && driver.attachOnly) throw this.noSession()
+    const how = first instanceof StartFailure ? first.reach : undefined
+    if (how === undefined || isFinalReach(how) || !driver.waitsOnOwner || abandoned() || driver.closed) throw first
+    this.o.log(`[remote-helper] ${this.o.appPtyId}: ${this.o.machine.host} was not reached at its start; the tab waits for it and only attaches to its session`)
+    driver.stand('waiting')
+    this.didWait = true
+    // Red while it waits, whatever the try's word (a port with no listener included): nothing of the machine has answered and the
+    // app is still trying. The ring is for a start that ENDS on the machine's own answer (startFailed).
+    this.reading('unreached')
+    try {
+      const held = await driver.waitToAttach(this.sid, this.o.appPtyId, abandoned)
+      driver.stand(null)
+      this.reading(null)
+      return held
+    } catch (err) {
+      if (err instanceof ReachLeft) { driver.stand(null); throw new NothingStartedError('the tab stopped waiting for its machine') }
+      // The machine answered with its list and holds no session of this tab: nothing is launched.
+      if (err instanceof GoneError) throw this.noSession()
+      driver.stand(null)
+      throw err
+    }
+  }
+
+  /** The machine answered and holds no session of this tab, and nothing is launched: Ended where a session of the tab ran there, else its launch was not made. */
+  private noSession(): NothingStartedError {
+    const driver = this.driver
+    const host = this.o.machine.host
+    if (this.o.ranBefore === true) {
+      driver.stand('ended')
+      const why = sessionOverWhy(host)
+      driver.explain(why)
+      return new NothingStartedError(why, true)
+    }
+    driver.stand('notMade')
+    const why = `its launch was not made: ${host} was not reached when the tab started, and no session of it runs there. Restart starts it`
+    driver.explain(why)
+    return new NothingStartedError(why, true)
   }
 
   /** 2.1.3-beta.39 (lane CPC39): the step session on the machine itself: no plan, no account, no sudo answer, no container (its spec is machineStepLaunchSpec's). Its output is this tab's. */
@@ -3565,7 +3932,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       appPtyId: stepPtyId(o.appPtyId), machine: step.machine, installId: o.installId, runner: o.runner, spec: step.spec, log: o.log,
       ...(step.ownFiles ? { ownFiles: step.ownFiles } : {}),
       programName: 'its post-connect command',
-      ...(o.reconnectDelaysMs ? { reconnectDelaysMs: o.reconnectDelaysMs } : {}),
+      ...(o.reach ? { reach: o.reach } : {}),
       ...(o.sleep ? { sleep: o.sleep } : {}),
       kind: 'away',
       ...(step.anchored ? { anchored: true } : {}),
@@ -3602,10 +3969,21 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.make(held.attach ? held.record : undefined)
   }
 
+  /** Tells the app how the start stands for the header's dot (onNothing), when that changed. */
+  private reported: 'unreached' | 'refused' | null = null
+  private reading(how: 'unreached' | 'refused' | null): void {
+    if (how === this.reported) return
+    this.reported = how
+    try { this.o.onNothing?.(how) } catch { /* the app's own */ }
+  }
+
   private startFailed(err: Error): void {
     // Closed while it started: nothing to show (End asked meanwhile answers
     // this error: end()).
     if (this.early.killed) { this.finishEarly(0); return }
+    // The dot (2.1.3-beta.42): a start that ended with nothing started is never green. Not reached: red; answered and refused, or the
+    // app's own refusal: a ring. A tab that stopped waiting (closed, ended, restarted) says nothing: it is leaving.
+    if (!(err instanceof NothingStartedError && !err.answered)) this.reading(err instanceof StartFailure ? startedNothingAs(err.reach) : 'refused')
     // 2.1.3-beta.39 (lane CPC39): the step on the machine never started; its own tab text said why, and the tab ends with its exit.
     // No terminal of this tab is made, so nothing else would close a retry still open for it (a Restart while the machine is
     // down): it says gaveup, with a number of its own, as a terminal that starts nothing does (helper-pty.ts fallBack).
@@ -3624,14 +4002,27 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
       // A link that stayed down past every try: a kept session is let go of,
       // never ended (the Reconnect attaches again), and the tab says so. One
       // whose attach again found no holder is over on the machine: the tab
-      // says that instead (its Restart starts a new session on the conversation).
+      // says that instead (its Restart starts a new session on the conversation). A machine removed while the tab waited for it: that, alone.
       if (e.exitCode === LOST_EXIT_CODE) {
         this.driver.keptLost = true
+        // 2.1.3-beta.42: where a kept tab that was let go of stands for the window: its session over there, or another connection's.
+        if (this.untilEnded && !this.driver.endAsked) this.driver.stand(this.driver.keptGone ? 'ended' : inner.tookOver ? 'taken' : null)
         if (this.untilEnded && !this.driver.endAsked) {
-          this.data.fire(this.driver.keptGone
+          // 2.1.3-beta.42 (REACH41 PR 3): a tab let go of with its session running on (another connection took it, or ssh stopped on its own
+          // account) writes no sentence of its own at its exit any more: its words are the toast's and the status line's (Disconnected,
+          // Needs Check), which main's view and the door say once and in one place.
+          const text = this.driver.machineRemoved
+            ? `\r\n[${this.o.machine.host} was removed while this tab waited for it.]\r\n`
+            : this.driver.keptGone
             ? `\r\n[This tab's session on ${this.o.machine.host} is over: no session helper holds it there any more (it ended there, or the machine restarted). Restart starts a new session and resumes the conversation.]\r\n`
-            : `\r\n[This tab is no longer attached to its session on ${this.o.machine.host} (the link stayed down, or another tab took it). The session runs on there, kept by the session helper: Reconnect attaches to it again, and the Machines page lists it, with End.]\r\n`)
+            : null
+          if (text !== null) this.data.fire(text)
         }
+      } else if (this.driver.waitsOnOwner && !this.driver.closed && !this.driver.endAsked && this.driver.wasAttached) {
+        // 2.1.3-beta.42: a kept tab that showed its session saw its program exit while linked: the session is over there, and the tab
+        // showed it, as a tab on this computer shows the same exit. So the window is told nothing more of it (no Ended notice, no
+        // ring: `exited` is main's alone), the press answers ended, and nothing is held or launched (Restart is the tab's own control).
+        this.driver.stand('exited')
       }
       this.exited = true
       this.exit.fire(e)
@@ -3675,10 +4066,14 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  (the helper's own "it runs" signal; a usual SSH tab's is its
    *  claude-running latch), launched by this start or kept there and attached to. */
   get onRunning(): IEvent<void> { return this.running.event }
+  /** True when this start had to wait for its machine before it attached (2.1.3-beta.42, #825). */
+  get waited(): boolean { return this.didWait }
   /** The bridge exec's ssh process now, when there is one. */
   get linkPid(): number | undefined { return this.driver.linkPid }
   /** The anchored hold's exec's ssh process, while it is open. */
   get anchorPid(): number | undefined { return this.driver.anchorPid }
+  /** The options of the launch the start made (RemoteDriver.launchOptions). */
+  get launchOptions(): RemoteLaunchPlan['options'] | undefined { return this.driver.launchOptions }
   /** Settles once the session is over, or let go of. */
   get ended(): Promise<void> { return this.endedP }
   get throughHelper(): boolean { return this.inner?.throughHelper ?? true }
@@ -3689,25 +4084,29 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get attachedToKept(): boolean { return this.held?.attach === true }
   /** The tab showed its session at least once. */
   get everShown(): boolean { return this.driver.wasAttached }
-  /** 2.1.3-beta.21: this start wrote the clipboard stand-in (RemoteDriver clipStandInReady). */
-  get clipStandInReady(): boolean { return this.driver.clipStandInReady }
-  /** 2.1.3-beta.21 (plan block 5.1): the stand-in serves this tab's CLI, as
-   *  the app's paste route takes it (clipStandInReady): written by this
-   *  start's launch, or, for an attach to a kept session (2.1.3-beta.25),
-   *  still there from that session's own launch. */
-  get pasteStandIn(): boolean { return this.driver.clipStandInReady || this.driver.waylandReady || this.driver.hostClipboardReady }
-  /** 2.1.3-beta.25 plan phase 5: the tab's CLI reads its pictures from the
-   *  session's data-control socket (Codex), which serves a PNG only. */
-  get pasteByDataControl(): boolean { return this.driver.waylandReady }
-  /** 2.1.3-beta.25 plan phase 5: why image paste is not available in this
-   *  tab, when its launch asked for the data-control socket and got none
-   *  (the paste hint's line); undefined otherwise. */
+  /** This start's link dropped at least once (a kept tab's wait on the owner, or any tab's own attach again). */
+  get linkDropped(): boolean { return this.driver.linkDropped || this.inner?.everLostLink === true }
+  /** The tab is attached to its session now (the press says linked). */
+  get linkUp(): boolean { return this.inner?.isAttached === true }
+  /** Another connection took this tab's session: it is theirs now, and a press attaches it to the same holder again. */
+  get tookOver(): boolean { return this.inner?.tookOver === true }
+  /** Where this tab's machine is (its host's device id, a container tab's included). */
+  get hostDid(): string { return this.driver.machineId }
+  /** The press on a tab another connection took: it attaches to the same holder again, in place (true when it started). */
+  retake(): boolean { return this.inner?.retakeByHand() === 'started' }
+  /** The press on an attached tab: its connection is closed and made again to the same holder (true when it started). */
+  linkAgain(): boolean { return this.inner?.linkAgain() === true }
+  /** 2.1.3-beta.21 (plan block 5.1): the tab's holder takes its pictures, as the app's paste route takes it: it offers
+   *  `picture` (lane MACP41: the same on every system) or, kept from before, `clipboard` or `wayland`. */
+  get pasteStandIn(): boolean { return this.driver.pictureReady }
+  /** Lane MACP41 (stage 6): the tab's CLI reads the clipboard itself (Codex) through a socket its holder, kept from
+   *  before, made for it, which serves a PNG only; no JPEG is sent there. */
+  get pasteByPngOnly(): boolean { return this.driver.pngOnly }
+  /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
+   *  otherwise. */
   get pasteNotAvailable(): string | undefined {
-    // 2.1.3-beta.30 (lane L8 part 2): or its Windows machine's clipboard.
-    // 2.1.3-beta.40 (issue 813): or a Mac, where nothing serves it yet and no reason was read.
-    const why = this.driver.waylandReady || this.driver.hostClipboardReady
-      ? undefined
-      : this.driver.waylandWhy ?? this.driver.hostClipboardWhy ?? (!this.pasteStandIn && this.o.machine.os === 'Darwin' ? HOST_CLIPBOARD_MAC : undefined)
+    // Lane MACP41: by what the holder offers (an old one: start the tab again), never by the system it runs on.
+    const why = this.driver.pictureReady ? undefined : this.driver.pictureWhy
     return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
@@ -3739,15 +4138,15 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    * from before 2.1.3-beta.21 that offers no `paste` (`unknown-type`), and
    * with the holder's own refusal.
    */
-  async putPicture(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string }> {
+  async putPicture(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press: PictureKey }> {
     const inner = this.inner
     if (!inner) throw new HolderError('not-connected', 'the tab has not reached its holder yet')
     const n = this.nextPicture
     this.nextPicture = n >= 999_999_999 ? 1 : n + 1
     const name = `paste-${n}.${kind}`
     this.driver.pictureSent()
-    const { sha256 } = await inner.putFile(name, bytes)
-    return { name, sha256 }
+    const { sha256, press } = await inner.putFile(name, bytes)
+    return { name, sha256, press }
   }
 
   write(data: string | Buffer): void {
@@ -3809,6 +4208,22 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     if (this.program === null || !this.inner || !this.driver.wasAttached || this.exited || this.driver.closed) return false
     this.endOnKill = true
     return true
+  }
+
+  /**
+   * 2.1.3-beta.42 (PARI42 PR 4, D5): the action's take-back: the Restart did not go (the tab's own refusal came after main's ok),
+   * so the next kill lets go of an until-ended session as a plain Restart's does, and Reconnect finds it kept. False after a kill.
+   */
+  keepAtRestart(): boolean {
+    if (this.driver.closed) return false
+    this.endOnKill = false
+    return true
+  }
+
+  /** 2.1.3-beta.42 (PARI42 PR 8): the copy of the limits the tab's machine (or the container it runs in) keeps, asked at once on
+   *  the tab's connection (a sign-in inside a container tab, sign-in-notice.ts); null where nothing can ask. */
+  askLimitsNow(): Promise<HelperLimitsReport | null> {
+    return this.driver.askLimitsNow()
   }
 
   /** A close, a Restart, a quit or an update. A holder that runs until it is
@@ -3932,9 +4347,15 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   }
 }
 
+/** 2.1.3-beta.42 (PARI42 PR 4, D5): whether a remote tab's helper session (`sid`, remoteSessionId of its tab) is still ending (End asked,
+ *  or a kill waiting for a write owed to it): such a tab is no tab to restart (index.ts restartRemoteProgram). */
+export function remoteSessionEnding(sid: string): boolean {
+  return endings.has(sid)
+}
+
 /** beta.34 S2.1.2: whether a remote tab's helper
  *  session (`sid`, remoteSessionId of its tab) is still ending (`endings`),
  *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteEndingForTest(sid: string): boolean {
-  return endings.has(sid)
+  return remoteSessionEnding(sid)
 }

@@ -1,4 +1,5 @@
 // HOST QUARANTINE: starts real processes (fish, tcsh, Debian's csh and /bin/sh where present, as a machine's login shell; a stub program and a stub login shell) in temporary folders, on a pseudo-terminal (python3) where a Ctrl-C is sent. [CI] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 /**
  * 2.1.3-beta.39 (lane LEG39, PR 2): a post-connect command on a login shell outside the sh family, run by the REAL shells of the CI
  * runners, started as the helper's holder starts a launch (the argv, the environment and the folder the launch specs give, in a
@@ -32,7 +33,7 @@
  * the tail (the failed-command rows); the hand-over's quoting dropped (the arguments row); the tail run without `cd` into the
  * session's folder (the folder row); the step ending with 0 (the status rows); `-i` swapped for `-l` in the tail (the Terminal only row).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -135,7 +136,7 @@ function run(spec: LaunchSpec): Promise<Ended> {
 }
 
 const AWKWARD = ['--resume', 'a b', 'it\'s', '', 'say "hi"', '$HOME *', 'back\\slash', 'new\nline', '\'', 'trail\'']
-const cliOf = (clipStandIn = false) => ({ program, args: AWKWARD, env: {}, clipStandIn })
+const cliOf = (standIn = false) => ({ program, args: AWKWARD, env: {}, ...(standIn ? { pictures: 'programs' as const } : {}) })
 const TERMINAL = {}
 
 /** A CLI tab's launch: the session's folder `work`, the stand-in's folder under `stand-in` (the launch gives its bin/). */

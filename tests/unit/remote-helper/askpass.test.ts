@@ -57,6 +57,8 @@ async function leaseOf(b: AskpassBroker, target: SshTarget = T, version: [number
 
 /** What a saved password that cannot be used now gives ssh: key sign-in, with why as its note. */
 const keyOnly = (why: string) => ({ keyOnly: ASKPASS_TEXT.notSent(why) })
+/** A saved password held back after a refusal: the answer also says what that sign-in was not (MACP41 stage 9). */
+const HELD_BACK = { ...keyOnly(ASKPASS_TEXT.refusedBefore), missed: 'password' }
 
 const ask = (b: AskpassBroker, l: SignInLease, prompt: string) => b.answer(`AICC-ASKPASS 1 ${l.env[ASKPASS_TOKEN_ENV]} ${hex(prompt)}`)
 const released = (password: string) => `ok ${hex(password)}\n`
@@ -843,7 +845,7 @@ describe('a password the machine refused', () => {
     expect(await ask(b, l, PROMPT)).toBe(released(SECRET))
     expect(l.end(denied)).toBe(ASKPASS_TEXT.passwordRefused)
     expect(seen).toEqual([{ released: true, refusedPrompts: 0, failed: true }])
-    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    expect(await b.lease(T, [9, 5])).toEqual(HELD_BACK)
     expect(logs.join('\n')).not.toContain(SECRET)
     expect(logs.some((m) => m.includes('it refused the saved password'))).toBe(true)
   })
@@ -858,7 +860,7 @@ describe('a password the machine refused', () => {
     saved = { password: 'another' }
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
     saved = { password: SECRET }
-    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    expect(await b.lease(T, [9, 5])).toEqual(HELD_BACK)
     b.retry(T)
     expect(await b.lease(T, [9, 5])).toHaveProperty('env')
   })
@@ -882,13 +884,13 @@ describe('a password the machine refused', () => {
     expect(await ask(b, pressed, PROMPT)).toBe(released(SECRET))
     expect(pressed.end(denied)).toBe(ASKPASS_TEXT.passwordRefused)
     // Within the window that Check opened: key sign-in as before.
-    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    expect(await b.lease(T, [9, 5])).toEqual(HELD_BACK)
     // Past it, with that passphrase kept for the run: the same.
     clock += ASKING_WINDOW_MS + 1
-    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    expect(await b.lease(T, [9, 5])).toEqual(HELD_BACK)
     // A tab the user opens there: the same.
     b.asking(T)
-    expect(await b.lease(T, [9, 5])).toEqual(keyOnly(ASKPASS_TEXT.refusedBefore))
+    expect(await b.lease(T, [9, 5])).toEqual(HELD_BACK)
     // The next press tries the saved password again.
     b.retry(T)
     const again = await leaseOf(b)

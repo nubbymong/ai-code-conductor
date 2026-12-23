@@ -102,7 +102,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
     const buttons = railButtons()
     // Five first-group pages (Accounts among them, #499), four more and the Feature Guide: ten.
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Orchestration preview', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Agent tools', 'Memory', 'Logs', 'Settings', 'Feature Guide',
+      'Orchestration preview', 'Insights', 'Tokenomics', 'Machines', 'Accounts', 'Agent tools', 'Memory', 'Transcripts', 'Settings', 'Feature Guide',
     ])
     for (const b of buttons) {
       expect(b.className, b.getAttribute('aria-label') ?? '').toMatch(/(^|\s)flex-1(\s|$)/)
@@ -294,8 +294,8 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('Ubuntu, Rocky Linux, Debian and Fedora have their own, a Raspberry Pi has its own whatever system it runs, any other Linux shows the Linux penguin, and a machine whose system is not known yet shows a question mark.')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(body).toContain('a machine added before this version shows plain Linux until its next Check.')
-    expect(body).toContain('or Not reachable, with Last seen and when it last answered')
-    expect(body).toContain('The contexts above the list, All, Reachable, Needs Check and Not reachable, each with its count, choose which machines are listed')
+    expect(body).toContain('or Unreachable, with Last seen and when it last answered')
+    expect(body).toContain('The contexts above the list, All, Reachable, Needs Check and Unreachable, each with its count, choose which machines are listed')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine too.
     expect(body).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
@@ -310,7 +310,7 @@ describe('the surface sweep for the Machines page', () => {
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(tip('tip.remote-account-sign-in').body).toContain('choose **Sign in on** the machine in its **Machines** row\'s menu')
     const tour = trainingSteps.find((s) => s.id === 'machines')!
-    expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Not reachable**')
+    expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Unreachable**')
     // The README's Machines paragraph is a surface a user reads too (review of the build).
     const readme = readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)

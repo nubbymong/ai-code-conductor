@@ -468,11 +468,15 @@ export function readStatusFrame(m: unknown, size: number): StatusFrame | null {
 
 // ── hook events (section 15, capability `hooks`) ──────────────────────────────
 
-/** The nine hook events the app injects into a Claude Code session
+/** The hook events the app injects into a Claude Code session
  *  (src/main/hooks/session-hooks-writer.ts MVP_EVENTS): the kinds a holder
- *  passes on for a launch that declares none (`hookKinds`, from 2.1.3-beta.18). */
+ *  passes on for a launch that declares none (`hookKinds`, from 2.1.3-beta.18).
+ *  A holder of helper 0.4.0 or older takes the first nine (#861 added the last
+ *  six): it refuses the others and its hook mode says nothing, so a tab it
+ *  holds keeps those nine. */
 export const HELPER_HOOK_KINDS = [
   'PreToolUse', 'PostToolUse', 'Notification', 'SessionStart', 'Stop', 'UserPromptSubmit', 'SubagentStart', 'SubagentStop', 'StopFailure',
+  'PermissionRequest', 'PermissionDenied', 'PostToolUseFailure', 'Elicitation', 'ElicitationResult', 'Interrupt',
 ] as const
 /** The most hook kinds a launch declares (`hookKinds`, from 2.1.3-beta.18;
  *  helper/src/request.rs MAX_HOOK_KINDS). */
@@ -486,35 +490,45 @@ export const HOOK_KINDS_OFFERED_WITH = STATUS_CAP
  *  away clock; an attach that names it puts it in place of the one before.
  *  Only offered; the app sends the field and acks nothing for it. */
 export const APP_CAP = 'app'
-/** 2.1.3-beta.25 plan phase 5 (ADR-032 R4; helper/src/serve.rs WAYLAND_CAP;
- *  docs/remote/helper-protocol.md, the data-control socket): the capability
- *  whose offer says a holder on Linux takes `wayland` in a launch, the ask
- *  for the session's private Wayland data-control socket, which Codex reads
- *  a picture from. Only offered; the app sends the field and acks nothing
- *  for it. A holder from before it refuses the field (`bad-field`), so the
- *  app sends it only to a holder that offers this. */
+/** 2.1.3-beta.25 to beta.41 (ADR-032 R4): what a Linux holder offered until helper 0.5.0, which offers `picture` there
+ *  instead. Only read, from a holder kept from before: its own scripts and its own socket serve the tab
+ *  (remote-helper/session.ts, the old-holder rule). The app sends no `wayland` in a launch any more. */
 export const WAYLAND_CAP = 'wayland'
-/** 2.1.3-beta.30 (lane L8 part 2, step L8.3; helper/src/serve.rs
- *  CLIPBOARD_CAP, plan step L4.6; docs/remote/helper-protocol.md section 15,
- *  `file.put` on a Windows host): the capability whose offer says a holder on
- *  Windows puts a picture `file.put` stored on its window station's
- *  clipboard, where its CLI reads it. Only offered; the app acks nothing for
- *  it, and takes a Windows tab's image paste only from a holder that offers
- *  it (remote-helper/session.ts). */
+/** 2.1.3-beta.30 (plan step L4.6): what a Windows holder offered until helper 0.5.0, which offers `picture` there
+ *  instead. Only read, from a holder kept from before: it puts each stored picture on its clipboard (remote-helper/session.ts). */
 export const CLIPBOARD_CAP = 'clipboard'
-/** What `term.launched` says of the socket a launch asked for: `ok`, or why
- *  there is none (the program still started, without `WAYLAND_DISPLAY`). */
-export const WAYLAND_ANSWERS = ['ok', 'path-too-long', 'not-private', 'in-the-way', 'io'] as const
-export type WaylandAnswer = (typeof WAYLAND_ANSWERS)[number]
-/** The variables the holder sets for a launch that asks for the socket: a
- *  launch whose `env` names either (in any case) is refused, so it is not
- *  asked then. */
-export const WAYLAND_SET_ENV_RE = /^(?:WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$/i
-
-/** The socket's answer in a reply to a launch that asked for it, or null
- *  when the reply carries none, or one that is not one of its words. */
-export function readWaylandAnswer(value: unknown): WaylandAnswer | null {
-  return typeof value === 'string' && (WAYLAND_ANSWERS as readonly string[]).includes(value) ? (value as WaylandAnswer) : null
+/** Helper 0.5.0 (lane MACP41, issue #813; helper/src/picture.rs;
+ *  docs/remote/helper-protocol.md section 15, "The session's picture"): the
+ *  capability whose offer says the holder's system part of the picture is
+ *  complete, so `file.stored` means the picture is where the session's
+ *  assistant reads it, and the holder keeps the turn on a clipboard the
+ *  account's sessions share (a Windows holder has put it on its clipboard, and
+ *  removed the file). Offered by a Mac holder first, then Windows (stage 4)
+ *  and Linux (stage 6). Only offered: the app acks nothing for it. */
+export const PICTURE_CAP = 'picture'
+/** How a launch says its assistant reads a picture (`pictures`, helper
+ *  0.5.0): it runs clipboard programs, the same with this launch running no
+ *  shell text, or it reads the system's clipboard itself. */
+export const PICTURE_READERS = ['programs', 'programs-path', 'clipboard'] as const
+export type PictureReader = (typeof PICTURE_READERS)[number]
+/** The closed words `no-reader` carries as `why`. */
+export const PICTURE_NO_READER_WHYS = ['path-too-long', 'not-private', 'in-the-way', 'io'] as const
+export type PictureNoReaderWhy = (typeof PICTURE_NO_READER_WHYS)[number]
+/** The closed answers a holder gives a `file.put` besides today's, helper 0.5.0. */
+export const PICTURE_ANSWERS = ['signed-out', 'no-reader', 'wrong-type'] as const
+/** The turn on a shared clipboard lasts this long after `file.stored` unless
+ *  `file.done` ends it, and the holder waits this long for its writer. */
+export const PICTURE_TURN_MS = 30_000
+export const PICTURE_WRITER_MS = 8_000
+/** How long after `file.stored` the app may still press the paste key (lane
+ *  MACP41, stage 2): half the holder's turn, so a key that is late is dropped
+ *  here long before the holder gives the clipboard to another session. */
+export const PICTURE_KEY_WINDOW_MS = 15_000
+/** `file.done`: the app's word that the turn of the picture whose `file.put`
+ *  had id `put` may end. From the connection that sent the picture only; no
+ *  answer. */
+export function fileDoneFrame(put: number): { t: 'file.done'; put: number } {
+  return { t: 'file.done', put }
 }
 /** The variables a held session's launch names its hook mode by when its CLI
  *  runs that mode from its own environment (2.1.3-beta.18, ADR-030 S12: its
@@ -577,7 +591,7 @@ const EVENT_COUNTS = ['spent', 'held', 'refused'] as const
  * whole number when given, and the message (`size` bytes as it came) within
  * HOOK_EVENT_JSON_MAX. Null otherwise. `kinds` (2.1.3-beta.18): the kinds the
  * session takes, the `hookKinds` its launch declared, as its holder takes
- * them; the nine (HELPER_HOOK_KINDS) for a session whose launch declared none.
+ * them; the defaults (HELPER_HOOK_KINDS) for a session whose launch declared none.
  * `counts` (2.1.3-beta.31): the connection acked INBOX_CAP, so `spent`,
  * `held` and `refused` may ride the event, each a whole number when given; on
  * any other connection an event that carries one of them is refused. An
@@ -1085,6 +1099,13 @@ export interface LaunchSpec {
   /** Windows only: run on the bundled ConPTY beside the helper. */
   conpty?: 'bundled'
   /**
+   * Lane MACP41 (stage 6): how this launch's assistant reads a picture, as the session helper is told in `term.launch`
+   * (`pictures`), for a holder that offers `picture`. The provider says `programs` or `clipboard`; the launch says
+   * `programs-path` where no shell text runs (the program starts itself, so only the holder can put the session's
+   * `bin` first on its PATH). Absent: this launch asks for no pictures.
+   */
+  pictures?: PictureReader
+  /**
    * Windows only (2.1.3-beta.30, plan C11, helper step L4.7): `own`, the
    * program's environment is the holder's own (the ssh logon's, built on the
    * host) with `env` laid over it, names compared without case. A Windows
@@ -1200,6 +1221,8 @@ export function checkLaunch(spec: LaunchSpec, os: HelperOs): { code: 'bad-field'
       }
     }
   }
+  // Lane MACP41 (stage 6): how the CLI reads a picture, one of the helper's three words (helper/src/request.rs).
+  if (spec.pictures !== undefined && !(PICTURE_READERS as readonly unknown[]).includes(spec.pictures)) return bad('a way to read a picture that is not one of the three')
   return null
 }
 

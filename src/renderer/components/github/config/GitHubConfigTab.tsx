@@ -7,6 +7,7 @@ import AppWideFeatures from './AppWideFeatures'
 import PermissionsSummary from './PermissionsSummary'
 import PrivacySettings from './PrivacySettings'
 import SyncSettings from './SyncSettings'
+import { WaitColumn } from '../../ui/Waiting'
 export default function GitHubConfigTab() {
   const config = useGitHubStore((s) => s.config)
   const loadConfig = useGitHubStore((s) => s.loadConfig)
@@ -34,7 +35,7 @@ export default function GitHubConfigTab() {
   }, [saveError])
 
   if (!config) {
-    return <div className="p-6 text-overlay1">Loading GitHub config…</div>
+    return <div className="p-6"><WaitColumn word="Loading GitHub config" testId="github-config-wait" /></div>
   }
 
   return (

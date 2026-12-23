@@ -3,7 +3,7 @@
  * App bullet; ADR-032), with a fake holder and a fake ssh:
  *
  * - a tab whose CLI reads its pictures through the clipboard stand-in (its
- *   launch asks, on a Linux host) reads its holder's screen for the paste's
+ *   launch names how it reads one, on a Linux host) reads its holder's screen for the paste's
  *   placeholder: its own connection acks `screen` and `title` when the holder
  *   offers them, and the read goes on that connection (remoteTabScreen);
  *   a tab whose launch does not ask reads none, as before;
@@ -11,26 +11,23 @@
  *   its launch gave from the host's own keybindings file (a rebound chord
  *   included), and its picture sent by file.put;
  * - an attach to a session kept for the tab (an SSH Persistent tab after the
- *   app restarts): no files exec runs at an attach, so (2.1.3-beta.25 plan
- *   phase 6) the start reads whether the stand-in that
- *   session's own launch wrote is still there (the `standin` exec, after
- *   list mode, before the bridge). There: its image paste works, the picture
- *   sent by file.put and the key typed; not there, or no answer: not
- *   available, the paste route sends nothing and types nothing, never a
- *   path, and the log says why once. A host that holds that read holds the
- *   attach no longer than STANDIN_READ_MS. The key is read again at this start,
- *   and the holder's size is NOT read before the attach (a helper tab on
- *   another machine shows its replay as before: the screen read is for the
- *   paste only); a kept session whose launch does not ask runs no `standin`;
+ *   app restarts): no files exec runs at an attach, and (lane MACP41, stage 6)
+ *   nothing is read of a stand-in or a socket either: the holder says in its
+ *   hello what it takes (`picture`, or from before `clipboard` or `wayland`),
+ *   and the tab is served by that alone. Its image paste works, the picture
+ *   sent by file.put and the key typed; a holder that offers none: not
+ *   available, the paste route sends nothing and types nothing, never a path.
+ *   The key is read again at this start, and the holder's size is NOT read
+ *   before the attach (a helper tab on another machine shows its replay as
+ *   before: the screen read is for the paste only); a kept session whose
+ *   launch does not ask reads no screen;
  * - no such tab: nothing.
  * Red on e89996bb: no screen read on a helper tab's connection, no key, no
  * route port. Mutants this must catch: the holder's size read before a kept
- * attach; the stand-in taken as there for a launch that does not ask; the
- * stand-in taken as there at an attach whose `standin` did not say `clip
- * ok`; (the 2.1.3-beta.25 defect) an attach that reads no stand-in; and a
- * stand-in read held to the 60 s of any other exec.
+ * attach; the tab taken as served for a launch that does not ask; a kept
+ * attach that runs an exec of the app's own stand-in (`standin`).
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -38,7 +35,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, remoteTabScreen, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { STANDIN_READ_MS, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
+import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { helperPasteRoute } from '../../../src/main/paste/helper-route'
 import { notPasted } from '../../../src/shared/clipboard-paste'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
@@ -56,7 +53,10 @@ const MACHINE: RemoteMachineRecord = {
   // A host where logind keeps a user's processes after a sign-out, so an SSH Persistent tab goes through the helper.
   logind: { kill: 'no', exclude: 'root', linger: 'no' },
 }
-const OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
+/** What a Linux holder of 2.1.3-beta.42 offers: `picture` (lane MACP41's rule is by what a holder offers, never by its system). */
+const OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'picture']
+/** What a Linux holder kept from 2.1.3-beta.25 to beta.41 offers: its own stand-in and socket serve the tab, a PNG only for Codex. */
+const KEPT_OFFERS = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app', 'wayland']
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const PERSISTENT: SSHOptions = { ...SSH_TAB, detachable: true }
 const CTRL_V = '\u0016'
@@ -71,7 +71,7 @@ let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
 function provider(asks: boolean): SessionProvider {
-  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), clipStandIn: false }) }
+  const remoteLaunch = asks ? claudeRemoteLaunch : { ...claudeRemoteLaunch, launch: (...a: Parameters<typeof claudeRemoteLaunch.launch>) => ({ ...claudeRemoteLaunch.launch(...a), pictures: undefined }) }
   return {
     id: DEFAULT_PROVIDER_ID, displayName: 'The default provider', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
     detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
@@ -93,11 +93,9 @@ function plugIn(asks = true): void {
   })
 }
 
-/** The host for `holder`: the reads answer `reads`; the files exec writes the
- *  stand-in (`clip ok`); a hold once launched exits 3 and list mode lists it
- *  (kept until it is ended, for `kept`); the `standin` read answers
- *  `clip <standin>`, or nothing for null. */
-function host(holder: FakeHolder, reads: Record<string, string>, kept = false, standin: string | null = 'ok'): void {
+/** The host for `holder`: the reads answer `reads`; a hold once launched exits 3 and list mode lists it
+ *  (kept until it is ended, for `kept`). There is no `standin` answer: the app reads none. */
+function host(holder: FakeHolder, reads: Record<string, string>, kept = false): void {
   const record = (): Record<string, unknown> => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock`, ...(kept ? { away: null, lifetime: 'until-ended' } : {}) })
   ssh.host = {
     answer: (c: ExecCall) => {
@@ -109,8 +107,7 @@ function host(holder: FakeHolder, reads: Record<string, string>, kept = false, s
         return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify(record())}\n` }
       }
       if (c.script === 'list') return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: holder.launch && !holder.ended ? [record()] : [], removed: 0, skipped: 0 })}\n` }
-      if (c.script === 'files') return { stdout: result(n, { clip: 'ok' }) }
-      if (c.script === 'standin') return standin === null ? { code: 1 } : { stdout: result(n, { clip: standin }) }
+      if (c.script === 'files') return { stdout: result(n, {}) }
       if (c.script === 'unsession') return { stdout: result(n, {}) }
       return { code: 1 }
     },
@@ -126,9 +123,9 @@ async function until(what: string, ok: () => boolean, ms = 5000): Promise<void> 
   }
 }
 
-function holderFor(id: string): FakeHolder {
+function holderFor(id: string, caps: readonly string[] = OFFERS): FakeHolder {
   const h = new FakeHolder(remoteSessionId(id), id, store)
-  h.caps = OFFERS
+  h.caps = [...caps]
   return h
 }
 
@@ -177,24 +174,47 @@ describe('a helper tab whose CLI reads pictures through the stand-in', () => {
     await pty.ended
   })
 
-  // 2.1.3-beta.25 plan phase 5: the data-control socket is Codex's; a
-  // Claude Code tab's paste is the stand-in's, exactly as before.
-  it('a holder that offers the data-control socket: a Claude Code launch never asks for it, and its paste is the stand-in\'s alone', async () => {
+  // 2.1.3-beta.25 plan phase 5: the data-control socket is Codex's; a Claude Code tab's paste is the stand-in's. Lane MACP41, stage 6:
+  // the holder makes both from what the launch says, so a Claude Code launch says `programs` and never asks for a socket.
+  it('a holder that offers picture: a Claude Code launch says programs, never asks for a socket, and the app writes no stand-in', async () => {
     plugIn()
     const id = 'paste-tab-no-socket'
     const holder = holderFor(id)
-    holder.caps = [...OFFERS, 'wayland']
     host(holder, {})
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(holder.launch).toMatchObject({ pictures: 'programs' })
     expect(holder.launch).not.toHaveProperty('wayland')
     expect(ssh.scripts()).not.toContain('wlsock')
+    expect(ssh.scripts()).not.toContain('standin')
+    expect(ssh.calls.find((c) => c.script === 'files')!.values.slice(3)).toHaveLength(2)
     const tab = remoteTabPaste(id)!
     expect(tab.standIn).toBe(true)
-    expect(tab).not.toHaveProperty('dataControl')
+    expect(tab).not.toHaveProperty('pngOnly')
     expect(tab).not.toHaveProperty('notAvailable')
-    expect(pty.pasteByDataControl).toBe(false)
-    expect(logs.filter((l) => l.includes('data-control'))).toEqual([])
+    expect(pty.pasteByPngOnly).toBe(false)
+    pty.kill()
+    await pty.ended
+  })
+
+  // Lane MACP41 stage 6: a Linux holder kept from beta.25 to beta.41 offers `wayland` and not `picture`: it is sent no `pictures`
+  // (it would refuse the field) and the app writes it nothing; its own scripts serve the tab. (The rule is by what a holder offers.)
+  it('a Linux holder that offers wayland and not picture: the launch carries no pictures, and the tab is served by that holder\'s own scripts', async () => {
+    plugIn()
+    const id = 'paste-tab-no-pictures'
+    const holder = holderFor(id, KEPT_OFFERS)
+    expect(holder.caps).toContain('wayland')
+    expect(holder.caps).not.toContain('picture')
+    host(holder, {})
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(holder.launch).not.toHaveProperty('pictures')
+    expect(holder.launch).not.toHaveProperty('wayland')
+    expect(ssh.calls.find((c) => c.script === 'files')!.values.slice(3)).toHaveLength(2)
+    const tab = remoteTabPaste(id)!
+    expect(tab.standIn).toBe(true)
+    const stored = await tab.put(Buffer.from([0x89, 0x50, 0x4e, 0x47]), 'png')
+    expect(stored.name).toMatch(PASTE_NAME_RE)
     pty.kill()
     await pty.ended
   })
@@ -233,17 +253,17 @@ describe('a helper tab whose launch does not ask for the stand-in', () => {
 describe('an attach to a session kept for the tab', () => {
   /** The tab's first start launches and is let go of (a quit); its next
    *  start (the app restarted) attaches, with the host's keybindings file now
-   *  rebinding the key and the `standin` read answering `standin`. */
-  async function reattached(id: string, standin: string | null) {
+   *  rebinding the key. */
+  async function reattached(id: string, caps: readonly string[] = OFFERS) {
     plugIn()
     forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
+    const holder = holderFor(id, caps)
     host(holder, {}, true)
     const first = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     first.kill()
     await until('let go', () => holder.attached === null)
-    host(holder, rebound, true, standin)
+    host(holder, rebound, true)
     forgetRemoteHelperTab(id)
     const reads = holder.screenReads
     const before = ssh.calls.length
@@ -266,21 +286,18 @@ describe('an attach to a session kept for the tab', () => {
     return { answer, typed }
   }
 
-  it('reads the stand-in its session\'s own launch wrote: still there, its image paste works (the picture sent, the key read again typed), and no holder size is read before the attach', async () => {
+  it('a holder that offers picture: nothing is read of a stand-in, its image paste works (the picture sent, the key read again typed), and no holder size is read before the attach', async () => {
     const id = 'paste-tab-kept'
-    const { holder, second, reads, execs } = await reattached(id, 'ok')
-    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
-    const read = ssh.calls.find((c) => c.script === 'standin')!
-    expect(read.values.slice(3)).toEqual([remoteSessionId(id)])
+    const { holder, second, reads, execs } = await reattached(id)
+    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
     // A helper tab on another machine shows its replay as before: no size read first.
     await new Promise((r) => setTimeout(r, 50))
     expect(holder.screenReads).toBe(reads)
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title', 'paste']))
     const tab = remoteTabPaste(id)!
-    expect(second.clipStandInReady).toBe(true)
     expect(tab.standIn).toBe(true)
     expect(tab.key).toEqual({ bytes: ESC_V, chord: 'alt+v', from: 'keybindings' })
-    expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([])
+    expect(logs.filter((l) => l.includes('stand-in'))).toEqual([])
     // The app's paste route for the tab: the picture to the session's folder there, then the key.
     const { answer, typed } = await press(id)
     expect(answer).toEqual({ outcome: 'sent' })
@@ -290,74 +307,35 @@ describe('an attach to a session kept for the tab', () => {
     await until('let go again', () => holder.attached === null)
   })
 
-  it('a kept session whose stand-in is not there (bin/ gone): image paste is not available, nothing sent or typed, and the log says why once', async () => {
-    const id = 'paste-tab-kept-gone'
-    const { holder, second, execs } = await reattached(id, 'no-bin')
-    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
-    expect(second.clipStandInReady).toBe(false)
+  it('a holder kept from before (it offers wayland): the same, served by its own scripts, and nothing is read of them', async () => {
+    const id = 'paste-tab-kept-old'
+    const { holder, second, execs } = await reattached(id, KEPT_OFFERS)
+    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
+    expect(remoteTabPaste(id)!.standIn).toBe(true)
+    const { answer } = await press(id)
+    expect(answer).toEqual({ outcome: 'sent' })
+    expect(holder.pictures).toHaveLength(1)
+    second.kill()
+    await until('let go again', () => holder.attached === null)
+  })
+
+  it('a holder that offers none of them: not available, saying to start the tab again, nothing sent or typed, and the log says why once at each start', async () => {
+    const id = 'paste-tab-kept-none-offered'
+    const { holder, second, execs } = await reattached(id, OFFERS.filter((c) => c !== 'picture'))
+    expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
     expect(remoteTabPaste(id)!.standIn).toBe(false)
-    expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no-bin); image paste in this tab is not available`])
+    expect(remoteTabPaste(id)!.notAvailable).toMatch(/^Image paste is not available in this tab: the session helper holding this tab is from an earlier version/)
+    // One line for the launch and one for the attach (each start reads its holder's hello again).
+    expect(logs.filter((l) => l.includes('offers no way to paste a picture'))).toHaveLength(2)
     const { answer, typed } = await press(id)
-    expect(answer).toEqual(notPasted('not-available'))
+    expect(answer).toEqual({ ...notPasted('not-available'), note: remoteTabPaste(id)!.notAvailable })
     expect(holder.pictures).toEqual([])
     expect(typed).toEqual([])
     second.kill()
     await until('let go again', () => holder.attached === null)
   })
 
-  it('a host that does not answer the stand-in read: not available, said as no answer, and the attach goes on', async () => {
-    const id = 'paste-tab-kept-silent'
-    const { holder, second } = await reattached(id, null)
-    expect(holder.attached).not.toBeNull()
-    expect(second.clipStandInReady).toBe(false)
-    expect(remoteTabPaste(id)!.standIn).toBe(false)
-    expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no answer); image paste in this tab is not available`])
-    second.kill()
-    await until('let go again', () => holder.attached === null)
-  })
-
-  it('a host that holds the stand-in read: the attach waits for it no longer than its bound, then goes on, its image paste not available, said as no answer', async () => {
-    expect(STANDIN_READ_MS).toBe(10_000)
-    plugIn()
-    const id = 'paste-tab-kept-stalled'
-    forgetRemoteHelperTab(id)
-    const holder = holderFor(id)
-    host(holder, {}, true)
-    const first = remoteHelperPty(win, id, { ssh: PERSISTENT }, 100, 30) as unknown as RemoteHelperPty
-    await until('the launch', () => holder.launch !== null && holder.attached !== null)
-    first.kill()
-    await until('let go', () => holder.attached === null)
-    host(holder, rebound, true)
-    ssh.host.hang = (c) => c.script === 'standin'
-    forgetRemoteHelperTab(id)
-    // Only the timers are faked, and they run on with the clock, so the
-    // start's own steps go as usual; the test moves the clock past the read's bound.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
-    try {
-      const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper' }, 100, 30) as unknown as RemoteHelperPty
-      await until('the stand-in read', () => ssh.calls.some((c) => c.script === 'standin'))
-      const read = ssh.children[ssh.calls.findIndex((c) => c.script === 'standin')]
-      // Short of its bound, the attach still waits for the read.
-      await vi.advanceTimersByTimeAsync(STANDIN_READ_MS - 2_000)
-      expect(read.killed).toBe(false)
-      expect(holder.attached).toBeNull()
-      // At its bound the read is ended and the attach goes on, long before
-      // the 60 s any other exec may take.
-      await vi.advanceTimersByTimeAsync(3_000)
-      await until('attached again', () => holder.attached !== null)
-      expect(read.killed).toBe(true)
-      expect(second.attachedToKept).toBe(true)
-      expect(second.clipStandInReady).toBe(false)
-      expect(remoteTabPaste(id)!.standIn).toBe(false)
-      expect(logs.filter((l) => l.includes('clipboard stand-in'))).toEqual([`[remote-helper] ${remoteSessionId(id)}: the clipboard stand-in of the session kept for this tab is not there on rocky.lan (no answer); image paste in this tab is not available`])
-      second.kill()
-      await until('let go again', () => holder.attached === null)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('a kept session whose launch does not ask: no stand-in read or taken as there, and no screen read', async () => {
+  it('a kept session whose launch does not ask: no stand-in taken as there, and no screen read', async () => {
     plugIn(false)
     const id = 'paste-tab-kept-none'
     forgetRemoteHelperTab(id)

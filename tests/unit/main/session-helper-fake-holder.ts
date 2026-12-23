@@ -371,6 +371,12 @@ export class FakeHolder {
   readonly pictureChunks: Array<{ channel: number; bytes: Buffer }> = []
   /** Set: file.put is answered with this error code in place of being taken. */
   pasteRefusal: string | null = null
+  /** Lane MACP41 (stage 6): with `pasteRefusal` 'no-reader', the closed word `why` the answer carries (none when null). */
+  pasteWhy: string | null = null
+  /** Lane MACP41 (helper 0.5.0, capability `picture`): the `put` of each `file.done` taken, in order,
+   *  with the connection that sent it. A holder takes one only from the connection that sent the
+   *  picture and when it offers `picture`, and answers none. */
+  readonly pictureDone: Array<{ put: number; conn: FakeConn }> = []
   /** 2.1.3-beta.30 (lane L8 part 2): set, a picture taken whole is stored
    *  and then answered with this error in place of file.stored, as a Windows
    *  holder answers a clipboard write that failed (`io`, naming the clipboard). */
@@ -607,6 +613,8 @@ export class FakeHolder {
         if (refusal) return err(refusal.code, refusal.text)
         const asked = 'wayland' in m
         if (asked && (m.wayland !== true || !this.caps.includes('wayland'))) return err('bad-field', 'wayland')
+        // Lane MACP41: `pictures` is read from helper 0.5.0 on, by a holder that offers `picture`.
+        if ('pictures' in m && (!this.caps.includes('picture') || !['programs', 'programs-path', 'clipboard'].includes(String(m.pictures)))) return err('bad-field', 'pictures')
         const env = (m.env && typeof m.env === 'object' ? m.env : {}) as Record<string, unknown>
         if (asked && Object.keys(env).some((k) => /^(WAYLAND_DISPLAY|DBUS_SESSION_BUS_ADDRESS)$/i.test(k))) return err('bad-field', 'with wayland, env names neither variable the holder sets')
         this.launch = m
@@ -711,8 +719,13 @@ export class FakeHolder {
         if (!this.launch) return err('not-found', 'nothing launched')
         if (conn !== this.attached) return err('not-connected', 'only the connection attached to the terminal sends a picture')
         if (this.upload) return err('busy', 'a picture is being sent in this session already')
-        if (this.pasteRefusal) return err(this.pasteRefusal, 'refused by the test')
+        if (this.pasteRefusal) return conn.sendJson({ t: 'error', re, code: this.pasteRefusal, text: 'refused by the test', ...(this.pasteWhy !== null ? { why: this.pasteWhy } : {}) })
         this.upload = { conn, id: re, name: String(m.name), size: Number(m.size), sha256: String(m.sha256), chunks: [], got: 0 }
+        return
+      case 'file.done':
+        // Lane MACP41: no answer, ever; taken only on a holder that offers `picture`.
+        if (!this.caps.includes('picture')) return err('unknown-type', 'file.done')
+        this.pictureDone.push({ put: Number(m.put), conn })
         return
       case 'sudo.answer': {
         // 2.1.3-beta.26: the app's answer to an ask it was passed.
@@ -869,6 +882,8 @@ export class FakeHelper {
   holdStopped: { stderr: string; failure: string } | null = null
   /** Set: a `hold` that arrives waits for it before its holder starts (a slow start). */
   holdGate: Promise<void> | null = null
+  /** Set: runs as a `hold` arrives, before it waits for `holdGate`. */
+  onHold: (() => void) | null = null
   /** Set: a `list` that arrives waits for it, then lists the holders as they are then (a slow listing). */
   listGate: Promise<void> | null = null
   /** Every holder `hold` started, in order (the map keeps only the last of a session). */
@@ -897,6 +912,7 @@ export class FakeHelper {
     if (cmd === 'version') return { code: 0, stdout: `${this.version}\n`, stderr: '' }
     if (cmd === 'hold') {
       const sid = opt('--session')
+      this.onHold?.()
       if (this.holdGate) await this.holdGate
       if (this.holdFails) {
         const { code, stderr, timedOut, failure } = this.holdFails

@@ -3,7 +3,7 @@
  * names shown reachable, and a THIRD HARNESS, made up in this test only. Claiming Basic it passes with Basic's items
  * alone, claiming Middle without Middle's items it fails by name, claiming Middle with members alone (its own and its
  * window's) it passes, and any built-in row fails it. That is the proof a third harness has a checklist to build
- * against. The checklist is 19 items in three levels; a member may name the window's part of the harness
+ * against. The checklist is 21 items in three levels; a member may name the window's part of the harness
  * (`descriptor.<path>`), resolved on the window descriptor the caller hands the judge for the same id. The two shipped
  * packages are held to their claims by the conformance block (tests/wp1/provider-conformance.test.ts).
  *
@@ -54,6 +54,7 @@ const WINDOW = {
   options: [{ id: 'agent', kind: 'text' }],
   authMethods: [{ method: 'apiKey', label: 'Use a key', capability: 'auth.apiKey' }],
   modelControl: { models: () => [], apply: () => ({ kind: 'refused', why: 'none' }) },
+  modeControl: { modes: () => [] },
   empty: {},
   off: false,
 }
@@ -83,15 +84,15 @@ const claim = (level: string, items: Record<string, unknown>, firstParty?: unkno
 const BUILT_IN = { builtIn: { file: 'src/main/pty-manager.ts', export: 'spawnPty' } }
 
 describe('the checklist', () => {
-  it('three levels in order, three places, nineteen items; only a name, an icon, a launch line, the options and tokenomics have no place', () => {
+  it('three levels in order, three places, twenty-one items; only a name, an icon, a launch line, the options and tokenomics have no place', () => {
     expect([...HARNESS_LEVELS]).toEqual(['basic', 'middle', 'full'])
     expect([...HARNESS_PLACES]).toEqual(['local', 'helperHere', 'helperThere'])
     expect(HARNESS_ITEMS.map((i) => `${i.level}:${i.id}`)).toEqual([
       'basic:name', 'basic:icon', 'basic:launchLine', 'basic:options', 'basic:tab', 'basic:restartClose', 'basic:status',
       'middle:events', 'middle:statusLine', 'middle:modelEffort', 'middle:imagePaste', 'middle:agentTools',
-      'full:accountIsolation', 'full:signIn', 'full:weeklyUsage', 'full:tokenomics', 'full:switchCarry', 'full:resume', 'full:sentinel',
+      'full:accountIsolation', 'full:settings', 'full:mode', 'full:signIn', 'full:weeklyUsage', 'full:tokenomics', 'full:switchCarry', 'full:resume', 'full:sentinel',
     ])
-    expect(HARNESS_ITEMS.length).toBe(19)
+    expect(HARNESS_ITEMS.length).toBe(21)
     expect(HARNESS_ITEMS.filter((i) => !i.places).map((i) => i.id)).toEqual(['name', 'icon', 'launchLine', 'options', 'tokenomics'])
   })
 

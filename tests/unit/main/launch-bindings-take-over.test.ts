@@ -72,6 +72,8 @@ const h = vi.hoisted(() => ({
   rewriteFails: false,
   /** What the take-over did with the set of token files its start set aside, in order. */
   tokenSet: [] as string[],
+  /** #871: the Codex provider given a run screen that records what it is told of the run's rights; null: none, as elsewhere. */
+  noted: null as Array<[string, unknown]> | null,
 }))
 
 /** The module's functions, each recorded by name, then run as they are; what
@@ -156,6 +158,7 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
       prepareSessionHooks: (sid: string) => ({ hookFile: `/tmp/codex-hooks/x/${sid}/hook.json`, dispose: () => {} }),
       rewriteSessionHooks: (dir: string, sid: string, port: number, secret: string) => { h.rewrites.push([dir, sid, port, secret]); return { hookFile: path.join(dir, 'hook.json'), dispose: () => { h.disposed.push(dir) } } },
       removeSessionHookFolder: (dir: string) => { h.hookFoldersRemoved.push(dir) },
+      ...(h.noted ? { runScreen: new Proxy({ noteRights: (sid: string, r: unknown) => { h.noted!.push([sid, r]) } } as Record<string, unknown>, { get: (o, k) => (typeof k === 'string' && k in o ? o[k] : () => undefined) }) } : {}),
     } : {}),
     ingestSessionTelemetry: (_sid: string, o: Record<string, unknown>) => { h.telemetry.push(o); return { stop: () => {} } },
   }),
@@ -291,7 +294,7 @@ let kept: KeptPty | null
 /** Each take-over the stand-in helper was asked for. */
 let asked: Array<{ sessionId: string; provider: string; size: { cols: number; rows: number }; account?: string | null }>
 
-function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: { account?: string | null; hookFolder?: string | null; at?: number; hooks?: 'holder'; afterCrash?: true } = {}): void {
+function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: { account?: string | null; hookFolder?: string | null; at?: number; hooks?: 'holder'; afterCrash?: true; conversation?: null; run?: { since: number; full?: true } } = {}): void {
   setKeptTakeOver((sid, provider, size, account) => {
     asked.push({ sessionId: sid, provider, size, account })
     if (sid !== sessionId) return null
@@ -306,7 +309,7 @@ function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: 
       write: (d: string) => { p.writes.push(d) },
       resize: () => {}, clear: () => {}, pause: () => {}, resume: () => {}, kill: () => { p.kills++ },
     }
-    return { pty: pty as never, kept: { conversation: CONV, account: rec.account ?? null, hookFolder: rec.hookFolder ?? null, folder, at: rec.at ?? 0, ...(rec.hooks ? { hooks: rec.hooks } : {}) }, ...(rec.afterCrash ? { afterCrash: rec.afterCrash } : {}) }
+    return { pty: pty as never, kept: { conversation: rec.conversation === null ? null : CONV, account: rec.account ?? null, hookFolder: rec.hookFolder ?? null, folder, at: rec.at ?? 0, ...(rec.run ? { run: rec.run } : {}), ...(rec.hooks ? { hooks: rec.hooks } : {}) }, ...(rec.afterCrash ? { afterCrash: rec.afterCrash } : {}) }
   })
 }
 
@@ -639,6 +642,45 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
 // S2.7, second part: a run, its tab's record and its run part each name the provider the run is: the run's agent, the
 // record's launch provider and the part's id agree, after a launch's adoption and after a take-over's, for either
 // provider (each provider's part is made by its own launch's bind).
+// #871: a session an earlier version started has a record with no run start, so nothing says what mode it is in until Codex
+// writes a line. The tab is told so as it takes the session over, rather than left to read as started.
+describe('a Codex take-over of a session whose record names no run start', () => {
+  const recording = () => {
+    const sent: Array<[string, unknown]> = []
+    const win = { isDestroyed: () => false, webContents: { send: (channel: string, data: unknown) => { sent.push([channel, data]) } } } as unknown as Parameters<typeof spawnPty>[0]
+    return { win, status: () => sent.filter(([channel]) => channel === 'statusline:update').map(([, data]) => data) }
+  }
+  const start = (win: Parameters<typeof spawnPty>[0]) => spawnPty(win, CODEX_SID, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() } as never)
+  afterAll(() => { h.noted = null })
+
+  it.each([['with its conversation', undefined], ['with no conversation in the record', null]] as const)('%s: the first thing the tab hears is that its mode is not known, in the turn of the take-over; the run screen is told the same', (_name, conversation) => {
+    h.noted = []
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1', ...(conversation === null ? { conversation } : {}) })
+    const tab = recording()
+    start(tab.win)
+    expect(h.takenOver).not.toBeNull()
+    expect(tab.status()).toEqual([{ sessionId: CODEX_SID, rights: { unknown: true } }])
+    expect(h.noted).toEqual([[CODEX_SID, { unknown: true }]])
+  })
+
+  it('a record that names its run start says nothing of the kind, and nor does a launch this app makes', () => {
+    h.noted = []
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1', run: { since: 5 } })
+    const taken = recording()
+    start(taken.win)
+    expect(h.takenOver).not.toBeNull()
+    expect(taken.status()).toEqual([])
+    killPty(CODEX_SID)
+    for (const cb of [...kept!.exit]) cb({ exitCode: 0 })
+    setKeptTakeOver(null)
+    const launched = recording()
+    start(launched.win)
+    expect(h.takenOver).toBeNull()
+    expect(launched.status()).toEqual([])
+    expect(h.noted).toEqual([])
+  })
+})
+
 describe('one provider, named three ways: the run\'s agent, the record\'s launch provider and the run part\'s id agree', () => {
   const named = async (sid: string): Promise<Array<string | null>> => {
     const dir = await import('../../../src/main/sessions/session-directory')

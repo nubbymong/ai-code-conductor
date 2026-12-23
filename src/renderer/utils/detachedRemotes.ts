@@ -17,7 +17,7 @@ import { detachedDestinationAgrees, effectiveRuntimeOf, normalizeSshPort } from 
 export type DetachableSession = Pick<
   Session,
   'id' | 'configId' | 'sessionType' | 'sshConfig' | 'sshRemoteAccount' | 'customName' | 'label'
-> & Partial<Pick<Session, 'remoteVia' | 'remoteDid'>>
+> & Partial<Pick<Session, 'remoteVia' | 'remoteDid' | 'resumeUuid' | 'resumeCwd' | 'fullAccessGiven'>>
 
 /** The TerminalConfig fields the match logic reads. */
 export type LaunchableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig'>
@@ -40,6 +40,9 @@ export function buildDetachedRemote(session: DetachableSession | undefined | nul
   if (session.sessionType !== 'ssh') return null
   const ssh = session.sshConfig
   if (!ssh) return null
+  // 2.1.3-beta.42 (REACH41 PR 5): a card of a session its machine keeps carries the conversation the tab has, so an Ended card can carry on.
+  const kept = session.remoteVia === 'helper' && !!session.remoteDid
+  const carries = kept && typeof session.resumeUuid === 'string' && session.resumeUuid !== '' && typeof session.resumeCwd === 'string' && session.resumeCwd !== ''
   return {
     sessionId: session.id,
     configId: session.configId,
@@ -52,6 +55,8 @@ export function buildDetachedRemote(session: DetachableSession | undefined | nul
     accountEmail: session.sshRemoteAccount,
     label: session.customName?.trim() || session.label,
     detachedAt: now,
+    ...(session.fullAccessGiven === undefined ? {} : { fullAccessGiven: session.fullAccessGiven }),
+    ...(carries ? { resumeUuid: session.resumeUuid, resumeCwd: session.resumeCwd } : {}),
   }
 }
 

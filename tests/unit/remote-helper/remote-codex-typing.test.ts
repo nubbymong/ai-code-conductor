@@ -30,7 +30,8 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 
 import type { ProviderRemoteLaunch, SessionProvider, SessionRunScreen } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps, REMOTE_FIRST_COMMAND_WAIT_MS } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { FIRST_COMMAND_WAIT_MS } from '../../../src/main/session-input/first-command'
 import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -170,7 +171,7 @@ describe('typing into a Codex tab on another machine', () => {
     const pty = remoteHelperPty(win, id, { provider: 'codex', ssh: SSH_TAB, codexOptions: { permissionsPreset: 'plan' } }, 100, 30)
     expect(submits).toEqual([])
     await until('the first command', () => submits.length > 0)
-    expect(submits.map(([sid, text, o]) => [sid, text, o.readyWaitMs])).toEqual([[id, '/plan', REMOTE_FIRST_COMMAND_WAIT_MS]])
+    expect(submits.map(([sid, text, o]) => [sid, text, o.readyWaitMs])).toEqual([[id, '/plan', FIRST_COMMAND_WAIT_MS]])
     const wanted = submits[0][2].stillWanted
     expect(wanted()).toBe(true)
     holder.output('more output')
@@ -292,7 +293,7 @@ describe("what the tab's signals tell the typing doors", () => {
 // Fix round 1: a /plan not sent is told to the tab (pty:planModeNote), so the
 // note above its terminal says Plan mode is not on, as a launch here says it.
 describe('a Plan mode /plan that was not sent', () => {
-  type Answer = (o: FirstOpts & { interrupted?: () => void }) => Promise<{ delivered: true } | { delivered: false; reason: 'busy-timeout' | 'prompt-on-screen' | 'session-gone' | 'not-drawn' }>
+  type Answer = (o: FirstOpts & { interrupted?: () => void }) => Promise<{ delivered: true } | { delivered: false; reason: 'busy-timeout' | 'prompt-on-screen' | 'session-gone' | 'not-drawn'; why?: 'starting' }>
   async function planLaunch(id: string, answer: Answer) {
     forgetRemoteHelperTab(id)
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -311,7 +312,8 @@ describe('a Plan mode /plan that was not sent', () => {
     ['its prompt did not come in time', async () => ({ delivered: false, reason: 'busy-timeout' }), 'timeout'],
     ["a question of the CLI's was up", async () => ({ delivered: false, reason: 'prompt-on-screen' }), 'blocked'],
     ["the prompt was taken first (the user's typing, or a turn on screen)", async (o) => { o.interrupted?.(); return { delivered: false, reason: 'session-gone' } }, 'interrupted'],
-    ['it could not be confirmed', async () => ({ delivered: false, reason: 'not-drawn' }), 'not-sent'],
+    ['it could not be confirmed', async () => ({ delivered: false, reason: 'not-drawn' }), 'unreadable'],
+    ['the CLI was still starting each time', async () => ({ delivered: false, reason: 'not-drawn', why: 'starting' }), 'starting'],
     ['the typing itself failed', async () => { throw new Error('the run screen went away') }, 'not-sent'],
   ]
   for (const [n, [what, answer, why]] of cases.entries()) {

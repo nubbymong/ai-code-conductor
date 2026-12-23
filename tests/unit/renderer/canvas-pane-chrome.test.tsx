@@ -228,6 +228,17 @@ async function click(el: Element | null): Promise<void> {
 
 const STYLES = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
 
+describe('the page on its way (the waiting part)', () => {
+  it('until the page says it is ready, a column in the status region says Loading content, the light running after 300 ms', async () => {
+    await render()
+    await act(async () => { await new Promise((r) => setTimeout(r, 330)) })
+    const wait = byTestId('canvas-load-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('column')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    expect(wait.querySelector('output')!.textContent).toBe('Loading content')
+  })
+})
+
 describe('Sketch gives the pointer back (W17)', () => {
   it('takes the pointer on the first press and returns it on the second', async () => {
     await render()

@@ -296,7 +296,9 @@ describe('Hello Codex: when it shows', () => {
       expect(onComplete).toHaveBeenCalledWith(false)
     })
 
-    it('the release-notes run plus that hand-off: the notes, Codex setup, then helloCodex', async () => {
+    // 2.1.3-beta.42 (#825): the Codex page is a run of its own, ahead of the sessions (it decides how a session starts); the release notes are another,
+    // after them. The notes run holds no Codex page and no Hello Codex, whatever was handed over.
+    it('the release-notes run holds no Codex page: the notes, then done; the hand-off is its own run (codexSetup, then helloCodex)', async () => {
       useAppMetaStore.setState({ meta: { lastSeenVersion: '2.1.0' } })
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false, codexEnabled: true } })
       useProviderAccountsStore.setState({ snapshot: withCodex(), loaded: true })
@@ -306,10 +308,6 @@ describe('Hello Codex: when it shows', () => {
       await click('stub-next')
       expect(page()).toBe('statuses')
       await click('stub-next')
-      expect(page()).toBe('codexSetup')
-      await click('stub-next')
-      expect(page()).toBe('helloCodex')
-      await click('hc-skip')
       expect(onComplete).toHaveBeenCalledWith(false)
     })
 
@@ -384,9 +382,10 @@ describe('Hello Codex: when it shows', () => {
     // And App passes exactly those answers to the host.
     const app = src('src/renderer/App.tsx')
     expect(app).toContain('const boot = bootChain(bootGateState)')
-    expect(app).toContain('const bootGate = boot.gate')
-    expect(app).toContain('gatesClear={boot.helloCodexGatesClear}')
-    expect(app).toContain('takeoverTurn={boot.helloCodexTurn}')
+    // 2.1.3-beta.42 (WAIT42 PR 6): the turn that stands is turnGate; under a splash the host is told neither (nothing that waits is drawn behind it).
+    expect(app).toContain('const turnGate = boot.gate')
+    expect(app).toContain('gatesClear={boot.helloCodexGatesClear && !splashUp}')
+    expect(app).toContain('takeoverTurn={boot.helloCodexTurn && !splashUp}')
     expect(app).toContain('helloCodexOpen: helloCodexTakeoverOpen,')
     // The readiness rule itself.
     expect(helloCodexTakeoverReady({ due: true, open: null, gatesClear: true, overlays: 0 })).toBe(true)
@@ -823,7 +822,7 @@ describe('Hello Codex: review round 1', () => {
     // P3.16 sweep: the table names every Codex permission choice the session
     // dialog offers, Plan mode (P3.8) included, in the dialog's order.
     for (const opts of [off, { claudeReview: true, claudeOn: true }]) {
-      expect(helloCodexComparison(opts).find(([w]) => w === 'Permissions')![2]).toBe('Read-only, Standard, Plan mode, Auto, Unrestricted')
+      expect(helloCodexComparison(opts).find(([w]) => w === 'Permissions')![2]).toBe('Default, Read-only, Standard, Plan mode, Approve for me, Auto, Unrestricted')
     }
     // The Claude-review line needs BOTH the build and Claude Code on.
     for (const [claudeReview, claudeOn, shown] of [[true, true, true], [true, false, false], [false, true, false], [false, false, false]] as const) {

@@ -6,6 +6,7 @@
 import type { ContainerEntryView } from './container-entries'
 import type { MachineKind } from './machine-kinds'
 import type { MachineReasonCode } from './machine-reason-words'
+import type { MachineSetupView } from './machine-setup-rows'
 import type { MachineToolsReading } from './machine-tools'
 
 /** The setting an earlier build saved for its remote sessions switch
@@ -402,6 +403,11 @@ export interface RemoteMachineView {
    *  row with a vendor CLI build whose last Check passed and found no Claude
    *  Code; absent anywhere else. */
   noClaudeNote?: string
+  /** 2.1.3-beta.42 (lane MACP41, stage 8): what its last Check read of what the machine needs, for the Setup section of its bar and
+   *  the count on its card (machine-setup-rows.ts): its system, the readings that system has (fine, missing or not read) and the
+   *  time the Check kept beside a missing sleep, in seconds. Absent for a record from before this build or a system with no readings.
+   *  Nothing the machine printed is in it. */
+  setup?: MachineSetupView
 }
 
 /** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL

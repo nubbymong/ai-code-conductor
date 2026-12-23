@@ -185,6 +185,15 @@ afterEach(() => {
   container.remove()
 })
 
+/** The strip's mode pill (2.1.3-beta.42, #847), and a pick in its menu. */
+const modePill = () => container.querySelector('[data-testid="strip-mode"]') as HTMLButtonElement | null
+const modeValues = () => Array.from(document.querySelectorAll('[data-testid="mode-menu"] [data-value]')).map((b) => b.getAttribute('data-value'))
+const pickMode = (value: string) => {
+  act(() => { modePill()!.click() })
+  const row = document.querySelector(`[data-testid="mode-menu"] [data-value="${value}"]`) as HTMLElement | null
+  expect(row, `a row for ${value}`).not.toBeNull()
+  act(() => { row!.click() })
+}
 /** The strip's Model or Effort control (2.1.3-beta.38). */
 const control = (which: 'model' | 'effort') => container.querySelector(`[data-testid="strip-${which}"]`) as HTMLButtonElement | null
 /** The values of an open menu's rows, in order, a fold's after its row (open it first: openFold). */
@@ -216,7 +225,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     bar()
     expect(container.querySelectorAll('select')).toHaveLength(0)
     expect(container.querySelector('[data-testid="codex-model-pill"]')).toBeNull()
-    expect(container.querySelector('[data-testid="codex-permissions-pill"]')).toBeNull()
+    expect(modePill()).toBeNull()
     expect(container.textContent).not.toContain('Restart session to apply')
     expect(container.textContent ?? '').not.toContain('Mode')
   })
@@ -307,9 +316,9 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     mockSessions = [mkCodex()]
     strip()
     const controls = container.querySelector('[data-testid="strip-controls"]')!
-    const pill = controls.querySelector('[data-testid="codex-permissions-pill"]') as HTMLSelectElement
+    const pill = controls.querySelector('[data-testid="strip-mode"]') as HTMLButtonElement
     expect(pill).not.toBeNull()
-    expect(pill.value).toBe('standard')
+    expect(pill.textContent).toBe('Standard')
     const compact = controls.querySelector('[title="Compact the conversation"]')!
     expect(pill.compareDocumentPosition(compact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -327,7 +336,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
   it('Claude sessions: the strip draws no Codex pill, and the bar no Mode button (moved to BottomBar in P4b)', () => {
     mockSessions = [mkClaude()]
     strip()
-    expect(container.querySelector('[data-testid="codex-permissions-pill"]')).toBeNull()
+    expect(modePill()).toBeNull()
     expect(container.querySelector('[data-testid="codex-model-pill"]')).toBeNull()
     act(() => { root.unmount() })
     root = createRoot(container)
@@ -406,15 +415,11 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', reasoningEffort: undefined, permissionsPreset: 'standard' } })
   })
 
-  it('Codex sessions: permissions-preset selector visible', () => {
+  it('Codex sessions: the mode pill names the mode', () => {
     mockSessions = [mkCodex()]
     mockActiveSessionId = 's-1'
     strip()
-    const text = container.textContent ?? ''
-    const hasPreset = ['read-only', 'standard', 'auto', 'unrestricted'].some((p) =>
-      text.includes(p),
-    )
-    expect(hasPreset).toBe(true)
+    expect(modePill()!.textContent).toBe('Standard')
   })
 })
 
@@ -434,75 +439,63 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   const liveCodex = (over: Record<string, unknown> = {}) => ({ ...mkCodex(), createdAt: 1000, modelName: 'gpt-6-astra', reasoningEffort: 'low', ...over })
   const show = () => act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId: 's-1' })) })
 
-  it("shows the running model, and a press opens Codex's own picker: /model, then Enter", async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.READY
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn((_id: string, d: string) => { if (d === '/model') screen = [...S.READY.slice(0, 10), { text: '\u203a /model', typed: '\u203a /model' }, { text: '', typed: '' }, { text: '  /model  choose', typed: '  /model  choose' }] })
-    ;(globalThis as any).window.electronAPI = { pty: { write } }
+  /** Main's door (pty:submitCommand), answering as `answers` says (sent by
+   *  default). Since 2.1.3-beta.42 (#847, #853) every line is main's to type,
+   *  on this computer as on another machine. */
+  const mainDoor = (answers: () => Promise<unknown> = async () => ({ delivered: true })) => {
+    const write = vi.fn()
+    const submitCommand = vi.fn((..._args: unknown[]) => answers())
+    ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
+    return { write, submitCommand, lines: () => submitCommand.mock.calls.map((c) => (c[0] as { command: string }).command) }
+  }
+  const flush = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+
+  it("shows the running model, and a press opens Codex's own picker: main is asked for /model", async () => {
+    const door = mainDoor()
     mockSessions = [liveCodex()]
     show()
     expect(pill()!.textContent).toContain('GPT-6-Astra')
     expect(container.querySelectorAll('select option[value="gpt-5.2"]')).toHaveLength(0)
     act(() => { pill()!.click() })
     expect(document.querySelector('[data-testid="model-menu"]'), 'no menu of ours: Codex\'s own picker').toBeNull()
-    expect(write.mock.calls.map((c) => c[1])).toEqual(['/model'])
-    act(() => { vi.advanceTimersByTime(300) })
-    expect(write.mock.calls.map((c) => c[1])).toEqual(['/model', '\r'])
+    expect(door.submitCommand.mock.calls.map((c) => c[0])).toEqual([{ sessionId: 's-1', command: '/model' }])
+    await flush()
+    expect(door.write).not.toHaveBeenCalled()
+    expect(stripNote()).toBeNull()
   })
 
   it("Effort opens Codex's own picker too, on a version older than 0.164.0 or one not known", async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
     for (const launchedCliVersion of [undefined, '0.163.9', 'not-a-version']) {
-      screen = S.READY
-      off?.()
-      off = registerScreenReader('s-1', () => screen as never)
-      markSpawned('s-1')
-      const write = vi.fn((_id: string, d: string) => { if (d === '/model') screen = [...S.READY.slice(0, 10), { text: '\u203a /model', typed: '\u203a /model' }, { text: '', typed: '' }, { text: '  /model  choose', typed: '  /model  choose' }] })
-      ;(globalThis as any).window.electronAPI = { pty: { write } }
+      const door = mainDoor()
       mockSessions = [liveCodex({ launchedCliVersion })]
       show()
       act(() => { control('effort')!.click() })
       expect(document.querySelector('[data-testid="effort-menu"]'), String(launchedCliVersion)).toBeNull()
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => c[1]), String(launchedCliVersion)).toEqual(['/model', '\r'])
+      expect(door.lines(), String(launchedCliVersion)).toEqual(['/model'])
+      await flush()
       act(() => { root.unmount() })
       root = createRoot(container)
     }
   })
 
   // 2.1.3-beta.38 (lane PICKM38, test B for Codex): from 0.164.0 the menus
-  // draw, and a pick types the /model line (shared/codex-screen.ts
-  // codexModelLine) through the composer door, its gates unchanged: typed at
-  // the ready, empty composer, Enter once it shows exactly the line.
-  const typedScreen = (S: any, line: string) => [...S.READY.slice(0, 10), { text: `\u203a ${line}`, typed: `\u203a ${line}` }, ...S.READY.slice(11)]
-  it('on Codex 0.164.0 or later, a model pick types /model <slug> --reasoning=<level> while the record reads a level the model runs, then Enter', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
+  // draw, and a pick is a /model line (shared/codex-screen.ts
+  // codexModelLine), typed by main at its own reading of the screen.
+  it('on Codex 0.164.0 or later, a model pick is /model <slug> --reasoning=<level> while the record reads a level the model runs', async () => {
     for (const launchedCliVersion of ['0.164.0', '0.177.4']) {
-      screen = S.READY
-      off?.()
-      off = registerScreenReader('s-1', () => screen as never)
-      markSpawned('s-1')
-      const write = vi.fn((_id: string, d: string) => { if (d.startsWith('/model')) screen = typedScreen(S, d) })
-      ;(globalThis as any).window.electronAPI = { pty: { write } }
+      const door = mainDoor()
       mockSessions = [liveCodex({ launchedCliVersion, modelName: 'gpt-6.2-sol', reasoningEffort: 'ultra' })]
       show()
       act(() => { control('model')!.click() })
       expect(ticked('model'), launchedCliVersion).toBe('gpt-6.2-sol')
       expect(menuValues('model')).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.5'])
       act(() => { (document.querySelector('[data-testid="model-menu"] [data-value="gpt-6.3-astra"]') as HTMLElement).click() })
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => c[1]), launchedCliVersion).toEqual(['/model gpt-6.3-astra --reasoning=ultra', '\r'])
+      await flush()
       // A model that does not run the record's level: the model alone.
-      screen = S.READY
-      write.mockClear()
       pickIn('model', 'gpt-5.5')
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => c[1]), launchedCliVersion).toEqual(['/model gpt-5.5', '\r'])
+      await flush()
+      expect(door.lines(), launchedCliVersion).toEqual(['/model gpt-6.3-astra --reasoning=ultra', '/model gpt-5.5'])
+      expect(door.write).not.toHaveBeenCalled()
       // The control shows what Codex next reports, never the pick.
       expect(control('model')!.textContent).toBe('GPT-6.2-Sol')
       act(() => { root.unmount() })
@@ -510,14 +503,8 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     }
   })
 
-  it('on Codex 0.164.0 or later, the Effort menu lists the levels the running model runs, its level ticked; a pick types /model --reasoning=<level>', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.TRUST
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn((_id: string, d: string) => { if (d.startsWith('/model')) screen = typedScreen(S, d) })
-    ;(globalThis as any).window.electronAPI = { pty: { write } }
+  it('on Codex 0.164.0 or later, the Effort menu lists the levels the running model runs, its level ticked; a pick is /model --reasoning=<level>', async () => {
+    const door = mainDoor(async () => ({ delivered: false, reason: 'prompt-on-screen' }))
     mockSessions = [liveCodex({ launchedCliVersion: '0.170.0', modelName: 'gpt-5.5', reasoningEffort: 'high' })]
     show()
     expect(control('effort')!.textContent).toBe('High')
@@ -525,76 +512,83 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(menuValues('effort')).toEqual(['low', 'medium', 'high', 'xhigh'])
     expect(ticked('effort')).toBe('high')
     act(() => { control('effort')!.click() })
-    // Not at its prompt: nothing typed, the door's own reason.
     pickIn('effort', 'xhigh')
-    expect(write).not.toHaveBeenCalled()
-    expect(stripNote()).toMatch(/not at its prompt/)
-    screen = S.READY
-    pickIn('effort', 'xhigh')
-    act(() => { vi.advanceTimersByTime(300) })
-    expect(write.mock.calls.map((c) => c[1])).toEqual(['/model --reasoning=xhigh', '\r'])
+    await flush()
+    expect(door.lines()).toEqual(['/model --reasoning=xhigh'])
+    expect(stripNote()).toBe('Question on screen')
     expect(mockUpdate.mock.calls.filter((c) => 'reasoningEffort' in c[1] || 'codexOptions' in c[1])).toEqual([])
   })
 
-  it('types nothing when Codex is not at its prompt, and says why', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.TRUST
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn()
-    ;(globalThis as any).window.electronAPI = { pty: { write } }
-    mockSessions = [liveCodex()]
-    show()
-    act(() => { pill()!.click() })
-    expect(write).not.toHaveBeenCalled()
-    expect(stripNote()).toMatch(/not at its prompt/)
-    act(() => { vi.advanceTimersByTime(6000) })
-    expect(stripNote()).toBeNull()
-  })
-
-  it("a press's pending Enter is dropped when the bar is re-pointed at another tab or goes away", async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    for (const leave of ['re-point', 'unmount'] as const) {
-      screen = S.READY
-      off?.()
-      off = registerScreenReader('s-1', () => screen as never)
-      markSpawned('s-1')
-      const write = vi.fn((_id: string, d: string) => { if (d === '/model') screen = [...S.READY.slice(0, 10), { text: '\u203a /model', typed: '\u203a /model' }, { text: '', typed: '' }, { text: '  /model  choose', typed: '  /model  choose' }] })
-      ;(globalThis as any).window.electronAPI = { pty: { write } }
-      mockSessions = [liveCodex(), liveCodex({ id: 's-2' })]
+  // #847: a machine's tab is told the version its last Check read, so a pick there types the same line; with none read it
+  // opens Codex's own picker, as here.
+  it('on another machine, the version its Check read decides the same way: the whole /model line, or the picker', async () => {
+    const there = { sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' } }
+    for (const [launchedCliVersion, line] of [['0.179.0', '/model --reasoning=xhigh'], [undefined, '/model']] as const) {
+      const door = mainDoor()
+      mockSessions = [liveCodex({ ...there, launchedCliVersion, modelName: 'gpt-5.5', reasoningEffort: 'high' })]
       show()
-      act(() => { pill()!.click() })
-      if (leave === 're-point') act(() => { root.render(React.createElement(SessionStatusStrip, { sessionId: 's-2' })) })
-      else { act(() => { root.unmount() }); root = createRoot(container) }
-      act(() => { vi.advanceTimersByTime(300) })
-      expect(write.mock.calls.map((c) => [c[0], c[1]])).toEqual([['s-1', '/model']])
+      // pickIn opens the menu itself; with no version a press alone asks for Codex's own picker.
+      if (launchedCliVersion) pickIn('effort', 'xhigh')
+      else act(() => { control('effort')!.click() })
+      await flush()
+      expect(door.lines(), String(launchedCliVersion)).toEqual([line])
+      expect(door.write).not.toHaveBeenCalled()
+      expect(stripNote()).toBeNull()
+      act(() => { root.unmount() })
+      root = createRoot(container)
     }
   })
 
-  // 2.1.3-beta.25 plan phase 3: on a Codex session on
-  // another machine through the session helper, the pill has main type
-  // /model by the run screen's rule, reading the holder's screen there with
-  // the stricter check (pty:submitCommand); nothing is written from this
-  // computer's copy of the screen, and a not sent answer is said.
-  it('on a session on another machine, a press asks main for /model and writes nothing itself', async () => {
-    const S = await import('./codex-composer-screens')
-    screen = S.TRUST
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const write = vi.fn()
-    let answer: (r: unknown) => void = () => {}
-    const submitCommand = vi.fn(() => new Promise((resolve) => { answer = resolve }))
-    ;(globalThis as any).window.electronAPI = { pty: { write, submitCommand } }
-    mockSessions = [liveCodex({ sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' }, launchedCliVersion: '0.177.4' })]
+  // #853: each thing in the way is said once, in the strip's one note, on this
+  // computer and on another machine.
+  it.each([
+    [{ delivered: false, reason: 'busy-timeout', why: 'working' }, 'Codex is working'],
+    [{ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' }, 'Text at the prompt'],
+    [{ delivered: false, reason: 'busy-timeout', why: 'starting' }, 'Starting'],
+    [{ delivered: false, reason: 'busy-timeout', why: 'unreadable' }, 'Prompt not readable'],
+    [{ delivered: false, reason: 'prompt-on-screen' }, 'Question on screen'],
+    [{ delivered: false, reason: 'not-drawn' }, 'Not shown'],
+    [{ delivered: false, reason: 'session-gone' }, 'Session ended'],
+  ])('a line not sent (%o) is said in the strip for a moment, here and on a machine', async (answer, words) => {
+    vi.useFakeTimers()
+    for (const over of [{}, { sessionType: 'ssh', sshConfig: { host: 'example.test', username: 'dev' } }]) {
+      mainDoor(async () => answer)
+      mockSessions = [liveCodex(over)]
+      show()
+      act(() => { pill()!.click() })
+      await flush()
+      expect(stripNote()).toBe(words)
+      act(() => { vi.advanceTimersByTime(6000) })
+      expect(stripNote()).toBeNull()
+      act(() => { root.unmount() })
+      root = createRoot(container)
+    }
+  })
+
+  // #853: a pick made while a turn runs that must wait says so; a later pick
+  // takes the note over.
+  it('a line that waits for the turn says Waiting for Codex until it has gone', async () => {
+    vi.useFakeTimers()
+    const answers: Array<(r: unknown) => void> = []
+    const submitCommand = vi.fn((_args: unknown, onWaiting?: () => void) => {
+      onWaiting?.()
+      return new Promise((resolve) => { answers.push(resolve) })
+    })
+    ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn(), submitCommand } }
+    mockSessions = [liveCodex({ launchedCliVersion: '0.170.0', modelName: 'gpt-5.5', reasoningEffort: 'high' })]
     show()
-    act(() => { pill()!.click() })
-    expect(document.querySelector('[data-testid="model-menu"]')).toBeNull()
-    expect(submitCommand.mock.calls).toEqual([[{ sessionId: 's-1', command: '/model' }]])
-    await act(async () => { answer({ delivered: false, reason: 'prompt-on-screen' }); for (let i = 0; i < 6; i++) await Promise.resolve() })
-    expect(stripNote()).toMatch(/not at its prompt/)
-    expect(write).not.toHaveBeenCalled()
+    pickIn('effort', 'low')
+    expect(stripNote()).toBe('Waiting for Codex')
+    // It does not go after a note's usual moment.
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(stripNote()).toBe('Waiting for Codex')
+    pickIn('effort', 'xhigh')
+    expect(stripNote()).toBe('Waiting for Codex')
+    // The replaced one's answer says nothing.
+    await act(async () => { answers[0]!({ delivered: false, reason: 'session-gone' }); for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(stripNote()).toBe('Waiting for Codex')
+    await act(async () => { answers[1]!({ delivered: true }); for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect(stripNote()).toBeNull()
   })
 
   it('a stopped session\'s pick is saved for the next start; its note goes with the Restart (J4)', () => {
@@ -609,29 +603,77 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   it("the permissions pill's hint goes with the Restart too (J4), and it offers Plan mode", () => {
+    // The pick is on the session's record, so the record takes what is written.
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
     mockSessions = [liveCodex()]
     show()
-    const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['read-only', 'standard', 'plan', 'auto', 'unrestricted'])
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
-    act(() => { setter.call(sel, 'auto'); sel.dispatchEvent(new Event('change', { bubbles: true })) })
+    act(() => { modePill()!.click() })
+    expect(modeValues()).toEqual(['default', 'read-only', 'standard', 'plan', 'approve-for-me', 'auto', 'unrestricted'])
+    act(() => { modePill()!.click() })
+    pickMode('auto')
+    show()
     expect(container.textContent).toContain('Restart session to apply')
     mockSessions = [liveCodex({ createdAt: 2000 })]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
+    mockUpdate.mockReset()
+  })
+
+  // 2.1.3-beta.42 (#852): a Restart does apply config.toml's sandbox to the
+  // conversation that is there, so 'default' has the note of every choice.
+  it("on 'default' the pill keeps what the run has, with the note of every choice: Restart session to apply", () => {
+    // A live run that launched with Standard, set to Default since: the run is still on Standard.
+    mockSessions = [liveCodex({ launchedCodexPreset: 'standard', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(modePill()!.textContent).toBe('Standard')
+    expect(container.textContent).toContain('Restart session to apply')
+    expect(modePill()!.title).toBe('As started. Restart session to apply')
+    // A live run that launched with Default, still on it: no note.
+    mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'default', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(container.textContent).not.toContain('Restart session to apply')
+    expect(modePill()!.textContent).toBe('Default')
+    // A stopped session: the pick saves it for the next start.
+    mockSessions = [{ ...mkStopped(), createdAt: 3000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }]
+    show()
+    pickMode('default')
+    expect(mockUpdate).toHaveBeenLastCalledWith('s-1', { codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' }, modePick: { n: expect.any(Number), mode: 'default', goes: 'nextStart' } })
+  })
+
+  it("the hints say what Default is, and recommend no choice over the one a new config starts on", async () => {
+    const { getRendererProvider } = await import('../../../src/renderer/providers/core')
+    const hint = (value: string) => getRendererProvider('codex').configForm!.permissions.find((p) => p.value === value)!.hint
+    expect(hint('default')).toBe("Codex's own settings (config.toml)")
+    expect(hint('standard')).toBe('Workspace writes, prompts on tool use')
+  })
+
+  // #856: Auto never asks, so Codex refuses a tool it would have to ask for: the hint says so where the choice is made.
+  it("Auto's hint says most of the app's own tools are refused, and no other choice's does", async () => {
+    const { getRendererProvider } = await import('../../../src/renderer/providers/core')
+    const rows = getRendererProvider('codex').configForm!.permissions
+    expect(rows.find((p) => p.value === 'auto')!.hint).toBe("Workspace writes, no prompts. Most of the app's own tools are refused")
+    expect(rows.filter((p) => /tools are refused/.test(p.hint ?? '')).map((p) => p.value)).toEqual(['auto'])
+  })
+
+  it("on 'default', a tab the app gave full access says the conversation restarts as Standard", () => {
+    mockSessions = [liveCodex({ launchedCodexPreset: 'unrestricted', fullAccessGiven: true, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(modePill()!.title).toContain('This conversation restarts as Standard')
+    mockSessions = [liveCodex({ createdAt: 2000, launchedCodexPreset: 'standard', fullAccessGiven: false, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'default' } })]
+    show()
+    expect(modePill()!.title).not.toContain('restarts as Standard')
   })
 
   it('both hints go with a session that started again on its own, its view alone mounted again (the same createdAt, a new sessionGeneration)', () => {
-    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
-    const pick = (option: string, value: string) => {
-      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === option)) as HTMLSelectElement
-      act(() => { setter.call(sel, value); sel.dispatchEvent(new Event('change', { bubbles: true })) })
-    }
-    // The permissions pill of a run that has not said what it launched with.
+    // The mode pill of a run that has not said what it launched with. A new run's record holds no pick
+    // (NEW_RUN_CLEARED).
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
     mockSessions = [liveCodex()]
     show()
-    pick('unrestricted', 'auto')
+    pickMode('auto')
+    show()
     expect(container.textContent).toContain('Restart session to apply')
+    mockUpdate.mockReset()
     mockSessions = [liveCodex({ sessionGeneration: 1 })]
     show()
     expect(container.textContent).not.toContain('Restart session to apply')
@@ -729,61 +771,46 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   // P3.8 round 2 (PM1): the pill says what is true. A live Plan mode session
-  // runs read-only; it reads "plan" only while Codex's own footer shows its
-  // Plan mode. A stopped session's choice reads "plan" (applied at its start).
-  it("a live Plan mode session's pill reads read-only until Codex's footer shows Plan mode", async () => {
+  // runs read-only; it reads "Plan mode" only while Codex's own footer shows its
+  // Plan mode. A stopped session's choice reads "Plan mode" (applied at its start).
+  it("a live Plan mode session's pill reads read-only once Codex's footer shows no Plan mode", async () => {
     vi.useFakeTimers()
     const S = await import('./codex-composer-screens')
     screen = S.READY
     off = registerScreenReader('s-1', () => screen as never)
     markSpawned('s-1')
-    const planOption = () => {
-      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-      return Array.from(sel.options).find((o) => o.value === 'plan')!.textContent
-    }
+    mockUpdate.mockImplementation((id: string, patch: Record<string, unknown>) => { mockSessions = mockSessions.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
     mockSessions = [liveCodex({ codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'plan' })]
     show()
-    expect(planOption()).toMatch(/read-only/)
-    screen = S.READY_PLAN
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(planOption()).toBe('plan')
-    screen = S.TYPED_PLAN // a popup is up: no footer to go by, the last reading holds
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(planOption()).toBe('plan')
-    screen = S.READY // Codex left Plan mode (the plan accepted): read-only still
-    act(() => { vi.advanceTimersByTime(1000) })
-    expect(planOption()).toMatch(/read-only/)
+    show()
+    expect(modePill()!.textContent).toBe('Read-only')
+    const after = (next: typeof screen) => { screen = next; act(() => { vi.advanceTimersByTime(1000) }); show() }
+    after(S.READY_PLAN)
+    expect(modePill()!.textContent).toBe('Plan mode')
+    after(S.TYPED_PLAN) // a popup is up: no footer to go by, the last reading holds
+    expect(modePill()!.textContent).toBe('Plan mode')
+    after(S.READY) // Codex left Plan mode (the plan accepted): read-only still
+    expect(modePill()!.textContent).toBe('Read-only')
     mockSessions = [{ ...mkStopped(), codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' } }]
     show()
-    expect(planOption()).toBe('plan')
+    expect(modePill()!.textContent).toBe('Plan mode')
+    mockUpdate.mockReset()
   })
 
-  // P3.8 round 3 (PB1): the pill compares the choice for the next start with
-  // the preset the run launched with (main's record), not with its own record
-  // of a change, so a tab switch loses nothing: a Standard run with Plan mode
-  // picked for its next start reads "plan", with "Restart session to apply".
-  it('a Standard run with Plan mode picked for the next start reads plan, keeps its Restart hint across a remount, and loses it once the run is Plan mode', async () => {
-    vi.useFakeTimers()
-    const S = await import('./codex-composer-screens')
-    screen = S.READY
-    off = registerScreenReader('s-1', () => screen as never)
-    markSpawned('s-1')
-    const selected = () => {
-      const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === 'unrestricted')) as HTMLSelectElement
-      return sel.options[sel.selectedIndex].textContent
-    }
+  // 2.1.3-beta.42 (#847): the pill reads what the run does, never the choice
+  // kept for the tab: a Standard run reads Standard until its record says
+  // otherwise, on a remount too.
+  it('a Standard run whose kept choice is Plan mode reads Standard until the record says what it runs', () => {
     mockSessions = [liveCodex({ codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'standard' })]
     show()
-    expect(selected()).toBe('plan')
-    expect(container.textContent).toContain('Restart session to apply')
+    expect(modePill()!.textContent).toBe('Standard')
     act(() => { root.unmount() })
     root = createRoot(container)
     show() // the tab shown again (the bar remounted)
-    expect(selected()).toBe('plan')
-    expect(container.textContent).toContain('Restart session to apply')
-    mockSessions = [liveCodex({ createdAt: 2000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'plan' })]
+    expect(modePill()!.textContent).toBe('Standard')
+    mockSessions = [liveCodex({ createdAt: 2000, codexOptions: { model: 'gpt-5.5', permissionsPreset: 'plan' }, launchedCodexPreset: 'standard', rights: { conv: { sandbox: 'read-only', asks: 'on-request', reviewer: 'user' } }, codexFooter: { model: 'gpt-5.5', level: 'low', planMode: true } })]
     show()
-    expect(selected()).toMatch(/read-only/)
+    expect(modePill()!.textContent).toBe('Plan mode')
     expect(container.textContent).not.toContain('Restart session to apply')
   })
 })
