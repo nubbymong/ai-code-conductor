@@ -100,8 +100,8 @@ describe('the read of the model list page (#844)', () => {
     expect(calls.map((c) => c.url)).toEqual([MODEL_ARTICLE_URL, 'https://platform.claude.com/docs/en/models/model-deprecations.md'])
   })
 
-  it('a redirect to another host, out of the documentation, or without end is not followed: could not be read', async () => {
-    for (const to of ['https://example.com/docs/model-deprecations.md', 'http://platform.claude.com/docs/x.md', 'https://platform.claude.com/login']) {
+  it('a redirect to another host, with a sign-in part, out of the documentation, or without end is not followed: could not be read', async () => {
+    for (const to of ['https://example.com/docs/model-deprecations.md', 'http://platform.claude.com/docs/x.md', 'https://user:pass@platform.claude.com/docs/x.md', 'https://platform.claude.com/login']) {
       const { calls, fetchImpl } = net(redirect(to), page())
       expect(await fetchArticleModelIds(10_000, fetchImpl), to).toBeNull()
       expect(calls.map((c) => c.url), to).toEqual([MODEL_ARTICLE_URL])
