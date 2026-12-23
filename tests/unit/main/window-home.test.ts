@@ -664,7 +664,10 @@ describe('what the system does by itself', () => {
     w.screen.comes()
     await w.run(CHANGE_CAP_MS)
     expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
-    await screenOff(w)
+    // And one the system makes just after the screen went, which the 10 s rule alone would not take.
+    w.screen.goes()
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(QUIET_MS + 500)
     w.window.emit('will-resize')
     w.window.systemMoves({ x: 0, y: 0, width: 1280, height: 720 })
     await w.run(3_000)

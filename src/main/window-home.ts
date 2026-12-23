@@ -83,6 +83,9 @@ export interface WindowHomeDeps {
   /** False where the system refuses a window's position (Wayland): the window
    *  is then never moved, and only the one answer at the end applies. */
   places: boolean
+  /** False where the system sends 'will-resize' for resizes nobody dragged
+   *  (macOS): only 'will-move' then says the user has the window. */
+  willResizeIsUsers: boolean
   record?: HomeRecord
   log?: (line: string) => void
 }
@@ -102,16 +105,20 @@ export const QUIET_MS = 1_500
 export const CHANGE_CAP_MS = 10_000
 /** The same for the putting back. */
 export const RESTORE_CAP_MS = 5_000
-/** A question with no change going on is answered after this long with no resize... */
+/** A question with no change going on is answered after this long with no resize.
+ *  Read in CI: with a change of resolution Windows resizes the window about
+ *  30 ms before it tells of the screen, inside this. */
 export const ASK_QUIET_MS = 80
-/** ...the same for a resize the user did not announce (no 'will-resize'). */
-export const ASK_QUIET_UNANNOUNCED_MS = 80
 /** A question with no change going on is answered this long after it came, at the latest. */
 export const ASK_CAP_MS = 10_000
 export const HOME_HOLD_MS = 2_000
 export const HOME_AFTER_CHANGE_MS = 10_000
 /** The wait the first input starts while the home's display is gone. */
 export const INPUT_WAIT_MS = 8_000
+/** A pointer move answers this long after it, if no change of screen followed:
+ *  the system moves the pointer itself just before it tells of one (read in
+ *  CI on Windows). */
+export const POINTER_ANSWER_MS = 500
 /** A timer this late means the PC slept: its wait starts again. */
 export const LATE_TIMER_MS = 5_000
 /** Two places this close are one place (a display's scale rounds). */
@@ -127,7 +134,7 @@ const PRESSES = new Set(['keyDown', 'rawKeyDown', 'char', 'mouseDown', 'mouseWhe
  *  window moved under a still pointer gets these too. */
 const POINTER = new Set(['mouseMove', 'mouseEnter', 'mouseLeave'])
 
-type TimerName = 'quiet' | 'cap' | 'askQuiet' | 'askCap' | 'hold' | 'wait'
+type TimerName = 'quiet' | 'cap' | 'askQuiet' | 'askCap' | 'hold' | 'wait' | 'pointer'
 interface Home { display: HomeDisplay; bounds: Rect; maximized: boolean; fullScreen: boolean }
 
 /** Whether the system lets the window be placed: not under Wayland, where a
@@ -218,9 +225,6 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   let seen = listOf(screen.getAllDisplays())
   let changedAt = Number.NEGATIVE_INFINITY
   let draggedAt = Number.NEGATIVE_INFINITY
-  /** A 'will-resize' came and its 'resize' has not. */
-  let announced = false
-  let quietMs = ASK_QUIET_MS
   let pointer = screen.getCursorScreenPoint()
   let firstInputAt: number | null = null
 
@@ -260,7 +264,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   /** The quiet wait of a question with no change going on. */
   function armAsk(): void {
     if (waiting.length === 0 || change || (away && !away.accepted)) return
-    if (!timers.has('askQuiet')) arm('askQuiet', quietMs, answer)
+    if (!timers.has('askQuiet')) arm('askQuiet', ASK_QUIET_MS, answer)
     if (!timers.has('askCap')) arm('askCap', ASK_CAP_MS, answer)
   }
 
@@ -281,6 +285,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     stop('askQuiet')
     stop('askCap')
     stop('wait')
+    stop('pointer')
     away = null
     if (!change) {
       change = { restoring: false, puts: 0, from: clock.now() }
@@ -368,6 +373,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     home = display ? { display, bounds: maximized || fullScreen ? win.getNormalBounds() : at, maximized, fullScreen } : null
     owed = false
     if (away) {
+      stop('wait')
+      stop('pointer')
       away = null
       firstInputAt = null
       armAsk()
@@ -400,10 +407,6 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
 
   function onGeometry(resize: boolean): void {
     if (disposed || win.isDestroyed()) return
-    if (resize) {
-      quietMs = announced ? ASK_QUIET_MS : ASK_QUIET_UNANNOUNCED_MS
-      announced = false
-    }
     if (change) { arm('quiet', QUIET_MS, finish); return }
     // The system may move the window before it tells of the display.
     if (listOf(screen.getAllDisplays()) !== seen) { begin(); return }
@@ -436,6 +439,13 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
       arm('wait', INPUT_WAIT_MS, () => { if (away) away.waited = true })
       return
     }
+    if (!POINTER.has(input.type)) accept()
+    else if (!timers.has('pointer')) arm('pointer', POINTER_ANSWER_MS, accept)
+  }
+
+  /** Home's screen did not come back: the size stays as it is. */
+  function accept(): void {
+    if (!away || away.accepted) return
     away.accepted = true
     say('its own screen did not come back: the size stays as it is')
     answer()
@@ -457,7 +467,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   listen(win, 'resize', () => onGeometry(true))
   for (const event of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) listen(win, event, () => onGeometry(false))
   listen(win, 'will-move', () => { draggedAt = clock.now() })
-  listen(win, 'will-resize', () => { draggedAt = clock.now(); announced = true })
+  if (deps.willResizeIsUsers) listen(win, 'will-resize', () => { draggedAt = clock.now() })
   listen(win, 'restore', onRestore)
   listen(win, 'closed', dispose)
   listen(contents, 'input-event', onInput as unknown as (...args: never[]) => void)

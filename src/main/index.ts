@@ -502,6 +502,7 @@ function createWindow(): void {
     power: powerMonitor,
     clock: { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
     places: canPlaceWindows(process.platform, process.env, app.commandLine.getSwitchValue('ozone-platform')),
+    willResizeIsUsers: process.platform !== 'darwin',
     record: { changeStarted: () => noteDisplayChange('started'), changeSettled: () => noteDisplayChange('settled'), displayAfterInput: noteDisplayAfterInput },
     log: logInfo,
   })
