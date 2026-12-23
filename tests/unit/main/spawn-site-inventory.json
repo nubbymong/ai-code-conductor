@@ -300,11 +300,6 @@
    "how": "system-folder",
    "reason": "taskkill.exe by its full path under an absolute SystemRoot, run there; with none, the process is signalled directly."
   },
-  "src/main/providers/codex/process-env.ts :: execFile(shell": {
-   "count": 1,
-   "how": "not-windows",
-   "reason": "macOS and Linux only: the user's login shell asked for its PATH (codexLoginShellPath answers null on Windows)."
-  },
   "src/main/providers/codex/spawn.ts :: execFile(run.file": {
    "count": 2,
    "how": "not-windows",

@@ -17,8 +17,9 @@ import { readFileSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import { makeCodexProcessListerSync } from '../../src/main/providers/codex/cli-runner'
 import { codexLeftoverPids, codexChainAlone, codexRecordRunMembers, CODEX_EXEC_EXIT_SETTLE_MS, CODEX_OBSERVE_AT_MS, CODEX_OBSERVE_MAX_READS, CODEX_OBSERVE_MAX_IN_FLIGHT, CODEX_OBSERVE_QUIET_READS } from '../../src/main/providers/codex'
+import { extractLoginShellPath } from '../../src/main/login-shell'
 import type { CodexRunMember } from '../../src/main/providers/codex'
-import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse, makeCodexKillTree, extractMarkedPath, CODEX_TREE_PRIME_MS, CODEX_PRIME_TABLE_TIMEOUT_MS, codexWrapperLinePids } from '../../src/main/providers/codex'
+import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverCodex, verifyCodexExecutable, codexCompatibilityAllowsUse, makeCodexKillTree, CODEX_TREE_PRIME_MS, CODEX_PRIME_TABLE_TIMEOUT_MS, codexWrapperLinePids } from '../../src/main/providers/codex'
 import { codexChainPids, parseWindowsProcessTable, parsePosixProcessTable, parseLinuxStat, makeCodexProcessLister, CODEX_KILL_SETTLE_MS, CODEX_PROCESS_TABLE_TIMEOUT_MS, CODEX_TASKKILL_TIMEOUT_MS, CODEX_KILL_WORST_MS, flushPendingCodexKills, WINDOWS_PROCESS_QUERY } from '../../src/main/providers/codex'
 import type { CodexDiscoveryDeps, CodexRunResult, CodexRunDeps, CodexProcessEntry } from '../../src/main/providers/codex'
 import { createCodexReviewOperations, createCodexExecEventReader, parseCodexExecEvents, REVIEW_MAX_TEXT } from '../../src/main/providers/codex'
@@ -1294,18 +1295,18 @@ describe('executable re-verification before use (WP1.49)', () => {
 })
 
 describe('the login-shell PATH (macOS/Linux)', () => {
-  const O = '__CCC_CODEX_PATH_BEGIN__'
-  const C = '__CCC_CODEX_PATH_END__'
+  const O = '__CCC_LOGIN_PATH_BEGIN__'
+  const C = '__CCC_LOGIN_PATH_END__'
   it('reads only what lies between the markers, whatever a profile prints around them', () => {
-    expect(extractMarkedPath(`banner\n${O}/opt/homebrew/bin:/usr/bin${C}bye\n`)).toBe('/opt/homebrew/bin:/usr/bin')
-    expect(extractMarkedPath(`${O}/usr/bin${C}\n`)).toBe('/usr/bin')
+    expect(extractLoginShellPath(`banner\n${O}/opt/homebrew/bin:/usr/bin${C}bye\n`)).toBe('/opt/homebrew/bin:/usr/bin')
+    expect(extractLoginShellPath(`${O}/usr/bin${C}\n`)).toBe('/usr/bin')
   })
   it('keeps absolute entries only, and refuses no marker, an unclosed one or a broken value', () => {
-    expect(extractMarkedPath(`${O}:.:/usr/bin::rel/bin${C}`)).toBe('/usr/bin')
-    expect(extractMarkedPath('/usr/bin')).toBeNull()
-    expect(extractMarkedPath(`${O}/usr/bin`)).toBeNull()
-    expect(extractMarkedPath(`${O}/usr/bin\n/x${C}`)).toBeNull()
-    expect(extractMarkedPath(`${O}.:rel${C}`)).toBeNull()
+    expect(extractLoginShellPath(`${O}:.:/usr/bin::rel/bin${C}`)).toBe('/usr/bin')
+    expect(extractLoginShellPath('/usr/bin')).toBeNull()
+    expect(extractLoginShellPath(`${O}/usr/bin`)).toBeNull()
+    expect(extractLoginShellPath(`${O}/usr/bin\n/x${C}`)).toBeNull()
+    expect(extractLoginShellPath(`${O}.:rel${C}`)).toBeNull()
   })
 })
 
