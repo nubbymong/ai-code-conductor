@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T18:22:59.388Z",
-  "head": "27cef4e4270834692a1e4d250a52049a6f7fc3b0",
-  "tree": "5978db7a1a54a21e882f9d7e86392895f4408ed6",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-23T19:59:14.250Z",
+  "head": "3909c20ed2127b7b05751dcc3cc39ae90456cf83",
+  "tree": "62e4b5dfa3266284f865889b320fba94eeb7caef",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -5429,7 +5429,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 31
     },
     {
       "path": "tests/integration/codex-npm-kept.test.ts",
@@ -6250,7 +6250,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 148
+      "lineCount": 151
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6480,7 +6480,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 69
+      "lineCount": 98
     },
     {
       "path": "tests/unit/main/codex-title-busy.test.ts",
