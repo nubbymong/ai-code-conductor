@@ -528,7 +528,7 @@ describe('the warnings a launch line draws (#845)', () => {
 // sign-in writes its question over the composer. So every environment the
 // suites hand a Codex tells git not to ask. Read from the suites' text, as
 // they start the real CLI and run on CI alone.
-describe('every Codex the suites of the Codex CLI jobs start is told git may not ask', () => {
+describe('every Codex the four suites of the Codex CLI jobs start on a terminal or through the app\'s runner is told git may not ask', () => {
   const suite = (name: string): string => readFileSync(join(__dirname, name), 'utf8').split('\r\n').join('\n')
   const real = suite('codex-real-cli-conformance.test.ts')
   const rights = suite('codex-rights-conformance.ts')
