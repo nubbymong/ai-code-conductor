@@ -273,4 +273,18 @@ describe('useStatuslineSubscription -- the level before Persistent belongs to on
     act(() => { cb!({ sessionId: 's1', conversationId: 'two', reasoningEffort: 'persistent', reasoningEffortBefore: 'low' }) })
     expect(held().reasoningEffortBefore).toBe('low')
   })
+
+  // The mode can be on before any report, and the first conversation named a resumed one.
+  it('a first conversation with a level of its own takes the place of what the footer showed before it', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'resumed', reasoningEffort: 'persistent', reasoningEffortBefore: 'low' }) })
+    expect(held().codexFooter?.before).toBeUndefined()
+    expect(held().reasoningEffortBefore).toBe('low')
+  })
+
+  it('a first conversation whose record gives none keeps what the footer showed', () => {
+    renderHook(() => useStatuslineSubscription('s1'))
+    act(() => { cb!({ sessionId: 's1', conversationId: 'new', reasoningEffort: 'persistent' }) })
+    expect(held().codexFooter?.before).toBe('high')
+  })
 })
