@@ -1104,7 +1104,7 @@ if (!gotTheLock) {
       // external `claude -p` on a dead refresh token). Freshest-wins + email-guarded.
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
       // Each account keeps one copy of its sign-in: the ones earlier versions kept beside them go.
-      try { removeStoredSignInCopies() } catch (e) { logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`) }
+      void removeStoredSignInCopies().catch((e) => logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`))
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)

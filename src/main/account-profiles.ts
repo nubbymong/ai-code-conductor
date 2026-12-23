@@ -4095,29 +4095,96 @@ export function removeProfileIdentityCredentials(id: string, opts?: { quiet?: bo
   return !left
 }
 
-/** At start, after the folder checks: the sign-in copies earlier versions kept
- *  in the identity folders are removed. The app writes none and reads none;
- *  Claude Code keeps each account's sign-in in the account's own folder. Every
- *  account folder under the profiles root is looked at, listed or not (a link in
- *  the place of one is passed over), and each removal is
- *  removeProfileIdentityCredentials'. One that cannot be removed is tried again
- *  at the next start. One log line, with counts only. */
-export function removeStoredSignInCopies(): { removed: number; left: number } {
+/** What to write an identity copy again as, when it still holds a token field (an
+ *  earlier version kept the file as Claude Code had it): stripIdentityTokens' text,
+ *  else null. Read off the calling thread and never through a link (a plain folder,
+ *  a plain file). A file that is not JSON is written again as `{}`. */
+async function identityCopyToRewrite(dir: string): Promise<string | null> {
+  const file = path.join(dir, '.claude.json')
+  let text: string
+  try {
+    if (!(await fs.promises.lstat(dir)).isDirectory() || !(await fs.promises.lstat(file)).isFile()) return null
+    text = await fs.promises.readFile(file, 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
+  }
+  let held = ''
+  try { held = JSON.stringify(JSON.parse(text)) } catch { /* not JSON */ }
+  const kept = stripIdentityTokens(text)
+  return held === kept ? null : kept
+}
+
+/** Dependencies of the start's removal; a test passes its own. */
+export interface StoredSignInCleanup {
+  /** The identity folder made owner-only and proven, off the main thread. */
+  prove?: (id: string) => Promise<boolean>
+  /** Hands a file to be saved: true once written or handed on. */
+  save?: (request: SaveRequest) => boolean
+}
+
+/** One account's identity copy written again without its token fields. Nothing is
+ *  checked, proven or written for one that holds none. The folder is checked and
+ *  proven off the main thread, and the write is a job of the file thread. */
+async function rewriteIdentityCopy(id: string, prove: (id: string) => Promise<boolean>, save: (r: SaveRequest) => boolean): Promise<'none' | 'rewritten' | 'left'> {
+  const dir = getAccountIdentityDir(id)
+  try {
+    if ((await identityCopyToRewrite(dir)) === null) return 'none'
+    // The folder's own check (Windows), as before any write into it. Asked straight:
+    // checkProfileCredentialFolders waits for the start's steps, which this runs among.
+    const rule = credentialFolderRule()
+    if (rule) await checkHomesAnswering([getProfileConfigDir(id)], rule)
+    if (!(await prove(id))) return 'left'
+    // Read again: a session's backup may have written it while the folder was proven.
+    const text = await identityCopyToRewrite(dir)
+    if (text === null) return 'none'
+    let taken = true
+    const written = save({
+      file: path.join(dir, '.claude.json'), text, mode: IS_POSIX ? CRED_FILE_MODE : null, keep: false,
+      lost: () => { taken = false },
+      now: (t) => { writeCanonicalIdentity(id, { claudeJson: t }); return true },
+    })
+    return written && taken ? 'rewritten' : 'left'
+  } catch {
+    return 'left'
+  }
+}
+
+/** At start, after the folder checks: what earlier versions kept of a sign-in in
+ *  the identity folders goes. The app keeps no second copy: Claude Code keeps each
+ *  account's sign-in in the account's own folder. Every account folder under the
+ *  profiles root is looked at, listed or not (a link in the place of one is passed
+ *  over):
+ *   - the sign-in file is removed (removeProfileIdentityCredentials), every one
+ *     before anything here waits;
+ *   - an identity `.claude.json` that still holds a token field is written again
+ *     without it (rewriteIdentityCopy).
+ *  What cannot be done is tried again at the next start. One log line, with counts
+ *  only. The start does not wait for it. */
+export async function removeStoredSignInCopies(opts: StoredSignInCleanup = {}): Promise<{ removed: number; rewritten: number; left: number }> {
+  const prove = opts.prove ?? proveAccountIdentityFolder
+  const save = opts.save ?? ((r: SaveRequest) => identitySaves.save(r))
   let removed = 0
+  let rewritten = 0
   let left = 0
   let entries: fs.Dirent[] = []
   try { entries = fs.readdirSync(getProfilesRoot(), { withFileTypes: true }) } catch { /* no accounts folder yet */ }
-  for (const e of entries) {
-    if (!e.isDirectory() || !isValidProfileId(e.name)) continue
-    try { fs.lstatSync(path.join(getAccountIdentityDir(e.name), '.credentials.json')) } catch { continue }
-    if (removeProfileIdentityCredentials(e.name, { quiet: true })) removed++
+  const ids = entries.filter((e) => e.isDirectory() && isValidProfileId(e.name)).map((e) => e.name)
+  for (const id of ids) {
+    try { fs.lstatSync(path.join(getAccountIdentityDir(id), '.credentials.json')) } catch { continue }
+    if (removeProfileIdentityCredentials(id, { quiet: true })) removed++
     else left++
   }
-  if (removed > 0 || left > 0) {
-    const log = left > 0 ? logWarn : logInfo
-    log(`[profiles] removed ${removed} stored sign-in copies the app no longer keeps; ${left} could not be removed and will be tried at the next start`)
+  for (const id of ids) {
+    const done = await rewriteIdentityCopy(id, prove, save)
+    if (done === 'rewritten') rewritten++
+    else if (done === 'left') left++
   }
-  return { removed, left }
+  if (removed > 0 || rewritten > 0 || left > 0) {
+    const log = left > 0 ? logWarn : logInfo
+    log(`[profiles] removed ${removed} stored sign-in copies the app no longer keeps and rewrote ${rewritten} identity files without token fields; ${left} could not be done and will be tried at the next start`)
+  }
+  return { removed, rewritten, left }
 }
 
 /** Snapshot a profile's CURRENT per-account-home identity into its canonical
