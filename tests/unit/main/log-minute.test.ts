@@ -5,9 +5,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createLogMinute, minuteCounts, processLabel, workerNamesByPid, type LogMinuteDeps, type MinuteMetric } from '../../../src/main/log-minute'
 import { mark, noteWindowState, takeMarks, _resetLogMarksForTest } from '../../../src/main/log-marks'
+import { noteWorkEvent, workAtWork, _resetBackgroundContextForTest } from '../../../src/main/background-context'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const MB = 1024
 const MINUTE = 60_000
+// Taken before any test fakes the clock: what a reading really costs on the computer that runs this.
+const hrtime = process.hrtime.bigint.bind(process.hrtime)
 /** A process as Electron's list gives it; `priv` left out where the system gives none. */
 function proc(pid: number, type: string, cpu: number, priv: number | undefined, ws: number, extra: Partial<MinuteMetric> = {}): MinuteMetric {
   return { pid, type, creationTime: 1, cpu: { cumulativeCPUUsage: cpu }, memory: { workingSetSize: ws * MB, ...(priv === undefined ? {} : { privateBytes: priv * MB }) }, ...extra }
@@ -264,5 +269,38 @@ describe('the counts', () => {
     expect(work).not.toHaveBeenCalled()
     expect(minuteCounts(['a1', 'b2'], (id) => id === 'b2', work)).toEqual({ sessions: 2, terminals: 2, agents: 2, workflows: 1 })
     expect(minuteCounts([], () => true, work)).toEqual({ sessions: 0, terminals: 0, agents: null, workflows: null })
+  })
+})
+
+describe('what a reading costs', () => {
+  it('with 25 sessions, each with a partner terminal and an agent at work: a few milliseconds at most', async () => {
+    const tabs = Array.from({ length: 25 }, (_v, i) => i.toString(16).padStart(24, '0'))
+    _resetBackgroundContextForTest()
+    for (const sessionId of tabs) noteWorkEvent({ sessionId, event: 'SubagentStart', agentId: 'a1', payload: {}, ts: 0 })
+    const ids = tabs.flatMap((id) => [id, `${id}-partner`])
+    const minute = createLogMinute(deps({ counts: () => minuteCounts(ids, () => true, workAtWork), hour: undefined }))
+    minute.start()
+    const READINGS = 100
+    const before = hrtime()
+    for (let i = 0; i < READINGS; i++) {
+      metrics = busy(i)
+      await pass(MINUTE)
+    }
+    const each = Number(hrtime() - before) / 1e6 / READINGS
+    minute.stop()
+    _resetBackgroundContextForTest()
+    expect(lines).toHaveLength(READINGS)
+    expect(lines.at(-1)).toContain('sessions 25 (50 terminals), agents 25, workflows 0')
+    // Printed for the report of this work: the app's own part of a reading, the test's clock moves included. Electron's
+    // process list, which the app's line times with it, is not part of this.
+    process.stdout.write(`[log-minute] one reading with 25 sessions: ${each.toFixed(3)} ms (${process.platform} ${process.arch})\n`)
+    expect(each).toBeLessThan(50)
+  })
+
+  it('starts no program and no thread', () => {
+    for (const file of ['log-minute.ts', 'log-marks.ts']) {
+      const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', file), 'utf8')
+      expect(text, file).not.toMatch(/from '(node:)?(child_process|worker_threads)'|\brequire\(|\bimport\b[^\n]*\butilityProcess\b/)
+    }
   })
 })
