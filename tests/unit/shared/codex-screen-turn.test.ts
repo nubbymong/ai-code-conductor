@@ -392,6 +392,19 @@ describe('a draft after the reply, and one sent or queued mid-reply, as recorded
     expect(codexSentCount(screen, DRAFT)).toBe(1)
   })
 
+  // Codex 0.170.0 on macOS (CI run 51388657728, probe-p19-macos-latest): Enter mid-reply shows the message at once,
+  // and the edit hint under a queued one names other keys.
+  it('0.170.0: Enter mid-reply puts the message above the reply at once', () => {
+    const reply = (n: string) => plain(`  p19 line ${n} of 300: the quick brown fox jumps over the lazy dog`)
+    const screen = [reply('034'), plain(''), plain(''), plain(`${P} ${DRAFT}`), plain(''), plain(''), reply('001'), plain(''), EMPTY, at('queue-enter'), plain('  p19 probe: print the probe\'s lines'), plain(`  ${ARROW} for agents ${DOT} ? for shortcuts`)]
+    expect(codexSentCount(screen, DRAFT)).toBe(1)
+  })
+
+  it('0.170.0: a queued message counts with its own edit hint under it', () => {
+    const hint = plain(`    ${String.fromCharCode(0x21e7)}${ARROW} edit last queued message`)
+    expect(codexSentCount([line, plain(`${BULLET} Queued follow-up inputs`), plain(ITEM), hint, ...under('queue-tab')], DRAFT)).toBe(1)
+  })
+
   it('two queued messages are two, and a longer one is another text', () => {
     const queued = (rows: ScreenLine[]) => [plain(`${BULLET} Queued follow-up inputs`), ...rows, ...under('queue-tab')]
     expect(codexSentCount(queued([plain(ITEM), plain(ITEM)]), DRAFT)).toBe(2)
