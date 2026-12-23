@@ -207,3 +207,108 @@ describe('one sign-in per account, and everything an account does still works', 
     expect(JSON.parse(kept)).toMatchObject({ oauthAccount: { emailAddress: 'a@example.test' }, projects: { '/work': { hasTrustDialogAccepted: true } } })
   })
 })
+
+describe('the start removes the copies an earlier version kept', () => {
+  it('every account stays signed in across the update, the one with a session open and the closed one', async () => {
+    const open = account('a@example.test', 'tok-open')
+    const closed = account('b@example.test', 'tok-closed')
+    plantCopy(open, 'tok-open', 'a@example.test')
+    plantCopy(closed, 'tok-closed', 'b@example.test')
+    identity.captureClaudeAccount('s-open', open)
+    const before = [open, closed].map((id) => fs.readFileSync(ownCred(id), 'utf8'))
+
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 2, left: 0 })
+
+    expect([open, closed].map((id) => fs.readFileSync(ownCred(id), 'utf8'))).toEqual(before)
+    expect([signedIn(open), signedIn(closed)]).toEqual([true, true])
+    expect([profiles.readCanonicalIdentityEmail(open), profiles.readCanonicalIdentityEmail(closed)]).toEqual(['a@example.test', 'b@example.test'])
+    // The open session goes on: its rotation's backup and its exit's write no copy.
+    expect(await profiles.backupProfileHomeToCanonicalOffThread(open, { startsIcacls: () => false })).toBe('done')
+    profiles.backupProfileHomeToCanonical(open)
+    expect(tokenFiles('tok-open')).toEqual(onlyOwn(open))
+    expect(tokenFiles('tok-closed')).toEqual(onlyOwn(closed))
+  })
+
+  it('an account whose own sign-in file is gone reads signed out before and after: nothing in the app signs it in from a stored copy', () => {
+    const id = account('a@example.test', 'tok-a')
+    plantCopy(id, 'tok-only', 'a@example.test')
+    fs.rmSync(ownCred(id))
+    expect(signedIn(id)).toBe(false)
+    // The one restore the app runs puts the identity back and no sign-in.
+    expect(profiles.restoreProfileIdentityFromCanonical(id)).toBe(true)
+    expect(fs.existsSync(ownCred(id))).toBe(false)
+
+    profiles.removeStoredSignInCopies()
+    expect(signedIn(id)).toBe(false)
+    expect(tokenFiles('tok-only')).toEqual([])
+    expect(profiles.readCanonicalIdentityEmail(id)).toBe('a@example.test')
+  })
+
+  it('removes those files and nothing else, from listed accounts and from a folder no longer listed', () => {
+    const a = account('a@example.test', 'tok-a')
+    const b = account('b@example.test', 'tok-b')
+    plantCopy(a, 'tok-a')
+    const unlisted = 'profile-zzz999-abcdef'
+    plantCopy(unlisted, 'tok-gone')
+    // Not an account folder: left alone.
+    const other = path.join(profiles.getProfilesRoot(), '.owner-only-ready', 'identity')
+    fs.mkdirSync(other, { recursive: true })
+    fs.writeFileSync(path.join(other, '.credentials.json'), 'not an account')
+    // A file where the identity folder should be: nothing to remove, nothing thrown.
+    fs.writeFileSync(profiles.getAccountIdentityDir(b), 'not a folder')
+    const before = filesUnder(base)
+
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 2, left: 0 })
+
+    const after = filesUnder(base)
+    const gone = [...before.keys()].filter((k) => !after.has(k)).sort()
+    expect(gone).toEqual([a, unlisted].map((id) => `resources/account-profiles/${id}/identity/.credentials.json`).sort())
+    expect([...after.keys()].filter((k) => !before.has(k))).toEqual([])
+    for (const [k, v] of after) expect(v, k).toBe(before.get(k))
+  })
+
+  it('a copy that cannot be removed is left for the next start and stops nothing', () => {
+    const a = account('a@example.test', 'tok-a')
+    const b = account('b@example.test', 'tok-b')
+    plantCopy(a, 'tok-a')
+    plantCopy(b, 'tok-b')
+    const real = fs.rmSync.bind(fs)
+    const held = vi.spyOn(fs, 'rmSync').mockImplementation(((p: fs.PathLike, o?: fs.RmOptions) => {
+      if (String(p) === copyOf(a)) throw Object.assign(new Error('held'), { code: 'EPERM' })
+      return real(p, o)
+    }) as typeof fs.rmSync)
+
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 1 })
+    expect(fs.existsSync(copyOf(b))).toBe(false)
+    held.mockRestore()
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 0 })
+    expect(fs.existsSync(copyOf(a))).toBe(false)
+  })
+
+  it('says it in one line with counts and no path or account; with nothing to do it says nothing', () => {
+    const a = account('a@example.test', 'tok-a')
+    plantCopy(a, 'tok-a')
+    h.lines.length = 0
+    profiles.removeStoredSignInCopies()
+    expect(h.lines).toHaveLength(1)
+    expect(h.lines[0]).toContain('removed 1 ')
+    expect(h.lines[0]).not.toContain(base)
+    expect(h.lines[0]).not.toContain(a)
+    expect(h.lines[0]).not.toContain('tok-')
+    h.lines.length = 0
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 0, left: 0 })
+    expect(h.lines).toEqual([])
+  })
+
+  it('a copy an older version run afterwards makes again goes at the next start; with no accounts folder there is nothing to do', () => {
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 0, left: 0 })
+    const a = account('a@example.test', 'tok-a')
+    plantCopy(a, 'tok-a')
+    profiles.removeStoredSignInCopies()
+    plantCopy(a, 'tok-a') // the older version's next backup
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 0 })
+    // What an older version reads is there: the identity, and the account folder's own sign-in.
+    expect(emailIn(identityFile(a))).toBe('a@example.test')
+    expect(signedIn(a)).toBe(true)
+  })
+})

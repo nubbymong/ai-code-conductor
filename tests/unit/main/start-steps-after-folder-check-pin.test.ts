@@ -28,7 +28,7 @@ const callsTo = (root: Node, name: string): Node[] => nodesOf(root).filter((n) =
 
 const src = fs.readFileSync(path.join(__dirname, '../../../src/main/index.ts'), 'utf8')
 const program = parse(src, { sourceType: 'module', plugins: ['typescript'] }).program as unknown as Node
-const STEPS = ['runFirstRunCapture', 'cleanupSessionHomes', 'syncPrimaryCredentialsWithGlobal']
+const STEPS = ['runFirstRunCapture', 'cleanupSessionHomes', 'syncPrimaryCredentialsWithGlobal', 'removeStoredSignInCopies']
 
 describe('the start\'s profile steps run only after the sign-in folders are checked', () => {
   // Mutation to prove this can fail: run the steps while the call is built and hand the check a function that does nothing.

@@ -2,7 +2,8 @@
 // credential copy in the profile's identity folder is removed link-safely
 // (removeProfileIdentityCredentials): a link or junction where the app made a
 // folder is refused and nothing is removed through it; a link AT the copy is
-// removed as the link, never its target.
+// removed as the link, never its target. The start's removal of the copies
+// earlier versions kept (removeStoredSignInCopies) is held to the same.
 //
 // HOST QUARANTINE: this suite plants junctions and symbolic links in a temp
 // folder. It runs in CI and on the VM, never on the owner's workstation. [CI]
@@ -68,5 +69,41 @@ describe('removeProfileIdentityCredentials: link-safe [CI] [VM]', () => {
     expect(profiles.removeProfileIdentityCredentials(ID)).toBe(true)
     expect(() => fs.lstatSync(at)).toThrow()
     expect(fs.readFileSync(join(outside, '.credentials.json'), 'utf8')).toBe('TARGET')
+  })
+})
+
+describe('removeStoredSignInCopies: link-safe [CI] [VM]', () => {
+  it('goes through no link: a linked account folder is passed over, a linked identity folder is left and counted', () => {
+    fs.mkdirSync(join(root, ID), { recursive: true })
+    linkDir(outside, join(root, ID, 'identity'))
+    const away = join(sandbox, 'away')
+    fs.mkdirSync(join(away, 'identity'), { recursive: true })
+    fs.writeFileSync(join(away, 'identity', '.credentials.json'), 'TARGET2')
+    linkDir(away, join(root, 'profile-lnk-456'))
+
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 0, left: 1 })
+
+    expect(fs.readFileSync(join(outside, '.credentials.json'), 'utf8')).toBe('TARGET')
+    expect(fs.readFileSync(join(away, 'identity', '.credentials.json'), 'utf8')).toBe('TARGET2')
+  })
+
+  it('the account folder\'s own sign-in is never what goes: through a linked identity folder it stays, and a hard link loses only the copy\'s name', () => {
+    const own = join(root, ID, '.claude', '.credentials.json')
+    fs.mkdirSync(join(root, ID, '.claude'), { recursive: true })
+    fs.writeFileSync(own, 'OWN')
+    linkDir(join(root, ID, '.claude'), join(root, ID, 'identity'))
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 0, left: 1 })
+    expect(fs.readFileSync(own, 'utf8')).toBe('OWN')
+
+    const two = 'profile-lnk-789'
+    const ownTwo = join(root, two, '.claude', '.credentials.json')
+    const copyTwo = join(root, two, 'identity', '.credentials.json')
+    fs.mkdirSync(join(root, two, '.claude'), { recursive: true })
+    fs.mkdirSync(join(root, two, 'identity'), { recursive: true })
+    fs.writeFileSync(ownTwo, 'OWN2')
+    fs.linkSync(ownTwo, copyTwo)
+    expect(profiles.removeStoredSignInCopies()).toEqual({ removed: 1, left: 1 })
+    expect(fs.readFileSync(ownTwo, 'utf8')).toBe('OWN2')
+    expect(fs.existsSync(copyTwo)).toBe(false)
   })
 })
