@@ -93,7 +93,7 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, removeStoredSignInCopies, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
@@ -1103,6 +1103,8 @@ if (!gotTheLock) {
       // launch (a prior session rotated the primary account's OAuth token, leaving
       // external `claude -p` on a dead refresh token). Freshest-wins + email-guarded.
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
+      // Each account keeps one copy of its sign-in: the ones earlier versions kept beside them go.
+      try { removeStoredSignInCopies() } catch (e) { logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`) }
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)

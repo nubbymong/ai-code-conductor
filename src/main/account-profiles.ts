@@ -4102,15 +4102,17 @@ export function restoreProfileIdentityFromCanonical(id: string): boolean {
   return true
 }
 
-/** Remove the credential copy in a profile's canonical identity folder
- *  (`<profile>/identity/.credentials.json`), after a sign-out of the profile
- *  ran (WP2 PR 4): a signed-out account keeps no copy of its tokens. The rest
- *  of the identity (its `.claude.json`) stays, so the account's name and email
- *  still show. Link-safe, as restoreProfileIdentityFromCanonical is: the
- *  profile folder and the identity folder are app-created, so a link or
- *  junction at either is refused and nothing is removed; a link AT the file
- *  is removed as the link, never its target. True when no copy is left. */
-export function removeProfileIdentityCredentials(id: string): boolean {
+/** Remove the sign-in copy an earlier version kept in a profile's identity
+ *  folder (`<profile>/identity/.credentials.json`): after a sign-out of the
+ *  profile ran (WP2 PR 4), and for every account at start
+ *  (removeStoredSignInCopies). The rest of the identity (its `.claude.json`)
+ *  stays, so the account's name and email still show. Link-safe, as
+ *  restoreProfileIdentityFromCanonical is: the profile folder and the identity
+ *  folder are app-created, so a link or junction at either is refused and
+ *  nothing is removed; a link AT the file is removed as the link, never its
+ *  target. True when no copy is left. `quiet`: no line of its own (the caller
+ *  says one for all). */
+export function removeProfileIdentityCredentials(id: string, opts?: { quiet?: boolean }): boolean {
   if (!isValidProfileId(id)) return false
   const home = getProfileConfigDir(id)
   const idDir = getAccountIdentityDir(id)
@@ -4118,7 +4120,7 @@ export function removeProfileIdentityCredentials(id: string): boolean {
     let st: fs.Stats
     try { st = fs.lstatSync(dir) } catch { return true } // absent: no copy to remove
     if (st.isSymbolicLink() || !st.isDirectory()) {
-      logWarn(`[profiles] ${id}: the identity folder is not a plain folder; its credential copy was left in place`)
+      if (!opts?.quiet) logWarn(`[profiles] ${id}: the identity folder is not a plain folder; its credential copy was left in place`)
       return false
     }
   }
@@ -4127,8 +4129,33 @@ export function removeProfileIdentityCredentials(id: string): boolean {
   try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ }
   let left = false
   try { fs.lstatSync(cred); left = true } catch { left = false }
-  if (left) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
+  if (left && !opts?.quiet) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
   return !left
+}
+
+/** At start, after the folder checks: the sign-in copies earlier versions kept
+ *  in the identity folders are removed. The app writes none and reads none;
+ *  Claude Code keeps each account's sign-in in the account's own folder. Every
+ *  account folder under the profiles root is looked at, listed or not (a link in
+ *  the place of one is passed over), and each removal is
+ *  removeProfileIdentityCredentials'. One that cannot be removed is tried again
+ *  at the next start. One log line, with counts only. */
+export function removeStoredSignInCopies(): { removed: number; left: number } {
+  let removed = 0
+  let left = 0
+  let entries: fs.Dirent[] = []
+  try { entries = fs.readdirSync(getProfilesRoot(), { withFileTypes: true }) } catch { /* no accounts folder yet */ }
+  for (const e of entries) {
+    if (!e.isDirectory() || !isValidProfileId(e.name)) continue
+    try { fs.lstatSync(path.join(getAccountIdentityDir(e.name), '.credentials.json')) } catch { continue }
+    if (removeProfileIdentityCredentials(e.name, { quiet: true })) removed++
+    else left++
+  }
+  if (removed > 0 || left > 0) {
+    const log = left > 0 ? logWarn : logInfo
+    log(`[profiles] removed ${removed} stored sign-in copies the app no longer keeps; ${left} could not be removed and will be tried at the next start`)
+  }
+  return { removed, left }
 }
 
 /** Snapshot a profile's CURRENT per-account-home identity into its canonical
