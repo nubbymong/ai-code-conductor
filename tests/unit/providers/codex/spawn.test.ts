@@ -533,6 +533,11 @@ describe('CodexProvider', () => {
       expect(codexCmdExeTarget('C:\\a\\codex.cmd', [], { COMSPEC: 'C:\\WINDOWS\\system32\\cmd.exe', SystemRoot: 'C:\\Windows' }).cmd).toBe('C:\\WINDOWS\\system32\\cmd.exe')
     })
 
+    // The loop above only holds the app and the list to the same answer: this holds that such a computer gets a line.
+    it('names cmd.exe by a whole Windows path where SystemRoot is written with a forward slash', () => {
+      expect(codexCmdExeTarget('C:\\a\\codex.cmd', [], { SystemRoot: 'C:/Windows' }).cmd).toBe('C:\\Windows\\System32\\cmd.exe')
+    })
+
     it('keeps a shim path with spaces and parentheses intact (the /s form strips only the outer pair of quotes)', () => {
       expect(codexCmdExeTarget('C:\\Program Files (x86)\\nodejs\\codex.cmd', ['--sandbox', 'read-only'], winEnv).commandLine)
         .toBe('/d /v:off /s /c ""C:\\Program Files (x86)\\nodejs\\codex.cmd" --sandbox read-only"')
