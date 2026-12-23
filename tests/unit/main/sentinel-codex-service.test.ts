@@ -180,9 +180,14 @@ const spawnClaudeHeadless = vi.fn(async (args: string[], _t?: number, _stdin?: s
   return { code: 0, stdout: JSON.stringify({ type: 'result', result: claude.answer ?? JSON.stringify({ breakingChanges: [] }) }), stderr: '' }
 })
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: (...a: unknown[]) => spawnClaudeHeadless(...(a as [string[], number, string])) }))
-/** The model-list article's read; `p` holds it until released. */
-const articleHold = vi.hoisted(() => ({ p: null as null | Promise<void> }))
-vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({ fetchArticleModelIds: async () => { if (articleHold.p) await articleHold.p; return null } }))
+/** The model list page's read; `p` holds it until released, and `unread` makes it one that could not be read (else it lists the shipped copy's models). */
+const articleHold = vi.hoisted(() => ({ p: null as null | Promise<void>, unread: false }))
+vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({
+  fetchArticleModelIds: async () => {
+    if (articleHold.p) await articleHold.p
+    return articleHold.unread ? null : (await import('../../../resources/claude-code-model-configuration.json')).default.models.map((m) => m.id)
+  },
+}))
 const fetchChangelog = vi.fn(async () => null as string | null)
 vi.mock('../../../src/main/sentinel/sentinel-changelog', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/sentinel-changelog')>()),
@@ -231,6 +236,7 @@ beforeEach(() => {
   review.answer = null
   review.hold = null
   articleHold.p = null
+  articleHold.unread = false
   settings.value = null
   settings.onRead = null
   spawnClaudeHeadless.mockClear()
@@ -1055,6 +1061,24 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
       expect(snap(s).harnesses?.claude).toEqual(before)
     })
   }
+
+  // #844: one rule for both assistants' Models check.
+  it('a model list that could not be read is said on that assistant\'s record, with no figures, until a read works', async () => {
+    articleHold.unread = true
+    svc.catalogue = { ok: false, code: 'failed', detail: 'exit 2' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.155.1' })
+    await s.sentinelStartupCheck()
+    for (const h of ['claude', 'codex'] as const) {
+      expect(snap(s).harnesses?.[h], h).toMatchObject({ modelsFound: null, modelsKnown: null, modelsUnread: true })
+    }
+    articleHold.unread = false
+    svc.catalogue = liveList('0.155.1', V0153.filter((id) => id !== 'gpt-5.2'))
+    await s.sentinelRerun()
+    for (const h of ['claude', 'codex'] as const) {
+      expect(snap(s).harnesses?.[h]?.modelsUnread, h).toBeFalsy()
+      expect(snap(s).harnesses?.[h]?.modelsFound, h).toBeGreaterThan(0)
+    }
+  })
 
   it('after a check: what is installed, the newest tested, the Version word, the model figures, when, and not running', async () => {
     claudeUpdateNotes()

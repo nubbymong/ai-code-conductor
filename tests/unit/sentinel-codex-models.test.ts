@@ -11,7 +11,6 @@ import { describe, it, expect } from 'vitest'
 import {
   codexModelCoverageFindings,
   CODEX_EXPECTED_MODEL_SET,
-  FIXTURE_STALE_DAYS,
   staleCodexModelFindingIds,
 } from '../../src/main/sentinel/sentinel-models'
 import type { FindingStatus } from '../../src/shared/sentinel-types'
@@ -85,13 +84,9 @@ describe('Sentinel Codex model coverage (row 39)', () => {
     }
   })
 
-  it('says when the shipped list is older than the stale limit, and only then', () => {
-    const at = (days: number) => new Date(NOW - days * DAY).toISOString().slice(0, 10)
-    expect(codexModelCoverageFindings(reg, listOf(CODEX_IDS, at(FIXTURE_STALE_DAYS)), NOW)).toEqual([])
-    const f = codexModelCoverageFindings(reg, listOf(CODEX_IDS, at(FIXTURE_STALE_DAYS + 1)), NOW)
-    expect(f).toHaveLength(1)
-    expect(f[0]).toMatchObject({ id: `models:codex-list-stale:${at(FIXTURE_STALE_DAYS + 1)}`, kind: 'info', severity: 'info' })
-    expect(f[0].title).toBe('The Codex model list has not been re-checked in a while')
+  // #844: as the Claude half, no build says how old its shipped list is.
+  it('a shipped list read long ago raises no notice about its age', () => {
+    expect(codexModelCoverageFindings(reg, listOf(CODEX_IDS, new Date(NOW - 400 * DAY).toISOString().slice(0, 10)), NOW)).toEqual([])
   })
 })
 
@@ -138,12 +133,6 @@ describe('Sentinel Codex model coverage against the installed CLI (row 39, P3.9)
       const g = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, { ...live('0.177.4', ['-bad']), accountReadAt: none })
       expect(g[0].evidence).not.toContain('signed-in')
     }
-  })
-
-  it('a live read has just answered first-hand: a stale shipped list is not said', () => {
-    const stale = listOf(CODEX_IDS, new Date(NOW - (FIXTURE_STALE_DAYS + 30) * DAY).toISOString().slice(0, 10))
-    expect(codexModelCoverageFindings(reg, stale, NOW).map((x) => x.id)).toEqual([`models:codex-list-stale:${stale.fetchedAt}`])
-    expect(codexModelCoverageFindings(reg, stale, NOW, live('0.155.1', CODEX_IDS))).toEqual([])
   })
 
   it('no live list, or an empty one, falls back to the shipped list (fail closed, never "Codex lists nothing")', () => {
@@ -219,12 +208,6 @@ describe('closing Codex model findings the check no longer stands behind (O8)', 
     const unreadable = codexModelCoverageFindings(reg, empty, NOW)
     expect(unreadable.map((f) => f.id)).toEqual(['models:codex-list-unreadable'])
     expect(stale(findings, reg, unreadable, empty, null)).toEqual(['models:codex-check-failed'])
-  })
-
-  it('codex-list-stale closes once the shipped list has another date, and not before', () => {
-    const old = open('models:codex-list-stale:2026-05-01')
-    const same = open(`models:codex-list-stale:${CODEX_EXPECTED_MODEL_SET.fetchedAt}`)
-    expect(stale([old, same], reg, [], CODEX_EXPECTED_MODEL_SET, null)).toEqual([old.id])
   })
 
   it('names open Codex model findings only: Claude ones, muted and dismissed ones are never named', () => {
