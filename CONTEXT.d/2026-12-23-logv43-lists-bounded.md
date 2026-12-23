@@ -1,4 +1,4 @@
-# The log's list rule has one bound for a whole text (#849)
+## 2026-12-23 -- LOGV43: the log's list rule has one bound for a whole text (#849)
 
 - `src/main/log-clean.ts`: the rule for a list or an object under a secret's name is now two small readers and a loop
   instead of one pattern. What it takes out is the same. New is `UNCLOSED_MAX`: the text read behind brackets that are
