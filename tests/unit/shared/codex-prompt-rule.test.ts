@@ -182,3 +182,48 @@ describe('#880: Codex\'s own start screen is not a prompt yet', () => {
     expect(readCodexScreen(frame(rows)).screen).toBe('ready')
   })
 })
+
+// Codex centres its confirmation popups on the whole window, over the prompt
+// and its footer (app/owned_transcript.rs paint_centered_dialog). The rows are
+// Codex's own snapshots of them.
+describe('#880: a centred dialog is a question', () => {
+  const ESC = `enter select ${DOT} esc back`
+  const DIALOGS: ReadonlyArray<[string, string[]]> = [
+    ['resume a paused goal', ['  Resume paused goal?', '  Goal: Keep improving the bare goal command until it feels calm and', '  useful.', '', `${GLYPH} 1. Resume goal   Mark it active and continue when idle`, '  2. Leave paused  Keep it paused; use /goal resume later', '', `  ${ESC}`]],
+    ['replace a goal', ['  Replace goal?', '  New objective: New goal', '', `${GLYPH} 1. Replace current goal  Set the new objective and start it now`, '  2. Cancel                Keep the current goal', '', `  ${ESC}`]],
+    ['stop and retry, the second choice marked', ['  Stop this attempt and retry?', '', '  This will stop the current attempt and retry in a new thread. Any', '  file changes or other actions already taken will remain.', '', '  1. Keep waiting', `${GLYPH} 2. Stop and retry`]],
+  ]
+  /** The window at `cols`, the dialog over it where Codex centres one. */
+  const window = (cols: number, dialog: string[]): ScreenLine[] => {
+    const rows = Array.from({ length: 30 }, () => '')
+    rows[2] = '\u2022 p11 ok'
+    rows[26] = `${GLYPH} Ask Codex to do anything`
+    rows[28] = FOOTER
+    const width = Math.max(Math.min(cols - 4, 72), Math.min(cols, 8))
+    const x = (cols - width) >> 1
+    dialog.forEach((t, k) => {
+      const y = 8 + k
+      rows[y] = rows[y].padEnd(x).slice(0, x) + t.padEnd(width).slice(0, width) + rows[y].slice(x + width)
+    })
+    return rows.map((r) => r.replace(/ +$/, '')).map((text) => ({ text, typed: text.startsWith(`${GLYPH} Ask Codex`) ? GLYPH : text, width: cols, end: text.length || undefined }))
+  }
+
+  describe.each(DIALOGS)('%s', (_name, rows) => {
+    it.each([40, 80, 120, 245])('at %i columns: blocked, a question, and nothing is confirmed in it', (cols) => {
+      const lines = window(cols, rows)
+      expect(readCodexScreen(lines).screen).toBe('blocked')
+      expect(codexQuestionReading(lines)).toEqual({ shows: 'question', unhooked: true })
+      expect(codexComposerDraft(lines)).toBeNull()
+    })
+  })
+
+  it.each<[string, string[]]>([
+    ['a numbered list in a reply', ['\u2022 Two ways:', '  1. Resume goal', '  2. Leave paused']],
+    ['the user\'s own numbered message', [`${GLYPH} 1. do this`, '  2. then that']],
+    ['one marked number alone', [`    ${GLYPH} 1. Resume goal`, '', '    nothing beside it']],
+  ])('%s does not count', (_name, said) => {
+    const lines = [...said, '', `${GLYPH} Ask Codex to do anything`, '', FOOTER].map((text): ScreenLine => ({ text, typed: text.startsWith(`${GLYPH} Ask Codex`) ? GLYPH : text, width: 80, end: text.length || undefined }))
+    expect(readCodexScreen(lines).screen).toBe('ready')
+    expect(codexQuestionReading(lines).shows).toBe('none')
+  })
+})
