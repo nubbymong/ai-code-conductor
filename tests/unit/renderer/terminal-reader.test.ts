@@ -297,6 +297,32 @@ describe('the reader draws what the terminal held', () => {
     }, 60_000)
   }
 
+  it('a size sent before the copy\'s end has come, with nothing printed since: the console\'s paint that follows is drawn as the live terminal drew it', async () => {
+    const rec = RECORDED_RESIZES[0]
+    const [cols, rows] = rec.start.split('x').map(Number)
+    const t = tab({ cols, rows, aligns: true })
+    let text = ''
+    for (let n = rec.firstLine - 900; n < rec.firstLine; n++) text += `long ${n} ${'y'.repeat(250)}\r\n`
+    t.print(text)
+    let answered = false
+    for (const ev of rec.events) {
+      if (ev.write !== undefined) t.print(expandRuns(ev.write))
+      else if (ev.resize) {
+        const [c, r] = ev.resize.split('x').map(Number)
+        if (!answered) { t.state.held = true; await t.scrollUp(0) }
+        await t.resize(c, r)
+        // The answer comes after the size, before the console has painted at it.
+        if (!answered) { answered = true; t.deliver(); t.state.held = false }
+      }
+    }
+    await until(() => t.reader.shown() !== null)
+    const shown = t.reader.shown() as unknown as Terminal
+    await parsed(shown)
+    await parsed(t.standard)
+    equalToStandard(shown, t.standard)
+    t.release()
+  }, 60_000)
+
   it('an alternate screen in the middle leaves nothing of its own', async () => {
     const t = tab()
     t.print(numbered(1, 700))
