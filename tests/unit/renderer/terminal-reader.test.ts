@@ -736,6 +736,31 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     t.release()
   }, 60_000)
 
+  it('a whole copy that no longer reaches further back leaves the newest part, and the line on view, where they are', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t, 1, 6000)
+    const part = await t.open()
+    expect(t.state.boxes[0].whole).toBe(false)
+    // Hours of one working row: the copy's bound now starts after the newest part's first line.
+    const redraws = working(2000)
+    for (let i = 0; i < 100; i++) t.print(redraws)
+    await parsed(part)
+    part.scrollToLine(0)
+    const held = [viewRows(part), part.buffer.normal.length]
+    t.reader.scrolled()
+    // (One of the two readers goes: which one is the finding.)
+    await until(() => t.made.length === 2 && t.made.some((m) => m.disposed))
+    expect(t.state.asked).toEqual([false, true])
+    expect(t.reader.shown()).toBe(part as never)
+    expect([viewRows(part), part.buffer.normal.length]).toEqual(held)
+    // Earlier output is gone, so its top offers the conversation; nothing further back can come, so it asks no more.
+    expect(t.reader.atRow()).toBe(true)
+    t.reader.scrolled()
+    await tick()
+    expect(t.state.asked).toHaveLength(2)
+    t.release()
+  }, 120_000)
+
   it('the box is laid in a turn of its own, after what came is drawn', async () => {
     const t = tab()
     for (let at = 1; at < 4000; at += 100) t.print(numbered(at, at + 99, 60))
