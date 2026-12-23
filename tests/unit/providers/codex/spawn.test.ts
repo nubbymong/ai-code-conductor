@@ -349,6 +349,56 @@ describe('CodexProvider', () => {
       }
     })
 
+    // One function for both programs, for a login shell outside the sh family.
+    const pathSays = (value: string): string => `__CCC_LOGIN_PATH_BEGIN__${value}__CCC_LOGIN_PATH_END__`
+
+    it('the resume list\'s node is the first on the PATH fish builds, not the one a plain `which` names', async () => {
+      const { _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { promises } = await import('fs')
+      const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => { if (p === '/nvm/bin/node' || p === '/usr/bin/node') return { isFile: () => true }; throw missing() }) as never)
+      const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+      shellAnswers((done) => done(null, '/usr/bin/node\n', ''))
+      await interactiveAnswers(pathSays('/nvm/bin:/usr/bin'))
+      try {
+        await warmNodeExeOnPosix({ platform: 'linux', env: { ...SHELL_ENV, SHELL: '/usr/bin/fish' } })
+        expect(resolveNodeExe()).toBe('/nvm/bin/node')
+      } finally {
+        _resetKeptLoginShellPathForTest()
+        stat.mockRestore()
+        access.mockRestore()
+      }
+    })
+
+    it('a PATH question that got no answer asks no `which` after it', async () => {
+      const asked: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        asked.push(args[2])
+        setImmediate(() => done(Object.assign(new Error('ended'), { code: null, killed: true, signal: 'SIGKILL' }) as never, '', ''))
+        return { stdin: { end: () => {} } }
+      }) as never)
+      expect(await resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/nu' } })).toBeNull()
+      expect(asked).toHaveLength(1)
+    })
+
+    it('a `which` that never answers is given up at the limit, and its shell killed with SIGKILL', async () => {
+      const killed: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        if (!args[2].startsWith('which ')) queueMicrotask(() => done(null, pathSays('/ccc-none'), ''))
+        return { stdin: { end: () => {} }, kill: (signal: string) => { killed.push(signal); return true } }
+      }) as never)
+      vi.useFakeTimers()
+      try {
+        let found: unknown = 'still waiting'
+        void resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/nu' } }).then((value) => { found = value })
+        await vi.advanceTimersByTimeAsync(10_000)
+        expect(found).toBeNull()
+        expect(killed).toEqual(['SIGKILL'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('is null when the shell finds none, prints no absolute path, or fails', async () => {
       shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '', ''))
       expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toBeNull()
