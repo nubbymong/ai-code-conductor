@@ -26,7 +26,7 @@ export { codexWindowsSandboxChoice, codexWindowsSandboxArgs } from './session-fl
 import { logInfo, logWarn } from '../../debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from '../../script-deploy'
 import { checkDeployedScript, scriptFolderRefusal } from '../../script-folders'
-import { defaultLoginShell, findOnPosixPath, findOnPosixPathAsync, keptLoginShellPath, loginShellPathAsync, loginShellRun, loginShellWithOwnPath } from '../../login-shell'
+import { defaultLoginShell, findInLoginShell, findOnPosixPath, findOnPosixPathAsync, isShFamilyShell, keptLoginShellPath, loginShellPathAsync, loginShellRun } from '../../login-shell'
 import { oneFileCannotBeRead, pathWalkDeadline, sharedFileLook, type PathWalkDeadline } from '../../windows-programs'
 
 /** The two forms a Codex install puts on PATH on Windows: `listed`, the ones
@@ -90,8 +90,8 @@ function posixCodexKey(run: { file: string; env: NodeJS.ProcessEnv }): string {
 
 /** The kept answer for this lookup's login shell and PATH, or null. */
 function keptPosixCodexAnswer(lookup: CodexBinaryLookup): { cmd: string; args: string[] } | null {
-  const run = codexLoginShellQuestion(lookup)
-  return keptPosixCodex && keptPosixCodex.key === posixCodexKey(run) ? keptPosixCodex.found : null
+  const asked = codexLookupShell(lookup)
+  return keptPosixCodex && keptPosixCodex.key === posixCodexKey(asked) ? keptPosixCodex.found : null
 }
 
 /** What one look at a candidate found: a regular file, nothing there, or a
@@ -172,54 +172,43 @@ export function resolveCodexBinary(lookup: CodexBinaryLookup = {}): { cmd: strin
   return null
 }
 
-/** How the login shell is asked where the program is, on macOS and Linux:
- *  the user's login shell (login-shell.ts defaultLoginShell, read from the
- *  lookup's environment), started itself with an argument list, in the home
- *  folder, with that environment (login-shell.ts loginShellRun). One form
- *  for the lookup made in place and the one made off the main thread. */
-function codexLoginShellQuestion(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> }): ReturnType<typeof loginShellRun> {
+/** The login shell a lookup asks on macOS and Linux, and the environment it
+ *  is started with: the user's own (login-shell.ts defaultLoginShell, read
+ *  from the lookup's environment). Also what an answer is kept under. */
+function codexLookupShell(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> }): { file: string; env: NodeJS.ProcessEnv } {
   const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
-  return loginShellRun(defaultLoginShell(env, lookup.platform ?? os.platform()), 'which codex', env)
+  return { file: defaultLoginShell(env, lookup.platform ?? os.platform()), env }
 }
 
-/** What the login shell's answer to `which codex` names: the last line that
- *  is an absolute path, or null. One reading for the lookup made in place
- *  and the one made off the main thread. */
-function codexFromLoginShell(out: string): { cmd: string; args: string[] } | null {
-  const resolved = out.trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop()
-  return resolved ? { cmd: resolved, args: [] } : null
-}
-
-/** macOS and Linux: codex in a PATH a login shell gave, or null. */
-async function codexOnPath(pathValue: string | null): Promise<{ cmd: string; args: string[] } | null> {
-  const cmd = pathValue ? await findOnPosixPathAsync('codex', pathValue) : null
-  return cmd ? { cmd, args: [] } : null
-}
-
-/** macOS and Linux: codex on the PATH the user's login shell builds, when that
- *  shell is outside the sh family (login-shell.ts loginShellPathAsync: fish as
- *  an interactive shell first). The order the Claude Code check has: that PATH
- *  first, since a plain `which` in fish misses what its interactive setup
- *  adds, nvm.fish among it, and can name another install. Null for an
- *  sh-family shell. */
-async function codexOnOwnShellPath(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Promise<{ cmd: string; args: string[] } | null> {
-  const own = loginShellWithOwnPath(env, platform)
-  return own ? codexOnPath(await loginShellPathAsync(own, env)) : null
-}
-
-/** macOS and Linux: codex as the login shell's `which` names it; else on the
- *  PATH a login shell gave (login-shell.ts keptLoginShellPath). Null when
- *  neither has one; rejects when the shell cannot be started at all. */
-function codexAsWhichNames(run: ReturnType<typeof loginShellRun>): Promise<{ cmd: string; args: string[] } | null> {
+/** What a login shell outside the sh family names for `program` with its own
+ *  `which`: the last line that is an absolute path, or null. Rejects when the
+ *  shell cannot be started at all. */
+function whichInLoginShell(shell: string, env: NodeJS.ProcessEnv, program: string): Promise<string | null> {
   return new Promise((resolve) => {
+    const run = loginShellRun(shell, `which ${program}`, env)
     const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
-      let named: { cmd: string; args: string[] } | null = null
-      try { named = err ? null : codexFromLoginShell(String(stdout ?? '')) } catch { /* no answer */ }
-      if (named) resolve(named)
-      else void codexOnPath(keptLoginShellPath()).then(resolve, () => resolve(null))
+      let named: string | undefined
+      try { named = err ? undefined : String(stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop() } catch { /* no answer */ }
+      resolve(named ?? null)
     })
     try { child?.stdin?.end() } catch { /* already closed */ }
   })
+}
+
+/** macOS and Linux: codex for the login shell `shell`, or null. A sh-family
+ *  one is asked by login-shell.ts findInLoginShell (once more as an
+ *  interactive shell when the plain one names none). Another is asked for the
+ *  PATH it builds (fish as an interactive shell first), then its `which`: the
+ *  order the Claude Code check has, since a plain `which` in fish misses what
+ *  its interactive setup adds, nvm.fish among it, and can name another
+ *  install. Else codex on the PATH a login shell gave earlier. */
+async function codexForLoginShell(shell: string, env: NodeJS.ProcessEnv): Promise<{ cmd: string; args: string[] } | null> {
+  const onPath = async (value: string | null): Promise<string | null> => (value ? findOnPosixPathAsync('codex', value) : null)
+  const named = isShFamilyShell(shell)
+    ? (await findInLoginShell(shell, env, ['codex'])).files[0]
+    : await onPath(await loginShellPathAsync(shell, env)) ?? await whichInLoginShell(shell, env, 'codex')
+  const cmd = named ?? await onPath(keptLoginShellPath())
+  return cmd ? { cmd, args: [] } : null
 }
 
 export interface CodexBinaryLookupAsync {
@@ -256,10 +245,10 @@ export interface CodexBinaryLookupAsync {
 export async function resolveCodexBinaryAsync(lookup: CodexBinaryLookupAsync = {}): Promise<{ cmd: string; args: string[] } | null> {
   if ((lookup.platform ?? os.platform()) !== 'win32') {
     try {
-      const run = codexLoginShellQuestion(lookup)
-      const found = await codexOnOwnShellPath(run.env, lookup.platform ?? os.platform()) ?? await codexAsWhichNames(run)
+      const asked = codexLookupShell(lookup)
+      const found = await codexForLoginShell(asked.file, asked.env)
       // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
-      keptPosixCodex = { key: posixCodexKey(run), found }
+      keptPosixCodex = { key: posixCodexKey(asked), found }
       return found
     } catch {
       return null
@@ -441,22 +430,16 @@ export function warmNodeExeOnPosix(lookup: { platform?: NodeJS.Platform; env?: R
   const platform = lookup.platform ?? os.platform()
   if (platform === 'win32' || cachedNodeExe) return Promise.resolve()
   if (nodeWarming) return nodeWarming
-  const warming: Promise<void> = new Promise<void>((resolve) => {
-    try {
-      const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
-      const run = loginShellRun(defaultLoginShell(env, platform), 'which node', env)
-      const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
-        try {
-          const resolved = err ? undefined : String(stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop()
-          if (resolved) cachedNodeExe = resolved
-        } catch { /* no answer */ }
-        resolve()
-      })
-      try { child?.stdin?.end() } catch { /* already closed */ }
-    } catch {
-      resolve()
-    }
-  }).finally(() => { if (nodeWarming === warming) nodeWarming = null })
+  const warming: Promise<void> = (async () => {
+    const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
+    const shell = defaultLoginShell(env, platform)
+    // A sh-family shell is asked once more as an interactive one when the
+    // plain one names no node (login-shell.ts findInLoginShell).
+    const named = isShFamilyShell(shell)
+      ? (await findInLoginShell(shell, env, ['node'])).files[0]
+      : await whichInLoginShell(shell, env, 'node')
+    if (named) cachedNodeExe = named
+  })().catch(() => { /* no answer */ }).finally(() => { if (nodeWarming === warming) nodeWarming = null })
   nodeWarming = warming
   return warming
 }

@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
+/** What a sh-family login shell prints for a lookup's question: the program
+ *  `command -v` found and its PATH, between the markers. */
+const shellSays = vi.hoisted(() => (found: string, pathValue = ''): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT__${pathValue}__CCC_LOGIN_PATH_END__`)
+
 // Mock os and child_process so resolveCodexBinary is fully deterministic on CI.
 vi.mock('os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('os')>()
@@ -18,7 +22,7 @@ vi.mock('child_process', async (importOriginal) => {
     // shell is ever started here, so it gets no answer.
     spawn: vi.fn(() => { throw new Error('no real process in this test') }),
     execFile: vi.fn((_file: string, _args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
-      cb(null, '/mock/path/codex\n', '')
+      cb(null, shellSays('/mock/path/codex'), '')
       return { stdin: { end: () => {} } }
     }),
   }
@@ -91,7 +95,7 @@ vi.mock('../../../../src/main/providers/codex/telemetry', async (importOriginal)
 })
 
 import * as osMod from 'os'
-import { execFile, execFileSync, execSync } from 'child_process'
+import { execFile, execFileSync, execSync, spawn } from 'child_process'
 import { watchAndClaimRollout } from '../../../../src/main/providers/codex/telemetry'
 import { CodexProvider, createCodexLiveUsage } from '../../../../src/main/providers/codex'
 import { resolveCodexBinary, resolveCodexBinaryAsync, resolveNodeExe, warmNodeExeOnPosix, __resetNodeExeCache, codexCmdExeTarget, getCodexResumePickerPath } from '../../../../src/main/providers/codex/spawn'
@@ -150,7 +154,7 @@ describe('CodexProvider', () => {
    *  shell names /mock/path/codex. */
   const shellNamesMockCodex = (): void => {
     vi.mocked(execFile).mockImplementation(((_file: string, _args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
-      cb(null, '/mock/path/codex\n', '')
+      cb(null, shellSays('/mock/path/codex'), '')
       return { stdin: { end: () => {} } }
     }) as never)
   }
@@ -231,8 +235,9 @@ describe('CodexProvider', () => {
       return { asked, ended }
     }
 
-    it('asks the login shell where it is and takes the last absolute path it prints, with nothing asked in place', async () => {
-      const { asked, ended } = shellAnswers((done) => done(null, 'a line a profile printed\n/usr/local/bin/codex\n', ''))
+    it('asks the login shell where it is and reads what it prints between the markers, with nothing asked in place', async () => {
+      const { loginShellFindCommand } = await import('../../../../src/main/login-shell')
+      const { asked, ended } = shellAnswers((done) => done(null, `/a/line/a/profile/printed\n${shellSays('/usr/local/bin/codex')}`, ''))
       vi.mocked(execSync).mockClear()
       vi.mocked(execFileSync).mockClear()
       // A shell at a path with a space in it is still one program name.
@@ -242,16 +247,39 @@ describe('CodexProvider', () => {
       // login shell itself, or give it another argument list. The shell
       // itself is started: its name as written, an argument list, the home
       // folder, the environment handed in.
-      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', 'which codex'], env, cwd: osMod.homedir(), timeout: 8000, shell: undefined }])
+      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', loginShellFindCommand('codex')], env, cwd: osMod.homedir(), timeout: 8000, shell: undefined }])
       // Nothing is typed into that shell: its input ends at once.
       expect(ended).toEqual(['input ended'])
       expect(execSync).not.toHaveBeenCalled()
       expect(execFileSync).not.toHaveBeenCalled()
     })
 
+    // nvm's own usual place is .zshrc or .bashrc, which a `-l -c` question
+    // does not read.
+    it('a sh-family shell that names none is asked once more as an interactive one', async () => {
+      const { loginShellFindCommand, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      const { EventEmitter } = await import('events')
+      const asked: string[][] = []
+      shellAnswers((done) => done(Object.assign(new Error('exit 1'), { code: 1 }), shellSays('', '/usr/bin'), ''))
+      vi.mocked(spawn).mockImplementationOnce(((_f: string, args: string[]) => {
+        asked.push(args)
+        const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+        const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+        queueMicrotask(() => { stdout.emit('data', shellSays('/ccc-none/nvm/bin/codex', '/ccc-none/nvm/bin')); child.emit('exit'); child.emit('close') })
+        return child
+      }) as never)
+      try {
+        expect(await resolveCodexBinaryAsync({ env: SHELL_ENV })).toEqual({ cmd: '/ccc-none/nvm/bin/codex', args: [] })
+        expect(asked).toEqual([['-l', '-i', '-c', loginShellFindCommand('codex')]])
+        expect(resolveCodexBinary({ env: SHELL_ENV })).toEqual({ cmd: '/ccc-none/nvm/bin/codex', args: [] })
+      } finally {
+        _resetKeptLoginShellPathForTest()
+      }
+    })
+
     // A fish asked `which` as a plain login shell misses what its interactive
     // setup adds (nvm.fish): the PATH the login shell gave is searched then.
-    it('when which names none, searches the PATH the login shell gave, and keeps that answer', async () => {
+    it('when the shell names none, searches the PATH a login shell gave earlier, and keeps that answer', async () => {
       const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
       const { promises } = await import('fs')
       const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
@@ -661,8 +689,8 @@ describe('CodexProvider', () => {
       // asked once off the main thread before the launch (warmNodeExeOnPosix)
       // and read by the launch.
       vi.mocked(execFile).mockImplementation(((_file: string, args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
-        if (String(args[2]).includes('which node')) cb(null, '/usr/local/bin/node\n', '')
-        else cb(null, '/mock/path/codex\n', '')
+        if (String(args[2]).includes('command -v node')) cb(null, shellSays('/usr/local/bin/node'), '')
+        else cb(null, shellSays('/mock/path/codex'), '')
         return { stdin: { end: () => {} } }
       }) as never)
       await warmNodeExeOnPosix({ platform: 'linux', env: { SHELL: '/bin/zsh', PATH: '/usr/bin', HOME: '/home/someone' } })
@@ -784,7 +812,7 @@ describe('CodexProvider', () => {
       const asked: Array<{ file: string; args: readonly string[] }> = []
       vi.mocked(execFile).mockImplementation(((file: string, args: readonly string[], _opts: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => {
         asked.push({ file, args })
-        cb(null, 'a line a profile printed\n/opt/homebrew/bin/node\n', '')
+        cb(null, `/a/line/a/profile/printed\n${shellSays('/opt/homebrew/bin/node')}`, '')
         return { stdin: { end: () => {} } }
       }) as never)
       // Before the look has an answer: the bare name, and no process started
@@ -794,7 +822,7 @@ describe('CodexProvider', () => {
       expect(execSync).not.toHaveBeenCalled()
       await warmNodeExeOnPosix({ platform: 'linux', env: { SHELL: '/opt/my shells/zsh', PATH: '/usr/bin', HOME: '/home/someone' } })
       // The shell itself is started: its name as written, an argument list.
-      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', 'which node'] }])
+      expect(asked).toEqual([{ file: '/opt/my shells/zsh', args: ['-l', '-c', (await import('../../../../src/main/login-shell')).loginShellFindCommand('node')] }])
       expect(resolveNodeExe()).toBe('/opt/homebrew/bin/node')
       // One answer kept: no question asked again.
       await warmNodeExeOnPosix({ platform: 'linux' })
