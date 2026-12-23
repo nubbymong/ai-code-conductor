@@ -261,3 +261,13 @@ describe('#880: a draft with blank lines and no footer', () => {
     expect(readCodexScreen(lines)).toMatchObject({ screen: 'ready', text: '' })
   })
 })
+
+// A goal tab whose prompt is read with no question on it answers none, so a
+// mark the user answered may clear. Codex's own report that it is asking is
+// held by the attention source, above any screen.
+describe('#880: a goal tab at its prompt answers no question', () => {
+  const goals = MARKS.filter(([name]) => name.startsWith('a goal'))
+  it.each(goals.flatMap(([name, mark]) => places(mark).map(([where, make]) => [name, where, make] as const)))('%s, %s', (_name, _where, make) => {
+    expect(codexQuestionReading(make([placeholder()]))).toEqual({ shows: 'none', composer: true })
+  })
+})
