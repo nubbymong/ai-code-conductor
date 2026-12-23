@@ -533,6 +533,21 @@ naming a tab by a short id and its config, machine and account by their names,
 never by an address, and ends with the part of the app that wrote it.
 **Open logs**, in the overlay's menu, opens its folder.
 
+Once a minute `app.log` also gets one line that starts with `[minute]`: each of
+the app's processes (main, window, `gpu` for the graphics process, and its
+background workers) with its private memory, its working set and its processor
+use since the line before; the number of sessions, agents and workflows; whether
+the window was in front, behind or hidden; after `since:`, what happened in that
+minute (a paste with its size, a compaction, a page or the canvas opened, an
+account switch, a sign-in or sign-out, the displays changing, the computer
+locked or unlocked, the window hidden or shown); and how long the reading itself
+took. On macOS and Linux private memory is given for main only; a dash stands
+for a figure that is not given. To find why memory grew, read only the
+`[minute]` lines, see which process's first figure steps up and stays up, and
+read `since:` on the lines where it steps. Each machine's session helper gets
+one line a minute too, and after a time without a link one line with what the
+helper measured meanwhile.
+
 In **Advanced**, a card's line of figures starts with **Helper**: those are
 its session helper's own. The chevron after **App**, or after a machine's
 name, reads where the CPU and memory go, once, when you press it; nothing
@@ -590,15 +605,12 @@ is short, the sections scroll under the overlay's head.
   **Not tracked** says whose it was; **Copy report** in its header copies the freezes listed), and a freeze that is slow now (20 s or
   more, or three of 5 s or more within 10 minutes) makes **Services** in the
   title bar say **Slow**, never a toast; press it to open *Freezes today*. On
-  a beta, `freeze-counts.jsonl` counts each hour's file calls by file name and drive,
-  the programs the app started, each of its processes' CPU and memory by kind,
-  and the minutes the window was hidden, unfocused and in front. *This week*,
-  under *Freezes today*, groups the last seven days by cause: how many times
-  each came and how long it held the app, **New** on a cause the week before
-  did not have, and **Copy** for the rows. A cause the version you are
-  running has had 3 times or for 60 s in the week, or a background process of
-  the app over 5 percent of a core for six hours in a row in this version,
-  makes **Services** in the title bar say **Slow**, once for each cause until
+  a beta, *This week*, under *Freezes today*, groups the last seven days by
+  cause: how many times each came and how long it held the app, **New** on a
+  cause the week before did not have, and **Copy** for the rows. A cause the
+  version you are running has had 3 times or for 60 s in the week, or a
+  background process of the app over 5 percent of a core for six hours in a
+  row (counted since the app started), makes **Services** in the title bar say **Slow**, once for each cause until
   its row in *This week* has been shown (opening **Services** in Simple does
   not show it); press it to open Advanced at *This week*, at that row, marked
   with an amber dot. Freezes of an older version are listed there and never
