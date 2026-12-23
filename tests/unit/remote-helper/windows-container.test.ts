@@ -271,9 +271,23 @@ describe('a container exec run from a Windows machine', () => {
   })
 
   it('a machine that is not Windows gets no head and no powershell: the sh exec is as it was', () => {
-    const { command, stdinHead } = hostScriptCommand('probe', SAMPLES.probe, { flavour: 'posix', container: { engine: 'docker', id: ID, sudo: 'plain' } })
-    expect(command).toBe(`docker exec -i ${ID} ${scriptCommand('probe', SAMPLES.probe)}`)
+    const { command, stdinHead } = hostScriptCommand('remove', SAMPLES.remove, { flavour: 'posix', container: { engine: 'docker', id: ID, sudo: 'plain' } })
+    expect(command).toBe(`docker exec -i ${ID} ${scriptCommand('remove', SAMPLES.remove)}`)
     expect(stdinHead).toBeUndefined()
+  })
+
+  it('but for the first contact, whose script is the first line of the exec\'s input, from a machine that is not Windows too', () => {
+    const { command, stdinHead } = hostScriptCommand('probe', SAMPLES.probe, { flavour: 'posix', container: { engine: 'docker', id: ID, sudo: 'plain' } })
+    expect(command).toBe(`docker exec -i ${ID} /bin/sh -s ${SAMPLES.probe.join(' ')}`)
+    expect(stdinHead?.toString('ascii')).toBe(`${scriptText('probe')}\n`)
+  })
+
+  it('every other script\'s command is as it was: its text in the command, nothing on the input', () => {
+    for (const [name, values] of Object.entries(SAMPLES)) {
+      if (name === 'probe') continue
+      expect(scriptCommand(name as never, values), name).toBe(`/bin/sh -c '${scriptText(name as never)}' aicc ${values.join(' ')}`)
+      expect(hostScriptCommand(name as never, values, { flavour: 'posix' }), name).toEqual({ command: scriptCommand(name as never, values), status: { kind: 'posix' } })
+    }
   })
 })
 
