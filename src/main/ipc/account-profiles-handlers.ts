@@ -387,12 +387,11 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
         logWarn(`[account-profiles] refreshIdentity for ${p.id}: ${err.message}`)
         saved = false
       }
-      // Ensure a canonical backup exists now (not just after the next restart),
-      // so a later capture/restore always has a source to restore from. Not
-      // while the identity is older than the credentials (the sign-in guard):
-      // mid-/login that is another account's token beside this account's
-      // email, which the backup's email check would let through.
-      if (!identityBehindCredentials(p.id)) backupProfileHomeToCanonical(p.id)
+      // Ensure the identity copy exists now (not just after the next restart),
+      // so a later capture/restore has an identity to put back. It holds the
+      // identity file alone, without token fields, and the backup's own email
+      // check keeps another account's out.
+      backupProfileHomeToCanonical(p.id)
     }
     return { ok: true, email: saved ? email : null, configDir: getProfileConfigDir(p.id) }
   })
