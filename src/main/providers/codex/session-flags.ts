@@ -276,7 +276,7 @@ export function codexFilesCouldMatter(co: Pick<CodexOptions, 'model' | 'reasonin
 
 /** Whether the files give a named choice its approver. Where nothing is ever asked, the key changes nothing. Where
  *  Codex's own reviewer answers, on a new conversation only: a resumed one keeps its own. Never where Codex asks the
- *  user: a later /new reads the files again, and must not take another approver than the tab's choice. */
+ *  user: the app always says itself who approves there. */
 function reviewerFromFiles(preset: CodexOptions['permissionsPreset'], files?: CodexFilesSay): boolean {
   if (files?.reviewer !== reviewerFor(preset)) return false
   return approvalFor(preset) === 'never' || (files.reviewer === 'auto_review' && !files.resumed)

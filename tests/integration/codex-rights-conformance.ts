@@ -867,7 +867,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       expect(two(await oneTurn(w, 'resume, files: resumed with both keys', { preset: 'standard', effort: 'low', resume: a.id! }))).toEqual(said('user', 'low'))
     }, CASE_MS)
 
-    it.skipIf(FILES_FROM)('#879: /new reads the files again for a key the line left out, and keeps one the line named', async () => {
+    it.skipIf(FILES_FROM)('#879: /new with and without the two keys on the line', async () => {
       for (const unkeyed of [true, false]) {
         const w = world()
         w.config(LOW_USER)
@@ -877,7 +877,7 @@ export function describeCodexRights(suite: RightsSuite): void {
           await tui.type('/new')
           await sleep(2_000)
           const after = await tui.turn()
-          record({ case: `files changed, then /new, the line ${unkeyed ? 'without' : 'with'} the keys`, ...two(after) })
+          record({ case: `/new, the line ${unkeyed ? 'without' : 'with'} the keys`, ...two(after) })
           expect(two(after)).toEqual(unkeyed ? said('auto_review', 'high') : said('user', 'low'))
         })
       }

@@ -20,10 +20,11 @@
   `--no-daemon` where the CLI's version is known to be 0.156.0 or later, so
   that it runs embedded, with the environment of its own tab.
 - Added to: 2026-12-23 (2.1.3-beta.43, #879). What a user chooses for Codex
-  lives in `config.toml`: a session's line leaves off its effort or approver
-  key where `config.toml` already says the same, and a background run uses
-  `codex exec`'s own flags where the version has them. The amendment at the
-  end is the rule.
+  lives in `config.toml`: a new session's line on this computer leaves off its
+  effort key where `config.toml` already says the same, and its approver key
+  too except on Standard, Read-only and Plan (the app always says itself who
+  approves where Codex asks you); a background run uses `codex exec`'s own
+  flags where the version has them. The amendment at the end is the rule.
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
@@ -146,8 +147,6 @@ user's file it would show in every Codex outside the app.
   and keys on the line outrank them all.
 - A resumed conversation keeps its own approver and effort over every file;
   with a model named (`-m`) the file's effort counts.
-- `/new` inside a session reads the files again for a key the line left out,
-  and keeps one the line named.
 - The interactive `codex` and `codex resume` of those two releases have no
   option for the effort or the approver.
 
@@ -156,24 +155,42 @@ warning and the line is as it was). One reader decides
 (`codexStartFilesSay`, over the settings part's TOML reader, ADR-068):
 
 - It reads the account's `config.toml` as it stands after the merge, and each
-  project `.codex/config.toml` from the start folder up to the project root. A
+  project `.codex/config.toml` from the start folder up to the project root as
+  Codex takes it (a `.git` file, or a `.git` folder that holds HEAD). A
   project's file can only keep a key on, never give one, so its trust is not
-  judged.
+  judged. It reads only where a key could be left off, and only on a local
+  drive.
 - The effort is left off where the file says the tab's effort: on a new
   conversation, and on a resume that names a model.
-- The approver is left off only where that cannot change who is asked: on a
-  choice that never asks, and on a new conversation whose choice is Codex's own
-  reviewer. Where Codex asks the user it stays on the line, because `/new`
-  reads the files again.
+- The approver is left off on a choice that never asks, and on a new
+  conversation whose choice is Codex's own reviewer. Where Codex asks the user
+  it stays on the line: the app always says itself who approves there.
 - A file that cannot be read or is not TOML, project root markers of the
   user's own, or a `profile` selector: both keys stay. So they do on the list
   of conversations, where Codex takes the chosen one's values.
-- A session on another machine is as before: its project files are not read at
-  a start, and the words of a launch may not depend on a further read there.
+- A session on another machine is as before (#889): its project files are not
+  read at a start, and the words of a launch may not depend on a further read
+  there.
+
+**Which new session on this computer still shows the warning** (0.179.0 on).
+"Says" means the account's `config.toml`, with no project file saying
+otherwise. Where the reason is Standard, Read-only or Plan, it is this: the
+app always says itself who approves where Codex asks you.
+
+| Permissions | No Effort of the tab's own | With an Effort of the tab's own |
+| --- | --- | --- |
+| Default | No warning. | Warns, until `config.toml` says that level. |
+| Standard | Warns. Only another Permissions choice takes it away. | The same. |
+| Read-only | Warns. Only another Permissions choice takes it away. | The same. |
+| Plan | Warns. Only another Permissions choice takes it away. | The same. |
+| Approve for me | Warns, until `config.toml` says `approvals_reviewer = "auto_review"`. | Warns, until it says that and that level. |
+| Auto | Warns, until `config.toml` says `approvals_reviewer = "user"`. | Warns, until it says that and that level. |
+| Unrestricted | Warns, until `config.toml` says `approvals_reviewer = "user"`. | Warns, until it says that and that level. |
 
 **Rule 4, made exact again:** a session's line may leave one of these two keys
 off by the version read; it never moves a key to another route. Background
-runs: `--no-subagents` from 0.179.0, `--effort` and `--web-search` from 0.180.0.
+runs, here and on another machine, by the version of the Codex that runs them:
+`--no-subagents` from 0.179.0, `--effort` and `--web-search` from 0.180.0.
 
 **A file of a tab's own (`--profile`), read again.** It does carry both values
 to a new conversation. The five findings: it lives in the account's folder
