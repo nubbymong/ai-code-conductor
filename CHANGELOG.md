@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
 - When your screens sleep or are unplugged, the window goes back to the screen it was on once that screen returns, where and as you left it. While that screen is still away the window stays where the system put it. Under Linux with Wayland the app cannot place its window, so it stays there.
+- From Codex 0.162.0, one notch of the mouse wheel moved a Codex session one row, where it moves a Claude Code session about three. A notch now moves both about as far as each other at the same font. If you set tui.mouse_scroll_speed to 3 to make up for the slow wheel, take that line out. Codex's other scrolling parts, such as a long prompt in its input box or a side panel, now move further for a notch than before.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

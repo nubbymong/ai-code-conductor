@@ -60,6 +60,18 @@ export interface ProviderRightPress {
   readonly pastes?: { readonly from: string; readonly platforms: readonly string[] }
 }
 
+/** #874: how far a harness's own screen moves for one wheel report, while it
+ *  tracks the mouse, and from which of its versions that number of rows holds
+ *  (not the version that first draws the screen). One rule reads it
+ *  (components/terminal/wheelReports.ts): the terminal sends as many reports as
+ *  match the rows its own scroll would move for the same event. An older
+ *  version is left to the terminal's one report; a version the app has not read
+ *  is taken to move this far. */
+export interface ProviderWheelScroll {
+  readonly rowsPerReport: number
+  readonly from: string
+}
+
 export type SetupStepKind = 'detect' | 'install' | 'auth' | 'verify'
 export interface SetupStepDescriptor {
   id: string
@@ -195,6 +207,9 @@ export interface RendererProviderDescriptor {
   /** #854: what the harness's own plain right press does (ProviderRightPress).
    *  Absent: it does neither, and the app's right click is as before. */
   readonly rightPress?: ProviderRightPress
+  /** #874: see ProviderWheelScroll. Absent: one report a wheel event, as the
+   *  terminal sends by itself. */
+  readonly wheelScroll?: ProviderWheelScroll
   /** #854 (ADR-069): the keys, held with Ctrl and in lowercase, that the harness
    *  copies on besides Ctrl+C. A copy it sends to the terminal
    *  is taken just after one (shared/program-clipboard.ts). */

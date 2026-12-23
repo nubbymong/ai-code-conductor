@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "31a22fdf13379946cc47b5df6e32a325054f1e151fa0d85566589822f9f939ba",
-  "manifestHead": "927db9734fa0bae5e78bcfc90f4a73a4f5f10d56",
+  "manifestPathDigest": "e568f3a5c8531b14478e0880e5fc45fea76b677fffd004601bc58d9db713a6fb",
+  "manifestHead": "36a551f7809f12c0ffa701d38bb6383823addf9e",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5527,6 +5527,16 @@
       "note": "the reading now lives in src/shared/codex-screen.ts (readXtermScreen, ScreenLine, XtermLike)"
     },
     {
+      "path": "src/renderer/components/terminal/wheelReports.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the one rule of the wheel, reading a package's stated rows a report; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports.test.ts",
+      "note": "P11: its header names Codex as the case that states the fact"
+    },
+    {
       "path": "src/renderer/components/tokenomics/KpiRow.tsx",
       "predicates": [
         "P11"
@@ -8456,6 +8466,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25: menus, popovers and key listeners step aside for the native panes and hear no keys from a hidden tab; the guard names Codex only for the window-level Codex introduction and onboarding pages it allows, with no legacy Codex code path (WP1.68); tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/architecture/terminal-feel.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): holds every registered assistant to an answer for the wheel, the right press and the copy keys (ADR-045); no legacy Codex code path (WP1.68); tests/unit/architecture/terminal-feel.test.ts",
+      "note": "P08: its table has a member named for the second provider"
     },
     {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
@@ -15421,6 +15442,26 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.4 (parity row 14): its existing cases are unchanged; two cases added, the Claude-only lines and pages hidden while Claude Code is off and in a run that goes on with Codex only (WP1.2); tests/unit/renderer/whatsnew-showcase.test.tsx; WP2 PR 3 P3.10: the Watchdog is told for both providers and shows with Claude Code off (WP1.2); tests/unit/renderer/whatsnew-showcase.test.tsx; WP2 PR 4 P4.1 and P4.3 (rows 51, 53; 0014a464): the Agent Canvas and Ask Conductor pages and lines show with Claude Code off; the Insights point keeps its flag (WP1.2); tests/unit/renderer/whatsnew-showcase.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac, 103a5b7b): no Beta tag or badge; the heading with both on (WP1.21); tests/unit/renderer/whatsnew-showcase.test.tsx; 2.1.1-beta.3 What's New showcase (O1/O2/O3): rewritten for the anchor rule with the cohort matrix, a frozen tag table and a drift guard; it gains P04 from a check that no 2.1.1 line or page names the computer's own Codex folder (WP1.35); tests/unit/renderer/whatsnew-showcase.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/wheel-reports-xterm.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the rule through the real xterm, every other tab given what a terminal with no handler is given; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports-xterm.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/wheel-reports.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the reports one wheel event is worth; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports.test.ts",
       "note": ""
     },
     {
