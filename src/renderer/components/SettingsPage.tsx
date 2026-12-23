@@ -30,7 +30,7 @@ import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
-import { usesClaude, usesCodex } from '../onboarding/provider-choice'
+import { usesClaude, usesCodex, harnessesInUse } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
 import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
@@ -118,10 +118,15 @@ const TABS: { id: SettingsTab; label: string }[] = [
 ]
 
 /** #875: under a Terminal switch, which assistants it reaches, from their
- *  packages' own answers; nothing where it reaches every one. */
+ *  packages' own answers. Shown only where an assistant in use is not reached
+ *  (harnessesInUse, by the settings' own rule). */
 function TerminalReach({ setting }: { setting: AssistantTerminalSetting }) {
-  const line = terminalSettingReach(listRendererProviders().map((d) => ({ name: PROVIDER_NAMES[d.id] ?? d.shortName, answer: d.terminalSettings[setting] })))
-  return line ? <span className="block text-[10px] text-[var(--text-muted)]" data-testid={`terminal-reach-${setting}`}>{line}</span> : null
+  // One string, so the store hands back the same value until the choice changes.
+  const inUse = useSettingsStore((s) => harnessesInUse(s.settings).join(' ')).split(' ')
+  const assistants = listRendererProviders()
+  if (!assistants.some((d) => inUse.includes(d.id) && d.terminalSettings[setting] !== true)) return null
+  const line = terminalSettingReach(assistants.map((d) => ({ name: PROVIDER_NAMES[d.id] ?? d.shortName, answer: d.terminalSettings[setting] })))
+  return <span className="block text-[10px] text-[var(--text-muted)]" data-testid={`terminal-reach-${setting}`}>{line}</span>
 }
 
 /** With Codex in use, or a Codex session in front: these settings apply to it

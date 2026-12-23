@@ -92,7 +92,8 @@ its work through the app's own modules rather than its package.
   session's start or screen, and `EVERY_TERMINAL_SETTINGS`, which the app acts
   on itself for every tab. For each of the first, a renderer package states
   `terminalSettings`: it reaches the harness's sessions, or what the harness does
-  instead. The page writes that under the switch and names no assistant itself.
+  instead. The page writes that under the switch where an assistant in use is not
+  reached, and names no assistant itself.
   The same test is red when an assistant has no answer, when an answer says other
   than what the code of the harness's main package names (comments left out, a
   type's field counted), and when a section titled Terminal saves a setting that

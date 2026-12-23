@@ -14,8 +14,8 @@ What changed:
 - Each renderer package answers for each of the four (`terminalSettings`):
   reached, or what it does instead. Claude Code: all four. Codex: none.
 - The page writes one line under each of the four from those answers
-  (`terminalSettingReach`), in the same look, and nothing under a switch that
-  reaches every assistant the app has.
+  (`terminalSettingReach`), in the same look, and only where an assistant in use
+  is not reached (`harnessesInUse`): with Claude Code alone in use, nothing.
 - "Classic terminal copy/paste" now reads "Select and right-click to copy,
   instead of the assistant taking the mouse". The stored key, the order of the
   switches and their defaults are unchanged. The long help under it and under

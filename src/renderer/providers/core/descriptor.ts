@@ -247,7 +247,8 @@ export interface RendererProviderDescriptor {
   readonly copyKeys?: readonly string[]
   /** #875: for each Terminal setting that acts on a session's start or screen,
    *  whether it reaches this harness's sessions and, if not, what the harness
-   *  does instead. The Settings page says it under the switch. */
+   *  does instead. The Settings page says it under the switch where an
+   *  assistant in use is not reached. */
   readonly terminalSettings: Readonly<Record<AssistantTerminalSetting, TerminalSettingAnswer>>
   /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
    *  and how a pick of either is applied: the status strip's Model and Effort
