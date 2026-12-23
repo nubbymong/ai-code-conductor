@@ -94,7 +94,7 @@ export function planModeNote(why: PlanModeWhy): string {
   const cause = why === 'timeout' ? 'Codex did not reach its prompt in time'
     : why === 'interrupted' ? 'something was typed at the prompt, or a turn started, before /plan could be sent'
       : why === 'blocked' ? 'Codex asked a question before /plan could be sent'
-        : why === 'unreadable' ? "Codex's prompt could not be read (a narrow window can wrap its status line)"
+        : why === 'unreadable' ? "/plan did not show at Codex's prompt"
           : why === 'starting' ? 'Codex was still starting (its MCP servers) each time /plan was tried'
             : '/plan could not be sent'
   return `Plan mode is not on: ${cause}. The session started read-only: type /plan to plan first, or /permissions to change what Codex may do.`
@@ -110,7 +110,8 @@ export const CODEX_COMMAND_WORDS = Object.freeze({
   question: 'Question on screen',
   textAtPrompt: 'Text at the prompt',
   starting: 'Starting',
-  unreadable: 'Prompt not readable',
+  list: 'A list is open',
+  noPrompt: 'No prompt on screen',
   notShown: 'Not shown',
   notSent: 'Not sent',
   ended: 'Session ended',
@@ -130,7 +131,8 @@ export function codexCommandNote(result: SubmitTextResult): string | null {
       switch (result.why) {
         case 'text-at-prompt': return CODEX_COMMAND_WORDS.textAtPrompt
         case 'starting': return CODEX_COMMAND_WORDS.starting
-        case 'unreadable': return CODEX_COMMAND_WORDS.unreadable
+        case 'list': return CODEX_COMMAND_WORDS.list
+        case 'no-prompt': return CODEX_COMMAND_WORDS.noPrompt
         default: return CODEX_COMMAND_WORDS.working
       }
   }

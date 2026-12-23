@@ -1532,3 +1532,69 @@ describe('#864: a long one-line message at the empty prompt goes as one paste, a
     expect(s.writes.map((w) => w.data)).not.toContain(ENTER)
   })
 })
+
+// #880: the net under the rule. The text goes first and Enter as its own key;
+// with no prompt box to read afterwards, and no question or list on screen,
+// the Enter goes all the same. Where no footer stands under the composer,
+// Codex's own report that it is asking stops the app.
+describe('#880: the Enter over a prompt that cannot be read, and a prompt with no footer', () => {
+  /** The simulated composer, its screen replaced by `after` once the text is written. */
+  const thenShows = (after: ScreenLine[], extra: Partial<ComposerSubmitDeps> = {}) => {
+    const s = sim()
+    const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => (s.writes.length === 0 ? s.deps.readScreen() : after), ...extra }
+    return { s, deps }
+  }
+  const UNREADABLE = [plain('  a redraw with no prompt box on it')]
+  const OWN_STATUS = (row: ScreenLine): ScreenLine[] => [plain('  Tip: New Build faster with Codex.'), plain(''), row, plain(''), plain('  my own status line')]
+  const EMPTY_ROW: ScreenLine = { text: `${P} Ask Codex to do anything`, typed: P }
+
+  it('no prompt box to read, no question and no list: its Enter all the same', async () => {
+    const { s, deps } = thenShows(UNREADABLE)
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('a list came up after the text: no Enter', async () => {
+    const { s, deps } = thenShows(PICKER_ROWS)
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER])
+  })
+
+  it('a question came up after the text: no Enter', async () => {
+    const { s, deps } = thenShows([plain('  Would you like to run the following command?'), plain(`${P} 1. Yes, proceed`)])
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER])
+  })
+
+  it('a key of the user\'s since the text was written: no Enter', async () => {
+    const base = sim()
+    const deps: ComposerSubmitDeps = { ...base.deps, readScreen: () => (base.writes.length === 0 ? base.deps.readScreen() : UNREADABLE), userKeys: () => base.writes.length }
+    expect((await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).delivered).toBe(false)
+    expect(base.writes.map((w) => w.data)).not.toContain(ENTER)
+  })
+
+  it('a composer with no footer: typed; with Codex saying it asks, nothing is typed', async () => {
+    const free = sim()
+    let typed = ''
+    const screen = (): ScreenLine[] => OWN_STATUS(typed ? plain(`${P} ${typed}`) : EMPTY_ROW)
+    const deps: ComposerSubmitDeps = { ...free.deps, readScreen: screen, write: (d) => { free.deps.write(d); typed = d === ENTER ? '' : d } }
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    const asked = sim()
+    expect(await submitToCodexComposer(MARKER, { ...asked.deps, readScreen: () => OWN_STATUS(EMPTY_ROW), asking: () => true }, { readyWaitMs: 1_000, explain: true }))
+      .toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(asked.writes).toEqual([])
+  })
+
+  it('a footer on screen is read by itself: a report that Codex asks does not stop it', async () => {
+    const s = sim()
+    expect(await submitToCodexComposer(MARKER, { ...s.deps, asking: () => true }, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+  })
+
+  it('says what is in the way: a list, or no prompt on screen', async () => {
+    for (const [screen, why] of [[PICKER_ROWS, 'list'], [UNREADABLE, 'no-prompt']] as const) {
+      const s = sim()
+      expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen: () => screen }, { readyWaitMs: 1_000, explain: true }), why).toEqual({ delivered: false, reason: 'busy-timeout', why })
+      expect(s.writes).toEqual([])
+    }
+  })
+})

@@ -122,7 +122,8 @@ const SUBMIT_NOT_SENT: Record<SubmitNotSentWhy, (name: string) => string> = {
   working: (name) => `Not sent: ${name} is working`,
   'text-at-prompt': () => 'Not sent: text at prompt',
   starting: (name) => `Not sent: ${name} starting`,
-  unreadable: () => 'Not sent: prompt not readable',
+  list: () => 'Not sent: a list is open',
+  'no-prompt': () => 'Not sent: no prompt on screen',
 }
 
 /** The bar's note for a prompt button's answer, or null when there is nothing

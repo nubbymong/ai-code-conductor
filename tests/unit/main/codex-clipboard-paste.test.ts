@@ -433,7 +433,7 @@ describe('what held a wait that gave up (#859)', () => {
 
   it('a screen it could not read, no reading at all, text at the prompt, a question', async () => {
     expect(await gaveUp({ ...sim().deps, readScreen: () => [plain('something else entirely')] }))
-      .toBe('the wait for a ready prompt gave up: a screen it could not read as a ready prompt (no-prompt); no key pressed')
+      .toBe('the wait for a ready prompt gave up: no prompt on its screen (no-prompt); no key pressed')
     expect(await gaveUp({ ...sim().deps, settle: async () => false })).toBe('the wait for a ready prompt gave up: no reading of its screen; no key pressed')
     expect(await gaveUp(sim({ typed: 'half a thought' }).deps)).toBe('the wait for a ready prompt gave up: text at its prompt; no key pressed')
     const asked = sim({ promptAfterTextMs: 0 })

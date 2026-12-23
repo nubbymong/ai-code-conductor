@@ -151,7 +151,7 @@ export const notDeliveredTo = (n: number): string => `Not delivered to ${session
 
 /** Why a session got nothing, one cause for each answer (lib/commandBroadcast
  *  missCauseOf). */
-export type MissCause = 'busy' | 'working' | 'ended' | 'question' | 'not-found' | 'starting' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused' | 'maybe-sent'
+export type MissCause = 'busy' | 'working' | 'ended' | 'question' | 'list' | 'not-found' | 'starting' | 'vim-mode' | 'scrolled-back' | 'text-at-prompt' | 'too-tall' | 'not-drawn' | 'refused' | 'maybe-sent'
 
 /** Each cause in a hint, after its count: "1 question on screen". In the
  *  order a hint names them. */
@@ -159,6 +159,7 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
   busy: 'busy',
   working: 'working',
   question: 'question on screen',
+  list: 'list open',
   'not-found': 'prompt not found',
   starting: 'starting',
   'vim-mode': 'vim mode',
@@ -179,7 +180,7 @@ export const MISS_WORDS: Readonly<Record<MissCause, string>> = {
  *  prompt the app could not read back (`not-drawn`: the text may still be in
  *  it, so sending again could type it twice). A single press keeps the same
  *  rule (CommandBar NOT_SENT_AGAIN). */
-export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'working', 'question', 'not-found', 'starting', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
+export const RESENDABLE_CAUSES: ReadonlySet<MissCause> = new Set<MissCause>(['busy', 'working', 'question', 'list', 'not-found', 'starting', 'vim-mode', 'scrolled-back', 'text-at-prompt'])
 
 /** A count of each cause, as one hint: "1 busy, 2 question on screen". */
 export function missHint(missed: Readonly<Partial<Record<MissCause, number>>>): string {

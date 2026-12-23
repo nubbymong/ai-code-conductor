@@ -65,6 +65,13 @@ export interface OpenCall {
 }
 export const openCalls = new Map<string, OpenCall[]>()
 
+/** #880: whether the CLI itself says it is asking: a question its hooks or its
+ *  notification raised that has not ended. A 'screen' question is the app's own
+ *  reading of the screen, not its report. */
+export function isAsking(sessionId: string): boolean {
+  return pendingQuestions.get(sessionId)?.some((q) => q.kind !== 'screen') === true
+}
+
 /** The most questions, and open calls, kept for a session: the bound for an end
  *  that never comes (a question or a call is otherwise let go of by its own
  *  events, or its agent's turn end). */

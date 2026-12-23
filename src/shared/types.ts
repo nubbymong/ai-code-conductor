@@ -905,9 +905,10 @@ export type SubmitTextResult = { delivered: true } | { delivered: false; reason:
 
 /** 2.1.3-beta.42 (#853): what was in the way of a text that was not sent, for
  *  a caller with a rule for a running turn: the CLI was working, something
- *  was already typed at its prompt, it was still starting, or its screen did
- *  not read. A question on screen is said by the reason (`prompt-on-screen`). */
-export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'unreadable'
+ *  was already typed at its prompt, it was still starting, a list of its own
+ *  was open, or its prompt was not on screen (#880). A question on screen is
+ *  said by the reason (`prompt-on-screen`). */
+export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'list' | 'no-prompt'
 
 /** 2.1.3-beta.25 plan phase 3, widened in 2.1.3-beta.42 (#847, #853): a
  *  control line of the CLI's own that the window asks main to type

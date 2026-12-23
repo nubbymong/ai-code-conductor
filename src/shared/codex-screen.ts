@@ -878,6 +878,12 @@ export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?:
   return opts.working && screen === 'busy' ? { screen, text, composer: composer === true } : { screen, text }
 }
 
+/** #880: whether the composer on screen has no footer under it, so that the
+ *  screen alone may not say that Codex is asking. */
+export function codexComposerWithoutFooter(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean {
+  return layout(lines, models).footerless === true
+}
+
 /** What a reader that confirms a typed text is told of a turn: `working`
  *  (2.1.3-beta.42), the app types while one may run, so the turn's status
  *  row, its title's spinner and its queue hint are not in the way. */

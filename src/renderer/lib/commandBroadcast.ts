@@ -386,13 +386,13 @@ export interface BroadcastMiss {
 
 /** No session missed yet. */
 const noMisses = (): BroadcastTally['missed'] => ({
-  busy: 0, working: 0, ended: 0, question: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
+  busy: 0, working: 0, ended: 0, question: 0, list: 0, 'not-found': 0, starting: 0, 'vim-mode': 0, 'scrolled-back': 0, 'text-at-prompt': 0, 'too-tall': 0, 'not-drawn': 0, refused: 0,
 })
 
 /** #853: what was in the way of a text not sent, by the why word of a
  *  session that takes a text into a running turn. */
 const WHY_CAUSE: Readonly<Record<SubmitNotSentWhy, MissCause>> = {
-  working: 'working', 'text-at-prompt': 'text-at-prompt', starting: 'starting', unreadable: 'not-found',
+  working: 'working', 'text-at-prompt': 'text-at-prompt', starting: 'starting', list: 'list', 'no-prompt': 'not-found',
 }
 
 /** The why word of an answer, or null for none this window knows. */

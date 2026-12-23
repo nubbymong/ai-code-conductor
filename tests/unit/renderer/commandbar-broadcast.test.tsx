@@ -1286,7 +1286,8 @@ describe('a text that waits for a session\'s turn to end', () => {
     ['working', 'Not sent: Codex is working'],
     ['text-at-prompt', 'Not sent: text at prompt'],
     ['starting', 'Not sent: Codex starting'],
-    ['unreadable', 'Not sent: prompt not readable'],
+    ['no-prompt', 'Not sent: no prompt on screen'],
+    ['list', 'Not sent: a list is open'],
   ])('a prompt not sent for %s says so, and can be sent again', async (why, words) => {
     COMMANDS = [PLAIN]
     ANSWERS = { 's-3': { outcome: 'not-sent', reason: 'busy-timeout', why } }
