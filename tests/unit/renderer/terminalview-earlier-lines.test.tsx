@@ -373,20 +373,27 @@ describe('the view tells the reader what the tab gets, and its sizes', () => {
 })
 
 describe('what brings the earlier lines and what lets them go', () => {
-  it('the wheel up and a view left above the bottom ask; the wheel down does not', async () => {
+  it('the person\'s wheel up and Shift+Page Up ask; the wheel down, a view moved by output and a program with the mouse do not', async () => {
     await mount()
-    host().parentElement!.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true }))
+    const at = host().parentElement!
+    const turn = async (e: Event): Promise<void> => { await act(async () => { at.dispatchEvent(e); await sleep(5) }) }
+    await turn(new WheelEvent('wheel', { deltaY: 100, bubbles: true }))
     expect(did('scrolled')).toHaveLength(0)
-    host().parentElement!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
+    await turn(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
     expect(did('scrolled')).toHaveLength(1)
+    await turn(new KeyboardEvent('keydown', { key: 'PageUp', shiftKey: true, bubbles: true }))
+    expect(did('scrolled')).toHaveLength(2)
+    await turn(new KeyboardEvent('keydown', { key: 'PageDown', shiftKey: true, bubbles: true }))
+    await turn(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true }))
     // A program that takes the mouse takes the wheel.
     live().modes.mouseTrackingMode = 'any'
-    host().parentElement!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
-    expect(did('scrolled')).toHaveLength(1)
+    await turn(new WheelEvent('wheel', { deltaY: -100, bubbles: true }))
     live().modes.mouseTrackingMode = 'none'
+    // Output that moves a view asks nothing.
     live().buffer.active.viewportY = 3
     live().buffer.active.baseY = 20
     act(() => { for (const cb of live().scrollListeners) cb() })
+    await act(async () => { await sleep(5) })
     expect(did('scrolled')).toHaveLength(2)
   })
 

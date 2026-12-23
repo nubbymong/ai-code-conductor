@@ -671,11 +671,18 @@ async function next(t: ReturnType<typeof tab>, old: Terminal): Promise<Terminal>
   return shown
 }
 
+/** The person takes the view of the reader on view to its first line: the view moves, and the reader is told
+ *  (terminal/personScroll.ts). */
+function toTop(t: ReturnType<typeof tab>, shown: Terminal): void {
+  shown.scrollToLine(0)
+  t.reader.scrolled()
+}
+
 /** Scrolled up, then to that reader's own top: the reader of the whole copy. */
 async function openWhole(t: ReturnType<typeof tab>): Promise<Terminal> {
   const part = await t.open()
   expect(t.state.boxes.at(-1)!.whole).toBe(false)
-  part.scrollToLine(0)
+  toTop(t, part)
   return next(t, part)
 }
 
@@ -693,7 +700,7 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     expect(t.state.boxes[0].whole).toBe(false)
     expect(lines(part).length).toBeLessThan(lines(t.standard).length)
     t.state.held = true
-    part.scrollToLine(0)
+    toTop(t, part)
     await until(() => t.state.asked.length === 2)
     // More is coming: no row yet, and the newest part stays on view.
     expect(t.reader.atRow()).toBe(false)
@@ -709,9 +716,23 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     expect(t.made[0].disposed).toBe(true)
     expect(lines(whole)).toEqual(lines(t.standard))
     // Its own top asks for nothing more.
-    whole.scrollToLine(0)
+    toTop(t, whole)
     await tick()
     expect(t.state.asked).toHaveLength(2)
+    t.release()
+  }, 60_000)
+
+  it('its view at the first line by anything but the person asks for nothing more', async () => {
+    const t = tab({ cols: 420 })
+    printLong(t)
+    const part = await t.open()
+    // (Output that fills a reader moves its view up with the lines it trims; so does a size.)
+    part.scrollToLine(0)
+    for (let i = 0; i < 10; i++) await tick()
+    expect(t.state.asked).toEqual([false])
+    t.reader.scrolled()
+    await next(t, part)
+    expect(t.state.asked).toEqual([false, true])
     t.release()
   }, 60_000)
 
@@ -742,7 +763,7 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     const part = await t.open()
     let n = 0
     t.state.onYield = () => { if (n < 30) t.print(`while drawing ${++n}\r\n`) }
-    part.scrollToLine(0)
+    toTop(t, part)
     const whole = await next(t, part)
     t.state.onYield = null
     t.print('after it\r\n')
@@ -760,12 +781,19 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     const part = await t.open()
     t.state.held = true
     vi.useFakeTimers()
-    part.scrollToLine(0)
+    toTop(t, part)
     await vi.advanceTimersByTimeAsync(ANSWER_WAIT_MS)
     vi.useRealTimers()
     expect(t.state.failed).toBe(1)
     expect(t.reader.shown()).toBe(part as never)
     expect(t.reader.atRow()).toBe(true)
+    // Another notch there asks nothing; left and come back to, its top asks again.
+    t.reader.scrolled()
+    expect(t.state.asked).toHaveLength(2)
+    part.scrollToLine(5)
+    await tick()
+    toTop(t, part)
+    expect(t.state.asked).toHaveLength(3)
     t.release()
   }, 60_000)
 
@@ -774,7 +802,7 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     printLong(t)
     const part = await t.open()
     t.state.onScreen = false
-    part.scrollToLine(0)
+    toTop(t, part)
     await until(() => t.made.length === 2 && t.made[1].disposed)
     expect(t.reader.shown()).toBe(part as never)
     t.state.onScreen = true
@@ -818,8 +846,14 @@ describe('the newest part of the copy first, the whole of it from the reader\'s 
     expect(t.state.changed).toBeGreaterThan(told)
     t.live.scrollToLine(0)
     expect(t.reader.atLiveTop()).toBe(true)
+    // It stays until a new answer says otherwise: a close (typing, Live) and a new question do not take it.
     t.reader.close()
-    expect(t.reader.atLiveTop()).toBe(false)
+    expect(t.reader.atLiveTop()).toBe(true)
+    t.state.held = true
+    t.print('one more\r\n')
+    await t.scrollUp(0)
+    expect(t.state.asked).toEqual([false, true, false])
+    expect(t.reader.atLiveTop()).toBe(true)
     t.release()
   }, 120_000)
 })
