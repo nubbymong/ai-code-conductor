@@ -282,6 +282,8 @@ function scriptedCall(body, kind) {
   } else if (kind === 'question') {
     tool = byName('request_user_input');
     args = QUESTION;
+    // 0.179.0 keeps the question tool behind its tool search; the call names its namespace, as a search would.
+    if (!tool && toolsOf(body).some((t) => t && t.type === 'tool_search')) tool = { name: 'request_user_input', namespace: 'message_user' };
   } else if (kind === 'plan') {
     tool = byName('update_plan');
     args = { plan: [{ step: 'p11', status: 'in_progress' }] };

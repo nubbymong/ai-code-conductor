@@ -2154,7 +2154,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const answered = answeredIn(run)
     const stillAsked = TURN_QUESTIONS.question.test(tui.shown())
     record({ case: '(g) question, long folder', result, offered, writes, answered, stillAsked, seen: seen(run), rows: lastRows(tui) })
-    // A Codex with no question-with-choices tool has no such question to meet.
+    // A Codex with no question-with-choices tool has no such question to meet. From 0.179.0 it has one.
+    if (!offered && codexVersionAtLeast(VERSION, '0.179.0')) expect.fail('the question was not offered')
     if (!offered) ctx.skip()
     expect(answered, PROVE_RED ? WRONG : 'nothing was answered').toBe(PROVE_RED)
     expect(stillAsked, 'the question is still there').toBe(true)
