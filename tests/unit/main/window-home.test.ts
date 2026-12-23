@@ -993,6 +993,20 @@ describe('a system that takes its time over full screen (macOS)', () => {
     expect(w.window.isFullScreen()).toBe(true)
   })
 
+  it('an unlock while it is leaving full screen does not drop the move', async () => {
+    const w = await fullScreenAway()
+    w.window.minimized = true
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    w.window.minimized = false
+    w.window.emit('restore')
+    await w.run(200)
+    w.power.emit('unlock-screen')
+    await w.run(10_000)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+    expect(w.window.isFullScreen()).toBe(true)
+  })
+
   it('a screen that goes again while it is leaving drops the half made move', async () => {
     const w = await fullScreenAway()
     w.screen.comes()
