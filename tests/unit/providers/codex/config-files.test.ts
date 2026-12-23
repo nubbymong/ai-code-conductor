@@ -198,6 +198,50 @@ describe('what the files a new session reads say', () => {
       for (const spy of spies) spy.mockRestore()
     }
   })
+  // A mapped drive letter or a junction whose server is gone: each call on it can wait for the share to time out.
+  it('a start folder that cannot be resolved keeps both keys, and nothing under it is looked at', () => {
+    const p = place(toml('high', 'user'))
+    const seen: string[] = []
+    const real = { stat: fsDefault.statSync, path: fsDefault.realpathSync.native }
+    const spies = [
+      vi.spyOn(fsDefault.realpathSync, 'native').mockImplementation(((file: fs.PathLike) => {
+        if (String(file) === p.cwd) throw Object.assign(new Error('UNKNOWN'), { code: 'UNKNOWN' })
+        return real.path(file)
+      }) as typeof fsDefault.realpathSync.native),
+      vi.spyOn(fsDefault, 'statSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+        if (String(file).startsWith(p.cwd)) seen.push(String(file))
+        return (real.stat as (...a: unknown[]) => unknown)(file, ...rest)
+      }) as typeof fsDefault.statSync),
+    ]
+    try {
+      expect(codexStartFilesSay(p.home, p.cwd)).toEqual({})
+      expect(seen).toEqual([])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  })
+  it('walks the parents once where the folder resolves to itself', () => {
+    const p = place(toml('high', 'user'))
+    const stat = vi.spyOn(fsDefault, 'statSync')
+    try {
+      expect(codexStartFilesSay(p.home, p.cwd)).toEqual({ effort: 'high', reviewer: 'user' })
+      expect(stat.mock.calls.filter(([file]) => String(file) === path.join(p.cwd, '.git'))).toHaveLength(1)
+    } finally {
+      stat.mockRestore()
+    }
+  })
+  it('where the account\'s file gives neither key, no project folder is looked at', () => {
+    const p = place('model = "gpt-5.5"\n', toml('low'))
+    const deep = path.join(p.cwd, 'a', 'b', 'c')
+    fs.mkdirSync(deep, { recursive: true })
+    const stat = vi.spyOn(fsDefault, 'statSync')
+    try {
+      expect(codexStartFilesSay(p.home, deep)).toEqual({})
+      expect(stat.mock.calls.map(([file]) => String(file))).toEqual([path.join(p.home, 'config.toml')])
+    } finally {
+      stat.mockRestore()
+    }
+  })
   it('the account\'s own folder is not read as a project\'s', () => {
     const base = temp()
     const cwd = path.join(base, 'repo')
