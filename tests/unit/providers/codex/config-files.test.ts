@@ -296,6 +296,24 @@ describe('the builder, every route of a launch here', () => {
   })
 })
 
+describe('a conversation resumed in a folder of its own', () => {
+  const ID = '019dd000-0001-7000-8000-0000000000ca'
+  it('takes the project files of the folder it resumes in, not of the tab\'s', () => {
+    const p = place(toml('high'))
+    const theirs = path.join(path.dirname(p.cwd), 'elsewhere')
+    repo(theirs)
+    put(theirs, '.codex/config.toml', toml('low'))
+    const sessionsDir = path.join(p.home, 'sessions')
+    put(path.join(sessionsDir, '2026', '12', '23'), `rollout-2026-12-23T10-00-00-${ID}.jsonl`,
+      `${JSON.stringify({ timestamp: new Date().toISOString(), type: 'session_meta', payload: { id: ID, cwd: theirs, cli_version: '0.180.0' } })}\n`)
+    const realmLaunch = { executable: process.platform === 'win32' ? 'C:\\ci\\codex.exe' : '/opt/codex/codex', env: { PATH: '/usr/bin', CODEX_HOME: p.home }, sessionsDir }
+    const got = build({ sessionId: 'abcdef0123456789abcdef61', realmLaunch, cwd: p.cwd, codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'default' }, codexSandbox: { windows: false, version: '0.180.0' }, resume: { uuid: ID, cwd: theirs } })
+    expect(got.resumeId).toBe(ID)
+    expect(got.cwd, 'the CLI starts where the conversation ran').toBe(theirs)
+    expect(values(got.args)).toEqual(['model_reasoning_effort=high'])
+  })
+})
+
 describe('codex exec takes Codex\'s own flags from the release that has them', () => {
   const exe = process.platform === 'win32' ? 'C:\\ci\\codex.exe' : '/opt/codex/codex'
   const env = process.platform === 'win32' ? { SystemRoot: 'C:\\Windows' } : {}
