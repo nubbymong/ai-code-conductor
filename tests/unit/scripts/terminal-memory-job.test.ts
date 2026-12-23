@@ -10,7 +10,8 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 /**
  * The Terminal memory (os) job of ci.yml (2.1.3-beta.43, lane MEM43, #848): the
  * built app with full terminals widened and narrowed, the window's typed-array
- * bytes judged. It is evidence for a change, not a check a pull request or the
+ * bytes judged, and what the graphics process holds across tab changes. It is
+ * evidence for a change, not a check a pull request or the
  * release waits for, so it must start ONLY on a dispatch that names it, run
  * with retries off (a retried or flaky test fails the job) and keep its
  * readings. Its condition is EVALUATED here for each event, as
@@ -28,6 +29,8 @@ type Input = { type?: string; default?: unknown; required?: boolean; description
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['terminal-memory']
 const SPEC = 'tests/e2e/terminal-memory.spec.ts'
+/** What the graphics process holds across tab changes, in the same job (#848). */
+const GRAPHICS = 'tests/e2e/terminal-graphics.spec.ts'
 const OSES = ['windows-2025', 'macos-15']
 
 /** The checks the branch rulesets require (as in ci-cadence.test.ts). */
@@ -141,7 +144,31 @@ describe('ci.yml: the Terminal memory job only reads, runs Playwright once per t
     expect([...at].sort((a, b) => a - b)).toEqual(at)
   })
 
-  it('runs the one spec with retries off and one worker, and fails a retried or flaky run', () => {
+  it('runs the graphics check in the same step, after the memory check, into the same uploaded folder', () => {
+    const cmd = String(step('Run the terminal memory check').run).trim()
+    expect(cmd.split(/\s+/).filter((a) => a.endsWith('.spec.ts'))).toEqual([SPEC, GRAPHICS])
+    const spec = read(GRAPHICS)
+    expect(spec).toContain('MEMORY_E2E_OUT')
+    expect(spec).toContain("'graphics-readings.json'")
+  })
+
+  it("gives the job more time than the two specs' own limits and about 10 minutes of install and build", () => {
+    // Each `test.setTimeout` of a spec, in minutes; a form this does not read fails by the count below.
+    const limits = (file: string): number[] => {
+      const text = read(file)
+      const found = [...text.matchAll(/test\.setTimeout\((?:(\d+) \* )?60_000\)/g)].map((m) => Number(m[1] ?? 1))
+      expect(found.length, file).toBe(text.match(/test\.setTimeout\(/g)!.length)
+      return found
+    }
+    const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
+    // The graphics spec sets one limit for its close and one for the test it makes for each count of tabs.
+    const [close, each] = limits(GRAPHICS)
+    const tabCounts = read(GRAPHICS).match(/const TAB_COUNTS = \[([^\]]+)\]/)![1].split(',').length
+    const specs = sum(limits(SPEC)) + close + each * tabCounts
+    expect(job['timeout-minutes']).toBeGreaterThanOrEqual(10 + specs)
+  })
+
+  it('runs its specs with retries off and one worker, and fails a retried or flaky run', () => {
     const run = step('Run the terminal memory check')
     const cmd = String(run.run).trim()
     expect(cmd.startsWith(`npx playwright test ${SPEC} `), cmd).toBe(true)
