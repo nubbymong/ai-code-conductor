@@ -89,15 +89,15 @@ export function noteTabStarted(tab: unknown): void {
   logInfo(`[accounts] ${tab}: a start on another account`)
 }
 
-/** Who is signed in, as the accounts service last said; null until it had a list. */
+/** Who is signed in, as the last list that was read said; null until one was. */
 let signedIn: Set<string> | null = null
 
 /** The accounts as they are now: a sign-in and a sign-out each once. A state that says neither (a check under way)
  *  changes nothing. */
 export function noteSignedIn(accounts: ReadonlyArray<{ id: string; lastKnownAuthState: string }>): void {
   if (signedIn === null) {
-    // The first list that was read is where the comparison starts.
-    if (accounts.length > 0) signedIn = new Set(accounts.filter((a) => a.lastKnownAuthState === 'signed-in').map((a) => a.id))
+    // The first list is where the comparison starts.
+    signedIn = new Set(accounts.filter((a) => a.lastKnownAuthState === 'signed-in').map((a) => a.id))
     return
   }
   const here = new Set<string>()
@@ -118,9 +118,15 @@ export function noteSignedIn(accounts: ReadonlyArray<{ id: string; lastKnownAuth
   for (const id of [...now]) if (!here.has(id)) signedOut(id)
 }
 
-/** Hear every change of the accounts (the accounts service's own listeners). */
-export function watchSignIns(service: { subscribe(listener: () => void): unknown; snapshot(): { accounts: ReadonlyArray<{ id: string; lastKnownAuthState: string }> } }): void {
-  const compare = (): void => { try { noteSignedIn(service.snapshot().accounts) } catch { /* never stops the accounts */ } }
+/** Hear every change of the accounts (the accounts service's own listeners). A list that could not be read (the
+ *  registry in recovery or unavailable) is none: what the last one said stands. */
+export function watchSignIns(service: { subscribe(listener: () => void): unknown; snapshot(): { registry: { mode: string }; accounts: ReadonlyArray<{ id: string; lastKnownAuthState: string }> } }): void {
+  const compare = (): void => {
+    try {
+      const now = service.snapshot()
+      if (now.registry.mode === 'ready') noteSignedIn(now.accounts)
+    } catch { /* never stops the accounts */ }
+  }
   service.subscribe(compare)
   compare()
 }
