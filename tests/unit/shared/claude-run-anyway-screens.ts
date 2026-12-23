@@ -65,6 +65,9 @@ export const NO_BOX: Row[] = [...TURN, ...PROMPT]
 /** The box's words with no row of keys, and the row of keys with no words. */
 export const WORDS_ONLY: Row[] = above(CARD.slice(0, 4))
 export const KEYS_ONLY: Row[] = above(CARD.slice(3))
+/** A short pane: the box, or a lone row of keys, with nothing of the conversation above it. */
+export const BOX_AT_TOP: Row[] = [...CARD, plain(''), ...PROMPT]
+export const KEYS_AT_TOP: Row[] = [plain(''), plain(`  ${KEYS}`), plain(''), ...PROMPT]
 /** The words further up in the conversation: a later reply stands between them and the prompt. */
 export const FURTHER_UP: Row[] = above([...CARD, plain(''), plain(`${BULLET} That was the box. Anything else?`)])
 /** A reply that quotes the box right above the prompt, with no blank row under its mark. */

@@ -8,7 +8,7 @@ describe('the box stands: its words and its row of keys, above the prompt box', 
   it.each([
     ['unframed', S.BOX], ['with no blank row under it', S.BOX_NO_GAP], ['in a frame', S.BOX_FRAMED],
     ['its keys wrapped onto two rows', S.BOX_WRAPPED_KEYS], ['with a key a later release added', S.BOX_NEW_KEY],
-    ['under the Ask Conductor band', S.BOX_UNDER_BAND],
+    ['under the Ask Conductor band', S.BOX_UNDER_BAND], ['at the top of a short pane', S.BOX_AT_TOP],
   ])('%s', (_how, rows) => {
     expect(claudeRunAnywayBox(rows)).toBe(true)
   })
@@ -16,7 +16,7 @@ describe('the box stands: its words and its row of keys, above the prompt box', 
 
 describe('no box', () => {
   it.each([
-    ['the prompt after the turn', S.NO_BOX], ['the words alone', S.WORDS_ONLY], ['the keys alone', S.KEYS_ONLY],
+    ['the prompt after the turn', S.NO_BOX], ['the words alone', S.WORDS_ONLY], ['the keys alone', S.KEYS_ONLY], ['a lone row of keys at the top', S.KEYS_AT_TOP],
     ['the words further up in the conversation', S.FURTHER_UP], ['a reply that quotes it', S.QUOTED_IN_REPLY],
     ['a tool\'s output that holds it', S.IN_TOOL_OUTPUT], ['a result\'s elbow over it', S.UNDER_TOOL_MARK],
     ['a quote block', S.QUOTE_BLOCK], ['the user\'s own message', S.IN_USER_MESSAGE], ['both words on one row of a reply', S.ONE_ROW_PARAGRAPH],
