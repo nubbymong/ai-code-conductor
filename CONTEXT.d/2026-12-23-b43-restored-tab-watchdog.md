@@ -51,8 +51,8 @@ the session's own, and its retry typed later. On a screen reader's screen the
 send gate answered "ok" over a draft and over a question answered by letter.
 
 **Recorded.** Probe P19, two new record-only launches (`claude-sent`,
-`claude-sent-ax`), Claude Code 2.1.328, CI run 51459768761 on Linux and macOS
-(the Windows job had not ended when this was written): a sent message is the
+`claude-sent-ax`), Claude Code 2.1.328, CI run 51459768761 on Linux, macOS and
+Windows (both ConPTYs; Windows draws `>` for the pointer): a sent message is the
 prompt glyph and its text at column 0, the rest and every further paragraph
 indented two; a draft is drawn the same way with a no-break space after the
 glyph; an API error right under a message is a flush-left row under a blank one.
@@ -75,7 +75,8 @@ not read there. Nothing changed for it.
 
 **Not covered.** With a screen reader, a notice quoted in a sent message can
 still be read: those rows are flush left with nothing to mark where the message
-ends. Not checked: a Windows screen reader's screen.
+ends. The screen reader's screen was recorded from Claude Code's own screen reader
+mode, not under a running screen reader.
 
 ### Two left-overs
 
