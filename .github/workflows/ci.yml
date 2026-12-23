@@ -434,6 +434,17 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
 
+      # #872: the built app fetches no spelling dictionary, and what a plain
+      # Electron window fetches on this system is printed beside it.
+      - name: Spelling check fetches no dictionary
+        if: steps.scope.outputs.suite != 'false' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
+
       # Beta-testing artifact pipeline.
       # When a PR's source branch starts with `release/` we also produce
       # platform installers and upload them as workflow artifacts so the
@@ -692,6 +703,11 @@ jobs:
       - name: Build
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
+
+      # #872, as in the Test job: here what Windows fetches.
+      - name: Spelling check fetches no dictionary
+        if: steps.scope.outputs.suite != 'false'
+        run: npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
 
       # FLT43: folder names through this runner's own registry, written and read
       # back by the app's code (tests/live/registry-names.live.ts). It writes to
