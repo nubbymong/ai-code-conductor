@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { CanvasMarkerUndelivered, SubmitNotDeliveredReason } from '../../shared/types'
-import { sayNoteWaits } from '../lib/noteWaits'
+import { sayNoteWaits, waitingNotes } from '../lib/noteWaits'
 
 /**
  * Filed Agent Canvas reviews and verdicts a session did not get (WP2 PR 4,
@@ -78,11 +78,11 @@ export function setupCodexMarkerNoticeListener(): void {
   if (typeof subscribe !== 'function') return
   listening = true
   // #880: the door that types a note found a turn on screen (a tab that sends no turn events).
-  window.electronAPI?.canvas?.onAgentMarkerWaiting?.((word) => sayNoteWaits(word.sessionId, word.over))
+  window.electronAPI?.canvas?.onAgentMarkerWaiting?.((word) => sayNoteWaits(word.sessionId, word, word.over))
   subscribe((raw) => {
     const notice = parseMarkerUndelivered(raw)
     if (!notice) return
-    sayNoteWaits(notice.sessionId, true)
+    sayNoteWaits(notice.sessionId, notice, true)
     useCodexMarkerNoticeStore.getState().add(notice)
   })
 }
@@ -90,5 +90,6 @@ export function setupCodexMarkerNoticeListener(): void {
 /** Forget the listener and the records. Tests only. */
 export function _resetCodexMarkerNoticesForTest(): void {
   listening = false
+  waitingNotes.clear()
   useCodexMarkerNoticeStore.setState({ byCanvasId: {} })
 }

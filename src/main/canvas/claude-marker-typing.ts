@@ -590,8 +590,8 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
       })
     } finally {
       mine.held.delete(key)
-      // Typed or dropped: the tab no longer says that it waits.
-      waiting?.(true)
+      // Typed or dropped: the tab no longer says that it waits. One back in the queue still does.
+      waiting?.(result !== 'given-back')
     }
     if (result === 'typed') {
       mine.typed++

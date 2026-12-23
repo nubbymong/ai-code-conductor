@@ -1421,6 +1421,11 @@ if (!gotTheLock) {
     // turn boundary, so a verdict filed mid-turn is held rather than swallowed.
     // Both ends are injected here so the canvas IPC module needs no static
     // import of pty-manager or the gateway (see canvas-marker-delivery.ts).
+    // #880: each canvas note says in its tab that it waits, by its line and canvas.
+    const sayNote = (sessionId: string, line: string, canvasId: string | undefined, over: boolean): void => {
+      const w = getWindow()
+      if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_WAITING, { sessionId, line, canvasId, over })
+    }
     startCanvasMarkerQueue({
       // A Claude session's marker is held and typed only at Claude Code's
       // ready, empty prompt, read from the session's own screen
@@ -1429,14 +1434,12 @@ if (!gotTheLock) {
       // delivered.
       // #880: a marker the door holds for a running turn says so in its tab, until it is typed or dropped.
       write: (sessionId, line, canvasId) => {
-        const tell = (over?: boolean): void => {
-          const w = getWindow()
-          if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_WAITING, { sessionId, over: over === true })
-        }
+        const tell = (over?: boolean): void => sayNote(sessionId, line, canvasId, over === true)
         const answer = submitMarker(sessionId, line, canvasId, tell)
         if (answer) void answer.then(() => tell(true))
         return answer
       },
+      onWaiting: (sessionId, line, canvasId) => sayNote(sessionId, line, canvasId, false),
       // P4.1: a Codex marker the primitive did not deliver, a Claude marker
       // dropped untyped (its run ended, or refused; never one held past its
       // bound, 2.1.3-beta.37), or a marker the queue held when its session

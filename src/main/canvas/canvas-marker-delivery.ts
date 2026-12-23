@@ -132,6 +132,8 @@ export interface CanvasMarkerWiring {
    *  markers were cleared: it is told at the clear and may still be typed
    *  (see the header). */
   onUndelivered?: (u: CanvasMarkerUndelivered) => void
+  /** #880: a marker to be written again at the session's next Stop, so its tab says it waits. */
+  onWaiting?: (sessionId: string, line: string, canvasId: string) => void
   /**
    * 2.1.3-beta.37 (recheck round 4): whether the app holds a run for the
    * session now (its PTY). Optional. Given, a main-agent hook event counts as
@@ -354,6 +356,7 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
         // yourself", and a hand-typed copy plus the Stop's write reached the
         // agent twice.
         logInfo(`[canvas-marker] a marker for ${sessionId} waits for the session's next Stop (${reason}); no canvas is told it was not sent`)
+        try { wiring.onWaiting?.(sessionId, line, canvasId) } catch { /* the window is gone */ }
         return
       }
       logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}${reason !== result.reason ? `, answered ${result.reason} after it was typed` : ''})`)

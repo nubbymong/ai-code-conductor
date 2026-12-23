@@ -243,7 +243,7 @@ export function deliverAgentMarker(sessionId: string, canvasId: string, line: st
       | undefined
     if (typeof canvas?.agentMarker === 'function') {
       void canvas.agentMarker({ sessionId, canvasId, line, ...(ref ? { ref } : {}) })
-        .then((r) => { if ((r as { delivery?: string } | undefined)?.delivery === 'queued') sayNoteWaits(sessionId) })
+        .then((r) => { if ((r as { delivery?: string } | undefined)?.delivery === 'queued') sayNoteWaits(sessionId, { line, canvasId }) })
         .catch(() => { /* best effort */ })
       return
     }
