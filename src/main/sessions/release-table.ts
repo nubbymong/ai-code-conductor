@@ -236,13 +236,15 @@ export const RELEASE_ROWS = [
   /** The tab's browser pane's view, closed with the tab even when the window did not ask (its pane closes it on its
    *  own unmount too). Held: webview-manager.ts says so when it opens a view for a tab the directory knows as open.
    *  Every kill that is not a Restart's walks this row, because the pty:kill handler takes it as the tab's close:
-   *  the sandbox setup toast's Stop (renderer/hooks/useSandboxNotice.ts) sends one while its tab stays, so a browser
-   *  pane showing on that tab loses its view until the pane navigates or mounts again (its next navigate finds no view
-   *  and opens one). Known, and left to a follow-up: that Stop's own kill reason, or the pane opening its view again. */
+   *  the sandbox setup toast's Stop (renderer/hooks/useSandboxNotice.ts, reason 'stop') is one while its tab stays, so
+   *  a browser pane showing on that tab loses its view until the pane navigates or mounts again (its next navigate
+   *  finds no view and opens one). Known, and left to a follow-up: the pane opening its view again. */
   { row: 'browserView', block: 'tab-close', held: true },
-  /** #848: the copy of what the window was sent for this tab (session-copy.ts), in memory only, so it outlives the
-   *  program's exit and every kill. Held: the copy's own door says so where it begins one (beginCopy, from pty:spawn). */
-  { row: 'earlierOutput', block: 'tab-close', held: true },
+  /** #848: the copy of what the window was sent for this tab (session-copy.ts), in memory only. It outlives the
+   *  program's exit, a Restart's kill, a sweep, and the sandbox setup's Stop, whose tab stays on screen with what it
+   *  showed (\`staysWithTab\`): it goes when the tab is closed. Held: the copy's own door says so where it begins one
+   *  (beginCopy, from pty:spawn). */
+  { row: 'earlierOutput', block: 'tab-close', held: true, staysWithTab: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
    *  The record goes once its session has ended and nothing of it is ending. */
   { row: 'closedMark', block: 'tab-close' },
@@ -397,9 +399,13 @@ export function walkKeys(held: ReadonlyArray<readonly [RunKey, () => void]>): vo
   for (const key of RUN_KEYS) for (const [k, release] of held) if (k === key) walkRow(`key ${key}`, release)
 }
 
-/** The tab's close: its rows, in order, once. */
-export function walkTabClose(rows: TabCloseCalls, sessionId: string): void {
-  for (const r of TAB_CLOSE) walkById(r, sessionId, () => rows[r.row as keyof TabCloseCalls](sessionId))
+/** The tab's close: its rows, in order, once. \`tabStays\`: the run is stopped and its tab stays on screen, so the rows
+ *  marked \`staysWithTab\` are left. */
+export function walkTabClose(rows: TabCloseCalls, sessionId: string, tabStays = false): void {
+  for (const r of TAB_CLOSE) {
+    if (tabStays && (r as { readonly staysWithTab?: boolean }).staysWithTab) continue
+    walkById(r, sessionId, () => rows[r.row as keyof TabCloseCalls](sessionId))
+  }
 }
 
 /** The blocks the session's end walks: what a tab holds under them, the session's end lets go of (heldRows with these:

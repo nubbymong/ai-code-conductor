@@ -397,7 +397,7 @@ export interface ElectronAPI {
     onEarlier: (sessionId: string, callback: (message: unknown) => void) => () => void
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
-    kill: (sessionId: string, reason?: 'restart') => void
+    kill: (sessionId: string, reason?: 'restart' | 'stop') => void
     /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab

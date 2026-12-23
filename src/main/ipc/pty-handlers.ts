@@ -1915,9 +1915,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // P3.16a round 2 (Q5): a Restart's kill (its next process follows) is not
     // the session's end; any other kill is a close: the tab's close (plan
     // S2.5.2, closeTab: its run's end as a close, then what the tab holds).
-    // Only the exact string 'restart' is a Restart's.
+    // Only the exact string 'restart' is a Restart's. 'stop' (the sandbox
+    // setup's Stop) is a close whose tab stays on screen: what the window showed
+    // for it is kept (release-table.ts, staysWithTab).
     if (reason === 'restart') killPty(sessionId, { reason: 'restart' })
-    else closeTab(sessionId)
+    else closeTab(sessionId, reason === 'stop')
     // 2.1.3-beta.17 A2: a remote tab whose start failed is over already, so killPty does not reach it.
     // 2.1.3-beta.19: a Restart keeps the path the tab started on; a close forgets it.
     forgetRemoteHelperTab(sessionId, reason === 'restart')

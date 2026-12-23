@@ -387,7 +387,7 @@ describe('no sweep reaches it', () => {
     })
     expect(callers).toEqual([['src/main/ipc/pty-handlers.ts', 1]])
     const handlers = fs.readFileSync(path.join(ROOT, 'src', 'main', 'ipc', 'pty-handlers.ts'), 'utf8')
-    expect(handlers).toMatch(/if \(reason === 'restart'\) killPty\(sessionId, \{ reason: 'restart' \}\)\s+else closeTab\(sessionId\)/)
+    expect(handlers).toMatch(/if \(reason === 'restart'\) killPty\(sessionId, \{ reason: 'restart' \}\)\s+else closeTab\(sessionId, reason === 'stop'\)/)
     for (const rel of ['pty-manager.ts', 'index.ts', 'ipc/update-handlers.ts']) {
       const file = path.join(ROOT, 'src', 'main', rel)
       if (fs.existsSync(file)) expect(fs.readFileSync(file, 'utf8'), rel).not.toMatch(/close-tab|\bcloseTab\b/)
