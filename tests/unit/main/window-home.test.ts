@@ -793,3 +793,63 @@ describe('two screens that look the same: home is never the other one', () => {
     expect(w.window.getBounds()).toEqual(ON_LEFT)
   })
 })
+
+describe('what the user did after a wake or an unlock stays', () => {
+  const SNAPPED: Rect = { x: 1920, y: 0, width: 1280, height: 1400 }
+  const maximise = (w: World) => { w.window.bounds = { ...LARGE.workArea }; w.window.maximize() }
+  /** The large screen goes and comes back: the window ends at its home. */
+  const screenRound = async (w: World) => {
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+  }
+  const did: Array<[string, (w: World) => void, (w: World) => void]> = [
+    ['maximised', maximise, (w) => expect(w.window.isMaximized()).toBe(true)],
+    ['snapped by the keyboard (no drag event)', (w) => w.window.systemMoves(SNAPPED), (w) => expect(w.window.getBounds()).toEqual(SNAPPED)],
+    ['made full screen', (w) => w.window.setFullScreen(true), (w) => expect(w.window.isFullScreen()).toBe(true)],
+  ]
+  for (const [name, act, holds] of did) {
+    it(`${name} 5 seconds after an unlock: the next unlock leaves it so, and a later return of the screen brings it back so`, async () => {
+      const w = await world()
+      w.power.emit('unlock-screen')
+      await w.run(5_000)
+      act(w)
+      await w.run(3_600_000)
+      w.power.emit('unlock-screen')
+      await w.run(CHANGE_CAP_MS)
+      holds(w)
+      expect(w.window.sets).toEqual([])
+      await screenRound(w)
+      holds(w)
+    })
+  }
+
+  it('a window maximised one second after an unlock, while the change settles, stays maximised and is home so', async () => {
+    const w = await world()
+    w.power.emit('unlock-screen')
+    await w.run(1_000)
+    maximise(w)
+    await w.run(60_000)
+    expect(w.window.isMaximized()).toBe(true)
+    await screenRound(w)
+    expect(w.window.isMaximized()).toBe(true)
+  })
+
+  const changes: Array<[string, (w: World) => void]> = [
+    ['an unlock', (w) => w.power.emit('unlock-screen')],
+    ['a change of another screen', (w) => w.screen.emit('display-metrics-changed', {}, PANEL, ['bounds'])],
+  ]
+  for (const [what, start] of changes) {
+    it(`a drag one second after ${what}, while it settles, is not undone: it is the new home`, async () => {
+      const w = await world()
+      start(w)
+      await w.run(1_000)
+      const to = { x: 2300, y: 120, width: 1500, height: 850 }
+      for (let i = 0; i < 4; i++) { w.window.userMoves({ ...to, x: to.x - 60 + i * 20 }); await w.run(50) }
+      await w.run(60_000)
+      expect(w.window.sets).toEqual([])
+      await screenRound(w)
+      expect(w.window.getBounds()).toEqual(to)
+    })
+  }
+})
