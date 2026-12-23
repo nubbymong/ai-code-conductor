@@ -21,6 +21,9 @@ What stays on the cmd.exe line: any other batch launcher.
 
 Decisions on the way:
 
+- The cmd.exe line and its network folder refusal are one rule, in the resume
+  list's library, which the app's own launch reads too. Runs that are not tabs
+  keep their own line, for constant arguments.
 - The launcher is known by its exact text and the package beside it, not by its
   place alone: a launcher someone changed (a variable added, another program) is
   still run as written.
