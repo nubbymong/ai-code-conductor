@@ -188,9 +188,13 @@ export function removeStatusFile(sessionId: string): void {
 /** A kept session's status, as its tab takes it over (#877): what its card showed, or what the CLI wrote since. Nothing when its file holds none.
  *  The file is read once: after a run that did not quit, a take-over must not show again what an update before it wrote. */
 export async function showKeptStatus(sessionId: string, win: BrowserWindow): Promise<void> {
+  // Moved aside before it is read, so a status the CLI writes meanwhile is a new file, never one removed unread. The new name is no session's,
+  // so the watcher leaves it, and the boot sweep reaps one a run left behind.
+  const taken = path.join(getStatusDir(), `${sessionId}.taken.json`)
   try {
-    const text = await fs.promises.readFile(statusFileOf(sessionId), 'utf-8')
-    await fs.promises.unlink(statusFileOf(sessionId)).catch(() => {})
+    await fs.promises.rename(statusFileOf(sessionId), taken)
+    const text = await fs.promises.readFile(taken, 'utf-8')
+    await fs.promises.unlink(taken).catch(() => {})
     const read = JSON.parse(text) as Record<string, unknown>
     const data = sanitiseStatusPayload(read)
     if (data && isOwnSession(data.sessionId, sessionId, 'status file')) showStatusAgain(data, read, win)
