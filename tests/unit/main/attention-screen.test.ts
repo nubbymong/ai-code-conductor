@@ -927,6 +927,14 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     expect([s.reads(), s.marked()]).toEqual([0, false])
   })
 
+  it('a session that draws nothing after it is asked for is read all the same', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await later()
+    expect([s.reads(), s.marked()]).toEqual([1, true])
+  })
+
   it('at its prompt it is read once and left alone', async () => {
     const s = kept()
     s.shows(GONE)
