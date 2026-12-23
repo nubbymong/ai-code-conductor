@@ -1194,6 +1194,20 @@ describe('a session this app did not start, its screen read by its package', () 
     s.end()
   })
 
+  // Taken over at Codex's folder question: once it is answered the tool servers start, for longer than the reads allow.
+  it('Codex: the folder question answered, its mark ends at the start-up row, however long the tool servers take', async () => {
+    const s = codex()
+    await s.show(['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`])
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    for (let i = 0; i < 12; i++) await s.show([`${BULLET} Starting MCP servers (0/2)`, '', `${G} Explain this codebase`, '', CODEX_FOOTER])
+    await s.show(codexReply('Done.'))
+    expect(s.seen().slice(1)).toEqual([false, 1])
+    s.end()
+  })
+
   it.each([
     ['a turn runs', [`${BULLET} Working (3s ${D} esc to interrupt)`, '', `${G} Explain this codebase`, '', CODEX_FOOTER]],
     ['a draft is wrapped onto two rows', [`${G} a long draft that the pane`, '  wraps onto a second row', '', CODEX_FOOTER]],
