@@ -392,10 +392,11 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: node node_modules/electron/install.js
 
-      # macOS and Linux rebuild node-pty and better-sqlite3 from source. Windows
-      # never does (why: the comment above test-windows-part). It is not in this
-      # matrix; the `runner.os != 'Windows'` guard is kept on purpose, so the
-      # step stays right if Windows ever rejoins it.
+      # macOS and Linux rebuild node-pty from source (better-sqlite3 goes to the
+      # same rebuild, which compiles nothing while its package ships a prebuild
+      # for the machine). Windows never rebuilds (why: the comment above
+      # test-windows-part). It is not in this matrix; the `runner.os != 'Windows'`
+      # guard is kept on purpose, so the step stays right if Windows rejoins it.
       - name: Rebuild native modules
         if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows'
         shell: bash
@@ -551,7 +552,7 @@ jobs:
   # dependency on community.chocolatey.org, whose per-IP rate limiting (behind
   # Cloudflare) intermittently blocks GitHub's SHARED runner IPs and failed the
   # VS Build Tools install at random with "not valid XML". macOS and Linux
-  # still rebuild from source, in the test job.
+  # still rebuild node-pty from source, in the test job.
   #
   # No git operation in these jobs needs the token (the scope reads local git,
   # and the WP1 ledger fetch reads the public origin), so the checkouts do not
