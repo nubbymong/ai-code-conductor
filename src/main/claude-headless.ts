@@ -9,6 +9,7 @@ import { logInfo, logError } from './debug-logger'
 import { optionNames } from './log-clean'
 import { withProfileHome } from './pty-manager'
 import { launchRefusalText } from './launch-refusal'
+import { withLoginShellFolders, withPathFolders } from './login-shell'
 import { gateManagedLaunch, peekGateVerdict } from './managed-launch-diagnostics'
 import type { ProjectGateResult } from '../shared/providers'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
@@ -139,35 +140,20 @@ export function assertHeadlessOptions(opts: HeadlessSpawnOptions): void {
 }
 
 /** Off Windows: `env` with the folder of the Claude Code the CLI probe found
- *  (`claudePath`) put first on PATH, when PATH does not already name that
- *  folder. A macOS app opened from the Dock or Finder gets launchd's PATH
- *  (/usr/bin:/bin:/usr/sbin:/sbin), which has neither Homebrew nor
- *  ~/.local/bin, so `sh -c claude` found nothing there (exit 127) while the
- *  probe, which asks the login shell, found it. An app started from a
- *  terminal (Linux, or macOS) inherits that terminal's PATH, and it is left
- *  unchanged only when it already names the probe's folder: otherwise that
- *  folder goes first, so the run starts the Claude Code the login shell names
- *  (as an interactive session does), which can differ from the one the
- *  inherited PATH would find, and the programs the run starts by name are
- *  looked for in that folder first too. The same holds for a folder the
- *  user's own PATH lists late (after /usr/bin, say): it goes first for the
- *  run, so every program in it is found before the system's. Not changed:
- *  for a folder only the user can write to it widens nothing, since whoever
- *  can write there can replace the claude the run starts anyway; it does for
- *  a claude kept directly in a folder other users may add files to. The folder
- *  is the one the probe named, not the link's target: an npm claude is a
- *  node script (`#!/usr/bin/env node`), and the node it needs sits in that
- *  same folder (Homebrew, nvm). `env` itself is returned, unchanged, for a
- *  path a run may not put on PATH (claude-cli-probe.ts claudeFolderForPath:
- *  no path, not absolute, a last part that is not exactly `claude`, a folder
- *  with a `:` or a control character in it), and for no PATH or an empty one
- *  (an empty PATH entry would mean the run's folder). Exported for the
- *  test. */
+ *  (`claudePath`) first on PATH, when PATH does not already name it. A macOS
+ *  app opened from the Dock or Finder gets launchd's PATH, which has neither
+ *  Homebrew nor ~/.local/bin, so `sh -c claude` found nothing there (exit
+ *  127). It goes first, so the run starts the Claude Code the login shell
+ *  names, as an interactive session does; the programs the run starts by name
+ *  are then looked for in that folder first too, which widens nothing for a
+ *  folder only this user can write to (it does for a claude kept directly in a
+ *  folder others may add files to). The folder is the one the probe named, not
+ *  the link's target. `env` itself comes back for a path a run may not put on
+ *  PATH (claude-cli-probe.ts claudeFolderForPath) and for no PATH or an empty
+ *  one. Exported for the test. */
 export function withClaudeFolderOnPath(env: Record<string, string>, claudePath: string | null): Record<string, string> {
   const folder = claudeFolderForPath(claudePath)
-  const current = env.PATH
-  if (!folder || !current || current.split(':').includes(folder)) return env
-  return { ...env, PATH: `${folder}:${current}` }
+  return folder ? withPathFolders(env, [folder]) : env
 }
 
 /**
@@ -175,7 +161,9 @@ export function withClaudeFolderOnPath(env: Record<string, string>, claudePath: 
  * in PATH's folders, with no shell (an npm claude.cmd through the system
  * cmd.exe); elsewhere through `sh` (shell:true), as before, with the folder
  * of the Claude Code the CLI probe found first on PATH
- * (withClaudeFolderOnPath). Returns stdout/stderr and the exit code.
+ * (withClaudeFolderOnPath) and the other folders of the login shell's PATH
+ * after its own (login-shell.ts withLoginShellFolders), so an npm claude
+ * finds its node. Returns stdout/stderr and the exit code.
  *
  * Throws synchronously on an unsafe argv (see assertSafeArgv) — that is a
  * programming error, not a runtime condition, so it fails loudly in dev and in
@@ -338,8 +326,9 @@ function spawnNow(
   // Code's version is unknown (not again within a minute of one that failed),
   // and the run then waits for that probe like any other.
   const startPosix = (claudePath: string | null): Promise<HeadlessResult> => {
-    const runEnv = withClaudeFolderOnPath(env, claudePath)
-    if (runEnv !== env) logInfo(`[claude-headless] Claude Code's folder put first on PATH: ${path.posix.dirname(claudePath as string)}`)
+    const withClaude = withClaudeFolderOnPath(env, claudePath)
+    if (withClaude !== env) logInfo(`[claude-headless] Claude Code's folder put first on PATH: ${path.posix.dirname(claudePath as string)}`)
+    const runEnv = withLoginShellFolders(withClaude)
     return runHeadless({ file: 'claude', args, opts: { shell: true, windowsHide: true, env: runEnv, cwd } }, args, timeoutMs, stdinData, home, signal, onStdout)
   }
   const found = claudeFoundByLastProbe()
@@ -388,7 +377,7 @@ type ProbeWait = { aborted: true } | { aborted: false; claudePath: string | null
  *  the probe's own answer: by the time the probe settles it has updated
  *  that path (claude-cli-probe.ts keepFoundPath), which only ever holds a
  *  Claude Code its login shell named and a run may put on PATH, never a
- *  `which` answer or a profile's stray line. With none, the run starts as it
+ *  `which` answer. With none, the run starts as it
  *  did before it read the probe. When the bound passes first the probe has
  *  not settled, so that read finds what was kept when the wait began. The
  *  timer and the abort listener are removed when it settles; the probe
