@@ -38,7 +38,7 @@ const { claudeDescriptor } = await import('../../../src/renderer/providers/claud
 
 const SWITCHES = ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks', 'startClaudeInPowerShell']
 const LINES: Record<string, string> = {
-  classicTerminalCopyPaste: 'Claude Code only. Codex keeps its own mouse: a right click copies a selection there, and can paste.',
+  classicTerminalCopyPaste: 'Claude Code only. Codex takes the mouse itself, unless its own /tui is set to Scrollback.',
   clickableQuestions: 'Claude Code only. Codex has no clickable answers.',
   disableBackgroundTasks: 'Claude Code only. Codex has no such detach; its background commands run as before.',
   startClaudeInPowerShell: 'Claude Code only. Codex starts directly.',

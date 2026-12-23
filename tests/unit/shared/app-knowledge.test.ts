@@ -3871,7 +3871,7 @@ describe('right-click paste only on the input line', () => {
     expect(settings).toContain('Select and right-click to copy, instead of the assistant taking the mouse')
     expect(settings).toContain('With nothing selected, a right-click pastes on the input line only, and opens the menu anywhere else.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
-    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and Start in PowerShell reach Claude Code only, and a line under each says so: Codex keeps its own mouse, has no clickable answers and no such detach, and starts directly.')
+    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and Start in PowerShell are for Claude Code, and a line under each says so: Codex takes the mouse itself, unless its own /tui is set to Scrollback (a right-click in its tab then follows the first switch), has no clickable answers and no such detach, and starts directly.')
   })
 })
 
