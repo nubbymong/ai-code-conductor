@@ -1,7 +1,7 @@
 /**
  * 2.1.3-beta.43 (#874): over a program that tracks the mouse, the wheel moves an assistant's screen as far as the
- * terminal's own scroll would. xterm 6.0.0 sends ONE report for a wheel event, whatever its size, and Codex moves one
- * row for each. An assistant whose package says how many rows a report moves is sent as many as match.
+ * terminal's own scroll would. xterm 6.0.0 sends ONE report for a wheel event, whatever its size, and Codex from
+ * 0.162.0 moves one row for each. An assistant whose package says how many rows a report moves is sent as many as match.
  */
 import type { Terminal } from '@xterm/xterm'
 import type { ProviderWheelScroll } from '../../providers/core'
@@ -17,8 +17,8 @@ const WHOLE_WRITE = 256
 
 type ChromiumWheel = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> & { readonly wheelDeltaY?: number }
 
-/** What an event is measured against: the mouseTrackingMode (`x10` reports no wheel), the CLI's version in this tab
- *  (unread on another machine and in a tab kept over an update), the cell's height, the scrollSensitivity option, and
+/** What an event is measured against: the mouseTrackingMode (`x10` reports no wheel), the CLI's version as the app
+ *  has it for this tab (none where none was read), the cell's height, the scrollSensitivity option, and
  *  the most reports for one event: the view's rows, as more than a screenful cannot be followed by eye and a
  *  freewheeling mouse must not flood the session (what is over is dropped, not owed). */
 interface At { mode: string; version?: string; cellHeight: number; sensitivity?: number; most: number }

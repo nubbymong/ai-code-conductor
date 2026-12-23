@@ -27,8 +27,8 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 import { installFakeCodex, fakeCodexEnv } from './helpers/fake-codex'
 import { seedCodexAccount, fakeDirOf, createCodexConfig, openSession, terminalText, activeSessionId, ptyWrite } from './helpers/codex-mode'
 
-/** It copies and pastes on Windows from here. */
-const BOTH = '0.160.0'
+/** It copies and pastes on Windows, and moves one row for a wheel report (#874, from 0.162.0). */
+const BOTH = '0.162.0'
 /** It only copies: before the paste. */
 const COPIES = '0.157.1'
 

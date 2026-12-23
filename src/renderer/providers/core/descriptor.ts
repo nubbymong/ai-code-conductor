@@ -61,10 +61,12 @@ export interface ProviderRightPress {
 }
 
 /** #874: how far a harness's own screen moves for one wheel report, while it
- *  tracks the mouse, and from which of its versions it draws that screen. One
- *  rule reads it (components/terminal/wheelReports.ts): the terminal sends as
- *  many reports as match the rows its own scroll would move for the same event.
- *  A version the app has not read is taken to draw it. */
+ *  tracks the mouse, and from which of its versions that number of rows holds
+ *  (not the version that first draws the screen). One rule reads it
+ *  (components/terminal/wheelReports.ts): the terminal sends as many reports as
+ *  match the rows its own scroll would move for the same event. An older
+ *  version is left to the terminal's one report; a version the app has not read
+ *  is taken to move this far. */
 export interface ProviderWheelScroll {
   readonly rowsPerReport: number
   readonly from: string
