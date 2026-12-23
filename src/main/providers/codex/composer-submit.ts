@@ -400,9 +400,29 @@ function firstPromptTaken({ lines }: Shot, models: CodexFooterModels | null): bo
   return read.screen === 'busy' || ((read.screen === 'ready' || read.screen === 'unrecognised') && read.text !== '')
 }
 
+/** #880: how long a door waits for Codex's start, and how long a start screen
+ *  that says nothing of loading stands before it is taken as the prompt (a
+ *  session with its model footer turned off looks the same). */
+export const CODEX_START_WAIT_MS = 120_000
+export const CODEX_START_STILL_MS = 15_000
+
+/** Over the reads of one door: whether the start screen has stood that long. */
+export function startOverClock(now: () => number, models: CodexFooterModels | null): (lines: ScreenLine[] | null) => boolean {
+  let since: number | null = null
+  return (lines) => {
+    if (!lines) return false
+    if (readCodexScreen(lines, models).screen !== 'starting' || readCodexScreen(lines, models, { startOver: true }).screen === 'starting') {
+      since = null
+      return false
+    }
+    since ??= now()
+    return now() - since >= CODEX_START_STILL_MS
+  }
+}
+
 /** `turns`: a turn whose empty composer stands on the footer reads 'turn'. */
-function readyState({ lines, title }: Shot, models: CodexFooterModels | null, turns = false): Ready {
-  const read = readCodexScreen(lines, models, { title, working: turns })
+function readyState({ lines, title }: Shot, models: CodexFooterModels | null, turns = false, startOver = false): Ready {
+  const read = readCodexScreen(lines, models, { title, working: turns, startOver })
   // CXSB (2.1.3-beta.35): Codex's sandbox setup under way holds a prompt as
   // its questions do (its notice is that state, never "still working").
   if (read.screen === 'blocked' || read.screen === 'sandbox-setup') return 'blocked'
@@ -607,7 +627,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const askingOver = (shot: Shot): boolean => {
     try { return deps.asking?.() === true && codexComposerWithoutFooter(shot.lines, models) } catch { return false }
   }
-  const stateOf = (shot: Shot, turns = false): Ready => askingOver(shot) ? 'blocked' : readyState(shot, models, turns)
+  const stood = startOverClock(deps.now, models)
+  const stateOf = (shot: Shot, turns = false): Ready => askingOver(shot) ? 'blocked' : readyState(shot, models, turns, stood(shot.lines))
   /** #880: no prompt box to read after the text, with no question and no list
    *  on screen and no key of the user's since: the Enter goes all the same. */
   const unread = (shot: Shot | null, keys: number): boolean => !!shot?.lines
@@ -1135,6 +1156,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
   let waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
   const typeable = (state: Ready): boolean => state === 'ready' || state === 'turn'
+  let startBy: number | null = null
   for (;;) {
     if (!deps.live()) return notDelivered('session-gone')
     if (!wanted()) return withdrawn()
@@ -1142,6 +1164,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (firstTaken(shot)) return interrupted()
     if (rule === 'take' && planTurn(shot)) rule = 'after'
     let state = stateOf(shot, rule === 'take')
+    // #880: Codex's start is waited for past the door's own wait, and said.
+    if (state === 'waiting' && readCodexScreen(shot.lines, models).screen === 'starting') {
+      tellWaiting()
+      startBy ??= deps.now() + CODEX_START_WAIT_MS
+      waitUntil = Math.min(Math.max(waitUntil, startBy), readyBy)
+    }
     if (typeable(state)) {
       await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
       if (!deps.live()) return notDelivered('session-gone')

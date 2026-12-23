@@ -70,7 +70,7 @@ import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../..
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, PressKey, RunScreenClipboardResult, ScreenQuestionReading } from '../types'
 import {
-  submitToCodexComposer, waitHeldBy,
+  submitToCodexComposer, waitHeldBy, startOverClock, CODEX_START_WAIT_MS,
   SUBMIT_READY_POLL_MS, SUBMIT_READY_SECOND_READ_MS, SUBMIT_CONFIRM_POLL_MS,
   type ComposerSubmitDeps, type ComposerSubmitOptions, type ComposerSubmitResult,
 } from './composer-submit'
@@ -754,8 +754,9 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     try { title = deps.readTitle?.() ?? null } catch { title = null }
     try { return { lines: deps.readScreen(), title } } catch { return { lines: null, title } }
   }
+  const stood = startOverClock(deps.now, models)
   const state = ({ lines, title }: ImageShot): 'ready' | 'blocked' | 'waiting' => {
-    const shown = readCodexScreen(lines, models, { title })
+    const shown = readCodexScreen(lines, models, { title, startOver: stood(lines) })
     if (shown.screen === 'blocked' || shown.screen === 'sandbox-setup') return 'blocked'
     return shown.screen === 'ready' && shown.text === '' ? 'ready' : 'waiting'
   }
@@ -763,10 +764,15 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   // 1. With a sentence: the ready, empty composer, on two reads.
   let before = 0
   if (sentence !== null) {
-    const waitUntil = deps.now() + Math.max(0, opts.readyWaitMs)
+    let waitUntil = deps.now() + Math.max(0, opts.readyWaitMs)
+    let startBy: number | null = null
     for (;;) {
       if (!deps.live()) return { outcome: 'session-gone' }
       let shot = await read()
+      if (state(shot) === 'waiting' && readCodexScreen(shot.lines, models).screen === 'starting') {
+        startBy ??= deps.now() + CODEX_START_WAIT_MS
+        waitUntil = Math.max(waitUntil, startBy)
+      }
       if (state(shot) === 'ready') {
         await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
         if (!deps.live()) return { outcome: 'session-gone' }

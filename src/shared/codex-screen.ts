@@ -556,10 +556,15 @@ const turnShown = (lines: ScreenLine[], title?: string | null): boolean => codex
  *  MCP server: conductor (0s . esc to interrupt)"); the binaries also say
  *  "Starting MCP servers". Not busy, and not the user's doing. */
 const STARTING_RE = /\b(?:Booting MCP server|Starting MCP servers?)\b/i
-/** The header box while Codex is still loading (its model or folder row): the
- *  composer is drawn under it before the session can take anything, and the
- *  folder question can still follow. Read only where no footer shows. */
+/** Codex's start screen: the composer is drawn before the session can take
+ *  anything, and a question can still follow. Older versions draw a header box
+ *  with a loading row; 0.179.0 (startup_draft.rs) its header, the folder or
+ *  "loading", what it resumes, and no footer. Read only where no footer shows. */
 const LOADING_RE = new RegExp(`^\\s*${String.fromCharCode(0x2502)}\\s*(?:model|directory):\\s+loading\\b`)
+const START_HEADER_RE = /^ {0,4}>_ OpenAI Codex\b/
+const START_ROW_RE = /^ {2,}(?:loading|(?:Resuming|Forking) session\u2026)\s*$/
+const START_HINT_RE = /^ {1,4}Waiting for startup\b/
+const SHORTCUTS_RE = /^ {1,4}\? for shortcuts\s*$/
 /** The composer's placeholders (the binaries' strings), drawn dim. */
 const PLACEHOLDERS = ['Ask Codex to do anything', 'Ask a follow-up question']
 /** A row of the slash-command popup under a typed command. */
@@ -641,6 +646,20 @@ function composerBox(lines: ScreenLine[], shown: ScreenLine[], i: number, footer
 }
 /** The composer row's content and the rows it wraps onto, every space dropped. */
 const draftOf = (row: ScreenLine, wrapped: ScreenLine[]): string => [composerContent(row), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
+
+/** Whether the composer `box` at `i` is Codex's start screen: 'loading', a row
+ *  says so; 'shown', only its shape does (a session with no model footer looks
+ *  the same, so a door takes it after a while: readCodexScreen startOver). */
+function startScreen(lines: ScreenLine[], shown: ScreenLine[], i: number, box: ComposerBox): 'loading' | 'shown' | null {
+  if (lines.some((l) => LOADING_RE.test(l.text))) return 'loading'
+  let head = i - 1
+  while (head >= 0 && head > i - 4 && !START_HEADER_RE.test(shown[head].text)) head--
+  if (head < 0 || !START_HEADER_RE.test(shown[head].text)) return null
+  const rows = shown.slice(head + 1, i)
+  if (rows.some((l) => START_ROW_RE.test(l.text)) || box.under.some((l) => START_HINT_RE.test(l.text))) return 'loading'
+  const bare = rows.length === 1 && box.wrapped.length === 0 && composerContent(shown[i]) === ''
+  return bare && box.under.length === 1 && SHORTCUTS_RE.test(box.under[0].text) ? 'shown' : null
+}
 
 const nonBlank = (l: ScreenLine): boolean => l.text.trim() !== ''
 const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null || codexFolderQuestion(lines)
@@ -838,17 +857,17 @@ interface Layout { screen: CodexScreenKind; text: string; footer: ScreenLine | n
  *  place, or no footer shows). Codex's start-up row (round 4, E3) counts only
  *  in its own place, the status row directly above the composer. `title` (B2):
  *  the terminal's window title; a spinner there reads busy (codexTitleBusy). */
-function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null): Layout {
+function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null, startOver?: boolean): Layout {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
   // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
   // busy: its status row is no turn); its failure and its menu are blocked.
   if (codexSandboxScreen(lines) === 'setup-running') return { screen: 'sandbox-setup', text: '', footer: null }
   if (blocked(lines)) return { screen: 'blocked', text: '', footer: null }
-  return composerLayout(lines, models, title)
+  return composerLayout(lines, models, title, startOver)
 }
 
 /** layout() past the screens nothing is typed into: what the composer and the rows under it show. */
-function composerLayout(lines: ScreenLine[], models?: CodexFooterModels | null, title?: string | null): Layout {
+function composerLayout(lines: ScreenLine[], models?: CodexFooterModels | null, title?: string | null, startOver?: boolean): Layout {
   const shown = shownRows(lines)
   const i = composerIndex(shown)
   const first = i < 0 ? '' : composerContent(shown[i])
@@ -856,7 +875,8 @@ function composerLayout(lines: ScreenLine[], models?: CodexFooterModels | null, 
   if (i < 0) return { screen: 'no-prompt', text: '', footer: null }
   const footer = footerRe(models)
   const box = composerBox(lines, shown, i, footer)
-  if (box && !box.onFooter && lines.some((l) => LOADING_RE.test(l.text))) return { screen: 'starting', text: first, footer: null }
+  const start = box && !box.onFooter ? startScreen(lines, shown, i, box) : null
+  if (start === 'loading' || (start === 'shown' && !startOver)) return { screen: 'starting', text: first, footer: null }
   // With no footer, a list's marked row is no composer.
   if (box && (box.onFooter || !codexListShown(lines, models))) {
     // What the composer holds: a text Codex draws on a later row too is not an empty prompt.
@@ -874,9 +894,11 @@ function composerLayout(lines: ScreenLine[], models?: CodexFooterModels | null, 
  *  (B2): the terminal's window title now; absent or null, the screen alone is
  *  read. `working` (2.1.3-beta.42): for typing while a turn runs, a busy
  *  screen also says whether its composer stands on the footer (`composer`;
- *  false for a draft Codex wraps, a popup, or a footer anywhere else). */
-export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { title?: string | null; working?: boolean } = {}): { screen: CodexScreenKind; text: string; composer?: boolean } {
-  const { screen, text, composer } = layout(lines, models, opts.title)
+ *  false for a draft Codex wraps, a popup, or a footer anywhere else).
+ *  `startOver`: a start screen that says nothing of loading is taken as the
+ *  prompt (a door that has waited for it). */
+export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { title?: string | null; working?: boolean; startOver?: boolean } = {}): { screen: CodexScreenKind; text: string; composer?: boolean } {
+  const { screen, text, composer } = layout(lines, models, opts.title, opts.startOver)
   return opts.working && screen === 'busy' ? { screen, text, composer: composer === true } : { screen, text }
 }
 
