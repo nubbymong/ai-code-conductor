@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T15:10:17.392Z",
-  "head": "10281f2fb328ba60bc17a7aa748846e195067d99",
-  "tree": "3cd373cc6a8de37f76804748399ba830925a70a9",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-23T18:22:59.388Z",
+  "head": "27cef4e4270834692a1e4d250a52049a6f7fc3b0",
+  "tree": "5978db7a1a54a21e882f9d7e86392895f4408ed6",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6312,
-  "excludedFileCount": 1168,
-  "scannedFileCount": 5144,
+  "trackedFileCount": 6314,
+  "excludedFileCount": 1169,
+  "scannedFileCount": 5145,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1402,
-  "pathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
+  "matchedPathCount": 1404,
+  "pathDigest": "1a302cf759745f4afe66b8cfe39550949fe9feac9be8f4562f75a803ac8992ac",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 274
+      "lineCount": 282
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -1195,7 +1195,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 22
+      "lineCount": 28
     },
     {
       "path": "helper/probes/p20-model-stand-in.cjs",
@@ -2241,7 +2241,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 239
+      "lineCount": 250
     },
     {
       "path": "src/main/providers/codex/clipboard-paste.ts",
@@ -2266,7 +2266,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 169
+      "lineCount": 175
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -4224,7 +4224,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 259
+      "lineCount": 261
     },
     {
       "path": "src/shared/container-command.ts",
@@ -5424,6 +5424,14 @@
       "lineCount": 18
     },
     {
+      "path": "tests/integration/codex-fast-failures.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 30
+    },
+    {
       "path": "tests/integration/codex-npm-kept.test.ts",
       "predicates": [
         "P01",
@@ -6242,7 +6250,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 127
+      "lineCount": 148
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6472,7 +6480,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 60
+      "lineCount": 69
     },
     {
       "path": "tests/unit/main/codex-title-busy.test.ts",
@@ -7700,6 +7708,13 @@
         "P13"
       ],
       "lineCount": 8
+    },
+    {
+      "path": "tests/unit/meta/host-quarantine-allowlist.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/meta/mcp-test-ports.test.ts",
@@ -10968,7 +10983,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 81
+      "lineCount": 105
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",

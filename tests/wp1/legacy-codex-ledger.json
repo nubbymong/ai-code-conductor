@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
-  "manifestHead": "10281f2fb328ba60bc17a7aa748846e195067d99",
+  "manifestPathDigest": "1a302cf759745f4afe66b8cfe39550949fe9feac9be8f4562f75a803ac8992ac",
+  "manifestHead": "27cef4e4270834692a1e4d250a52049a6f7fc3b0",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8305,6 +8305,17 @@
       "note": ""
     },
     {
+      "path": "tests/integration/codex-fast-failures.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43: a reading, on the Windows pinned leg of the codex-conformance job only, of what 40 fast-failing codex exec runs leave behind, by the npm launcher and by the native program it holds, each run in a Codex home of its own under the temp folder, against a stand-in on a loopback port with a made-up key; headed HOST QUARANTINE (WP1.68, WP1.71); tests/integration/codex-fast-failures.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/integration/codex-npm-kept.test.ts",
       "predicates": [
         "P01",
@@ -11493,6 +11504,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged for Claude's store; WP2 PR 4 P4.4 (row 55): a describe block for an account's own memories folder on PB6's layout (a nested file listed, .git never listed or opened, no link followed, bounded) (WP1.33); tests/unit/memory-scanner.test.ts",
       "note": "baseline file; the new block uses the in-memory file system"
+    },
+    {
+      "path": "tests/unit/meta/host-quarantine-allowlist.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43: the list of files that must keep the HOST QUARANTINE header now names the Codex fast-failure reading; a list of paths, no code (WP1.67); tests/unit/meta/host-quarantine-headers.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/meta/mcp-test-ports.test.ts",
