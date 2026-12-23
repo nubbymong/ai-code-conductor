@@ -73,9 +73,12 @@ const AUTHORIZATION_BARE = new RegExp(
 const LIST_ITEMS = 4096
 const items = (level: string): string =>
   String.raw`(?:(?<${level}>\\+["'])(?:(?!(?<!\\)\k<${level}>)[^\r\n])*(?<!\\)\k<${level}>|"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|\\+(?![\\"'])|[^\[\]{}"'\\]){0,${LIST_ITEMS}}`
+// The body is read once: a lookahead keeps what it took. No shorter reading of it can end at a closing
+// bracket, so going back through it finds nothing and only costs time.
+const body = (level: string): string => String.raw`(?=(?<${level}Body>${items(level)}))\k<${level}Body>`
 const WHOLE = new RegExp(
   String.raw`((?:${SECRET_WORD}|authorization)(?:\\*["'])?[ \t]{0,8}[:=][ \t]{0,8})` +
-  String.raw`(?!\[\]|\{\}|\[REDACTED\])(?:\[${items('list')}\]|\{${items('object')}\}|[\[{][^\r\n]*)`, 'gi')
+  String.raw`(?!\[\]|\{\}|\[REDACTED\])(?:\[${body('list')}\]|\{${body('object')}\}|[\[{][^\r\n]*)`, 'gi')
 // A cookie header holds several values: everything behind its name goes, to the end of the line.
 const COOKIE = /(cookie[ \t]{0,8}:[ \t]{0,8})(?=[^\r\n"'=]{0,256}=)[^\r\n]+/gi
 const BEARER = /\b(Bearer|Basic)([ \t]{1,8})([A-Za-z0-9._~+/=-]{8,})/gi
