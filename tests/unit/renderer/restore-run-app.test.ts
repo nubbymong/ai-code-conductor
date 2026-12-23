@@ -381,4 +381,23 @@ describe('a tab whose machine\'s helper is being updated', () => {
     useTabLinkStore.getState().set('b', null)
     expect(app.readTab('b')).toBe('ready')
   })
+
+  it('the cover ending after the update passed and before the new start says Not ready: the machine has answered', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(remote('c'))
+      app.hearFirstOutput(['c'])
+      const ended = app.restoreRunner.run({ ids: ['c'], front: 'c' })
+      helperSays('c', 'updating')
+      await vi.advanceTimersByTimeAsync(29_500)
+      // The update passed; the start of the app's own restart has not come back when the cover's 30 s end.
+      helperSays('c', 'updated')
+      await vi.advanceTimersByTimeAsync(600)
+      await expect(ended).resolves.toMatchObject({ total: 1, ready: 0, kept: 1, keptIds: ['c'] })
+      expect(app.restoreRunner.view()?.chips[0]).toMatchObject({ state: 'kept', word: 'Not ready' })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
 })
