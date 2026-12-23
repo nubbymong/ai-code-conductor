@@ -757,6 +757,46 @@ describe('the app\'s wiring', () => {
     codex.runScreen.close(SID)
   })
 
+  // Codex draws its start screen (its header, then "loading", the folder or what it resumes) before its questions, and
+  // the screen under it is no composer yet: the run's start stays watched until a composer is seen.
+  const G = String.fromCharCode(0x203a)
+  const D = String.fromCharCode(0xb7)
+  const DIM = (words: string): string => `${G} \x1b[2m${words}\x1b[22m`
+  const header = (second: string): string[] => ['', '  >_ OpenAI Codex (v0.179.0)', `     ${second}`, '', '', DIM('Ask Codex to do anything'), '', '  ? for shortcuts']
+  const START: Array<[string, string[]]> = [
+    ['"loading"', header('loading')],
+    ['the folder, its placeholder dim', header('~\\demo')],
+    [`"Resuming session${String.fromCharCode(0x2026)}"`, header(`Resuming session${String.fromCharCode(0x2026)}`)],
+    ['"Waiting for startup"', ['  >_ OpenAI Codex (v0.179.0)', '     loading', '', `${G} first line`, '', `  Waiting for startup  ${D} esc cancel`]],
+  ]
+  // "Resume paused goal?": Codex centres it over the prompt and its footer (72 columns at most, here from column 29 of 130).
+  const goal = ['Resume paused goal?', 'Goal: keep the change small', '', `${G} 1. Resume goal   Mark it active and continue when idle`, '  2. Leave paused  Keep it paused; use /goal resume later', '', `enter select ${D} esc back`]
+  const ASKS: Array<[string, string[]]> = [
+    ['the folder question', ['  Folder access', '  /work/project', `${G} 1. Open restricted`, '  2. Quit', `  enter continue ${D} esc back`]],
+    ['"Resume paused goal?"', [...goal.map((row) => (row ? ' '.repeat(29) + row : '')), '', DIM('Ask Codex to do anything'), '', `  gpt-6-astra medium ${D} /work/project`]],
+  ]
+  it.each(START.flatMap(([start, rows]) => ASKS.map(([ask, question]) => [start, ask, rows, question] as const)))(
+    'the start screen %s shown for longer than the read delay, then %s: Needs you comes', async (_start, _ask, rows, question) => {
+      const codex = new CodexProvider()
+      let mark = false
+      startAttentionSource({
+        assistantOf: () => codex,
+        push: (_s, on) => { mark = on },
+        readScreen: async (id) => codex.runScreen.readQuestion!(id),
+        screenRuns: (sink) => codex.runScreen.onRun!(sink),
+      })
+      const show = async (lines: readonly string[]): Promise<void> => {
+        emitSessionOutput(win, SID, '\x1b[2J\x1b[H' + lines.join('\r\n'), { screen: codex.runScreen })
+        await later(2_000)
+      }
+      codex.runScreen.open(SID, { cols: 130, rows: 30, write: () => {}, current: () => true, clamp: (d) => d })
+      await show(rows)
+      expect(mark, 'the start screen alone raises nothing').toBe(false)
+      await show(question)
+      expect(mark).toBe(true)
+      codex.runScreen.close(SID)
+    })
+
   it('a new run is still read at its output while its screen gives no reading', async () => {
     let reads = 0
     let runs!: (sessionId: string, open: boolean) => void
