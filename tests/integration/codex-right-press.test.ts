@@ -260,9 +260,10 @@ async function rightPress(tui: Tui, col: number, row: number): Promise<{ before:
 
 const draftOf = async (tui: Tui): Promise<string> => codexComposerDraft(await tui.screen(), null) ?? ''
 
-/** The screen row of each numbered line shown. */
+/** The screen row of each numbered line of the conversation: a row that holds the number alone, as Codex's footer
+ *  shows the thread's title too. */
 const numbered = async (tui: Tui): Promise<Map<string, number>> =>
-  new Map((await tui.screen()).flatMap((l, row) => { const m = /wheelrow(\d\d)/.exec(l.text); return m ? [[m[1], row] as [string, number]] : [] }))
+  new Map((await tui.screen()).flatMap((l, row) => { const m = /^\s*wheelrow(\d\d)\s*$/.exec(l.text); return m ? [[m[1], row] as [string, number]] : [] }))
 
 /** Wheels up by `reports`, written as the app writes them (xterm's one, then the
  *  rest in one write), and gives how many rows the numbered lines moved down. */
@@ -357,8 +358,10 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
     const tui = await startCodex('the wheel', {})
     try {
       expect(tui.mouseTracked(), 'Codex tracks the mouse').toBe(true)
-      // Sixty numbered lines in one message (under the size Codex folds a paste at); the turn then fails at this test's provider.
-      tui.write(Array.from({ length: 60 }, (_, i) => `wheelrow${String(i).padStart(2, '0')}`).join('\n'))
+      // Sixty numbered lines in one message (under the size Codex folds a paste at); the turn then fails at this test's
+      // provider. The first line is long, ordinary words: it is what the thread is titled after.
+      const lead = 'sixty numbered lines follow this one long line of ordinary words, which is what the thread takes its title from'
+      tui.write([lead, ...Array.from({ length: 60 }, (_, i) => `wheelrow${String(i).padStart(2, '0')}`)].join('\n'))
       await settled(tui, 1_500, 20_000)
       tui.write('\r')
       const sent = await until(async () => {
