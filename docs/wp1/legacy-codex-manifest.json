@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T20:37:32.423Z",
-  "head": "096cd8267b3f5a58c47a2b764740a66977c378fc",
-  "tree": "bedf5d4e25d106de684bca40568a647176f715df",
+  "generatedAt": "2026-12-23T22:39:39.408Z",
+  "head": "07b71078d6e1b8a960f8ca9975b43a9411828bd2",
+  "tree": "bba15f1f271938607e7c4cad2b2a6fed371d5504",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6346,
-  "excludedFileCount": 1175,
-  "scannedFileCount": 5171,
+  "trackedFileCount": 6365,
+  "excludedFileCount": 1179,
+  "scannedFileCount": 5186,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1408,
-  "pathDigest": "01ed8bf18a7736fe4caf9d4e6f78e33acf670ac6ecc00911a8f580a11d9e11ab",
+  "matchedPathCount": 1413,
+  "pathDigest": "9e303a4f58379c23d4ae2c72a60bdc2ab551b21b3225689ccaf4c3497ab3f073",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 282
+      "lineCount": 290
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -1195,7 +1195,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 22
+      "lineCount": 28
     },
     {
       "path": "helper/probes/p20-model-stand-in.cjs",
@@ -1491,7 +1491,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 68
+      "lineCount": 70
     },
     {
       "path": "scripts/release.js",
@@ -2241,7 +2241,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 245
+      "lineCount": 256
     },
     {
       "path": "src/main/providers/codex/clipboard-paste.ts",
@@ -2266,7 +2266,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 169
+      "lineCount": 177
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2774,7 +2774,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 79
+      "lineCount": 73
     },
     {
       "path": "src/main/sentinel/sentinel-quote.ts",
@@ -4233,7 +4233,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 259
+      "lineCount": 261
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4322,7 +4322,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 109
+      "lineCount": 110
     },
     {
       "path": "src/shared/providers/accounts-view.ts",
@@ -5433,6 +5433,21 @@
       "lineCount": 25
     },
     {
+      "path": "tests/integration/codex-conformance-terminal.ts",
+      "predicates": [
+        "P01"
+      ],
+      "lineCount": 0
+    },
+    {
+      "path": "tests/integration/codex-fast-failures.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 31
+    },
+    {
       "path": "tests/integration/codex-npm-kept.test.ts",
       "predicates": [
         "P01",
@@ -5469,7 +5484,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 492,
+      "lineCount": 475,
       "truncated": true
     },
     {
@@ -5479,7 +5494,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 58
+      "lineCount": 59
     },
     {
       "path": "tests/integration/codex-rights-conformance.ts",
@@ -5489,7 +5504,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 92
+      "lineCount": 93
     },
     {
       "path": "tests/integration/codex-rights-lib.test.ts",
@@ -6267,7 +6282,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 127
+      "lineCount": 156
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6497,7 +6512,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 60
+      "lineCount": 108
     },
     {
       "path": "tests/unit/main/codex-title-busy.test.ts",
@@ -7112,7 +7127,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 46
+      "lineCount": 47
     },
     {
       "path": "tests/unit/main/pty-handlers-codex-review.test.ts",
@@ -7291,6 +7306,13 @@
       "lineCount": 29
     },
     {
+      "path": "tests/unit/main/pty-start-failure.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "tests/unit/main/registry-handlers-codex-list.test.ts",
       "predicates": [
         "P01",
@@ -7358,7 +7380,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 425,
+      "lineCount": 433,
       "truncated": true
     },
     {
@@ -7367,6 +7389,13 @@
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/main/sentinel-model-list-read.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/sentinel-runs-folder-checked.test.ts",
@@ -7725,6 +7754,13 @@
         "P13"
       ],
       "lineCount": 8
+    },
+    {
+      "path": "tests/unit/meta/host-quarantine-allowlist.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/meta/mcp-test-ports.test.ts",
@@ -10827,7 +10863,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 63
+      "lineCount": 70
     },
     {
       "path": "tests/unit/scripts/remote-helper-e2e-job.test.ts",
@@ -10895,7 +10931,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 124
+      "lineCount": 114
     },
     {
       "path": "tests/unit/sentinel-codex.test.ts",
@@ -10910,7 +10946,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 7
     },
     {
       "path": "tests/unit/sentinel-state.test.ts",
@@ -10946,7 +10982,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 826,
+      "lineCount": 828,
       "truncated": true
     },
     {
@@ -11018,7 +11054,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 81
+      "lineCount": 105
     },
     {
       "path": "tests/unit/shared/codex-screen-warning-row.test.ts",
