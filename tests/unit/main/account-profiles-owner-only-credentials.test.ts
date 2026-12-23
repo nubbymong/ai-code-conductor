@@ -58,7 +58,7 @@ import {
   checkProfileCredentialFolders, _checkEveryProfileCredentialFoldersForTest, startOwnerOnlyCredentialFolders,
   startProfileStepsSettled, startProfileStepsPending, profileCredentialFoldersChecked, _readyHomeAfterStepsSettledForTest,
   upsertProfile, setPrimaryProfile, syncPrimaryCredentialsWithGlobal, sharedRoot, captureGlobalLogin,
-  restoreProfileHomeFromCanonical, listProfiles, cleanupSessionHomes, getSessionHomesRoot, SHARED_DIR_NAMES,
+  restoreProfileIdentityFromCanonical, listProfiles, cleanupSessionHomes, getSessionHomesRoot, SHARED_DIR_NAMES,
   CREDENTIAL_FOLDER_REFUSAL, CREDENTIAL_FOLDER_PENDING, CREDENTIAL_FOLDER_UNCHECKED, MANAGED_LAUNCH_REFUSAL,
 } from '../../../src/main/account-profiles'
 import { createClaudePackage } from '../../../src/main/providers/claude'
@@ -215,10 +215,10 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     expect(fs.readFileSync(path.join(claudeDir, '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
   })
 
-  it('the identity copy is written only once its folder is checked; refused, neither of its files is written', async () => {
+  it('the identity copy is written only once its folder is checked; refused, nothing is written there', async () => {
     useRule((dir) => dir !== identityDir && !dir.startsWith(identityDir))
     await checkProfileCredentialFolders(ID)
-    expect(() => writeCanonicalIdentity(ID, { claudeJson: '{"oauthAccount":{"emailAddress":"a@example.com"}}', credentials: NEW_CREDENTIAL })).toThrow(CREDENTIAL_FOLDER_REFUSAL)
+    expect(() => writeCanonicalIdentity(ID, { claudeJson: '{"oauthAccount":{"emailAddress":"a@example.com"}}' })).toThrow(CREDENTIAL_FOLDER_REFUSAL)
     expect(fs.existsSync(path.join(identityDir, '.credentials.json'))).toBe(false)
     expect(fs.existsSync(path.join(identityDir, '.claude.json'))).toBe(false)
   })
@@ -228,9 +228,8 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     fs.mkdirSync(identityDir)
     fs.writeFileSync(path.join(identityDir, '.claude.json'), '{"oauthAccount":{"emailAddress":"b@example.com"},"primaryApiKey":"key-value"}')
     await checkProfileCredentialFolders(ID)
-    const before = fs.readFileSync(path.join(home, '.claude.json'), 'utf8')
-    expect(() => restoreProfileHomeFromCanonical(ID)).toThrow(CREDENTIAL_FOLDER_REFUSAL)
-    expect(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).toBe(before)
+    expect(restoreProfileIdentityFromCanonical(ID)).toBe(false)
+    expect(fs.existsSync(path.join(home, '.claude.json')), 'no identity is left in a folder that is not checked').toBe(false)
     expect(refusals().length).toBe(1)
     expect(refusals()[0]).toMatch(/the profile folder/)
   })
@@ -483,7 +482,7 @@ describe('a sign-in is written only into a folder read back as owner-only', () =
     await checkProfileCredentialFolders(ID)
     expect(calls).toEqual([[home, claudeDir]])
     expect(credentialFoldersVerdict([identityDir])).toEqual({ ok: false, message: CREDENTIAL_FOLDER_REFUSAL })
-    expect(() => writeCanonicalIdentity(ID, { credentials: NEW_CREDENTIAL })).toThrow()
+    expect(() => writeCanonicalIdentity(ID, { claudeJson: '{}' })).toThrow()
     expect(fs.readFileSync(identityDir, 'utf8')).toBe('not a folder')
     expect(leftovers()).toEqual([])
   })
@@ -685,7 +684,8 @@ describe('a new profile takes a home already made and checked, so its first sign
     const newHome = getProfileConfigDir(captured!.id)
     expect(fs.readFileSync(path.join(newHome, '.claude', '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
     expect(fs.readFileSync(path.join(newHome, '.claude.json'), 'utf8')).toContain('c@example.com')
-    expect(fs.readFileSync(path.join(newHome, 'identity', '.credentials.json'), 'utf8')).toBe(NEW_CREDENTIAL)
+    expect(fs.readFileSync(path.join(newHome, 'identity', '.claude.json'), 'utf8')).toContain('c@example.com')
+    expect(fs.existsSync(path.join(newHome, 'identity', '.credentials.json'))).toBe(false)
     expect(credentialFoldersVerdict([newHome, path.join(newHome, '.claude'), path.join(newHome, 'identity')])).toEqual({ ok: true })
     // The home the capture took was asked before the capture began.
     expect(calls.flat().some((d) => d.startsWith(newHome))).toBe(false)

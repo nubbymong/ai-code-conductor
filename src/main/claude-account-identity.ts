@@ -152,11 +152,11 @@ const watched = new Map<string, string | undefined>() // sessionId -> profileId
 const lastMtimeMs = new Map<string, number>()         // sessionId -> last seen identity-file mtime
 // profileId -> last seen `.credentials.json` mtime of that PROFILE home (rc.14
 // review F6). A change with the email unchanged is a token ROTATION, and the
-// canonical backup must follow it: it used to be refreshed only at exit, so a
-// capture/restore mid-session could put a pre-rotation (spent) refresh token
-// back and strand the account. Keyed by PROFILE, not session: several sessions
-// on one account share one credential file, and one rotation must cost one
-// backup, not one per session. Only ever observed by stat; never read here.
+// identity copy (name, email and Claude Code state, never the sign-in) is
+// refreshed then as well as at exit, so a restore after a /login in a long
+// session puts back a recent one. Keyed by PROFILE, not session: several
+// sessions on one account share one credential file, and one rotation must cost
+// one backup, not one per session. Only ever observed by stat; never read here.
 // profileId -> the last credential stamp seen, and whether it changed on the
 // previous poll (armed = "back up once it has stopped moving"); and how the
 // proof of the identity folder that the backup waits for has gone
@@ -405,23 +405,21 @@ async function credentialRotationStamp(profileId: string): Promise<string | null
 }
 
 /**
- * Keep the canonical backup current through a mid-session token rotation
+ * Keep the identity copy current through a mid-session token rotation
  * (rc.14 review F6). Stat-only: the first observation just
- * records the stamp; a later change re-snapshots the profile home into
- * canonical. `backupProfileHomeToCanonicalOffThread` is EMAIL-GUARDED (as is the exit-time backup it follows), so a
- * /login that switched the home to a different account is refused there --
- * this only ever lands rotations of the profile's own account.
+ * records the stamp; a later change re-snapshots the profile's `.claude.json`
+ * into it. No sign-in is copied. `backupProfileHomeToCanonicalOffThread` is
+ * EMAIL-GUARDED (as is the exit-time backup it follows), so a /login that
+ * switched the home to a different account is refused there -- this only ever
+ * lands the profile's own account.
  *
  * SETTLED, not merely changed (adversarial pass on #598): a change is backed up
  * only once the same stamp has been seen on the poll AFTER it appeared. The
  * CLI's /login rewrites `.credentials.json` and `.claude.json` (the email the
- * guard reads) as two separate writes, and a poll landing between them saw the
- * profile's own email beside another account's token -- the one state the
- * email guard cannot see through, and a snapshot of it would have restored a
- * mixed identity later. Never snapshotting on the poll that first sees the
- * credential move gives the identity write a whole poll to land, so the guard
- * judges the finished picture. A rotation (one file, one write) costs the same
- * single backup, one poll later.
+ * guard reads) as two separate writes: never snapshotting on the poll that
+ * first sees the credential move gives the identity write a whole poll to land,
+ * so the guard judges the finished picture. A rotation (one file, one write)
+ * costs the same single backup, one poll later.
  */
 async function followCredentialRotation(profileId: string): Promise<void> {
   const stamp = await credentialRotationStamp(profileId)
@@ -460,11 +458,10 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   // look and the backup. Lapsed: stay armed, the next poll proves again.
   if (credentialDirHardeningStartsIcacls(getAccountIdentityDir(profileId))) return
   seen.armed = false
-  // The backup reads three files as three jobs of the file thread, which can be a stall apart, and nothing
-  // looked at the credential between them: a /login that landed in between gives one account's email beside
-  // the other's token, the one state the email guard cannot see through. So after the reads, and before
-  // anything is handed over, the stamp is looked at once more (and the watch checked). Moved: the new stamp
-  // is recorded here, nothing is written, and the poll after this one backs up the settled stamp.
+  // The backup's reads are jobs of the file thread, which can be a stall apart. So after them, and before
+  // anything is handed over, the stamp is looked at once more (and the watch checked: an account removed
+  // meanwhile is not written back). Moved: the new stamp is recorded here, nothing is written, and the poll
+  // after this one backs up the settled stamp.
   const confirm = async (): Promise<boolean> => {
     const now = await credentialRotationStamp(profileId)
     if (rotationStampByProfile.get(profileId) !== seen || now === null) return false

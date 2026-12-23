@@ -92,8 +92,8 @@ export function getProfileConfigDir(id: string): string {
 
 // ── Credential file permissions (POSIX hardening) ──────────────────────────
 // `.credentials.json` holds live OAuth access/refresh tokens. Claude Code's own
-// copy is 0o600; CCC re-writes/copies it into the canonical identity dir, each
-// per-account home, and back to global. With the default umask (0o022) on macOS/
+// copy is 0o600; CCC re-writes/copies it into each per-account home, and back to
+// global. With the default umask (0o022) on macOS/
 // Linux those copies would land 0o644 (world-readable), letting any other local
 // user read the tokens. We chmod them to 0o600 (and credential dirs to 0o700).
 // On Windows fs mode bits are ignored, so these are cheap no-ops there.
@@ -3716,9 +3716,10 @@ function credentialExpiry(raw: string | undefined): number {
  * session to refresh invalidates every other copy), which forced a re-auth on resume.
  * Every session of an account now shares the account's profile home instead.
  *
- * We SALVAGE the freshest live token for each account (the profile home + canonical
- * seed are typically the stale, dead seed) into the profile home + canonical, so the
- * user does not re-auth even once after upgrading. Then -- crucially -- we do NOT
+ * We SALVAGE the freshest live token for each account (the profile home's is
+ * typically the stale, dead seed) into the profile home, so the user does not
+ * re-auth even once after upgrading; the account's identity copy takes its
+ * `.claude.json` too. Then -- crucially -- we do NOT
  * delete the retired session homes: a long-running or later-resumed session may still
  * name an `account-homes\<sessionId>` path in its durable transcript. We strip the
  * private credential copies and re-point each home's shared dirs (projects/memory/...)
@@ -3765,7 +3766,7 @@ export function cleanupSessionHomes(): void {
     if (!cand.fromSession) continue
     // Per-item: a reparse-point plant (or any fs error) on ONE profile's dir must
     // not abort salvaging the others, nor the shared-dir repair pass further down.
-    try { writeCanonicalIdentity(profileId, { claudeJson: cand.claudeJson, credentials: cand.credentials }) } catch { /* best-effort */ }
+    try { writeCanonicalIdentity(profileId, { claudeJson: cand.claudeJson }) } catch { /* best-effort */ }
     const home = getProfileConfigDir(profileId)
     let landed = true
     // Token-bearing .claude.json — owner-only atomic write, not a bare 0644 one,
@@ -3795,7 +3796,7 @@ export function cleanupSessionHomes(): void {
     const home = path.join(root, e.name)
     try {
       // Drop the private per-session identity copies (freshest token already
-      // salvaged into the profile + canonical above) -- unless that salvage did
+      // salvaged into the profile home above) -- unless that salvage did
       // not land, when they stay for the next start.
       const claudeDir = path.join(home, '.claude')
       if (!unsalvaged.has(path.resolve(home))) {
@@ -3814,45 +3815,39 @@ export function cleanupSessionHomes(): void {
   // NOTE: intentionally NOT removing the account-homes root -- see UPGRADE GUARD above.
 }
 
-/** The authoritative, protected credential copy for an account. This dir is the source of truth; it is never used directly as a process HOME/CLAUDE_CONFIG_DIR. */
+/** The account's identity folder: its name, email and Claude Code state, kept beside its own folder. It holds no sign-in; it is never used directly as a process HOME/CLAUDE_CONFIG_DIR. */
 export function getAccountIdentityDir(id: string): string {
   return path.join(getProfileConfigDir(id), 'identity')
 }
 
-/** Write the canonical identity files (atomic-ish: write then rename). */
+/** Write the identity copy (atomic-ish: write then rename): the account's
+ *  `.claude.json` with every token field removed (stripIdentityTokens). The
+ *  sign-in is not copied: Claude Code keeps it in the account's own folder. */
 export function writeCanonicalIdentity(
   id: string,
-  files: { claudeJson?: string; credentials?: string },
+  files: { claudeJson?: string },
 ): void {
   const dir = getAccountIdentityDir(id)
-  // mkdirSecure, not a bare mkdir: this directory holds .credentials.json, and a
+  // mkdirSecure, not a bare mkdir: this folder is restored from, and a
   // symlink/junction pre-planted on it (or an ancestor) would redirect that
   // write into attacker space before the leaf-file O_EXCL guard ever applied.
   mkdirSecure(dir)
-  // It was also being created at the umask default (0755 observed), leaving the
-  // credential filenames enumerable by any other local user even though their
-  // contents are 0600.
+  // It was also being created at the umask default (0755 observed), leaving its
+  // file names enumerable by any other local user even though their contents
+  // are 0600.
   hardenCredentialDir(dir)
   // Windows: nothing is written here until the folder is checked owner-only.
   guardCredentialFolder(dir)
   if (files.claudeJson != null) {
     const f = path.join(dir, '.claude.json')
-    const text = files.claudeJson
+    const text = stripIdentityTokens(files.claudeJson)
     const mode = IS_POSIX ? CRED_FILE_MODE : undefined
     // A rotation's backup may have a save of this file out on the file thread (identitySaves): what is
     // written here is the newer text, so nothing it holds is replayed, and a job that lands after this
     // write is followed by this write again (an older text must never be the last one on the disk).
     forgetIdentitySave(f, () => atomicWriteSecure(f, text, mode))
-    // .claude.json carries the account's OAuth token; write it owner-only, not at
-    // the umask default (0644 observed) which left the token world-readable even
-    // though the containing dir is 0700.
+    // Owner-only, not at the umask default (0644 observed): it names the account.
     atomicWriteSecure(f, text, mode)
-  }
-  if (files.credentials != null) {
-    const f = path.join(dir, '.credentials.json')
-    const text = files.credentials
-    forgetIdentitySave(f, () => writeCredentialFile(f, text))
-    writeCredentialFile(f, text)
   }
 }
 
@@ -3887,7 +3882,7 @@ export function captureGlobalLogin(name?: string): AccountProfile | null {
   const top = assertProfilesReadable()
   const profile = makeProfileHome(name)
   try {
-    writeCanonicalIdentity(profile.id, { claudeJson, credentials })
+    writeCanonicalIdentity(profile.id, { claudeJson })
     // Also seed the per-account-home layout the spawn reads (USERPROFILE=<profileDir>):
     const home = getProfileConfigDir(profile.id)
     writeProfileHomeIdentity(home, claudeJson)
@@ -3919,11 +3914,9 @@ export function migrateProfilesToCanonicalLayout(): void {
     const home = getProfileConfigDir(p.id)
     let claudeJson: string | undefined
     try { claudeJson = fs.readFileSync(path.join(home, '.claude.json'), 'utf8') } catch { /* none */ }
-    let credentials: string | undefined
-    try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { /* none */ }
     // Per-item: one profile throwing must not halt migration of the rest.
-    if (claudeJson || credentials) {
-      try { writeCanonicalIdentity(p.id, { claudeJson, credentials }) } catch { /* best-effort */ }
+    if (claudeJson) {
+      try { writeCanonicalIdentity(p.id, { claudeJson }) } catch { /* best-effort */ }
     }
   }
 }
@@ -4073,7 +4066,7 @@ export function restoreProfileIdentityFromCanonical(id: string): boolean {
   mkdirSecure(home)
   // Credentials FIRST (review): if the token file cannot be cleared, nothing
   // is written -- writing A's identity over B's token would pass the backup's
-  // email guard and copy B's token into A's canonical store on the next poll.
+  // email guard, and A would show as signed in on B's token.
   // rmSync on a symlink removes the link itself, never its target.
   const cred = path.join(home, '.claude', '.credentials.json')
   // `recursive` so a DIRECTORY planted at the credentials path (ADR-009 Lens B:
@@ -4130,14 +4123,8 @@ export function removeProfileIdentityCredentials(id: string): boolean {
     }
   }
   const cred = path.join(idDir, '.credentials.json')
-  // A rotation's backup may have a save of this file out on the file thread: it is dropped here, and a
-  // job that lands after this removal is followed by the removal again, so the tokens of a signed-out
-  // account are never back on the disk (nor written at a quit).
   // `recursive` so a folder planted at the file's name goes too; rmSync on a link removes the link itself.
-  // One removal, made now and again when that job lands (a lasting failure is reported below, by the first).
-  const removeCopy = (): void => { try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ } }
-  forgetIdentitySave(cred, removeCopy)
-  removeCopy()
+  try { fs.rmSync(cred, { force: true, recursive: true }) } catch { /* reported below */ }
   let left = false
   try { fs.lstatSync(cred); left = true } catch { left = false }
   if (left) logWarn(`[profiles] ${id}: the identity credential copy could not be removed`)
@@ -4164,33 +4151,31 @@ export function backupProfileHomeToCanonical(id: string): void {
   const homeEmail = readEmailFromFile(path.join(home, '.claude.json'))
   const prof = listProfiles().find((p) => p.id === id)
   if (prof?.accountEmail && canonicaliseEmail(prof.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return
-  let credentials: string | undefined
-  try { credentials = fs.readFileSync(path.join(home, '.claude', '.credentials.json'), 'utf8') } catch { credentials = undefined }
-  writeCanonicalIdentity(id, { claudeJson, credentials })
+  writeCanonicalIdentity(id, { claudeJson })
 }
 
 // ── The rotation backup, off the main thread (2.1.3-beta.40, FRZ40 pull request 2) ──
 // The follower of a credential rotation (claude-account-identity.ts followCredentialRotation) runs
-// from a 5 s poll. Its backup read the profile's .claude.json twice, the accounts list and the
-// credentials, then wrote both files into the identity folder, every call on the main thread; one
-// poll waited 22.9 s on 15 Dec 2026 for that folder's rights check, which has been off the thread
-// since, and these calls were what was left. backupProfileHomeToCanonicalOffThread makes the same
-// backup with the same rules: its reads are read jobs of the file thread, its two writes are save
-// jobs (offthread-save.ts: staged beside the file, exclusive, owner-only, renamed; the newest text of
-// a file wins), into the identity folder the main process proved, whose file identity the thread
-// checks again at the moment it writes.
+// from a 5 s poll. Its backup read the profile's .claude.json twice and the accounts list, then
+// wrote into the identity folder, every call on the main thread; one poll waited 22.9 s on 15 Dec
+// 2026 for that folder's rights check, which has been off the thread since, and these calls were
+// what was left. backupProfileHomeToCanonicalOffThread makes the same backup with the same rules:
+// its reads are read jobs of the file thread, its write is a save job (offthread-save.ts: staged
+// beside the file, exclusive, owner-only, renamed; the newest text of a file wins), into the
+// identity folder the main process proved, whose file identity the thread checks again at the
+// moment it writes.
 
-/** The two canonical identity files are saved by their own saver: the proof it asks is the identity folder's. */
+/** The identity copy is saved by its own saver: the proof it asks is the identity folder's. */
 let identityProofForTest: ((dir: string) => { identity: string | null; ownerOnly: boolean } | null) | null = null
 const identitySaves = createOffThreadSaver({
   proof: (dir) => (identityProofForTest ?? provenIdentityFolderForOffThreadSave)(dir),
 })
 
 /**
- * The saves of these two files are READINGS (SaveRequest.keep false): the exit-time backup, a capture, a
- * refresh of the identity and a sign-out's removal write or remove the same files on this thread, and
- * the saver holds nothing it could put over them. A synchronous writer calls these two, so what the saver
- * holds is dropped and a job already on the thread is followed by the writer's own write again.
+ * The saves of this file are READINGS (SaveRequest.keep false): the exit-time backup, a capture and a
+ * refresh of the identity write the same file on this thread, and the saver holds nothing it could put
+ * over them. A synchronous writer calls forgetIdentitySave, so what the saver holds is dropped and a job
+ * already on the thread is followed by the writer's own write again.
  */
 function forgetIdentitySave(file: string, after?: () => void): void {
   try {
@@ -4199,7 +4184,6 @@ function forgetIdentitySave(file: string, after?: () => void): void {
 }
 function forgetIdentitySavesIn(identityDir: string): void {
   forgetIdentitySave(path.join(identityDir, '.claude.json'))
-  forgetIdentitySave(path.join(identityDir, '.credentials.json'))
 }
 
 /** The quit: nothing of a backup's reading is written (the exit-time backups run from the current files); it is dropped. */
@@ -4284,10 +4268,10 @@ export interface RotationBackupDeps {
   /** Hands a file to be saved: true once written or handed on. */
   save?: (request: SaveRequest) => boolean
   /**
-   * Asked once, after the three reads and before anything is handed over: is the credential the one
-   * the backup began with? Answers false when it moved (a /login or a rotation between the reads: the
-   * files read are not one picture), or the watch that asked has ended; the backup then writes nothing
-   * and answers 'later'. The caller records what it saw.
+   * Asked once, after the reads and before anything is handed over: is the sign-in the one the backup
+   * began with? Answers false when it moved (a /login or a rotation between the reads), or the watch
+   * that asked has ended (an account removed meanwhile is not written back); the backup then writes
+   * nothing and answers 'later'. The caller records what it saw.
    */
   confirm?: () => Promise<boolean>
   /** A save of the backup ended without being written (not taken, an error, a refusal, no answer, the quit): the caller asks again. */
@@ -4298,25 +4282,22 @@ export interface RotationBackupDeps {
 /**
  * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (handed to be
  * written), 'nothing' (the home has no identity, or names another account than the profile's: the email
- * guard; or a file the backup will not take), 'later' (the credential moved while the files were read, or
+ * guard; or a file the backup will not take), 'later' (the sign-in moved while the files were read, or
  * the identity folder's proof lapsed: nothing was written and the caller asks again at its next poll) or
- * 'unanswered' (the drive or the thread did not answer a read, or answered that the accounts list or the
- * credentials could not be read: nothing was written, and NOTHING was done the old way on this thread,
- * which would only have waited for the drive: the caller asks again, not at the poll's own pace).
+ * 'unanswered' (the drive or the thread did not answer a read, or answered that the accounts list could
+ * not be read: nothing was written, and NOTHING was done the old way on this thread, which would only
+ * have waited for the drive: the caller asks again, not at the poll's own pace).
  *
  * The email guard is the one of backupProfileHomeToCanonical: a home that names another account than the
  * profile's is never backed up, an identity-less home never overwrites a profile that has an account, a
  * profile with no account yet is a first capture. The identity file is read ONCE, and its text and its
  * email are the same read. An accounts list that is not there (ENOENT), or whose text does not parse,
  * names no profile (listProfiles reads it so). One that is there and cannot be read (denied, a folder, a
- * loop) is not that: the guard cannot be applied, so the answer is 'unanswered'. A credentials file that
- * cannot be read (denied) when the stamp has just shown it is there is 'unanswered' too, and is not
- * left out: the account would be saved without its credential and the follower would disarm.
+ * loop) is not that: the guard cannot be applied, so the answer is 'unanswered'.
  *
- * The three reads are separate jobs and can be a stall apart, so the settled rule (a /login rewrites the
- * credential and the identity as two writes, and a picture taken between them is the one state the email
- * guard cannot see through) is held again after them: `confirm` looks at the credential's stamp once
- * more, and nothing awaits between that look and the hand-over.
+ * The reads are separate jobs and can be a stall apart, so the settled rule is held again after them:
+ * `confirm` looks at the sign-in's stamp once more, and nothing awaits between that look and the
+ * hand-over.
  */
 export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later' | 'unanswered'> {
   if (!isValidProfileId(id)) return 'nothing'
@@ -4361,15 +4342,7 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
     } catch { /* a list that did not parse names no profile, as listProfiles reads it */ }
   }
   if (profile?.accountEmail && canonicaliseEmail(profile.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return 'nothing'
-  const credentialsRead = await readOnFileThread(path.join(home, '.claude', '.credentials.json'), threads)
-  if (credentialsRead.kind === 'unknown') return 'unanswered'
-  if (credentialsRead.kind === 'toolong') return tooLong()
-  // The stamp the follower took shows the file is there: a denied read of it is no "no credentials", and
-  // saving only .claude.json would answer 'done' and disarm the follower with the credential not copied.
-  if (credentialsRead.kind === 'absent' && (credentialsRead.name === 'EACCES' || credentialsRead.name === 'EPERM')) return 'unanswered'
-  const credentials = credentialsRead.kind === 'text' ? credentialsRead.text : undefined
-  // The three files were read a stall apart: a /login that landed between them gives one account's email
-  // beside the other's token. The credential's stamp is looked at again, and the watch is checked.
+  // The files were read a stall apart: the sign-in's stamp is looked at again, and the watch is checked.
   if (deps.confirm && !(await deps.confirm())) return 'later'
   // The proof is good for ten minutes and the reads above can last as long as a stall does: a proof that
   // lapsed meanwhile would make the write start a program and wait for it. Nothing awaits between this
@@ -4377,11 +4350,8 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
   const dir = getAccountIdentityDir(id)
   if (startsAProgram(dir)) return 'later'
   const mode = IS_POSIX ? CRED_FILE_MODE : null
-  // Readings, not kept: see forgetIdentitySave.
-  save({ file: path.join(dir, '.claude.json'), text: claudeJson, mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
-  if (credentials !== undefined) {
-    save({ file: path.join(dir, '.credentials.json'), text: credentials, mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { credentials: text }); return true } })
-  }
+  // A reading, not kept: see forgetIdentitySave.
+  save({ file: path.join(dir, '.claude.json'), text: stripIdentityTokens(claudeJson), mode, keep: false, lost: deps.lost, now: (text) => { writeCanonicalIdentity(id, { claudeJson: text }); return true } })
   return 'done'
 }
 
@@ -4463,8 +4433,6 @@ export function syncPrimaryCredentialsWithGlobal(): PrimaryCredentialSyncResult 
     }
     if (globalCred != null && globalExp > profExp) {
       writeCredentialFile(profCredPath, globalCred)
-      // Keep canonical in lockstep with the externally-refreshed token.
-      try { writeCanonicalIdentity(primaryId, { credentials: globalCred }) } catch { /* best-effort */ }
       return 'global->profile'
     }
     return 'none'
@@ -4490,7 +4458,7 @@ export function captureDetectedAccount(profileId: string, name?: string): Accoun
   const top = assertProfilesReadable()
   const np = withDefaultName(makeProfileHome(name), top)
   try {
-    writeCanonicalIdentity(np.id, { claudeJson, credentials })
+    writeCanonicalIdentity(np.id, { claudeJson })
     const npHome = getProfileConfigDir(np.id)
     writeProfileHomeIdentity(npHome, claudeJson)
     if (credentials != null) {

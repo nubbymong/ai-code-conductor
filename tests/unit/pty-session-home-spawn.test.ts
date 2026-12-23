@@ -43,7 +43,6 @@ describe('spawn home selection (shared profile home)', () => {
     const p = createProfile('Test')
     writeCanonicalIdentity(p.id, {
       claudeJson: JSON.stringify({ oauthAccount: { emailAddress: 'test@example.com' } }),
-      credentials: '{"token":"y"}',
     })
 
     // Simulate what pty-manager does for ANY session with a profileId.
