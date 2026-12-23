@@ -20,16 +20,19 @@ import { Terminal } from '@xterm/headless'
 
 const logged = vi.hoisted(() => [] as string[])
 const tmp = vi.hoisted(() => ({ dir: '' }))
-vi.mock('../../src/main/debug-logger', () => ({
+vi.mock('../../src/main/debug-logger', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/debug-logger')>()),
   logInfo: (m: string) => { logged.push(m) },
   logWarn: (m: string) => { logged.push(m) },
   logError: (m: string) => { logged.push(m) },
 }))
-vi.mock('../../src/main/ipc/setup-handlers', () => ({
+vi.mock('../../src/main/ipc/setup-handlers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/ipc/setup-handlers')>()),
   getResourcesDirectory: () => tmp.dir,
   getDataDirectory: () => tmp.dir,
 }))
-vi.mock('../../src/main/config-manager', () => ({
+vi.mock('../../src/main/config-manager', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/config-manager')>()),
   readConfig: () => ({ codexEnabled: true, codexAnswered: true }),
   readConfigChecked: () => ({ value: { codexEnabled: true, codexAnswered: true }, outcome: 'ok' }),
   saveConfig: () => {},
