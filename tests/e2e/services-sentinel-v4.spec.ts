@@ -727,6 +727,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     })
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    // Simple shows a service's row only when it needs the user (#850), so the MCP server's menu is reached in Advanced.
+    await panel().locator('[data-testid="services-view-advanced"]').click()
+    await expect(panel()).toHaveAttribute('data-view', 'advanced')
     await panel().locator('[data-service-id="mcp"] .svc-dots').click()
     await page().getByRole('menuitem', { name: 'Stop browser' }).click()
     const note = panel().locator('[data-testid="services-note"]')
@@ -749,6 +752,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     expect(seen.atRight).toBe(true)
     for (const c of seen.controls) expect(c, c.sel).toEqual({ sel: c.sel, meets: false, onTop: true })
     await panel().screenshot({ path: path.join(OUT, 'services-note-with-reason-dark.png') })
+    // The view is left as the user had chosen it before this test.
+    await panel().locator('[data-testid="services-view-simple"]').click()
+    await expect(panel()).toHaveAttribute('data-view', 'simple')
     await shut()
   })
 
