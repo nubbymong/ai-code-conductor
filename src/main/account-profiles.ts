@@ -4121,6 +4121,8 @@ export interface StoredSignInCleanup {
   prove?: (id: string) => Promise<boolean>
   /** Hands a file to be saved: true once written or handed on. */
   save?: (request: SaveRequest) => boolean
+  /** What else kept a copy of a sign-in: the one-time snapshot (claude-backup.ts). */
+  alsoRemove?: () => Promise<{ removed: number; left: number }>
 }
 
 /** One account's identity copy written again without its token fields. Nothing is
@@ -4158,7 +4160,8 @@ async function rewriteIdentityCopy(id: string, prove: (id: string) => Promise<bo
  *   - the sign-in file is removed (removeProfileIdentityCredentials), every one
  *     before anything here waits;
  *   - an identity `.claude.json` that still holds a token field is written again
- *     without it (rewriteIdentityCopy).
+ *     without it (rewriteIdentityCopy);
+ *   - what else kept a copy (`alsoRemove`) is removed.
  *  What cannot be done is tried again at the next start. One log line, with counts
  *  only. The start does not wait for it. */
 export async function removeStoredSignInCopies(opts: StoredSignInCleanup = {}): Promise<{ removed: number; rewritten: number; left: number }> {
@@ -4180,6 +4183,9 @@ export async function removeStoredSignInCopies(opts: StoredSignInCleanup = {}): 
     if (done === 'rewritten') rewritten++
     else if (done === 'left') left++
   }
+  const other = await opts.alsoRemove?.()
+  removed += other?.removed ?? 0
+  left += other?.left ?? 0
   if (removed > 0 || rewritten > 0 || left > 0) {
     const log = left > 0 ? logWarn : logInfo
     log(`[profiles] removed ${removed} stored sign-in copies the app no longer keeps and rewrote ${rewritten} identity files without token fields; ${left} could not be done and will be tried at the next start`)
@@ -4434,8 +4440,7 @@ function readFileMaybe(file: string): string | undefined {
  *    must CURRENTLY be the primary account. A `/login` to a DIFFERENT account on
  *    either side aborts the sync, so a wrong account's token can never be written
  *    across. Primary-only; no-op without a captured primary profile + email.
- *  - Atomic write; best-effort; never throws. The one-time backupRealClaudeOnce
- *    snapshot of the real `~/.claude` is the recovery net.
+ *  - Atomic write; best-effort; never throws.
  *
  * Returns what it did (for logging/tests).
  */

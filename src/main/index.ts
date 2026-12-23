@@ -104,7 +104,7 @@ import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
 import { startCodexUserSkills, codexUserSkillsSettingsChanged } from './canvas/codex-user-skills'
 import { runFirstRunCapture } from './first-run-accounts'
-import { backupRealClaudeOnce } from './claude-backup'
+import { backupRealClaudeOnce, removeSnapshotSignIns } from './claude-backup'
 import { registerCloudAgentHandlers } from './ipc/cloud-agent-handlers'
 import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
@@ -1103,8 +1103,9 @@ if (!gotTheLock) {
       // launch (a prior session rotated the primary account's OAuth token, leaving
       // external `claude -p` on a dead refresh token). Freshest-wins + email-guarded.
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
-      // Each account keeps one copy of its sign-in: the ones earlier versions kept beside them go.
-      void removeStoredSignInCopies().catch((e) => logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`))
+      // Each account keeps one copy of its sign-in: the ones earlier versions kept (beside the
+      // accounts and in the one-time snapshot) go.
+      void removeStoredSignInCopies({ alsoRemove: removeSnapshotSignIns }).catch((e) => logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`))
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
     startPicturesSweep() // #554: the pictures folder's sweep, at start, 10 minutes after, and every hour (D21, D22)

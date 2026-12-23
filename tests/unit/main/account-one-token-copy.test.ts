@@ -452,7 +452,7 @@ describe('the one-time snapshot of this computer\'s settings holds no sign-in', 
     expect(await startRemoval()).toEqual({ removed: 2, rewritten: 0, left: 0 })
     const after = filesUnder(base)
     expect([...before.keys()].filter((k) => !after.has(k)).sort())
-      .toEqual(['initial', 'initial.tmp'].map((name) => `resources/claude-config-backups/${name}/.claude/.credentials.json`))
+      .toEqual(['initial', 'initial.tmp'].map((name) => `resources/claude-config-backups/${name}/.claude/.credentials.json`).sort())
     for (const [k, v] of after) expect(v, k).toBe(before.get(k))
     expect(await startRemoval()).toEqual({ removed: 0, rewritten: 0, left: 0 })
   })
