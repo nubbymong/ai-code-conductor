@@ -10,6 +10,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import {
+  canPlaceWindows,
   createWindowHome,
   ASK_QUIET_MS,
   CHANGE_CAP_MS,
@@ -78,7 +79,7 @@ class FakeWindow extends EventEmitter {
   /** The system moves the window itself (a display went). */
   systemMoves(to: Rect): void { this.bounds = { ...to }; this.normal = { ...to }; this.emit('move'); this.emit('resize') }
   /** The user drags it. */
-  userMoves(to: Rect): void { this.emit('will-move'); this.systemMoves(to) }
+  userMoves(to: Rect): void { this.emit('will-move'); this.emit('will-resize'); this.systemMoves(to) }
 }
 
 interface World {
@@ -563,5 +564,16 @@ describe('sleep and the end of the window', () => {
     const q = w.ask()
     await w.run(0)
     expect(q.done).toBe(true)
+  })
+})
+
+describe('a system that places no window', () => {
+  it('is Linux under Wayland, unless the app runs on X11; Windows and macOS place windows', () => {
+    expect(canPlaceWindows('linux', { XDG_SESSION_TYPE: 'wayland' }, '')).toBe(false)
+    expect(canPlaceWindows('linux', { WAYLAND_DISPLAY: 'wayland-0' }, '')).toBe(false)
+    expect(canPlaceWindows('linux', { XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' }, 'x11')).toBe(true)
+    expect(canPlaceWindows('linux', { XDG_SESSION_TYPE: 'x11' }, '')).toBe(true)
+    expect(canPlaceWindows('win32', { XDG_SESSION_TYPE: 'wayland' }, '')).toBe(true)
+    expect(canPlaceWindows('darwin', {}, '')).toBe(true)
   })
 })

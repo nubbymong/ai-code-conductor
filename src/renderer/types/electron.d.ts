@@ -234,6 +234,8 @@ export interface ElectronAPI {
     allowClose: () => void
     cancelClose: () => void
     isMaximized: () => Promise<boolean>
+    /** Answers once the window's size has settled: at once after a short quiet, or when a change of screen is over. */
+    settled: () => Promise<void>
     onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
     onCloseRequested: (callback: () => void) => () => void
   }
