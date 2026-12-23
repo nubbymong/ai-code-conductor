@@ -135,7 +135,7 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
   }
 
   for (const where of ['view', 'holder'] as const) {
-      it(`a Send over unsent text, read on the ${where}: nothing typed, and it says why`, async () => {
+    it(`a Send over unsent text, read on the ${where}: nothing typed, and it says why`, async () => {
       const id = fresh(`draft-${where}-`)
       const run = startRun(id, where === 'view' ? OWNER : null)
       if (where === 'holder') held(run, OWNER)
