@@ -977,6 +977,21 @@ describe('the user\'s drag is not undone by a screen event that follows it', () 
     expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
   })
 
+  it('a drag whose screen changes its resolution before it is home is dropped: the place the system fitted it to is not taken for it', async () => {
+    const w = await world()
+    const small = screenOf(LARGE.id, 'Large', 1920, 1280, 720)
+    w.window.userMoves(TO)
+    await w.run(500)
+    w.screen.displays = [PANEL, small]
+    w.window.systemMoves({ x: 1920, y: 0, width: 1280, height: 680 })
+    w.screen.emit('display-metrics-changed', {}, small, ['bounds', 'workArea'])
+    await w.run(500)
+    w.screen.displays = [PANEL, LARGE]
+    w.screen.emit('display-metrics-changed', {}, LARGE, ['bounds', 'workArea'])
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
   it('a drag that is home already counts for no later change: a system move with another screen\'s event is put back', async () => {
     const w = await world()
     w.window.userMoves(TO)
