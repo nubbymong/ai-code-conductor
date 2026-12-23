@@ -167,20 +167,25 @@ const listOf = (displays: HomeDisplay[]): string =>
 const sameShape = (a: HomeDisplay, b: HomeDisplay): boolean =>
   a.size.width === b.size.width && a.size.height === b.size.height && a.scaleFactor === b.scaleFactor
 
-/** The home's screen among `displays`: the same id; else the one with the same
- *  label, size and scale (of two, the one at the same bounds); else the one at
- *  the same bounds and scale. Null when nobody can say. */
-function findHome(displays: HomeDisplay[], was: HomeDisplay): HomeDisplay | null {
+/** The home's screen among `displays`: the same id. Else one of those that
+ *  never were there beside it (`beside`: a screen read in one list with home's
+ *  is another screen, not home's under a new id): the one with the same label,
+ *  size and scale, else the one at the same bounds and scale. Where two look the
+ *  same, or one did beside it, only home's bounds say which. Null when nobody
+ *  can say. */
+function findHome(displays: HomeDisplay[], was: HomeDisplay, beside: ReadonlyMap<number, HomeDisplay>): HomeDisplay | null {
   const byId = displays.find((d) => d.id === was.id)
   if (byId) return byId
+  const others = displays.filter((d) => !beside.has(d.id))
+  const looksSame = (d: HomeDisplay) => d.label === was.label && sameShape(d, was)
   const sameBounds = (d: HomeDisplay) => near(d.bounds, was.bounds)
-  const alike = displays.filter((d) => d.label === was.label && sameShape(d, was))
-  if (alike.length === 1) return alike[0]
-  if (alike.length > 1) {
+  const alike = others.filter(looksSame)
+  if (alike.length > 1 || (alike.length === 1 && [...beside.values()].some(looksSame))) {
     const there = alike.filter(sameBounds)
     return there.length === 1 ? there[0] : null
   }
-  const there = displays.filter((d) => sameBounds(d) && d.scaleFactor === was.scaleFactor)
+  if (alike.length === 1) return alike[0]
+  const there = others.filter((d) => sameBounds(d) && d.scaleFactor === was.scaleFactor)
   return there.length === 1 ? there[0] : null
 }
 
@@ -227,14 +232,30 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   let away: { waited: boolean; accepted: boolean; since: number } | null = null
   /** Home's display is back but the window was minimised. */
   let owed = false
+  /** For each display, the others it was ever read in one list with. */
+  const besides = new Map<number, Map<number, HomeDisplay>>()
   /** The displays at the last settle. */
-  let seen = listOf(screen.getAllDisplays())
+  let seen = listOf(readDisplays())
   let changedAt = Number.NEGATIVE_INFINITY
   let draggedAt = Number.NEGATIVE_INFINITY
   let pointer = screen.getCursorScreenPoint()
   let firstInputAt: number | null = null
 
   const say = (line: string): void => { try { deps.log?.(`[window] ${line}`) } catch { /* a log line never stops the window */ } }
+
+  /** The displays now, remembering which are there together. */
+  function readDisplays(): HomeDisplay[] {
+    const displays = screen.getAllDisplays()
+    for (const one of displays) {
+      const beside = besides.get(one.id) ?? new Map<number, HomeDisplay>()
+      for (const other of displays) if (other.id !== one.id) beside.set(other.id, other)
+      besides.set(one.id, beside)
+    }
+    return displays
+  }
+
+  /** Home's screen as it is now, or null. */
+  const homeScreen = (displays: HomeDisplay[], was: HomeDisplay): HomeDisplay | null => findHome(displays, was, besides.get(was.id) ?? new Map())
 
   function stop(name: TimerName): void {
     const handle = timers.get(name)
@@ -328,11 +349,11 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     stop('quiet')
     stop('cap')
     if (win.isDestroyed()) return done('the window went')
-    const displays = screen.getAllDisplays()
+    const displays = readDisplays()
     seen = listOf(displays)
     // No home yet (the screens changed as the window opened): look again.
     if (!home) { done('the screens settled'); arm('hold', HOME_HOLD_MS, hold); return }
-    const display = findHome(displays, home.display)
+    const display = homeScreen(displays, home.display)
     if (!display) return goAway()
     // Its screen is here: an input from while it was gone measures nothing later.
     firstInputAt = null
@@ -352,7 +373,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   function atHome(h: Home, display: HomeDisplay): boolean {
     if (win.isMaximized() !== h.maximized || win.isFullScreen() !== h.fullScreen) return false
     const now = win.getBounds()
-    const onIt = displayOf(now, screen.getAllDisplays())?.id === display.id
+    const onIt = displayOf(now, readDisplays())?.id === display.id
     if (h.maximized || h.fullScreen) return onIt
     if (near(now, placeOn(h, display))) return true
     // A screen with no room for the place the user gave (a lower resolution):
@@ -378,7 +399,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   function takeHome(): void {
     if (win.isDestroyed() || win.isMinimized()) return
     const at = win.getBounds()
-    const display = displayOf(at, screen.getAllDisplays())
+    const display = displayOf(at, readDisplays())
     const maximized = win.isMaximized()
     const fullScreen = win.isFullScreen()
     // A place off every display is nobody's home.
@@ -396,7 +417,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   function hold(): void {
     if (change) return
     // The system may move the window before it tells of the screen.
-    if (listOf(screen.getAllDisplays()) !== seen) { begin(); return }
+    if (listOf(readDisplays()) !== seen) { begin(); return }
     const since = clock.now() - changedAt
     // While its screen is away a drag is the user's, however soon after. A
     // clock set back reads as long ago.
@@ -412,7 +433,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     // A taskbar or a dock that moves changes the work area alone: no screen went or came.
     if (changed && changed.length > 0 && changed.every((c) => c === 'workArea')) return
     begin()
-    if (firstInputAt === null || !home || !findHome(screen.getAllDisplays(), home.display)) return
+    if (firstInputAt === null || !home || !homeScreen(readDisplays(), home.display)) return
     record?.displayAfterInput(clock.now() - firstInputAt)
     firstInputAt = null
   }
@@ -421,7 +442,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     if (disposed || win.isDestroyed()) return
     if (change) { arm('quiet', QUIET_MS, finish); return }
     // The system may move the window before it tells of the display.
-    if (listOf(screen.getAllDisplays()) !== seen) { begin(); return }
+    if (listOf(readDisplays()) !== seen) { begin(); return }
     if (resize) { stop('askQuiet'); armAsk() }
     arm('hold', HOME_HOLD_MS, hold)
   }
@@ -430,7 +451,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     if (!home) { arm('hold', HOME_HOLD_MS, hold); return }
     if (!owed || change) return
     owed = false
-    const display = findHome(screen.getAllDisplays(), home.display)
+    const display = homeScreen(readDisplays(), home.display)
     if (display && !win.isDestroyed() && !atHome(home, display)) put(home, display)
   }
 
