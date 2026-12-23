@@ -10,8 +10,8 @@
  *    helper that gives none (one before 0.3.0, or a silent one), never an
  *    error; a machine that needs you shows D57's line and its one action;
  *  - Advanced: every item open (the half hour of CPU and memory, Up, Errors,
- *    Report, the started line), and the second column: today's freezes and the
- *    week, and no block of the terminals, the Watchdog or events (#849);
+ *    Report, the started line), and under the two sections the week's one line,
+ *    and no block of the terminals, the Watchdog or events (#849);
  *  - the history chart: the newest sample at the right edge, a missing one
  *    breaking the line;
  *  - the overlay reads the helpers' reports when it opens and every 10 s
@@ -307,7 +307,7 @@ describe('Simple, the default: This computer and each added machine, one card ea
   })
 })
 
-describe('Advanced: every item open, and the second column', () => {
+describe('Advanced: every item open, and the week\'s line', () => {
   it('the switch moves to Advanced: each card shows its half hour, Up, Errors, Report and the started line', async () => {
     mockApi()
     const c = await render()

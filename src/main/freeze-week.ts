@@ -201,8 +201,8 @@ function opLabelOf(rec: FreezeRecord): string {
 }
 
 /** The cause of one freeze: 'existsSync of settings.json from readWatchdogSettings'; a stack with no
- *  caller named says ', no named caller', none at all ', no stack'; nothing in flight reads as Freezes
- *  today does (App, PC busy, Not tracked). */
+ *  caller named says ', no named caller', none at all ', no stack'; nothing in flight reads as the
+ *  freeze's short form does (shortWhat: App, PC busy, Not tracked). */
 export function causeOf(rec: FreezeRecord): string {
   if (rec.kind === 'window') return 'Window'
   const op = opLabelOf(rec)

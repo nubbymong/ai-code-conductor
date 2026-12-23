@@ -16,10 +16,13 @@
   The snapshot carries weekTotal once the files are read, and null when a
   freeze file could not be read (the line shows a dash). The total counts every
   freeze of the seven days, not the eight rows, and no hour of a hot process.
-- Slow, for either of its reasons, opens Advanced with the line scrolled into
-  view and focused. A raised cause is marked seen by the line on show (the
-  causes of the week it stands for) and by nothing else: not in Simple, where
-  the line is not drawn. One ask for the line replaces the two asks.
+- Slow, for either of its reasons, opens Advanced with the line brought into
+  view and focused once, and kept in view while the cards above it arrive, until
+  the user presses, types or scrolls in the panel. A raised cause is marked seen
+  only while the line stands whole inside the panel's box (the causes of the week
+  it stands for): not in Simple, and not below the fold. One ask for the line
+  replaces the two asks. A freeze sent to the window no longer carries its
+  in-flight line or a short form; nothing read them.
 - The feature map has a Services layer; the new button and the line's Copy are
   on it, and its count of Services sites not yet mapped went down.
 - Left for PR 2 of this ticket: the standing tray, one card per machine, the

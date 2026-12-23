@@ -212,7 +212,7 @@ export interface DiagnosticsSnapshot {
   weekTotal?: WeekTotal | null
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
    *  core for 6 hours, counted from the running build's own freezes and hours alone (2.1.3-beta.42; `week`
-   *  lists every build's): the Services part of the title bar says Slow for one whose row it has not shown. */
+   *  lists every build's): the Services part of the title bar says Slow for one the panel's week line has not shown. */
   raise?: string[]
   /** Set once main has read the week's files at its start, on a build that raises (a beta): `week` and `raise`
    *  are then whole, so a cause that is not in `raise` has left it (until then they hold only what came in live). */

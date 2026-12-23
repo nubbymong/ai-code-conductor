@@ -40,8 +40,9 @@ import { setWeekDrawn } from '../stores/titleStatusStore'
 //    machine's session helper (This computer, then each added machine by its
 //    own name), each a state word and at most one short action.
 //  - Advanced: every item open (its counters, or its helper's half hour,
-//    uptime, errors and report), and a second column with today's freezes and
-//    the week's causes. The panel grows to the right.
+//    uptime, errors and report), and under the two sections the week in one
+//    line: how often the app froze, for how long, and Copy. The panel keeps
+//    its width.
 //  - A click on an item opens it (its light on).
 // The helpers' figures are what main read of their own reports
 // (src/main/helper-health.ts): the figures held at once as it opens, then
@@ -60,7 +61,7 @@ import { setWeekDrawn } from '../stores/titleStatusStore'
 // one read (useUsageRead.ts); nothing polls. The sections scroll under the
 // head when the window is short.
 
-/** The width of each view (the mockup's --svc-w and --svc-wide). */
+/** The panel's width, the same in both views (the mockup's --svc-w). */
 const PANEL_W = 380
 
 /** The app's own read's place, and a machine's (by its card's key). */

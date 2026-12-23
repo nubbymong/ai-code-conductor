@@ -148,7 +148,7 @@ const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 const OWN = 'the app\'s own log or its data folder, not a conversation'
 const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the tips and Ask Conductor find the page by it'
 const HISTORY = 'a dated What\'s New line: history, as the changelog is'
-const MENU = 'the word of the Services menu (Open logs): the app\'s own log, not a conversation'
+const MENU = 'the word of Sentinel\'s menu (Open logs): the app\'s own log, not a conversation'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
   'src/renderer/components/SetupDialog.tsx': [['session configs and logs', OWN], ['Terminal logs', OWN]],

@@ -1584,8 +1584,8 @@ if (!gotTheLock) {
     // the tray reads to say the app is not responding. One listener, set
     // whether or not the watchdog started: no second watcher of the window.
     setWindowSpanListener((sinceMs) => { noteWindowSpan(sinceMs); noteSessionHelperWindow(sinceMs) })
-    // One JSON line per freeze in freezes.jsonl beside app.log; today's are
-    // listed in Services, on every build, and say Slow in the title bar.
+    // One JSON line per freeze in freezes.jsonl beside app.log; today's say
+    // Slow in the title bar and go with Services' Copy, on every build.
     try {
       // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
       // thread, on every build (the Services line says the week's total); a beta also raises a cause.
