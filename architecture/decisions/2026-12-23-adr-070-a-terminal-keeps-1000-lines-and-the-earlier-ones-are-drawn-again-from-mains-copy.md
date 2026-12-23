@@ -78,9 +78,10 @@ read, without the GPU):
 | The whole copy drawn, and the page's longest task | 2.6 s, 149 ms | 5.4 s, 76 ms |
 
 10,000 lines of the same width would be about 16.8 MB a terminal and 202 MB for twelve (12 bytes a cell). The job
-fails over 200 ms. The long tasks move with the runner, and most with how many colours a screen has: with a colour of
-its own for every cell, one paint of that screen without the GPU was measured at up to 285 ms on macOS, so the check
-prints a new colour every two cells.
+fails over 200 ms. The long tasks move with the runner and with how many colours a screen has. Without the GPU, the
+frame that lays the reader over the terminal costs about twice a normal paint of that screen: with a colour of its own
+for every cell it was up to 285 ms on macOS, over the bound, while the terminal's own paints of it were 105 to 126 ms.
+So the check prints a new colour every two cells.
 
 ## Consequences
 

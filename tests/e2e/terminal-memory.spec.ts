@@ -90,8 +90,9 @@ const READ_LINES = 5_000
 const READ_MORE = 200
 /** The eight widths of the long-task check, and what each prints: together past the copy's 8 MiB, with a new text and
  *  ground colour every two cells (about 1.1 KB and 50 runs a row), so the whole copy is about 7,700 rows and its newest
- *  2 MiB about 1,900. A colour of its own for every cell is not used: painting that screen once, which the terminal
- *  under the reader does at every scroll too, took 200 to 285 ms of the runner's page without the GPU (macOS). */
+ *  2 MiB about 1,900. A colour of its own for every cell is not used: without the GPU, the frame that lays the reader
+ *  over the terminal costs about twice a normal paint of that screen, up to 285 ms with a colour for every cell
+ *  (macOS), so the check prints a colour every two cells. */
 const WIDTHS = [1280, 1360, 1440, 1520, 1600, 1680, 1760, 1840]
 const BATCH_LINES = 1_200
 const BATCH_CHARS = 100
