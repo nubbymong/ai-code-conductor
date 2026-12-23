@@ -1732,13 +1732,14 @@ type TurnTool = { type?: string; name?: string; description?: string; tools?: Tu
 type TurnEvent = F6Event & { userTexts?: string[]; model?: string | null; effort?: string | null; toolNames?: string[]; callOutputs?: string[]; toolsSent?: TurnTool[]; callOutputTexts?: string[] }
 type TurnStandIn = F6StandIn & { release(run: string, call?: TurnAsk | 'plan' | 'goal'): boolean; held(run: string): boolean }
 const turnStandIn = createModelStandIn as unknown as (o: { onEvent: (e: TurnEvent) => void; keepUserTexts: boolean }) => TurnStandIn
-/** How long after the question reached Codex the app's keys are held in (g). The
- *  app writes at most 700 ms after its last read (500 where a paste reads as
- *  keys), so its keys reach Codex inside that: a question Codex shows at once (a tool's) is on screen by then, and one
- *  it holds back for a second after a key (a command's) is still held. Holding
- *  the keys until such a question shows would be a write the app's own clock
- *  never makes. */
+/** How long after the question reached Codex the app's keys are held in (g) where Codex holds the question back: the
+ *  app writes at most 700 ms after its last read (500 where a paste reads as keys), so its keys reach Codex inside
+ *  that, and a command's question, held back for a second after a key, is still held. Holding the keys until such a
+ *  question shows would be a write the app's own clock never makes. */
 const TURN_KEY_LAG_MS = 400
+/** A tool's question Codex draws at once, so there the keys are let go only once it is on screen: this is the longest
+ *  wait for it. */
+const TURN_TOOL_SHOWN_MS = 5_000
 /** Where Codex reads a paste as keys (Windows) and does not yet hold a question back, only a text with no digit, line
  *  break or tab goes while a turn runs. */
 const goesInTurn = (text: string): boolean => process.platform !== 'win32' || codexVersionAtLeast(VERSION, CODEX_HOLDS_QUESTIONS_MIN_VERSION) || !/[0-9\n\r\t]/.test(text)
@@ -2283,7 +2284,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
         queue = queue.then(async () => {
           if (n === at) {
             asked = stand!.release(run, kind)
-            if (asked) await until(() => TURN_QUESTIONS[kind].test(tui.shown()), TURN_KEY_LAG_MS)
+            if (asked) await until(() => TURN_QUESTIONS[kind].test(tui.shown()), kind === 'tool' ? TURN_TOOL_SHOWN_MS : TURN_KEY_LAG_MS)
             shownAtKeys = TURN_QUESTIONS[kind].test(tui.shown())
           }
           tui.write(noDelete ? d.replace(TURN_DEL, '') : d)
@@ -2298,6 +2299,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const stillAsked = TURN_QUESTIONS[kind].test(tui.shown())
     record({ case: `(g) ${kind}, ${where}`, result, asked, writes, shownAtKeys, answered, stillAsked, seen: seen(run), ...(asked === false ? {} : { rows: lastRows(tui) }) })
     expect(asked, 'the question came up as far into the typing as this case asks').toBe(true)
+    if (kind === 'tool') expect(shownAtKeys, 'the tool\'s question was not on screen within the wait, so its keys went before it').toBe(true)
     expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
     expect(stillAsked, 'the question is still there').toBe(true)
     // The app's text goes unless the question stops it: left unsent for any other cause (a half-drawn screen read as
