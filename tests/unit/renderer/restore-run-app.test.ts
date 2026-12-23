@@ -65,6 +65,7 @@ const { useWebviewStore } = await import('../../../src/renderer/stores/webviewSt
 const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
 const { useStartNowStore } = await import('../../../src/renderer/components/terminal/coveredPane')
 const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
+const { FIT_WAIT_MAX_MS } = await import('../../../src/main/session-helper/helper-pty')
 const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 const { markSpawned, clearSpawned, markTakenOver } = await import('../../../src/renderer/ptyTracker')
 
@@ -531,8 +532,30 @@ describe('a tab is back when its own screen is drawn and its card has its status
     emit('a', 'output before the new size')
     expect(app.readTab('a')).toBe('pending')
     written!()
+    expect(app.readTab('a')).toBe('pending')
     emit('a', 'redrawn')
     expect(app.readTab('a')).toBe('ready')
+  })
+
+  // The write of a very large old screen can outlast main's wait for the tab's size: main goes on with the size it has, and the program draws
+  // while the tab is still writing. It may draw nothing more.
+  it('what comes while the old screen is written after main went on without the tab\'s size counts, once the write ends', () => {
+    vi.useFakeTimers()
+    try {
+      measureRule()
+      spawn('a')
+      view('a', false)
+      let written: (() => void) | undefined
+      terminalSize.drawAt('a', { cols: 103, rows: 27 }, (parsed) => { written = parsed })
+      oldScreen('a')
+      vi.advanceTimersByTime(FIT_WAIT_MAX_MS)
+      emit('a', 'drawn at the new size')
+      expect(app.readTab('a'), 'still being written').toBe('pending')
+      written!()
+      expect(app.readTab('a')).toBe('ready')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a session kept over an update whose card had a status is not back until its card has it again', () => {
