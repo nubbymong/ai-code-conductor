@@ -953,6 +953,18 @@ describe('the user\'s drag is not undone by a screen event that follows it', () 
     })
   }
 
+  it('a drag soon after a change is home once the window has held it, before those 10 s are up: its own screen going then changes nothing', async () => {
+    const w = await world()
+    w.power.emit('unlock-screen')
+    await w.run(3_000)
+    w.window.userMoves(TO)
+    await w.run(3_000)
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(TO)
+  })
+
   it('a drag whose screen goes before it is home is dropped, even with the screen back at once: the system\'s place is not taken for it', async () => {
     const w = await world()
     w.window.userMoves(TO)
@@ -1246,6 +1258,61 @@ describe('each rule, where nothing else would do its work', () => {
     await screenOff(w)
     w.screen.comes()
     await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+})
+
+describe('rules that decide where the window ends', () => {
+  it('a resize that changes nothing while its screen is away (minimise and show) does not make that place home', async () => {
+    const w = await world()
+    await screenOff(w)
+    await w.run(30_000)
+    w.window.emit('resize')
+    await w.run(5_000)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a screen of the same size plugged in after the start is not taken for the window\'s own', async () => {
+    const first = screenOf(21, 'A', 0)
+    const later = screenOf(22, 'B', 2560)
+    const at: Rect = { x: 200, y: 100, width: 1400, height: 800 }
+    const w = await world({ displays: [first], window: { bounds: { ...at }, normal: { ...at } } as Partial<FakeWindow> })
+    w.screen.comes(later)
+    await w.run(60_000)
+    // The window's own goes and the later one moves to its place, the window on it.
+    w.screen.displays = [{ ...later, bounds: { ...first.bounds }, workArea: { ...first.workArea } }]
+    w.screen.emit('display-removed', {}, first)
+    await w.run(CHANGE_CAP_MS)
+    // It comes back, and the system leaves the window on the other one.
+    w.screen.displays = [first, later]
+    w.window.systemMoves({ ...at, x: 2760 })
+    w.screen.emit('display-added', {}, first)
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(at)
+  })
+
+  it('a window the system moves again just after it was put back is put back again', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.screen.comes()
+    await w.run(QUIET_MS + 500)
+    w.screen.emit('display-metrics-changed', {}, LARGE, ['bounds'])
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a window the system maximised while its screen was away goes home not maximised', async () => {
+    const w = await world()
+    w.screen.goes()
+    w.window.systemMoves(ELSEWHERE)
+    w.window.maximize()
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.isMaximized()).toBe(false)
     expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
   })
 })
