@@ -7,9 +7,11 @@
   unit test (10,000 lines of scrollback and 30 rows at 120 columns) the lines
   take 14,443,200 bytes and held 22,146,240 after one round to 200 and back.
 - `src/renderer/components/terminal/lineStorage.ts`, kept on every tab's
-  terminal when it is made: 1 s after the columns last changed it copies each
-  wider buffer down, in idle steps of at most 250 lines or 4 ms, from the last
-  line up, pass after pass until one finds nothing.
+  terminal when it is made: 1 s after the columns last changed it takes the
+  buffer's lines and copies each wider one down, once, in idle steps of at most
+  250 lines or 4 ms. It holds the lines and not their places: in a full buffer
+  every printed line moves the others one place, and a walk by place took a
+  pass that met only read lines for the end, leaving thousands wide.
 - It reads two private members of xterm (a line view's `_line` and that line's
   `_data`), in that file only. A line of another shape ends it for that terminal,
   said once in the log, and the terminal works as before. The unit test runs

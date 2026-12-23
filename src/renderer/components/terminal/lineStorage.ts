@@ -7,12 +7,15 @@
  * then written into a recycled old line's buffer, so nothing frees it: a window
  * widened once stays that wide in memory until the tab closes.
  *
- * This gives each such line a buffer of its own size: 1 s after the columns
- * last changed, in small steps while the window is idle, from the last line up
- * to the first (output that arrives meanwhile moves the lines still to be read
- * towards the start, so none is skipped), pass after pass until one finds
- * nothing. When a walk ends the terminal's element says
- * data-line-storage="settled"; a change of columns takes it off.
+ * This gives each such line a buffer of its own size. 1 s after the columns
+ * last changed it takes every line the buffer then has, all at once, and copies
+ * them down from that list in small steps while the window is idle, from the
+ * last line to the first. It holds the lines, not their places: in a full buffer
+ * each printed line moves every other one down and is written into the oldest,
+ * but a line is the same object wherever it goes, so output hides none. Only a
+ * change of columns leaves a line's buffer bigger than the line, and that takes
+ * the list again, so one pass is enough. When it ends the terminal's element
+ * says data-line-storage="settled"; a change of columns takes it off.
  *
  * It reads two private members of xterm, and no other file of the window reads
  * any: the public line view's `_line`, and that line's `_data` (three numbers,
@@ -25,7 +28,7 @@ import type { IBufferLine, Terminal } from '@xterm/xterm'
 
 /** How long the columns must hold before a walk starts. */
 const SETTLE_MS = 1000
-/** The most lines one step looks at, and the longest it goes on by the clock. */
+/** The most lines one step reads, and the longest it goes on by the clock. */
 const STEP_LINES = 250
 const STEP_MS = 4
 /** How often, in lines, a step reads the clock. */
@@ -58,15 +61,13 @@ function whenIdle(step: () => void): () => void {
 /** A shape this file does not know is said once in the window's life. */
 let shapeSaid = false
 
-/** One line copied down to its own size when its buffer is bigger: true when it
- *  was copied, false when it was left as it is, null for a line of a shape this
- *  file does not know. */
-function fitLine(line: IBufferLine, cols: number): boolean | null {
+/** Copies one line down to its own size when its buffer is bigger. False for a
+ *  line of a shape this file does not know, which is left as it is. */
+function fitLine(line: IBufferLine, cols: number): boolean {
   const own = (line as unknown as PrivateLine)._line
   const data = own?._data
-  if (!own || !(data instanceof Uint32Array) || data.length !== line.length * WORDS_PER_CELL) return null
-  if (line.length !== cols || data.byteLength >= data.buffer.byteLength) return false
-  own._data = data.slice()
+  if (!own || !(data instanceof Uint32Array) || data.length !== line.length * WORDS_PER_CELL) return false
+  if (line.length === cols && data.byteLength < data.buffer.byteLength) own._data = data.slice()
   return true
 }
 
@@ -81,48 +82,44 @@ export function keepLinesAtWidth(term: Terminal, opts: LineStorageOptions = {}):
   let wait: ReturnType<typeof setTimeout> | null = null
   let callOff: (() => void) | null = null
   let over = false
-  /** The next line to look at, and the lines copied down in this pass. */
-  let next = 0
-  let copied = 0
+  /** The lines still to be read: taken when the wait ends. */
+  let lines: IBufferLine[] = []
 
   const halt = (): void => {
     if (wait !== null) clearTimeout(wait)
     wait = null
     callOff?.()
     callOff = null
+    lines = []
   }
-  const startPass = (): void => {
-    next = term.buffer.normal.length - 1
-    copied = 0
+  const takeLines = (): void => {
+    const buffer = term.buffer.normal
+    for (let y = 0; y < buffer.length; y++) {
+      const line = buffer.getLine(y)
+      if (line) lines.push(line)
+    }
   }
   const schedule = (): void => { callOff = idle(step) }
 
   function step(): void {
     callOff = null
     if (over) return
-    const buffer = term.buffer.normal
     const start = now()
-    let looked = 0
-    // Lines may have gone from the buffer since the last step.
-    next = Math.min(next, buffer.length - 1)
-    while (next >= 0 && looked < STEP_LINES) {
-      const line = buffer.getLine(next)
-      const fitted = line ? fitLine(line, term.cols) : false
-      if (fitted === null) {
+    let read = 0
+    while (lines.length > 0 && read < STEP_LINES) {
+      if (!fitLine(lines.pop()!, term.cols)) {
         over = true
+        lines = []
         if (!shapeSaid) {
           shapeSaid = true
           console.warn('[lineStorage] a terminal line has a shape this does not know: lines keep their widest size')
         }
         return
       }
-      if (fitted) copied++
-      next--
-      looked++
-      if (looked % CLOCK_EVERY === 0 && now() - start >= STEP_MS) break
+      read++
+      if (read % CLOCK_EVERY === 0 && now() - start >= STEP_MS) break
     }
-    if (next >= 0) { schedule(); return }
-    if (copied > 0) { startPass(); schedule(); return }
+    if (lines.length > 0) { schedule(); return }
     term.element?.setAttribute(MARK, 'settled')
   }
 
@@ -134,7 +131,7 @@ export function keepLinesAtWidth(term: Terminal, opts: LineStorageOptions = {}):
     term.element?.removeAttribute(MARK)
     wait = setTimeout(() => {
       wait = null
-      startPass()
+      takeLines()
       schedule()
     }, SETTLE_MS)
   })
