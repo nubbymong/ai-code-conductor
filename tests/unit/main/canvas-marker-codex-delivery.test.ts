@@ -107,6 +107,22 @@ describe('a Codex marker the primitive did not deliver is shown on its canvas', 
     expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason: 'session-gone' }])
   })
 
+  // A promise that fails is read as the answer the Codex door gives for an error of its own: the canvas is told, and
+  // the note is kept and written again like any session-gone answer. Nothing ends without a word.
+  it('a write that fails while its session lives is told once, as the session gone, and written again at the next Stop', async () => {
+    let failLater: (e: Error) => void = () => {}
+    const written: string[] = []
+    answer = (_s, line) => { written.push(line); return new Promise((_resolve, reject) => { failLater = reject }) }
+    marker.deliverCanvasMarker(SID, LINE, CID)
+    failLater(new Error('the composer went away'))
+    await flush()
+    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason: 'session-gone' }])
+    answer = (_s, line) => { written.push(line); return Promise.resolve({ delivered: true }) }
+    emit(SID, 'Stop')
+    await flush()
+    expect(written).toEqual([LINE, LINE])
+  })
+
   // A "not now" answer is only written again in the run it was given in. After the end of that run, a new one heard or
   // not, it is told as not sent and no tab is given a waiting word.
   it('a late "busy" answer of a forgotten note is told as the session gone, and no tab waits for it, though the next run is heard', async () => {
