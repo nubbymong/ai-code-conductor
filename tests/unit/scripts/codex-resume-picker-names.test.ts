@@ -14,7 +14,7 @@ import { tmpdir } from 'os'
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
-  walkRollouts: (home: string, maxDays: number, where: string, platform?: string) => Array<{ id: string; name?: string }>
+  walkRolloutsAsync: (home: string, maxDays: number, where: string, platform?: string) => Promise<Array<{ id: string; name?: string }>>
   buildPickerRows: (conversations: Array<Record<string, unknown>>, names: Map<string, string>, width: number, now?: number) => Array<{ title: string; named: boolean; sub: string | null }>
   readRolloutName: (rolloutPath: string) => string | null
 }
@@ -48,12 +48,12 @@ function rollout(day: string, id: string, prompt: string): string {
 const nameFileOf = (f: string) => f.slice(0, -'.jsonl'.length) + '.ccc-name.json'
 
 describe('the Codex picker names a conversation by its name file (P3.12, row 32)', () => {
-  it('reads the name file next to a listed rollout; none there: no name', () => {
+  it('reads the name file next to a listed rollout; none there: no name', async () => {
     const { home: h, day } = home()
     const a = rollout(day, ID1, 'first prompt')
     rollout(day, ID2, 'second prompt')
     writeFileSync(nameFileOf(a), JSON.stringify({ name: '  Auth work  ', updatedAt: 1 }))
-    const out = lib.walkRollouts(h, 30, '/srv/demo', 'linux')
+    const out = await lib.walkRolloutsAsync(h, 30, '/srv/demo', 'linux')
     expect(out.find((c) => c.id === ID1)!.name).toBe('Auth work')
     expect(out.find((c) => c.id === ID2)!.name).toBeUndefined()
   })
@@ -92,7 +92,7 @@ describe('the Codex picker names a conversation by its name file (P3.12, row 32)
   })
 
   it('the row leads with the name file\'s name, before the session-state name, and shows it as plain text', () => {
-    const conv = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/srv/demo', model: 'gpt-5.5', label: 'the first prompt', mtime: 0, sourceCwd: '/srv/demo', worktreeLabel: null, ...extra })
+    const conv = (id: string, extra: Record<string, unknown> = {}) => ({ id, cwd: '/srv/demo', model: 'gpt-5.5', label: 'the first prompt', lastUsed: 0, sourceCwd: '/srv/demo', worktreeLabel: null, ...extra })
     const names = new Map([[ID1, 'State name'], [ID2, 'State name 2']])
     const rows = lib.buildPickerRows([conv(ID1, { name: 'File \u001b[31mname' }), conv(ID2)], names, 60, 0)
     expect(rows[0]).toMatchObject({ named: true, sub: 'the first prompt' })

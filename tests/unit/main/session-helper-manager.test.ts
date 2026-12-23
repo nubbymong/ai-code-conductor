@@ -4072,21 +4072,6 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     expect(configAsks).toEqual([])
   })
 
-  it('Codex: one cmd.exe line (an npm launcher) is sent as the line the relay form gives, through the same program', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
-    setSessionHelper(m)
-    const id = 'abcdef0123456789abcdefc1'
-    const relayLine = '/d /v:off /s /c ""C:\\Users\\someone\\AppData\\Roaming\\npm\\codex.cmd" --relay-form"'
-    codexAnswer = { args: relayLine }
-    spawnAgentPty(codexTab(id), CMD, NPM_LINE, agentOpts())
-    const sid = heldAgentSessionId(id, 'codex')
-    await until(() => !!helper.holders.get(sid)?.launch, 'the launch')
-    const launch = helper.holders.get(sid)!.launch!
-    expect(launch.argv).toEqual([CMD])
-    expect(launch.line).toBe(nodePtyCommandLine(CMD, relayLine))
-    expect(launchAsks.map((a) => a.launch.args)).toEqual([NPM_LINE])
-  })
-
   it('Codex: the fall-back to the usual start uses the spawn\'s own arguments, never the relay form', async () => {
     const m = await startedWith(relayManager(), ON_AGENTS)
     setSessionHelper(m)
@@ -4136,7 +4121,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     const cases: Array<{ id: string; why: string; setup: () => void; asked: boolean }> = [
       { id: 'abcdef0123456789abcdefd1', why: 'its holder does not offer tool streams', setup: () => { helper.holderCaps = ['core', 'local', 'hooks'] }, asked: false },
       { id: 'abcdef0123456789abcdefd2', why: 'the tool host is not serving', setup: () => { hostServing = false }, asked: false },
-      { id: 'abcdef0123456789abcdefd3', why: 'its launch is one command line through cmd.exe, or hands its arguments to one (an npm launcher), and the relay\'s arguments cannot pass that line\'s quoting rule', setup: () => { codexAnswer = { refused: 'cmd-line' } }, asked: true },
+      { id: 'abcdef0123456789abcdefd3', why: 'its launch is one command line through cmd.exe, or hands its arguments to one (a launcher the app does not read as npm\'s or pnpm\'s), and the relay\'s arguments are not put on such a line', setup: () => { codexAnswer = { refused: 'cmd-line' } }, asked: true },
       { id: 'abcdef0123456789abcdefd4', why: 'its launch names no conductor tool server of the app\'s (the built-in tools are off, or the tool host was not started when it was built)', setup: () => { codexAnswer = { refused: 'no-tools' } }, asked: true },
       { id: 'abcdef0123456789abcdefd5', why: 'the helper\'s path or its store\'s path cannot be given on its launch exactly', setup: () => { codexAnswer = { refused: 'unsafe-path' } }, asked: true },
       { id: 'abcdef0123456789abcdefd6', why: 'its launch\'s relay form could not be made', setup: () => { codexAnswer = () => { throw new Error('C:\\a\\path\\that\\stays\\out\\of\\the\\log') } }, asked: true },

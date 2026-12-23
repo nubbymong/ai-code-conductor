@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "7775b17317324df0f6bcc5cf693c745230e4dd3e47291e33db6d4d7cf3e02f1a",
-  "manifestHead": "54d05da25ce1b85f3b34cf3f494e4cdab54b081f",
+  "manifestPathDigest": "13ddaab9a1ed18234b0162c4de51bb8140dcd1d451724f25efde0e031ed950bf",
+  "manifestHead": "f7afdcadf9b3fd623ebf8cbaefd55794c5558488",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3560,6 +3560,18 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.21 phase 2 (ADR-032) module: the Codex package's clipboard image paste table (ADR-032 row 14): Codex's own paste key per OS (ESC v on Windows, Ctrl+V elsewhere), the formats its clipboard read takes, that it reads a copied file itself on Windows and macOS, and the path route's composer line behind the test switch; data only, no process, no Codex behaviour changed (WP1.68); tests/unit/main/clipboard-paste-tables.test.ts; 2.1.3-beta.22 (ADR-032): the path route's composer line (pathRouteLine) deleted with the path route; the table is the clipboard paste's alone (WP1.68); tests/unit/main/path-route-deleted.test.ts, tests/unit/main/clipboard-paste-tables.test.ts",
       "note": "created by the clipboard paste; offered through the registered provider (SessionProvider.clipboardPaste)"
+    },
+    {
+      "path": "src/main/providers/codex/codex-start.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #876: how a found Codex is started on Windows: an npm or pnpm codex.cmd is node with the package's own entry, read from disk and never run, any other file as it is (WP1.68); tests/unit/providers/codex/codex-npm-kept.test.ts",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
       "path": "src/main/providers/codex/composer-submit.ts",
@@ -8232,6 +8244,21 @@
       "note": ""
     },
     {
+      "path": "tests/integration/codex-npm-kept.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P05",
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #876 test (tests/integration/codex-npm-kept.test.ts): the real Codex from npm on the Windows runner, held by the built session helper, answers a tool of the app through the relay and is counted as kept at an update; a stand-in model on a loopback port (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
+    },
+    {
       "path": "tests/integration/codex-own-home.mjs",
       "predicates": [
         "P01",
@@ -11752,6 +11779,19 @@
       "note": ""
     },
     {
+      "path": "tests/unit/providers/codex/codex-npm-kept.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #876 test (tests/unit/providers/codex/codex-npm-kept.test.ts): each way Codex is installed on Windows by each kind of start: the launch, the relay and the manager's kept count, over made-up installs; nothing is started (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
+    },
+    {
       "path": "tests/unit/providers/codex/conversation-carry-folders.test.ts",
       "predicates": [
         "P01",
@@ -12440,6 +12480,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.7 review follow-up test (tests/unit/providers/codex/telemetry-settle-reject.test.ts), reworked after CI at 427807fb: keeping a run's running time that throws is logged, the status line still updates, and neither the watch nor its end throws (WP1.68); WP2 PR 3 fixer 9 A2 (row 36): one warning for three failed keeps, and the once-per-run case (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; WP2 PR 3 fixer 10 (ADR-009 D4, row 36): a large rollout's run whose keep fails, works and fails again while its count runs is warned of twice, and one watch that lets its claim go and claims again warns again (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts",
       "note": "created by WP2 PR 3 P3.7; the running-time store is replaced by vi.mock to throw on demand; real files in a temp folder, no Codex process"
+    },
+    {
+      "path": "tests/unit/providers/codex/telemetry-started-by.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #878 test (tests/unit/providers/codex/telemetry-started-by.test.ts): a new conversation is claimed, and a hook's transcript taken, only when the user started it (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
       "path": "tests/unit/providers/codex/telemetry-symlink-real.test.ts",
@@ -15617,6 +15669,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.6 test (tests/unit/scripts/codex-resume-picker-real-path.test.ts): the Codex resume list offers a conversation recorded under the real folder or the link of a symlinked folder, tagged with the worktree it is the same folder as; an unresolvable, slow, relative or share folder is compared by its spelling, each folder is asked once and only when the spelling does not match, a mount that did not answer does not silence another, and the list is what the spelling walk lists otherwise (WP1.68)",
       "note": "created by the 2.1.3-beta.6 section E track; the real-path lookup is a stand-in, no link and no Codex process"
+    },
+    {
+      "path": "tests/unit/scripts/codex-resume-picker-started-by.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #878 test (tests/unit/scripts/codex-resume-picker-started-by.test.ts): the resume list leaves out what Codex started itself and orders by each conversation's last record (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
       "path": "tests/unit/scripts/codex-resume-picker-worktrees.test.ts",

@@ -277,14 +277,12 @@ describe('a launch the session helper holds (its tool server as the helper\'s re
     expect(answer.args.lastIndexOf('-c')).toBe(keyAt(answer.args))
   })
 
-  it('the npm launcher\'s one cmd.exe line: rewritten with the key kept once', () => {
+  it('a cmd.exe line (a batch launcher that is not npm\'s) is not rewritten: it goes as built, with the key once', () => {
     ;(globalThis as { __dasPort?: number }).__dasPort = 19333
     withWin32(() => {
       const b = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: PLAIN })
-      const answer = codexHeldToolLaunch(SID, { file: b.cmd, args: b.commandLine!, env: b.env }, RELAY, 'win32') as { args: string }
-      expect(typeof answer.args).toBe('string')
-      expect(answer.args).toContain('mcp_servers.conductor.command=')
-      expect(answer.args.split(` -c ${KEY}`)).toHaveLength(2)
+      expect(codexHeldToolLaunch(SID, { file: b.cmd, args: b.commandLine!, env: b.env }, RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
+      expect(b.commandLine!.split(` -c ${KEY}`)).toHaveLength(2)
     })
   })
 })
@@ -414,7 +412,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     }
   })
 
-  it('a held launch: the relay rewrite keeps the entry, on an argument list and on the cmd.exe line', () => {
+  it('a held launch keeps the entry: the relay rewrite on an argument list, and a cmd.exe line as built', () => {
     ;(globalThis as { __dasPort?: number }).__dasPort = 19333
     const RELAY = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid: 'ag0123456789abcdef0123456789abcd' }
     withWin32(() => {
@@ -422,9 +420,8 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
       const a = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, RELAY, 'win32') as { args: string[] }
       entryAt(a.args)
       const line = buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexOptions: PLAIN, codexSandbox: WIN })
-      const b = codexHeldToolLaunch(SID, { file: line.cmd, args: line.commandLine!, env: line.env }, RELAY, 'win32') as { args: string }
-      expect(typeof b.args).toBe('string')
-      expect(b.args.split(` -c ${ENTRY}`)).toHaveLength(2)
+      expect(codexHeldToolLaunch(SID, { file: line.cmd, args: line.commandLine!, env: line.env }, RELAY, 'win32')).toEqual({ refused: 'cmd-line' })
+      expect(line.commandLine!.split(` -c ${ENTRY}`)).toHaveLength(2)
     })
   })
 
@@ -895,16 +892,14 @@ function launchKindEntries(): Record<string, string[]> {
     // space, an accent and an apostrophe (a multi-line TOML literal carries it).
     const sid = 'ag0123456789abcdef0123456789abcd'
     const posixRelay = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid }
-    const winRelay = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid }
     const oddRelay = { helperPath: `${ODD_HOME}\\AppData\\Local\\aicc\\helper\\aicc-helper.exe`, store: `${ODD_HOME}\\AppData\\Local\\aicc\\store`, sid }
     const r1 = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, posixRelay, 'linux') as { args: string[] }
-    const r2 = codexHeldToolLaunch(SID, { file: viaCmd.cmd, args: viaCmd.commandLine!, env: viaCmd.env }, winRelay, 'win32') as { args: string }
     const r3 = codexHeldToolLaunch(SID, { file: winDirect.cmd, args: winDirect.args, env: winDirect.env }, oddRelay, 'win32') as { args: string[] }
     expect(r3.args).toContain(`mcp_servers.conductor.command='''${oddRelay.helperPath}'''`)
     // The resume list, held: node runs its script, which hands the flags on.
     const r4 = codexHeldToolLaunch(SID, { file: resumeList.cmd, args: resumeList.args, env: resumeList.env }, posixRelay, 'linux') as { args: string[] }
     expect(r1.args.some((a) => a.startsWith('hooks.')), 'a held session\'s relay line keeps the hooks').toBe(true)
-    const relay = [...appEntries(r1.args, USER_WORDS), ...appEntries(cmdLineWords(r2.args), USER_WORDS), ...appEntries(r3.args, USER_WORDS), ...appEntries(r4.args, USER_WORDS)]
+    const relay = [...appEntries(r1.args, USER_WORDS), ...appEntries(r3.args, USER_WORDS), ...appEntries(r4.args, USER_WORDS)]
     // A session on another machine: a Linux one, and a Windows one whose
     // account folder has a space, an accent and an apostrophe.
     const remoteOpts = (co: CodexOptions) => ({ codexOptions: co, reconnect: false, cwd: '/home/dev/proj', settings: null, tools: true })

@@ -1218,7 +1218,10 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
   it('each known issue it ships with carries its workaround', () => {
     const k = body('known-issues')
     for (const said of [
-      /cannot start through its claude\.cmd or claude\.bat launcher, or codex\.cmd, so the app refuses it and says why\. Workaround: open the folder from a mapped drive letter, or install the native Claude Code or the standalone Codex\./,
+      /cannot start through its claude\.cmd or claude\.bat launcher, or through a codex\.cmd or codex\.bat other than the one a global npm or pnpm install writes, so the app refuses it and says why \(a global npm or pnpm install of Codex starts there\)\. Workaround: open the folder from a mapped drive letter, or install the native Claude Code or the standalone Codex\./,
+      /a Codex session that 2\.1\.3-beta\.42 or earlier started with a global npm or pnpm install of Codex does not run on through the update to a newer version: the update ends it, and its tab resumes its conversation in a new session\./,
+      /Workaround: let Codex finish what it is doing before you update\./,
+      /a Codex started through a codex\.cmd or codex\.bat other than the one a global npm or pnpm install writes \(Volta's, one in a project's node_modules, or one of your own\) starts through cmd\.exe, so its Conductor tools do not go through the session helper: an app update ends the session and its tab resumes its conversation\. Workaround: install Codex globally with npm or pnpm, or use the standalone Codex\./,
       /Ask Conductor cannot start, on either assistant, when the resources folder's path holds a ; on Windows \(a : on macOS and Linux\) or a control character; it says so and starts nothing\. Workaround: choose a resources folder whose path has none\./,
       /With Claude Code on Windows installed as claude\.cmd \(npm's launcher\) or claude\.bat, a session that opens the resume list cannot pass an option that holds a % sign or a control character/,
       /holds a % sign or a control character: it starts nothing, and names the option where it can\. Workaround: remove the % sign, or install the native Claude Code\./,

@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When your screens sleep or are unplugged, the window goes back to the screen it was on once that screen returns, where and as you left it. While that screen is still away the window stays where the system put it. Under Linux with Wayland the app cannot place its window, so it stays there.
 - From Codex 0.162.0, one notch of the mouse wheel moved a Codex session one row, where it moves a Claude Code session about three. A notch now moves both about as far as each other at the same font. If you set tui.mouse_scroll_speed to 3 to make up for the slow wheel, take that line out. Codex's other scrolling parts, such as a long prompt in its input box or a side panel, now move further for a notch than before.
 - After an update that keeps your sessions running, a question still on a session's screen raises Needs you again. So does one on the screen of a session taken over after a crash or attached to on another machine.
+- On Windows, a Codex session started from a global npm or pnpm install of Codex now runs on through an app update, and such an install now starts in a network folder too. A session an earlier version started still ends once, on the update to this version, and its tab resumes the conversation.
+- The list of Codex conversations to resume now shows the ones you started, the one used last first. Before, conversations Codex writes for its sub-agents and for its own use could fill it.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

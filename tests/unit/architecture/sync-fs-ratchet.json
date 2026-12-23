@@ -81,6 +81,7 @@
   "src/main/providers/claude/telemetry.ts": 6,
   "src/main/providers/claude/usage-read.ts": 1,
   "src/main/providers/~/cli-runner.ts": 6,
+  "src/main/providers/~/~-start.ts": 3,
   "src/main/providers/~/conversation-carry.ts": 21,
   "src/main/providers/~/hooks.ts": 23,
   "src/main/providers/~/index.ts": 22,

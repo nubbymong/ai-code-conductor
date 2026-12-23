@@ -1572,6 +1572,31 @@ of each limit, the account's credits and the lines and time.
 Protocol: helper-protocol.md section 15, "The limits read" and "The Codex
 status, from the session file".
 
+## Codex from npm kept through an app update (2.1.3-beta.43, #876)
+
+A held Codex session's Conductor tools go through its holder only when the
+launch is a list the relay's arguments can join, and an app update keeps only a
+session whose tools do. An npm install on Windows (codex.cmd) was one cmd.exe
+line, which the relay's arguments cannot be put on (the installed helper's
+folder has spaces), so such a session kept the loopback route and every update
+ended it.
+
+- One function in the Codex package answers how a found Codex is started
+  (`src/main/providers/codex/codex-start.ts`), and every start of a tab asks
+  it: a fresh start, an exact resume, the resume list, and so the held launch.
+- codex.exe is itself. A codex.cmd whose text is one of the forms npm's and
+  pnpm's writers make, with the `@openai/codex` package standing where it
+  points, is node with the package's own entry, as a list. Both are read from
+  disk; nothing is run to find out. The node is the launcher's own choice:
+  node.exe beside it, else the first on the session's PATH.
+- Any other batch file (Volta's, which starts cmd.exe itself; a wrapper of the
+  user's own; an install that is not whole) starts through cmd.exe as before and
+  keeps the loopback route. The held launch no longer rewrites a cmd.exe line.
+- Runs that are not tabs (sign-in, status, reviews, analysis) are not changed.
+- A session an earlier version started this way stays on the loopback route for
+  its life: the update to this version ends it and its tab resumes its
+  conversation. Nothing moves a running session.
+
 ## Consequences
 
 - A local session no longer dies with the app, and the app can be updated
