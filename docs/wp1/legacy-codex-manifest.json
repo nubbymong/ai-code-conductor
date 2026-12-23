@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T18:23:14.085Z",
-  "head": "c3fdff9700c653d9581bdec8b325fddbbfb1606d",
-  "tree": "3e1fe82f92ab9d3da17f4817a817cfbf0d1cd198",
+  "generatedAt": "2026-12-23T18:49:49.676Z",
+  "head": "f17d2158509c7f2010f220302532fd7fabd792d9",
+  "tree": "01a3a3024c41a4174216390282117d5a2b63ade0",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6338,
-  "excludedFileCount": 1171,
-  "scannedFileCount": 5167,
+  "trackedFileCount": 6340,
+  "excludedFileCount": 1172,
+  "scannedFileCount": 5168,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1405,
-  "pathDigest": "34ff929ffd32544ba18d89c0ebfd19307a1b58a8b0416fdb522fce1c9197702e",
+  "matchedPathCount": 1406,
+  "pathDigest": "aa56a3ca32f3d2aa746fffb6112b2af6a1c81746881bb43c1cdef99ddf0c40a3",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3191,7 +3191,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 48
+      "lineCount": 47
     },
     {
       "path": "src/renderer/components/SetupDialog.tsx",
@@ -5647,7 +5647,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 4
     },
     {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
@@ -10269,6 +10269,13 @@
       "lineCount": 42
     },
     {
+      "path": "tests/unit/renderer/settings-terminal-reach.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/renderer/setup-cli-install.test.tsx",
       "predicates": [
         "P13"
@@ -10919,7 +10926,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 823,
+      "lineCount": 824,
       "truncated": true
     },
     {
