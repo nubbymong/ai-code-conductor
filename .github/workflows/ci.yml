@@ -692,6 +692,13 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: npm run build
 
+      # FLT43: folder names through this runner's own registry, written and read
+      # back by the app's code (tests/live/registry-names.live.ts). It writes to
+      # HKCU under a key of its own, so it runs nowhere but on a CI machine.
+      - name: Folder names read back from the registry
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/run-live-check.mjs tests/live/registry-names.live.ts
+
   # The Windows half of the beta-testing artifact pipeline (see the macOS half
   # in the test job), in two jobs of their own from 2.1.3-beta.17: on a pull
   # request from a release/* branch, the installer is packaged, checked and

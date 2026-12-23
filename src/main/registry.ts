@@ -224,6 +224,13 @@ function migrateRegistryKeysOnce(): void {
   }
 }
 
+/** For tests/live/registry-names.live.ts, which GitHub's Windows machines run:
+ *  the app's own reader and writer, on a key the check names and removes. */
+export const _registryKeyForTest = {
+  read: (key: string, valueName: string): string | null => readRegValue(key, valueName),
+  write: (key: string, valueName: string, value: string): boolean => writeRegValue(key, valueName, value),
+}
+
 // --- Internal helpers ---
 
 /** How long one reg.exe call may take before it is stopped, in ms. reg.exe
