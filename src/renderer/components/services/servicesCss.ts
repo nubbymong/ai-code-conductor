@@ -17,6 +17,8 @@
  * usage chevrons and the reads they open (one group a block, with its own
  * CPU and memory); a state pill's dot and word in their own wrapper; the
  * note's text cut with an ellipsis.
+ *
+ * 2.1.3-beta.43 (#850): the note stands under the head, over the content.
  */
 export const SERVICES_CSS = `
 .svc-panel {
@@ -60,14 +62,16 @@ export const SERVICES_CSS = `
 /* The panel takes focus as it opens (lane V3, finding 14): no ring on the panel itself. */
 .svc-panel:focus { outline: none; }
 .svc-panel :is(.svc-seg, .svc-dots, .svc-act, .svc-row, .svc-card):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
-/* The head is one column wide (the switch, the folder button, the dots): no room is left beside them, so the note shows in the button's place while it is on. */
-.svc-panel .svc-note { position: absolute; z-index: 1; top: 0; bottom: 0; left: 184px; right: 32px; display: flex; align-items: center; pointer-events: none; }
-.svc-panel .svc-note-in[title] { pointer-events: auto; }
-.svc-panel .svc-note-in { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
+/* What a press did, just under the head at its right, over the content: it meets no control of the head and takes no
+   press. Under the words, a failure's reason where it gave one, two lines of it at the most. */
+.svc-panel .svc-note { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; display: flex; justify-content: flex-end; pointer-events: none; }
+.svc-panel .svc-note-in { min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); box-shadow: 0 6px 14px -8px rgba(0,0,0,.7); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-note-in[data-why] { flex-direction: column; align-items: flex-start; gap: 0; height: auto; padding: 4px 10px; border-radius: 8px; }
+.svc-panel .svc-note-why { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; color: var(--text-secondary); }
 .svc-panel .svc-note[data-on] .svc-note-in { opacity: 1; transform: none; }
 .svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
 .svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }
-.svc-panel .svc-note-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.svc-panel .svc-note-t { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 .svc-panel .svc-label { display: flex; align-items: baseline; gap: 6px; height: 16px; margin: 0 2px 6px; white-space: nowrap; }
 .svc-panel .svc-label-t { font-size: 10px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }

@@ -2,8 +2,10 @@
 
 - First of the Services page as the owner approved it. The head has a button,
   Open logs folder; the dots menu has Copy report alone. The head is one column
-  wide and has no room for both, so the head's note now lies over the space the
-  button leaves, on top of it, and takes no press.
+  wide, so the note of what a press did now stands just under it, over the
+  content, at the right: it covers no control of the head and takes no press,
+  and a failure's reason is written under its words (two lines at the most), on
+  show for six seconds (it was a hover title).
 - Advanced is one column. The second column, its Freezes today and This week
   tables, their styles and the panel's move for the wider view are gone. In
   their place one line, This week, on every build: Times and Length of the last

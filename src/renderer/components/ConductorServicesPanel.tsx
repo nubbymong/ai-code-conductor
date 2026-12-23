@@ -89,6 +89,10 @@ function rejectionReason(err: unknown): string | undefined {
     .trim() || undefined
 }
 
+/** How long the note shows what a press did; one that carries a reason stays long enough to be read. */
+const NOTE_MS = 2200
+const NOTE_WHY_MS = Math.max(NOTE_MS, 6000)
+
 interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
 
 /** The week's line, wherever in the panel it stands (none in Simple). */
@@ -131,9 +135,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [menu, setMenu] = useState<MenuState | null>(null)
   // The note says what a press did: its words, whether it worked (a tick draws
   // only for a success), and whether it shows now (the words stay while it fades).
-  // A press that failed with a reason of its own gives the whole of it as the
-  // note's hover title, and the note stays while it is pointed at. A faded note
-  // keeps its place and words but gives no title: the reason goes with it.
+  // It stands just under the head, over the content, and takes no press. A press
+  // that failed with a reason of its own has it under the words, in the note.
   // Each note is its own: `seq` keys the words, so a second note with the same
   // words is a new text node and the status region says it again.
   const [note, setNote] = useState<{ text: string; ok: boolean; why?: string; seq: number } | null>(null)
@@ -225,21 +228,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     menuOpen: !!menu, closeMenu,
   })
 
-  /** The note fades 2.2 s after it is said, or after it is let go. */
-  const fadeNote = useCallback(() => {
-    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
-    noteTimer.current = window.setTimeout(() => setNoteOn(false), 2200)
-  }, [])
-  const holdNote = useCallback(() => {
-    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
-    noteTimer.current = null
-  }, [])
-
   const say = useCallback((text: string, ok = true, why?: string) => {
     setNote({ text, ok, why, seq: ++noteSeq.current })
     setNoteOn(true)
-    fadeNote()
-  }, [fadeNote])
+    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
+    noteTimer.current = window.setTimeout(() => setNoteOn(false), why ? NOTE_WHY_MS : NOTE_MS)
+  }, [])
 
   /** Text as it is, to the clipboard (This week's Copy). */
   const copyText = useCallback(async (text: string) => {
@@ -495,8 +489,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // Vision's browser, from the MCP server row's menu (2.1.3-beta.38): the
   // store's own Start and Stop, which the page that is now Agent tools called.
   // Start resolves whether it started (a failure's words are the store's
-  // error); Stop rejects when main could not stop it. A failure's reason is the
-  // note's hover title.
+  // error); Stop rejects when main could not stop it. A failure's reason is
+  // written in the note.
   const browser = (which: 'start' | 'stop') => {
     const words = BROWSER_SAY[which]
     const store = useConductorMcpStore.getState()
@@ -570,9 +564,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               <button type="button" role="tab" className="svc-seg" aria-selected={advanced} onClick={() => setView('advanced')} data-testid="services-view-advanced">Advanced</button>
             </div>
             <div className="svc-note" role="status" aria-live="polite" data-on={noteOn ? '' : undefined}>
-              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} title={noteOn ? note?.why : undefined} onMouseEnter={noteOn && note?.why ? holdNote : undefined} onMouseLeave={noteOn && note?.why ? fadeNote : undefined}>
+              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} data-why={note?.why ? '' : undefined}>
                 {note?.ok ? <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /></svg> : null}
                 <span key={note?.seq ?? 0} className="svc-note-t">{note?.text ?? ''}</span>
+                {note?.why ? <span key={`why-${note.seq}`} className="svc-note-why">{note.why}</span> : null}
               </span>
             </div>
             <button type="button" className="svc-act" data-testid="services-open-logs" onClick={openLogs}>
