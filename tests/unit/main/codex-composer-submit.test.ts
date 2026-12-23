@@ -1555,6 +1555,12 @@ describe('#880: the Enter over a prompt that cannot be read, and a prompt with n
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
   })
 
+  it('a placeholder still drawn only in part when the wait ends is no reading, not a prompt that cannot be read: no Enter', async () => {
+    const { s, deps } = thenShows([plain('  Tip: New Build faster with Codex.'), { text: `${P} Ask Codex t`, typed: P }, plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)])
+    expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER])
+  })
+
   it('a list came up after the text: no Enter', async () => {
     const { s, deps } = thenShows(PICKER_ROWS)
     expect(await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })

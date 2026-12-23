@@ -906,6 +906,13 @@ function composerContent(row: ScreenLine): string {
   return all
 }
 
+/** A composer row caught as Codex draws it in parts: the beginning of a placeholder, all dim, and not the whole of one.
+ *  It is no reading of the box: never the user's text (which is never dim), and never an empty prompt. */
+function halfPlaceholder(row: ScreenLine | undefined): boolean {
+  const words = row?.text.replace(GLYPH_PREFIX_RE, '').trim()
+  return !!words && row!.typed.replace(GLYPH_PREFIX_RE, '').trim() === '' && PLACEHOLDERS.some((p) => p !== words && p.startsWith(words))
+}
+
 /** What layout() finds. `composer`: the composer itself is on screen;
  *  `footerless`: with no footer under it. */
 interface Layout { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; footerless?: boolean; planMode?: boolean }
@@ -965,16 +972,17 @@ export function codexComposerWithoutFooter(lines: ScreenLine[] | null | undefine
   return layout(lines, models).footerless === true
 }
 
-/** #868: one typing's reads of the screen. Once one of them showed the composer on its footer, a composer with none
- *  is a screen Codex has half drawn: null, no reading, so it is looked at again. A command's popup and the queue
- *  hint stand in the footer's place and are read, as is the screen while Codex asks (`asked`). A session with no
- *  footer from the start is read as it is. */
+/** #868: one typing's reads of the screen. A half-drawn placeholder is no reading, nor, once one of them showed the
+ *  composer on its footer, is a composer with none: a screen Codex has half drawn is null, so it is looked at again. A
+ *  command's popup and the queue hint stand in the footer's place and are read, as is the screen while Codex asks
+ *  (`asked`). A session with no footer from the start is read as it is. */
 export function codexFootedReads(models?: CodexFooterModels | null): (lines: ScreenLine[] | null, asked?: boolean) => ScreenLine[] | null {
   let footed = false
   return (lines, asked) => {
     const { footerless } = layout(lines, models)
     footed ||= footerless === false
-    return footed && footerless && !asked && !lines!.some((l) => POPUP_ROW_RE.test(l.text)) && !queueHintShown(lines!) ? null : lines
+    const half = !!lines && halfPlaceholder(lines[composerIndex(lines)])
+    return half || (footed && footerless && !asked && !lines!.some((l) => POPUP_ROW_RE.test(l.text)) && !queueHintShown(lines!)) ? null : lines
   }
 }
 
@@ -1037,11 +1045,11 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
  *  read as codexTextTyped reads it (the composer row and the rows Codex wraps
  *  it onto, together with every space dropped); '' for nothing or Codex's
  *  placeholder. Null when what it holds cannot be read: a prompt up, or no
- *  composer (composerBox). A turn under way does not hide it, unless `opts`
+ *  composer (composerBox), or a placeholder drawn only in part. A turn under way does not hide it, unless `opts`
  *  says otherwise with the window's `title` (#885, where a text is confirmed). */
 export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title: string | null = null, opts: CodexConfirmOptions = { working: true }): string | null {
   const at = confirming(lines, models, title, opts)
-  return at?.box ? draftOf(at.shown[at.i], at.box.wrapped) : null
+  return at?.box && !halfPlaceholder(at.shown[at.i]) ? draftOf(at.shown[at.i], at.box.wrapped) : null
 }
 
 /** #880: whether the screen shows a list of Codex's that takes keys (its
