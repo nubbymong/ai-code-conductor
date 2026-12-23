@@ -13,9 +13,10 @@
 // or a resize, with no screen or power event in the last HOME_AFTER_CHANGE_MS:
 // a move the system makes because a display went is never taken for the
 // user's. Inside that time the window is looked at again when it is up, so a
-// maximise, a snap or a drag made then is kept; while the window is away from
-// its screen only a drag of the user's own (will-move, will-resize) is taken,
-// and at once. A drag while a change goes on is the user's too.
+// maximise or a snap made then is kept. A drag of the user's own (will-move,
+// will-resize) waits for no such time: it is home once the window has held it,
+// or when a change settles, while the screen it left the window on is as it
+// was. While the window is away from its screen only such a drag is taken.
 //
 // A CHANGE begins with a screen event, 'resume', 'unlock-screen', or a move or
 // resize while the list of displays differs from the one at the last settle.
@@ -164,8 +165,9 @@ function displayOf(rect: Rect, displays: HomeDisplay[]): HomeDisplay | null {
   return best
 }
 
-const listOf = (displays: HomeDisplay[]): string =>
-  displays.map((d) => `${d.id}:${d.bounds.x},${d.bounds.y},${d.bounds.width}x${d.bounds.height}@${d.scaleFactor}`).sort().join('|')
+/** A screen as it is: which, where, how big and at what scale (not its work area). */
+const keyOf = (d: HomeDisplay): string => `${d.id}:${d.bounds.x},${d.bounds.y},${d.bounds.width}x${d.bounds.height}@${d.scaleFactor}`
+const listOf = (displays: HomeDisplay[]): string => displays.map(keyOf).sort().join('|')
 
 const sameShape = (a: HomeDisplay, b: HomeDisplay): boolean =>
   a.size.width === b.size.width && a.size.height === b.size.height && a.scaleFactor === b.scaleFactor
@@ -230,9 +232,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   let disposed = false
   let home: Home | null = null
   /** The change going on. `screens`: the screens themselves changed in it (a
-   *  wake or an unlock is not that). `dragged`: the user has had the window
-   *  since they last did. */
-  let change: { restoring: boolean; puts: number; from: number; screens: boolean; dragged: boolean } | null = null
+   *  wake or an unlock is not that). */
+  let change: { restoring: boolean; puts: number; from: number; screens: boolean } | null = null
   /** Where the window was when a change of the screens last left it, or when it was last taken for home. */
   let rest = ''
   /** Home's display is gone: the question stays open until input says otherwise. */
@@ -246,7 +247,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   /** The displays at the last settle. */
   let seen = listOf(readDisplays())
   let changedAt = Number.NEGATIVE_INFINITY
-  let draggedAt = Number.NEGATIVE_INFINITY
+  /** The screen the user's drag left the window on; null once that drag is home, or dropped. */
+  let draggedOn: string | null = null
   let pointer = screen.getCursorScreenPoint()
   let firstInputAt: number | null = null
 
@@ -331,16 +333,22 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     stop('pointer')
     away = null
     if (!change) {
-      change = { restoring: false, puts: 0, from: clock.now(), screens: false, dragged: false }
+      change = { restoring: false, puts: 0, from: clock.now(), screens: false }
       say('the screens are changing')
       record?.changeStarted()
       arm('cap', CHANGE_CAP_MS, finish)
     } else {
       change.restoring = false
     }
-    // What the user did with the window before the screens changed is not where the system has it now.
-    // A half made move to home's screen is dropped with them.
-    if (screens) { change.screens = true; change.dragged = false; leaving = null; stop('leave') }
+    if (screens) {
+      change.screens = true
+      // A drag stays the user's while the screen it left the window on is as it was. Once that screen goes or
+      // changes, where the window is is the system's: the drag is dropped for good.
+      if (draggedOn !== null && !readDisplays().some((d) => keyOf(d) === draggedOn)) draggedOn = null
+      // A half made move to home's screen is dropped with the screens it was made for.
+      leaving = null
+      stop('leave')
+    }
     arm('quiet', QUIET_MS, finish)
   }
 
@@ -375,8 +383,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     seen = listOf(displays)
     // No home yet (the screens changed as the window opened): look again.
     if (!home) { done('the screens settled'); arm('hold', HOME_HOLD_MS, hold); return }
-    // The user has had the window since the screens last changed: where it is now is theirs.
-    if (change.dragged) { takeHome(); return done('the user has the window') }
+    // The user's drag stands: where the window is now is theirs.
+    if (draggedOn !== null) { takeHome(); return done('the user has the window') }
     const display = homeScreen(displays, home.display)
     if (!display) return goAway()
     // Its screen is here: an input from while it was gone measures nothing later.
@@ -454,6 +462,7 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     // A place off every display is nobody's home.
     home = display ? { display, bounds: maximized || fullScreen ? win.getNormalBounds() : at, maximized, fullScreen } : null
     owed = false
+    draggedOn = null
     rest = placeNow()
     if (away) {
       stop('wait')
@@ -469,8 +478,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     // The system may move the window before it tells of the screen.
     if (listOf(readDisplays()) !== seen) { begin(true); return }
     const since = clock.now() - changedAt
-    // While its screen is away a drag is the user's, however soon after.
-    if (away && draggedAt >= away.since) takeHome()
+    // A drag is the user's however soon after a change, and while its screen is away.
+    if (draggedOn !== null) takeHome()
     // Where a change left the window is not the user's place (a screen with no
     // room for it): only a move from there is. A clock set back reads as long ago.
     else if (since < 0 || since >= HOME_AFTER_CHANGE_MS) { if (!home || placeNow() !== rest) takeHome() }
@@ -553,8 +562,9 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
   listen(win, 'resize', () => onGeometry(true))
   for (const event of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) listen(win, event, () => onGeometry(false))
   const userHasIt = (): void => {
-    draggedAt = clock.now()
-    if (change) change.dragged = true
+    // Read before this step of the move. A place off every screen matches none of them.
+    const on = displayOf(win.getBounds(), readDisplays())
+    draggedOn = on ? keyOf(on) : ''
   }
   listen(win, 'will-move', userHasIt)
   if (deps.willResizeIsUsers) listen(win, 'will-resize', userHasIt)
