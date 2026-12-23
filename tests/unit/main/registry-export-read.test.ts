@@ -115,7 +115,10 @@ async function load() {
   return import('../../../src/main/registry')
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  const logger = await import('../../../src/main/debug-logger')
+  vi.mocked(logger.logInfo).mockClear()
+  vi.mocked(logger.logWarn).mockClear()
   h.calls.length = 0
   h.files.length = 0
   h.exports.clear()
