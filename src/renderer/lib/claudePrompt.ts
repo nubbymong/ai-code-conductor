@@ -115,9 +115,11 @@ function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps:
  *  screen (a line just typed) has no tag. One read of the screen gives both
  *  (lane L7 fix round, review NIT). */
 function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
-  const read = readClaudeForTyping(deps.readScreen(sessionId))
-  // A canvas marker waits for the turn to end; a pick from the strip does not.
-  const refusal = read.screen === 'busy' ? CLAUDE_BUSY_NOW : claudePromptRefusal(sessionId, read, deps)
+  const lines = deps.readScreen(sessionId)
+  const read = readClaudeForTyping(lines)
+  // A canvas marker waits for the turn to end; a pick from the strip does not. It waits too while auto mode's "Run
+  // anyway?" box stands (#882): a question, which the marker's Enter would end.
+  const refusal = read.screen === 'busy' ? CLAUDE_BUSY_NOW : claudePromptRefusal(sessionId, read, deps) ?? (claudeRunAnywayBox(lines) ? CLAUDE_NOT_AT_PROMPT : null)
   if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const why = claudeReadyEmptyWhy(read)
   return why === null ? refusal : `${refusal} ${claudeWhyTag(why, read)}`

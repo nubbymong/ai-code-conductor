@@ -298,8 +298,10 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
  *  answer is, so the typing's "held:" log line names which rule held a
  *  marker on a held tab; never a row's text. */
 async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<string | null> {
-  const r = readClaudeForTyping((await read()).lines)
-  if (r.screen === 'ready' && r.text === '') return null
+  const { lines } = await read()
+  const r = readClaudeForTyping(lines)
+  // #882: not under auto mode's "Run anyway?" box, a question which the marker's Enter would end.
+  if (r.screen === 'ready' && r.text === '') return claudeRunAnywayBox(lines) ? 'a question over the prompt' : null
   if (r.screen !== 'ready') return `${r.screen} ${claudeWhyTag(r.why ?? 'no-rows', r)}`
   return `text at the prompt ${claudeWhyTag('text-at-prompt', r)}`
 }
