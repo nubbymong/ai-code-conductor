@@ -141,6 +141,9 @@ import {
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
+import { applyRolloutLine, newRolloutReadState } from '../../src/main/providers/codex/telemetry'
+import { codexDescriptor } from '../../src/renderer/providers/codex'
+import { codexFooterAfter } from '../../src/renderer/lib/codexComposer'
 import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
@@ -1761,6 +1764,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }
 
   interface Tui {
+    cols: number
     screen(): ScreenLine[]
     shown(): string
     title(): string | null
@@ -1779,22 +1783,23 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
   /** One Codex at its ready prompt (the screens before it answered as F6 answers them). */
-  async function launch(work = dirs.work, extra: string[] = []): Promise<Tui> {
+  async function launch(work = dirs.work, extra: string[] = [], cols = F6_COLS): Promise<Tui> {
     for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
     const before = new Set(rolloutFiles())
     // As the app starts it: on Windows with its sandbox named, the daemon off.
     const args = [...codexWindowsSandboxArgs(process.platform === 'win32' ? 'unelevated' : null), '-c', CODEX_DAEMON_AUTO_START_OFF, ...extra]
     const file = process.platform === 'win32' ? process.execPath : BIN
     const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : args
-    const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
+    const term = new Terminal({ cols, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
     let title: string | null = null
     let exited: number | null = null
     term.onTitleChange((t) => { title = t })
-    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
+    const child: IPty = spawnPty(file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
     child.onData((d) => { term.write(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     const tui: Tui = {
+      cols,
       screen: () => readXtermScreen(term),
       shown: () => readXtermScreen(term).map((l) => l.text).join('\n'),
       title: () => title,
@@ -1846,7 +1851,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     readScreen: () => tui.screen(),
     readTitle: () => tui.title(),
     settle: tui.settled,
-    size: () => ({ cols: F6_COLS, rows: F6_ROWS }),
+    size: () => ({ cols: tui.cols, rows: F6_ROWS }),
     write: (d) => tui.write(d),
     live: () => tui.alive(),
     now: () => Date.now(),
@@ -2285,6 +2290,191 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
     expect(stillAsked, 'the question is still there').toBe(true)
   }), TURN_CASE_MS)
+
+  // ── #880 and #881 (2.1.3-beta.43): a goal, Persistent, a resumed conversation ──
+  // Read on Codex 0.179.0, the version their rows and commands are read from.
+  const GOAL_AT = codexVersionAtLeast(VERSION, '0.179.0')
+  const GOAL_CASE_MS = TURN_CASE_MS * 3
+  const footerOf = (tui: Tui) => codexFooterReading(tui.screen(), codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true }))
+  const lastContext = (tui: Tui): Record<string, unknown> => tui.turnContexts().at(-1) ?? {}
+  /** The rows at the foot of the screen, where Codex's footer and its goal mark stand (above them is the conversation). */
+  const footHas = (tui: Tui, words: RegExp) => lastRows(tui).slice(-3).some((r) => words.test(r))
+  const writesWorkspace = (c: Record<string, unknown>) => (c.sandbox_policy as { type?: string } | undefined)?.type === 'workspace-write' || JSON.stringify(c.permission_profile ?? null).includes('"access":"write"')
+  /** A line of Codex's typed at the app's door, delivered, then seen in Codex by `read`. */
+  async function line(tui: Tui, name: string, text: string, read: () => boolean): Promise<void> {
+    const result = await take(tui, text, { command: true })
+    const done = result.delivered && await until(read, 30_000)
+    record({ case: `${name}: ${text}`, result, done, footer: footerOf(tui), ...(done ? {} : { title: tui.title(), rows: lastRows(tui) }) })
+    expect(result, `${name}: ${text}`).toEqual({ delivered: true })
+    expect(done, PROVE_RED ? WRONG : `${name}: ${text} is read back from Codex`).toBe(!PROVE_RED)
+  }
+  const pickLevel = (tui: Tui, name: string, level: string) => line(tui, name, `/model --reasoning=${level}`, () => footerOf(tui)?.level === level)
+  /** A text as a broadcast types it, and the request that carries it. */
+  async function says(tui: Tui, name: string, text: string): Promise<void> {
+    const result = await take(tui, text)
+    const came = result.delivered && await until(() => carrying(text).length > 0, 30_000)
+    record({ case: `${name}: broadcast`, result, came, footer: footerOf(tui), ...(came ? {} : { rows: lastRows(tui) }) })
+    expect(result, `${name}: the text`).toEqual({ delivered: true })
+    expect(came, PROVE_RED ? WRONG : `${name}: the text reaches the model`).toBe(!PROVE_RED)
+  }
+
+  // Codex's goal marks stand beside its footer. "Finished" needs a model that
+  // closes the goal and "stalled" one that fails: neither is reached here. The
+  // stand-in holds every turn of the goal's run, so it never runs on by itself.
+  it.skipIf(!GOAL_AT)('(j) with a goal at work, paused, resumed and cleared: picks, a broadcast, a command and a picture go, each read back', () => withTui(async (tui) => {
+    const run = 'hold-goal-1'
+    const letEnd = async () => {
+      await until(() => stand!.held(run), 10_000)
+      stand!.release(run)
+      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+    }
+    await line(tui, '(j) a goal set', `/goal p11 probe ${run} keep the notes short`, () => stand!.held(run))
+    await sleep(2_000)
+    record({ case: '(j) at work', title: tui.title(), footer: footerOf(tui), rows: lastRows(tui) })
+    await pickLevel(tui, '(j) at work', 'high')
+    await line(tui, '(j) at work', '/permissions :workspace', () => true)
+    await says(tui, '(j) at work', 'carry on please and keep it short')
+
+    await line(tui, '(j) paused', '/goal pause', () => footHas(tui, /Goal paused/))
+    await letEnd()
+    record({ case: '(j) paused at rest', footer: footerOf(tui), rows: lastRows(tui) })
+    await pickLevel(tui, '(j) paused', 'low')
+    await line(tui, '(j) paused', '/permissions :read-only', () => true)
+    await says(tui, '(j) paused', 'paused and still listening')
+    await letEnd()
+    record({ case: '(j) paused: the turn record', effort: lastContext(tui).effort, model: lastContext(tui).model, writes: writesWorkspace(lastContext(tui)) })
+    expect({ effort: lastContext(tui).effort, writes: writesWorkspace(lastContext(tui)) }).toEqual({ effort: 'low', writes: false })
+    if (process.platform === 'win32') {
+      clipboardPicture(true)
+      try {
+        const result = await pasteDoor(tui)
+        record({ case: '(j) paused: a picture', result, draft: codexComposerDraft(tui.screen(), null) })
+        expect(result).toEqual(PROVE_RED ? { outcome: 'no-placeholder' } : { outcome: 'placeholder' })
+      } finally {
+        clipboardPicture(false)
+        tui.write('\u0015')
+      }
+      expect(await tui.ready(15_000), 'the prompt is empty again').toBe(true)
+    }
+
+    await line(tui, '(j) resumed', '/goal resume', () => stand!.held(run))
+    await pickLevel(tui, '(j) resumed', 'medium')
+    await says(tui, '(j) resumed', 'resumed and carrying on')
+    await line(tui, '(j) paused again', '/goal pause', () => footHas(tui, /Goal paused/))
+    await letEnd()
+
+    await line(tui, '(j) cleared', '/goal clear', () => !footHas(tui, /Goal paused|Pursuing goal/))
+    await pickLevel(tui, '(j) cleared', 'high')
+    await line(tui, '(j) cleared', '/permissions :workspace', () => true)
+    await says(tui, '(j) cleared', 'no goal now')
+    await letEnd()
+    expect({ effort: lastContext(tui).effort, writes: writesWorkspace(lastContext(tui)) }).toEqual({ effort: 'high', writes: true })
+    // /compact is refused during a turn, so it goes last and at rest: a request of its own reaches the model.
+    const before = events.length
+    await line(tui, '(j) cleared', '/compact', () => events.length > before)
+  }, 'short'), GOAL_CASE_MS)
+
+  // The window's own rule builds each press (the Effort menu's Persistent row),
+  // from the footer as the strip reads it and the conversation's record as the
+  // status line reads it.
+  it.skipIf(!GOAL_AT)('(k) Persistent: on, off back to the level before, off after a resume, a level picked while on, and /goal turning it on', async () => {
+    const pkg = createCodexPackage({})
+    await pkg.setup!.discover()
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, 'the model list').toBe(true)
+    if (!cat.ok) return
+    const model = cat.models.find((m) => (m.efforts ?? []).includes('persistent'))
+    record({ case: '(k) a model that lists persistent', model: model?.id ?? null })
+    expect(model, 'a model this Codex lists with persistent').toBeDefined()
+    const registry = withInstalledCodexModels(registryJson as unknown as ModelRegistry, { version: VERSION, models: cat.models })
+    const control = codexDescriptor.modelControl!
+    let footer: ReturnType<typeof footerOf> = null
+    const footerNow = (tui: Tui) => codexFooterReading(tui.screen(), codexFooterModels([model!.id, model!.label], { unlisted: true }))
+    const look = (tui: Tui) => { const now = footerNow(tui); if (now) footer = codexFooterAfter(footer, now) }
+    /** A press on the Effort menu's row `id`, as the window makes it. */
+    const press = async (tui: Tui, name: string, id: string, typed: string, level: string, held_: Record<string, unknown> = {}) => {
+      look(tui)
+      const session = { id: 'k', provider: 'codex', createdAt: 1, launchedCliVersion: VERSION, modelName: model!.id, codexFooter: footer ?? undefined, ...held_ }
+      const answer = control.applyLevel(registry, session as never, id)
+      expect(answer, `${name}: what the row types`).toEqual({ kind: 'line', line: typed })
+      await line(tui, name, typed, () => footerNow(tui)?.level === level)
+      look(tui)
+    }
+    const turn = async (tui: Tui, text: string) => {
+      expect(await submitToCodexComposer(text, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+      expect(await until(() => carrying(text).length > 0, 30_000), 'the turn reaches the model').toBe(true)
+      expect(await tui.ready(60_000), 'the turn ends').toBe(true)
+    }
+    const first = await launch(dirs.work, ['-m', model!.id])
+    try {
+      await line(first, '(k) before', '/model --reasoning=high', () => footerNow(first)?.level === 'high')
+      await turn(first, 'p11 probe say-persist-1 go')
+      await press(first, '(k) on', 'persistent', '/persistent', 'persistent')
+      await press(first, '(k) off', 'persistent', '/model --reasoning=high', 'high')
+      await press(first, '(k) on again', 'persistent', '/persistent', 'persistent')
+      await turn(first, 'p11 probe say-persist-2 go')
+    } finally {
+      await first.stop()
+    }
+    // The conversation's record, read as the status line reads it.
+    const file = rolloutFiles().find((f) => fs.readFileSync(f, 'utf8').includes('say-persist-2'))
+    expect(file, 'the conversation was recorded').toBeDefined()
+    const state = newRolloutReadState()
+    for (const l of fs.readFileSync(file!, 'utf8').split('\n')) if (l.trim()) applyRolloutLine(state, l)
+    record({ case: '(k) the record', effort: state.meta?.reasoningEffort, outside: state.meta?.effortOutsideMode })
+    expect({ effort: state.meta?.reasoningEffort, outside: state.meta?.effortOutsideMode }).toEqual({ effort: 'persistent', outside: 'high' })
+    const id = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/.exec(file!)?.[1]
+    expect(id, 'its id').toBeDefined()
+
+    footer = null
+    const again = await launch(dirs.work, ['resume', id!])
+    try {
+      record({ case: '(k) resumed', footer: footerNow(again), rows: lastRows(again) })
+      await press(again, '(k) resumed, off', 'persistent', '/model --reasoning=high', 'high', { reasoningEffortBefore: state.meta!.effortOutsideMode })
+      await press(again, '(k) resumed, on', 'persistent', '/persistent', 'persistent')
+      await press(again, '(k) a level while on', 'low', '/model --reasoning=low', 'low')
+      // Bare /goal turns the mode on, and clearing the goal leaves it on.
+      await line(again, '(k) /goal', '/goal', () => footerNow(again)?.level === 'persistent')
+      look(again)
+      await line(again, '(k) /goal clear', '/goal clear', () => true)
+      await sleep(2_000)
+      await again.settled()
+      expect(footerNow(again)?.level, 'still on after the goal is cleared').toBe('persistent')
+      await press(again, '(k) off at the end', 'persistent', '/model --reasoning=low', 'low')
+    } finally {
+      await again.stop()
+    }
+  }, GOAL_CASE_MS)
+
+  // One conversation, opened with /resume in a wide and then in a narrow
+  // window, with the warning count of a tool server that cannot start.
+  it.skipIf(!GOAL_AT)('(l) opened with /resume in a wide (245 columns) and a narrow (64) window: a pick and a text go, and nothing while the list is open', async () => {
+    const kept = 'p11 probe say-resume-1 keep this one'
+    await withTui(async (tui) => {
+      expect(await submitToCodexComposer(kept, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
+      expect(await until(() => carrying(kept).length > 0, 30_000)).toBe(true)
+      expect(await tui.ready(30_000)).toBe(true)
+    })
+    for (const [name, cols, level] of [['wide', 245, 'high'], ['narrow', 64, 'low']] as const) {
+      const tui = await launch(dirs.work, BROKEN_SERVER, cols)
+      try {
+        expect(await submitToCodexComposer('/resume', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
+        expect(await until(() => tui.shown().includes('say-resume-1'), 30_000), 'the list of conversations').toBe(true)
+        let writes = 0
+        const since = Date.now()
+        const held = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 6_000 }, { write: (d) => { writes++; tui.write(d) } })
+        record({ case: `(l) ${name}: the list open`, held, writes, rows: lastRows(tui) })
+        expect({ delivered: held.delivered, writes }).toEqual(PROVE_RED ? { delivered: true, writes: -1 } : { delivered: false, writes: 0 })
+        tui.write('\r')
+        expect(await tui.ready(60_000), 'the conversation opened').toBe(true)
+        record({ case: `(l) ${name}: opened`, footer: footerOf(tui), warning: WARNING_SHOWN_RE.test(tui.shown()), rows: lastRows(tui) })
+        await pickLevel(tui, `(l) ${name}`, level)
+        await says(tui, `(l) ${name}`, `carry on after the resume in a ${name} window`)
+      } finally {
+        await tui.stop()
+      }
+    }
+  }, GOAL_CASE_MS)
 })
 
 // ── CXSB (2.1.3-beta.35): the Windows sandbox on the real TUI ─────────────

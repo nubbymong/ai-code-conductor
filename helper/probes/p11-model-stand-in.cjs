@@ -16,6 +16,8 @@
 // `stream-<name>` gets the start of a reply first, then nothing. The socket
 // stays open. Only the run's first request is held, so the request Codex makes
 // after a tool call, or with a message typed meanwhile, is answered at once.
+// A `hold-goal-<n>` run is the exception (#880): each of its requests is held,
+// so a goal Codex works towards stays at one turn and does not run on.
 // The scripted calls, each by the name the held request lists (nothing is
 // released when it lists none): `command`, a shell command that writes
 // RAN_FILE and asks to run outside the sandbox (under approval policy
@@ -80,6 +82,8 @@ const MAX_BODY = 32 * 1024 * 1024;
 
 /** A Codex run whose first request is held open (release). */
 const HOLD_RUN_RE = /^(?:hold|stream)-/;
+/** A goal's run: every request of it is held, not only the first. */
+const HOLD_EACH_RE = /^hold-goal-/;
 /** The file the scripted command writes, in the CLI's folder: it is there only if the command ran. */
 const RAN_FILE = 'p11-ran.txt';
 const RUN_COMMAND = `node -e "require('fs').writeFileSync('${RAN_FILE}','x')"`;
@@ -433,7 +437,7 @@ function createModelStandIn({ onEvent, keepUserTexts = false }) {
         const text = !step || unscripted ? (c.kind === 'turn' ? 'p11 ok' : 'ok') : step.step === 'answer' ? REVIEW_DONE_TEXT : REVIEW_NOT_OFFERED_TEXT;
         // Codex 0.179.0 makes a request beside its turn that lists only apply_patch, and it can come first: not the turn.
         const beside = toolNamesOf(body).join() === 'apply_patch';
-        if (c.api === 'responses' && c.kind === 'turn' && !beside && HOLD_RUN_RE.test(c.run) && !heldOnce.has(c.run)) {
+        if (c.api === 'responses' && c.kind === 'turn' && !beside && HOLD_RUN_RE.test(c.run) && (!heldOnce.has(c.run) || HOLD_EACH_RE.test(c.run))) {
           heldOnce.add(c.run);
           const run = c.run;
           const stream = responsesStream(res, body, id);
