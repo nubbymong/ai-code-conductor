@@ -227,3 +227,14 @@ describe('#880: a centred dialog is a question', () => {
     expect(codexQuestionReading(lines).shows).toBe('none')
   })
 })
+
+// A list's marked row is no composer to the readers that confirm a text either.
+describe('#880: a list is not a prompt to the readers that confirm', () => {
+  const list = ['', '  Select Model', '', `${GLYPH} 1. Alpha`, '  2. Beta', '', `  enter select ${DOT} esc back`].map(line)
+
+  it('reads as a list, and nothing is read as typed into it', () => {
+    expect(codexListShown(list)).toBe(true)
+    expect(codexTextTyped(list, '1. Alpha 2. Beta')).toBe(false)
+    expect(codexComposerDraft(list)).toBeNull()
+  })
+})
