@@ -178,4 +178,8 @@ describe(`${SPEC}: what it judges`, () => {
     expect(spec).toContain("import { TERMINAL_SCROLLBACK_LINES } from '../../src/shared/terminal-scrollback'")
     expect(spec).toContain('MEMORY_E2E_OUT')
   })
+
+  it('waits for what says so, not for a time: the one fixed wait is for a build with no settled mark', () => {
+    expect(spec.match(/waitForTimeout\([^)]*\)/g)).toEqual(['waitForTimeout(UNMARKED_WAIT_MS)'])
+  })
 })
