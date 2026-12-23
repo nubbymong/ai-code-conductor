@@ -1,8 +1,10 @@
 /**
  * #871: what beta.41 left on a machine, read by this build. The fixtures
  * (tests/fixtures/update-from-beta41/) are beta.41's own shapes, from its code
- * at the tag: a kept record of a Codex and of a Claude Code session, the hook
- * file of a Codex launch (its token left out) and three status payloads of
+ * at the tag: a kept record of a Codex session in both of its shapes (its hooks
+ * through its holder, as a launch of beta.41 sends them, and through a hook file,
+ * as a session an earlier version started keeps them) and of a Claude Code
+ * session, the hook file of a Codex launch (its token left out) and three status payloads of
  * helper 0.4.0. The saved tabs file is read by
  * tests/unit/renderer/update-from-beta41-saved-tabs.test.ts, and the words a
  * holder that takes no picture gets are held by
@@ -112,7 +114,10 @@ afterEach(async () => {
 })
 
 describe('beta.41\'s kept records', () => {
-  it('a Codex and a Claude Code session: each record reads, and its tab takes the running session over', async () => {
+  it.each([
+    ['kept-codex-holder.json', 'its holder', 'holder'],
+    ['kept-codex.json', 'a hook file', undefined],
+  ])('a Codex session (%s: hooks through %s) and a Claude Code one: each record reads, and its tab takes the running session over', async (codexRecord, _how, codexHooks) => {
     // Run 1 makes the two holders; its records are then replaced by beta.41's.
     const m1 = makeManager()
     await m1.start(ON_AGENTS)
@@ -138,17 +143,21 @@ describe('beta.41\'s kept records', () => {
     await until(() => [...helper.holders.values()].every((h) => h.conns.size === 0), 'run 1 to let go')
 
     const hookFolder = path.join(tmp('update-b41-data-'), CODEX_HOOK_ROOT_NAME, 'ccc-codex-hook-XyZ789')
-    fs.writeFileSync(kept(codexSid), fixture('kept-codex.json').replace('"__HOOK_FOLDER__"', JSON.stringify(hookFolder)))
+    fs.writeFileSync(kept(codexSid), fixture(codexRecord).replace('"__HOOK_FOLDER__"', JSON.stringify(hookFolder)))
     fs.writeFileSync(kept(claudeSid), fixture('kept-claude.json'))
     expect(keptSessionIdsIn(root)).toEqual(new Set([CODEX_TAB, CLAUDE_TAB]))
-    expect(keptHookFoldersIn(root)).toEqual([hookFolder])
+    // A session whose hooks go through its holder has no hook file of its own.
+    const codexFolder = codexHooks === 'holder' ? null : hookFolder
+    expect(keptHookFoldersIn(root)).toEqual(codexFolder === null ? [] : [codexFolder])
 
     const m2 = makeManager()
     void m2.start(ON_AGENTS)
     setSessionHelper(m2)
     const tookCodex = takeKeptSession(CODEX_TAB, 'codex', SIZE)
     const tookClaude = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
-    expect(tookCodex?.kept).toMatchObject({ conversation: '019dd000-0001-7000-8000-00000000001a', account: 'acct-b1', hookFolder, folder: CWD })
+    expect(tookCodex?.kept).toMatchObject({ conversation: '019dd000-0001-7000-8000-00000000001a', account: 'acct-b1', hookFolder: codexFolder, folder: CWD })
+    expect(tookCodex?.kept.hooks).toBe(codexHooks)
+    expect(tookClaude?.kept.hooks).toBe('holder')
     expect(tookClaude?.kept).toMatchObject({ conversation: '019dd000-0002-7000-8000-00000000001b', account: 'profile-abcd1234-0a1b2c', hookFolder: null, folder: CWD })
     // beta.41 wrote no `run`: what this build knows such a session by.
     expect(tookCodex?.kept).not.toHaveProperty('run')
