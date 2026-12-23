@@ -433,6 +433,24 @@ describe('the two menus are pure functions of the rows, the levels and the readi
     expect(rowsOf(effortMenu(levels, now({ level: DEFAULT_CHOICE, byDefault: true }), () => {}))).toEqual(['Default on', 'Low', 'High'])
   })
 
+  it('a mode of the harness stands under a line, with its hover, ticked while the reading is on it (#881)', () => {
+    const levels = [{ id: 'l', label: 'Low' }, { id: 'p', label: 'Stay', mode: true as const, tip: 'Stays on.' }]
+    const on: any[] = effortMenu(levels, now({ level: 'p' }), () => {})
+    expect(on.map((e) => (e.kind === 'rule' ? '---' : [e.label, e.tick ? 'on' : null, e.hover ?? null].filter(Boolean).join(' ')))).toEqual(['Low', '---', 'Stay on Stays on.'])
+    const pick = vi.fn()
+    ;(effortMenu(levels, now({ level: 'l' }), pick) as any[])[2].run()
+    expect(pick.mock.calls).toEqual([['p']])
+  })
+
+  it('a level read that the menu does not hold has a row of its own, by its name, ticked; its press picks nothing (#881)', () => {
+    const levels = [{ id: 'l', label: 'Low' }, { id: 'p', label: 'Stay', mode: true as const }]
+    const pick = vi.fn()
+    const es: any[] = effortMenu(levels, now({ level: 'brandnew' }), pick)
+    expect(es.map((e) => (e.kind === 'rule' ? '---' : [e.label, e.tick ? 'on' : null].filter(Boolean).join(' ')))).toEqual(['Low', 'brandnew on', '---', 'Stay'])
+    es[1].run()
+    expect(pick).not.toHaveBeenCalled()
+  })
+
   it('every label is a row\'s or one of the menus\' own words: no sentence, no group heading, no digit', () => {
     const all = [...modelMenu(rows, now({ byDefault: true }), () => {}), ...effortMenu([{ id: 'l', label: 'Low' }], now({ byDefault: true }), () => {})]
     expect(all.every((e: any) => e.kind === undefined && e.digit === undefined && !e.why)).toBe(true)
