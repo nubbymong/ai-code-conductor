@@ -330,6 +330,8 @@ export function lineFacts(said: string, how: { tag?: string; scope?: LineScope; 
   for (const word of said.match(WORD) ?? []) {
     if (kept.has(word) || session(word) !== undefined) tabs.add(word)
     if (t.accounts.has(word)) accounts.add(word)
+    // This computer's own helper, as its report lines name it (helper-health.ts).
+    if (tag === 'helper-health' && word === 'this-computer') named.machines.add('local')
     if (word.length === 32 && t.byDid.has(word)) named.machines.add(word)
     const short = word.length === 8 ? t.byShort.get(word) : undefined
     if (short) named.machines.add(short.did)
