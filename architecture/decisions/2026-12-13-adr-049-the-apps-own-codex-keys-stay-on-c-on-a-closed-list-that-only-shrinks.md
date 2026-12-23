@@ -19,6 +19,11 @@
   decision point 4: a launch that carries none of the app's `-c` keys gets
   `--no-daemon` where the CLI's version is known to be 0.156.0 or later, so
   that it runs embedded, with the environment of its own tab.
+- Added to: 2026-12-23 (2.1.3-beta.43, #879). What a user chooses for Codex
+  lives in `config.toml`: a session's line leaves off its effort or approver
+  key where `config.toml` already says the same, and a background run uses
+  `codex exec`'s own flags where the version has them. The amendment at the
+  end is the rule.
 - Related: ADR-009 (the lane touches PTY argv construction; its note is in
   the lane's fragment). Numbered 049 because ADR-048 (a held agent session
   outlives the app) is the last ADR before this one on the beta.38 branch.
@@ -121,3 +126,68 @@ reviewed list (`ALLOWED_APP_WARNINGS`, codex-conformance-lib.ts): the two
 keys above on a session and `agents.enabled` on a background run, from
 0.179.0, each required to be seen where the run passes it. On the real TUI it
 reads the count and what F2 says of it.
+
+## Amendment, 23 Dec 2026 (2.1.3-beta.43, #879): what a user chooses lives in config.toml
+
+The owner's rule: what a user chooses for Codex lives in `config.toml`, the
+account's or a project's, not on the command line. The app's own wiring (its
+tool server, hooks, bounds and sandbox entries) stays on `-c`: written into a
+user's file it would show in every Codex outside the app.
+
+**What was proved** with the real CLI, 0.179.0 and 0.180.0, in a test home
+(cases that stay in the conformance run):
+
+- A `-c` of `model_reasoning_effort`, `approvals_reviewer`, `web_search` or
+  `agents.enabled` on a session draws the warning; the same values in the
+  account's `config.toml` draw none. `codex exec` warns of `agents.enabled`
+  at 0.179.0, and of all four at 0.180.0, each naming its flag.
+- With neither key on the line the account's file gives both, a trusted
+  project's `.codex/config.toml` outranks it, an untrusted one's does not,
+  and keys on the line outrank them all.
+- A resumed conversation keeps its own approver and effort over every file;
+  with a model named (`-m`) the file's effort counts.
+- `/new` inside a session reads the files again for a key the line left out,
+  and keeps one the line named.
+- The interactive `codex` and `codex resume` of those two releases have no
+  option for the effort or the approver.
+
+**The rule, for a session on this computer** (0.179.0 on; below it there is no
+warning and the line is as it was). One reader decides
+(`codexStartFilesSay`, over the settings part's TOML reader, ADR-068):
+
+- It reads the account's `config.toml` as it stands after the merge, and each
+  project `.codex/config.toml` from the start folder up to the project root. A
+  project's file can only keep a key on, never give one, so its trust is not
+  judged.
+- The effort is left off where the file says the tab's effort: on a new
+  conversation, and on a resume that names a model.
+- The approver is left off only where that cannot change who is asked: on a
+  choice that never asks, and on a new conversation whose choice is Codex's own
+  reviewer. Where Codex asks the user it stays on the line, because `/new`
+  reads the files again.
+- A file that cannot be read or is not TOML, project root markers of the
+  user's own, or a `profile` selector: both keys stay. So they do on the list
+  of conversations, where Codex takes the chosen one's values.
+- A session on another machine is as before: its project files are not read at
+  a start, and the words of a launch may not depend on a further read there.
+
+**Rule 4, made exact again:** a session's line may leave one of these two keys
+off by the version read; it never moves a key to another route. Background
+runs: `--no-subagents` from 0.179.0, `--effort` and `--web-search` from 0.180.0.
+
+**A file of a tab's own (`--profile`), read again.** It does carry both values
+to a new conversation. The five findings: it lives in the account's folder
+(so); it ranks below a trusted project's file (so, proved); Codex writes its
+own settings into it (not seen for the pick the proof made); hook trust is
+keyed by the file's path (not read again); the headless runs read no profile
+(`codex exec` takes `--profile`, but those runs pass `--ignore-user-config`;
+not proved again). And a resumed conversation keeps its own approver over it.
+So a tab whose choice differs from the files keeps `-c` for that key, and the
+known issue says so.
+
+**What lifts it:** an option on the interactive `codex` for the effort and for
+the reviewer.
+
+**The net:** the reviewed list holds the two keys on a session and nothing on a
+background run; a session whose `config.toml` says its choice must draw no
+warning naming either key.

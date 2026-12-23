@@ -1,0 +1,21 @@
+## 2026-12-23 -- What a user chooses for Codex lives in config.toml, PR 1 (#879, lane TOML43)
+
+Why: from 0.179.0 Codex warns that `-c` is deprecated for the effort and the
+approver a session's launch line gives, so tabs opened with a warning.
+
+What changed (ADR-049, amendment of 23 Dec):
+
+- A new conversation on this computer gets neither key where `config.toml`
+  already says the same (one reader, over the settings part's TOML reader);
+  project files can only keep a key on.
+- Background runs use `codex exec`'s own flags where the version has them.
+- The conformance run proves what the files give, with and without the keys,
+  on a start, a resume, `/new` and `--profile`, and fails a background run's
+  warning.
+- The rights cases delete their Codex homes (about 8,600 files each) in a
+  process of their own, so tidying no longer runs past its time.
+
+Left open: a session whose choice differs from the files keeps `-c` (no tab
+file: a profile does not carry it safely); sessions where Codex asks the user
+keep the approver key; a session on another machine is unchanged; saving a
+choice as the default for all, and a screen for `config.toml`, are 2.1.4.

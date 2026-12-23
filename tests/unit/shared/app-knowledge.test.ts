@@ -5314,17 +5314,22 @@ describe('the startup warning of Codex 0.179.0 about the effort and the permissi
     const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
     const issue = body('known-issues')
     for (const part of [
-      'From Codex 0.179.0, a Codex session that starts with an Effort set (in its config, or picked while it was not running) or with a Permissions choice other than Default shows one warning in Codex',
+      'From Codex 0.179.0, a Codex session can show one warning in Codex',
       // F2 names the keys in Codex's own order (conversation_flag.rs, rust-v0.179.0, read, not run).
       '-c/--config is deprecated for approvals_reviewer, model_reasoning_effort. Save defaults in config.toml.',
-      'It names model_reasoning_effort for the Effort, approvals_reviewer for the Permissions choice, and both when the session has both; each brings the warning by itself.',
-      'The app causes it: it gives each session its own Effort and, for a Permissions choice other than Default, who answers Codex\'s questions, both that way',
-      'Both still apply, nothing is broken, and there is nothing to change in config.toml (a setting there is for every tab)',
+      'It names model_reasoning_effort for an Effort and approvals_reviewer for a Permissions choice, and each brings the warning by itself.',
+      // #879: where config.toml already says the same, a new conversation on this computer gets neither key.
+      'From 2.1.3-beta.43 a new conversation on this computer gets neither from the app where config.toml already says the same',
+      'with no .codex/config.toml of the project saying otherwise',
+      'It still shows when the session\'s choice differs from those files; for Read-only, Standard and Plan mode',
+      'for a conversation that is resumed or restarted',
+      'from the list of conversations; and for a session on another machine',
+      'Both choices still apply and nothing is broken',
       'F2 and then Esc clears a warning you have read, until the session starts again',
-      'To start a new conversation without it, leave Effort on Default and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), then choose the level with Effort on the status line once it runs',
-      // What a Restart goes to depends on the config: with a Model named Codex takes its own level again, and
+      'To start a new conversation without it, leave Effort and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), or write the same values in the account\'s config.toml.',
+      // What a Restart goes to depends on the config: with a Model named Codex reads config.toml again, and
       // with Model on Default it brings back what the conversation saved (rust-v0.179.0, read, not run).
-      'After a Restart, look at Effort again: a config that names a Model goes back to Codex\'s own level, and one with Model on Default keeps the level the conversation had.',
+      'After a Restart, look at Effort again: a config that names a Model takes the level config.toml holds (the model\'s own where it holds none), and one with Model on Default keeps the level the conversation had.',
     ]) expect(issue, part).toContain(part)
     expect(issue).not.toContain('a Restart goes back to the config')
     // One key and one cause is no longer true: a named permissions choice passes a key of the list too.
