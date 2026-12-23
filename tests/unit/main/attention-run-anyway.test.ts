@@ -167,6 +167,18 @@ describe('a refused command, a turn\'s end and the box on screen', () => {
 })
 
 describe('what ends it', () => {
+  it.each([['a sub-agent', 'agent-a2'], ['a workflow agent', 'workflow-agent-7']])('%s running on under the prompt may end: the box stands, and so does Needs you', async (_how, agent) => {
+    const s = session()
+    await blockedTurn(s)
+    s.send(ev('PreToolUse', { agent, tool: 'Bash', call: 'c9' }), ev('PostToolUse', { agent, tool: 'Bash', call: 'c9' }))
+    await drawn()
+    s.send(ev('SubagentStop', { agent }))
+    for (let i = 0; i < 3; i++) await drawn()
+    expect(s.marked()).toBe(true)
+    expect(s.changes(), 'no flicker').toEqual([true])
+    expect(kinds()).toEqual(['screen'])
+  })
+
   it.each([['allow once', '\x18o'], ['allow for this session', '\x18y'], ['deny', '\x18d']])('%s: the box goes, and the mark with it at the next output', async (_how, keys) => {
     const s = session()
     await blockedTurn(s)
