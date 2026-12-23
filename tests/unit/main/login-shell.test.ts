@@ -1,22 +1,40 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { execFileSync } from 'node:child_process'
 
-/** Each question put to a login shell by child_process.execFile, answered by
- *  the case: `reply` calls back at once. No process is started. */
+/** Each question put to a login shell, by child_process.execFile or (an
+ *  interactive one) by spawn, answered by the case: `reply` calls back at
+ *  once; a case that sets none never answers. No process is started. */
 const exec = vi.hoisted(() => ({
-  calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown>; ended: boolean }>,
+  calls: [] as Array<{ how: 'execFile' | 'spawn'; file: string; args: string[]; opts: Record<string, unknown>; ended: boolean; killed: string[] }>,
   reply: null as null | ((call: number, done: (err: unknown, stdout: string) => void) => void),
+  /** What ends a spawned question whose process was stopped. */
+  close: [] as Array<() => void>,
 }))
-vi.mock('child_process', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('child_process')>()),
-  execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (err: unknown, stdout: string) => void) => {
-    const call = { file, args, opts, ended: false }
-    exec.calls.push(call)
-    const n = exec.calls.length - 1
-    queueMicrotask(() => exec.reply?.(n, done))
-    return { stdin: { end: () => { call.ended = true } } }
-  },
-}))
+vi.mock('child_process', async (importOriginal) => {
+  const { EventEmitter } = await import('node:events')
+  return {
+    ...(await importOriginal<typeof import('child_process')>()),
+    execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (err: unknown, stdout: string) => void) => {
+      const call = { how: 'execFile' as const, file, args, opts, ended: false, killed: [] as string[] }
+      exec.calls.push(call)
+      const n = exec.calls.length - 1
+      queueMicrotask(() => exec.reply?.(n, done))
+      return { stdin: { end: () => { call.ended = true } } }
+    },
+    spawn: (file: string, args: string[], opts: Record<string, unknown>) => {
+      const call = { how: 'spawn' as const, file, args, opts, ended: false, killed: [] as string[] }
+      exec.calls.push(call)
+      const n = exec.calls.length - 1
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      // No pid: a stop signals the child itself, never a process group.
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: (signal: string) => { call.killed.push(signal); return true } })
+      const close = (): void => { child.emit('exit'); child.emit('close') }
+      exec.close[n] = close
+      queueMicrotask(() => exec.reply?.(n, (_err, out) => { if (out) stdout.emit('data', out); close() }))
+      return child
+    },
+  }
+})
 
 import {
   defaultLoginShell, localSessionShell, isShFamilyShell, shFamilyLoginShell,
@@ -167,6 +185,8 @@ describe('the question a login shell is put (child_process answered by the test)
     expect(await loginShellPathReadAsync('/usr/bin/pwsh', {})).toEqual({ outcome: 'path', path: '/a' })
     expect(exec.calls).toHaveLength(1)
     expect(exec.calls[0].opts).toMatchObject({ timeout: LOGIN_SHELL_PATH_TIMEOUT_MS, killSignal: 'SIGKILL' })
+    // Its input is ended: a profile that asks a question reads its end at once.
+    expect(exec.calls[0].ended).toBe(true)
   })
 })
 
@@ -266,5 +286,54 @@ describe('the folders added to a PATH', () => {
     keepLoginShellPath('/bin:/opt/homebrew/bin:rel:/home/u/nodes/bin:/usr/bin')
     expect(withLoginShellFolders(env)).toEqual({ PATH: '/usr/bin:/bin:/opt/homebrew/bin:/home/u/nodes/bin' })
     expect(env).toEqual({ PATH: '/usr/bin:/bin' })
+  })
+})
+
+// fish: nvm.fish (and much else a user writes) is set up for an interactive
+// fish only, so that one is asked first.
+describe('fish asked for the PATH it builds', () => {
+  beforeEach(() => {
+    exec.calls.length = 0
+    exec.close.length = 0
+    exec.reply = (_n, done) => done(null, `${BEGIN}/nvm/bin:/usr/bin${END}`)
+    _resetKeptLoginShellPathForTest()
+  })
+
+  it('an interactive login fish first, in a session of its own with no terminal; its PATH ends the question', async () => {
+    expect(await loginShellPathReadAsync('/opt/homebrew/bin/fish', {})).toEqual({ outcome: 'path', path: '/nvm/bin:/usr/bin' })
+    expect(exec.calls).toHaveLength(1)
+    expect(exec.calls[0]).toMatchObject({ how: 'spawn', args: ['-l', '-i', '-c', LOGIN_SHELL_PATH_COMMAND] })
+    expect(exec.calls[0].opts).toMatchObject({ detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    expect(keptLoginShellPath()).toBe('/nvm/bin:/usr/bin')
+  })
+
+  it('asked a second time, as a login shell, only when the first answer had no PATH', async () => {
+    exec.reply = (n, done) => done(null, n === 0 ? 'only what config.fish printed' : `${BEGIN}/usr/bin${END}`)
+    expect(await loginShellPathReadAsync('/usr/bin/fish', {})).toEqual({ outcome: 'path', path: '/usr/bin' })
+    expect(exec.calls.map((c) => [c.how, c.args.slice(0, -1)])).toEqual([['spawn', ['-l', '-i', '-c']], ['execFile', ['-l', '-c']]])
+    expect(exec.calls[1].opts.timeout).toBeLessThanOrEqual(LOGIN_SHELL_PATH_TIMEOUT_MS)
+    expect(exec.calls[1].opts.killSignal).toBe('SIGKILL')
+  })
+
+  it('both inside the one limit: the first is stopped with SIGKILL after 5 s, the second gets the rest', async () => {
+    vi.useFakeTimers()
+    try {
+      exec.reply = (n, done) => { if (n > 0) done(null, `${BEGIN}/usr/bin${END}`) }
+      const read = loginShellPathReadAsync('/usr/bin/fish', {})
+      await vi.advanceTimersByTimeAsync(4999)
+      expect(exec.calls[0].killed).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(exec.calls[0].killed).toEqual(['SIGKILL'])
+      exec.close[0]()
+      expect(await read).toEqual({ outcome: 'path', path: '/usr/bin' })
+      expect(exec.calls[1].opts.timeout).toBe(LOGIN_SHELL_PATH_TIMEOUT_MS - 5000)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('any other shell is asked once, as a login shell', async () => {
+    for (const shell of ['/usr/local/bin/pwsh', '/usr/bin/nu', '/usr/bin/fishy']) await loginShellPathReadAsync(shell, {})
+    expect(exec.calls.map((c) => [c.how, c.args.slice(0, -1)])).toEqual(Array(3).fill(['execFile', ['-l', '-c']]))
   })
 })
