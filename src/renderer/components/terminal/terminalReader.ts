@@ -402,6 +402,22 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     await d.write('')
   }
 
+  /** While a mouse button is held in the pane (a drag in progress is left to finish), what comes is drawn into the
+   *  reader being made. Answers at once, with false, when none is held. */
+  const waitIfHeld = async (d: Drawn, j: Job, gone: () => boolean): Promise<boolean> => {
+    let free = false
+    const released = host.released().then(() => { free = true })
+    // Already free: the line above has run before this goes on.
+    await Promise.resolve()
+    if (free) return false
+    while (!free && !gone()) {
+      if ((j.later as Later[]).length === 0) await Promise.race([released, new Promise<void>((wake) => { j.wake = wake })])
+      else await drain(d, j)
+    }
+    j.wake = null
+    return true
+  }
+
   const follow = (v: View, item: Later): void => {
     v.running = v.running.then(() => (view === v ? take(v.d, item) : undefined)).catch(() => { if (view === v) failView() })
   }
@@ -496,15 +512,8 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     await drain(d, j)
     if (gone()) return
     await host.liveParsed()
-    // While a mouse button is held in the pane (a drag in progress is left to finish), what comes is drawn here too.
-    let free = false
-    const released = host.released().then(() => { free = true })
-    while (!free) {
-      if ((j.later as Later[]).length === 0) await Promise.race([released, new Promise<void>((wake) => { j.wake = wake })])
-      else await drain(d, j)
-      if (gone()) return
-    }
-    j.wake = null
+    if (!(await waitIfHeld(d, j, gone)) && (j.later as Later[]).length > 0) await drain(d, j)
+    if (gone()) return
     if (!old) {
       // Nothing older than the live one holds: the whole copy at once when this was its newest part, else nothing.
       if (d.term.buffer.normal.length - added <= host.live.buffer.normal.length) {
@@ -557,7 +566,11 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
       if (!host.onScreen() || (!old && wentBack())) { dropJob(); return }
       at = Math.min(placeIn(d.term, from), d.term.buffer.normal.baseY)
       d.term.scrollToLine(at)
-      if (d.term.buffer.normal.viewportY === at) break
+      if (d.term.buffer.normal.viewportY !== at) continue
+      // A button pressed while the box was laid: it is shown once the button is let go, placed again for what came
+      // meanwhile.
+      if (!(await waitIfHeld(d, j, gone))) break
+      if (gone()) return
     }
     const selection = from.hasSelection?.() ? from.getSelectionPosition?.() : undefined
     const moved = at - from.buffer.normal.viewportY

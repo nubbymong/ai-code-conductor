@@ -79,6 +79,8 @@ function tab(o: Options = {}) {
     released: Promise.resolve(),
     /** What the reader was asked to select, once it has a select. */
     selected: null as null | [number, number, number],
+    /** Run as a box is laid over the live terminal. */
+    onOpen: null as null | (() => void),
     /** Run at each time the reader gives the event loop back. */
     onYield: null as null | (() => void),
     log: [] as string[],
@@ -122,6 +124,7 @@ function tab(o: Options = {}) {
       const box = { whole, seen: null as string[] | null, removed: false }
       state.boxes.push(box)
       state.steps.push('open')
+      state.onOpen?.()
       return {
         show: () => { state.steps.push('show'); box.seen = viewRows(term); state.open = term },
         remove: () => { state.steps.push('remove'); box.removed = true; if (state.open === term) state.open = null },
@@ -947,6 +950,26 @@ describe('while a mouse button is held in the pane', () => {
     await until(() => lines(t.made[0].term).includes(' line 2600'))
     expect(t.reader.shown()).toBeNull()
     release()
+    await until(() => t.reader.shown() !== null)
+    const shown = t.reader.shown() as unknown as Terminal
+    await parsed(shown)
+    await parsed(t.standard)
+    expect(lines(shown)).toEqual(lines(t.standard))
+    t.release()
+  })
+
+  it('pressed while the box is laid: the reader is shown when the button is let go, with what came meanwhile', async () => {
+    const t = tab()
+    t.print(numbered(1, 2000))
+    let release: (() => void) | null = null
+    t.state.onOpen = () => { t.state.released = new Promise<void>((done) => { release = done }) }
+    await t.scrollUp(0)
+    await until(() => t.state.boxes.length === 1)
+    t.print(numbered(2001, 2100))
+    await until(() => lines(t.made[0].term).includes(' line 2100') || t.reader.shown() !== null)
+    for (let i = 0; i < 5; i++) await tick()
+    expect([t.reader.shown(), t.state.boxes[0].seen]).toEqual([null, null])
+    release!()
     await until(() => t.reader.shown() !== null)
     const shown = t.reader.shown() as unknown as Terminal
     await parsed(shown)
