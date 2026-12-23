@@ -1528,9 +1528,9 @@ if (!gotTheLock) {
     // and hands back the last run's (the next start's notice); on a beta it
     // also captures the main thread's stack once the loop has been held 2 s.
     //
-    // The build that is running, read once: the watchdog writes it as `app` of each hourly line, the freeze
-    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records and hours that
-    // name it, so the three are given this one value.
+    // The build that is running, read once: the watchdog writes it as `app` of what it records, the freeze
+    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records that name it,
+    // so the three are given this one value.
     const runningVersion = app.getVersion()
     try {
       const heartbeatPath = (() => {
@@ -1597,7 +1597,7 @@ if (!gotTheLock) {
     // One JSON line per freeze in freezes.jsonl beside app.log; today's say
     // Slow in the title bar and go with Services' Copy, on every build.
     try {
-      // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
+      // The week's causes (2.1.3-beta.40): the freeze files read once, off the main
       // thread, on every build (the Services line says the week's total); a beta also raises a cause.
       void startFreezeWeek({
         logDir: () => getLogDir(),

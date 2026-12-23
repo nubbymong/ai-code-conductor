@@ -504,7 +504,6 @@ function files(map: Record<string, string>) {
   return { asked, readTail }
 }
 const lines = (rs: FreezeRecord[]) => rs.map((r) => JSON.stringify(r)).join('\n') + '\n'
-/** An hourly line of the counts file; `app` null writes none (a line from before the build was written into it). */
 /** Seven hours of one hot process, as the minute reading hands them in: one entry an hour. */
 const hotHours = (label: string) => { for (let k = 6; k >= 0; k--) W.noteHourlyProcs({ atMs: NOW - H - k * H, fromMs: NOW - 2 * H - k * H, rows: [[label, 200, 150]] }) }
 
