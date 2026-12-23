@@ -393,6 +393,15 @@ describe('the start writes an older identity file again without its token fields
     expect(fs.readFileSync(identityFile(b), 'utf8')).not.toContain('tok-')
   })
 
+  // Mutation to prove this can fail: count the file as rewritten whether or not the save was lost.
+  it('a save that is lost as it is handed over leaves the account counted as left', async () => {
+    const id = account('a@example.test', 'tok-a')
+    const planted = plantOldIdentity(id)
+    const lost = (r: SaveRequest): boolean => { r.lost?.(); return true }
+    expect(await profiles.removeStoredSignInCopies({ ...here, save: lost })).toEqual({ removed: 0, rewritten: 0, left: 1 })
+    expect(fs.readFileSync(identityFile(id), 'utf8')).toBe(planted)
+  })
+
   it('a file that is not JSON is written again as an empty object', async () => {
     const id = account('a@example.test', 'tok-a')
     fs.mkdirSync(profiles.getAccountIdentityDir(id), { recursive: true })
