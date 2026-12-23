@@ -147,6 +147,20 @@ describe('twelve machines and forty sessions on one', () => {
     expect(text(c.querySelector('[data-testid="services-counts"]'))).toBe(`5 services, ${MACHINES} machines, ${SESSIONS + MACHINES - 2} sessions`)
   })
 
+  it('is drawn whole within 50 ms of the test\'s own clock, and draws nothing more after it', async () => {
+    const c = await render()
+    // No timer has run: every card and every line is there as soon as the reads answered.
+    expect(Date.now()).toBe(NOW)
+    expect(all(c, '.svc-card')).toHaveLength(MACHINES)
+    expect(sessionsOf(card(c, BIG))).toHaveLength(SESSIONS)
+    // The cards: the panel's own open state (its entry, on the next frame) is not theirs.
+    const cards = () => c.querySelector('.svc-cards')!.innerHTML
+    const drawn = cards()
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    await settle()
+    expect(cards()).toBe(drawn)
+  })
+
   it('forty sessions are forty lines, each once with its own figures, in the sidebar\'s order, a partner after its tab and what no tab names last', async () => {
     const c = await render()
     const lines = sessionsOf(card(c, BIG))
