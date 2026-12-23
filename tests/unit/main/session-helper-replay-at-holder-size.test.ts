@@ -241,6 +241,20 @@ async function shownAfterFit(stream: string, holder: { cols: number; rows: numbe
 /** The cap's line, for a tab told the holder's size. */
 const capLine = (r: Rig, holder: string, tab: string) => `[session-helper] ${r.h.sid} (tab ${r.h.label}): the tab did not reach its holder's size ${holder} within ${SIZE_WAIT_MAX_MS} ms (it is ${tab}, and started at ${tab}), so its replay is written at the holder's size, then the tab is fitted to its own`
 
+describe("a take-over whose tab is at another width draws from the holder's size at once (2.1.3-beta.43, #877)", () => {
+  it('the replay is written at the holder\'s size as soon as it is all in, with no wait for a size the tab will not reach; the holder hears the tab\'s size only after that', onFakeClock(async () => {
+    const r = rig({ cols: 93, rows: 27, before: running('kept\r\n', 103, 27) })
+    await settle(() => r.p.isAttached, 'the attach')
+    await turns()
+    // Not one tick of the clock: nothing is waited for.
+    expect(r.events).toEqual([{ told: { cols: 103, rows: 27, length: 6 } }, { shown: 'kept\r\n' }])
+    expect(r.sent).toEqual([])
+    r.p.resize(93, 27)
+    await settle(() => r.sent.length === 1, "the tab's size")
+    expect(sizes(r)).toEqual([{ cols: 93, rows: 27 }])
+  }))
+})
+
 describe("the size wait's cap passed: the replay is written at the holder's size and the tab fitted after it (2.1.3-beta.15, plan section C8, planned for beta.14)", () => {
   it("a tab at 93x27, its holder at 103x27, the start of its output gone: at the cap the tab is told 103x27 and the replay's length just before the replay, which is counted at 103x27 with the cursor's row followed and the notice above the last row; no size goes to the holder until the tab gives its own; then the redraw at the tab's size", onFakeClock(async () => {
     const total = 12_000
