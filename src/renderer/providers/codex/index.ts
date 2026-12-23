@@ -370,7 +370,7 @@ export const codexDescriptor: RendererProviderDescriptor = {
   terminalSettings: {
     classicTerminalCopyPaste: { instead: 'takes the mouse itself, unless its own /tui is set to Scrollback' },
     clickableQuestions: { instead: 'has no clickable answers' },
-    disableBackgroundTasks: { instead: 'has no such detach; its background commands run as before' },
+    disableBackgroundTasks: { instead: 'does not move a session into the background; background commands run as before' },
     startClaudeInPowerShell: { instead: 'starts directly' },
   },
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
