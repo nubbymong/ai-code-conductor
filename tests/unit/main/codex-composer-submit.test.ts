@@ -39,7 +39,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
-  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, submitFoldedConfirmMs, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
+  SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, submitFoldedConfirmMs, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody, TURN_ENTER,
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
 import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
@@ -1693,5 +1693,63 @@ describe('an Enter that would go unread, while Codex says it is asking', () => {
     const r = run(Number.POSITIVE_INFINITY)
     expect(await submitToCodexComposer('carry on', r.deps, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
     expect(r.writes).toEqual(['carry on', ENTER])
+  })
+})
+
+// #880, the screen of a Codex tab that got nothing from a broadcast on
+// beta.42: its title turning, no busy row, a goal under the footer.
+describe('a turn with a goal that only the title shows', () => {
+  const goalRun = (opts: { keys?: boolean; turn?: boolean } = {}) => {
+    let t = 0
+    let box = ''
+    const writes: string[] = []
+    const sent: string[] = []
+    const row = (): ScreenLine => (box === '' ? { text: `${P} Ask Codex to do anything`, typed: P } : plain(`${P} ${box}`))
+    const footer = `  GPT-5.5 medium ${DOT} C:\\work`
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => ['', '  >_ OpenAI Codex (v0.179.0)', '', '\u2022 Working on the goal.', '', row(), '', footer, `${' '.repeat(60)}Pursuing goal (12m)`].map((l) => (typeof l === 'string' ? plain(l) : l)),
+      readTitle: () => (opts.turn === false ? 'work' : '\u2839 work'),
+      write: (data) => {
+        writes.push(data)
+        if (data === TURN_ENTER) { sent.push(box); box = ''; return }
+        if (data === ENTER) { sent.push(box); box = ''; return }
+        let rest = data
+        if (rest.startsWith(TAKE_BACK_JOIN_KEY)) { box = box.slice(0, -1); rest = rest.slice(TAKE_BACK_JOIN_KEY.length) }
+        box += rest.split(PASTE_START).join('').split(PASTE_END).join('')
+      },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += ms },
+      size: () => ({ cols: 100, rows: 30 }),
+      textReadsAsKeys: opts.keys === true,
+    }
+    return { deps, writes, sent, time: () => t }
+  }
+  const door = { readyWaitMs: 5_000, whileWorking: 'take' as const, explain: true }
+
+  it('is typed and sent into the turn, not given up as busy', async () => {
+    const run = goalRun({ keys: true })
+    expect(await submitToCodexComposer('carry on please', run.deps, door)).toEqual({ delivered: true })
+    expect(run.writes[0]).toBe('/')
+    expect(run.sent).toEqual(['carry on please'])
+    expect(run.time()).toBeLessThan(5_000)
+  })
+
+  // One way to type: at a prompt that reads ready, on every system, the "/"
+  // goes first and proves that keys reach the prompt.
+  it.each([['where a paste reads as keys, a text with a digit', true, 'step 2 of 3'], ['elsewhere', false, 'carry on please']] as const)('a ready prompt, %s: the "/" first', async (_name, keys, text) => {
+    const run = goalRun({ keys, turn: false })
+    expect(await submitToCodexComposer(text, run.deps, door)).toEqual({ delivered: true })
+    expect(run.writes[0]).toBe('/')
+    expect(run.sent).toEqual([text])
+  })
+
+  it('a ready prompt that never shows the "/" gets slashes only, never the text', async () => {
+    const run = goalRun({ turn: false })
+    run.deps.write = (data) => { run.writes.push(data) }
+    const result = await submitToCodexComposer('carry on please', run.deps, door)
+    expect(result).toMatchObject({ delivered: false, reason: 'busy-timeout' })
+    expect(run.writes.filter((w) => w.includes('carry'))).toEqual([])
+    expect(run.writes.filter((w) => w === '/').length).toBeLessThanOrEqual(2)
   })
 })
