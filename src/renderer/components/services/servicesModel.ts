@@ -885,21 +885,25 @@ export interface CardRead {
 export interface CardSum { cpu: string | null; mem: string | null; noReport: number }
 
 /** The sum of a card's blocks: the app (this computer), the helper and the sessions. What was not read is left out, and
- *  the sessions that gave no figure are counted beside it; with the app's own figure not read, this computer's is a dash,
- *  because without its largest part it would mislead. */
-export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'unreported'>, read: CardRead | null): CardSum {
+ *  the sessions that gave no figure are counted beside it: those answered without both figures, and `unanswered`, the
+ *  ones the app is linked to there that the read did not answer for. A part missing with no such words makes its figure a
+ *  dash, so no sum looks whole when it is not: the app's own (without its largest part the sum would mislead) and a
+ *  running helper's. */
+export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'unreported'>, read: CardRead | null, unanswered = 0): CardSum {
   if (!read) return { cpu: null, mem: null, noReport: 0 }
   // With no link the machine's part of the last reading is old: it stays in its blocks, under their read time.
   const machine = c.running ? read.machine : null
-  const noReport = c.running ? Math.max(machine?.unread ?? 0, c.unreported) : 0
+  const short = (machine?.sessions ?? []).filter((s) => s.cpu === null || s.mem === null).length
+  const noReport = c.running ? Math.max(short + unanswered, machine?.unread ?? 0, c.unreported) : 0
   if (c.remote && !machine) return { cpu: null, mem: null, noReport }
   // Nothing of it read and its sessions said to have given no figure: the words say it, with no dashes beside them.
   if (c.remote && noReport > 0 && !machine!.helper.cpu && machine!.helper.mem === null && machine!.sessions.every((s) => s.cpu === null && s.mem === null)) return { cpu: null, mem: null, noReport }
   const app = c.remote ? null : addUsage([read.app?.main, read.app?.window, read.app?.gpu])
   const total = addUsage([app, machine?.helper, ...(machine?.sessions ?? [])])
+  const gap = (key: 'cpu' | 'mem') => total[key] === null || (app !== null && app[key] === null) || (noReport === 0 && machine !== null && machine.helper[key] === null)
   return {
-    cpu: total.cpu === null || (app && app.cpu === null) ? '-' : cpuText(total.cpu),
-    mem: total.mem === null || (app && app.mem === null) ? '-' : memText(total.mem),
+    cpu: gap('cpu') ? '-' : cpuText(total.cpu!),
+    mem: gap('mem') ? '-' : memText(total.mem!),
     noReport,
   }
 }
