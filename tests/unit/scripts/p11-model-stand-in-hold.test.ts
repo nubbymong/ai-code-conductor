@@ -143,6 +143,17 @@ describe('the model stand-in holds a turn', () => {
     expect(got.text()).toContain('"name":"exec_command"')
   })
 
+  // 0.179.0 lists a tool search and not the question tool; its question is called in its namespace (run 51254143500).
+  it('a question the request keeps behind a tool search is called in its namespace', async () => {
+    const { stand, url } = await start()
+    const got = collect(await ask(url, 'hold-ask-3', [{ type: 'function', name: 'exec_command' }, { type: 'tool_search' }]))
+    await until(() => got.text().includes('response.created'))
+    expect(stand.release('hold-ask-3', 'question')).toBe(true)
+    await got.finished
+    expect(got.text()).toContain('"name":"request_user_input"')
+    expect(got.text()).toContain('"namespace":"message_user"')
+  })
+
   it('a call the request did not offer releases nothing', async () => {
     const { stand, url } = await start()
     const got = collect(await ask(url, 'hold-ask-2', [{ type: 'function', name: 'exec_command' }]))
