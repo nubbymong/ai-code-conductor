@@ -5,11 +5,8 @@ import type { MenuEntry } from '../ui/ItemMenu'
 import { MENU_WORDS } from '../ui/menuWords'
 
 /** The head's menu. */
-export function servicesHeadMenu(act: { copyReport: () => void; openLogs: () => void }): MenuEntry[] {
-  return [
-    { id: 'copy', label: MENU_WORDS.copyReport, run: act.copyReport },
-    { id: 'logs', label: MENU_WORDS.openLogs, run: act.openLogs },
-  ]
+export function servicesHeadMenu(act: { copyReport: () => void }): MenuEntry[] {
+  return [{ id: 'copy', label: MENU_WORDS.copyReport, run: act.copyReport }]
 }
 
 /** A service's menu: Restart is refused, with its reason, while it cannot run.

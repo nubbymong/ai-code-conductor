@@ -576,7 +576,7 @@ const PINS: Pin[] = [
       state: 'open',
       open: async () => { services(); await draw(<ConductorServicesPanel open onClose={() => {}} />); await press(byTest('services-panel-menu')); return one('[data-item-menu]') },
       read: (m) => items(m),
-      lines: ['Copy report', 'Open logs'],
+      lines: ['Copy report'],
     }],
   },
   {

@@ -52,7 +52,9 @@ export const SERVICES_CSS = `
 .svc-panel[data-view="advanced"] .svc-b { opacity: 1; visibility: visible; transition: opacity var(--svc-motion) var(--svc-ease) 70ms, visibility 0s; }
 .svc-panel .svc-meta { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-muted); }
 
-.svc-panel .svc-head { display: flex; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; }
+.svc-panel .svc-head { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; }
+.svc-panel .svc-head > .svc-act { height: 24px; gap: 6px; padding: 0 10px 0 8px; margin-left: auto; }
+.svc-panel .svc-head > .svc-act svg { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .svc-panel .svc-switch { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; width: 176px; height: 30px; padding: 2px; border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background: var(--surface-sunken); }
 .svc-panel .svc-switch::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 5px; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); transition: transform var(--svc-motion) var(--svc-ease); }
 .svc-panel[data-view="advanced"] .svc-switch::before { transform: translateX(100%); }
@@ -61,8 +63,10 @@ export const SERVICES_CSS = `
 /* The panel takes focus as it opens (lane V3, finding 14): no ring on the panel itself. */
 .svc-panel:focus { outline: none; }
 .svc-panel :is(.svc-seg, .svc-dots, .svc-act, .svc-row, .svc-card):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
-.svc-panel .svc-note { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
-.svc-panel .svc-note-in { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
+/* The head is one column wide (the switch, the folder button, the dots): no room is left beside them, so the note shows in the button's place while it is on. */
+.svc-panel .svc-note { position: absolute; z-index: 1; top: 0; bottom: 0; left: 184px; right: 32px; display: flex; align-items: center; pointer-events: none; }
+.svc-panel .svc-note-in[title] { pointer-events: auto; }
+.svc-panel .svc-note-in { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-note[data-on] .svc-note-in { opacity: 1; transform: none; }
 .svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
 .svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }

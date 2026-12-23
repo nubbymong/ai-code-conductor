@@ -525,8 +525,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const advanced = view === 'advanced'
   const panelMenu = servicesHeadMenu({
     copyReport: () => { if (snap) void copy(helpers ? { ...snap, helpers } : snap) },
-    openLogs: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) },
   })
+  // The app's log folder, by the same door Settings uses (#850): a refusal is said, a folder that opens is its own answer.
+  const openLogs = () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) }
 
   return (
     <>
@@ -560,6 +561,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                 <span key={note?.seq ?? 0} className="svc-note-t">{note?.text ?? ''}</span>
               </span>
             </div>
+            <button type="button" className="svc-act" data-testid="services-open-logs" onClick={openLogs}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
+              Open logs folder
+            </button>
             <DotsButton
               label="Services actions"
               expanded={menu?.key === 'panel'}

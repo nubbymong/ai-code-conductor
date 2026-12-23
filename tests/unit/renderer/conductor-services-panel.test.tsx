@@ -145,7 +145,7 @@ describe('ConductorServicesPanel: the App section', () => {
     unmount = r.unmount
     await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Copy report', 'Open logs'])
+    expect(items.map((b) => b.textContent)).toEqual(['Copy report'])
     await click(named(items, 'Copy report'))
     expect(writeText).toHaveBeenCalledOnce()
     expect(JSON.parse(writeText.mock.calls[0][0] as string)).toEqual(snap)

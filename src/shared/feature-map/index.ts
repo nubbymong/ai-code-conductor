@@ -6,6 +6,7 @@
 import { ACCOUNTS_FEATURES } from './accounts'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
+import { SERVICES_FEATURES } from './services'
 import { SETTINGS_FEATURES } from './settings'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
@@ -19,6 +20,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[3], features: MACHINES_FEATURES },
   { ...LAYERS[4], features: ACCOUNTS_FEATURES },
   { ...LAYERS[5], features: STRIP_FEATURES },
+  { ...LAYERS[6], features: SERVICES_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
