@@ -10,7 +10,7 @@ import {
   argvShape, flagsMissingFromHelp, helpNamesSubcommand, disabledFeatures, expectedVersion,
   REVIEWED_HELP_DIFFERENCES, RUN_PATH_NAMES, withRunPaths, expectedOnPlatform, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings,
+  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings, NO_GIT_ASK,
   type Capture, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { codexCommandLine, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex'
@@ -521,5 +521,36 @@ describe('the warnings a launch line draws (#845)', () => {
       expect(a.reason.length).toBeGreaterThan(20)
       expect(a.issue).toBe(845)
     }
+  })
+})
+
+// Codex runs git of its own on the terminal it draws on: a git that asks for a
+// sign-in writes its question over the composer. So every environment the
+// suites hand a Codex tells git not to ask. Read from the suites' text, as
+// both start the real CLI and run on CI alone.
+describe('every Codex the conformance suites start is told git may not ask', () => {
+  const suite = (name: string): string => readFileSync(join(__dirname, name), 'utf8').split('\r\n').join('\n')
+  const real = suite('codex-real-cli-conformance.test.ts')
+  const rights = suite('codex-rights-conformance.ts')
+
+  it('the value is the one the app\'s own background runs give git', () => {
+    expect(NO_GIT_ASK).toEqual({ GIT_TERMINAL_PROMPT: '0' })
+  })
+
+  it('every environment built for a start on a terminal carries it', () => {
+    for (const [name, text] of [['real', real], ['rights', rights]]) {
+      const built = [...text.matchAll(/Object\.assign\(env, \{[^}]*\bCODEX_HOME:[^}]*\}\)/g)].map((m) => m[0])
+      expect(built.length, name).toBeGreaterThan(0)
+      for (const block of built) expect(block, `${name}: ${block.slice(0, 100)}`).toContain('...NO_GIT_ASK')
+    }
+  })
+
+  it('every run through the app\'s runner carries it', () => {
+    // One place builds the app's environment for a run: the suite's own helper.
+    expect(real).toContain('const cliEnv = (home: string): Record<string, string> => ({ ...codexCliEnv(process.env, home, process.platform), ...NO_GIT_ASK })')
+    expect(real.split('codexCliEnv(process.env').length - 1).toBe(1)
+    expect(rights).not.toContain('codexCliEnv(')
+    // The discovery builds its own environment; the suite adds to it.
+    expect(real).toContain('run: (cmd, env) => runCodexCli(cmd, { env: { ...env, ...NO_GIT_ASK }, timeoutMs: RUN_MS }),')
   })
 })

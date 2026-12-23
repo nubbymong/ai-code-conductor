@@ -15,6 +15,12 @@
 
 import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 
+/** Codex starts git of its own (its reading of the folder and of its own
+ *  copies), and on a terminal a git that asks for a sign-in writes its question
+ *  over the composer. With this it never asks, as the app's own background runs
+ *  have it. The suites give it in the environment of every Codex they start. */
+export const NO_GIT_ASK = Object.freeze({ GIT_TERMINAL_PROMPT: '0' })
+
 /** What P3.1 captured into help/, by fixture name, and the argv it ran. On
  *  0.155.1 `mcp-server --help` prints the top-level help (the subcommand is
  *  gone), and its fixture holds that. */

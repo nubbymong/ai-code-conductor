@@ -151,7 +151,7 @@ import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, panelWarnings, warningProblems, ALLOWED_APP_WARNINGS, type AllowedAppWarning,
+  passedNames, warningLines, appWarnings, panelWarnings, warningProblems, ALLOWED_APP_WARNINGS, NO_GIT_ASK, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { bringAccountSettings, bringSettingsAtStart } from '../../src/main/account-settings'
@@ -181,6 +181,10 @@ const OUT = LIVE ? path.resolve(process.env.CCC_CODEX_CONFORMANCE_OUT || path.jo
 const report: string[] = []
 const note = (line: string) => { report.push(line); console.log(`[codex-conformance] ${line}`) }
 
+/** The environment of a run of the suite's Codex through the app's runner: the
+ *  app's own for a Codex home, and git told not to ask. */
+const cliEnv = (home: string): Record<string, string> => ({ ...codexCliEnv(process.env, home, process.platform), ...NO_GIT_ASK })
+
 /** A fresh, empty Codex home for one run, removed after it. */
 function withHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-conformance-home-'))
@@ -201,7 +205,7 @@ async function run(args: readonly string[], onHome?: (home: string) => void): Pr
   if ('refused' in cmd) throw new Error(`the app refuses to run ${args.join(' ')}: ${cmd.refused}`)
   return withHome((home) => {
     onHome?.(home)
-    return runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS })
+    return runCodexCli(cmd, { env: cliEnv(home), timeoutMs: RUN_MS })
   })
 }
 
@@ -300,7 +304,7 @@ function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Reco
   const file = process.platform === 'win32' ? process.execPath : BIN
   const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : [...args]
   return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
-    env: { ...codexCliEnv(process.env, home, process.platform), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
+    env: { ...cliEnv(home), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
   }))
 }
 
@@ -358,7 +362,7 @@ describe.skipIf(!LIVE)(`the user's own Codex settings in an added account (${OS_
   async function inHome(dir: string, args: readonly string[], cwd?: string): Promise<CodexRunResult> {
     const cmd = cliCommandLine(BIN, args, process.platform, codexShellEnv(process.env, process.platform), 'Codex')
     if ('refused' in cmd) throw new Error(`the app refuses to run ${args.join(' ')}: ${cmd.refused}`)
-    return runCodexCli(cwd ? { ...cmd, cwd } : cmd, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
+    return runCodexCli(cwd ? { ...cmd, cwd } : cmd, { env: cliEnv(dir), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
   }
   async function features(dir: string) {
     const r = await inHome(dir, ['features', 'list'])
@@ -588,7 +592,7 @@ describe.skipIf(!LIVE)(`the user's own instructions in an added account (${OS_TA
   async function given(dir: string, work: string, flags: readonly string[] = []): Promise<string> {
     const cmd = cliCommandLine(BIN, [...flags, 'debug', 'prompt-input'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
     if ('refused' in cmd) throw new Error(`the app refuses to run debug prompt-input: ${cmd.refused}`)
-    const r = await runCodexCli({ ...cmd, cwd: work }, { env: codexCliEnv(process.env, dir, process.platform), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
+    const r = await runCodexCli({ ...cmd, cwd: work }, { env: cliEnv(dir), timeoutMs: RUN_MS, maxOutput: 8 * 1024 * 1024 })
     expect(r.exitCode, r.stderr).toBe(0)
     return r.stdout
   }
@@ -664,7 +668,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       resolve: () => BIN,
       realpath: (p) => fs.realpathSync.native(p),
       stat: realStat,
-      run: (cmd, env) => runCodexCli(cmd, { env, timeoutMs: RUN_MS }),
+      run: (cmd, env) => runCodexCli(cmd, { env: { ...env, ...NO_GIT_ASK }, timeoutMs: RUN_MS }),
       env: process.env,
       platform: process.platform,
       versionHome: () => {
@@ -737,7 +741,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const read = (op: CodexCliOperation, ms: number) => {
       const cmd = cliCommandLine(BIN, argvOf(op), process.platform, codexShellEnv(process.env, process.platform), 'Codex')
       if ('refused' in cmd) throw new Error(`the app refuses to run ${op}: ${cmd.refused}`)
-      return withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
+      return withHome((home) => runCodexCli(cmd, { env: cliEnv(home), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
     }
     const live = await read('account-models', CODEX_ACCOUNT_MODELS_TIMEOUT_MS)
     note(`account list read, signed out: exit ${live.exitCode}, ${live.stdout.length} characters${live.truncated ? ', cut' : ''}`)
@@ -964,7 +968,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const cmd = process.platform === 'win32'
       ? { file: comspec, args: ['/d', '/v:off', '/s', '/c', `""${BIN}" ${args.join(' ')}"`], verbatim: true, cwd: path.dirname(BIN) }
       : { file: BIN, args, verbatim: false, cwd: path.dirname(BIN) }
-    const r = await withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: RUN_MS }))
+    const r = await withHome((home) => runCodexCli(cmd, { env: cliEnv(home), timeoutMs: RUN_MS }))
     note(`deny profile spelling (${profile.filter((a) => a !== '-c').join(' ')}): ${'refused' in refused ? 'the app\'s runner refuses it; ' : ''}run directly, exit ${r.exitCode}${r.exitCode === 0 ? '' : `: ${r.stderr.trim().slice(0, 300)}`}`)
     expect(typeof r.exitCode === 'number' || r.timedOut).toBe(true)
   }, CASE_MS)
@@ -1039,7 +1043,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       }, 250)
       let out: CodexRunResult
       try {
-        out = await withHome((home) => runCodexCli(cmd, { env: { ...codexCliEnv(process.env, home, process.platform), BROWSER: browser as string }, timeoutMs: 20_000, signal: stop.signal }))
+        out = await withHome((home) => runCodexCli(cmd, { env: { ...cliEnv(home), BROWSER: browser as string }, timeoutMs: 20_000, signal: stop.signal }))
       } finally {
         clearInterval(watch)
       }
@@ -1267,7 +1271,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
     Object.assign(env, {
       HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
-      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
+      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK,
     })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
     // A tab's own leading flags at a medium effort, the Windows sandbox the
@@ -1931,7 +1935,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       : ['PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE']
     env = {}
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
-    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
   }, 60_000)
 
@@ -2662,7 +2666,7 @@ describe.skipIf(!LIVE || process.platform !== 'win32')(`the Windows sandbox on t
     const keep = ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'OS', 'USERNAME', 'USERDOMAIN', 'COMPUTERNAME']
     const env: Record<string, string> = {}
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
-    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key' })
+    Object.assign(env, { HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex, TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK })
     const args = [...codexLeadingFlags({ permissionsPreset: 'standard' }), ...entry, '-c', CODEX_DAEMON_AUTO_START_OFF]
     const argv = [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args]
     const term = new Terminal({ cols: F6_COLS, rows: F6_ROWS, allowProposedApi: true, scrollback: 0 })
@@ -2881,7 +2885,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
     Object.assign(env, {
       HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.appdata, LOCALAPPDATA: dirs.localappdata, CODEX_HOME: dirs.codex,
-      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key',
+      TEMP: dirs.tmp, TMP: dirs.tmp, P11_PROBE_KEY: 'p11-probe-placeholder-not-a-key', ...NO_GIT_ASK,
     })
     if (process.platform !== 'win32') Object.assign(env, { TMPDIR: dirs.tmp, TERM: 'xterm-256color', XDG_CONFIG_HOME: path.join(dirs.home, '.config') })
     await startCodex([])

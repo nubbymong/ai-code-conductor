@@ -45,6 +45,7 @@ import { codexStartFolder } from '../../src/main/providers/codex/rollout-lookup'
 import { CODEX_MODEL_LINE_MIN_VERSION } from '../../src/shared/codex-screen'
 import type { CodexOptions } from '../../src/shared/types'
 import { rightsOf, turnContextsIn, conversationIdOf, menuRows, classifyRequest, type Rights } from './codex-rights-lib'
+import { NO_GIT_ASK } from './codex-conformance-lib'
 
 export interface RightsSuite {
   readonly bin: string
@@ -297,7 +298,7 @@ export function describeCodexRights(suite: RightsSuite): void {
       const env: Record<string, string> = {}
       for (const k of keep) { const v = process.env[k]; if (v) env[k] = v }
       const d = w.dirs
-      Object.assign(env, { HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CODEX_HOME: d.codex, TEMP: d.tmp, TMP: d.tmp, RIGHTS_STAND_IN_KEY: 'rights-placeholder-not-a-key' })
+      Object.assign(env, { HOME: d.home, USERPROFILE: d.home, APPDATA: d.appdata, LOCALAPPDATA: d.localappdata, CODEX_HOME: d.codex, TEMP: d.tmp, TMP: d.tmp, RIGHTS_STAND_IN_KEY: 'rights-placeholder-not-a-key', ...NO_GIT_ASK })
       // A usual Windows session has no TMPDIR, and the test guard gives a child
       // with none the runner's, in its short (8.3) spelling: Codex's Windows
       // sandbox refuses every command over a folder spelled in two ways.
