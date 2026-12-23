@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexDraftToConfirm,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexDraftToConfirm, isWideLetter,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -234,12 +234,7 @@ export function pasteBody(text: string): string {
  *  for a character outside the BMP (most are emoji), else 1 (an upper bound
  *  is what the fit check needs). */
 function cellWidth(code: number): number {
-  if (
-    (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3)
-    || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60)
-    || (code >= 0xffe0 && code <= 0xffe6) || code > 0xffff
-  ) return 2
-  return 1
+  return isWideLetter(code) || code > 0xffff ? 2 : 1
 }
 
 /** An upper bound on the composer rows a visible text takes in a pane `cols`

@@ -680,15 +680,42 @@ const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.
  *  numbered list in a reply carries no mark there. */
 const DIALOG_CHOICE_RE = new RegExp(`^[${GLYPHS}] (\\d{1,2})\\. \\S`)
 const DIALOG_ROWS_APART = 6
+/** A letter of two columns: the wide East Asian ranges. */
+export function isWideLetter(code: number): boolean {
+  return (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3)
+    || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60)
+    || (code >= 0xffe0 && code <= 0xffe6) || (code >= 0x20000 && code <= 0x3fffd)
+}
+/** What stands on a row from screen column `col` on. A row's text holds one letter for each glyph, not for each column,
+ *  so every place in it that can stand at that column is given: a wide letter takes two, a combining mark none, and a
+ *  symbol or picture one or two, as terminals differ. */
+function textAtColumn(row: string, col: number): string[] {
+  const found: string[] = []
+  let least = 0
+  let most = 0
+  let at = 0
+  for (const ch of row) {
+    if (least > col) break
+    if (most >= col) found.push(row.slice(at))
+    const code = ch.codePointAt(0) ?? 0
+    const wide = isWideLetter(code)
+    const either = !wide && ((code >= 0x2300 && code <= 0x2bff) || (code >= 0x1f000 && code <= 0x1faff))
+    const none = /[\p{Mn}\p{Me}\u200b-\u200f\ufe00-\ufe0f]/u.test(ch)
+    least += none ? 0 : wide ? 2 : 1
+    most += none ? 0 : wide || either ? 2 : 1
+    at += ch.length
+  }
+  return found
+}
 export function codexDialogShown(lines: ScreenLine[] | null | undefined): boolean {
   return (lines ?? []).some((l, k) => {
     const cols = l.width ?? 0
     const x = (cols - Math.max(Math.min(cols - 4, 72), Math.min(cols, 8))) >> 1
-    const mark = x < 2 ? null : DIALOG_CHOICE_RE.exec(l.text.slice(x))
+    const mark = x < 2 ? null : textAtColumn(l.text, x).map((t) => DIALOG_CHOICE_RE.exec(t)).find((m) => m !== null)
     if (!mark) return false
     const n = Number(mark[1])
     const beside = new RegExp(`^ {2}(?:${n - 1}|${n + 1})\\. \\S`)
-    return (lines as ScreenLine[]).slice(Math.max(0, k - DIALOG_ROWS_APART), k + DIALOG_ROWS_APART + 1).some((o) => beside.test(o.text.slice(x)))
+    return (lines as ScreenLine[]).slice(Math.max(0, k - DIALOG_ROWS_APART), k + DIALOG_ROWS_APART + 1).some((o) => textAtColumn(o.text, x).some((t) => beside.test(t)))
   })
 }
 
