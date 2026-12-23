@@ -35,9 +35,9 @@
  *
  * A tab keeps 1,000 lines on screen, and scrolling to its top draws the earlier
  * ones from main's copy: its newest 2 MiB first, the whole copy when that is
- * scrolled to its top. The third test prints 5,000 numbered lines with the
- * program still printing, and reads them back a screen at a time, twice: every
- * line once and in order, the first row on view the same just before and just
+ * scrolled to its top. The third test prints 5,000 numbered lines and reads
+ * them back a screen at a time, twice, the first time with the program still
+ * printing: every line once and in order, the first row on view the same just before and just
  * after they open, with the typed arrays before, with and after them. The fourth
  * prints past the copy's 8 MiB at eight widths, a new text and ground colour every
  * two cells (so a row is large and the reader is not full), and judges the page's long tasks
@@ -653,7 +653,7 @@ function expectWhole(read: { seen: number[]; problem: string | null }, atLeast: 
   expect(at < 0 ? '' : `after ${at === 0 ? 'the start' : read.seen[at - 1]} came ${read.seen[at]}`, `${what}: none missing`).toBe('')
 }
 
-test('scrolling to the top draws the earlier lines, every one once and in order, twice over, with the program still printing', async () => {
+test('scrolling to the top draws the earlier lines, every one once and in order, twice over, the first time with the program still printing', async () => {
   test.setTimeout(5 * 60_000)
   await openReadTab(seedRead)
   await type(`node stream.js ${READ_LINES} ${READ_MORE}`)
