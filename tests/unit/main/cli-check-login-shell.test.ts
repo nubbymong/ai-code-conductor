@@ -1,7 +1,9 @@
 // macOS and Linux: the CLI check (ipc/cli-handlers.ts IPC.CLI_CHECK) asks the
-// launcher's login shell `which claude`. Three outcomes, three answers:
+// launcher's login shell `command -v claude` (login-shell.ts
+// findInLoginShell), and once more as an interactive login shell when that
+// finds none. Three outcomes, three answers:
 //   - the shell found it: true;
-//   - the shell answered and said it is not there (`which` exits with a status):
+//   - the shell answered and said it is not there (it exits with a status):
 //     false, a real "not found";
 //   - the shell gave no answer (it was stopped at the 5 s limit, or did not
 //     start): null, "could not tell". The bottom bar keeps what the dot shows and
@@ -18,13 +20,20 @@ import * as nodeOs from 'node:os'
 
 const h = vi.hoisted(() => ({
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
-  /** What `which claude` does in the sh-family login shell. */
+  /** What the interactive question prints (nothing: no answer to go by). */
+  interactive: '',
+  /** What the plain question does in the sh-family login shell. */
   which: 'found' as 'found' | 'exit1' | 'timeout' | 'missing-shell',
   /** What a login shell outside the sh family answered, when the case has one: null is no answer (it timed out or did not start); a path of null is an answer with no PATH in it. */
   ownPath: null as { path: string | null; claude: string | null } | null,
   ownPathShell: false,
-  asked: [] as string[][],
+  /** Each question put, by the way it was: 'plain' (`-l -c`) or 'interactive' (`-l -i -c`). */
+  asked: [] as string[],
+  timeouts: [] as unknown[],
 }))
+
+/** What the login shell prints for the question, between the markers. */
+const marked = vi.hoisted(() => (found: string, pathValue: string): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT__${pathValue}__CCC_LOGIN_PATH_END__`)
 
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) }, on: vi.fn() },
@@ -32,17 +41,34 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: vi.fn() },
   app: { getPath: () => nodeOs.tmpdir(), getVersion: () => '0.0.0' },
 }))
-vi.mock('child_process', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('child_process')>()),
-  execFile: (_file: string, args: string[], _opts: unknown, cb: (err: Error | null, out?: { stdout: string; stderr: string }) => void) => {
-    h.asked.push(args)
-    if (h.which === 'found') cb(null, { stdout: '/usr/local/bin/claude\n', stderr: '' })
-    else if (h.which === 'exit1') cb(Object.assign(new Error('Command failed: which claude'), { code: 1, killed: false, signal: null }))
-    else if (h.which === 'timeout') cb(Object.assign(new Error('Command failed: which claude'), { code: null, killed: true, signal: 'SIGTERM' }))
-    else cb(Object.assign(new Error('spawn /bin/zsh ENOENT'), { code: 'ENOENT', killed: false, signal: null }))
-  },
-}))
-vi.mock('../../../src/main/login-shell', () => ({
+vi.mock('child_process', async (importOriginal) => {
+  const { EventEmitter } = await import('node:events')
+  return {
+    ...(await importOriginal<typeof import('child_process')>()),
+    execFile: (_file: string, args: string[], opts: { timeout?: number }, cb: (err: Error | null, stdout: string) => void) => {
+      h.asked.push(args[1] === '-c' ? 'plain' : args.join(' '))
+      h.timeouts.push(opts.timeout)
+      const failed = (e: object): Error => Object.assign(new Error('Command failed'), e)
+      queueMicrotask(() => {
+        if (h.which === 'found') cb(null, marked('/usr/local/bin/claude', '/usr/local/bin'))
+        else if (h.which === 'exit1') cb(failed({ code: 1, killed: false, signal: null }), marked('', '/usr/bin'))
+        else if (h.which === 'timeout') cb(failed({ code: null, killed: true, signal: 'SIGKILL' }), '')
+        else cb(failed({ code: 'ENOENT', killed: false, signal: null }), '')
+      })
+      return { stdin: { end: () => {} }, kill: () => true }
+    },
+    spawn: (_file: string, args: string[]) => {
+      h.asked.push(args[1] === '-i' ? 'interactive' : args.join(' '))
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+      queueMicrotask(() => { if (h.interactive) stdout.emit('data', h.interactive); child.emit('exit'); child.emit('close') })
+      return child
+    },
+  }
+})
+// The real questions, put to the stand-ins above; which shell is asked is the case's.
+vi.mock('../../../src/main/login-shell', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/login-shell')>()),
   loginShellWithOwnPath: () => h.ownPathShell,
   shFamilyLoginShell: () => '/bin/sh',
 }))
@@ -62,6 +88,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
+const { _resetKeptLoginShellPathForTest } = await import('../../../src/main/login-shell')
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const ORIGINAL_PLATFORM = Object.getOwnPropertyDescriptor(process, 'platform')!
@@ -72,6 +99,9 @@ beforeEach(() => {
   h.ownPath = null
   h.ownPathShell = false
   h.asked = []
+  h.timeouts = []
+  h.interactive = ''
+  _resetKeptLoginShellPathForTest()
   Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
   h.handlers.clear()
   registerCliHandlers()
@@ -81,9 +111,50 @@ afterEach(() => {
 })
 
 describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
-  it('the login shell finds claude: true', async () => {
+  it('the login shell finds claude: true, asked once, within 5 s', async () => {
     expect(await cliCheck()).toBe(true)
-    expect(h.asked).toEqual([['-l', '-c', 'which claude']])
+    expect(h.asked).toEqual(['plain'])
+    expect(h.timeouts).toEqual([5000])
+  })
+
+  // nvm's own usual place is .zshrc or .bashrc, which `-l -c` does not read.
+  it('claude only the interactive shell knows: true, and the next check puts no interactive question again', async () => {
+    const { promises } = await import('fs')
+    const stat = vi.spyOn(promises, 'stat').mockImplementation((async (p: unknown) => {
+      if (p === '/ccc-none/nvm/bin/claude') return { isFile: () => true }
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    }) as never)
+    const access = vi.spyOn(promises, 'access').mockImplementation(async () => {})
+    try {
+      h.which = 'exit1'
+      h.interactive = marked('/ccc-none/nvm/bin/claude', '/ccc-none/nvm/bin:/usr/bin')
+      expect(await cliCheck()).toBe(true)
+      expect(h.asked).toEqual(['plain', 'interactive'])
+      // Its folder is kept: found there, and no interactive shell again.
+      expect(await cliCheck()).toBe(true)
+      expect(h.asked).toEqual(['plain', 'interactive', 'plain'])
+    } finally {
+      stat.mockRestore()
+      access.mockRestore()
+    }
+  })
+
+  // The check runs every 30 s and an interactive shell runs .bashrc or .zshrc whole.
+  it('claude nowhere: false, and the interactive question is not put again for five minutes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      h.which = 'exit1'
+      h.interactive = marked('', '/ccc-none/usr')
+      expect(await cliCheck()).toBe(false)
+      vi.setSystemTime(Date.now() + 5 * 60_000 - 1)
+      expect(await cliCheck()).toBe(false)
+      expect(h.asked).toEqual(['plain', 'interactive', 'plain'])
+      vi.setSystemTime(Date.now() + 1)
+      expect(await cliCheck()).toBe(false)
+      expect(h.asked).toEqual(['plain', 'interactive', 'plain', 'plain', 'interactive'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('a login shell outside the sh family names claude in its PATH: true, and the sh-family shell is not asked', async () => {
@@ -110,7 +181,7 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
     h.ownPath = null
     h.which = 'exit1'
     expect(await cliCheck()).toBe(null)
-    expect(h.asked).toEqual([['-l', '-c', 'which claude']])
+    expect(h.asked).toEqual(['plain', 'interactive'])
   })
 
   it('the user\'s own shell gave no answer and the sh-family shell\'s which finds it: true', async () => {
@@ -140,9 +211,10 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
     expect(await cliCheck()).toBe(null)
   })
 
-  it('the shell was stopped at its limit with no answer: null, could not tell', async () => {
+  it('the shell was stopped at its limit with no answer: null, could not tell, and no second question', async () => {
     h.which = 'timeout'
     expect(await cliCheck()).toBe(null)
+    expect(h.asked).toEqual(['plain'])
   })
 
   it('the shell did not start: null, could not tell', async () => {

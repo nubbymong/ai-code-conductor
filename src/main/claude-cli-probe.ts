@@ -1,8 +1,8 @@
 import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
-import { isAbsolute, posix } from 'path'
+import { posix } from 'path'
 import { logInfo } from './debug-logger'
-import { findOnPosixPathAsync, keepLoginShellPath, loginShellFindCommand, loginShellPathReadAsync, loginShellWithOwnPath, readLoginShellFind, shFamilyLoginShell } from './login-shell'
+import { findInLoginShell, findOnPosixPathAsync, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
@@ -38,12 +38,13 @@ import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRe
  *     absolute folders (claudeInLoginShellPathAsync), as the launch names it.
  *     Otherwise, when it reports no PATH, or when Claude Code is not in it,
  *     the launcher's own sh-family LOGIN shell answers
- *     (login-shell.ts loginShellFindCommand: `command -v claude` and the PATH
- *     it looked in, between markers, so a line a profile prints is never the
- *     answer), so PATH picks up Homebrew, nvm, asdf and friends. A plain
- *     `which` from Electron's own environment would report "missing" for a
- *     CLI the login shell can see perfectly well. `which` is only the
- *     fallback if the login shell probe cannot run.
+ *     (login-shell.ts findInLoginShell: `command -v claude` and the PATH it
+ *     looked in, between markers, so a line a profile prints is never the
+ *     answer; asked once more as an interactive shell when that names none,
+ *     for a PATH set up only in .bashrc or .zshrc), so PATH picks up
+ *     Homebrew, nvm, asdf and friends. A plain `which` from Electron's own
+ *     environment would report "missing" for a CLI the login shell can see
+ *     perfectly well. `which` is only the fallback after that.
  *
  * ASYNC, and that is a security property rather than a style choice
  * (adversarial review, 2026-09-01 — DoS). This used to be `execFileSync`: up to
@@ -87,22 +88,6 @@ function isPlainMiss(err: unknown): boolean {
   return !!e && typeof e.code === 'number' && e.code !== 0 && !e.killed && !e.signal
 }
 
-/** The folder the login-shell probe runs in: the home folder, as the login
- *  shell's own PATH question runs (login-shell.ts loginShellPathRun), never
- *  the app's working folder. A login shell in POSIX mode answers `command -v`
- *  for a relative PATH entry (`node_modules/.bin`, `.`) with an absolute path
- *  under the folder it runs in, so a probe started in a terminal's project
- *  folder could name a claude in that project, and every later headless run,
- *  in any folder, would put that folder first on PATH. `/` when there is no
- *  absolute home folder to name. */
-function probeCwd(): string {
-  try {
-    const home = os.homedir()
-    if (home && isAbsolute(home)) return home
-  } catch { /* no home folder */ }
-  return '/'
-}
-
 /**
  * Run one probe candidate and resolve what it printed and whether that is a
  * find, a plain miss or no answer (ProbeStep).
@@ -113,8 +98,7 @@ function probeCwd(): string {
  * "not found"; the rest give no answer to go by. stderr is captured by
  * execFile rather than inherited, so a probe miss cannot leak "INFO: Could not
  * find files..." into whatever terminal launched the app (the job the old
- * `stdio` option did). `cwd`, when given, is the folder it runs in (else the
- * app's own).
+ * `stdio` option did).
  *
  * It always SETTLES, by its timeout plus PROBE_STEP_GRACE_MS at the latest.
  * execFile's timeout only sends SIGTERM, and execFile answers only once the
@@ -126,7 +110,7 @@ function probeCwd(): string {
  * good kept path stays (keepFoundPath), and the process is ended with
  * SIGKILL (abandonProbeStep).
  */
-function probeOnce(bin: string, args: string[], cwd?: string): Promise<ProbeStep> {
+function probeOnce(bin: string, args: string[]): Promise<ProbeStep> {
   return new Promise((resolve) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -142,7 +126,7 @@ function probeOnce(bin: string, args: string[], cwd?: string): Promise<ProbeStep
       child = execFile(
         bin,
         args,
-        { encoding: 'utf-8', timeout: probeStepTimeoutMs, windowsHide: true, ...(cwd ? { cwd } : {}) },
+        { encoding: 'utf-8', timeout: probeStepTimeoutMs, windowsHide: true },
         (err, stdout) => {
           const out = String(stdout ?? '')
           if (!err) return settle({ line: firstLine(out), out, miss: false })
@@ -656,20 +640,24 @@ async function runProbe(): Promise<ClaudeCliProbe> {
     return withLoginShellAnswer({ installed: true, path: own.claude, probe: 'login shell PATH' }, { found: own.claude })
   }
   const shell = shFamilyLoginShell(process.env, os.platform())
-  const viaLoginShell = await probeOnce(shell, ['-lc', loginShellFindCommand('claude')], probeCwd())
-  // Only the text between the markers is read. The PATH it gave is kept: the
-  // launcher's shell of a fish or PowerShell user is not their own.
-  const said = readLoginShellFind(viaLoginShell.out)
-  if (said) keepLoginShellPath(said.path, !loginShellWithOwnPath(process.env, os.platform()))
-  // Found: it named a program between the markers.
-  const line = said ? firstLine(said.found) : null
+  // Only the text between the markers is read. The PATHs it gave are kept:
+  // the launcher's shell of a fish or PowerShell user is not their own.
+  const asked = await findInLoginShell(shell, process.env, ['claude'], {
+    own: !loginShellWithOwnPath(process.env, os.platform()),
+    timeoutMs: probeStepTimeoutMs,
+    names: (a) => !!a.said && firstLine(a.said.found) !== null,
+  })
+  // Found: it named a program between the markers (the interactive shell's
+  // answer is taken only for a file).
+  const line = asked.interactive ? asked.files[0] : asked.said ? firstLine(asked.said.found) : null
   if (line) {
-    logInfo(`[setup] Claude CLI found: ${line} (${shell} -lc "command -v claude")`)
-    return withLoginShellAnswer({ installed: true, path: line, probe: `${shell} -lc 'command -v claude'` }, { found: line })
+    const how = asked.interactive ? '-lic' : '-lc'
+    logInfo(`[setup] Claude CLI found: ${line} (${shell} ${how} "command -v claude")`)
+    return withLoginShellAnswer({ installed: true, path: line, probe: `${shell} ${how} 'command -v claude'` }, { found: line })
   }
   // The login shell named none: its plain "not found", or no answer to go by.
   // `which` below never changes that for a headless run (loginShellAnswers).
-  const loginShell: LoginShellAnswer = viaLoginShell.miss ? 'miss' : 'none'
+  const loginShell: LoginShellAnswer = asked.status === 'miss' ? 'miss' : 'none'
 
   const viaWhich = await probeOnce('which', ['claude'])
   if (viaWhich.line) {
