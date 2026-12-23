@@ -264,8 +264,8 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     if (handed === confirmed) { release(); return }
     // A mark already out answers for all given so far.
     if (marked === handed && waitTimer !== null) return
-    stopWaiting()
-    waitTimer = setTimeout(() => giveUp(`no word of a parse within ${SETTLE_WAIT_MAX_MS} ms`), SETTLE_WAIT_MAX_MS)
+    // The bound is from the first ask: a later one takes the waiter's place, not more time.
+    waitTimer ??= setTimeout(() => giveUp(`no word of a parse within ${SETTLE_WAIT_MAX_MS} ms`), SETTLE_WAIT_MAX_MS)
     ask()
   }
 
