@@ -662,7 +662,26 @@ function startScreen(lines: ScreenLine[], shown: ScreenLine[], i: number, box: C
 }
 
 const nonBlank = (l: ScreenLine): boolean => l.text.trim() !== ''
-const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null || codexFolderQuestion(lines)
+const blocked = (lines: ScreenLine[]): boolean => lines.some((l) => BLOCKING_RE.some((re) => re.test(l.text))) || codexSandboxScreen(lines) !== null || codexFolderQuestion(lines) || codexDialogShown(lines)
+
+/** #880: one of Codex's centred confirmation popups (resume a paused goal,
+ *  replace a goal, stop and retry): a marked numbered choice and the one
+ *  beside it, both where Codex centres a popup (app/owned_transcript.rs
+ *  paint_centered_dialog: as wide as the window less four, 72 at most). A
+ *  numbered list in a reply carries no mark there. */
+const DIALOG_CHOICE_RE = new RegExp(`^[${GLYPHS}] (\\d{1,2})\\. \\S`)
+const DIALOG_ROWS_APART = 6
+export function codexDialogShown(lines: ScreenLine[] | null | undefined): boolean {
+  return (lines ?? []).some((l, k) => {
+    const cols = l.width ?? 0
+    const x = (cols - Math.max(Math.min(cols - 4, 72), Math.min(cols, 8))) >> 1
+    const mark = x < 2 ? null : DIALOG_CHOICE_RE.exec(l.text.slice(x))
+    if (!mark) return false
+    const n = Number(mark[1])
+    const beside = new RegExp(`^ {2}(?:${n - 1}|${n + 1})\\. \\S`)
+    return (lines as ScreenLine[]).slice(Math.max(0, k - DIALOG_ROWS_APART), k + DIALOG_ROWS_APART + 1).some((o) => beside.test(o.text.slice(x)))
+  })
+}
 
 /** CXSB (2.1.3-beta.35): Codex's three Windows sandbox screens, by the words
  *  codex-rs/tui/src/chatwidget/windows_sandbox_prompts.rs gives them
@@ -786,7 +805,7 @@ export function codexFolderQuestion(lines: ScreenLine[] | null | undefined): boo
  *  A question of its folder is one no hook of Codex tells of. 'composer': the
  *  composer is on screen, so the questions of a start are behind the run. */
 export function codexQuestionReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): { shows: 'question' | 'none' | null; unhooked?: true; composer?: true } {
-  if (codexFolderQuestion(lines)) return { shows: 'question', unhooked: true }
+  if (codexFolderQuestion(lines) || codexDialogShown(lines)) return { shows: 'question', unhooked: true }
   // A composer with no footer under it says nothing: a row like it can stand in a view of the conversation.
   if (layout(lines, models).footerless) return { shows: null }
   const { screen } = readCodexScreen(lines, models)
