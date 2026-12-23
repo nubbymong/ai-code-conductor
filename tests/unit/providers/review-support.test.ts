@@ -2,9 +2,11 @@
 // what failure text and a review's own text keep of a credential, and which
 // PATH folders a reviewer's environment keeps.
 //
-// PURE: strings and synthetic environments in, strings and objects out.
-import { describe, it, expect } from 'vitest'
+// PURE: strings and synthetic environments in, strings and objects out; the one
+// state read is the login shell's kept PATH, set and forgotten by its case.
+import { describe, it, expect, afterEach } from 'vitest'
 import { redactFailure, redactReply, reviewerEnv } from '../../../src/main/providers/review-support'
+import { keepLoginShellPath, _resetKeptLoginShellPathForTest } from '../../../src/main/login-shell'
 import { windowsPathFolderIsFullyQualified } from '../../../src/main/providers/windows-path-names'
 
 describe('failure text hides credentials inside a url', () => {
@@ -504,4 +506,12 @@ describe('the PATH a reviewer keeps', () => {
   it('on POSIX only absolute entries stay, as before', () => {
     expect(reviewerEnv({ PATH: '/usr/bin::bin:./x:/opt/b:' }, 'linux').PATH).toBe('/usr/bin:/opt/b')
   })
+
+  it('on POSIX the folders the login shell gave go behind them, so an npm Claude Code finds its node; Windows is unchanged', () => {
+    keepLoginShellPath('/opt/b:/home/u/nodes/bin:rel')
+    expect(reviewerEnv({ PATH: '/usr/bin:./x:/opt/b' }, 'darwin').PATH).toBe('/usr/bin:/opt/b:/home/u/nodes/bin')
+    expect(reviewerEnv({ Path: 'C:\\Windows' }, 'win32').Path).toBe('C:\\Windows')
+  })
+
+  afterEach(() => _resetKeptLoginShellPathForTest())
 })
