@@ -171,6 +171,30 @@ describe('a size waits for the parse (#848)', () => {
   })
 })
 
+describe('the bound on the wait for the parse', () => {
+  it('is from the first ask: a wait asked again while output goes on does not start it over', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const h = harness(false)
+      const then = vi.fn()
+      h.q.push('a')
+      h.q.settle(then)
+      for (let i = 0; i < 4; i++) {
+        vi.advanceTimersByTime(100)
+        h.q.push('b')
+        h.q.flush()
+        h.q.settle(then)
+      }
+      vi.advanceTimersByTime(99)
+      expect(then).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(then).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+})
+
 describe('a read of a hidden terminal screen', () => {
   it('writes what is queued and says so: the screen read now does not show it yet', () => {
     const h = harness(false)
