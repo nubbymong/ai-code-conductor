@@ -249,7 +249,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // Watchdog's CSI clamp.
     const codexRun = started
     const runScreen = provider.runScreen
-    const colorQueries = bindCodexPane({ sessionId, codexRun, runScreen, cols, rows, ...codexRunWriters(codexRun) })
+    const colorQueries = bindCodexPane({ sessionId, codexRun, runScreen, cols, rows, ...codexRunWriters(codexRun), version: codexSandbox.version })
     // Its output through the one output pipeline (session-output.ts): the
     // generation guard (rc.15 review R9), then the colour queries answered in
     // main taken out (a chunk of nothing else is dropped whole), the count,

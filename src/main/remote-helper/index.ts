@@ -2195,6 +2195,7 @@ function openRemoteRunScreen(provider: SessionProvider, sessionId: string, pty: 
       current: () => transportOf(sessionId)?.started === pty,
       // Required of every open; never used here: no pane is opened for a remote run.
       clamp: (data) => data,
+      startedVersion: () => pty.startedVersion,
       remote: {
         read: () => {
           const read = pty.screenRead

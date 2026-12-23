@@ -818,7 +818,7 @@ export interface LifecycleCore {
   accountOf(sessionId: string): { readonly provider: ProviderId; readonly id: string | null } | null
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
-  bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
+  bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void; version?: string | null }): { filter(data: string): string }
   /** B1e: a gateway token the kill before a take-over
    *  kept for a session served while its tab was not shown is settled:
    *  `replaced` when the take-over wrote its own over it. */
@@ -954,6 +954,8 @@ export interface ProviderLocalLaunch {
 export interface KeptRunStart {
   readonly since: number
   readonly full?: true
+  /** The Codex version the run was started with. */
+  readonly version?: string
 }
 
 /** A kept session as the session helper's record gives it to a take-over
@@ -1530,9 +1532,9 @@ export interface SessionRunScreen {
    *  a pane, by the stricter check for a screen a remote machine drew (the
    *  footer naming one of `models`, where known); `sandbox` (2.1.3-beta.35,
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
-   *  nowhere. A package that reads no screen of its own does nothing with
-   *  it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void } }): void
+   *  nowhere. `startedVersion`: the CLI version the run was started with, where
+   *  known. A package that reads no screen of its own does nothing with it. */
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => RunFooterModels | null; system?: 'windows' | 'posix'; sandbox?: (state: SessionSandboxState | null) => void }; startedVersion?: () => string | null | undefined }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */

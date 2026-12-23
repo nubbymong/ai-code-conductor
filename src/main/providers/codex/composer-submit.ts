@@ -79,6 +79,7 @@ import {
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
+import { CODEX_HOLDS_QUESTIONS_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
 
 /** How often a wait for the ready composer reads the screen. */
 export const SUBMIT_READY_POLL_MS = 250
@@ -289,10 +290,10 @@ export interface ComposerSubmitDeps {
    *  written and before each Backspace that takes it out. Absent: the screen
    *  alone is read. */
   userKeys?: () => number
-  /** #853: this run's Codex reads a paste as keys (Windows), so a digit, a
-   *  line break or a tab could act on its own: a text holding one is never
-   *  typed while a turn runs. */
+  /** #853: this run's Codex reads a paste as keys (Windows). */
   textReadsAsKeys?: boolean
+  /** The Codex version the run was started with; absent or null: not known. */
+  startedVersion?: () => string | null | undefined
   /** #853: lets others type into this run while a text waits for a turn to
    *  end; resolves once `over` says so. Absent: the wait polls here. */
   whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
@@ -357,8 +358,8 @@ export interface ComposerSubmitOptions {
    *  untyped, as before. Only the command bar's prompt door sets it. */
   paste?: boolean
   /** #853, #851: what the text does while a turn runs. 'take': typed into the
-   *  turn by the turn rule, where Codex can take it (takesInTurn), else as
-   *  'after'. 'after': waits for the turn to end, that time not counted in
+   *  turn by the turn rule, else as 'after' where a paste read as keys could
+   *  act on its own. 'after': waits for the turn to end, that time not counted in
    *  readyWaitMs. Absent: a turn is in the way like anything else. */
   whileWorking?: 'take' | 'after'
   /** #853: told once, when the text starts to wait for a turn to end. */
@@ -371,12 +372,6 @@ export interface ComposerSubmitOptions {
 /** #880: how many times the "/" is typed for one text: a view that does not
  *  show it gets no more than these and nothing else. */
 const TURN_TRIES = 2
-
-/** #853: whether Codex takes `text` while a turn runs. Where it reads a paste
- *  as keys, a digit, a line break or a tab could act on its own. */
-export function takesInTurn(text: string, textReadsAsKeys: boolean): boolean {
-  return !(textReadsAsKeys && /[0-9\t\r\n]/.test(text))
-}
 
 type Ready = 'ready' | 'turn' | 'blocked' | 'waiting'
 
@@ -1161,10 +1156,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
   // #880: one way to type where a turn may take the text: the "/" first, at a
   // ready prompt too, which proves that keys reach the prompt; never the plain
-  // write after it. Where Codex reads a paste as keys, a text with a digit, a
-  // tab or a line break waits out a turn on screen.
+  // write after it. Where Codex reads a paste as keys and does not yet hold a
+  // question back, a text with a digit, a tab or a line break waits out a turn.
   const turnWay = opts.whileWorking === 'take'
-  const waitsForTurn = turnWay && !takesInTurn(body, deps.textReadsAsKeys === true)
+  const waitsForTurn = turnWay && readsAsKeys && !codexVersionAtLeast(deps.startedVersion?.(), CODEX_HOLDS_QUESTIONS_MIN_VERSION) && /[0-9\t\r\n]/.test(body)
   let rule: 'take' | 'after' | null = opts.whileWorking ?? null
   let turnTries = 0
   const says = opts.whileWorking !== undefined || opts.explain === true

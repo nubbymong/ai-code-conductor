@@ -174,6 +174,8 @@ export interface CodexPaneBinding {
   write: (data: string) => void
   /** Writes one colour answer into codexRun: pty-manager.ts's. */
   writeColourAnswer: (bytes: string) => void
+  /** The Codex version the run was started with; not known: absent or null. */
+  version?: string | null
 }
 
 /** A launch's logging run, from the launch. The answers that compare a
@@ -289,9 +291,9 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
  * output.
  */
 export function bindCodexPane(binding: CodexPaneBinding): ColorQueryResponder {
-  const { sessionId, codexRun, runScreen, cols, rows, write, writeColourAnswer } = binding
+  const { sessionId, codexRun, runScreen, cols, rows, write, writeColourAnswer, version } = binding
   const held = codexRun instanceof HelperPty ? { held: () => codexRun.screenRead } : {}
-  if (codexRun && runScreen) runScreen.open(sessionId, { cols, rows, write, current: () => isCurrentProcess(sessionId, codexRun), clamp: clampAnsiChunk, ...held })
+  if (codexRun && runScreen) runScreen.open(sessionId, { cols, rows, write, current: () => isCurrentProcess(sessionId, codexRun), clamp: clampAnsiChunk, startedVersion: () => version, ...held })
   // Codex's colour query (OSC 10/11 `?`), answered here in main the moment
   // the PTY emits it and kept from the renderer, so xterm.js does not answer
   // it a second time (terminal-query-responder.ts). Codex waits 100 ms for

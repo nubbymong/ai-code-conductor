@@ -910,7 +910,8 @@ function keptPickOf(x: unknown): ResumePick | null {
 /** A kept record's run start: a time, and whether full access was kept; null when it does not read. */
 function keptRunOf(x: unknown): KeptRunStart | null {
   const r = x && typeof x === 'object' ? x as Record<string, unknown> : {}
-  return typeof r.since === 'number' && Number.isFinite(r.since) && r.since >= 0 ? { since: r.since, ...(r.full === true ? { full: true as const } : {}) } : null
+  const version = typeof r.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}[0-9A-Za-z.+-]{0,32}$/.test(r.version) ? r.version : undefined
+  return typeof r.since === 'number' && Number.isFinite(r.since) && r.since >= 0 ? { since: r.since, ...(r.full === true ? { full: true as const } : {}), ...(version ? { version } : {}) } : null
 }
 
 /** A kept record read strictly, from its file under the name `sid`: null

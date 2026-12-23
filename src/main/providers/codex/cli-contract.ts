@@ -33,6 +33,10 @@ export const CODEX_PINNED_CLI_VERSION = '0.155.1'
  *  docs/wp1/evidence/codex-tested-range-2026-11-19.md). */
 export const CODEX_MAX_TESTED_VERSION = '0.177.1'
 
+/** From this release Codex holds a question back, as it holds an approval, for a second after a key at its prompt
+ *  (delayed_user_input, codex-rs/tui; read at the release tags). */
+export const CODEX_HOLDS_QUESTIONS_MIN_VERSION = '0.174.0'
+
 /** CXSB (2.1.3-beta.35): the first release the app chooses Codex's MXC
  *  sandbox on (Windows only, and only where this machine's own check of
  *  that program passed). Codex's documented one-command MXC check is for

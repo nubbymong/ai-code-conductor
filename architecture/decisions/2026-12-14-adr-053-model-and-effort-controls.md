@@ -149,7 +149,10 @@ read at the prompt, then the text in one write and Enter after a last look). It
 proves that keys reach the prompt, so a dialog over it, or a view the app does
 not know, gets a "/" and nothing else. This holds in Plan mode, where Codex
 takes the message itself, and for Snap's sentence. One case still waits for the
-turn to end: on Windows, a text holding a digit, a tab or a line break.
+turn to end: on Windows, a text holding a digit, a tab or a line break, in a run
+started with a Codex older than 0.174.0 (the first that holds a question back,
+as it holds an approval, for a second after a key at its prompt) or with a
+version the app does not know.
 
 - **Codex.** The last row with the prompt glyph is the composer; under it the
   draft's wrapped rows, then the footer with the model and effort. Any other

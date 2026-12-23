@@ -117,7 +117,7 @@ interface RunScreen {
   /** #853: the submissions that wait for a turn to end, in that order. */
   afterTurn: Line
   /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
-  turn: { textReadsAsKeys: boolean }
+  turn: { textReadsAsKeys: boolean; startedVersion?: () => string | null | undefined }
   /** #853: the latest of each command line asked for, by its first word: one
    *  still waiting when the next is asked is not typed. */
   latest: Map<string, CommandInHand>
@@ -284,7 +284,7 @@ function openPane(cols: number, rows: number): ScreenSource & { kind: 'pane' } {
  *  `write` writes into that run's process as one write; `current` says
  *  whether that process is still the session's. Without `held`, its pane
  *  opens now; with it (B2), the run's first byte decides (feedCodexScreen). */
-export function openCodexScreen(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: PaneClamp; held?: () => HeldScreenRead | undefined; remote?: RemoteScreen }): void {
+export function openCodexScreen(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: PaneClamp; held?: () => HeldScreenRead | undefined; remote?: RemoteScreen; startedVersion?: () => string | null | undefined }): void {
   closeCodexScreen(sessionId)
   if (typeof opts.clamp !== 'function') throw new Error('a Codex session pane needs its CSI clamp')
   const cols = sane(opts.cols, opts.rows) ? opts.cols : 120
@@ -294,7 +294,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: turnFacts(remote), latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: { ...turnFacts(remote), startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
   tellRun(sessionId, true)
 }
 
