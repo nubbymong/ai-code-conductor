@@ -2186,12 +2186,14 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   const DRAW_MAX_MS = 120_000
   it.each(SIZES)('(h) %s characters pasted at the idle prompt are drawn, and how long that takes', (name, size) => withTui(async (tui) => {
     const started = Date.now()
-    tui.write(`${PASTE_START}${letters(size)}${PASTE_END}`)
+    const text = letters(size)
+    tui.write(`${PASTE_START}${text}${PASTE_END}`)
     let ms: number | null = null
     while (ms === null && Date.now() - started < DRAW_MAX_MS) {
       await sleep(200)
       await tui.settled()
-      if (pasteShown(tui.screen(), size, null, tui.title())) ms = Date.now() - started
+      // By the text, so that a long part drawn as a placeholder and the rest as it is counts (#885).
+      if (pasteShown(tui.screen(), text, null, tui.title())) ms = Date.now() - started
     }
     // Codex on Windows can draw one paste as several placeholders: the record says how this one was split.
     record({ case: `(h) ${name} characters pasted: drawn after`, ms, parts: pasteParts(tui.screen(), null, tui.title()), draft: codexComposerDraft(tui.screen(), null)?.slice(0, 40) ?? null, rows: lastRows(tui) })
