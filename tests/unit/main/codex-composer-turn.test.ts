@@ -1029,7 +1029,7 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     const s = codex({ unseen: true, turnEndsAt: 30_000 })
     let queued = true
     const behind: Partial<ComposerSubmitDeps> = {
-      intoTurnWaiting: () => queued && s.now >= 3_000,
+      keysWanted: () => queued && s.now >= 3_000,
       // As the run's keys do it: the one behind goes, then this one has them again.
       whileWaiting: async (over) => {
         if (queued) { queued = false; expect(s.composer).toBe(''); expect(await take(s, OTHER)).toEqual({ delivered: true }) }
@@ -1044,7 +1044,7 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
   it('stays where the user pressed a key since it was written (nothing of theirs could be cleared), and the keys still go to the one behind', async () => {
     const s = codex({ unseen: true, turnEndsAt: 10_000 })
     let given = 0
-    const behind: Partial<ComposerSubmitDeps> = { ...then(s, [1_000, () => s.userPressesNow(`${String.fromCharCode(27)}[A`)]), intoTurnWaiting: () => given === 0 && s.now >= 3_000, whileWaiting: async (over) => { given++; expect(s.composer).toBe(HELD); await over() } }
+    const behind: Partial<ComposerSubmitDeps> = { ...then(s, [1_000, () => s.userPressesNow(`${String.fromCharCode(27)}[A`)]), keysWanted: () => given === 0 && s.now >= 3_000, whileWaiting: async (over) => { given++; expect(s.composer).toBe(HELD); await over() } }
     expect(await held(s, {}, behind)).toEqual({ delivered: true })
     expect(s.writes).toEqual([HELD, ENTER])
     expect(given).toBe(1)

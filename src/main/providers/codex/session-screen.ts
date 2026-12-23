@@ -55,7 +55,8 @@
 // ONE WRITER AT A TIME (2.1.3-beta.42, #853). What main types into a run goes
 // one submission at a time, in order (`keys`). A text that waits for a turn to
 // end gives the keys to the ones behind it, so a text that may go into the
-// turn is not held up, and waits its turn among those that wait (`afterTurn`).
+// turn is not held up, and waits its turn among those that wait (`afterTurn`);
+// one already held at the prompt for a turn gives them up the same way.
 // What may go into a turn follows the system the run's Codex is on: Windows
 // reads a paste as keys, and macOS may draw no busy sign (`turn`).
 //
@@ -116,9 +117,10 @@ interface RunScreen {
   keys: Line
   /** #853: the submissions that wait for a turn to end, in that order. */
   afterTurn: Line
-  /** 2.1.3-beta.43: how many texts that go into a turn wait for the keys; one
-   *  held at the prompt for a turn makes way for them. */
-  intoTurn: number
+  /** 2.1.3-beta.43: how many submissions that do not wait for a turn wait for
+   *  the keys and have not had them yet; a text held at the prompt for a turn
+   *  gives the keys up to them. */
+  queued: number
   /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
   turn: { textReadsAsKeys: boolean; startedVersion?: () => string | null | undefined }
   /** #853: the latest of each command line asked for, by its first word: one
@@ -299,7 +301,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
   // #853: Codex on Windows reads a paste as keys; another machine says whether it is Windows.
   const textReadsAsKeys = remote ? remote.system === 'windows' : process.platform === 'win32'
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), intoTurn: 0, turn: { textReadsAsKeys, startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), queued: 0, turn: { textReadsAsKeys, startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
   tellRun(sessionId, true)
 }
 
@@ -572,9 +574,9 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
   const run = async (): Promise<T> => {
     // The run's keys are this submission's until it is done, or gives them up
     // to wait for a turn; its place among the ones that wait, then, too.
-    if (turn === 'take') pane.intoTurn++
+    if (turn !== 'after') pane.queued++
     let leaveKeys = await pane.keys()
-    if (turn === 'take') pane.intoTurn--
+    if (turn !== 'after') pane.queued--
     const waited: { leave?: () => void } = {}
     try {
       // One that waits for a turn never types past an earlier one: that one may
@@ -603,7 +605,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         sleep,
         log: (msg, own) => logInfo(`[${own ?? tag}] ${sessionId}: ${msg}`),
         ...pane.turn,
-        intoTurnWaiting: () => pane.intoTurn > 0,
+        keysWanted: () => pane.queued > 0,
         whileWaiting: async (over) => {
           const place = waited.leave ? null : pane.afterTurn()
           leaveKeys()
@@ -876,7 +878,7 @@ export function submitCodexClipboard(sessionId: string, key: string, sentence: s
       logWarn(`[codex-paste] ${sessionId}: the paste failed (the rule read ${screen.from()}): ${(err as Error)?.message ?? err}`)
       return { outcome: 'session-gone' }
     }
-  }, 'take')
+  })
 }
 
 /** Test seam. */

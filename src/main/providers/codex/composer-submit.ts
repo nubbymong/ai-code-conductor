@@ -297,10 +297,10 @@ export interface ComposerSubmitDeps {
   /** #853: lets others type into this run while a text waits for a turn to
    *  end; resolves once `over` says so. Absent: the wait polls here. */
   whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
-  /** 2.1.3-beta.43: another text for this run waits to go into a running turn
-   *  (one the user sends). A text held at the prompt for a turn is taken back,
-   *  lets it pass, and is typed again. Absent: none does. */
-  intoTurnWaiting?: () => boolean
+  /** 2.1.3-beta.43: something else asked of this run waits for its keys and
+   *  does not itself wait for a turn. A text held at the prompt for a turn
+   *  gives them up (by `whileWaiting`). Absent: nothing does. */
+  keysWanted?: () => boolean
   /** The models the footer may name; none: any model with a Codex level. */
   models?: CodexFooterModels | null
   /** #880: the CLI's own report that it is asking (its hooks). Read only where
@@ -587,9 +587,12 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    time not counted), never less than the confirm step's own, and the
  *    confirm step goes on once it has ended. A question
  *    meanwhile gets no key and does not end it; a caller that no longer
- *    wants the text has it taken back; and a text that goes into the turn
- *    passes it (it is taken back, then typed again). Not for a first-prompt
- *    text, a command or one that is never taken back.
+ *    wants the text has it taken back; and it holds nobody back: whatever
+ *    else is asked of the run (`keysWanted`) gets the keys, the text taken
+ *    back first where only it is at the prompt and no key of the user's came
+ *    since (and typed again after), else left where it is for the other to
+ *    read and answer by. Not for a first-prompt text, a command or one that
+ *    is never taken back.
  *    CODEX177 (2.1.3-beta.37): Enter goes only once the text is still shown
  *    SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
  *    Codex's paste-burst Enter window (CODEX_PASTE_ENTER_WINDOW_MS); a read
@@ -1283,7 +1286,37 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
       return back.cleared ? notDelivered('session-gone') : { delivered: false, reason: 'session-gone', typed: true }
     }
-    if (stateOf(screen) === 'blocked') {
+    const blocked = stateOf(screen) === 'blocked'
+    const box = holds && !blocked ? codexPromptBoxText(screen.lines, models) : null
+    // The keys pressed while a question was up were its own: with the whole
+    // text, and only it, back at the prompt, they changed nothing of it.
+    if (questioned && box && own.some((t) => t.replace(/\s+/g, '') === box)) {
+      keys = userKeys()
+      questioned = false
+    }
+    // A running turn holds nothing back, so a held text holds nobody back:
+    // whatever else is asked of the run gets its keys. Not while its prompt is
+    // empty (that is being told sent or not), nor once the reply is over and
+    // only it is there (its Enter is next).
+    const mine = !!box && holdsOnlyOwnText(box, own, folded)
+    if (parked && box !== '' && !(mine && !turnRunning(screen, models)) && deps.now() < heldUntil() && deps.whileWaiting && deps.keysWanted?.()) {
+      // Taken back first only where nothing of the user's can be cleared with it.
+      const takeItBack = mine && userKeys() === keys
+      if (takeItBack) {
+        log('something else waits for the keys; the held text is taken back and typed again after it')
+        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
+        if (!back.cleared) return back.answer
+      } else log('something else waits for the keys; the held text stays where it is meanwhile')
+      await deps.whileWaiting(async () => true)
+      if (!deps.live()) return notDelivered('session-gone')
+      if (takeItBack) return submitToCodexComposer(text, deps, { ...opts, ...(rule === 'after' ? {} : { readyBy: waitUntil }), ...(told ? { onWaiting: undefined } : {}) }, tries)
+      if (rule === 'after' && !blocked) waitUntil = Math.min(waitUntil + Math.max(0, deps.now() - from), readyBy)
+      shownSince = null
+      confirmUntil = deps.now() + confirmFor
+      waiting = true
+      continue
+    }
+    if (blocked) {
       if (!parked) {
         log('a prompt came up before the text was confirmed; no further key sent')
         return promptAfterWrite()
@@ -1301,7 +1334,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
     if (readCodexScreen(screen.lines, models).screen === 'starting') startupRow = true
-    const box = holds ? codexPromptBoxText(screen.lines, models) : null
     if (parked && box === '') {
       const sentNow = sentAs(screen.lines)
       if (sentNow) {
@@ -1315,28 +1347,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       continue
     }
     if (box) emptiedAt = null
-    // The keys pressed while a question was up were its own: with the whole
-    // text, and only it, back at the prompt, they changed nothing of it.
-    if (questioned && box && own.some((t) => t.replace(/\s+/g, '') === box)) {
-      keys = userKeys()
-      questioned = false
-    }
-    if (box && holdsOnlyOwnText(box, own, folded) && turnRunning(screen, models)) {
+    if (mine && turnRunning(screen, models)) {
       if (!parked) log('a turn runs with the text at the prompt; held until it ends')
       parked = true
       waiting = true
       tellWaiting()
       if (rule === 'after') waitUntil = Math.min(waitUntil + Math.max(0, deps.now() - from), readyBy)
-      // A turn never holds back a text the user sends: this one makes way.
-      // Not once the user has pressed a key: theirs could not be told apart.
-      if (deps.whileWaiting && userKeys() === keys && deps.intoTurnWaiting?.()) {
-        log('a text goes into the turn; the held one is taken back and typed again after it')
-        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
-        if (!back.cleared) return back.answer
-        await deps.whileWaiting(async () => true)
-        if (!deps.live()) return notDelivered('session-gone')
-        return submitToCodexComposer(text, deps, { ...opts, ...(rule === 'after' ? {} : { readyBy: waitUntil }), ...(told ? { onWaiting: undefined } : {}) }, tries)
-      }
       shownSince = null
       confirmUntil = deps.now() + confirmFor
       if (deps.now() >= heldUntil()) break
