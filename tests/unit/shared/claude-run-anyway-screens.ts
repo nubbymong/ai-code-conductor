@@ -77,6 +77,9 @@ export const BOX_NEW_KEY: Row[] = above([TITLE, SAYS, RUNS, plain(`+ ctrl+x o on
 /** Made up: a command with an empty line, so a row holds the frame's side alone. */
 export const BOX_SIDE_ALONE: Row[] = above([TITLE, SAYS, RUNS, plain('|'), plain('| echo done'), KEY_ROW])
 export const BOX_SIDE_ALONE_FRAMED: Row[] = above([...card(ROUNDED).slice(0, 3), plain('\u2502'), plain('\u2502 echo done'), card(ROUNDED)[3]])
+/** Made up: a frame with edges of its own, and its side alone over the question and under the keys. */
+const frameEdge = (corner: string): Row => plain(corner + '\u2500'.repeat(60))
+export const BOX_PADDED: Row[] = above([frameEdge('\u256d'), plain('\u2502'), ...card(['\u2502', '\u2502', '\u2502']), plain('\u2502'), plain('\u2502'), plain('\u2502'), frameEdge('\u2570')])
 /** The same box under the band the Ask Conductor mod draws above the prompt. */
 export const BOX_UNDER_BAND: Row[] = above(card(), [plain(''), plain('  \u258e Ask Conductor')])
 /** No box: the prompt after the same turn. */
@@ -127,3 +130,7 @@ export const NO_QUESTION: Row[] = above([plain('+ Auto mode blocked it: Undermin
 export const QUESTION_NOT_FIRST: Row[] = above([plain('+ Claude asks: Run anyway? Auto mode blocked it: x'), RUNS, KEY_ROW])
 export const ROW_OVER_QUESTION: Row[] = above([plain('| an earlier row'), ...card()])
 export const BLANK_IN_BOX: Row[] = above([TITLE, plain(''), SAYS, RUNS, KEY_ROW])
+/** The keys with more rows of the run after them than a wrapped row of keys takes. */
+export const KEYS_NOT_LAST: Row[] = above([TITLE, SAYS, RUNS, KEY_ROW, plain('| one'), plain('| two'), plain('| three')])
+/** The box far up the screen, nothing but blank rows from it down to the prompt box. */
+export const FAR_ABOVE: Row[] = above(card(), Array.from({ length: 24 }, () => plain('')))

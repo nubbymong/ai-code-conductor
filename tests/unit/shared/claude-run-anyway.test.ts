@@ -12,7 +12,7 @@ describe('the box stands: its question, its reason and its row of keys, one run 
     ['a row of the frame\'s side alone', S.BOX_SIDE_ALONE], ['the same in a frame', S.BOX_SIDE_ALONE_FRAMED],
     ['the second wording', S.BOX_SECOND], ['the first question with the second reason', S.BOX_SECOND_REASON],
     ['the second question with the first reason', S.BOX_SECOND_QUESTION], ['the longer question wrapped', S.BOX_SECOND_WRAPPED],
-    ['under the Ask Conductor band', S.BOX_UNDER_BAND], ['at the top of a short pane', S.BOX_AT_TOP],
+    ['under the Ask Conductor band', S.BOX_UNDER_BAND], ['at the top of a short pane', S.BOX_AT_TOP], ['a frame with edges and its side alone', S.BOX_PADDED],
   ])('%s', (_how, rows) => {
     expect(claudeRunAnywayBox(rows)).toBe(true)
   })
@@ -40,6 +40,7 @@ describe('no box', () => {
   it.each([
     ['no reason', S.NO_REASON], ['no question', S.NO_QUESTION], ['the question not at the start of its row', S.QUESTION_NOT_FIRST],
     ['another row over the question', S.ROW_OVER_QUESTION], ['a blank row inside it', S.BLANK_IN_BOX],
+    ['the keys not at its end', S.KEYS_NOT_LAST], ['further above the prompt box than the reader looks', S.FAR_ABOVE],
   ])('not the box\'s shape: %s', (_how, rows) => {
     expect(claudeRunAnywayBox(rows)).toBe(false)
   })
