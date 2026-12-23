@@ -14,15 +14,25 @@ for one must find it.
 ## Decision
 
 1. **The window's terminal keeps 1,000 lines** (`TERMINAL_SCROLLBACK_LINES`).
-2. **Main keeps the newest 2 MiB of the text each terminal was sent** (`src/main/session-copy.ts`), taken at the one
+2. **Main keeps the newest 8 MiB of the text each terminal was sent** (`src/main/session-copy.ts`), taken at the one
    door all output goes through, with the size the window's terminal had when it drew it. It is text of the user's: it
-   lives in memory only, is bounded for one terminal (2 MiB), for all of them (64 MiB) and in widths (8), is on the
-   tab's record in the session directory, is released with the tab, and is never written to a file or a log.
+   lives in memory only, is bounded for one terminal (8 MiB of text), for all of them (64 MiB of memory really held)
+   and in widths (8), is on the tab's record in the session directory, is released with the tab (it is kept when the
+   program ends, at a Restart and at the sandbox setup's Stop, whose tab stays), and is never written to a file or a
+   log. A block of it that is full or closed is packed with deflate off the main thread; the plain text stays until
+   the packed form is there.
 3. **The window asks for it by the tab's id** (`pty:earlier`) when a tab is scrolled near its top. It is sent in parts
-   on the same road as the output, so it ends exactly where the output that follows starts.
+   on the same road as the output, so it ends exactly where the output that follows starts. The first question is
+   answered with the newest 2 MiB; a question that passes `true` (and nothing else is read as it) with the whole copy.
 4. **A second, read-only terminal draws it** (`terminalReader.ts`, up to 10,000 lines) and is laid over the live one at
-   the same place. It takes no mouse mode, clipboard write or query from the text it draws, and sends nothing. There
-   is one at most in the window. The live terminal is never cleared or filled from the front.
+   the same place, seen only once its view is where the live one's was. Reaching its top while the copy has more draws
+   the whole copy in its place, the line being looked at where it was. Where the newest part holds nothing older than
+   the live terminal does (a working row drawn again and again fills it), the whole copy is read at once; where that
+   holds nothing older either and has dropped text, the live terminal's top says so (the row to Transcripts, or the
+   line about earlier output). It takes no mouse mode, clipboard write or query from the text it draws, and sends
+   nothing. There is one at most in the window, none for a tab that is not on screen. While a mouse button is held it
+   goes on being drawn, unseen; it is given up only past 16 MiB waiting. The live terminal is never cleared or filled
+   from the front.
 5. **A replay after a gap is sent whole.** The window keeps what it keeps, and the copy holds what was sent. The row
    counting that cut it is gone.
 6. **`pty:resize` carries one more value**, true for the shorter size of a repaint nudge, so the copy does not take a
@@ -31,6 +41,19 @@ for one must find it.
 It is one path for every tab: every assistant and a plain shell, on this computer and on another, with a session helper
 or without one. Nothing in it asks which.
 
+## How far it reaches
+
+Measured with a real Claude Code 2.1.357 session on a stand-in model (245 by 73, the console the app ships):
+
+- A turn that only shows its working row sends about 600 bytes a second, whatever the number of lines: 8 MiB are some
+  hours of such work (2 MiB, about one).
+- A reply streamed at 8 lines a second costs about 210 bytes a line: 8 MiB are about 40,000 lines.
+- Deflate in blocks of 64 KiB makes it 13 to 21 times smaller, at about 1 ms a block; unpacking a full 8 MiB takes
+  about 30 ms in main; 12 MiB of it are drawn in 3 to 6 s, no 64 KiB piece over 28 ms.
+
+So a working session reaches back some hours, plain output 10,000 lines (the reader's), and the tab's Transcripts hold
+the rest.
+
 ## Why not
 
 - **Ask the session helper for its own copy each time.** It needs a new request and capability, a second way for older
@@ -38,14 +61,30 @@ or without one. Nothing in it asks which.
 - **Put the earlier lines in front of the live terminal.** xterm.js gives no public way; filling a new terminal in its
   place loses the program's modes and shows a flash.
 - **A setting for the number of lines.** The default is what nearly everyone has.
+- **One read of the whole copy every time.** The first scroll up would wait some seconds on a long session.
+
+## Readings
+
+From the `terminal_memory` job of this change's CI (Windows and macOS, 140 columns): a full terminal of 1,000 lines is
+1.9 MB of typed arrays and twelve are 22.5 MB (10,000 lines of the same width would be about 16.8 MB and 202 MB, worked
+out from 12 bytes a cell); a reader of some 5,000 lines on view adds 7.6 MB and 0.0 MB are left once it is let go of;
+on macOS the longest task while a 2 MiB first read over eight widths was drawn was 50 ms. The job prints the same
+readings, and the long tasks of the newest part and of the whole copy on both systems, each time it runs, and fails
+over 200 ms.
 
 ## Consequences
 
-- Main holds up to 2 MiB a terminal; the window holds far less for each.
-- Lines older than 2 MiB of output, or past 10,000 lines, are not in the terminal. The row Earlier in this conversation
-  opens the tab's Transcripts, where there are any.
-- A take-over after a gap draws up to 2 MiB. On the console built into Windows the first screen after the line about
-  earlier output can have a row out of place, as nobody knows where that console's cursor was at that byte.
+- Main holds up to 8 MiB of text a terminal, most of it packed (a few hundred KiB of memory for a long session), and
+  never more than 64 MiB for all of them; the window holds 1,000 lines a tab and one reader at most.
+- What is not the same as before:
+  - The reach is in bytes of output as well as in lines: past 8 MiB of text, or past 10,000 lines, a line is not in the
+    terminal. The row Earlier in this conversation opens the tab's Transcripts, where there are any.
+  - A take-over after a gap draws all that was held. On the console built into Windows the first screen after the
+    line about earlier output can have a row out of place, as nobody knows where that console's cursor was at that
+    byte.
+  - After attaching again to a session that fell behind, the line about earlier output can be written on a full-screen
+    program's own screen; it is gone when the program leaves that screen. (The test 'attached again after falling
+    behind' no longer asserts that the line is on the normal screen.)
 - The tests that hold it: `tests/unit/main/session-copy.test.ts`, `tests/unit/main/pty-earlier.test.ts`,
   `tests/unit/renderer/terminal-reader.test.ts`, `tests/unit/renderer/terminalview-earlier-lines.test.tsx`, and in the
   built app `tests/e2e/terminal-memory.spec.ts` and case E21 of `tests/e2e/remote-app-machine.spec.ts`.

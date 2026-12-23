@@ -1607,7 +1607,7 @@ has seen; a gap is logged, and noted on the session if a hook event was lost.
   character, the attribute reset and one line of its own, "[Earlier output
   of this terminal is no longer held, so it is not shown.]", then all of the
   replay the holder still holds (2.1.3-beta.43: the tab keeps 1,000 lines on
-  screen, the app keeps the newest 2 MiB of the text it sends the window, in
+  screen, the app keeps the newest 8 MiB of the text it sends the window, in
   memory only, and draws the earlier lines from that copy when the user
   scrolls to the top; ADR-070). The line right after the notice can start
   part-way through. Nothing is cut and the cursor is not moved. Once the

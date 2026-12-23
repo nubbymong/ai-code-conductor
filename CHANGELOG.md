@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > The window gives back the memory a terminal took while it was wider.
 
 ### Changed
-- A terminal now keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less of the window's memory. Scroll to the top and the app draws the earlier lines again from its own copy of what the terminal was sent (the newest 2 MiB of each, in memory only), where you can select and copy them and open their links. Where that copy does not reach back to the start, Earlier in this conversation at the top opens the tab's Transcripts. When a session kept through the session helper printed more than the helper holds, its tab now takes all the helper still holds, not only the last 10,000 lines of it.
+- A terminal now keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less of the window's memory. Scroll to the top and the app draws the earlier lines again from its own copy of what the terminal was sent (kept in memory only), where you can select and copy them and open their links. They reach back some hours of a working session, or 10,000 lines of plain output. Where they do not reach back to the start, Earlier in this conversation at the top opens the tab's Transcripts, which hold the rest. When a session kept through the session helper printed more than the helper holds, its tab now takes all the helper still holds, not only the last 10,000 lines of it.
 - One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.
 
 ### Fixed
