@@ -10,7 +10,7 @@ import {
   argvShape, flagsMissingFromHelp, helpNamesSubcommand, disabledFeatures, expectedVersion,
   REVIEWED_HELP_DIFFERENCES, RUN_PATH_NAMES, withRunPaths, expectedOnPlatform, withoutLastStdoutLine,
   OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
-  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings, NO_GIT_ASK,
+  passedNames, warningLines, appWarnings, ALLOWED_APP_WARNINGS, warningProblems, panelWarnings, NO_GIT_ASK, enterIfStillAsked,
   type Capture, type AllowedAppWarning,
 } from './codex-conformance-lib'
 import { codexCommandLine, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex'
@@ -555,5 +555,29 @@ describe('every Codex the suites of the Codex CLI jobs start is told git may not
     expect(rights).not.toContain('codexCliEnv(')
     // The discovery builds its own environment; the suite adds to it.
     expect(real).toContain('run: (cmd, env) => runCodexCli(cmd, { env: { ...env, ...NO_GIT_ASK }, timeoutMs: RUN_MS }),')
+  })
+})
+
+// The rights cases answer a folder question with its digit, then an Enter where it still stands. Nothing may be written to a Codex that is
+// ending: the question can still be drawn while it goes.
+describe('the Enter after the No to a folder question', () => {
+  const writesFor = async (screen: string, endsWhileRead: boolean): Promise<number> => {
+    let exit: number | null = null
+    let writes = 0
+    await enterIfStillAsked(async () => { if (endsWhileRead) exit = 0; return screen }, () => exit, /Do you trust/, () => { writes++ })
+    return writes
+  }
+
+  it('is written where the Codex runs and the question still stands', async () => {
+    expect(await writesFor('Do you trust this folder?', false)).toBe(1)
+  })
+
+  it('is not written to a Codex that ended while its screen was read, the question still drawn', async () => {
+    expect(await writesFor('Do you trust this folder?', true)).toBe(0)
+  })
+
+  it('is not written where the question is gone, and the rights suite uses it', async () => {
+    expect(await writesFor('> ', false)).toBe(0)
+    expect(readFileSync(join(__dirname, 'codex-rights-conformance.ts'), 'utf8')).toContain('await enterIfStillAsked(')
   })
 })

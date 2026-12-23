@@ -45,7 +45,7 @@ import { codexStartFolder } from '../../src/main/providers/codex/rollout-lookup'
 import { CODEX_MODEL_LINE_MIN_VERSION } from '../../src/shared/codex-screen'
 import type { CodexOptions } from '../../src/shared/types'
 import { rightsOf, turnContextsIn, conversationIdOf, menuRows, classifyRequest, type Rights } from './codex-rights-lib'
-import { NO_GIT_ASK } from './codex-conformance-lib'
+import { NO_GIT_ASK, enterIfStillAsked } from './codex-conformance-lib'
 
 export interface RightsSuite {
   readonly bin: string
@@ -406,8 +406,8 @@ export function describeCodexRights(suite: RightsSuite): void {
        *  version that acts on the digit is ending, and nothing more is written to it). */
       async function refuseFolder(): Promise<void> {
         child.write('2')
-        const ended = await until(() => exit !== null, 5_000)
-        if (!ended && FOLDER_QUESTION.test((await rows()).join('\n'))) child.write('\r')
+        await until(() => exit !== null, 5_000)
+        await enterIfStillAsked(async () => (await rows()).join('\n'), () => exit, FOLDER_QUESTION, () => child.write('\r'))
       }
       const tui: Tui = {
         ready, type, turn, permissions, rows, refuseFolder,

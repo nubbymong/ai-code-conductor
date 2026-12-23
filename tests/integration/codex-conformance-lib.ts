@@ -462,3 +462,10 @@ export function warningProblems(
   }
   return problems
 }
+
+/** The Enter after the No to a folder question: only where the question is still on the screen and the Codex has not ended. The screen is read
+ *  first and the end looked at after it, with nothing awaited before the write, so a Codex that ends while its screen is read gets no write. */
+export async function enterIfStillAsked(screen: () => Promise<string>, exit: () => number | null, asked: RegExp, write: () => void): Promise<void> {
+  const now = await screen()
+  if (exit() === null && asked.test(now)) write()
+}
