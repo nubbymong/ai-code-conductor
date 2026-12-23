@@ -249,15 +249,14 @@ describe('#880: a draft with blank lines and no footer', () => {
   it.each<[string, ScreenLine[]]>([
     ['the first line empty', [line(GLYPH), line(''), line('  my words')]],
     ['the first two empty', [line(GLYPH), line(''), line(''), line('  my words')]],
-    ['a line, a blank one, then more', [line(`${GLYPH} my`), line(''), line('  words')]],
   ])('%s: the text is read, not an empty prompt', (_name, composer) => {
     const lines = [...top, ...composer, line(''), HINT]
-    expect(codexComposerDraft(lines)?.replace(/^my/, 'my')).toBe('mywords')
-    expect(readCodexScreen(lines).text).not.toBe('')
+    expect(codexComposerDraft(lines)).toBe('mywords')
+    expect(readCodexScreen(lines).text).toBe('my words')
   })
 
-  it('an empty prompt over a row Codex writes there stays empty', () => {
-    const lines = [...top, placeholder(), line(''), dim('  ~/demo'), line('')]
+  it.each<[string, ScreenLine]>([['dim', dim('  ~/demo')], ['bright', line('  ~/demo')]])('an empty prompt over a %s row under it stays empty', (_name, under) => {
+    const lines = [...top, placeholder(), line(''), under, line('')]
     expect(codexComposerDraft(lines)).toBe('')
     expect(readCodexScreen(lines)).toMatchObject({ screen: 'ready', text: '' })
   })

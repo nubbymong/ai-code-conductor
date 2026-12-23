@@ -639,8 +639,17 @@ function composerBox(lines: ScreenLine[], shown: ScreenLine[], i: number, footer
   if (row < 0 || !edge(lines[row - 1])) return null
   // A command's popup right under it is no row of a draft.
   const command = composerContent(lines[row]).startsWith('/')
+  const drafted = (l: ScreenLine | undefined): boolean => !!l && WRAPPED_ROW_RE.test(l.text) && !(command && POPUP_ROW_RE.test(l.text))
+  // A glyph row with nothing on it, not even the placeholder, is a draft whose first line is empty: its
+  // text is past the blank lines. It is drawn bright; what Codex writes under the prompt is dim.
+  const bare = lines[row].text.replace(GLYPH_PREFIX_RE, '').trim() === ''
   let end = row + 1
-  while (end < lines.length && !edge(lines[end]) && WRAPPED_ROW_RE.test(lines[end].text) && !(command && POPUP_ROW_RE.test(lines[end].text))) end++
+  for (let next = end; ; ) {
+    while (drafted(lines[next]) && !edge(lines[next])) next++
+    end = next
+    while (next < lines.length && lines[next].text.trim() === '') next++
+    if (!bare || !drafted(lines[next]) || lines[next].typed.trim() === '') break
+  }
   if (!edge(lines[end])) return null
   return { wrapped: lines.slice(row + 1, end).map(codexRowLessStaleCells), footer: null, under: lines.slice(end).filter(nonBlank).map(codexRowLessStaleCells), onFooter: false }
 }
