@@ -36,7 +36,8 @@ export function watchPersonScroll(pane: HTMLElement, live: Terminal, over: () =>
     was.top.dispose()
   }
   live.attachCustomKeyEventHandler?.((e) => {
-    if (!e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return true
+    // As xterm: Shift with Page Up or Down moves the view, whatever else is held.
+    if (!e.shiftKey || (e.key !== 'PageUp' && e.key !== 'PageDown')) return true
     const top = over()
     if (e.type === 'keydown') {
       top?.scrollPages(e.key === 'PageUp' ? -1 : 1)

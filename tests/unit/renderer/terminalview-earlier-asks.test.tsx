@@ -231,8 +231,8 @@ async function print(count: number, from = 10_000): Promise<void> {
 const wheel = async (deltaY = -100): Promise<void> => {
   await act(async () => { element().dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true })); await sleep(0) })
 }
-const shiftPageUp = async (): Promise<void> => {
-  await act(async () => { element().dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', shiftKey: true, bubbles: true })); await sleep(0) })
+const shiftPageUp = async (held: KeyboardEventInit = {}): Promise<void> => {
+  await act(async () => { element().dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', shiftKey: true, bubbles: true, ...held })); await sleep(0) })
 }
 const press = async (): Promise<void> => { await act(async () => { element().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); await sleep(0) }) }
 const release = async (): Promise<void> => { await act(async () => { window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 })); await sleep(0) }) }
@@ -294,6 +294,14 @@ describe('only the person asks for the earlier lines', () => {
     await send(numbered(1, 10))
     expect([at(), live().buffer.active.baseY], 'premise: nothing above the screen').toEqual([0, 0])
     await shiftPageUp()
+    await settle()
+    expect(asked).toEqual([false])
+  }, 60_000)
+
+  // xterm moves a page on Shift with Page Up or Down whatever else is held, so those ask as well.
+  it.each([['Ctrl', { ctrlKey: true }], ['Alt', { altKey: true }], ['the Windows or Command key', { metaKey: true }]])('Shift+Page Up with %s held as well asks too', async (_name, held) => {
+    await send(numbered(1, 10))
+    await shiftPageUp(held)
     await settle()
     expect(asked).toEqual([false])
   }, 60_000)
