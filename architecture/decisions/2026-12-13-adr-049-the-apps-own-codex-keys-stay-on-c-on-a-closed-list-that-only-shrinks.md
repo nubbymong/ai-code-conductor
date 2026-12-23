@@ -198,7 +198,8 @@ to a new conversation. The five findings: it lives in the account's folder
 own settings into it (not seen for the pick the proof made); hook trust is
 keyed by the file's path (not read again); the headless runs read no profile
 (`codex exec` takes `--profile`, but those runs pass `--ignore-user-config`;
-not proved again). And a resumed conversation keeps its own approver over it.
+not proved again). And on a resume a profile's effort counts, and the approver stays the
+conversation's own.
 So a tab whose choice differs from the files keeps `-c` for that key, and the
 known issue says so.
 
