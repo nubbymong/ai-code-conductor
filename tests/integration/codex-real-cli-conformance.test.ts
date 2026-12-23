@@ -2290,8 +2290,10 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(asked, 'the question came up as far into the typing as this case asks').toBe(true)
     expect(answered, PROVE_RED && !noDelete ? WRONG : 'nothing was answered').toBe(PROVE_RED && !noDelete)
     expect(stillAsked, 'the question is still there').toBe(true)
-    // The app's text goes unless the question stops it: left unsent for any other cause, the case fails.
-    if (!noDelete) expect(result.delivered ? 'sent' : result.reason, 'its text went, or the question stopped it').toMatch(/^(sent|prompt-on-screen)$/)
+    // The app's text goes unless the question stops it: left unsent for any other cause (a half-drawn screen read as
+    // the user's own text), the case fails. Stopped, it is refused for the question, or taken back to go after the turn,
+    // which the question holds until this case's own clock withdraws it (session-gone).
+    if (!noDelete) expect(result.delivered ? 'sent' : result.reason, 'its text went, or the question stopped it').toMatch(/^(sent|prompt-on-screen|session-gone)$/)
   }), TURN_CASE_MS)
 
   // ── #880 and #881 (2.1.3-beta.43): a goal, Persistent, a resumed conversation ──
