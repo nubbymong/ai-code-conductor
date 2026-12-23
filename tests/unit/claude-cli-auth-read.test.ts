@@ -34,6 +34,27 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
+import { keepLoginShellPath, _resetKeptLoginShellPathForTest } from '../../src/main/login-shell'
+
+/** Run `body` as on Linux, with a PATH of /usr/bin and the login shell having
+ *  given a PATH with a node folder, then put both back. */
+async function withKeptFolders<T>(body: () => Promise<T>): Promise<T> {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+  const saved = process.env[key]
+  Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+  delete process.env[key]
+  process.env.PATH = '/usr/bin'
+  keepLoginShellPath('/opt/ccc-nodes/bin:/usr/bin')
+  try {
+    return await body()
+  } finally {
+    _resetKeptLoginShellPathForTest()
+    delete process.env.PATH
+    if (saved !== undefined) process.env[key] = saved
+    Object.defineProperty(process, 'platform', platform)
+  }
+}
 
 let root: string
 
@@ -369,6 +390,20 @@ describe('readClaudeCliAuth -- through a runner, and on macOS [host]', () => {
     // The gate read the folder the CLI runs in.
     expect(peekGateVerdict(r1.cwd)).toEqual({ status: 'clean' })
     expect(hasTransientProfileConsumer(ID)).toBe(false)
+  })
+
+  it('off Windows both ways of asking give the CLI the folders the login shell gave, behind its own', async () => {
+    fs.mkdirSync(join(root, ID), { recursive: true })
+    let seen: Record<string, string> | undefined
+    execFileImpl = (_c, _a, o, cb) => { seen = (o as { env: Record<string, string> }).env; cb(null, { stdout: JSON.stringify({ loggedIn: true }), stderr: '' }) }
+    const r = runner({ exitCode: 0, stdout: JSON.stringify({ loggedIn: true }), timedOut: false })
+    await withKeptFolders(async () => {
+      await readClaudeCliAuth(ID, r)
+      await readClaudeCliAuth(ID)
+    })
+    // The profile's own additions stay ahead; the host's path rules shape them.
+    expect(r.calls[0].env.PATH).toContain(':/opt/ccc-nodes/bin')
+    expect(seen?.PATH).toContain(':/opt/ccc-nodes/bin')
   })
 
   it('a runner that could not start the CLI falls back to the credential file, which says where its answer came from', async () => {
