@@ -515,9 +515,9 @@ function release(f: Fake): void {
   for (const go of f.held.splice(0)) go()
 }
 /** A tab in front at 238 columns and a second one, hidden, both at the width. */
-async function twoTabs(): Promise<[Fake, Fake]> {
-  const one = terminal('t1')
-  const two = terminal('t2', { state: 'hidden' })
+async function twoTabs(renderer: Fake['renderer'] = 'webgl'): Promise<[Fake, Fake]> {
+  const one = terminal('t1', { renderer })
+  const two = terminal('t2', { state: 'hidden', renderer })
   start(one)
   running(two)
   await vi.advanceTimersByTimeAsync(1000)
@@ -583,6 +583,61 @@ describe('a tab left while its size waits for the parse', () => {
     await vi.advanceTimersByTimeAsync(1000)
     runAllIdle()
     expect(two.term.cols).toBe(cols(1300))
+  })
+})
+
+// The tab can also stay on screen while the width changes in that wait. What it
+// takes is worked out when it is taken, so it is never marked done at the
+// columns of when it was asked (#848).
+describe('the width changes while a tab just shown waits for its size', () => {
+  /** `two` shown with output unparsed, then the row narrowed: the parse comes inside the 80 ms of that change. */
+  async function shownThenNarrowed(two: Fake): Promise<void> {
+    two.holding = true
+    showTab(two)
+    await changed()
+    layout({ width: 1300 })
+    for (const cb of observers) cb()
+    await vi.advanceTimersByTimeAsync(40)
+    release(two)
+  }
+  const settleDown = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(3000); runAllIdle() }
+
+  it.each(['webgl', 'dom'] as const)('%s: it takes the new width and main is told', async (renderer) => {
+    const [, two] = await twoTabs(renderer)
+    await shownThenNarrowed(two)
+    await settleDown()
+    expect(two.term.cols).toBe(cols(1300))
+    expect(sentFor('t2').at(-1)).toEqual(['t2', cols(1300), 27])
+  })
+
+  it('dom: the window\'s own size changes in that wait: it takes the width of its pane, not the old one', async () => {
+    const [, two] = await twoTabs('dom')
+    let answer!: () => void
+    settled = () => new Promise<void>((done) => { answer = done })
+    two.holding = true
+    showTab(two)
+    await changed()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1382 })
+    layout({ width: 1300 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(300)
+    release(two)
+    answer()
+    await settleDown()
+    expect(two.term.cols).toBe(cols(1300))
+    expect(sentFor('t2').at(-1)).toEqual(['t2', cols(1300), 27])
+  })
+
+  it('left inside the 80 ms of that change: it has the new width while hidden, and when shown again', async () => {
+    const [one, two] = await twoTabs()
+    await shownThenNarrowed(two)
+    showTab(one)
+    for (const cb of observers) cb()
+    await settleDown()
+    expect(two.term.cols, 'hidden').toBe(cols(1300))
+    showTab(two)
+    await changed()
+    expect(two.term.cols, 'shown again').toBe(cols(1300))
   })
 })
 
