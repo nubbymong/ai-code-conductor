@@ -182,18 +182,26 @@ async function routeLine(id: string, from: number, ms = 60_000, also?: RegExp): 
     if (l) return l
     await sleep(250)
   }
-  throw new Error(`no line says how ${id} started within ${ms} ms; remote lines:\n${mainLines.filter((x) => x.includes('[remote-helper]')).slice(-20).join('\n')}`)
+  // Why, in the failure itself: the remote lines, the session helper's, and what the tab shows (a start that never ran
+  // its command says why there alone).
+  const last = (part: string): string => mainLines.filter((x) => x.includes(part)).slice(-20).join('\n')
+  const rows = await tabRows(id).catch((e: unknown) => `(the rows could not be read: ${e instanceof Error ? e.message : String(e)})`)
+  throw new Error(`no line says how ${id} started within ${ms} ms; remote lines:\n${last('[remote-helper]')}\nsession helper lines:\n${last('[session-helper]')}\nthe tab's rows:\n${lastRows(rows)}`)
 }
+
+/** The text of the rows tab `id` shows. */
+const tabRows = (id: string): Promise<string> => page.evaluate((sid) => Array.from(document.querySelectorAll(`[data-terminal-session="${sid}"] .xterm-rows > div`)).map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ')).join('\n'), id)
+const lastRows = (screen: string): string => screen.split('\n').filter((l) => l.trim()).slice(-20).join('\n')
 
 async function screenShows(id: string, want: RegExp, ms = 30_000): Promise<void> {
   const until = Date.now() + ms
   let screen = ''
   while (Date.now() < until) {
-    screen = await page.evaluate((sid) => Array.from(document.querySelectorAll(`[data-terminal-session="${sid}"] .xterm-rows > div`)).map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ')).join('\n'), id)
+    screen = await tabRows(id)
     if (want.test(screen)) return
     await sleep(250)
   }
-  throw new Error(`the terminal did not show ${String(want)}; its rows:\n${screen.split('\n').filter((l) => l.trim()).slice(-20).join('\n')}`)
+  throw new Error(`the terminal did not show ${String(want)}; its rows:\n${lastRows(screen)}`)
 }
 
 test.describe('the upgrade migration from 2.1.2, through the real app (the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries)', () => {
