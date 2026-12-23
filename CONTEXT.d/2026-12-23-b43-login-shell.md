@@ -28,8 +28,10 @@ The mend (`src/main/login-shell.ts`):
   8 s, and the second is put only with 3 s or more of that left. Its answer is
   taken only when it names every program asked for; else the first one stands,
   a plain "not found" included. One function does this for the Claude Code
-  check, Codex and the check for node. The CLI check, which the window repeats,
+  checks, Codex and the check for node. The CLI check, which the window repeats,
   does not put the second question again for 5 minutes after it found nothing.
+  Both Claude Code checks call it found only when the marked answer names
+  something: status 0 with no marked answer is no answer to go by.
 - An interactive question runs in a session of its own, with no terminal and no
   input, and its whole group is ended at the limit (the runner moved here from
   the clipboard tools). SIGKILL at the limit.
@@ -43,8 +45,13 @@ The mend (`src/main/login-shell.ts`):
 - One function adds its folders after a PATH's own: the headless run, reviews
   and analyses, the sign-in check and sign-out, npm, and Claude Code's version
   run. Windows is unchanged.
-- A login shell outside the sh family gives Codex by the PATH it builds, then
-  by its `which`, the order the Claude Code check has; else the kept PATH.
+- A login shell outside the sh family gives Codex and the resume list's node by
+  the PATH it builds, then by its `which`, the order the Claude Code check has;
+  else the kept PATH. That `which` is not asked when the PATH question got no
+  answer, and it is bounded as the other questions are.
+- A resume list that found no node keeps that for 5 minutes and asks nothing
+  until then, so a person with no Node.js has their shell file run for it at
+  most that often.
 
 Measured: on Windows, unit tests with stand-in shells. What real shells do is
 read by `tests/live/posix-launch-path.live.ts`, which the macOS and Linux Test
