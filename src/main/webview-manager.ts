@@ -472,6 +472,54 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
   }
 }
 
+/**
+ * 2.1.3-beta.43 (FLT43 PR 6): the browser profiles of tabs that are gone. A
+ * close by the user removes a tab's profile (forgetWebviewProfile); a crash, or
+ * a tab not opened again, left it on disk for good. Run once as the browser's
+ * doors are made (ipc/webview-handlers.ts) and never waited on: each profile
+ * folder of ours under this install's own Partitions folder whose id the saved
+ * state does not hold is removed, as removePartitionDir does it. Nothing is
+ * removed when the saved list cannot be known (`savedTabIds` answers null), and
+ * nothing is removed through a link. Account sign-ins have other prefixes and
+ * are never matched (account-web/orphan-partitions.ts says why they must not
+ * be). Answers how many went.
+ */
+export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<string[] | null>): Promise<number> {
+  let removed = 0
+  try {
+    // A dev run whose browser data could not be moved off the installed app's
+    // folder (index.ts) would sweep the installed app's profiles.
+    if (!app.isPackaged && app.getPath('sessionData') === app.getPath('userData')) return 0
+    const root = partitionsRoot()
+    if (!(await fs.promises.lstat(root)).isDirectory()) return 0
+    // The folders first, then the list: a profile made after this listing is
+    // never looked at, so a tab opened meanwhile keeps its own.
+    const names = await fs.promises.readdir(root)
+    const ids = await savedTabIds()
+    if (!ids) return 0
+    // Chromium writes a partition's folder name in lower case.
+    const kept = new Set([...ids, ...views.keys()].map((id) => id.toLowerCase()))
+    for (const name of names) {
+      if (!name.startsWith(WEBVIEW_PARTITION_PREFIX)) continue
+      const id = name.slice(WEBVIEW_PARTITION_PREFIX.length)
+      if (!SESSION_ID_RE.test(id) || kept.has(id.toLowerCase())) continue
+      const dir = path.join(root, name)
+      try {
+        // lstat: a link is not a folder here, so it is neither removed nor followed.
+        if (!(await fs.promises.lstat(dir)).isDirectory()) continue
+        await fs.promises.rm(dir, { recursive: true, force: true })
+        removed++
+      } catch (err) {
+        logError(`[webview] a leftover browser profile could not be removed (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`)
+      }
+    }
+    if (removed > 0) logInfo(`[webview] removed ${removed} browser profile(s) of tabs that are gone`)
+  } catch {
+    // No Partitions folder, or it could not be listed: nothing to sweep.
+  }
+  return removed
+}
+
 /** Where Chromium keeps the `persist:` partition directories. */
 function partitionsRoot(): string {
   return path.join(app.getPath('sessionData'), 'Partitions')
