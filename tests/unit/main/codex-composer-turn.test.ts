@@ -1074,6 +1074,37 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.composer).toBe(`${HELD} x`)
   })
 
+  // Something else asks for the keys from `from` on, for a few seconds: each time they are given up is counted.
+  const askedFor = (s: ReturnType<typeof codex>, from: number) => {
+    const seen = { gaveWay: 0 }
+    return { seen, deps: { keysWanted: () => s.now >= from && s.now < from + 4_000, whileWaiting: async () => { seen.gaveWay++ } } satisfies Partial<ComposerSubmitDeps> }
+  }
+
+  it('asked for the keys as the user has just emptied the prompt: it is told gone first, and gives nothing up', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000, history })
+    const other = askedFor(s, 2_000)
+    expect(await held(s, {}, { ...then(s, [2_000, () => s.userPressesNow(TAKE_BACK_KEY)]), ...other.deps })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(other.seen.gaveWay).toBe(0)
+    expect(s.writes).toEqual([HELD])
+  })
+
+  it('asked for the keys as the reply ends: its Enter goes first, and nothing is taken back', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    const other = askedFor(s, 10_000)
+    expect(await held(s, {}, other.deps)).toEqual({ delivered: true })
+    expect(other.seen.gaveWay).toBe(0)
+    expect(s.writes).toEqual([HELD, ENTER])
+  })
+
+  it('asked for the keys at the end of its own wait: it gives up there, and does not wait on for the other', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 600_000 })
+    const other = askedFor(s, 8_000)
+    expect(await held(s, { readyBy: 8_000 }, other.deps)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(other.seen.gaveWay).toBe(0)
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY])
+    expect(s.now).toBeLessThan(11_000)
+  })
+
   // What is not held answers within the confirm step's own wait, and no Enter goes when the reply ends.
   it.each([
     ['a text that is never taken back, as the clipboard\'s sentence', HELD, { takeBack: false }, [HELD]],
