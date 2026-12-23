@@ -1089,13 +1089,19 @@ export function codexFolderQuestion(lines: ScreenLine[] | null | undefined): boo
 
 /** #861: what the live screen says of a question, for a tab's Needs you mark.
  *  A question of its folder is one no hook of Codex tells of. 'composer': the
- *  composer is on screen, so the questions of a start are behind the run. */
+ *  composer is on screen, so the questions of a start are behind the run, and
+ *  words of a question above it are a reply's own (#871): Codex's questions
+ *  take the composer's place. */
 export function codexQuestionReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): { shows: 'question' | 'none' | null; unhooked?: true; composer?: true } {
   if (codexFolderQuestion(lines)) return { shows: 'question', unhooked: true }
   const { screen } = readCodexScreen(lines, models)
   if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
-  if (screen === 'unrecognised') return { shows: null, composer: true }
-  return { shows: screen === 'blocked' ? 'question' : null }
+  // Its start-up row stands directly above the composer, so the composer is on screen there too.
+  if (screen === 'unrecognised' || screen === 'starting') return { shows: null, composer: true }
+  if (screen !== 'blocked') return { shows: null }
+  // The typing rule takes a question's words wherever they stand; whether the composer is still under them is read apart.
+  const under = composerLayout(lines as ScreenLine[], models).screen
+  return under === 'no-prompt' ? { shows: 'question' } : { shows: 'question', composer: true }
 }
 
 /** The index of the composer row: the last row with the prompt glyph. */
@@ -1170,6 +1176,11 @@ function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterMode
   // busy: its status row is no turn); its failure and its menu are blocked.
   if (codexSandboxScreen(lines) === 'setup-running') return { screen: 'sandbox-setup', text: '', footer: null }
   if (blocked(lines)) return { screen: 'blocked', text: '', footer: null }
+  return composerLayout(lines, models, title)
+}
+
+/** layout() past the screens nothing is typed into: what the composer and the rows under it show. */
+function composerLayout(lines: ScreenLine[], models?: CodexFooterModels | null, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null; composer?: boolean; planMode?: boolean } {
   const shown = shownRows(lines)
   const i = composerIndex(shown)
   const text = i < 0 ? '' : composerContent(shown[i])

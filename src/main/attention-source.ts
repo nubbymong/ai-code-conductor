@@ -33,7 +33,8 @@ import type { PendingQuestion, OpenCall } from './attention-state'
 import type { HookEvent } from '../shared/hook-types'
 import type { SessionProvider, ScreenQuestionReading } from './providers/types'
 import { hold } from './sessions/release-table'
-import { watchQuestionScreen, stopQuestionWatch, forgetQuestionWatch, _clearQuestionWatchesForTest } from './question-watch'
+import { isOpenTab } from './sessions/session-directory'
+import { watchQuestionScreen, stopQuestionWatch, forgetQuestionWatch, questionHooksHeard, setKeptScreenDoor, _clearQuestionWatchesForTest } from './question-watch'
 import type { QuestionWatchDeps, QuestionWatchState, QuestionVerdict } from './question-watch'
 import { logInfo } from './debug-logger'
 
@@ -251,8 +252,12 @@ function dropWaitingMark(sid: string): void {
 /** What a session's screen says of a question (question-watch.ts read it): the
  *  one door for it.
  *  A question no hook tells of (a CLI's, before its conversation starts) is
- *  raised and ended by the screen alone. A question of the hooks is over once a
- *  screen that had shown a question shows none; a screen that shows one leaves
+ *  raised and ended by the screen alone; so is one on the screen of a session
+ *  this app did not start, where the CLI's prompt is not and while no hook has
+ *  told of one (#871), and an event that tells of it then takes its place at
+ *  once (a notice does not: it names no call and repeats a question kept). A
+ *  question of the hooks is over once a screen that had shown a question
+ *  shows none; a screen that shows one leaves
  *  every question as it was. With more than one open, the next is shown once the
  *  first is answered, so they end only when one more reading, a moment later and
  *  whether or not more was drawn, shows none either. A question no reading has
@@ -261,19 +266,23 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   const push = opts.push ?? pushAttention
   let list = questionsOf(sid)
   const onScreen = list.some((q) => q.kind === 'screen')
-  if (reading.unhooked && !onScreen) {
+  // On a session this app did not start, only where the CLI's prompt is not on the screen: its words above a prompt are a reply's.
+  const raise = reading.unhooked === true || (state.unheard === true && reading.shows === 'question' && !reading.composer)
+  if (raise && !onScreen) {
     list = [...list, { kind: 'screen', seq: ++raised }]
     keepQuestions(sid, list)
     logInfo(`[attention] ${sid}: its screen shows a question no hook tells of`)
     push(sid, true, true)
-  } else if (!reading.unhooked && onScreen && (reading.shows !== null || reading.composer)) {
+  } else if (!raise && onScreen && (reading.shows !== null || reading.composer)) {
     list = list.filter((q) => q.kind !== 'screen')
     keepQuestions(sid, list)
     if (list.length === 0) push(sid, false)
   }
   if (reading.composer) state.start = false
   const hooked = list.filter((q) => q.kind !== 'screen')
-  const otherwise: QuestionVerdict = state.start ? 'again' : 'done'
+  // A run's own start is read until its composer is seen. A session this app did not start is read as a waiting question is,
+  // never for as long as nobody is there: what says neither counts, and a question seen waits for a key or an event.
+  const otherwise: QuestionVerdict = state.start && !state.unheard ? 'again' : 'done'
   if (reading.unhooked) return otherwise
   if (reading.shows === 'question') {
     for (const q of hooked) if ((q.seq ?? 0) <= asOf) q.shown = true
@@ -282,8 +291,9 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   }
   // Neither: the screen does not say. A waiting question counts such a reading
   // as it does one that has not seen it, so a screen that draws on is not read
-  // for ever; a run's start is watched as before.
-  if (reading.shows === null) return state.start || hooked.length === 0 ? otherwise : 'unseen'
+  // for ever; so does a session this app did not start. A run's start is watched
+  // as before.
+  if (reading.shows === null) return state.unheard ? 'unseen' : state.start || hooked.length === 0 ? otherwise : 'unseen'
   const byKey = state.unseenOver
   // `shown` is only ever set by a reading asked after the question came.
   const gone = new Set(hooked.filter((q) => q.shown || (q.seq ?? 0) <= (byKey ?? 0)))
@@ -427,24 +437,29 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     }
   }
 
-  // A question on the screen is answered by the screen alone.
-  const left = before.filter((q) => q.kind === 'screen' || !over(q))
+  // A question on the screen is answered by the screen alone; an event that asks one takes its place at once.
+  const left = before.filter((q) => (q.kind === 'screen' ? !asks : !over(q)))
   const answered = left.length < before.length
-  if (asks) left.push({ ...asks, seq: ++raised })
+  if (asks) {
+    left.push({ ...asks, seq: ++raised })
+    questionHooksHeard(sid)
+  }
   keepQuestions(sid, left)
   if (asks) push(sid, true, true)
   else if (left.length === 0 && (verdict === false || answered)) push(sid, false)
-  // A permission given sends no event: while a question of the hooks waits, an
-  // event that leaves it is followed by a look at the screen.
+  // A permission given sends no event: while a question waits, an event that
+  // leaves it is followed by a look at the screen. A question only the screen told
+  // of is ended by that look alone, and what answered it may be drawn already.
   const hooked = left.filter((q) => q.kind !== 'screen').length
-  if (hooked === 0) stopQuestionWatch(sid)
-  else if (opts.readScreen) watchQuestionScreen(sid, screenWatch(sid, opts.readScreen, opts), { now: !!asks, open: hooked })
+  if (left.length === 0) stopQuestionWatch(sid)
+  else if (opts.readScreen) watchQuestionScreen(sid, screenWatch(sid, opts.readScreen, opts), { now: !!asks || hooked === 0, open: hooked })
 }
 
 /** Test seam: drop every waiting mark and question, and allow a fresh start. */
 export function _resetAttentionSourceForTest(): void {
   _clearAllAttentionStateForTest()
   _clearQuestionWatchesForTest()
+  setKeptScreenDoor(null)
   started = false
 }
 
@@ -456,6 +471,16 @@ export function startAttentionSource(opts: AttentionSourceOptions = {}): void {
   onHookEvent((e) => routeAttentionEvent(e, opts))
   const read = opts.readScreen
   if (!read) return
+  // #871: a session this app did not start may stand at a question no event of this run tells of. A tab closed since gets no
+  // watch; held first, so its close lets go of one that stands.
+  setKeptScreenDoor((sessionId) => {
+    if (!isOpenTab(sessionId)) return
+    held(sessionId)
+    const open = questionsOf(sessionId).filter((q) => q.kind !== 'screen').length
+    watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { now: true, start: true, unheard: true, open })
+    // A question its hooks told of before this (an event its holder kept): they are heard.
+    if (open) questionHooksHeard(sessionId)
+  })
   opts.screenRuns?.((sessionId, open) => {
     if (open) { held(sessionId); watchQuestionScreen(sessionId, screenWatch(sessionId, read, opts), { start: true }); return }
     // The run is over: a question only its screen told of is over with it.

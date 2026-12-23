@@ -312,8 +312,6 @@ A program in a Terminal only tab on a Linux or Mac machine may not know that it 
 
 A session a machine kept from an earlier version shows no copy of its usage limits until it is restarted: a Codex session on another machine that a session helper older than 2.1.3-beta.42's started shows no limits by name, credits, lines changed or duration, and a Claude Code one on an account this computer does not hold shows no weekly limit by model or extra usage. Workaround: Restart the tab; for an account of this computer, its line on the Accounts page shows its credits too.
 
-A question that was on screen while the app was updated does not raise Needs you again: its card shows no mark for it, although the assistant still waits for your answer. Workaround: look at each tab once after the update.
-
 Hooks in your own Codex settings (in your config.toml, or in a hooks.json in your Codex folder) do not run in a Codex account you added: the app leaves them out, because they are programs that run by themselves. Workaround: put them in that account's own config.toml; Codex asks you to review them, as it does the app's own. On this computer, open Settings, General, Debug Logging and, under Codex log folders, press Open log folder beside the account: its config.toml is one folder up from there (the account folders are under codex-realms in the app's resources folder). On a machine you added it is under accounts in the .aicc folder of your home folder there.
 
 On another machine, in a Claude Code tab on an account you added, Claude Code may ask before an agent works with its own saved tool results, in auto mode too. Workaround: answer Yes, and always allow access to that folder from this project.

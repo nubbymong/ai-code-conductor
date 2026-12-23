@@ -96,6 +96,7 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
+import { watchKeptScreen } from '../question-watch'
 import { getSessionMeta } from '../session-registry'
 import { accountOf, awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
@@ -514,6 +515,8 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // now, not at the blanks' ten minutes. A
   // start's mark of having gone without its files is kept: its tab says so.
   giveBackSessionTokenFiles(b.sessionId)
+  // #871: it may stand at a question no event of this run will tell of: its screen is read for one.
+  watchKeptScreen(b.sessionId)
   // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
   logInfo(`[pty] ${b.sessionId}: took over the session ${taken.afterCrash ? 'the last run held when it did not quit' : 'the last update kept running'}, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
