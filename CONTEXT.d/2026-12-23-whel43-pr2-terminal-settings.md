@@ -19,7 +19,9 @@ What changed:
 - "Classic terminal copy/paste" now reads "Select and right-click to copy,
   instead of the assistant taking the mouse". The stored key, the order of the
   switches and their defaults are unchanged. The long help under it and under
-  the two switches below it is one sentence each, without version numbers.
+  the two switches below it is cut to one sentence each, without version
+  numbers; that clicking to expand is off with the copy switch on is now said in
+  the guide.
 - ADR-045 amended; `tests/unit/architecture/terminal-feel.test.ts` holds the
   list, the answers (against what each main package reads) and the page.
 
