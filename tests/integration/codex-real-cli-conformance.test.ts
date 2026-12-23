@@ -122,6 +122,7 @@ import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
+import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER } from '../../src/main/providers/codex/hooks'
 import { routeAttentionEvent } from '../../src/main/attention-source'
@@ -2778,7 +2779,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   const write = (data: string) => { questionScreenKey('tools', data); child?.write(data) }
   const record = (r: Record<string, unknown>) => { readings.push(r); note(`tools ${JSON.stringify(r)}`) }
   const records = (): Array<Record<string, unknown>> => (fs.existsSync(recordFile)
-    ? fs.readFileSync(recordFile, 'utf8').split('\n').filter((l) => l !== '').map((l) => JSON.parse(l) as Record<string, unknown>)
+    ? wholeJsonLines(fs.readFileSync(recordFile, 'utf8'))
     : [])
   const recorded = (event: string, tool: string) => records().find((r) => r.hook_event_name === event && r.tool_name === tool) ?? null
   const codexFacts = new CodexProvider()
