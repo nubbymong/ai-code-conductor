@@ -1,17 +1,19 @@
 // 2.1.3-beta.43 (#870): what is kept and said of a start that did not connect (pty-start-failure.ts). The library is
 // stood in for by its own EventEmitter2 and its shape; a last case reads the installed library, so a new version that
 // moves the reason is found here and read again. The real library on Windows:
-// tests/unit/native/pty-start-failure.native.test.ts. Nothing is started.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+// tests/unit/native/pty-start-failure.native.test.ts. The last two blocks hold how the Codex suites say it in a
+// failure's message (tests/integration/codex-conformance-terminal.ts, and the suites' own lines). Nothing is started.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import type { IPty } from 'node-pty'
+import type { IPty, spawn } from 'node-pty'
 
 const h = vi.hoisted(() => ({ warns: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (message: string) => { h.warns.push(message) }, logError: () => {} }))
 
 const { carryStartFailure, ptyStartFailure, sayStartFailure, startFailureWords, watchPtyStart } = await import('../../../src/main/pty-start-failure')
+const { howItStands, startTerminal } = await import('../../integration/codex-conformance-terminal')
 
 const require = createRequire(import.meta.url)
 const { EventEmitter2 } = require('node-pty/lib/eventEmitter2') as { EventEmitter2: new () => { event: (l: (e: unknown) => void) => unknown; fire: (e: unknown) => void } }
@@ -136,5 +138,73 @@ describe('the installed node-pty still tells the reason where it is read', () =>
     // Both are inside the connection's own two paths, and nothing else fires it.
     expect(agent.split('_onError.fire(')).toHaveLength(3)
     expect(terminal).toContain("_this.emit('exit', _this._agent.exitCode);")
+  })
+})
+
+describe('how a conformance suite says its terminal stands', () => {
+  /** node-pty's spawn stood in for: the library's terminal, with an exit of its own to tell. */
+  function standInSpawn() {
+    const t = libraryTerminal()
+    const ends: Array<(e: { exitCode: number }) => void> = []
+    Object.assign(t.proc, { onExit: (listener: (e: { exitCode: number }) => void) => { ends.push(listener) } })
+    const calls = vi.fn(() => t.proc)
+    return { ...t, calls, spawnPty: calls as unknown as typeof spawn, end: (exitCode: number) => ends.forEach((tell) => tell({ exitCode })) }
+  }
+  beforeEach(() => { vi.useFakeTimers({ now: 0 }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('begins with the time since the start: still running, then ended by its own program with any code', () => {
+    const t = standInSpawn()
+    const child = startTerminal(t.spawnPty, 'node', ['cli.js'], { cwd: '.' })
+    expect(t.calls).toHaveBeenCalledWith('node', ['cli.js'], { cwd: '.' })
+    vi.advanceTimersByTime(2_000)
+    expect(howItStands(child)).toBe('after 2.0 s it was still running')
+    vi.advanceTimersByTime(1_000)
+    t.end(-1)
+    vi.advanceTimersByTime(60_000)
+    expect(howItStands(child)).toBe('after 3.0 s it had ended with code -1 (node-pty told of no failed start)')
+    expect(h.warns).toEqual([])
+  })
+
+  it.each([
+    [new Error('Timed out waiting for ConPTY output worker'), 'Timed out waiting for ConPTY output worker', 'output-worker-timeout'],
+    [undefined, 'no reason given', 'none'],
+  ])("for a start that did not connect says node-pty's reason (%s)", (error, said, kind) => {
+    const t = standInSpawn()
+    const child = startTerminal(t.spawnPty, 'node', [], { useConptyDll: true } as never)
+    vi.advanceTimersByTime(5_000)
+    t.fail(error)
+    t.end(-1)
+    expect(howItStands(child)).toBe(`after 5.0 s it had ended with code -1 (the start did not connect: ${said}; the spawn call took 0 ms)`)
+    expect(h.warns).toEqual([`[pty] A terminal did not start: start=agent id=- assistant=- conpty=bundled kind=${kind} system=- code=-1 call=0ms ended=5000ms`])
+  })
+
+  it('says so where there is no terminal it started', () => {
+    expect(howItStands(null)).toBe('no terminal was started')
+    expect(howItStands({} as IPty)).toBe('no terminal was started')
+  })
+})
+
+describe("a Codex suite's failure at a session's start says how the terminal stands", () => {
+  const suite = (name: string): string => readFileSync(join(__dirname, '..', '..', 'integration', name), 'utf8')
+
+  it.each([
+    ['codex-real-cli-conformance.test.ts', /expect\(started[,)]/],
+    ['codex-rights-conformance.ts', /expect\((?:await (?:tui\.)?ready\(\)|came|tui\.trustShown\(\))[,)]/],
+    ['codex-right-press.test.ts', /expect\(ready[,)]/],
+  ])('%s: every assertion on a start names it', (name, judgesAStart) => {
+    const judged = suite(name).split('\n').filter((line) => judgesAStart.test(line))
+    expect(judged.length).toBeGreaterThan(0)
+    expect(judged.filter((line) => !/howItStands\(|tui\.stands\(\)|notReady\(\)/.test(line))).toEqual([])
+  })
+
+  it('the Windows sandbox start reads how its terminal stands before it kills it', () => {
+    const all = suite('codex-real-cli-conformance.test.ts')
+    const from = all.indexOf('async function start(label: string')
+    expect(from).toBeGreaterThan(-1)
+    const start = all.slice(from, all.indexOf('\n  it(', from))
+    const reads = start.indexOf('howItStands(child)')
+    expect(reads).toBeGreaterThan(-1)
+    expect(reads).toBeLessThan(start.indexOf('child.kill()'))
   })
 })
