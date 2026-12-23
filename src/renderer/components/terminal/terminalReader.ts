@@ -301,6 +301,8 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
   let job: Job | null = null
   /** Asks whose end has not come: an earlier ask's answer comes first. */
   let outstanding = 0
+  /** When the view last told of a size sent to the program. */
+  let notedAt = Number.NEGATIVE_INFINITY
   /** The characters the tab has been sent, as this view got them. */
   let received = 0
   /** `received` when the last answer held nothing older: not asked again until more came. */
@@ -622,8 +624,10 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
       answerTimer = null
       const got = j.parts
       j.parts = []
-      // Everything after this message is new; the copy ends where it starts.
-      j.later = []
+      // Everything after this message is new; the copy ends where it starts. A size told before it, with nothing
+      // printed since, has no block of the copy to say it: the aligner is told of it here.
+      const unsaid = host.now() - notedAt < REPAINT_WINDOW_MS && !got.some((p) => p.sized && p.at >= notedAt)
+      j.later = unsaid ? [{ kind: 'note' }] : []
       void fill(j, got, msg, received, own.slice(), { cols: host.live.cols, rows: host.live.rows }).catch(() => { if (job === j) failJob() })
     },
     output: (data, holder = null) => {
@@ -635,7 +639,7 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
       if (own.length > OWN_LINES) own.shift()
       pass({ kind: 'line', line })
     },
-    noteResize: () => pass({ kind: 'note' }),
+    noteResize: () => { notedAt = host.now(); pass({ kind: 'note' }) },
     sized: (cols, rows) => pass({ kind: 'size', cols, rows }),
     shown: () => view?.d.term ?? null,
     atRow: () => {
