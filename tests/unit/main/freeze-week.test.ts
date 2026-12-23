@@ -439,7 +439,7 @@ describe('a background process over 5 % of a core for six hours', () => {
 
   it('the table names it by label with the hours it was hot: Times in hours, Length their sum', () => {
     const w = weekOf([], hours(7, [['Utility tokenomics', 200, 150], ['Utility other', 10, 50]]), NOW)
-    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 7, ms: 7 * H }])
+    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 7, ms: 7 * H, sinceStart: true }])
   })
 
   it('the window, the GPU and the main process never raise (they are listed, not raised)', () => {
@@ -466,7 +466,7 @@ describe('a background process over 5 % of a core for six hours', () => {
 
   it('six hot hours written by an older build: the row is there with 6 hours, nothing is raised', () => {
     const w = weekOf([], by(hours(6, HOT), OLD), NOW)
-    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 6, ms: 6 * H }])
+    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 6, ms: 6 * H, sinceStart: true }])
     expect(w.raise).toEqual([])
   })
 
@@ -474,7 +474,7 @@ describe('a background process over 5 % of a core for six hours', () => {
     const run = hours(6, HOT)
     const mixed = [...by(run.slice(0, 3), OLD), ...run.slice(3)]
     const w = weekOf([], mixed, NOW)
-    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 6, ms: 6 * H }])
+    expect(w.rows).toEqual([{ cause: 'Utility tokenomics CPU', times: 6, ms: 6 * H, sinceStart: true }])
     expect(w.raise).toEqual([])
   })
 
@@ -747,7 +747,7 @@ describe('the minute reading feeds the week once an hour', () => {
     expect(entries).toHaveLength(7)
     expect(pushes - fromStart).toBe(7)
     const week = W.freezeWeekNow()!
-    expect(week.week).toEqual([{ cause: 'Utility ccc-tokenomics CPU', times: 7, ms: 7 * H }])
+    expect(week.week).toEqual([{ cause: 'Utility ccc-tokenomics CPU', times: 7, ms: 7 * H, sinceStart: true }])
     expect(week.raise).toEqual(['Utility ccc-tokenomics CPU'])
   })
 })
