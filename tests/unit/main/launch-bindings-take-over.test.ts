@@ -250,8 +250,7 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => nul
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 
 const { spawnPty, killPty, writePty, holdsCodexLaunchLease, getKeptCodexConversation, REMOVED_ACCOUNT_REFUSAL, isCodexPtySession, routeHookTranscriptPath } = await import('../../../src/main/pty-manager')
-const { setKeptTakeOver, holdKeptLaunch, setKeptTabSignals, setKeptLaunchCheck } = await import('../../../src/main/sessions/kept-launches')
-const { deliverStatus } = await import('../../../src/main/session-signals/status')
+const { setKeptTakeOver, holdKeptLaunch, setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
 // B1d: read off the module, as a plain copy of what it exports (the mock
 // throws on a name it does not have), so each case fails on what it checks on
 // the code before it.
@@ -945,6 +944,8 @@ describe('B1e: what a session kept for its tab says before its take-over', () =>
 
 // #877: what a tab's card showed is there after an update. A status line posts to the app and writes its file only when that fails, so a session that is
 // let go to be kept (idle, and saying nothing until it is used) has no file of its own to read.
+const { setKeptLaunchCheck } = await import('../../../src/main/sessions/kept-launches')
+const { deliverStatus } = await import('../../../src/main/session-signals/status')
 describe('the card\'s status over an update', () => {
   const STATUS = path.join(os.tmpdir(), 'status')
   const fileOf = (id: string): string => path.join(STATUS, `${id}.json`)
