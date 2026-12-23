@@ -75,7 +75,7 @@
 // (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, isWideLetter,
-  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter,
+  codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter, codexFootedReads,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
@@ -637,6 +637,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
   const askingOver = (shot: Shot): boolean => asking() && codexComposerWithoutFooter(shot.lines, models)
   const stood = startOverClock(deps.now, models)
+  const drawn = codexFootedReads(models)
   const stateOf = (shot: Shot, turns = false): Ready => askingOver(shot) ? 'blocked' : readyState(shot, models, turns, stood(shot.lines))
   /** #880: no prompt box to read after the text, with no question and no list
    *  on screen and no key of the user's since: the Enter goes all the same. */
@@ -682,7 +683,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     let title: string | null = null
     try { title = deps.readTitle?.() ?? null } catch { title = null }
-    try { return { lines: afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), title } } catch { return { lines: null, title } }
+    try { return { lines: drawn(afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), asking()), title } } catch { return { lines: null, title } }
   }
 
   // The caller's own say: still wanted (asked before each poll of the ready

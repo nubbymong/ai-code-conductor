@@ -957,6 +957,19 @@ export function codexComposerWithoutFooter(lines: ScreenLine[] | null | undefine
   return layout(lines, models).footerless === true
 }
 
+/** #868: one typing's reads of the screen. Once one of them showed the composer on its footer, a composer with none
+ *  is a screen Codex has half drawn: null, no reading, so it is looked at again. A command's popup and the queue
+ *  hint stand in the footer's place and are read, as is the screen while Codex asks (`asked`). A session with no
+ *  footer from the start is read as it is. */
+export function codexFootedReads(models?: CodexFooterModels | null): (lines: ScreenLine[] | null, asked?: boolean) => ScreenLine[] | null {
+  let footed = false
+  return (lines, asked) => {
+    const { footerless } = layout(lines, models)
+    footed ||= footerless === false
+    return footed && footerless && !asked && !lines!.some((l) => POPUP_ROW_RE.test(l.text)) && !queueHintShown(lines!) ? null : lines
+  }
+}
+
 /** What a reader that confirms a typed text is told of a turn: `working`
  *  (2.1.3-beta.42), the app types while one may run, so the turn's status
  *  row, its title's spinner and its queue hint are not in the way. */
