@@ -143,8 +143,10 @@ describe('sign-in and sign-out: the accounts service\'s list of who is signed in
   it('each change once, with its account; a list not yet read is no change', () => {
     let listener: () => void = () => {}
     let accounts: Array<{ id: string; lastKnownAuthState: string }> = []
-    watchSignIns({ subscribe: (fn: () => void) => { listener = fn; return () => {} }, snapshot: () => ({ accounts }) })
+    let mode = 'recovery'
+    watchSignIns({ subscribe: (fn: () => void) => { listener = fn; return () => {} }, snapshot: () => ({ registry: { mode }, accounts }) })
     listener()
+    mode = 'ready'
     accounts = [{ id: 'acct-alpha1', lastKnownAuthState: 'signed-in' }, { id: 'acct-beta22', lastKnownAuthState: 'unknown' }]
     listener()
     expect(takeMarks()).toEqual([])
@@ -159,6 +161,28 @@ describe('sign-in and sign-out: the accounts service\'s list of who is signed in
     accounts = []
     noteSignedIn(accounts)
     expect(takeMarks()).toEqual(['sign-out 1'])
+  })
+
+  it('a list that cannot be read for a moment is no list: nobody signed out, and the same people read again signed in to nothing', () => {
+    let listener: () => void = () => {}
+    let accounts: Array<{ id: string; lastKnownAuthState: string }> = [{ id: 'acct-alpha1', lastKnownAuthState: 'signed-in' }]
+    let mode = 'ready'
+    watchSignIns({ subscribe: (fn: () => void) => { listener = fn; return () => {} }, snapshot: () => ({ registry: { mode }, accounts: mode === 'ready' ? accounts : [] }) })
+    for (const m of ['recovery', 'unavailable', 'ready']) { mode = m; listener() }
+    expect(takeMarks()).toEqual([])
+    // A list that was read and is empty is one: they are signed out.
+    accounts = []
+    listener()
+    expect(takeMarks()).toEqual(['sign-out 1'])
+  })
+
+  it('the first account added to an empty list, signed in, is a sign-in', () => {
+    let listener: () => void = () => {}
+    let accounts: Array<{ id: string; lastKnownAuthState: string }> = []
+    watchSignIns({ subscribe: (fn: () => void) => { listener = fn; return () => {} }, snapshot: () => ({ registry: { mode: 'ready' }, accounts }) })
+    accounts = [{ id: 'acct-alpha1', lastKnownAuthState: 'signed-in' }]
+    listener()
+    expect(takeMarks()).toEqual(['sign-in 1'])
   })
 })
 
