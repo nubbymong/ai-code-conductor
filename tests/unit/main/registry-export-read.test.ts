@@ -294,3 +294,65 @@ describe('a failed export with a value that is not plain', () => {
     expect(h.calls.filter((c) => c[0] === 'add')).toEqual([])
   })
 })
+
+// What reading costs, counted in reg.exe starts: a key that is there is one
+// export, a key that is not is an export and the query made after it fails.
+describe('the reads cost the fewest reg.exe starts', () => {
+  const INTERMEDIATE = 'HKCU\\Software\\Claude Command Center'
+  const ORIGINAL = 'HKCU\\Software\\Claude Conductor'
+  const key = (k: string, values: Array<[string, string]>) => h.exports.set(k, regExportBytes({ key: k, values }))
+  const starts = () => h.calls.filter((c) => c[0] === 'export' || c[0] === 'query')
+
+  it('the two folders at start: one export each', async () => {
+    key(BRAND, [['DataDirectory', 'D:\\data'], ['ResourcesDirectory', 'D:\\res']])
+    const { readRegistry } = await load()
+    readRegistry('DataDirectory')
+    readRegistry('ResourcesDirectory')
+    expect(starts()).toHaveLength(2)
+  })
+
+  it('the migration on a new install: each earlier key once, 4 starts; a value set nowhere is then 1', async () => {
+    const { migrateRegistryKeys, readRegistry } = await load()
+    migrateRegistryKeys()
+    expect(starts()).toHaveLength(4)
+
+    h.calls.length = 0
+    key(BRAND, [['DataDirectory', 'D:\\data']])
+    expect(readRegistry('GitHubRepo')).toBeNull()
+    expect(starts()).toHaveLength(1)
+  })
+
+  it.each([1, 3, 7])('the migration on an upgraded install whose oldest key is gone, %i values: 4 starts, and a value set nowhere is then 2', async (n) => {
+    const values: Array<[string, string]> = Array.from({ length: n }, (_, i) => [`Value${i}`, `D:\\folder${i}`])
+    key(INTERMEDIATE, values)
+    key(BRAND, values)
+    const { migrateRegistryKeys, readRegistry } = await load()
+    migrateRegistryKeys()
+    expect(starts()).toHaveLength(4)
+
+    h.calls.length = 0
+    expect(readRegistry('GitHubRepo')).toBeNull()
+    expect(starts()).toHaveLength(2)
+  })
+
+  it('the migration writes the exact value, read once from each key', async () => {
+    key(ORIGINAL, [['DataDirectory', 'D:\\Jos\u00e9'], ['InstallPath', 'C:\\app']])
+    const { migrateRegistryKeys } = await load()
+    migrateRegistryKeys()
+    expect(h.calls.filter((c) => c[0] === 'add').map((c) => [c[3], c[7]])).toEqual([['DataDirectory', 'D:\\Jos\u00e9'], ['InstallPath', 'C:\\app']])
+    expect(h.calls.filter((c) => c[0] === 'delete')).toHaveLength(1)
+    // The intermediate key (not there), the current key, the original: each read once.
+    expect(starts().map((c) => c[0])).toEqual(['export', 'query', 'export', 'query', 'export'])
+  })
+
+  // A folder on a drive that is away is still where the data is: nothing is
+  // read from disk to choose between keys.
+  it('a current key naming a folder that is away, and an earlier key naming one that is there: nothing changes', async () => {
+    key(BRAND, [['DataDirectory', 'Q:\\away\\data']])
+    key(INTERMEDIATE, [['DataDirectory', os.tmpdir()]])
+    const { migrateRegistryKeys, readRegistry } = await load()
+    migrateRegistryKeys()
+    expect(readRegistry('DataDirectory')).toBe('Q:\\away\\data')
+    expect(h.calls.filter((c) => c[0] === 'add')).toEqual([])
+  })
+})
