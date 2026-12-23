@@ -965,3 +965,12 @@ describe('a system that takes its time over full screen (macOS)', () => {
     expect(w.window.sets).toEqual([])
   })
 })
+
+describe('what an input costs while the window is where it belongs', () => {
+  it('a thousand mouse moves with nothing going on read the pointer\'s place not once', async () => {
+    const w = await world()
+    const read = vi.spyOn(w.screen, 'getCursorScreenPoint')
+    for (let i = 0; i < 1_000; i++) w.input('mouseMove')
+    expect(read).not.toHaveBeenCalled()
+  })
+})
