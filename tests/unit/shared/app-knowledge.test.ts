@@ -5321,17 +5321,20 @@ describe('the startup warning of Codex 0.179.0 about the effort and the permissi
       // #879: where config.toml already says the same, a new conversation on this computer gets neither key.
       'From 2.1.3-beta.43 a new conversation on this computer gets neither from the app where config.toml already says the same',
       'with no .codex/config.toml of the project saying otherwise',
-      'It still shows when the session\'s choice differs from those files; for Read-only, Standard and Plan mode',
-      'for a conversation that is resumed or restarted',
-      'from the list of conversations; and for a session on another machine',
+      // The one reason, in one sentence (ADR-049, amendment of 23 Dec).
+      'It still shows when the session\'s choice differs from those files; for Read-only, Standard and Plan mode, because the app always says itself who approves where Codex asks you;',
+      // A resume differs from a new conversation in these two only: Auto and Unrestricted are as on a new one.
+      'for a conversation that is resumed or restarted, where a new one would show it and also for an Effort with Model on Default or for Approve for me (Codex keeps that conversation\'s own settings);',
+      'from the list of conversations; and for a session on another machine, whose config.toml the app does not read yet.',
       'Both choices still apply and nothing is broken',
       'F2 and then Esc clears a warning you have read, until the session starts again',
-      'To start a new conversation without it, leave Effort and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), or write the same values in the account\'s config.toml.',
+      'To start a new conversation without it, leave Effort and Permissions on Default in its config (on Default, Codex\'s own settings decide what it may do and who answers), or keep Permissions on Default, Approve for me, Auto or Unrestricted and write what the config chooses in the account\'s config.toml.',
       // What a Restart goes to depends on the config: with a Model named Codex reads config.toml again, and
       // with Model on Default it brings back what the conversation saved (rust-v0.179.0, read, not run).
       'After a Restart, look at Effort again: a config that names a Model takes the level config.toml holds (the model\'s own where it holds none), and one with Model on Default keeps the level the conversation had.',
     ]) expect(issue, part).toContain(part)
     expect(issue).not.toContain('a Restart goes back to the config')
+    expect(issue).not.toContain('so that no file can change who does')
     // One key and one cause is no longer true: a named permissions choice passes a key of the list too.
     expect(issue).not.toContain('is deprecated for model_reasoning_effort. Save')
     expect(issue).not.toContain('To start one without it, leave Effort on Default in its config')
