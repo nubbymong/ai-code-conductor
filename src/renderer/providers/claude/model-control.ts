@@ -7,9 +7,10 @@
 // typed. A value outside isWritablePickerValue builds no line.
 //
 // The rows are the registry's (resources/model-registry.json, which the
-// release gate and Sentinel hold to Claude Code's model configuration
-// article): its alias rows in its order on top, each with the version it runs
-// today at its end, and every pinned version under More versions.
+// release gate and Sentinel hold to Anthropic's list of models,
+// docs/versioning.md): its alias rows in its order on top, each with the
+// version it runs today at its end, and every pinned version under More
+// versions.
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import {
