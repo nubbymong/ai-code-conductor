@@ -452,8 +452,11 @@ export interface CodexRunDeps {
   killTree: CodexKillTree
 }
 
-/** One row of the process table. `created` is in milliseconds, when known. */
-export interface CodexProcessEntry { pid: number; ppid: number; name: string; created?: number }
+/** One row of the process table. `created` is in milliseconds, when known.
+ *  macOS and Linux also give the process group (`pgid`), and Linux the
+ *  session and `startedAt`, the start time in Unix ms (`created` there is in
+ *  clock ticks). */
+export interface CodexProcessEntry { pid: number; ppid: number; name: string; created?: number; pgid?: number; session?: number; startedAt?: number }
 
 /** The images a run's own chain is made of: cmd.exe (the shim route), the
  *  JavaScript launchers a global install runs codex.js with (node, bun, deno)
@@ -543,12 +546,14 @@ export function parseLinuxStat(text: string): CodexProcessEntry | null {
   const pid = Number(text.slice(0, open).trim())
   const rest = text.slice(close + 1).trim().split(/\s+/)
   const ppid = Number(rest[1])
+  const pgid = Number(rest[2])
+  const session = Number(rest[3])
   const created = Number(rest[19])
   if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(ppid)) return null
-  return { pid, ppid, name: text.slice(open + 1, close), ...(Number.isFinite(created) ? { created } : {}) }
+  return { pid, ppid, name: text.slice(open + 1, close), ...(Number.isFinite(created) ? { created } : {}), ...(Number.isSafeInteger(pgid) ? { pgid } : {}), ...(Number.isSafeInteger(session) ? { session } : {}) }
 }
 
-/** `ps -o pid= -o ppid= -o lstart= -o comm=` lines; macOS prints the image
+/** `ps -o pid= -o ppid= -o pgid= -o lstart= -o comm=` lines; macOS prints the image
  *  path, which may hold spaces. Round 3: `lstart` (the C locale's
  *  "Tue Sep 29 17:33:53 2026", to the second) is the start time a run's
  *  records need; a row without one is read as before, with none.
@@ -556,10 +561,10 @@ export function parseLinuxStat(text: string): CodexProcessEntry | null {
 export function parsePosixProcessTable(text: string): CodexProcessEntry[] {
   const out: CodexProcessEntry[] = []
   for (const line of String(text).split(/\r?\n/)) {
-    const t = /^\s*(\d+)\s+(\d+)\s+([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})\s+(.+?)\s*$/.exec(line)
+    const t = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)\s+)?([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4})\s+(.+?)\s*$/.exec(line)
     if (t) {
-      const created = Date.parse(t[3])
-      out.push({ pid: Number(t[1]), ppid: Number(t[2]), name: t[4], ...(Number.isFinite(created) ? { created } : {}) })
+      const created = Date.parse(t[4])
+      out.push({ pid: Number(t[1]), ppid: Number(t[2]), name: t[5], ...(Number.isFinite(created) ? { created } : {}), ...(t[3] !== undefined ? { pgid: Number(t[3]) } : {}) })
       continue
     }
     const m = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
@@ -575,6 +580,8 @@ export function parsePosixProcessTable(text: string): CodexProcessEntry[] {
  *  every module on its module path for it, which with no module analysis
  *  cache yet (a new user profile) can take many seconds. */
 export const WINDOWS_PROCESS_QUERY = "CimCmdlets\\Get-CimInstance Win32_Process | Microsoft.PowerShell.Core\\ForEach-Object { $c = 0; if ($_.CreationDate) { $c = $_.CreationDate.ToFileTimeUtc() }; '{0},{1},{2},{3}' -f $_.ProcessId, $_.ParentProcessId, $c, $_.Name }"
+/** The unit of a `/proc` start time (USER_HZ, 100 on every Linux ABI Codex runs on). */
+const LINUX_TICKS_PER_SECOND = 100
 /** How long reading the process table may take at kill time. */
 export const CODEX_PROCESS_TABLE_TIMEOUT_MS = 8000
 /** How long the EARLY read (see CodexKillTree.prime) may take: it runs in the
@@ -593,7 +600,7 @@ type ExecFileLike = (file: string, args: string[], opts: Record<string, unknown>
 export function makeCodexProcessLister(
   platform: NodeJS.Platform,
   systemRoot: string | undefined,
-  ports: { execFile?: ExecFileLike; readProc?: () => CodexProcessEntry[]; exists?: (f: string) => boolean; timeoutMs?: number } = {},
+  ports: { execFile?: ExecFileLike; readProc?: () => CodexProcessEntry[]; readUptime?: () => number | null; exists?: (f: string) => boolean; timeoutMs?: number } = {},
 ): (() => Promise<CodexProcessEntry[]>) | null {
   const exec = ports.execFile ?? (execFile as unknown as ExecFileLike)
   const exists = ports.exists ?? ((f: string) => { try { return fs.statSync(f).isFile() } catch { return false } })
@@ -621,10 +628,18 @@ export function makeCodexProcessLister(
       }
       return out
     })
-    return async () => readProc()
+    const readUptime = ports.readUptime ?? (() => { try { return Number(fs.readFileSync('/proc/uptime', 'utf8').split(/\s+/)[0]) } catch { return null } })
+    // The uptime read in the same step turns each start's ticks into a time.
+    return async () => {
+      const table = readProc()
+      const up = readUptime()
+      const now = Date.now()
+      if (up === null || !Number.isFinite(up)) return table
+      return table.map((e) => (e.created === undefined ? e : { ...e, startedAt: now - (up - e.created / LINUX_TICKS_PER_SECOND) * 1000 }))
+    }
   }
   const ps = ['/bin/ps', '/usr/bin/ps'].find(exists)
-  return ps ? read(ps, ['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'lstart=', '-o', 'comm='], { cwd: '/', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, parsePosixProcessTable) : null
+  return ps ? read(ps, ['-ww', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'lstart=', '-o', 'comm='], { cwd: '/', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } }, parsePosixProcessTable) : null
 }
 
 /** Room past the kill's phases for a taskkill ended by its own timeout,
@@ -1013,11 +1028,11 @@ export function makeCodexKillTree(
       const none = (why: string) => { try { log(`[codex] no leftover kill for ${pid}: ${why}`) } catch { /* a log never breaks the cleanup */ } }
       if (typeof now === 'string') { none(`the table read ${now}`); return }
       if (platform !== 'win32') {
-        // The run led its own process group (detached). The group is
-        // signalled only while a member the records saw is still running
-        // with the start time they saw (round 3): then the group id is still
-        // the run's. Never a child's pid.
-        if (codexRunMemberAlive(rec.members, now.table)) { try { killGroup(pid) } catch { /* nothing left */ } } else none(codexLeftoverNoneWhy(pid, now.table, rec.members))
+        // The run led its own process group (detached): codexPosixLeftovers.
+        const left = codexPosixLeftovers(pid, now.table, rec.members, window, platform === 'linux' ? (e) => e.startedAt : (e) => e.created)
+        if (left.group) { try { killGroup(pid) } catch { /* nothing left */ } }
+        for (const p of left.pids) { try { process.kill(p, 'SIGKILL') } catch { /* already gone */ } }
+        if (!left.group && !left.pids.length) none(codexRunMemberAlive(rec.members, now.table) ? 'its pid is held again, so its group is not signalled' : codexLeftoverNoneWhy(pid, now.table, rec.members))
         return
       }
       if (!systemRoot || !isWindowsAbsolute(systemRoot)) return
@@ -1161,6 +1176,38 @@ export function codexRunMemberAlive(members: ReadonlyMap<string, CodexRunMember>
     if (e && typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))) return true
   }
   return false
+}
+
+/** 2.1.3-beta.43: what a run's end may signal on macOS and Linux, from a
+ *  table read after its root has exited. The root led its own process group
+ *  (on Linux its own session too), numbered by its pid.
+ *  - `group`: only while no process holds that pid (one that does has been
+ *    given the number again), and a live process of the group is a recorded
+ *    member by its start time, or started within the run: not before its
+ *    start, not after its end, and on Linux in its session. A table without
+ *    groups: a recorded member that is running proves it.
+ *  - `pids`: recorded members, by their start time, that left the group.
+ *  Exported for the test. */
+export function codexPosixLeftovers(
+  rootPid: number,
+  table: readonly CodexProcessEntry[],
+  members: ReadonlyMap<string, CodexRunMember>,
+  window: CodexRunWindow,
+  startedAt: (e: CodexProcessEntry) => number | undefined,
+): { group: boolean; pids: number[] } {
+  const rows = table.filter((e) => e && Number.isSafeInteger(e.pid) && e.pid > 1 && e.pid !== process.pid)
+  const recorded = (e: CodexProcessEntry) => typeof e.created === 'number' && members.has(memberKey(e.pid, e.created))
+  const grouped = rows.some((e) => e.pgid !== undefined)
+  const inRun = (e: CodexProcessEntry) => {
+    const t = startedAt(e)
+    return t !== undefined && t >= window.since - ROOT_START_SLACK_MS && t <= window.until
+  }
+  const proves = (e: CodexProcessEntry) => (!grouped ? recorded(e)
+    : e.pgid === rootPid && (recorded(e) || (inRun(e) && (e.session === undefined || e.session === rootPid))))
+  return {
+    group: !rows.some((e) => e.pid === rootPid) && rows.some(proves),
+    pids: rows.filter((e) => e.pgid !== undefined && e.pgid !== rootPid && e.pid !== rootPid && recorded(e)).map((e) => e.pid),
+  }
 }
 
 /** Text for one log line: control characters and runs of space made one
