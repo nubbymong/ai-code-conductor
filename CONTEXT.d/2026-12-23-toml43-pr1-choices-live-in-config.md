@@ -12,8 +12,9 @@ What changed (ADR-049, amendment of 23 Dec):
 - The conformance run proves what the files give, with and without the keys,
   on a start, a resume, `/new` and `--profile`, and fails a background run's
   warning.
-- The rights cases delete their Codex homes (about 8,600 files each) in a
-  process of their own, so tidying no longer runs past its time.
+- The rights cases turn Codex's plugin sync off in their test homes (each held
+  about 8,600 files, and tidying them ran past its hook's time on Windows) and
+  delete each home in a process of its own.
 
 Left open: a session whose choice differs from the files keeps `-c` (no tab
 file: a profile does not carry it safely); sessions where Codex asks the user

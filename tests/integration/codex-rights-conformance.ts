@@ -143,9 +143,9 @@ function launchArgs(l: Launch, version: string): string[] {
   return l.resume ? ['resume', l.resume, ...words, ...flags, ...own] : [...flags, ...own]
 }
 
-/** A case's folder, deleted by a process of its own: a Codex home can hold
- *  thousands of files, and a delete in this process, every path of it checked
- *  by the test home guard, holds its loop. */
+/** A case's folder, deleted by a process of its own: a delete in this
+ *  process, every path of it checked by the test home guard, holds its loop
+ *  for as long as the folder is big. */
 function removeApart(base: string): Promise<void> {
   return new Promise<void>((done) => {
     const child = spawnProcess(process.execPath, ['-e', 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true, maxRetries: 0 })', base], { stdio: 'ignore', windowsHide: true })
@@ -248,10 +248,10 @@ export function describeCodexRights(suite: RightsSuite): void {
     // a slow delete goes on by itself, outside this process (removeApart).
     afterEach(async () => {
       const gone = bases.splice(0).map((base) => {
-        let entries = 0
-        try { entries = fs.readdirSync(base, { recursive: true }).length } catch { /* gone already */ }
+        // A plugin clone in a home is thousands of files (config() turns it off); never listed here, which would hold the loop.
+        const clone = fs.existsSync(path.join(base, 'codex', '.tmp', 'plugins'))
         const from = Date.now()
-        return removeApart(base).then(() => { note(`rights tidy: ${entries} entries deleted in ${Date.now() - from} ms`) })
+        return removeApart(base).then(() => { note(`rights tidy: deleted in ${Date.now() - from} ms, plugin clone ${clone ? 'yes' : 'no'}`) })
       })
       await Promise.race([Promise.all(gone), sleep(5_000)])
     })
@@ -281,6 +281,8 @@ export function describeCodexRights(suite: RightsSuite): void {
           const server = path.resolve(__dirname, '../../helper/probes/p20-tool-server.cjs')
           fs.writeFileSync(path.join(dirs.codex, 'config.toml'), [
             'model = "gpt-5.5"', 'model_provider = "p11probe"', 'check_for_update_on_startup = false', ...top, '',
+            // No plugin sync: a home would clone openai/plugins (thousands of files) at its start, and no case needs one.
+            '[features]', 'plugins = false', '',
             // The offer of a newer model is marked as seen: it can come up after the composer is ready (CI run 51346224860).
             '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
             '[model_providers.p11probe]', 'name = "rights stand-in"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "RIGHTS_STAND_IN_KEY"',
