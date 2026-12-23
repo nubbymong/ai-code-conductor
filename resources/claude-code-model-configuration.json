@@ -11,8 +11,10 @@
     "Model status table as above, set fetchedAt to today, then run node scripts/release-gate.mjs and add any new",
     "model to resources/model-registry.json models until the check passes. The picker rows are DERIVED from",
     "models (alias rows first, then a pinned row per version under its family), so a new version needs no",
-    "dropdown edit: dropdown is alias rows only. A registry entry kept on purpose after the page dropped it",
-    "carries articleExempt. The release gate warns when fetchedAt is more than 90 days old; keep it honest."
+    "dropdown edit: dropdown is alias rows only. When the page retires a model the app still offers, the",
+    "maintainer decides: one that leaves the picker keeps its entry with pickable false; only one kept in the",
+    "picker by that decision carries articleExempt (docs/versioning.md step 3).",
+    "The release gate warns when fetchedAt is more than 90 days old; keep it honest."
   ],
   "source": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
   "fetchedAt": "2026-12-23",
