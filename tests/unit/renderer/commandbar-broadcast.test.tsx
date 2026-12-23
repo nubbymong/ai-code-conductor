@@ -1297,3 +1297,89 @@ describe('a text that waits for a session\'s turn to end', () => {
     expect(usePasteHintStore.getState().notices['s-3']!.action!.label).toBe('Send again')
   })
 })
+
+// #880: a broadcast told its misses only in the tab it was pressed in, after the
+// last session had answered. Whoever looked at the tab that got nothing saw
+// nothing there. Each such tab now says it as a single press does.
+describe('a session that got nothing says so in its own tab (#880)', () => {
+  const at = (id: string) => usePasteHintStore.getState().notices[id]
+  const sendToAll = async () => { await press('Review all'); await click('broadcast-chooser-send') }
+  const pressAction = async (id: string) => { await act(async () => { at(id)!.action!.run(); await settle(); await settle() }) }
+  afterEach(() => {
+    vi.useRealTimers()
+    submitPrompt.mockImplementation(async ({ sessionId }: { sessionId: string; text: string }) => ANSWERS[sessionId] ?? { outcome: 'sent' })
+  })
+
+  it('in the words of a single press, with Send again for that session alone, which the first tab then counts', async () => {
+    COMMANDS = [BROADCAST]
+    ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'prompt-on-screen' } }
+    render()
+    await sendToAll()
+    expect(at('s-2')).toMatchObject({ text: 'A question is open: answer it first', tone: 'needs', ms: null, copy: 'review the open diff' })
+    expect(at('s-2')!.action!.label).toBe('Send again')
+    expect(at('s-3')).toBeUndefined()
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 1 session' })
+    ANSWERS = {}
+    submitPrompt.mockClear()
+    await pressAction('s-2')
+    expect(sentTo()).toEqual([{ sessionId: 's-2', text: 'review the open diff' }])
+    expect(at('s-2')).toMatchObject({ text: 'Prompt sent', tone: 'ok' })
+    expect(at('s-1')).toMatchObject({ text: 'Sent to 3 sessions' })
+    expect(focusEvents.at(-1)).toEqual({ sessionId: 's-2' })
+  })
+
+  it('Send again from the first tab clears what each missed tab says', async () => {
+    COMMANDS = [BROADCAST]
+    ANSWERS = { 's-2': { outcome: 'not-sent', reason: 'busy-timeout' } }
+    render()
+    await sendToAll()
+    expect(at('s-2')).toMatchObject({ text: 'Not sent: session busy' })
+    ANSWERS = {}
+    await pressAction('s-1')
+    expect(at('s-2')).toMatchObject({ text: 'Prompt sent' })
+    expect(at('s-1')).toMatchObject({ text: 'Sent to 3 sessions' })
+  })
+
+  it('the pressed tab keeps its count alone; a miss nothing can change offers no Send again', async () => {
+    COMMANDS = [BROADCAST]
+    ANSWERS = { 's-1': { outcome: 'not-sent', reason: 'prompt-on-screen' }, 's-2': { outcome: 'not-sent', reason: 'refused-text' } }
+    render()
+    await sendToAll()
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 2 sessions' })
+    expect(at('s-2')).toMatchObject({ text: 'Not sent: text refused', tone: 'needs' })
+    expect(at('s-2')!.action).toBeUndefined()
+  })
+
+  it('a session whose text waits says so in its own tab, then that it went', async () => {
+    COMMANDS = [BROADCAST]
+    let go: (r: unknown) => void = () => {}
+    submitPrompt.mockImplementation(async (args: { sessionId: string }, ...more: unknown[]) => {
+      if (args.sessionId !== 's-3') return { outcome: 'sent' }
+      ;(more[0] as (() => void) | undefined)?.()
+      return new Promise((resolve) => { go = resolve })
+    })
+    render()
+    await sendToAll()
+    expect(at('s-3')).toMatchObject({ text: 'Waiting for Codex', ms: null })
+    await act(async () => { go({ outcome: 'sent' }); await settle() })
+    expect(at('s-3')).toMatchObject({ text: 'Prompt sent' })
+  })
+
+  it('one of seven misses, another tab opened and closed in between: the first tab still says so long after', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    COMMANDS = [BROADCAST]
+    const extra = ['s-4', 's-5', 's-6', 's-7'].map((id) => ({ ...OPEN[0], id, label: id }))
+    SESSIONS = [...OPEN.slice(0, 3), ...extra]
+    ANSWERS = { 's-5': { outcome: 'not-sent', reason: 'refused-text' } }
+    render()
+    await sendToAll()
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 1 session' })
+    SESSIONS = [...SESSIONS, { ...OPEN[0], id: 's-8' }]
+    render()
+    SESSIONS = SESSIONS.slice(0, -1)
+    render()
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+    expect(at('s-1')).toMatchObject({ text: 'Not delivered to 1 session' })
+    expect(at('s-5')).toMatchObject({ text: 'Not sent: text refused' })
+  })
+})
