@@ -570,7 +570,7 @@ export async function findInLoginShell(
 
 /** How long a program a login shell did not have is not looked for again the
  *  costly way: the CLI check's interactive question (it repeats every 30 s),
- *  and the resume list's whole look for node (at every Codex start). */
+ *  and the resume list's whole look for node (before a session starts). */
 export const LOGIN_SHELL_MISS_KEPT_MS = 5 * 60_000
 
 /** Where `program` is for the login shell `shell`, of any family: `file`, or
