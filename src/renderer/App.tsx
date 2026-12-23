@@ -1282,9 +1282,10 @@ export default function App() {
               const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)
               // A terminal the pane in front covers, whose view waits for a size
               // to start in (a Restart pressed there): laid out behind that pane,
-              // invisible, so it starts at once (terminal/coveredPane.ts). A tab
-              // that starts now lays its session terminal out behind a partner too.
-              const mainStartsBehind = startsNow || (altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true)
+              // invisible, so it starts at once (terminal/coveredPane.ts). One that
+              // was asked to start now is laid out behind a partner terminal too,
+              // whether its tab is shown or not.
+              const mainStartsBehind = sizeWaits[session.id] === true && (startNow[session.id] === true || (altPaneShowing && !isShowingPartner))
               const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               return (
                 <div
