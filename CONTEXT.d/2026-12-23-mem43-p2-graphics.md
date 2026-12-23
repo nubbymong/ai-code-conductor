@@ -25,7 +25,8 @@
 - Confirmed cause: `@xterm/addon-webgl` 0.19.0's dispose takes its canvases out
   of the terminal and never loses the WebGL context, so a tab that was left, and
   the earlier lines after they close, kept their context (and on the Windows
-  runner about 35 MB in the graphics process each) until a collection.
+  runner, in the graphics process, about 35 MB of working set, 15 MB of private
+  bytes, each) until a collection.
 - The change, in `terminalWebgl.ts`'s handle (the terminal on screen and the
   earlier lines both use it): after the addon's own dispose, each canvas it took
   out of `.xterm-screen` loses its context (WEBGL_lose_context) and becomes
