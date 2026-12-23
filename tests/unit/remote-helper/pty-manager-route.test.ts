@@ -1228,7 +1228,9 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     expect(box.placed).toBe(true)
     killPty(id)
     await until(() => holder.ended)
-    await until(() => box.removed)
+    // The log line is what says the removal is done: the host's `remove` answer comes before its ssh has closed, so a wait on
+    // the answer can look for the line before it is written.
+    await until(() => logs.some((l) => l.includes('removed the session helper\'s folder from container dev-box')))
     const after = ssh.scripts().slice(ssh.scripts().lastIndexOf('bridge'))
     expect(after.slice(-2)).toEqual(['list', 'remove'])
     expect(box.placed).toBe(false)
