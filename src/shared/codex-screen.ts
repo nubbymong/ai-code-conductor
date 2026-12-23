@@ -1131,20 +1131,6 @@ export function codexFooterReading(lines: ScreenLine[] | null | undefined, model
   }
 }
 
-/** #853: whether a row under the composer says Codex is in its Plan mode: at
- *  the right of the footer, or of the row under it (0.179.0), or in the queue
- *  hint that stands in the footer's place. A question with choices can come up
- *  in a turn of that mode. */
-export function codexPlanModeUnderComposer(lines: ScreenLine[] | null | undefined): boolean {
-  if (!lines || lines.length === 0) return false
-  const shown = shownRows(lines)
-  const i = composerIndex(shown)
-  if (i < 0) return false
-  return shown.slice(i + 1).some((l) => (QUEUE_FOOTER_RE.test(l.text)
-    ? l.text.includes(`${MIDDLE_DOT} Plan mode`)
-    : planModeIn(l, ANY_FOOTER_RE.test(l.text) ? FOOTER_RIGHT_MARGIN : UNDER_FOOTER_RIGHT_MARGIN)))
-}
-
 /**
  * WP2 PR 4, P4.3 (section 10 question 6, default A): the text Codex's prompt
  * keeps, and how many characters it would have dropped. Codex's composer
