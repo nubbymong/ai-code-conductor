@@ -238,3 +238,27 @@ describe('#880: a list is not a prompt to the readers that confirm', () => {
     expect(codexComposerDraft(list)).toBeNull()
   })
 })
+
+// With no footer under it, a draft goes on past its blank lines: what the user
+// typed is drawn bright, what Codex writes under the prompt is dim.
+describe('#880: a draft with blank lines and no footer', () => {
+  const dim = (text: string): ScreenLine => ({ text, typed: '', width: WIDTH, end: text.length })
+  const HINT = dim('  ? for shortcuts')
+  const top = [line(''), line('  >_ OpenAI Codex (v0.179.0)'), line(''), line('\u2022 p11 ok'), line('')]
+
+  it.each<[string, ScreenLine[]]>([
+    ['the first line empty', [line(GLYPH), line(''), line('  my words')]],
+    ['the first two empty', [line(GLYPH), line(''), line(''), line('  my words')]],
+    ['a line, a blank one, then more', [line(`${GLYPH} my`), line(''), line('  words')]],
+  ])('%s: the text is read, not an empty prompt', (_name, composer) => {
+    const lines = [...top, ...composer, line(''), HINT]
+    expect(codexComposerDraft(lines)?.replace(/^my/, 'my')).toBe('mywords')
+    expect(readCodexScreen(lines).text).not.toBe('')
+  })
+
+  it('an empty prompt over a row Codex writes there stays empty', () => {
+    const lines = [...top, placeholder(), line(''), dim('  ~/demo'), line('')]
+    expect(codexComposerDraft(lines)).toBe('')
+    expect(readCodexScreen(lines)).toMatchObject({ screen: 'ready', text: '' })
+  })
+})
