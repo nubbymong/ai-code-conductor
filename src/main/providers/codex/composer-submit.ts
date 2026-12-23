@@ -635,13 +635,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const models = deps.models ?? null
   const log = (msg: string, tag?: string): void => { try { deps.log?.(msg, tag) } catch { /* a log line never breaks the rule */ } }
   const userKeys = (): number => { try { return deps.userKeys?.() ?? 0 } catch { return 0 } }
-  const asking = (): boolean => {
-    try { return deps.asking?.() === true } catch { return false }
-  }
-  const askingOver = (shot: Shot): boolean => asking() && codexComposerWithoutFooter(shot.lines, models)
+  const asking = (): boolean => { try { return deps.asking?.() === true } catch { return false } }
   const stood = startOverClock(deps.now, models)
-  const drawn = codexFootedReads(models)
-  const stateOf = (shot: Shot, turns = false): Ready => askingOver(shot) ? 'blocked' : readyState(shot, models, turns, stood(shot.lines))
+  const footed = codexFootedReads(models)
+  const stateOf = (shot: Shot, turns = false): Ready => asking() && codexComposerWithoutFooter(shot.lines, models) ? 'blocked' : readyState(shot, models, turns, stood(shot.lines))
   /** #880: no prompt box to read after the text, with no question and no list
    *  on screen and no key of the user's since: the Enter goes all the same. */
   const unread = (shot: Shot | null, keys: number): boolean => !!shot?.lines
@@ -686,7 +683,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     let title: string | null = null
     try { title = deps.readTitle?.() ?? null } catch { title = null }
-    try { return { lines: drawn(afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), asking()), title } } catch { return { lines: null, title } }
+    try { return { lines: footed(afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), asking()), title } } catch { return { lines: null, title } }
   }
 
   // The caller's own say: still wanted (asked before each poll of the ready

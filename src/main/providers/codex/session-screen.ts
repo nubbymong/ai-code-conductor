@@ -294,7 +294,9 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const source: ScreenSource = remote ? { kind: 'holder', read: remote.read } : typeof opts.held === 'function' ? { kind: 'first-byte', held: opts.held } : openPane(cols, rows)
   if (remote) logInfo(`[codex-screen] ${sessionId}: on another machine through the session helper, so its composer rule reads the holder's screen there, by the stricter check`)
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: { ...turnFacts(remote), startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  // #853: Codex on Windows reads a paste as keys; another machine says whether it is Windows.
+  const textReadsAsKeys = remote ? remote.system === 'windows' : process.platform === 'win32'
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), turn: { textReadsAsKeys, startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
   tellRun(sessionId, true)
 }
 
@@ -310,11 +312,6 @@ export interface RemoteScreen {
    *  window, through its opener); absent: nowhere, and no watch. Told the
    *  state only: never Codex's words. */
   sandbox?: (state: SessionSandboxState | null) => void
-}
-
-/** #853: Codex on Windows reads a paste as keys; another machine says whether it is Windows. */
-function turnFacts(remote: RemoteScreen | undefined): RunScreen['turn'] {
-  return { textReadsAsKeys: remote ? remote.system === 'windows' : process.platform === 'win32' }
 }
 
 /** The models a run's footer must name: a run on another machine's, where
@@ -740,10 +737,11 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     }
     let title: string | null = null
     try { title = deps.readTitle?.() ?? null } catch { title = null }
-    try { return { lines: drawn(deps.readScreen()), title } } catch { return { lines: null, title } }
+    try { return { lines: footed(deps.readScreen()), title } } catch { return { lines: null, title } }
   }
   const stood = startOverClock(deps.now, models)
-  const drawn = codexFootedReads(models)
+  const footed = codexFootedReads(models)
+  const draftIn = ({ lines }: ImageShot): string | null => { try { return codexComposerDraft(lines, models) } catch { return null } }
   const state = ({ lines, title }: ImageShot): 'ready' | 'blocked' | 'waiting' => {
     const shown = readCodexScreen(lines, models, { title, startOver: stood(lines), working: true })
     // One of Codex's lists takes the keys, as a question does.
@@ -761,10 +759,8 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     for (;;) {
       if (!deps.live()) return { outcome: 'session-gone' }
       let shot = await read()
-      if (state(shot) === 'waiting' && readCodexScreen(shot.lines, models).screen === 'starting') {
-        startBy ??= deps.now() + CODEX_START_WAIT_MS
-        waitUntil = Math.max(waitUntil, startBy)
-      }
+      // A Codex that is still starting is waited for longer, from the first read that shows it.
+      if (state(shot) === 'waiting' && readCodexScreen(shot.lines, models).screen === 'starting') waitUntil = Math.max(waitUntil, startBy ??= deps.now() + CODEX_START_WAIT_MS)
       if (state(shot) === 'ready') {
         await deps.sleep(SUBMIT_READY_SECOND_READ_MS)
         if (!deps.live()) return { outcome: 'session-gone' }
@@ -780,10 +776,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     }
   } else {
     if (!deps.live()) return { outcome: 'session-gone' }
-    const shot = await read()
-    let draft: string | null = null
-    try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
-    before = draftPlaceholders(draft)
+    before = draftPlaceholders(draftIn(await read()))
   }
 
   // 2. The key, in one write. Lane MACP41: on a tab on another machine, pressed through the picture's
@@ -811,17 +804,12 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
     if (sentence !== null) {
       placeholder = codexImagePlaceholderShown(shot.lines, models)
       if (placeholder) break
-    } else {
-      let draft: string | null = null
-      try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
-      if (draftPlaceholders(draft) > before) return { outcome: 'placeholder' }
-    }
+    } else if (draftPlaceholders(draftIn(shot)) > before) return { outcome: 'placeholder' }
     if (deps.now() >= keyAt + Math.max(0, opts.placeholderWaitMs)) {
       // #880: nothing is said unless the picture is known not to have arrived: the composer is read and holds
       // no new one. With no composer to read (Codex's transcript view, say) or one with a picture in other words
       // beside it, it may be there.
-      let draft: string | null = null
-      try { draft = codexComposerDraft(shot.lines, models) } catch { draft = null }
+      const draft = draftIn(shot)
       if (draft !== null && draftPlaceholders(draft) <= before) return { outcome: 'no-placeholder' }
       try { deps.log?.(`the wait for the picture ended with no composer to tell by; ${sentence === null ? 'nothing said' : 'the sentence was not sent'}`) } catch { /* a log line never breaks the rule */ }
       return { outcome: sentence === null ? 'placeholder' : 'sentence-not-sent' }
