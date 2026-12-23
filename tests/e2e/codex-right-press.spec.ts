@@ -173,6 +173,8 @@ test('where Codex copies and pastes, a plain right click that copied or that it 
   const own = await ownScrollRows(sid)
   console.log(`[codex-wheel] one notch: ${reports} report(s) to Codex, ${own} row(s) of the terminal's own scroll`)
   expect(own, 'the terminal scrolled').toBeGreaterThan(1)
+  // One report is what xterm sends by itself, and it would pass the tolerance below when the own scroll is 2 rows.
+  expect(reports, 'more than the one report xterm sends by itself').toBeGreaterThan(1)
   expect(Math.abs(reports - own), `${reports} report(s) against ${own} row(s)`).toBeLessThanOrEqual(1)
 })
 
