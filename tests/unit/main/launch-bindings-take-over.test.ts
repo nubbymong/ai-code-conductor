@@ -291,7 +291,7 @@ let kept: KeptPty | null
 /** Each take-over the stand-in helper was asked for. */
 let asked: Array<{ sessionId: string; provider: string; size: { cols: number; rows: number }; account?: string | null }>
 
-function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: { account?: string | null; hookFolder?: string | null; at?: number; hooks?: 'holder'; afterCrash?: true; conversation?: null; run?: { since: number; full?: true } } = {}): void {
+function keepFor(sessionId: string, folder: string | null = LAUNCH_FOLDER, rec: { account?: string | null; hookFolder?: string | null; at?: number; hooks?: 'holder'; afterCrash?: true; conversation?: null; run?: { since: number; full?: true; version?: string } } = {}): void {
   setKeptTakeOver((sid, provider, size, account) => {
     asked.push({ sessionId: sid, provider, size, account })
     if (sid !== sessionId) return null
@@ -654,6 +654,13 @@ describe('a Codex take-over of a session whose record names no run start', () =>
     start(tab.win)
     expect(h.takenOver).not.toBeNull()
     expect(tab.status()).toEqual([{ sessionId: CODEX_SID, rights: { unknown: true } }])
+  })
+
+  it('a record that names the version its run was started with keeps it for the next take-over', async () => {
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1', run: { since: 5, version: '0.179.0' } })
+    start(recording().win)
+    const dir = await import('../../../src/main/sessions/session-directory')
+    expect((dir.partOf(CODEX_SID)?.part as { rights?: unknown }).rights).toEqual({ since: 5, version: '0.179.0' })
   })
 
   it('a record that names its run start says nothing of the kind, and nor does a launch this app makes', () => {

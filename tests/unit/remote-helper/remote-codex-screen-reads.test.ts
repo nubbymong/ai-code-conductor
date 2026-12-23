@@ -56,8 +56,10 @@ const DOT = String.fromCharCode(0xb7)
 const CTRL_U = String.fromCharCode(0x15)
 
 /** Codex's real run screen, as its package hands it to core. */
+/** The version each open of the screen was told its run started with, read when asked. */
+const started: Array<() => string | null | undefined> = []
 const runScreen = {
-  open: (sessionId, o) => openCodexScreen(sessionId, o),
+  open: (sessionId, o) => { started.push(() => o.startedVersion?.()); openCodexScreen(sessionId, o) },
   feed: (sessionId, data) => feedCodexScreen(sessionId, data),
   resize: (sessionId, cols, rows) => resizeCodexScreen(sessionId, cols, rows),
   close: (sessionId) => closeCodexScreen(sessionId),
@@ -170,6 +172,8 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title']))
+    // The version of the Codex this launch started, as the machine's Check read it.
+    await until('the version', () => started.at(-1)?.() === MACHINE.codex!.version)
     // The run screen reads the holder's screen there.
     const reads = holder.screenReads
     const shot = await readCodexScreenOnce(id)
@@ -199,6 +203,8 @@ describe('a Codex tab on another machine reads its holder\'s screen there to typ
     const second = remoteHelperPty(win, id, { ssh: PERSISTENT, remoteVia: 'helper', ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('attached again', () => holder.attached !== null)
     expect(second.attachedToKept).toBe(true)
+    // What a kept session was started as is not known to this attach.
+    expect(started.at(-1)?.() ?? null).toBeNull()
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title']))
     const reads = holder.screenReads
     expect(await submitCodexText(id, PROMPT, { readyWaitMs: 5_000 })).toEqual({ delivered: true })

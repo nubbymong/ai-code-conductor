@@ -385,20 +385,32 @@ describe('a text that waits for the turn to end', () => {
     expect(s.writes).toEqual([])
   })
 
-  it('a text with a digit or a line break, where Codex reads a paste as keys, waits too', async () => {
-    for (const [text, opts] of [['take 2 of them', {}], ['one line\nand two', { paste: true }]] as const) {
+  const KEYED = [['take 2 of them', {}], ['one line\nand two', { paste: true }], ['a tab\there', { paste: true }]] as const
+
+  // Codex holds back both an approval and a question from 0.174.0; before it, or where the version is not known, such a text waits.
+  it.each([undefined, '0.153.4', '0.173.9'])('a text with a digit, a line break or a tab, where Codex reads a paste as keys and was started as %s, waits too', async (version) => {
+    const older: Partial<ComposerSubmitDeps> = { textReadsAsKeys: true, ...(version ? { startedVersion: () => version } : {}) }
+    for (const [text, opts] of KEYED) {
       const s = codex({ turnEndsAt: 30_000 })
       let first = -1
       const write = s.deps.write
       s.deps.write = (d) => { if (first < 0) first = s.now; write(d) }
-      const result = await take(s, text, opts, { textReadsAsKeys: true })
+      const result = await take(s, text, opts, older)
       expect(result).toEqual({ delivered: true })
       expect(s.sent).toEqual([{ text, inTurn: false }])
       expect(first, 'nothing is written while the turn runs').toBeGreaterThanOrEqual(30_000)
     }
     const plainWords = codex()
-    expect(await take(plainWords, TEXT, {}, { textReadsAsKeys: true })).toEqual({ delivered: true })
+    expect(await take(plainWords, TEXT, {}, older)).toEqual({ delivered: true })
     expect(plainWords.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it.each(['0.174.0', '0.179.0'])('started as %s it goes into the running turn there too, as on the other systems', async (version) => {
+    for (const [text, opts] of KEYED) {
+      const s = codex({ turnEndsAt: 30_000 })
+      expect(await take(s, text, opts, { textReadsAsKeys: true, startedVersion: () => version })).toEqual({ delivered: true })
+      expect(s.sent).toEqual([{ text, inTurn: true }])
+    }
   })
 
   it('a long text goes into the turn too: its Backspace first, the paste once the "/" is gone', async () => {

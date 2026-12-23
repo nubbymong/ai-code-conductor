@@ -212,13 +212,13 @@ describe('the record of a held agent session, from its launch (2.1.3-beta.38)', 
   })
 
   it('when the run began is kept with it, for a take-over\'s reading of its rights; a value that does not read is none (#847)', async () => {
-    facts[OTHER_TAB] = { conversation: OTHER_CONV, account: 'acct-7', hookFolder: null, run: { since: 1790000000000, full: true } }
+    facts[OTHER_TAB] = { conversation: OTHER_CONV, account: 'acct-7', hookFolder: null, run: { since: 1790000000000, full: true, version: '0.179.0' } }
     facts[CLAUDE_TAB] = { conversation: CONV, account: ACCOUNT_A, hookFolder: null, run: { since: -1 } }
     await startedWith(makeManager())
     spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
     spawnAgentPty({ sessionId: OTHER_TAB, kind: OTHER }, SHELL, [], agentOpts())
     await until(() => keptOnDisk().length === 2, 'both records')
-    expect(readKept(otherSid).run).toEqual({ since: 1790000000000, full: true })
+    expect(readKept(otherSid).run).toEqual({ since: 1790000000000, full: true, version: '0.179.0' })
     expect(readKept(claudeSid)).not.toHaveProperty('run')
   })
 
