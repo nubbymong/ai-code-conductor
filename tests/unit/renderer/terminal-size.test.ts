@@ -87,7 +87,11 @@ function terminal(id: string, opts: { state?: Fake['state']; cols?: number; rows
   row.appendChild(pane)
   const cell = opts.cell ?? CELL
   const f = { id, pane, renderer: opts.renderer ?? 'webgl', state: opts.state ?? 'shown', cell, held: [] as Array<() => void>, holding: false } as unknown as Fake
-  const draw = (cols: number): void => { screen.style.width = `${f.renderer === 'webgl' ? Math.round(cols * cell * window.devicePixelRatio) / window.devicePixelRatio : cols * cell}px` }
+  const core = { _renderService: { dimensions: { css: { cell: { width: cell, height: ROW } } }, clear() {} } }
+  const draw = (cols: number): void => {
+    const w = core._renderService.dimensions.css.cell.width
+    screen.style.width = `${f.renderer === 'webgl' ? Math.round(cols * w * window.devicePixelRatio) / window.devicePixelRatio : cols * w}px`
+  }
   const term = {
     cols: opts.cols ?? 80,
     rows: opts.rows ?? 24,
@@ -98,7 +102,7 @@ function terminal(id: string, opts: { state?: Fake['state']; cols?: number; rows
       if (!Number.isInteger(cols) || !Number.isInteger(rows)) throw new Error('This API only accepts integers')
       this.cols = cols; this.rows = rows; draw(cols)
     },
-    _core: { _renderService: { dimensions: { css: { cell: { width: cell, height: ROW } } }, clear() {} } },
+    _core: core,
   }
   draw(term.cols)
   const fit = new FitAddon()
@@ -564,5 +568,28 @@ describe('a tab left while its size waits for the parse', () => {
     await vi.advanceTimersByTimeAsync(1000)
     runAllIdle()
     expect(two.term.cols).toBe(cols(1300))
+  })
+})
+
+/** WebGL gone from a terminal for good: xterm draws the DOM renderer's cell, `width` px. */
+function drawsDom(f: Fake, width: number): void {
+  f.renderer = 'dom'
+  f.term._core._renderService.dimensions.css.cell.width = width
+  f.term.resize(f.term.cols, f.term.rows)
+}
+
+describe('a tab shown with another renderer than the one measured', () => {
+  it('fits its own pane: it keeps no columns measured from a tab that dropped to the DOM renderer', async () => {
+    const [one, two] = await twoTabs()
+    drawsDom(one, 9)
+    layout({ width: 1700 })
+    await changed()
+    await vi.advanceTimersByTimeAsync(1000)
+    runAllIdle()
+    expect([one.term.cols, two.term.cols], 'the hidden tab follows the cell measured').toEqual([cols(1700, 9), cols(1700, 9)])
+    showTab(two)
+    await changed()
+    expect(two.term.cols).toBe(cols(1700))
+    expect(sentFor('t2').at(-1)).toEqual(['t2', cols(1700), 27])
   })
 })
