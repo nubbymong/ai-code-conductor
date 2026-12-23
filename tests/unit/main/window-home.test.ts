@@ -58,6 +58,11 @@ class FakeWindow extends EventEmitter {
   wrong = 0
   /** A system that refuses a position: setBounds changes nothing. */
   refuses = false
+  /** How long this system takes over full screen (macOS): until it is done it
+   *  says nothing and takes no place. */
+  slow = 0
+  moving = false
+  asked: boolean | null = null
   sets: Rect[] = []
   isDestroyed(): boolean { return this.destroyed }
   isMaximized(): boolean { return this.maximized }
@@ -67,7 +72,7 @@ class FakeWindow extends EventEmitter {
   getNormalBounds(): Rect { return { ...this.normal } }
   setBounds(b: Rect): void {
     this.sets.push({ ...b })
-    if (this.refuses) return
+    if (this.refuses || (this.slow > 0 && (this.fullScreen || this.moving))) return
     const at = this.wrong > 0 ? (this.wrong--, { ...b, x: b.x + 40 }) : { ...b }
     this.bounds = at
     this.normal = at
@@ -76,7 +81,20 @@ class FakeWindow extends EventEmitter {
   }
   maximize(): void { this.maximized = true; this.emit('maximize'); this.emit('resize') }
   unmaximize(): void { this.maximized = false; this.bounds = { ...this.normal }; this.emit('unmaximize'); this.emit('resize') }
-  setFullScreen(on: boolean): void { this.fullScreen = on; this.emit(on ? 'enter-full-screen' : 'leave-full-screen'); this.emit('resize') }
+  setFullScreen(on: boolean): void {
+    if (this.slow === 0) return this.tellFullScreen(on)
+    if (this.moving) { this.asked = on; return }
+    if (on === this.fullScreen) return
+    this.moving = true
+    setTimeout(() => {
+      this.moving = false
+      this.tellFullScreen(on)
+      const asked = this.asked
+      this.asked = null
+      if (asked !== null) this.setFullScreen(asked)
+    }, this.slow)
+  }
+  tellFullScreen(on: boolean): void { this.fullScreen = on; this.emit(on ? 'enter-full-screen' : 'leave-full-screen'); this.emit('resize') }
   /** The system moves the window itself (a display went). */
   systemMoves(to: Rect): void { this.bounds = { ...to }; this.normal = { ...to }; this.emit('move'); this.emit('resize') }
   /** The user drags it. */
@@ -898,5 +916,52 @@ describe('what is not taken for the user\'s place, or lost', () => {
     w.window.emit('restore')
     await w.run(CHANGE_CAP_MS)
     expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+})
+
+describe('a system that takes its time over full screen (macOS)', () => {
+  /** Full screen on the large screen; that screen goes and the system shows the window, full screen still, on the panel. */
+  async function fullScreenAway(): Promise<World> {
+    const w = await world({ window: { fullScreen: true, slow: 700 } as Partial<FakeWindow> })
+    w.screen.goes()
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    return w
+  }
+
+  it('leaves full screen, is moved once it has, and goes full screen again on its own screen', async () => {
+    const w = await fullScreenAway()
+    const q = w.ask()
+    w.screen.comes()
+    await w.run(QUIET_MS + 300)
+    // Still on the way out of full screen: no place is asked of it yet.
+    expect(w.window.sets).toEqual([])
+    expect(q.done).toBe(false)
+    await w.run(10_000)
+    expect(w.window.sets).toEqual([HOME_BOUNDS])
+    expect(w.window.getNormalBounds()).toEqual(HOME_BOUNDS)
+    expect(w.window.isFullScreen()).toBe(true)
+    expect(q.done).toBe(true)
+  })
+
+  it('a system that never says it left ends the wait at the cap, and a later leaving moves nothing', async () => {
+    const w = await fullScreenAway()
+    w.window.slow = 3_600_000
+    const q = w.ask()
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(q.done).toBe(true)
+    expect(w.window.sets).toEqual([])
+    w.window.tellFullScreen(false)
+    expect(w.window.sets).toEqual([])
+  })
+
+  it('a screen that goes again while it is leaving drops the half made move', async () => {
+    const w = await fullScreenAway()
+    w.screen.comes()
+    await w.run(QUIET_MS + 300)
+    w.screen.goes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.sets).toEqual([])
   })
 })
