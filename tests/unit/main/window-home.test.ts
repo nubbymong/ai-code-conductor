@@ -700,6 +700,23 @@ describe('a change of resolution on the window\'s own screen', () => {
     expect(w.window.sets).toEqual([HOME_BOUNDS])
   })
 
+  const after: Array<[string, (w: World) => void]> = [
+    ['a resize that changes nothing', (w) => { w.window.emit('resize') }],
+    ['an unlock', (w) => { w.power.emit('unlock-screen') }],
+  ]
+  for (const [name, happens] of after) {
+    it(`a window fitted to a smaller screen: ${name} leaves home waiting for the room`, async () => {
+      const w = await world()
+      resolution(w, SMALL, { x: 1929, y: 1, width: 1280, height: 720 })
+      await w.run(3_000)
+      happens(w)
+      await w.run(30_000)
+      resolution(w, LARGE, { x: 1920, y: -8, width: 2560, height: 1448 })
+      await w.run(CHANGE_CAP_MS)
+      expect(w.window.sets).toEqual([HOME_BOUNDS])
+    })
+  }
+
   it('one the system left out of reach is brought inside it', async () => {
     const w = await world()
     resolution(w, SMALL, { x: 3_100, y: 690, width: 1280, height: 720 })
@@ -852,4 +869,34 @@ describe('what the user did after a wake or an unlock stays', () => {
       expect(w.window.getBounds()).toEqual(to)
     })
   }
+})
+
+describe('what is not taken for the user\'s place, or lost', () => {
+  it('a screen that goes after a drag in the same change: where the system then puts the window is not the drag\'s', async () => {
+    const w = await world()
+    w.screen.emit('display-metrics-changed', {}, PANEL, ['bounds'])
+    await w.run(500)
+    w.window.userMoves({ ...HOME_BOUNDS, x: 2300 })
+    await w.run(200)
+    w.screen.goes()
+    w.window.systemMoves(ELSEWHERE)
+    await w.run(CHANGE_CAP_MS)
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
+
+  it('a minimised window still owed its place gets it, shown again while an unlock settles', async () => {
+    const w = await world()
+    await screenOff(w)
+    w.window.minimized = true
+    w.screen.comes()
+    await w.run(CHANGE_CAP_MS)
+    w.power.emit('unlock-screen')
+    await w.run(500)
+    w.window.minimized = false
+    w.window.emit('restore')
+    await w.run(CHANGE_CAP_MS)
+    expect(w.window.getBounds()).toEqual(HOME_BOUNDS)
+  })
 })
