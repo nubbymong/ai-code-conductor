@@ -16,7 +16,8 @@
  * starts at the start of a word, or takes what it reads to the end of its
  * quoted text or line, so it reads a text once; the one that reads over line
  * breaks, a list or an object under a secret's name, stops after LIST_ITEMS
- * items and then takes the rest of the line it began on.
+ * items and then takes the rest of the line it began on, and what it may read in
+ * vain in one text is bounded too (UNCLOSED_MAX).
  */
 import { stripCompleteAnsi } from './ansi-strip'
 import { removeSpoofableText } from '../shared/safe-text'
@@ -73,12 +74,35 @@ const AUTHORIZATION_BARE = new RegExp(
 const LIST_ITEMS = 4096
 const items = (level: string): string =>
   String.raw`(?:(?<${level}>\\+["'])(?:(?!(?<!\\)\k<${level}>)[^\r\n])*(?<!\\)\k<${level}>|"(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|\\+(?![\\"'])|[^\[\]{}"'\\]){0,${LIST_ITEMS}}`
-// The body is read once: a lookahead keeps what it took. No shorter reading of it can end at a closing
-// bracket, so going back through it finds nothing and only costs time.
-const body = (level: string): string => String.raw`(?=(?<${level}Body>${items(level)}))\k<${level}Body>`
-const WHOLE = new RegExp(
-  String.raw`((?:${SECRET_WORD}|authorization)(?:\\*["'])?[ \t]{0,8}[:=][ \t]{0,8})` +
-  String.raw`(?!\[\]|\{\}|\[REDACTED\])(?:\[${body('list')}\]|\{${body('object')}\}|[\[{][^\r\n]*)`, 'gi')
+const WHOLE_NAME = new RegExp(
+  String.raw`(?:${SECRET_WORD}|authorization)(?:\\*["'])?[ \t]{0,8}[:=][ \t]{0,8}(?!\[\]|\{\}|\[REDACTED\])(?=[\[{])`, 'gi')
+const LIST = new RegExp(String.raw`\[${items('level')}(?<closed>\])?`, 'y')
+const OBJECT = new RegExp(String.raw`\{${items('level')}(?<closed>\})?`, 'y')
+/** How much of one text is read behind brackets that are never closed. Each may read over all the next ones, so
+ *  without this the work grows with the square of the text. Past it the rest of the text goes, unread. */
+const UNCLOSED_MAX = 4 * LOG_RECORD_MAX
+
+function wholeLists(text: string): string {
+  let out = ''
+  let done = 0
+  let unclosed = 0
+  WHOLE_NAME.lastIndex = 0
+  while (WHOLE_NAME.exec(text)) {
+    const at = WHOLE_NAME.lastIndex
+    const rule = text[at] === '[' ? LIST : OBJECT
+    rule.lastIndex = at
+    const closed = rule.exec(text)?.groups?.closed
+    let end = rule.lastIndex
+    if (!closed) {
+      unclosed += end - at
+      end = unclosed > UNCLOSED_MAX ? text.length : at + text.slice(at).search(/[\r\n]|$/)
+    }
+    out += text.slice(done, at) + LEFT_OUT
+    WHOLE_NAME.lastIndex = done = end
+  }
+  return out + text.slice(done)
+}
+
 // A cookie header holds several values: everything behind its name goes, to the end of the line.
 const COOKIE = /(cookie[ \t]{0,8}:[ \t]{0,8})(?=[^\r\n"'=]{0,256}=)[^\r\n]+/gi
 const BEARER = /\b(Bearer|Basic)([ \t]{1,8})([A-Za-z0-9._~+/=-]{8,})/gi
@@ -96,8 +120,7 @@ const KEYED = new RegExp(
   String.raw`(?:(\\+["'])((?:(?!(?<!\\)\2)[^\r\n])+)|(")((?:\\.|[^"\\\r\n])+)|(')(${SINGLE_QUOTED})|((?![{\[]|\\+["'])\\*[^\s,;&}"'\\]+(?:["'\\]+[^\s,;&}"'\])\\]+)*))`, 'gi')
 
 function secrets(text: string): string {
-  const shaped = redactTokens(text.replace(PRIVATE_KEY, LEFT_OUT)
-    .replace(WHOLE, `$1${LEFT_OUT}`)
+  const shaped = redactTokens(wholeLists(text.replace(PRIVATE_KEY, LEFT_OUT))
     .replace(AUTHORIZATION_ARGUMENT, `$1$2${LEFT_OUT}`)
     .replace(AUTHORIZATION_QUOTED, (_all, name: string, q1?: string, s1?: string, q2?: string, s2?: string, q3?: string, s3?: string) => `${name}${q1 ?? q2 ?? q3 ?? ''}${s1 ?? s2 ?? s3 ?? ''}${LEFT_OUT}`)
     .replace(AUTHORIZATION_BARE, `$1${LEFT_OUT}`)
@@ -153,10 +176,11 @@ export function cleanLogHead(text: string, max: number): string {
   return cleanLogText(read, 2 * read.length + SPARE).slice(0, max).replace(/[\ud800-\udbff]$/, '')
 }
 
-/** The last `max` characters of a text as the log may hold it. */
+/** The last `max` characters of a text as the log may hold it. The spare part in front goes in any case, also
+ *  where cleaning made the text shorter: what it begins with may have lost its name to the cut. */
 export function cleanLogTail(text: string, max: number): string {
   const read = text.slice(-(max + SPARE))
-  return cleanLogText(read, 2 * read.length + SPARE).slice(-max).replace(/^[\udc00-\udfff]/, '')
+  return cleanLogText(read, 2 * read.length + SPARE).slice(read.length < text.length ? SPARE : 0).slice(-max).replace(/^[\udc00-\udfff]/, '')
 }
 
 /** A command line as the log names it: its options' names, never a value. */

@@ -33,6 +33,7 @@ vi.mock('fs', async () => {
 })
 
 const { logInfo, logWarn, logError } = await import('../../../src/main/debug-logger')
+const { cleanLogTail } = await import('../../../src/main/log-clean')
 const { TokenomicsSupervisor } = await import('../../../src/main/tokenomics/tk-supervisor')
 const { FakeTkWorkerTransport } = await import('../../../src/main/tokenomics/tk-worker-transport')
 
@@ -347,6 +348,33 @@ describe('the size of a record', () => {
   it('a list longer than the list rule reads is still cut to the end of its line', () => {
     logInfo('[t]', `secret: [${'1,'.repeat(5000)}'${made(20, 3)}'] then`)
     for (const piece of piecesOf(made(20, 3))) expect(writes.join('').includes(piece)).toBe(false)
+  })
+
+  // Each start of this shape reads over every one behind it, and none of them is closed.
+  const NEVER_CLOSED = "token:{'\\'\n\\'"
+
+  it('a list over several lines behind a few never closed goes whole', () => {
+    logInfo('[t]', `${NEVER_CLOSED.repeat(20)}\n} secret: [\n'${made(20, 4)}',\n'${made(20, 5)}'\n] and on`)
+    const got = writes.join('')
+    for (const part of [made(20, 4), made(20, 5)]) for (const piece of piecesOf(part)) expect(got.includes(piece)).toBe(false)
+    expect(got).toContain('and on')
+  })
+
+  it('behind more never closed than the bound allows, nothing of the rest stays', () => {
+    logInfo('[t]', `before ${NEVER_CLOSED.repeat(200)}\n} secret: [\n'${made(20, 6)}'\n] and on`)
+    const got = writes.join('')
+    expect(got).toContain('before ')
+    expect(got.includes('and on')).toBe(false)
+    for (const piece of piecesOf(made(20, 6))) expect(got.includes(piece)).toBe(false)
+  })
+
+  it('the tail of a text leaves out its spare part, however short the cleaned text is', () => {
+    const value = made(20, 7)
+    // What is read of each text begins with the value: its name stands before that.
+    const long = [`secret:[${'1'.repeat(4559)}]`, "\\'access_token={'\\'\n".repeat(40)].map((rest) => `password=${`${value}\n${rest}`.padEnd(500 + 4096)}`)
+    for (const text of long) for (const piece of piecesOf(value)) expect(cleanLogTail(text, 500).includes(piece)).toBe(false)
+    expect(cleanLogTail(`${'word '.repeat(2000)}the end`, 500)).toBe(`${'word '.repeat(2000)}the end`.slice(-500))
+    expect(cleanLogTail('a short one', 500)).toBe('a short one')
   })
 
   it('a private key block that the cut goes through leaves nothing of the key', () => {
