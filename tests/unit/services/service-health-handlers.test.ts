@@ -55,6 +55,7 @@ describe('service-health-handlers', () => {
     u.app.mockRejectedValueOnce(new Error('no metrics'))
     const none = await call({}) as AppUsage
     expect([none.main, none.window, none.gpu]).toEqual([{ cpu: null, mem: null }, { cpu: null, mem: null }, { cpu: null, mem: null }])
+    expect(none.started).toBeNull()
   })
 
   it('the machine usage channel takes only a string key of 1 to USAGE_MACHINE_KEY_MAX characters; any other answers empty and reads nothing', async () => {

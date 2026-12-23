@@ -402,6 +402,9 @@ export interface AppUsage {
   main: UsageFigure
   window: UsageFigure
   gpu: UsageFigure
+  /** When the app's main process started, by this computer's clock (ms);
+   *  null where it was not read (2.1.3-beta.43, #850: Up and Started). */
+  started: number | null
 }
 
 /** One session a machine's helper holds. */

@@ -54,7 +54,7 @@ function finite(n: unknown): n is number {
  * hundredths of a percent of one core, memory in bytes; null for a group
  * none of whose processes gave it.
  */
-export function groupAppUsage(first: readonly AppMetric[], second: readonly AppMetric[], dtMs: number, at: number): AppUsage {
+export function groupAppUsage(first: readonly AppMetric[], second: readonly AppMetric[], dtMs: number, at: number, started: number | null = null): AppUsage {
   const out: Record<AppUsageGroup, { cpu: number | null; mem: number | null }> = {
     main: { cpu: null, mem: null },
     window: { cpu: null, mem: null },
@@ -84,7 +84,7 @@ export function groupAppUsage(first: readonly AppMetric[], second: readonly AppM
     if (seen.has(m.pid)) continue
     if (finite(m.memory?.workingSetSize)) add(groupOf(m.type), 'mem', Math.round(m.memory.workingSetSize * 1024))
   }
-  return { at, main: out.main, window: out.window, gpu: out.gpu }
+  return { at, main: out.main, window: out.window, gpu: out.gpu, started: started !== null && finite(started) && started > 0 ? Math.round(started) : null }
 }
 
 export interface AppUsageReaderOptions {
@@ -94,6 +94,9 @@ export interface AppUsageReaderOptions {
   now?: () => number
   /** A monotonic clock (ms), for the time between the readings. */
   clock?: () => number
+  /** When the app's main process started, by this computer's clock (ms); null
+   *  where Electron does not say (process.getCreationTime). */
+  started?: () => number | null
 }
 
 /** A reader of the app's usage: `read()` answers one read; reads asked while
@@ -108,7 +111,7 @@ export function createAppUsageReader(o: AppUsageReaderOptions): { read: () => Pr
     await new Promise<void>((resolve) => { setTimeout(resolve, USAGE_READ_GAP_MS) })
     const second = o.metrics()
     const t2 = clock()
-    return groupAppUsage(first, second, t2 - t1, now())
+    return groupAppUsage(first, second, t2 - t1, now(), o.started?.() ?? null)
   }
   return {
     read: () => {

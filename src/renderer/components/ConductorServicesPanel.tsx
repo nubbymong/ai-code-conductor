@@ -381,7 +381,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   }, [usageReads, toggleRead])
   const readApp = useCallback(() => {
     const api = window.electronAPI
-    openRead(APP_READ, () => api.serviceHealth.appUsage(), (): AppUsage => ({ at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null } }))
+    openRead(APP_READ, () => api.serviceHealth.appUsage(), (): AppUsage => ({ at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null }, started: null }))
   }, [openRead])
   const readMachine = useCallback((key: string) => {
     const api = window.electronAPI

@@ -705,8 +705,18 @@ export interface UsageGroupModel {
   rows: UsageRowModel[]
 }
 
-/** A session a machine's read names: its sidebar name and colour. */
-export interface UsageName { name: string; color?: string }
+/** A session a machine's read names: its sidebar name and colour, and its
+ *  place in the sidebar's list (`rank`; absent: no open tab names it). */
+export interface UsageName { name: string; color?: string; rank?: number }
+
+/** Where a terminal's line stands: its tab's place in the sidebar's list
+ *  (`order`, by tab id), its partner terminal right after it. Undefined where
+ *  no open tab names it. */
+export function terminalRank(id: string, order: ReadonlyMap<string, number>): number | undefined {
+  const tab = parentOfPartnerPtyId(id) ?? id
+  const at = order.get(tab)
+  return at === undefined ? undefined : at * 2 + (tab === id ? 0 : 1)
+}
 
 /** The part of a tab a terminal's name is made of. */
 export interface NamedTab { id: string; label: string; customName?: string }
@@ -790,10 +800,17 @@ export function appUsageGroups(u: AppUsage | null): UsageGroupModel[] {
   }]
 }
 
+/** The sessions' lines in the sidebar's order, those no open tab names last
+ *  (each half in the order it came). */
+function ranked(lines: Array<{ rank?: number; row: UsageRowModel }>): UsageRowModel[] {
+  const at = (x: { rank?: number }) => x.rank ?? Number.MAX_SAFE_INTEGER
+  return lines.sort((a, b) => at(a) - at(b)).map((x) => x.row)
+}
+
 /**
  * A machine's read: the helper (its holders' own processes), then the
  * sessions (their total, then one line each, by the name `nameOf` gives, in
- * the order main read them). `missing` are sessions the app has open there
+ * the sidebar's order). `missing` are sessions the app has open there
  * that no holder answered for (no link): each a line of dashes. `u` null:
  * the read is under way, the two groups with no figure, and the sessions the
  * app already knows there (`known`) each a line with no figure, so the block
@@ -806,18 +823,80 @@ export function machineUsageGroups(
   missing: readonly UsageName[] = [],
   known: readonly UsageName[] = [],
 ): UsageGroupModel[] {
-  const sessions: UsageRowModel[] = []
+  const lines: Array<{ rank?: number; row: UsageRowModel }> = []
   if (u) {
     u.sessions.forEach((s, i) => {
       const n = nameOf(s.session)
-      sessions.push(row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color))
+      lines.push({ rank: n?.rank, row: row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color) })
     })
-    missing.forEach((n, i) => sessions.push(row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color)))
+    missing.forEach((n, i) => lines.push({ rank: n.rank, row: row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color) }))
   } else {
-    known.forEach((n, i) => sessions.push(row(`s${i}`, 'session', n.name, n.name, undefined, n.color)))
+    known.forEach((n, i) => lines.push({ rank: n.rank, row: row(`s${i}`, 'session', n.name, n.name, undefined, n.color) }))
   }
+  const sessions = ranked(lines)
   return [
     { key: 'helper', label: 'Helper', rows: [row('total', 'total', 'Helper', 'The session helper process', u ? u.helper : undefined)] },
     { key: 'sessions', label: 'Sessions', rows: [row('total', 'total', 'Sessions', 'Sessions the helper holds', u ? addUsage(u.sessions) : undefined), ...sessions] },
   ]
+}
+
+// ── One card for each machine (2.1.3-beta.43, #850) ────────────────────────
+//
+// The approved Services v2: a machine's card holds all that runs there, and the
+// head says how everything stands.
+
+/** The services' word as a whole (lib/services-reading.ts worstService's reading, passed in: that file reads this one). */
+export interface ServicesSaid { tone: 'green' | 'amber' | 'red' | 'grey'; word: string | null }
+
+export interface PageStanding {
+  /** How everything stands: a pill's tone and word. */
+  state: ItemState
+  services: number
+  machines: number
+  sessions: number
+}
+
+/** The services' words that need the user; the others they can say are on their way. */
+const SERVICES_NEED: readonly string[] = ['down', 'degraded', 'fallback', 'not answering']
+
+/** How the whole page stands: what needs the user first, then what is on its way; within one of the two a service before
+ *  a card, then the first card on the page. "all running" only when every service and every card is well or off by
+ *  choice. Null before the services are read. `services` is how many rows the page has. */
+export function pageStanding(said: ServicesSaid, services: number, cards: readonly HelperCardModel[]): PageStanding | null {
+  if (services === 0) return null
+  const word = said.word ? said.word.toLowerCase() : null
+  const needs = word !== null && SERVICES_NEED.includes(word)
+  const state: ItemState = (needs ? { tone: 'needs', word } : cards.find((c) => c.state.tone === 'needs')?.state)
+    ?? (word !== null && !needs ? { tone: 'busy', word } : cards.find((c) => c.state.tone === 'busy')?.state)
+    // Grey with rows read: every one is switched off.
+    ?? (said.tone === 'grey' ? { tone: 'off', word: 'off' } : { tone: 'ok', word: 'all running' })
+  return { state, services, machines: cards.length, sessions: cards.reduce((n, c) => n + c.sessions, 0) }
+}
+
+/** What one reading of a card's figures answered: the app's own (this computer's card only) and the machine's. */
+export interface CardRead {
+  app: AppUsage | null
+  machine: MachineUsage | null
+}
+
+/** A card's line: what the machine spends on the app's work. Null: not said (nothing read yet, or a machine with no link,
+ *  whose last figures are old and the line has no time to say so). */
+export interface CardSum { cpu: string | null; mem: string | null; noReport: number }
+
+/** The sum of a card's blocks: the app (this computer), the helper and the sessions. What was not read is left out, and
+ *  the sessions that gave no figure are counted beside it; with the app's own figure not read, this computer's is a dash,
+ *  because without its largest part it would mislead. */
+export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'unreported'>, read: CardRead | null): CardSum {
+  if (!read) return { cpu: null, mem: null, noReport: 0 }
+  // With no link the machine's part of the last reading is old: it stays in its blocks, under their read time.
+  const machine = c.running ? read.machine : null
+  const noReport = c.running ? Math.max(machine?.unread ?? 0, c.unreported) : 0
+  if (c.remote && !machine) return { cpu: null, mem: null, noReport }
+  const app = c.remote ? null : addUsage([read.app?.main, read.app?.window, read.app?.gpu])
+  const total = addUsage([app, machine?.helper, ...(machine?.sessions ?? [])])
+  return {
+    cpu: total.cpu === null || (app && app.cpu === null) ? '-' : cpuText(total.cpu),
+    mem: total.mem === null || (app && app.mem === null) ? '-' : memText(total.mem),
+    noReport,
+  }
 }

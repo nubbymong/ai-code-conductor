@@ -34,14 +34,14 @@ function helperHealth(): HelperHealthCollector {
 /** 2.1.3-beta.36 (lane SVB): the usage readers. Neither runs until asked,
  *  and neither rides the collector above. */
 function usageReaders(): UsageSource {
-  const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics() })
+  const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics(), started: () => process.getCreationTime?.() ?? null })
   const machineReader = createMachineUsageReader({ links: openHolderLinks, log: (line) => logWarn(line) })
   return { app: () => appReader.read(), machine: (key) => machineReader.read(key) }
 }
 
 /** A read that could not be made: every figure not read. */
 function noAppUsage(): AppUsage {
-  return { at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null } }
+  return { at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null }, started: null }
 }
 
 /** The diagnostics IPC. Both channels are answered by the one service registry
