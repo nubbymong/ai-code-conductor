@@ -485,9 +485,10 @@ test.describe('A tab\'s notice is its toast', () => {
     record('machines-lit', { dark: tint })
     expect(tint).not.toBe('rgba(0, 0, 0, 0)')
     await page().mouse.move(5, 5)
-    // The words of the row stand clear of the light's edge.
-    const [edge, words] = [(await lit.boundingBox())!, (await lit.getByTestId('machines-bar-setup-name').boundingBox())!]
-    expect(words.x - edge.x).toBeGreaterThanOrEqual(6)
+    // The words of the row stand clear of the light's edge. Both are read in one look: the bar slides in (gh-panel-in,
+    // 12 px), so two looks would measure the slide with them.
+    const clear = await lit.evaluate((row) => row.querySelector('[data-testid="machines-bar-setup-name"]')!.getBoundingClientRect().x - row.getBoundingClientRect().x)
+    expect(clear).toBeGreaterThanOrEqual(6)
     await whole('tab-toast-machines-page.png')
     await theme('light')
     await whole('tab-toast-machines-page-light.png')
