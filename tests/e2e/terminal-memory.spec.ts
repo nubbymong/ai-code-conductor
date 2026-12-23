@@ -34,11 +34,20 @@
  * off screen follow a second after a width has held.
  *
  * A tab keeps 1,000 lines on screen, and scrolling to its top draws the earlier
- * ones from main's copy. The third test prints 5,000 numbered lines with the
- * program still printing, and reads them back a screen at a time, twice, with
- * the typed arrays before, with and after the earlier lines. The fourth prints
- * past the copy's 2 MiB at eight widths and judges the page's long tasks while
- * the earlier lines are drawn: none over 200 ms.
+ * ones from main's copy: its newest 2 MiB first, the whole copy when that is
+ * scrolled to its top. The third test prints 5,000 numbered lines with the
+ * program still printing, and reads them back a screen at a time, twice: every
+ * line once and in order, the first row on view the same just before and just
+ * after they open, with the typed arrays before, with and after them. The fourth
+ * prints past the copy's 8 MiB at eight widths, every cell its own colour (so a
+ * row is large and the reader is not full), and judges the page's long tasks
+ * while the newest part and then the whole copy are drawn: none over 200 ms,
+ * each counted from the moment main was asked. The fifth leaves a tab and comes
+ * back: the earlier lines are over its terminal at the size it has then, and
+ * none opens for a tab that is not on screen.
+ *
+ * The earlier lines are asked for by Shift+Page Up in the terminal, one press at
+ * a time until main has been asked: a wheel notch moves a few rows only.
  *
  * Widths: the window is set to each size and the page is also laid out at it
  * (a runner's screen can be smaller than the size asked), as other specs do.
@@ -52,6 +61,7 @@ import { test, expect, type CDPSession } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { joinScreens } from './helpers/earlier-lines'
 import { TERMINAL_SCROLLBACK_LINES } from '../../src/shared/terminal-scrollback'
 
 const TERMINALS = 12
@@ -73,13 +83,16 @@ const ALLOWED_SHARE = 0.15
 const PRINTED = TERMINAL_SCROLLBACK_LINES + 500
 /** The tab of the read back, and of its long tasks. */
 const READ_ID = 'memory-e2e-read'
+/** The second tab of the check that leaves it and comes back. */
+const OTHER_ID = 'memory-e2e-other'
 /** Lines printed before the program slows down, and the slow ones after. */
 const READ_LINES = 5_000
 const READ_MORE = 200
-/** The eight widths of the long-task check, and what each prints: together past the copy's 2 MiB. */
+/** The eight widths of the long-task check, and what each prints: together past the copy's 8 MiB, every cell its own
+ *  colour (about 1.2 KB a row), so the whole copy is about 7,000 rows and its newest 2 MiB about 1,700. */
 const WIDTHS = [1280, 1360, 1440, 1520, 1600, 1680, 1760, 1840]
-const BATCH_LINES = 1_700
-const BATCH_CHARS = 180
+const BATCH_LINES = 1_000
+const BATCH_CHARS = 100
 const LONG_TASK_MS = 200
 /** How long a walk is waited for before the build is taken to have no mark. */
 const MARK_WAIT_MS = 30_000
@@ -132,13 +145,16 @@ function streamScript(): string {
   ].join('\n')
 }
 
-/** Prints `count` lines of `chars` characters, then a mark with `tag`. */
+/** Prints `count` lines of `chars` characters, each cell its own colour, then a mark with `tag`. */
 function batchScript(): string {
   return [
     'const count = Number(process.argv[2])',
     'const chars = Number(process.argv[3])',
     "let text = ''",
-    "for (let i = 1; i <= count; i++) text += 'x'.repeat(chars) + String.fromCharCode(10)",
+    "for (let i = 1; i <= count; i++) {",
+    "  for (let c = 0; c < chars; c++) text += String.fromCharCode(27) + '[38;5;' + (16 + ((i + c) % 200)) + 'mx'",
+    "  text += String.fromCharCode(27) + '[39m' + String.fromCharCode(10)",
+    "}",
     "process.stdout.write(text + 'MEM' + 'DONE:' + process.argv[4] + ':END' + String.fromCharCode(10))",
     '',
   ].join('\n')
@@ -442,9 +458,9 @@ test('four restored tabs get one width each, one with a panel open, and showing 
 
 // --- the earlier lines (#848) ---------------------------------------------------
 
-/** One plain terminal whose rows can be read: the DOM renderer. */
-function seedRead(dataDir: string): void {
-  seed(dataDir, [READ_ID])
+/** Plain terminals whose rows can be read (the DOM renderer), the first shown. */
+function seedRead(dataDir: string, ids: string[] = [READ_ID]): void {
+  seed(dataDir, ids)
   const file = path.join(dataDir, 'resources', 'CONFIG', 'settings.json')
   const settings = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(file, JSON.stringify({
@@ -454,13 +470,25 @@ function seedRead(dataDir: string): void {
   }, null, 2))
 }
 
-/** The one tab of a run restored, started, and its output's marks listened for. */
-async function openReadTab(seedExtra: (dir: string) => void): Promise<void> {
+/** Every question main is asked for earlier lines, from here on, with its time. */
+async function recordAsks(): Promise<void> {
+  await ctx!.app.evaluate(({ ipcMain }) => {
+    const all: Array<{ at: number; all: boolean }> = []
+    ;(globalThis as Record<string, unknown>).__asks = all
+    ipcMain.on('pty:earlier', (_e, _id: string, whole?: boolean) => { all.push({ at: Date.now(), all: whole === true }) })
+  })
+}
+
+const asks = (): Promise<Array<{ at: number; all: boolean }>> => ctx!.app.evaluate(() => [...((globalThis as Record<string, unknown>).__asks as Array<{ at: number; all: boolean }>)])
+
+/** The tabs of a run restored, the first started and shown, and its output's marks listened for. */
+async function openReadTab(seedExtra: (dir: string) => void, tabs = 1): Promise<void> {
   await closeIsolatedApp(ctx)
   cdp = null
   ctx = await launchIsolatedApp({ seedExtra })
   const { page } = ctx
   await recordSizes()
+  await recordAsks()
   await setWidth(NARROW_WIDTH)
   await page.evaluate((id) => {
     const w = window as unknown as { electronAPI: { pty: { onData: (id: string, cb: (data: string) => void) => () => void } }; __memoryStarted: boolean; __memoryMarks: string[] }
@@ -480,7 +508,7 @@ async function openReadTab(seedExtra: (dir: string) => void): Promise<void> {
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
   await page.locator('[data-testid="panel-tab-running"]').click()
-  await expect(page.locator('.session-card')).toHaveCount(1, { timeout: 60_000 })
+  await expect(page.locator('.session-card')).toHaveCount(tabs, { timeout: 60_000 })
   await show(READ_ID)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __memoryStarted: boolean }).__memoryStarted), { message: 'the tab has started', timeout: 60_000 }).toBe(true)
 }
@@ -499,13 +527,17 @@ const earlierLines = () => pane().locator('[data-testid="earlier-reader"]')
 /** Two frames drawn: a scroll's rows are on screen. */
 const frames = (): Promise<void> => ctx!.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
 
-/** The wheel up over the terminal until its earlier lines are on view. */
+const wholeLines = () => pane().locator('[data-testid="earlier-reader"][data-earlier="all"]')
+
+/** Shift+Page Up in the terminal, a press at a time until main has been asked for the earlier lines (within 100 lines of
+ *  the terminal's top), then until they are on view. */
 async function openEarlier(): Promise<void> {
-  await pane().locator('.xterm-screen').first().hover()
+  await pane().locator('.xterm-helper-textarea').first().focus()
+  const before = (await asks()).length
   await expect.poll(async () => {
-    if (await earlierLines().count() === 0) await ctx!.page.mouse.wheel(0, -2_000)
+    if (await earlierLines().count() === 0 && (await asks()).length === before) await ctx!.page.keyboard.press('Shift+PageUp')
     return earlierLines().count()
-  }, { message: 'the earlier lines are on view', timeout: 60_000, intervals: [100] }).toBe(1)
+  }, { message: 'the earlier lines are on view', timeout: 60_000, intervals: [50] }).toBe(1)
 }
 
 /** The rows of the earlier lines on view, or of the terminal under them. */
@@ -514,9 +546,18 @@ const rows = (over: boolean): Promise<string[]> => ctx!.page.evaluate(({ id, ove
   const earlier = at?.querySelector('[data-testid="earlier-reader"]') ?? null
   const root = over ? earlier : at
   return Array.from(root?.querySelectorAll('.xterm-rows > div') ?? [])
-    .filter((row) => over || !earlier?.contains(row))
+    .filter((row) => over || !row.closest('[data-earlier]'))
     .map((row) => (row.textContent ?? '').replace(/\u00a0/g, ' ').trim())
 }, { id: READ_ID, over })
+
+/** The first row on view is the same under the earlier lines and in them: they opened where the view was. */
+async function expectSamePlace(what: string): Promise<void> {
+  await frames()
+  const under = await rows(false)
+  const over = await rows(true)
+  expect(under[0], `${what}: premise: a numbered line is at the top of the terminal's view`).toMatch(/^line \d{6}$/)
+  expect(over[0], `${what}: the first row on view`).toBe(under[0])
+}
 
 /** Shift+Page Up or Down, typed in the terminal (the keyboard stays with it). */
 async function shiftPage(key: 'PageUp' | 'PageDown'): Promise<void> {
@@ -525,37 +566,40 @@ async function shiftPage(key: 'PageUp' | 'PageDown'): Promise<void> {
 }
 
 /** Every numbered line from the top of the earlier lines down to the terminal's own end, a screen at a time. */
-async function readThrough(): Promise<number[]> {
+async function readThrough(): Promise<{ seen: number[]; problem: string | null }> {
   await pane().locator('.xterm-helper-textarea').first().focus()
+  // To the top: at the top of the newest part the whole copy takes its place.
   let last = ''
-  for (let i = 0; i < 1_000; i++) {
+  for (let i = 0; i < 2_000; i++) {
     await shiftPage('PageUp')
     const now = (await rows(true)).join('\n')
-    if (now === last) break
+    if (now === last) {
+      if (await earlierLines().getAttribute('data-earlier') === 'all') break
+      await expect(wholeLines(), 'the whole copy takes its place').toHaveCount(1, { timeout: 60_000 })
+      last = ''
+      continue
+    }
     last = now
   }
-  const seen: number[] = []
-  const take = (list: string[]): void => {
-    for (const row of list) {
-      const m = /^line (\d{6})$/.exec(row)
-      if (!m) continue
-      const n = Number(m[1])
-      if (seen.length === 0 || n > seen[seen.length - 1]) seen.push(n)
-    }
-  }
-  for (let i = 0; i < 1_000 && await earlierLines().count() === 1; i++) {
-    take(await rows(true))
+  const numbers = (list: string[]): number[] => list.flatMap((row) => {
+    const m = /^line (\d{6})$/.exec(row)
+    return m ? [Number(m[1])] : []
+  })
+  const joined = joinScreens()
+  for (let i = 0; i < 2_000 && await earlierLines().count() === 1; i++) {
+    joined.add(numbers(await rows(true)))
     await shiftPage('PageDown')
   }
-  take(await rows(false))
-  return seen
+  joined.add(numbers(await rows(false)), true)
+  return joined
 }
 
 /** Every number once, from 1, in order, at least `atLeast` of them. */
-function expectWhole(seen: number[], atLeast: number, what: string): void {
-  expect(seen.length, `${what}: the lines read`).toBeGreaterThanOrEqual(atLeast)
-  const at = seen.findIndex((n, i) => n !== i + 1)
-  expect(at < 0 ? '' : `after ${at === 0 ? 'the start' : seen[at - 1]} came ${seen[at]}`, `${what}: none missing`).toBe('')
+function expectWhole(read: { seen: number[]; problem: string | null }, atLeast: number, what: string): void {
+  expect(read.problem, `${what}: every screen goes on from the one before`).toBeNull()
+  expect(read.seen.length, `${what}: the lines read`).toBeGreaterThanOrEqual(atLeast)
+  const at = read.seen.findIndex((n, i) => n !== i + 1)
+  expect(at < 0 ? '' : `after ${at === 0 ? 'the start' : read.seen[at - 1]} came ${read.seen[at]}`, `${what}: none missing`).toBe('')
 }
 
 test('scrolling to the top draws the earlier lines, every one once and in order, twice over, with the program still printing', async () => {
@@ -566,6 +610,7 @@ test('scrolling to the top draws the earlier lines, every one once and in order,
   const before = await figures('one full terminal, before its earlier lines')
 
   await openEarlier()
+  await expectSamePlace('the first time')
   const withEarlier = await figures('with the earlier lines on view')
   const first = await readThrough()
   expectWhole(first, READ_LINES, 'the first time')
@@ -575,29 +620,105 @@ test('scrolling to the top draws the earlier lines, every one once and in order,
   expect(after - before, 'let go of, their lines are given back').toBeLessThan((withEarlier - before) / 2)
 
   await openEarlier()
+  await expectSamePlace('the second time')
   expectWhole(await readThrough(), READ_LINES, 'the second time')
-  record('earlier lines read', { first: first.length })
+  record('earlier lines read', { first: first.seen.length })
 })
 
-test('the earlier lines of a full copy at eight widths are drawn with no long task over 200 ms', async () => {
-  test.setTimeout(5 * 60_000)
-  await openReadTab((dir) => seed(dir, [READ_ID]))
+test('the newest part and then the whole of a full copy at eight widths are drawn with no long task over 200 ms', async () => {
+  test.setTimeout(8 * 60_000)
+  await openReadTab((dir) => seedRead(dir))
   for (let k = 0; k < WIDTHS.length; k++) {
     await setWidth(WIDTHS[k])
     await noMoreSizes()
     await type(`node batch.js ${BATCH_LINES} ${BATCH_CHARS} ${k + 1}`)
-    await expect.poll(async () => (await marks()).includes(String(k + 1)), { message: `batch ${k + 1} is printed`, timeout: 60_000 }).toBe(true)
+    await expect.poll(async () => (await marks()).includes(String(k + 1)), { message: `batch ${k + 1} is printed`, timeout: 90_000 }).toBe(true)
   }
   record('widths given', widthsOf(await given(), READ_ID))
+  const before = await figures('a full copy, before its earlier lines')
   await ctx!.page.evaluate(() => {
-    const w = window as unknown as { __long: number[] }
+    const w = window as unknown as { __long: Array<[number, number]> }
     w.__long = []
-    new PerformanceObserver((list) => { for (const e of list.getEntries()) w.__long.push(Math.round(e.duration)) }).observe({ entryTypes: ['longtask'] })
+    new PerformanceObserver((list) => { for (const e of list.getEntries()) w.__long.push([Math.round(performance.timeOrigin + e.startTime), Math.round(e.duration)]) }).observe({ entryTypes: ['longtask'] })
   })
-  const asked = Date.now()
+
   await openEarlier()
   await frames()
-  const long = await ctx!.page.evaluate(() => (window as unknown as { __long: number[] }).__long)
-  record('the earlier lines drawn', { ms: Date.now() - asked, longTasks: long })
-  expect(Math.max(0, ...long), 'the longest task while they were drawn').toBeLessThanOrEqual(LONG_TASK_MS)
+  const shownFirst = Date.now()
+  const askedFirst = (await asks())[0].at
+  // Its top: the whole copy is asked for and drawn in its place.
+  await pane().locator('.xterm-helper-textarea').first().focus()
+  await expect.poll(async () => {
+    if (!(await asks()).some((a) => a.all)) for (let i = 0; i < 40; i++) await ctx!.page.keyboard.press('Shift+PageUp')
+    return wholeLines().count()
+  }, { message: 'the whole copy takes the newest part\'s place', timeout: 120_000, intervals: [50] }).toBe(1)
+  const askedAll = (await asks()).find((a) => a.all)!.at
+  const shownAll = Date.now()
+  await frames()
+  const long = await ctx!.page.evaluate(() => (window as unknown as { __long: Array<[number, number]> }).__long)
+  const during = (from: number, to: number): number[] => long.filter(([at]) => at >= from - 50 && at < to).map(([, ms]) => ms)
+  const newest = during(askedFirst, askedAll)
+  const whole = during(askedAll, Number.POSITIVE_INFINITY)
+  record('the newest part drawn', { ms: shownFirst - askedFirst, longTasks: newest })
+  record('the whole copy drawn', { ms: shownAll - askedAll, longTasks: whole })
+  const withWhole = await figures('with the whole copy on view')
+  record('the memory of the whole copy on view', { open: mb(withWhole - before) })
+  expect(Math.max(0, ...newest), 'the longest task while the newest part was drawn').toBeLessThanOrEqual(LONG_TASK_MS)
+  expect(Math.max(0, ...whole), 'the longest task while the whole copy was drawn').toBeLessThanOrEqual(LONG_TASK_MS)
+})
+
+/** The page's own turns taken (its timers, which the drawing of the earlier lines gives way to between steps), so what
+ *  was waiting on them has run. */
+const turns = (count: number): Promise<void> => ctx!.page.evaluate((count) => new Promise<void>((done) => {
+  let left = count
+  const step = (): void => { if (left-- > 0) setTimeout(step, 0); else done() }
+  step()
+}), count)
+const TURNS = 500
+
+/** Whether the earlier lines lie over the tab's terminal, at its size. */
+async function overItsTerminal(): Promise<boolean> {
+  const box = await earlierLines().boundingBox()
+  const live = await pane().locator('.xterm').first().boundingBox()
+  return !!box && !!live && box.width > 0 && (['x', 'y', 'width', 'height'] as const).every((k) => Math.abs(box[k] - live[k]) <= 1)
+}
+
+test('a tab left and shown again has its earlier lines over its terminal, and none opens for a tab not on screen', async () => {
+  test.setTimeout(5 * 60_000)
+  await openReadTab((dir) => seedRead(dir, [READ_ID, OTHER_ID]), 2)
+  await type(`node stream.js ${READ_LINES} 0`)
+  await expect.poll(marks, { message: 'the lines are printed', timeout: 90_000 }).toHaveLength(1)
+
+  // Left with them on view; the window takes another width; shown again.
+  await openEarlier()
+  await show(OTHER_ID)
+  await setWidth(WIDE_WIDTH)
+  await noMoreSizes()
+  await show(READ_ID)
+  await expect.poll(overItsTerminal, { message: 'over its terminal at the size it has now', timeout: 30_000 }).toBe(true)
+  // Down to their end: they are let go of.
+  await pane().locator('.xterm-helper-textarea').first().focus()
+  for (let i = 0; i < 2_000 && await earlierLines().count() === 1; i++) await shiftPage('PageDown')
+  await expect(earlierLines()).toHaveCount(0)
+
+  // Asked for with a mouse button held, and the tab left before it is let go.
+  const screen = (await pane().locator('.xterm-screen').first().boundingBox())!
+  await ctx!.page.mouse.move(screen.x + 40, screen.y + 40)
+  await ctx!.page.mouse.down()
+  const before = (await asks()).length
+  await expect.poll(async () => {
+    if ((await asks()).length === before) await ctx!.page.keyboard.press('Shift+PageUp')
+    return (await asks()).length
+  }, { message: 'main is asked with the button held', timeout: 60_000, intervals: [50] }).toBeGreaterThan(before)
+  await turns(TURNS)
+  await expect(earlierLines(), 'not laid over a drag').toHaveCount(0)
+  // By the card itself, so the button stays held.
+  await ctx!.page.evaluate((id) => (document.querySelector(`[data-session-id="${id}"]`) as HTMLElement).click(), OTHER_ID)
+  await ctx!.page.mouse.up()
+  await turns(TURNS)
+  await show(READ_ID)
+  await frames()
+  await expect(earlierLines(), 'none opened while the tab was not on screen').toHaveCount(0)
+  await openEarlier()
+  await expect.poll(overItsTerminal, { message: 'over its terminal', timeout: 30_000 }).toBe(true)
 })

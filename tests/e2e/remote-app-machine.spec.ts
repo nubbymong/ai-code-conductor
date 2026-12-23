@@ -289,6 +289,7 @@ import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers
 import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept } from './helpers/launch-stall'
+import { joinScreens } from './helpers/earlier-lines'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
@@ -1686,43 +1687,49 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 
     const at = page.locator(`[data-terminal-session="${partner}"]`)
     const earlier = at.locator('[data-testid="earlier-reader"]')
-    await at.locator('.xterm-screen').first().hover()
+    // By Shift+Page Up in the terminal: a wheel notch moves a few rows only.
+    await at.locator('.xterm-helper-textarea').first().focus()
     await expect.poll(async () => {
-      if (await earlier.count() === 0) await page.mouse.wheel(0, -2_000)
+      if (await earlier.count() === 0) await page.keyboard.press('Shift+PageUp')
       return earlier.count()
-    }, { message: 'the earlier lines are on view', timeout: 60_000, intervals: [100] }).toBe(1)
+    }, { message: 'the earlier lines are on view', timeout: 60_000, intervals: [50] }).toBe(1)
 
     const rows = (over: boolean): Promise<string[]> => page.evaluate(({ id, over }) => {
       const pane = document.querySelector(`[data-terminal-session="${id}"]`)
       const reader = pane?.querySelector('[data-testid="earlier-reader"]') ?? null
       return Array.from((over ? reader : pane)?.querySelectorAll('.xterm-rows > div') ?? [])
-        .filter((row) => over || !reader?.contains(row))
+        .filter((row) => over || !row.closest('[data-earlier]'))
         .map((row) => (row.textContent ?? '').replace(/\u00a0/g, ' ').trim())
     }, { id: partner, over })
     const shift = async (key: 'PageUp' | 'PageDown'): Promise<void> => {
       await page.keyboard.press(`Shift+${key}`)
       await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
     }
-    await at.locator('.xterm-helper-textarea').first().focus()
+    // To the top: at the top of the copy's newest part the whole copy takes its place.
     let last = ''
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 800; i++) {
       await shift('PageUp')
       const now = (await rows(true)).join('\n')
-      if (now === last) break
+      if (now === last) {
+        if (await earlier.getAttribute('data-earlier') === 'all') break
+        await expect(at.locator('[data-testid="earlier-reader"][data-earlier="all"]'), 'the whole copy takes its place').toHaveCount(1, { timeout: 60_000 })
+        last = ''
+        continue
+      }
       last = now
     }
-    const seen: number[] = []
-    const take = (list: string[]): void => {
-      for (const row of list) {
-        const m = /^RB-(\d+)$/.exec(row)
-        if (m && (seen.length === 0 || Number(m[1]) > seen[seen.length - 1])) seen.push(Number(m[1]))
-      }
-    }
-    for (let i = 0; i < 400 && await earlier.count() === 1; i++) {
-      take(await rows(true))
+    const numbers = (list: string[]): number[] => list.flatMap((row) => {
+      const m = /^RB-(\d+)$/.exec(row)
+      return m ? [Number(m[1])] : []
+    })
+    const joined = joinScreens()
+    for (let i = 0; i < 800 && await earlier.count() === 1; i++) {
+      joined.add(numbers(await rows(true)))
       await shift('PageDown')
     }
-    take(await rows(false))
+    joined.add(numbers(await rows(false)), true)
+    const seen = joined.seen
+    expect(joined.problem, 'every screen goes on from the one before').toBeNull()
     const gap = seen.findIndex((n, i) => n !== i + 1)
     note('E21', { read: seen.length, first: seen[0] ?? null, last: seen[seen.length - 1] ?? null })
     expect(gap < 0 ? '' : `after ${gap === 0 ? 'the start' : seen[gap - 1]} came ${seen[gap]}`, 'none missing').toBe('')
