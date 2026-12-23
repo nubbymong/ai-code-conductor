@@ -4,24 +4,29 @@
   windows-2025 and macos-15, the built app, 1, 6 and 12 plain terminals, 5
   rounds through the tabs; CI run 51434436712, before the change). Windows draws
   in software there (ANGLE over SwiftShader), macOS on a virtual GPU (ANGLE over
-  Metal); neither is a real graphics card.
+  Metal); neither is a real graphics card. The after columns are the same check
+  on the merged beta.43 build, with the change (CI run 51456088228). Each pair
+  is Windows / macOS; MB is the graphics process's working set.
 
-  | tabs, reading | contexts not lost (Windows / macOS) | graphics process MB (Windows / macOS) |
-  | --- | --- | --- |
-  | 1, any | 1 / 1 | 141 to 166 / 82 to 117 |
-  | 6, 0 rounds | 4 / 5 | 267 / 125 |
-  | 6, after 1 round | 3 / 5 | 229 / 128 |
-  | 6, after 5 rounds | 7 / 5 | 377 / 133 |
-  | 12, 0 rounds | 1 / 3 | 161 / 140 |
-  | 12, after 1 round | 5 / 7 | 299 / 147 |
-  | 12, after 5 rounds | 5 / 2 | 302 / 156 |
-  | 6 and 12, after two forced collections | 1 / 1 | 164 to 169 / 132 to 156 |
-  | earlier lines closed | 2 / 2 (1 after a forced collection) | 178 / 88 |
+  | tabs, reading | contexts not lost, before | MB, before | contexts not lost, after | MB, after |
+  | --- | --- | --- | --- | --- |
+  | 1, any | 1 / 1 | 141 to 166 / 82 to 117 | 1 / 1 | 145 to 171 / 105 to 116 |
+  | 6, 0 rounds | 4 / 5 | 267 / 125 | 1 / 1 | 152 / 120 |
+  | 6, after 1 round | 3 / 5 | 229 / 128 | 1 / 1 | 152 / 122 |
+  | 6, after 5 rounds | 7 / 5 | 377 / 133 | 1 / 1 | 155 / 127 |
+  | 12, 0 rounds | 1 / 3 | 161 / 140 | 1 / 1 | 154 / 134 |
+  | 12, after 1 round | 5 / 7 | 299 / 147 | 1 / 1 | 154 / 142 |
+  | 12, after 5 rounds | 5 / 2 | 302 / 156 | 1 / 1 | 158 / 153 |
+  | 6 and 12, after two forced collections | 1 / 1 | 164 to 169 / 132 to 156 | 1 / 1 | 155 to 158 / 128 to 153 |
+  | earlier lines closed | 2 / 2 (1 after a forced collection) | 178 / 88 | 1 / 1 | 150 / 106 |
 
   Working set; on Windows the private bytes move the same way (12 tabs: 137,
-  200, 209, then 147). Every visit to a tab made a new context. The count did
-  not climb to Chromium's limit of 16: the window's own collections ran in
-  between. No context was ever evicted.
+  200, 209, then 147 before; 123, 125, 133, then 133 after). The window's own
+  process read higher in the after run (12 tabs, Windows private bytes after the
+  forced collections: 235 MB before, 254 MB after); nothing judges it. Before
+  the change every visit to a tab made a new context; the count did not climb to
+  Chromium's limit of 16 (the window's own collections ran in between), and no
+  context was ever evicted.
 - Confirmed cause: `@xterm/addon-webgl` 0.19.0's dispose takes its canvases out
   of the terminal and never loses the WebGL context, so a tab that was left, and
   the earlier lines after they close, kept their context (and on the Windows
