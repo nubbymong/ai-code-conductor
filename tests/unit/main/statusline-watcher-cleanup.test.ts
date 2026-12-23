@@ -79,7 +79,7 @@ describe('a take-over reading its status file', () => {
       return text
     }) as never)
     try {
-      await showKeptStatus('kept-two', win as never)
+      await showKeptStatus('kept-two', win as never, () => true)
     } finally {
       spy.mockRestore()
     }

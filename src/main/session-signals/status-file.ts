@@ -186,8 +186,9 @@ export function removeStatusFile(sessionId: string): void {
 }
 
 /** A kept session's status, as its tab takes it over (#877): what its card showed, or what the CLI wrote since. Nothing when its file holds none.
- *  The file is read once: after a run that did not quit, a take-over must not show again what an update before it wrote. */
-export async function showKeptStatus(sessionId: string, win: BrowserWindow): Promise<void> {
+ *  The file is read once: after a run that did not quit, a take-over must not show again what an update before it wrote. `stillTheirs`: whether the
+ *  process taken over is still the tab's own when the file is read: a Restart meanwhile is a new run, whose card starts empty. */
+export async function showKeptStatus(sessionId: string, win: BrowserWindow, stillTheirs: () => boolean): Promise<void> {
   // Moved aside before it is read, so a status the CLI writes meanwhile is a new file, never one removed unread. The new name is no session's,
   // so the watcher leaves it, and the boot sweep reaps one a run left behind.
   const taken = path.join(getStatusDir(), `${sessionId}.taken.json`)
@@ -197,7 +198,7 @@ export async function showKeptStatus(sessionId: string, win: BrowserWindow): Pro
     await fs.promises.unlink(taken).catch(() => {})
     const read = JSON.parse(text) as Record<string, unknown>
     const data = sanitiseStatusPayload(read)
-    if (data && isOwnSession(data.sessionId, sessionId, 'status file')) showStatusAgain(data, read, win)
+    if (data && stillTheirs() && isOwnSession(data.sessionId, sessionId, 'status file')) showStatusAgain(data, read, win)
   } catch { /* none to show */ }
 }
 
