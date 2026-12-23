@@ -476,9 +476,8 @@ const promptAfterWrite = (): SubmitTextResult => ({ delivered: false, reason: 'p
 /** Codex's paste placeholder as codexComposerDraft reads it (spaces dropped). */
 const PASTED_DRAFT_RE = /^\[PastedContent\d{1,7}chars\]$/
 
-/** A paste placeholder inside codexComposerDraft's reading (spaces dropped),
- *  with the "#2" Codex adds to a second one of the same size. */
-const PASTED_PART_RE = /\[PastedContent(\d{1,7})chars\](?:#\d{1,2})?/
+/** A paste placeholder inside codexComposerDraft's reading (spaces dropped). */
+const PASTED_PART_RE = /\[PastedContent(\d{1,7})chars\]/
 
 /** #885: what a draft that holds paste placeholders is of `text`. Codex can
  *  take one paste in parts: it draws a long part as "[Pasted Content N chars]"
@@ -490,6 +489,11 @@ const PASTED_PART_RE = /\[PastedContent(\d{1,7})chars\](?:#\d{1,2})?/
 function pastedParts(draft: string, text: string): 'whole' | 'part' | null {
   const parts = draft.split(PASTED_PART_RE)
   if (parts.length === 1) return null
+  // Codex numbers the second and later placeholder of one size "#2", "#3" (0.179.0): that number there is its own.
+  for (let i = 3; i < parts.length; i += 2) {
+    const n = parts.filter((p, j) => j % 2 === 1 && j <= i && p === parts[i]).length
+    if (n > 1) parts[i + 1] = parts[i + 1].replace(new RegExp(`^#${n}`), '')
+  }
   // By turns what is drawn (even) and a placeholder's count (odd), as one pattern from the text's start.
   const held = '^' + parts.map((p, i) => i % 2 === 1 ? `\\s*[\\s\\S]{${p}}` : [...p].map((c) => `\\s*${c.replace(/[$()*+.?[\\\]^{|}]/, '\\$&')}`).join('')).join('')
   if (new RegExp(`${held}\\s*$`, 'u').test(text)) return 'whole'
@@ -514,8 +518,6 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
   return own.some((t) => t.replace(/\s+/g, '').includes(draft) || (folded && pastedParts(draft, t) !== null))
 }
 
-/** Codex's paste placeholder anywhere in codexComposerDraft's reading. */
-const PASTED_IN_DRAFT_RE = /\[PastedContent\d{1,7}chars\]/
 
 /** CODEX177 (2.1.3-beta.37): whether a composer holding `draft`
  *  (codexComposerDraft's reading), read after the Enter, still holds this
@@ -525,7 +527,7 @@ const PASTED_IN_DRAFT_RE = /\[PastedContent\d{1,7}chars\]/
 function stillHolds(draft: string, own: readonly string[], folded: boolean): boolean {
   if (draft === '') return false
   if (holdsOnlyOwnText(draft, own, folded)) return true
-  if (folded && PASTED_IN_DRAFT_RE.test(draft)) return true
+  if (folded && PASTED_PART_RE.test(draft)) return true
   return own.some((t) => {
     const whole = t.replace(/\s+/g, '')
     return whole !== '' && draft.includes(whole)
