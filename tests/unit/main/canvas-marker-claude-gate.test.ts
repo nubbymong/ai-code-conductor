@@ -321,6 +321,7 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
     expect(src).toMatch(/const sayNote = \([^)]*\): void => \{[\s\S]{0,200}?IPC\.CANVAS_AGENT_MARKER_WAITING,\s*\{\s*sessionId,\s*line,\s*canvasId,\s*over\s*\}/)
     expect(src).toMatch(/write:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*\{\s*const tell = \(over\?: boolean\): void => sayNote\(sessionId,\s*line,\s*canvasId,\s*over === true\)\s*\n\s*const answer = submitMarker\(sessionId,\s*line,\s*canvasId,\s*tell\)\s*\n\s*if \(answer\) void answer\.then\(\(\) => tell\(true\)\)/)
     expect(src).toMatch(/onWaiting:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*sayNote\(sessionId,\s*line,\s*canvasId,\s*false\)/)
+    expect(src).toMatch(/onOver:\s*\(sessionId,\s*line,\s*canvasId\)\s*=>\s*sayNote\(sessionId,\s*line,\s*canvasId,\s*true\)/)
   })
 
   it('a session with no run takes nothing', async () => {
