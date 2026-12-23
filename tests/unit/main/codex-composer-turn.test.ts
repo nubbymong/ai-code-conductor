@@ -70,7 +70,8 @@ interface Options {
   drawsLong?: (composer: string) => string
 }
 
-const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', `${P} p11 probe hold-line-1 go`].map(plain)
+// With the blank rows a real screen has round a row of the history.
+const HALF: ScreenLine[] = ['  Tip: Use /mcp to list configured MCP tools.', '', `${P} p11 probe hold-line-1 go`, ''].map(plain)
 
 function codex(o: Options = {}) {
   let t = 0
