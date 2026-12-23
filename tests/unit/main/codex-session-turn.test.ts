@@ -189,6 +189,9 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     expect(codex.sent).toEqual(['after the turn'])
     expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
     expect(codex.submitted).toEqual([{ text: 'into the turn', inTurn: true }])
+    // The reply goes on: with the message gone, the note is typed once more and stays.
+    await pause(3_000)
+    expect(codex.sent.filter((w) => w === 'after the turn')).toHaveLength(2)
     codex.endTurn()
     expect(await note).toEqual({ delivered: true })
     expect(codex.submitted.at(-1)).toEqual({ text: 'after the turn', inTurn: false })
@@ -258,6 +261,17 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     codex.endTurn()
     expect(await note).toEqual({ delivered: true })
     expect(codex.submitted).toEqual([{ text: 'after the turn', inTurn: false }])
+  }, 30_000)
+
+  it('a pasted picture gets the prompt at once, and the note goes once the user has sent it', async () => {
+    const codex = fakeCodex({ unseen: true })
+    const { note } = await noteHeld(codex)
+    expect(await soon(screen.submitCodexClipboard(SID, PICTURE, null, { readyWaitMs: 2_000, placeholderWaitMs: 2_000 }))).toEqual({ outcome: 'placeholder' })
+    codex.userSends()
+    await pause(1_200)
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.map((s) => s.text)).toEqual(['[Image #1]', 'after the turn'])
   }, 30_000)
 })
 

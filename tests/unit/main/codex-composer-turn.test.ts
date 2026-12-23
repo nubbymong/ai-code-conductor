@@ -1067,6 +1067,18 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.composer).toBe(`${HELD} x`)
   })
 
+  // What is not held answers within the confirm step's own wait, and no Enter goes when the reply ends.
+  it.each([
+    ['a text that is never taken back, as the clipboard\'s sentence', HELD, { takeBack: false }, [HELD]],
+    ['a command line', '/model gpt-5.5', { command: true }, ['/model gpt-5.5', TAKE_BACK_KEY]],
+  ])('%s is not held for a turn', async (_what, text, opts, writes) => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 20_000, ...opts })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes).toEqual(writes)
+    expect(s.sent).toEqual([])
+    expect(s.now).toBeLessThan(10_000)
+  })
+
   it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000 })
     let interrupted = 0
