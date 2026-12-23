@@ -20,6 +20,7 @@
 //
 // Imports nothing of Electron (index.ts hands in what it reads).
 
+import { parentOfPartnerPtyId } from '../shared/multi-spawn-rule'
 import { logInfo, logWarn } from './debug-logger'
 import { takeMarks, windowStateNow } from './log-marks'
 
@@ -117,7 +118,7 @@ export interface MinuteCounts {
 
 /** The counts from the running terminals' ids: `heard` says a session sent an event, `work` what is at work in them. */
 export function minuteCounts(ids: readonly string[], heard: (id: string) => boolean, work: (ids: readonly string[]) => { agents: number; workflows: number }): MinuteCounts {
-  const sessions = new Set(ids.map((id) => id.replace(/-partner$/, ''))).size
+  const sessions = new Set(ids.map((id) => parentOfPartnerPtyId(id) ?? id)).size
   const terminals = ids.length
   if (!ids.some(heard)) return { sessions, terminals, agents: null, workflows: null }
   const at = work(ids)
