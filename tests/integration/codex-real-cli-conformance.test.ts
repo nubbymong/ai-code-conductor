@@ -131,7 +131,7 @@ import type { HookEvent } from '../../src/shared/hook-types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
-import { CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
@@ -295,13 +295,16 @@ function launchSets(head: readonly string[]): Array<[string, string[]]> {
 /** One run of the real CLI with `args` as a launch gives them: the program
  *  itself, or on Windows the install's launcher script by this Node (the app's
  *  runner takes only plain words, and a hook command is not one), in a fresh
- *  home. `env` adds names to the allowlisted environment. */
-function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string> } = {}): Promise<CodexRunResult> {
+ *  home. `env` adds names to the allowlisted environment; `files` are written into the home first. */
+function runAsLaunch(args: readonly string[], opts: { stdin?: string; env?: Record<string, string>; files?: Record<string, string> } = {}): Promise<CodexRunResult> {
   const file = process.platform === 'win32' ? process.execPath : BIN
   const argv = process.platform === 'win32' ? [path.join(path.dirname(BIN), 'node_modules', '@openai', 'codex', 'bin', 'codex.js'), ...args] : [...args]
-  return withHome((home) => runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
-    env: { ...codexCliEnv(process.env, home, process.platform), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
-  }))
+  return withHome((home) => {
+    for (const [name, text] of Object.entries(opts.files ?? {})) fs.writeFileSync(path.join(home, name), text)
+    return runCodexCli({ file, args: argv, verbatim: false, cwd: path.dirname(BIN) }, {
+      env: { ...codexCliEnv(process.env, home, process.platform), ...opts.env }, timeoutMs: RUN_MS, ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
+    })
+  })
 }
 
 /** The model ids each recorded version's own picker lists (P3.1 fixture for
@@ -949,6 +952,41 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       problems.push(...warningProblems({ version: VERSION, run: line.run, passed }, found, allowed).map((p) => `${line.label}: ${p}`))
     }
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // #879: which of the app's -c keys Codex warns about, that the same value in
+  // the account's config.toml warns of nothing, and what flags the newest
+  // releases have for them. Both lines end before a screen or a prompt, after
+  // the warnings. Asserted from the version that warns: the file's values draw
+  // no warning; the rest is recorded.
+  it('#879: a value in config.toml draws no warning where the same -c key may; the flags there are', async () => {
+    const keys: Array<[string, string, string]> = [
+      ['model_reasoning_effort', 'high', 'model_reasoning_effort = "high"'],
+      ['approvals_reviewer', 'user', 'approvals_reviewer = "user"'],
+      ['web_search', 'disabled', 'web_search = "disabled"'],
+      ['agents.enabled', 'false', '[agents]\nenabled = false'],
+    ]
+    const config = `${keys.slice(0, 3).map((k) => k[2]).join('\n')}\n${keys[3][2]}\n`
+    const runs: Array<{ label: string; args: string[]; env?: Record<string, string> }> = [
+      { label: 'a tab', args: [], env: { TERM: 'xterm-256color' } },
+      { label: 'exec', args: ['exec', '--skip-git-repo-check', '-'] },
+    ]
+    const withKey = (args: readonly string[], k: [string, string, string]): string[] => (args[0] === 'exec' ? ['exec', '-c', `${k[0]}=${k[1]}`, ...args.slice(1)] : ['-c', `${k[0]}=${k[1]}`, ...args])
+    for (const r of runs) {
+      for (const k of keys) {
+        const got = await runAsLaunch(withKey(r.args, k), { stdin: '', env: r.env })
+        note(`#879 ${r.label} with -c ${k[0]}: ${JSON.stringify(warningLines(got.stderr))}`)
+      }
+      const file = await runAsLaunch(r.args, { stdin: '', env: r.env, files: { 'config.toml': config } })
+      note(`#879 ${r.label} with all four in config.toml: ${JSON.stringify(warningLines(file.stderr))}; exit ${file.exitCode}`)
+      const named = warningLines(file.stderr).filter((w) => keys.some((k) => w.includes(k[0])))
+      if (codexVersionAtLeast(VERSION, CODEX_C_WARNING_FROM)) expect(named, PROVE_RED ? WRONG : `${r.label}: ${named.join('; ')}`).toEqual(PROVE_RED ? [WRONG] : [])
+    }
+    for (const sub of [[], ['resume'], ['exec']]) {
+      const help = await runAsLaunch([...sub, '--help'])
+      const lines = help.stdout.split(/\r?\n/).map((l) => l.trim()).filter((l) => /--(effort|approvals-reviewer|web-search|service-tier|subagents|no-subagents|profile)\b/.test(l))
+      note(`#879 codex ${[...sub, '--help'].join(' ')}: ${JSON.stringify(lines)}`)
+    }
   }, CASE_MS)
 
   // CXSB Part 2 reading (reported, not asserted: the app gives no deny

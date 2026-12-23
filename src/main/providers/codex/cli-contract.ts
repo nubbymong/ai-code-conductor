@@ -45,6 +45,10 @@ export const CODEX_HOLDS_QUESTIONS_MIN_VERSION = '0.174.0'
  *  sandbox_uninstall.rs, rust-v0.162.0; absent at rust-v0.160.0). */
 export const CODEX_MXC_MIN_VERSION = '0.162.0'
 
+/** #879: the first release that warns that `-c` is deprecated for a session's effort and approver
+ *  (utils/cli/src/conversation_flag.rs at rust-v0.179.0). */
+export const CODEX_C_WARNING_FROM = '0.179.0'
+
 /** Whether `version` is `min` or later (a prerelease of `min` is earlier). */
 export function codexVersionAtLeast(version: string | null | undefined, min: string): boolean {
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+/.test(version)) return false

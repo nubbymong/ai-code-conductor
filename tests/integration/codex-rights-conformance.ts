@@ -38,7 +38,7 @@ import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
-import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+import { codexVersionAtLeast, CODEX_C_WARNING_FROM } from '../../src/main/providers/codex/cli-contract'
 import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from '../../src/main/providers/codex/rights'
 import { codexModeOf, type CodexMode } from '../../src/renderer/providers/codex/run'
 import { codexStartFolder } from '../../src/main/providers/codex/rollout-lookup'
@@ -117,18 +117,32 @@ interface Launch {
   readonly bare?: boolean
   /** Answer the trust screen with No. */
   readonly refuseTrust?: boolean
+  /** #879: the tab's effort and model. */
+  readonly effort?: NonNullable<CodexOptions['reasoningEffort']>
+  readonly model?: string
+  /** #879: the line without its effort and approver keys, for Codex's own files to give. */
+  readonly unkeyed?: boolean
+  /** Words after the app's own. */
+  readonly words?: readonly string[]
 }
+
+/** The two keys a start may leave to config.toml (#879). */
+const FILE_KEY_RE = /^(model_reasoning_effort|approvals_reviewer)=/
+const withoutFileKeys = (args: readonly string[]): string[] => args.filter((a, i) => !(a === '-c' && FILE_KEY_RE.test(args[i + 1] ?? '')) && !FILE_KEY_RE.test(a))
 
 /** The line the app gives Codex for a launch, by its own builders. A launch
  *  with the app's tools on carries other -c of the app's, so the daemon entry
  *  is given here; a `bare` one takes what the app's rule gives its own flags. */
 function launchArgs(l: Launch, version: string): string[] {
-  const flags = [...codexLeadingFlags({ permissionsPreset: l.preset }, { choice: WIN && l.entry !== false ? 'unelevated' : null }), ...(l.tools ? codexConductorToolFlags() : [])]
+  const leading = codexLeadingFlags({ permissionsPreset: l.preset, reasoningEffort: l.effort, model: l.model }, { choice: WIN && l.entry !== false ? 'unelevated' : null })
+  const flags = [...(l.unkeyed ? withoutFileKeys(leading) : leading), ...(l.tools ? codexConductorToolFlags() : [])]
   flags.push(...(l.bare ? codexDaemonAutoStartOffArgs(flags, undefined, version) : ['-c', CODEX_DAEMON_AUTO_START_OFF]))
   const words = codexResumeRights({ permissionsPreset: l.preset, resumePermissions: l.leaving ? 'standard' : undefined })
-  return l.resume ? ['resume', l.resume, ...words, ...flags] : flags
+  const own = l.words ?? []
+  return l.resume ? ['resume', l.resume, ...words, ...flags, ...own] : [...flags, ...own]
 }
 
+type Turn = { rights: Rights; effort: string | null; id: string | null }
 type Event = { kind: string; run?: string; output?: string; call?: unknown; tools?: string[] }
 
 /** A model endpoint (the Responses API) that answers each turn with one line of
@@ -270,6 +284,16 @@ export function describeCodexRights(suite: RightsSuite): void {
           fs.mkdirSync(path.join(dirs.work, '.codex'), { recursive: true })
           fs.writeFileSync(path.join(dirs.work, '.codex', 'config.toml'), [...lines, ''].join('\n'))
         },
+        /** `<CODEX_HOME>/<name>.config.toml`, what `--profile <name>` adds (#879). */
+        profile(name: string, lines: readonly string[]): void {
+          fs.writeFileSync(path.join(dirs.codex, `${name}.config.toml`), [...lines, ''].join('\n'))
+        },
+        /** What a file of the Codex folder says at its root for the two keys (#879). */
+        saysAt(name: string): string[] {
+          let text = ''
+          try { text = fs.readFileSync(path.join(dirs.codex, name), 'utf8') } catch { return [] }
+          return text.split(/\r?\n/).filter((l) => /^\s*(model_reasoning_effort|approvals_reviewer)\s*=/.test(l)).map((l) => l.trim())
+        },
         toolLog(): string {
           try { return fs.readFileSync(path.join(dirs.tools, 'conductor.jsonl'), 'utf8') } catch { return '' }
         },
@@ -371,7 +395,7 @@ export function describeCodexRights(suite: RightsSuite): void {
         child.write('\r')
       }
       /** One turn: what its turn_context says, and the conversation it is in. */
-      async function turn(): Promise<{ rights: Rights; id: string | null }> {
+      async function turn(): Promise<Turn> {
         expect(await ready(), `no ready composer (exit ${exit}): ${JSON.stringify(await rows())}; the last it wrote: ${JSON.stringify(wrote)}`).toBe(true)
         const before = new Set(contexts(w).keys())
         const run = `t-${++turns}`
@@ -383,7 +407,8 @@ export function describeCodexRights(suite: RightsSuite): void {
         expect(added, `no turn_context written: ${JSON.stringify(await rows())}`).not.toBeNull()
         const last = added![added!.length - 1][1]
         await ready(20_000)
-        return { rights: rightsOf(last.payload), id: conversationIdOf(last.file) }
+        const effort = (last.payload as { effort?: unknown }).effort
+        return { rights: rightsOf(last.payload), effort: typeof effort === 'string' ? effort : null, id: conversationIdOf(last.file) }
       }
       /** /permissions, then the row that `pick` matches, confirmed. */
       async function permissions(pick: RegExp): Promise<void> {
@@ -418,7 +443,7 @@ export function describeCodexRights(suite: RightsSuite): void {
     interface Tui {
       ready(ms?: number): Promise<boolean>
       type(text: string): Promise<void>
-      turn(): Promise<{ rights: Rights; id: string | null }>
+      turn(): Promise<Turn>
       permissions(pick: RegExp): Promise<void>
       rows(): Promise<string[]>
       write(data: string): void
@@ -428,9 +453,9 @@ export function describeCodexRights(suite: RightsSuite): void {
     }
 
     /** A run of one turn, its rights recorded under `label`. */
-    async function oneTurn(w: World, label: string, l: Launch): Promise<{ rights: Rights; id: string | null }> {
+    async function oneTurn(w: World, label: string, l: Launch): Promise<Turn> {
       const got = await session(w, l, (tui) => tui.turn())
-      record({ case: label, args: launchArgs(l, VERSION).filter((a) => a !== '-c'), ...got.rights })
+      record({ case: label, args: launchArgs(l, VERSION).filter((a) => a !== '-c'), ...got.rights, effort: got.effort })
       return got
     }
     /** A first run of one turn, then a resume of its conversation. */
@@ -790,6 +815,89 @@ export function describeCodexRights(suite: RightsSuite): void {
         await changed('/permissions :danger-full-access', 'standard', 'unrestricted')
         await changed('/permissions :workspace', 'unrestricted', 'standard')
       })
+    }, CASE_MS)
+
+    // -- #879: what config.toml gives a session whose line names neither its effort nor its approver ---------------
+    // From the version that warns about those keys on -c (0.179.0), the one the app leaves a key out from.
+    const FILES_FROM = !codexVersionAtLeast(VERSION, CODEX_C_WARNING_FROM)
+    const two = (t: Turn) => ({ reviewer: t.rights.reviewer, effort: t.effort })
+    const said = (reviewer: string, effort: string) => (suite.proveRed ? { reviewer: 'a deliberately wrong expectation', effort } : { reviewer, effort })
+    const LOW_USER = ['model_reasoning_effort = "low"', 'approvals_reviewer = "user"']
+    const HIGH_AUTO = ['model_reasoning_effort = "high"', 'approvals_reviewer = "auto_review"']
+
+    it.skipIf(FILES_FROM)('#879: with neither key on the line the account\'s file gives both, a trusted project\'s outranks it, an untrusted one\'s does not', async () => {
+      const alone = world()
+      alone.config(HIGH_AUTO)
+      expect(two(await oneTurn(alone, 'files: the account alone', { preset: 'standard', unkeyed: true }))).toEqual(said('auto_review', 'high'))
+      const trusted = world()
+      trusted.config(LOW_USER)
+      trusted.projectConfig(HIGH_AUTO)
+      expect(two(await oneTurn(trusted, 'files: a trusted project over the account', { preset: 'standard', unkeyed: true }))).toEqual(said('auto_review', 'high'))
+      expect(two(await oneTurn(trusted, 'files: the app\'s keys over a trusted project', { preset: 'standard', effort: 'low' }))).toEqual(said('user', 'low'))
+      const untrusted = world()
+      untrusted.config(LOW_USER, { trust: 'untrusted' })
+      untrusted.projectConfig(HIGH_AUTO)
+      expect(two(await oneTurn(untrusted, 'files: an untrusted project does not count', { preset: 'standard', unkeyed: true }))).toEqual(said('user', 'low'))
+    }, CASE_MS)
+
+    it.skipIf(FILES_FROM)('#879 resumed: a conversation keeps its own approver and effort over every file; with a model named the file\'s effort counts', async () => {
+      const w = world()
+      w.config(LOW_USER)
+      const a = await oneTurn(w, 'resume, files: first, keyed', { preset: 'approve-for-me', effort: 'high' })
+      expect(two(a)).toEqual(said('auto_review', 'high'))
+      expect(two(await oneTurn(w, 'resume, files: resumed with neither key', { preset: 'standard', unkeyed: true, resume: a.id! }))).toEqual(said('auto_review', 'high'))
+      expect(two(await oneTurn(w, 'resume, files: resumed with a model named', { preset: 'standard', unkeyed: true, model: 'gpt-5.5', resume: a.id! }))).toEqual(said('auto_review', 'low'))
+      expect(two(await oneTurn(w, 'resume, files: resumed with both keys', { preset: 'standard', effort: 'low', resume: a.id! }))).toEqual(said('user', 'low'))
+    }, CASE_MS)
+
+    it.skipIf(FILES_FROM)('#879: /new reads the files again for a key the line left out, and keeps one the line named', async () => {
+      for (const unkeyed of [true, false]) {
+        const w = world()
+        w.config(LOW_USER)
+        await session(w, { preset: 'standard', effort: 'low', unkeyed }, async (tui) => {
+          expect(two(await tui.turn())).toEqual(said('user', 'low'))
+          w.config(HIGH_AUTO)
+          await tui.type('/new')
+          await sleep(2_000)
+          const after = await tui.turn()
+          record({ case: `files changed, then /new, the line ${unkeyed ? 'without' : 'with'} the keys`, ...two(after) })
+          expect(two(after)).toEqual(unkeyed ? said('auto_review', 'high') : said('user', 'low'))
+        })
+      }
+    }, CASE_MS)
+
+    // Recorded, not judged: what Codex saves of a pick, and what a file of a tab's own (--profile) would be.
+    it.skipIf(FILES_FROM)('#879 reading: what a pick of the mode saves, and into which file', async () => {
+      const w = world()
+      w.config(['approvals_reviewer = "user"'])
+      await session(w, { preset: 'standard' }, async (tui) => {
+        await tui.turn()
+        await tui.type('/permissions :approve-for-me')
+        const after = await tui.turn()
+        record({ case: 'a pick of Approve for me: what config.toml holds after it', ...two(after), config: w.saysAt('config.toml') })
+      })
+    }, CASE_MS)
+
+    it.skipIf(FILES_FROM)('#879 reading: a profile file of one tab (--profile)', async () => {
+      const w = world()
+      w.config(LOW_USER)
+      w.profile('ccc-tab-a', HIGH_AUTO)
+      w.profile('ccc-tab-b', LOW_USER)
+      const profile = (name: string) => ['--profile', name]
+      await session(w, { preset: 'standard', unkeyed: true, words: profile('ccc-tab-a') }, async (tui) => {
+        const first = await tui.turn()
+        await tui.type('/permissions :workspace')
+        const after = await tui.turn()
+        record({ case: 'profile: a new conversation, then a pick in it', first: two(first), after: two(after), own: w.saysAt('ccc-tab-a.config.toml'), account: w.saysAt('config.toml'), other: w.saysAt('ccc-tab-b.config.toml') })
+      })
+      w.profile('ccc-tab-a', HIGH_AUTO)
+      w.projectConfig(LOW_USER)
+      record({ case: 'profile: under a trusted project\'s file', ...two(await oneTurn(w, 'profile under a trusted project', { preset: 'standard', unkeyed: true, words: profile('ccc-tab-a') })) })
+      const v = world()
+      v.config(LOW_USER)
+      v.profile('ccc-tab-a', LOW_USER)
+      const made = await oneTurn(v, 'profile resume: first, keyed', { preset: 'approve-for-me', effort: 'high' })
+      record({ case: 'profile: a resume of a conversation with other values than the profile', ...two(await oneTurn(v, 'profile resume', { preset: 'standard', unkeyed: true, words: profile('ccc-tab-a'), resume: made.id! })) })
     }, CASE_MS)
   })
 }
