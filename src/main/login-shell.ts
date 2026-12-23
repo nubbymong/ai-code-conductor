@@ -568,24 +568,34 @@ export async function findInLoginShell(
   return everyFile(second) ? second : { ...first, askedInteractive: true }
 }
 
-/** Where `program` is for the login shell `shell`, of any family, or null. A
- *  sh-family one by findInLoginShell; another by the PATH it builds (fish as
- *  an interactive shell first), then by its own `which` (the last absolute
- *  line), asked only when the PATH question got an answer. Else the first on a
- *  PATH a login shell gave earlier. */
-export async function findProgramForLoginShell(shell: string, env: NodeJS.ProcessEnv, program: string): Promise<string | null> {
+/** How long a program a login shell did not have is not looked for again the
+ *  costly way: the CLI check's interactive question (it repeats every 30 s),
+ *  and the resume list's whole look for node (at every Codex start). */
+export const LOGIN_SHELL_MISS_KEPT_MS = 5 * 60_000
+
+/** Where `program` is for the login shell `shell`, of any family: `file`, or
+ *  null. A sh-family one by findInLoginShell; another by the PATH it builds
+ *  (fish as an interactive shell first), then by its own `which` (the last
+ *  absolute line), asked only when the PATH question got an answer. Else the
+ *  first on a PATH a login shell gave earlier. `answered` false: the shell gave
+ *  no answer, so a null `file` is no miss. */
+export async function findProgramForLoginShell(shell: string, env: NodeJS.ProcessEnv, program: string): Promise<{ file: string | null; answered: boolean }> {
   let file: string | null = null
+  let answered: boolean
   if (isShFamilyShell(shell)) {
-    file = (await findInLoginShell(shell, env, [program])).files[0]
+    const asked = await findInLoginShell(shell, env, [program])
+    file = asked.files[0]
+    answered = asked.status !== 'silent'
   } else {
     const read = await loginShellPathReadAsync(shell, env)
+    answered = read.outcome !== 'silent'
     if (read.outcome === 'path') file = await findOnPosixPathAsync(program, read.path)
-    if (!file && read.outcome !== 'silent') {
+    if (!file && answered) {
       const { status, out } = await runLoginShell(shell, `which ${commandWord(program)}`, env, false, LOGIN_SHELL_PATH_TIMEOUT_MS)
       if (status === 'ok') file = out.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.startsWith('/')).pop() ?? null
     }
   }
-  return file ?? findOnPosixPathAsync(program, keptLoginShellPath() ?? '')
+  return { file: file ?? await findOnPosixPathAsync(program, keptLoginShellPath() ?? ''), answered }
 }
 
 /** The PATH the user's login shell builds, for running `programs`: a shell

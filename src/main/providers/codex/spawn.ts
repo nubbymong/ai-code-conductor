@@ -25,7 +25,7 @@ export { codexWindowsSandboxChoice, codexWindowsSandboxArgs } from './session-fl
 import { logInfo, logWarn } from '../../debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from '../../script-deploy'
 import { checkDeployedScript, scriptFolderRefusal } from '../../script-folders'
-import { defaultLoginShell, findOnPosixPath, findProgramForLoginShell } from '../../login-shell'
+import { defaultLoginShell, findOnPosixPath, findProgramForLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../../login-shell'
 import { oneFileCannotBeRead, pathWalkDeadline, sharedFileLook, type PathWalkDeadline } from '../../windows-programs'
 
 /** The two forms a Codex install puts on PATH on Windows: `listed`, the ones
@@ -214,7 +214,7 @@ export async function resolveCodexBinaryAsync(lookup: CodexBinaryLookupAsync = {
   if ((lookup.platform ?? os.platform()) !== 'win32') {
     try {
       const asked = codexLookupShell(lookup)
-      const file = await findProgramForLoginShell(asked.file, asked.env, 'codex')
+      const { file } = await findProgramForLoginShell(asked.file, asked.env, 'codex')
       const found = file ? { cmd: file, args: [] } : null
       // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
       keptPosixCodex = { key: posixCodexKey(asked), found }
@@ -391,19 +391,22 @@ export function sweepStaleCodexPickFolders(tmp: string = os.tmpdir(), now: numbe
 
 /** macOS and Linux (2.1.3-beta.5): ask the login shell where node is, off the
  *  main thread, and keep the answer for resolveNodeExe. One question at a
- *  time; nothing at all once an answer is kept, and nothing on Windows. A
- *  shell that named no node, or did not answer, leaves resolveNodeExe the
- *  bare name, as before. Never rejects. */
+ *  time; nothing at all once an answer is kept, nor for
+ *  LOGIN_SHELL_MISS_KEPT_MS after the shell answered with no node, and nothing
+ *  on Windows. A shell that named no node, or did not answer, leaves
+ *  resolveNodeExe the bare name, as before. Never rejects. */
 let nodeWarming: Promise<void> | null = null
+let nodeMissAt = -Infinity
 export function warmNodeExeOnPosix(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> } = {}): Promise<void> {
   const platform = lookup.platform ?? os.platform()
-  if (platform === 'win32' || cachedNodeExe) return Promise.resolve()
+  if (platform === 'win32' || cachedNodeExe || Date.now() - nodeMissAt < LOGIN_SHELL_MISS_KEPT_MS) return Promise.resolve()
   if (nodeWarming) return nodeWarming
   const warming: Promise<void> = (async () => {
     const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
     // The same question as for codex (login-shell.ts findProgramForLoginShell).
-    const named = await findProgramForLoginShell(defaultLoginShell(env, platform), env, 'node')
-    if (named) cachedNodeExe = named
+    const { file, answered } = await findProgramForLoginShell(defaultLoginShell(env, platform), env, 'node')
+    if (file) cachedNodeExe = file
+    else if (answered) nodeMissAt = Date.now()
   })().catch(() => { /* no answer */ }).finally(() => { if (nodeWarming === warming) nodeWarming = null })
   nodeWarming = warming
   return warming
@@ -414,6 +417,7 @@ export function __resetNodeExeCache(): void {
   cachedNodeExe = null
   cachedWindowsNodeExe = null
   nodeWarming = null
+  nodeMissAt = -Infinity
   keptPosixCodex = null
 }
 

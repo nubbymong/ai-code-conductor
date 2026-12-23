@@ -10,7 +10,7 @@ import { parseClaudeVersion } from '../sentinel/sentinel-version'
 import { ensureHelpWorkspace, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { getResourcesDirectory } from './setup-handlers'
-import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellWithOwnPath, shFamilyLoginShell } from '../login-shell'
+import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellWithOwnPath, shFamilyLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../login-shell'
 import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claude-cli-probe'
 import { warmPickerNodeOnWindows } from '../spawn-claude-command'
 import { awaitClaudeLaunchWalk } from '../claude-launch-walk'
@@ -22,11 +22,6 @@ import { providerProbeRefusal } from '../provider-launch-gate'
 /** The check's wait for the start's look for Claude Code ended at its bound:
  *  said once for the run, not once per check. */
 let startWaitBoundLogged = false
-
-/** How long the check does not put the interactive question again once it
- *  found no Claude Code: the check runs every 30 s, and an interactive shell
- *  runs the user's .bashrc or .zshrc whole. */
-const INTERACTIVE_AGAIN_MS = 5 * 60_000
 
 export function registerCliHandlers(): void {
   let interactiveMissAt = -Infinity
@@ -113,7 +108,9 @@ export function registerCliHandlers(): void {
           own: !loginShellWithOwnPath(process.env, process.platform),
           timeoutMs: 5000,
           names: loginShellNamesProgram,
-          interactive: !kept && Date.now() - interactiveMissAt >= INTERACTIVE_AGAIN_MS,
+          // Not again soon after a miss: the check repeats, and an interactive
+          // shell runs the user's .bashrc or .zshrc whole.
+          interactive: !kept && Date.now() - interactiveMissAt >= LOGIN_SHELL_MISS_KEPT_MS,
         })
         // An interactive shell's answer is taken only for a file.
         if (asked.interactive || loginShellNamesProgram(asked)) return true
