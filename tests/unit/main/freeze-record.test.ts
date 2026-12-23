@@ -97,7 +97,11 @@ describe('one line per freeze', () => {
     expect(heard).toHaveLength(1)
     const today = R.freezesToday()
     expect(today).toHaveLength(1)
-    expect(today[0]).toMatchObject({ kind: 'main', what: 'ipc session:save; no IPC call had begun before it', short: 'ipc session:save' })
+    // What the window is given of a freeze: when, how long, which kind, and the text Copy report copies. What was in
+    // flight is a line of that text and is not sent a second time.
+    expect(Object.keys(today[0]).sort()).toEqual(['at', 'kind', 'ms', 'report'])
+    expect(today[0].kind).toBe('main')
+    expect(today[0].report).toContain('In flight: ipc session:save; no IPC call had begun before it')
     expect(today[0].report).toMatch(/froze 9\.\d s from /)
     expect(today[0].report).toContain('Stack: fsyncSync (fs:1500) < saveSessionState (index.js:4101)')
     expect(today[0].report).toContain('PoolWatch: the PC itself was slow')
