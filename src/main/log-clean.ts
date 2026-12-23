@@ -176,10 +176,11 @@ export function cleanLogHead(text: string, max: number): string {
   return cleanLogText(read, 2 * read.length + SPARE).slice(0, max).replace(/[\ud800-\udbff]$/, '')
 }
 
-/** The last `max` characters of a text as the log may hold it. */
+/** The last `max` characters of a text as the log may hold it. The spare part in front goes in any case, also
+ *  where cleaning made the text shorter: what it begins with may have lost its name to the cut. */
 export function cleanLogTail(text: string, max: number): string {
   const read = text.slice(-(max + SPARE))
-  return cleanLogText(read, 2 * read.length + SPARE).slice(-max).replace(/^[\udc00-\udfff]/, '')
+  return cleanLogText(read, 2 * read.length + SPARE).slice(read.length < text.length ? SPARE : 0).slice(-max).replace(/^[\udc00-\udfff]/, '')
 }
 
 /** A command line as the log names it: its options' names, never a value. */

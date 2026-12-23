@@ -5,4 +5,5 @@
   never closed is counted over the whole text, and past the bound the rest of the text goes, unread.
 - Why: the CI run of the merge of three lanes had one shape of "a text made to be slow to read" at 533 ms, over the
   test's 500 ms. The test's bound stays as it was; the same shape now takes under a millisecond.
+- `cleanLogTail` always leaves out the spare part it reads in front of the tail, also where cleaning made the text shorter.
 - The review before the release candidate takes this with the rest of the cleaner (ADR-009).
