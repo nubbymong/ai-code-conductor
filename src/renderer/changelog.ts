@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.43',
+    date: '2026-12-23',
+    changes: [
+      { type: 'fix', description: 'When your screens sleep or are unplugged, the window goes back to the screen it was on once that screen returns, where and as you left it. While that screen is still away the window stays where the system put it. Under Linux with Wayland the app cannot place its window, so it stays there.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.42',
     date: '2026-12-23',
     highlights: 'Image paste and Snap into a tab on another machine take one path on every system, a Mac you added included: the picture goes to the machine over the tab\'s own connection, the assistant\'s own paste key is pressed once, and the tab says in a few words when it could not.',
