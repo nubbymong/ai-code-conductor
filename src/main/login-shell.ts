@@ -174,7 +174,7 @@ export function loginShellPathReadAsync(shell: string, env: NodeJS.ProcessEnv, t
   const run = loginShellPathRun(shell, env)
   return new Promise((resolve) => {
     try {
-      execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, windowsHide: true }, (err, stdout) => {
+      execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true }, (err, stdout) => {
         if (err) {
           const e = err as { code?: unknown; killed?: unknown }
           resolve(typeof e.code === 'number' && e.killed !== true ? { outcome: 'none' } : { outcome: 'silent' })
