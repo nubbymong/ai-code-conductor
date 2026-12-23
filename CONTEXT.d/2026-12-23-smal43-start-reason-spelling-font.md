@@ -11,7 +11,8 @@ puts both at the head of the message when a Codex conformance suite's session
 does not start (the Windows sandbox starts too). Only a connection
 that failed tells that event, so a program that ran and ended is never called a
 failed start. A test reads the installed library, so a version that moves the
-reason is noticed.
+reason is noticed. The first-run setup's terminal now says "setup complete" only
+when it ends with code 0; any other end says which code it ended with.
 
 Not changed, on purpose: the library's 5 second wait for its output worker (it
 cannot be set without patching the library, and no sighting has named the
