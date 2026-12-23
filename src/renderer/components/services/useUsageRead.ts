@@ -9,8 +9,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * Nothing polls: no interval, no timeout, no frame callback. The figures shown
  * stay while a new read is under way, and a machine whose link goes keeps what
  * it read last. A read under way when the page closes, or when its card goes or
- * loses its link, is dropped: its answer, when it comes, is not drawn. The
- * reads of one machine asked together share one in main (helper-usage.ts).
+ * loses its link, is dropped: its answer, when it comes, is not drawn. What was
+ * drawn stays until the panel is unmounted, so nothing blanks as it fades out.
+ * The reads of one machine asked together share one in main (helper-usage.ts).
  */
 export interface CardAsk {
   key: string
@@ -59,9 +60,10 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
 
   useEffect(() => {
     if (!open) {
+      // Only the reads under way are dropped and the links forgotten (the next opening reads again). What is drawn stays:
+      // the title bar keeps the panel mounted while it fades out, and the unmount is what ends it.
       for (const key of linked.current.keys()) drop(key)
       linked.current.clear()
-      setReads((m) => (m.size === 0 ? m : new Map()))
       return
     }
     if (!ready) return
