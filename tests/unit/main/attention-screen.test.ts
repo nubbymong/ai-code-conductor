@@ -12,7 +12,7 @@ vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: vi.fn(
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 
 const { routeAttentionEvent, startAttentionSource, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
-const { questionScreenKey, watchKeptScreen, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
+const { questionScreenKey, watchKeptScreen, watchQuestionScreen, QUESTION_READ_DELAY_MS } = await import('../../../src/main/question-watch')
 const { openSession, markTabClosed } = await import('../../../src/main/sessions/session-directory')
 const { pendingQuestions } = await import('../../../src/main/attention-state')
 const { pushAttention } = await import('../../../src/main/ipc/channel-handlers')
@@ -799,6 +799,17 @@ describe('the way round the guide gives for a mark with no question on the scree
   })
 })
 
+describe('the reads in a row that gave no screen', () => {
+  it('are counted again from a reading that says something of the question', async () => {
+    const replies: Array<ScreenQuestionReading | null> = [...Array<null>(9).fill(null), Q, ...Array<null>(9).fill(null), GONE]
+    let reads = 0
+    watchQuestionScreen(SID, { read: async () => { reads++; return replies.shift() ?? null }, asOf: () => 0, unseen: () => false, apply: () => 'again' })
+    for (let i = 0; i < 60; i++) await drawn()
+    // Nine that gave nothing, one that said something, nine more, one more, and then ten before it is left alone.
+    expect([reads, replies.length]).toEqual([30, 0])
+  })
+})
+
 // #871: a session this app did not start (taken over after an update or a crash, or attached to on another machine) may
 // stand at a question that no event of this run will tell of. Its screen is read for one.
 describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts, turn) => {
@@ -947,6 +958,78 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     await drawn()
     expect(s.marked()).toBe(false)
     s.run(false)
+  })
+
+  // However the session draws, its screen is not read for as long as nobody is there: a reading that says neither counts, and a
+  // question the screen has shown waits for a key or an event.
+  const forty = async (): Promise<void> => { for (let i = 0; i < 40; i++) await drawn() }
+
+  it('after its screen raised a question, a screen that says neither is read only when a key asks, ten times at most', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(NEITHER)
+    await forty()
+    expect([s.reads(), s.marked()], 'nothing can have ended it').toEqual([1, true])
+    s.key()
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([11, true])
+  })
+
+  it('with a hook\'s question open, a screen that says neither is read as in any session: ten times, then left alone', async () => {
+    for (const eventFirst of [true, false]) {
+      const s = kept()
+      s.shows(NEITHER)
+      if (eventFirst) s.send(...asked())
+      watchKeptScreen(SID)
+      if (!eventFirst) s.send(...asked())
+      await forty()
+      expect([s.reads(), s.marked()], String(eventFirst)).toEqual([10, true])
+      _resetAttentionSourceForTest()
+    }
+  })
+
+  it('a question that stands on its screen is read once, until a key or an event', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([1, true])
+    s.send(call('PostToolUse'))
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([2, true])
+    s.key()
+    await later(3_000)
+    await forty()
+    expect([s.reads(), s.marked()]).toEqual([3, true])
+  })
+
+  it('a mark its screen raised goes once the question does, after reads that gave no screen', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(null)
+    for (let i = 0; i < 12; i++) await drawn()
+    s.shows(GONE)
+    for (let i = 0; i < 10; i++) await drawn()
+    s.send(call('PostToolUse'))
+    await drawn()
+    expect(s.marked()).toBe(false)
+  })
+
+  it('an event reads the screen for a mark of the screen\'s own, drawn before the event or after it', async () => {
+    const s = kept()
+    s.shows(Q)
+    watchKeptScreen(SID)
+    await drawn()
+    s.shows(GONE)
+    // The event ends nothing by itself, and no more is drawn after it.
+    s.send(ev('Stop', { turn }))
+    expect(s.marked()).toBe(true)
+    await later()
+    expect(s.marked()).toBe(false)
   })
 })
 
