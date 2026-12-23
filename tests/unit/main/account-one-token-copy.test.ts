@@ -120,3 +120,90 @@ describe('nothing the app runs takes a sign-in out of a stored copy', () => {
     expect(holding.filter((rel) => rel !== `resources/account-profiles/${id}/identity/.credentials.json`)).toEqual([])
   })
 })
+
+describe('one sign-in per account, and everything an account does still works', () => {
+  it('adding an account: the sign-in of this computer taken in keeps it in the account folder only', () => {
+    fs.writeFileSync(path.join(realHome, '.claude.json'), idJson('me@example.test'))
+    fs.writeFileSync(path.join(sharedRoot, '.credentials.json'), credJson('tok-own'))
+
+    const p = profiles.captureGlobalLogin()!
+    expect(signedIn(p.id)).toBe(true)
+    expect(profiles.readCanonicalIdentityEmail(p.id)).toBe('me@example.test')
+    expect(tokenFiles('tok-own')).toEqual(onlyOwn(p.id))
+  })
+
+  it('/login to another account inside a session: the new account is added, the first keeps its name and email, and no sign-in is copied', () => {
+    const a = account('a@example.test', 'tok-a')
+    profiles.backupProfileHomeToCanonical(a)
+    signIn(a, 'b@example.test', 'tok-b') // the /login writes into the same account folder
+
+    const added = profiles.captureDetectedAccount(a)!
+    expect(profiles.restoreProfileIdentityFromCanonical(a)).toBe(true)
+
+    expect(emailIn(path.join(homeOf(a), '.claude.json'))).toBe('a@example.test')
+    expect(signedIn(a)).toBe(false) // shows Sign in, as before
+    expect(signedIn(added.id)).toBe(true)
+    expect(profiles.readCanonicalIdentityEmail(added.id)).toBe('b@example.test')
+    expect(tokenFiles('tok-a')).toEqual([])
+    expect(tokenFiles('tok-b')).toEqual(onlyOwn(added.id))
+  })
+
+  it('signing out: the account keeps its name and email, and no sign-in is left anywhere', () => {
+    const id = account('a@example.test', 'tok-a')
+    profiles.backupProfileHomeToCanonical(id) // a session's end
+    fs.rmSync(ownCred(id)) // /logout inside a session: Claude Code removes its own file
+    profiles.backupProfileHomeToCanonical(id)
+
+    expect(tokenFiles('tok-a')).toEqual([])
+    expect(profiles.readCanonicalIdentityEmail(id)).toBe('a@example.test')
+    expect(profiles.listProfiles().find((p) => p.id === id)?.accountEmail).toBe('a@example.test')
+    expect(profiles.removeProfileIdentityCredentials(id)).toBe(true)
+  })
+
+  it('the first account and this computer\'s own sign-in still follow each other, with no copy', () => {
+    const id = account('me@example.test', 'tok-old')
+    profiles.setPrimaryProfile(id)
+    fs.writeFileSync(path.join(realHome, '.claude.json'), idJson('me@example.test'))
+    fs.writeFileSync(path.join(sharedRoot, '.credentials.json'), credJson('tok-outside', 9000))
+
+    expect(profiles.syncPrimaryCredentialsWithGlobal()).toBe('global->profile')
+    expect(tokenFiles('tok-outside')).toEqual(onlyOwn(id))
+
+    signIn(id, 'me@example.test', 'tok-inside', 20_000)
+    expect(profiles.syncPrimaryCredentialsWithGlobal()).toBe('profile->global')
+    expect(fs.readFileSync(path.join(sharedRoot, '.credentials.json'), 'utf8')).toContain('tok-inside')
+    expect(tokenFiles('tok-inside')).toEqual(onlyOwn(id))
+  })
+
+  it('switching account carries the conversation; both accounts stay signed in and no sign-in is copied', () => {
+    const a = account('a@example.test', 'tok-a')
+    const b = account('b@example.test', 'tok-b')
+    const talk = (id: string): string => path.join(homeOf(id), '.claude', 'projects', 'work', 'talk.jsonl')
+    fs.mkdirSync(path.dirname(talk(a)), { recursive: true })
+    fs.writeFileSync(talk(a), '{"type":"user"}\n')
+    identity.captureClaudeAccount('s1', a)
+
+    profiles.backupProfileHomeToCanonical(a) // the old launch ends
+    identity.captureClaudeAccount('s1', b) // the same tab starts under the other account
+
+    expect(identity.getClaudeAccount('s1')).toBe('b@example.test')
+    expect(fs.readFileSync(talk(b), 'utf8')).toBe('{"type":"user"}\n')
+    expect([signedIn(a), signedIn(b)]).toEqual([true, true])
+    expect(tokenFiles('tok-a')).toEqual(onlyOwn(a))
+    expect(tokenFiles('tok-b')).toEqual(onlyOwn(b))
+  })
+
+  it('the identity copy is written without any token field', () => {
+    const id = account('a@example.test', 'tok-a')
+    fs.writeFileSync(path.join(homeOf(id), '.claude.json'), JSON.stringify({
+      oauthAccount: { emailAddress: 'a@example.test', accessToken: 'tok-inline' },
+      primaryApiKey: 'tok-key',
+      mcpServers: { thing: { env: { THING_TOKEN: 'tok-env' } } },
+      projects: { '/work': { hasTrustDialogAccepted: true } },
+    }))
+    profiles.backupProfileHomeToCanonical(id)
+    const kept = fs.readFileSync(identityFile(id), 'utf8')
+    for (const t of ['tok-inline', 'tok-key', 'tok-env']) expect(kept).not.toContain(t)
+    expect(JSON.parse(kept)).toMatchObject({ oauthAccount: { emailAddress: 'a@example.test' }, projects: { '/work': { hasTrustDialogAccepted: true } } })
+  })
+})
