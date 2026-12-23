@@ -36,7 +36,7 @@ async function run(o: { typed: string; turn: object; words?: string[]; ends?: nu
   const stand = {
     ...lib,
     listWorktrees: () => [],
-    walkRolloutsAsync: async () => [{ id: ID, cwd: dir, sourceCwd: dir, file: rollout, label: 'a task', model: 'm', mtime: Date.now(), worktreeLabel: null }],
+    walkRolloutsAsync: async () => [{ id: ID, cwd: dir, sourceCwd: dir, file: rollout, label: 'a task', model: 'm', lastUsed: Date.now(), worktreeLabel: null }],
   }
   const spawnSync = (_file: string, given: string[]) => {
     marks.push(JSON.parse(readFileSync(pick, 'utf8')))

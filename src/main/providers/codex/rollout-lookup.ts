@@ -57,6 +57,18 @@ export interface RolloutSessionMeta {
   model: string
   cliVersion: string
   timestamp: string
+  /** The user started this conversation: not a sub-agent, not Codex itself. */
+  byUser: boolean
+}
+
+/** #878: Codex writes a rollout for every thread, its sub-agents' and its own
+ *  among them. `source` is a word for the user (cli, vscode, exec) and an
+ *  object for a sub-agent or Codex itself; `thread_source`, where it is
+ *  written, is "user". A record of an older Codex with neither counts as the
+ *  user's. Mirrors startedByUser in scripts/lib/codex-resume-picker-lib.js. */
+function startedByUser(meta: Record<string, unknown>): boolean {
+  if (meta.source !== null && typeof meta.source === 'object') return false
+  return meta.thread_source === undefined || meta.thread_source === null || meta.thread_source === 'user'
 }
 
 /** The session_meta of a rollout's first line, or null when it is not one. */
@@ -73,6 +85,7 @@ export function parseSessionMetaLine(line: string): RolloutSessionMeta | null {
       model: String(p.model ?? ''),
       cliVersion: String(p.cli_version ?? ''),
       timestamp,
+      byUser: startedByUser(p),
     }
   } catch {
     return null

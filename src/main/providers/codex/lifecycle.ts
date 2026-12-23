@@ -758,7 +758,7 @@ function hookTranscript(sessionId: string, rolloutPath: string, core: LifecycleC
   if (!took) {
     if (!part.refusedLogged) {
       part.refusedLogged = true
-      logWarn(`[pty] Codex session ${sessionId}: a hook named a transcript that is not a rollout of its account folder (length ${typeof rolloutPath === 'string' ? rolloutPath.length : 'n/a'}); ignored (said once for this launch)`)
+      logWarn(`[pty] Codex session ${sessionId}: a hook named a transcript that is not a conversation the user started in its account folder (length ${typeof rolloutPath === 'string' ? rolloutPath.length : 'n/a'}); ignored (said once for this launch)`)
     }
     return true
   }

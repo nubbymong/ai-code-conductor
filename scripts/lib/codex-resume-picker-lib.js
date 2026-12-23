@@ -62,9 +62,31 @@ function isInjectedContext(trimmed) {
   return /^<[A-Za-z]/.test(trimmed) || /^# AGENTS\.md instructions\b/.test(trimmed)
 }
 
+// -- who started it -------------------------------------------------
+// The session_meta payload of a rollout's first line, or null.
+function sessionMetaOf(line) {
+  try {
+    const first = JSON.parse(line)
+    return first && first.type === 'session_meta' && first.payload && typeof first.payload === 'object' ? first.payload : null
+  } catch {
+    return null
+  }
+}
+// #878: Codex writes a rollout for every thread, its sub-agents' and its own
+// among them, and only the user's own conversation is one to list (Codex's own
+// /resume leaves the others out too). `source` is a word for the user (cli,
+// vscode, exec) and an object for a sub-agent or Codex itself;
+// `thread_source`, where it is written, is "user". A record of an older Codex
+// with neither stays in. Mirrors startedByUser in
+// src/main/providers/codex/rollout-lookup.ts.
+function startedByUser(meta) {
+  if (meta.source !== null && typeof meta.source === 'object') return false
+  return meta.thread_source === undefined || meta.thread_source === null || meta.thread_source === 'user'
+}
+
 // -- parseRollout ---------------------------------------------------
 // Reads the first ~32KB head of a rollout buffer and extracts:
-//   { id, cwd, model, effort?, label, mtime? }
+//   { id, cwd, model, effort?, label }
 // Returns null when the first line is malformed or session_meta is absent.
 function parseRollout(text) {
   if (!text || typeof text !== 'string') return null
@@ -72,20 +94,9 @@ function parseRollout(text) {
   if (lines.length === 0) return null
 
   // First line must be session_meta
-  let meta = null
-  try {
-    const first = JSON.parse(lines[0])
-    if (first && first.type === 'session_meta' && first.payload) {
-      meta = {
-        id: String(first.payload.id || ''),
-        cwd: String(first.payload.cwd || ''),
-        model: String(first.payload.model || ''),
-      }
-    }
-  } catch {
-    return null
-  }
-  if (!meta) return null
+  const first = sessionMetaOf(lines[0])
+  if (!first) return null
+  const meta = { id: String(first.id || ''), cwd: String(first.cwd || ''), model: String(first.model || '') }
 
   // Walk subsequent lines for turn_context (any position) and the first user
   // message.
@@ -154,31 +165,38 @@ function parseRollout(text) {
   return { id: meta.id, cwd: meta.cwd, model, effort, label }
 }
 
-// -- walkRollouts ---------------------------------------------------
+// -- the walk -------------------------------------------------------
 // Walks <home>/sessions/YYYY/MM/DD/ newest-first, up to maxDays back, by
 // both the UTC and the local date of each day: Codex names a rollout in
 // local time, and which date its folder follows is not proven (P3.5, row
 // 38), so today's conversations can sit in a folder dated ahead of or
-// behind the UTC date. For each rollout-*.jsonl, reads the first
-// ROLLOUT_HEAD_BYTES and parseRollout()s it.
+// behind the UTC date.
 //
 // `where` is the configured directory (a string, as before) or the
-// project's git worktrees (listWorktrees). A rollout is listed when the
-// directory it records is one of them -- compared resolved, and
-// case-folded on Windows, where git spells a path with forward slashes --
-// and is tagged with that worktree: `sourceCwd`, the path git reported (the
-// picker starts the CLI there, never in a directory the rollout names);
-// `worktreeLabel`, null for the main one. Newest first, at most MAX_LISTED
-// (Claude's picker lists 20 across its worktrees).
+// project's git worktrees (listWorktrees). A rollout is listed when the user
+// started it (#878) and the directory it records is one of them -- compared
+// resolved, and case-folded on Windows, where git spells a path with forward
+// slashes -- and is tagged with that worktree: `sourceCwd`, the path git
+// reported (the picker starts the CLI there, never in a directory the rollout
+// names); `worktreeLabel`, null for the main one. The one used last comes
+// first, by the time of its last record; at most MAX_LISTED (Claude's picker
+// lists 20 across its worktrees).
 //
-// P9.8: bumped from 32KB to 256KB. Codex 0.133's session_meta line is
-// 22KB (system prompt) + the first developer wrapper line is another
-// 10KB, so a 32KB head consistently truncated before the first user
-// message and every entry rendered as "(continued session)" in the
-// picker. 256KB is the empirical 99th-percentile size needed to see
-// at least one real user turn, and capped low enough that 20 files
-// stays around 5MB peak read.
+// Each file is read in pieces: its first line to know whose it is and where,
+// the end of each one that matches to know when it was last used, and the head
+// of only the ones listed, for the model and the first message.
+//
+// P9.8: the head is 256KB. Codex 0.133's session_meta line is 22KB (system
+// prompt) + the first developer wrapper line is another 10KB, so a 32KB head
+// consistently truncated before the first user message and every entry
+// rendered as "(continued session)" in the picker. 256KB is the empirical
+// 99th-percentile size needed to see at least one real user turn, and capped
+// low enough that 20 files stays around 5MB peak read.
 const ROLLOUT_HEAD_BYTES = 256 * 1024
+const FIRST_LINE_BYTES = 64 * 1024
+// The end of a file read for its last record's time, the next size only where
+// one record is longer than the one before.
+const TAIL_BYTES = [16 * 1024, 256 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024]
 const MAX_LISTED = 20
 function dayFolders(sessionsDir, maxDays, now) {
   const out = []
@@ -200,21 +218,72 @@ function dayFolders(sessionsDir, maxDays, now) {
 
 // 2.1.3-beta.6: a conversation started in a symlinked folder (or a Windows
 // junction) records the link or the real folder, and git names a worktree by
-// the other. walkRolloutsAsync lists such a conversation too: where the
-// spelling does not match, it compares the folders' real paths, asked of the
-// disk with fs.promises.realpath (never the synchronous call), bounded, and
-// once per folder. walkRollouts is the spelling-only walk it builds on; the
-// picker does not fall back to it (a throw ends in main().catch, a fresh launch).
+// the other. The walk lists such a conversation too: where the spelling does
+// not match, it compares the folders' real paths, asked of the disk with
+// fs.promises.realpath (never the synchronous call), bounded, and once per
+// folder. A throw ends in the picker's main().catch, a fresh launch.
 function worktreesOf(where) {
   return typeof where === 'string'
     ? [{ path: where, branch: null, isMain: true }]
     : (Array.isArray(where) ? where.filter((w) => w && typeof w.path === 'string' && w.path) : [])
 }
 
-// Every readable rollout head the walk reaches, newest day folder first, and
-// within a day newest file first: { fp, mtime, parsed }. The two walks below
-// take from it until they have MAX_LISTED.
-function* rolloutHeads(home, maxDays) {
+// `read(fd, stat)` on a file opened for reading, or null when it cannot be.
+function withFile(fp, read) {
+  let fd = null
+  try {
+    fd = fs.openSync(fp, 'r')
+    return read(fd, fs.fstatSync(fd))
+  } catch {
+    return null
+  } finally {
+    if (fd !== null) {
+      try { fs.closeSync(fd) } catch {}
+    }
+  }
+}
+function textAt(fd, start, length) {
+  const buf = Buffer.alloc(length)
+  return buf.toString('utf-8', 0, fs.readSync(fd, buf, 0, length, start))
+}
+// The first line, in one read in the usual case; null when it is longer than
+// the head that is ever read.
+function firstLineOf(fd, size) {
+  for (const bound of [FIRST_LINE_BYTES, ROLLOUT_HEAD_BYTES]) {
+    const text = textAt(fd, 0, Math.min(bound, size))
+    const end = text.indexOf('\n')
+    if (end >= 0) return text.slice(0, end)
+    if (size <= bound) return text
+  }
+  return null
+}
+
+// When a conversation was last used: the time on its last whole record (Codex
+// stamps every one). Read from the end; a line still being written is passed
+// over. The file's own time stands in only where no record gives one: it can
+// be many hours behind.
+function lastUsedAt(fp, fileTime) {
+  const at = withFile(fp, (fd, st) => {
+    for (const bound of TAIL_BYTES) {
+      const start = Math.max(0, st.size - bound)
+      const lines = textAt(fd, start, st.size - start).split('\n')
+      // A read that begins inside the file begins inside a line.
+      if (start > 0) lines.shift()
+      for (let i = lines.length - 1; i >= 0; i--) {
+        let time = NaN
+        try { time = Date.parse(JSON.parse(lines[i]).timestamp) } catch { continue }
+        if (Number.isFinite(time)) return time
+      }
+      if (start === 0) break
+    }
+    return null
+  })
+  return at === null ? fileTime : at
+}
+
+// Every conversation the user started that the walk reaches, newest day folder
+// first, from each file's first line: { fp, mtime, cwd }.
+function* userRollouts(home, maxDays) {
   const sessionsDir = path.join(home, 'sessions')
   if (!isRealFolder(sessionsDir)) return
 
@@ -223,6 +292,7 @@ function* rolloutHeads(home, maxDays) {
     // day folder that is a link or junction is not entered.
     if (!realFolderChain(sessionsDir, dayDir)) continue
 
+    // Plain files only: a file link is not read.
     let files
     try {
       files = fs.readdirSync(dayDir, { withFileTypes: true })
@@ -230,62 +300,42 @@ function* rolloutHeads(home, maxDays) {
         .map((e) => e.name)
     } catch { continue }
 
-    // Sort newest-first within day by mtime (plain files only: a file link is not read)
+    // Newest file first within a day, so the folders asked of the disk first
+    // are the likeliest ones.
     const dayEntries = []
     for (const f of files) {
       const fp = path.join(dayDir, f)
       let st
       try { st = fs.lstatSync(fp) } catch { continue }
-      if (!st.isFile()) continue
-      dayEntries.push({ fp, mtime: st.mtimeMs })
+      if (st.isFile()) dayEntries.push({ fp, mtime: st.mtimeMs })
     }
     dayEntries.sort((a, b) => b.mtime - a.mtime)
 
     for (const { fp, mtime } of dayEntries) {
-      let buf
-      let fd = null
-      try {
-        fd = fs.openSync(fp, 'r')
-        const st = fs.fstatSync(fd)
-        const size = Math.min(ROLLOUT_HEAD_BYTES, st.size)
-        buf = Buffer.alloc(size)
-        fs.readSync(fd, buf, 0, size, 0)
-      } catch { continue }
-      finally {
-        if (fd !== null) {
-          try { fs.closeSync(fd) } catch {}
-        }
-      }
-      const parsed = parseRollout(buf.toString('utf-8'))
-      if (!parsed) continue
-      yield { fp, mtime, parsed }
+      const line = withFile(fp, (fd, st) => firstLineOf(fd, st.size))
+      const meta = line === null ? null : sessionMetaOf(line)
+      if (!meta || !startedByUser(meta)) continue
+      yield { fp, mtime, cwd: String(meta.cwd || '') }
     }
   }
 }
 
-// One listed conversation: the rollout head and the worktree it belongs to.
-function listedConversation(head, wt) {
-  // P3.12 (row 32): the name the app wrote next to the rollout, if any.
-  const name = readRolloutName(head.fp)
-  const parsed = head.parsed
-  return { id: parsed.id, cwd: parsed.cwd, model: parsed.model, effort: parsed.effort, label: parsed.label, mtime: head.mtime, sourceCwd: wt.path, worktreeLabel: worktreeLabelFor(wt), file: head.fp, ...(name ? { name } : {}) }
-}
-
-function walkRollouts(home, maxDays, where, platform) {
-  const plat = platform || process.platform
-  const worktrees = worktreesOf(where)
-  const matches = []
-
-  for (const head of rolloutHeads(home, maxDays)) {
-    const wt = worktrees.find((w) => samePath(w.path, head.parsed.cwd, plat))
-    if (!wt) continue
-    matches.push(listedConversation(head, wt))
-    if (matches.length >= MAX_LISTED) break
+// The MAX_LISTED used last of `matches`: every one is compared before any is
+// cut, and only the listed ones' heads are read.
+function listLastUsed(matches) {
+  for (const m of matches) m.lastUsed = lastUsedAt(m.fp, m.mtime)
+  matches.sort((a, b) => b.lastUsed - a.lastUsed)
+  const listed = []
+  for (const m of matches) {
+    const head = withFile(m.fp, (fd, st) => textAt(fd, 0, Math.min(ROLLOUT_HEAD_BYTES, st.size)))
+    const parsed = head === null ? null : parseRollout(head)
+    if (!parsed) continue
+    // P3.12 (row 32): the name the app wrote next to the rollout, if any.
+    const name = readRolloutName(m.fp)
+    listed.push({ id: parsed.id, cwd: parsed.cwd, model: parsed.model, effort: parsed.effort, label: parsed.label, lastUsed: m.lastUsed, sourceCwd: m.wt.path, worktreeLabel: worktreeLabelFor(m.wt), file: m.fp, ...(name ? { name } : {}) })
+    if (listed.length >= MAX_LISTED) break
   }
-
-  // Final sort across days
-  matches.sort((a, b) => b.mtime - a.mtime)
-  return matches.slice(0, MAX_LISTED)
+  return listed
 }
 
 // How long the walk waits for ONE folder's real path before it goes on with
@@ -362,11 +412,10 @@ function realPathLookup(deps) {
   }
 }
 
-// walkRollouts, and where a rollout's folder is not a worktree by its
-// spelling, by real path: the folder the rollout records and the worktree
-// resolve to one real folder. Same results otherwise (same order, same
-// bound). Never rejects on a folder it cannot resolve; that folder is
-// compared by its spelling alone.
+// Where a rollout's folder is not a worktree by its spelling, it is matched
+// by real path: the folder the rollout records and the worktree resolve to
+// one real folder. Never rejects on a folder it cannot resolve; that folder
+// is compared by its spelling alone.
 async function walkRolloutsAsync(home, maxDays, where, platform, deps) {
   const plat = platform || process.platform
   const worktrees = worktreesOf(where)
@@ -381,26 +430,23 @@ async function walkRolloutsAsync(home, maxDays, where, platform, deps) {
   }
   const matches = []
 
-  for (const head of rolloutHeads(home, maxDays)) {
-    let wt = worktrees.find((w) => samePath(w.path, head.parsed.cwd, plat))
+  for (const found of userRollouts(home, maxDays)) {
+    let wt = worktrees.find((w) => samePath(w.path, found.cwd, plat))
     if (!wt) {
       const realOf = await worktreeReal()
       // The folder the rollout records is a worktree's real folder (the
       // worktree is the link): known by now, no more disk calls.
-      wt = worktrees.find((w) => { const r = realOf.get(w.path); return !!r && samePath(r, head.parsed.cwd, plat) })
+      wt = worktrees.find((w) => { const r = realOf.get(w.path); return !!r && samePath(r, found.cwd, plat) })
       if (!wt) {
         // Or the rollout records a link: its real folder, asked of the disk.
-        const recordedReal = await real(head.parsed.cwd)
+        const recordedReal = await real(found.cwd)
         if (recordedReal) wt = worktrees.find((w) => samePath(realOf.get(w.path) || w.path, recordedReal, plat))
       }
     }
-    if (!wt) continue
-    matches.push(listedConversation(head, wt))
-    if (matches.length >= MAX_LISTED) break
+    if (wt) matches.push({ fp: found.fp, mtime: found.mtime, wt })
   }
 
-  matches.sort((a, b) => b.mtime - a.mtime)
-  return matches.slice(0, MAX_LISTED)
+  return listLastUsed(matches)
 }
 
 // -- Real folders ---------------------------------------------------
@@ -661,7 +707,7 @@ function buildPickerRows(conversations, names, width, now, openElsewhere) {
     const meta = fit([
       conv.model ? displayText(conv.model, 64) : null,
       conv.effort ? displayText(conv.effort, 32) : null,
-      timeAgo(conv.mtime, at),
+      timeAgo(conv.lastUsed, at),
       isOpenElsewhere(openElsewhere, conv.id) ? OPEN_ELSEWHERE_WORDS : null,
     ].filter(Boolean).join(` ${MIDDLE_DOT} `), w)
     return {
@@ -989,7 +1035,7 @@ function isResumeId(id) {
 }
 
 module.exports = {
-  parseRollout, walkRollouts, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
+  parseRollout, startedByUser, walkRolloutsAsync, realPathLookup, realPathDriveOf, buildResumeArgs, resumeWords, mayHaveFullAccess, shouldFallback, shouldUseShell, launchTarget, launchRefusal, isResumeId,
   samePath, parseWorktrees, listWorktrees, worktreeLabelFor, displayText, buildPickerRows, loadWorkNames, readRolloutName, pickDecision, writePick, recordPick, folderIdOf, childEnv, isDirectory, resolveRetargetCwd, timeAgo,
   openElsewhereIds, fallbackNotice,
 }
