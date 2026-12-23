@@ -327,8 +327,8 @@ describe('a canvas marker into a Claude Code session waits for its ready, empty 
   })
 })
 
-/** A screen the reader does not recognise: Claude Code's ready, empty prompt
- *  with one footer row drawn one column in (it holds, fail closed). */
+/** Claude Code's ready, empty prompt with one footer row drawn one column in:
+ *  a row the reader does not know, which holds nothing back (#880). */
 const READY_FOOTER_ONE_COLUMN_IN: S.Row[] = (() => {
   const rows = [...S.READY]
   rows[rows.length - 6] = S.plain(` ${String.fromCharCode(0x26a0)} 1 MCP server failed`)
@@ -341,7 +341,7 @@ describe('a Claude Code marker: one ended untyped is told to its canvas as not s
   // empty. 2.1.3-beta.37: it is not told as not sent either (the app's record
   // says it waits: the describe at the end of this file).
   it('held past the bound on a screen the reader does not recognise: nothing told, still held, and typed once the prompt reads ready', async () => {
-    screen = READY_FOOTER_ONE_COLUMN_IN
+    screen = S.SHELL
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
     expect(told).toEqual([])
@@ -367,8 +367,16 @@ describe('a Claude Code marker: one ended untyped is told to its canvas as not s
     expect(told).toEqual([])
   })
 
-  it('dropped when its run ends: told once (the session gone), and never typed into the next run', async () => {
+  it('a row under the box the reader does not know: typed at once', async () => {
     screen = READY_FOOTER_ONE_COLUMN_IN
+    expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(typedMarkers()).toEqual([`${MARKER}\r`])
+    expect(told).toEqual([])
+  })
+
+  it('dropped when its run ends: told once (the session gone), and never typed into the next run', async () => {
+    screen = S.SHELL
     expect(delivery.deliverCanvasMarker(SID, MARKER, CANVAS_A)).toBe('sent')
     await vi.advanceTimersByTimeAsync(5_000)
     expect(told).toEqual([])

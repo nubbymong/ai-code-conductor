@@ -104,8 +104,8 @@ const holder = (n: number) => ({
   cols: 100, rows: 6, cut: false, title: '',
   lines: [row('Claude Code'), row(H.repeat(100)), row(`${POINTER} ${images(n)}`.trimEnd()), row(H.repeat(100)), row('  ? for shortcuts'), row('')],
 })
-/** Claude Code's prompt on a holder's screen with a turn's output under the box, not two columns in: the reading finds no prompt (not-footer-row). */
-const outputUnder = (n: number) => ({ ...holder(n), lines: [...holder(n).lines.slice(0, 4), row('Reading src/app.ts'), row('')] })
+/** Claude Code's prompt box on a holder's screen with a shell's prompt under it: the reading finds no prompt (not-footer-row). */
+const shellUnder = (n: number) => ({ ...holder(n), lines: [...holder(n).lines.slice(0, 4), row('PS C:\\demo> '), row('')] })
 /** A question up on a holder's screen: no prompt box (blocking-words). */
 const question = { cols: 100, rows: 4, cut: false, title: '', lines: [row('Do you want to proceed?'), row(`${POINTER} 1. Yes`), row('  2. No'), row('Esc to cancel')] }
 const NOT_SHOWN = 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.'
@@ -427,9 +427,9 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
   })
 
-  it('a turn\'s output under the prompt (a reading that finds no prompt box, with its why), then the prompt again: the same', async () => {
-    expect(readClaudeScreenWhy(outputUnder(0).lines)).toMatchObject({ screen: 'no-prompt', why: 'not-footer-row' })
-    const { id, run } = tab(new FakeHeldRun([holder(0), outputUnder(0), outputUnder(0), outputUnder(0), holder(0)]))
+  it('a shell\'s prompt under the box (a reading that finds no prompt, with its why), then the prompt again: the same', async () => {
+    expect(readClaudeScreenWhy(shellUnder(0).lines)).toMatchObject({ screen: 'no-prompt', why: 'not-footer-row' })
+    const { id, run } = tab(new FakeHeldRun([holder(0), shellUnder(0), shellUnder(0), shellUnder(0), holder(0)]))
     const result = await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)
     expect(result).toEqual({ outcome: 'no-placeholder', why: MAY_BE_SENT })
     expect(h.infos).toContain(`[clipboard-paste] ${id}: no new placeholder seen on its holder's screen, ${BLIND_LOG}`)
@@ -472,7 +472,7 @@ describe('the prompt could not be read for part of the wait (lane L7f, review ro
   })
 
   it('a wait that ends on a reading that finds no prompt keeps that reading\'s own words, as before', async () => {
-    const { id, run } = tab(new FakeHeldRun([holder(0), holder(0), outputUnder(0)]))
+    const { id, run } = tab(new FakeHeldRun([holder(0), holder(0), shellUnder(0)]))
     expect(await settle((await started(run, input.pasteFromClipboard(id, CTRL_V, null))).paste)).toEqual({ outcome: 'no-placeholder', why: 'not-footer-row' })
   })
 })

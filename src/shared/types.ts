@@ -1013,9 +1013,14 @@ export interface ClaudeMarkerAnswer {
   requestId: string
   ok: boolean
   reason?: string
-  /** A 'read' only: the image placeholders the prompt shows, when `ok` (the
-   *  prompt box was found). A count, never the prompt's text. */
+  /** A 'read' only: the image placeholders the prompt shows, when the
+   *  prompt box was found. A count, never the prompt's text. */
   images?: number
+  /** A 'read' only (#880): the app may type here, though `ok` is false: the
+   *  prompt's rows do not all read as Claude Code's (readClaudeForTyping). */
+  takes?: boolean
+  /** A 'read' only (#880): the prompt holds unsent text. */
+  draft?: boolean
 }
 
 /** Whether a session's launch had the Agent Canvas and vision skills in its

@@ -22,7 +22,7 @@
  * session helper on its machine (the request's `enterApart`, 2.1.3-beta.19
  * section 6.1): there this types the line alone and main types its Enter.
  */
-import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeScreenWhy, type ClaudeScreenReading } from '../../shared/claude-screen'
+import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeForTyping, readClaudeScreenWhy, type ClaudeScreenReading } from '../../shared/claude-screen'
 import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-marker-line'
 import type { ClaudeMarkerAnswer } from '../../shared/types'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
@@ -78,7 +78,7 @@ export function typeAtClaudePrompt(
   line: string,
   deps: ClaudePromptDeps = defaultClaudePromptDeps,
 ): ClaudeTyping {
-  const refusal = claudePromptRefusal(sessionId, readClaudeScreenWhy(deps.readScreen(sessionId)), deps)
+  const refusal = claudePromptRefusal(sessionId, readClaudeForTyping(deps.readScreen(sessionId)), deps)
   if (refusal) return { typed: false, reason: refusal }
   writeAtClaudePrompt(sessionId, line, deps)
   return { typed: true }
@@ -114,7 +114,7 @@ function claudePromptRefusal(sessionId: string, read: ClaudeScreenReading, deps:
  *  screen (a line just typed) has no tag. One read of the screen gives both
  *  (lane L7 fix round, review NIT). */
 function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null {
-  const read = readClaudeScreenWhy(deps.readScreen(sessionId))
+  const read = readClaudeForTyping(deps.readScreen(sessionId))
   const refusal = claudePromptRefusal(sessionId, read, deps)
   if (refusal === null || refusal === CLAUDE_SENT_JUST_NOW) return refusal
   const why = claudeReadyEmptyWhy(read)
@@ -175,9 +175,16 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   // box not found answers why, after its words (claudeWhyTag), for main's
   // log and the paste hint (S28).
   if (ask.mode === 'read' && idOk(ask.sessionId) && idOk(ask.markerId)) {
-    const read = readClaudeScreenWhy(deps.readScreen(ask.sessionId))
-    if (read.screen !== 'ready' && read.screen !== 'busy') return { requestId, ok: false, reason: `${CLAUDE_NOT_AT_PROMPT} ${claudeWhyTag(read.why ?? 'no-rows', read)}` }
-    return { requestId, ok: true, images: claudeImagePlaceholders(read.text) }
+    // `ok` and the why are the screen's reading (Needs you reads them); #880:
+    // whether the app may type there, and what stands at the prompt, are said
+    // beside them.
+    const lines = deps.readScreen(ask.sessionId)
+    const read = readClaudeScreenWhy(lines)
+    const typing = readClaudeForTyping(lines)
+    const up = typing.screen === 'ready' || typing.screen === 'busy'
+    const prompt = up ? { images: claudeImagePlaceholders(typing.text), ...(typing.text !== '' ? { draft: true } : {}) } : {}
+    if (read.screen !== 'ready' && read.screen !== 'busy') return { requestId, ok: false, reason: `${CLAUDE_NOT_AT_PROMPT} ${claudeWhyTag(read.why ?? 'no-rows', read)}`, ...(up ? { takes: true } : {}), ...prompt }
+    return { requestId, ok: true, ...prompt }
   }
   if (!idOk(ask.sessionId) || !idOk(ask.markerId) || (ask.mode !== 'probe' && ask.mode !== 'type') || !canvasMarkerLineOk(ask.line)
     || (ask.enterApart !== undefined && typeof ask.enterApart !== 'boolean')) {

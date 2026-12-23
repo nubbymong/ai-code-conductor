@@ -16,7 +16,7 @@
 // the module's write port), never through the PTY manager.
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, ScreenQuestionReading, SessionRunScreen } from '../types'
 import type { PromptButtonResult } from '../../../shared/types'
-import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, claudeWhyTag, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
+import { claudeImagePlaceholders, claudePromptImages, claudeScreenWhyLog, claudeWhyOfTag, claudeWhyTag, readClaudeForTyping, readClaudeScreenWhy, type ClaudeNotReadyWhy } from '../../../shared/claude-screen'
 import { logInfo } from '../../debug-logger'
 import { queueClaudeMarkerLine, askClaudePrompt, type ClaudeMarkerEnter, type ClaudeMarkerReader } from '../../canvas/claude-marker-typing'
 import type { ClaudeMarkerAnswer } from '../../../shared/types'
@@ -100,18 +100,19 @@ const QUESTION_WHYS: ReadonlySet<ClaudeNotReadyWhy> = new Set<ClaudeNotReadyWhy>
  *  answer that is not up names none), with the reading's row counts for the
  *  log line (0 when the answer gave none); null when nothing answered (no
  *  window, or no answer in CLAUDE_MARKER_ANSWER_MS). */
-type PromptReading = { up: boolean; why: ClaudeNotReadyWhy | null; rows: number; footerRows: number }
+type PromptReading = { up: boolean; draft?: boolean; why: ClaudeNotReadyWhy | null; rows: number; footerRows: number }
 
 async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promise<PromptReading | null> {
   if (typing.heldScreen) {
     try {
-      const r = readClaudeScreenWhy((await typing.heldScreen()).lines)
-      return { up: r.screen === 'ready' || r.screen === 'busy', why: r.why, rows: r.rows, footerRows: r.footerRows }
+      const r = readClaudeForTyping((await typing.heldScreen()).lines)
+      const up = r.screen === 'ready' || r.screen === 'busy'
+      return { up, draft: up && r.text !== '', why: r.why, rows: r.rows, footerRows: r.footerRows }
     } catch { return null }
   }
   const answer = await askClaudePrompt(sessionId, 'read', '', `prompt-${randomId()}`)
   if (!answer) return null
-  if (answer.ok) return { up: true, why: null, rows: 0, footerRows: 0 }
+  if (answer.ok || answer.takes) return { up: true, draft: answer.draft === true, why: null, rows: 0, footerRows: 0 }
   const tagged = claudeWhyOfTag(answer.reason)
   return { up: false, why: tagged?.why ?? null, rows: tagged?.rows ?? 0, footerRows: tagged?.footerRows ?? 0 }
 }
@@ -152,7 +153,8 @@ function promptNotUp(sessionId: string, read: PromptReading | null, held: boolea
   const what = read === null ? `no-rows (${held ? 'no reading of its holder\'s screen' : 'no answer from the session\'s view'})`
     : read.why === null ? 'no-rows (an answer with no why word)'
       : claudeScreenWhyLog(read.why, read)
-  logInfo(`[prompt-button] ${sessionId}: Claude Code's prompt box was not up, so nothing was typed: ${what}`)
+  const said = why === 'text-at-prompt' ? "Claude Code's prompt holds unsent text" : "Claude Code's prompt box was not up"
+  logInfo(`[prompt-button] ${sessionId}: ${said}, so nothing was typed: ${what}`)
   if (QUESTION_WHYS.has(why)) return PROMPT_ON_SCREEN
   const notUp: ClaudePromptNotUp = { outcome: 'not-sent', reason: 'prompt-on-screen', why }
   return notUp
@@ -180,7 +182,7 @@ function promptNotUp(sessionId: string, read: PromptReading | null, held: boolea
  * a refusal for a reading that is not a question carries its
  * why word, and every refusal logs it (promptNotUp).
  */
-export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping): Promise<PromptButtonResult | null> {
+export async function claudePromptRefusal(sessionId: string, typing: RunScreenTyping, sends = false): Promise<PromptButtonResult | null> {
   const held = typing.heldScreen !== undefined
   let left = false
   let last: PromptReading | null = null
@@ -190,7 +192,9 @@ export async function claudePromptRefusal(sessionId: string, typing: RunScreenTy
     const r = await readPromptOnce(sessionId, typing)
     if (!typing.live()) return PROMPT_GONE
     if (!r) return promptNotUp(sessionId, null, held)
-    if (r.up) return null
+    // #880: an Enter would send the user's unsent text along; text only typed
+    // goes beside it and sends nothing.
+    if (r.up) return sends && r.draft ? promptNotUp(sessionId, { ...r, why: 'text-at-prompt' }, held) : null
     last = r
     if (r.why === 'scrolled-back' && typing.leave !== '') {
       if (!left) { typing.write(typing.leave); left = true }
@@ -212,7 +216,7 @@ export async function claudePromptRefusal(sessionId: string, typing: RunScreenTy
  * and the answer says why.
  */
 async function sendClaudePrompt(sessionId: string, text: string, opts: { enterDelayMs: number }, typing: RunScreenTyping): Promise<PromptButtonResult> {
-  const refusal = await claudePromptRefusal(sessionId, typing)
+  const refusal = await claudePromptRefusal(sessionId, typing, true)
   if (refusal) return refusal
   const data = `${typing.leave}${text}`
   typing.write(data)
@@ -285,7 +289,7 @@ function holdClaudeMarker(sessionId: string, line: string, canvasId: string | un
  *  answer is, so the typing's "held:" log line names which rule held a
  *  marker on a held tab; never a row's text. */
 async function holderNotReady(read: () => Promise<HeldScreenRows>): Promise<string | null> {
-  const r = readClaudeScreenWhy((await read()).lines)
+  const r = readClaudeForTyping((await read()).lines)
   if (r.screen === 'ready' && r.text === '') return null
   if (r.screen !== 'ready') return `${r.screen} ${claudeWhyTag(r.why ?? 'no-rows', r)}`
   return `text at the prompt ${claudeWhyTag('text-at-prompt', r)}`
@@ -543,7 +547,7 @@ export function holderPlaceholderReading(read: () => Promise<HeldScreenRows>): C
     placeholders: async () => {
       let screen: HeldScreenRows
       try { screen = await read() } catch (err) { last = { why: 'no-rows', rows: 0, footerRows: 0 }; throw err }
-      const r = readClaudeScreenWhy(screen.lines)
+      const r = readClaudeForTyping(screen.lines)
       if (r.screen === 'ready' || r.screen === 'busy') { last = undefined; return claudeImagePlaceholders(r.text) }
       last = { why: r.why ?? 'no-rows', rows: r.rows, footerRows: r.footerRows, size: `${screen.cols}x${screen.rows}` }
       return null
@@ -562,7 +566,7 @@ function rendererPlaceholders(sessionId: string): ClaudePlaceholderReading {
   return {
     placeholders: async () => {
       const answer = await askClaudePrompt(sessionId, 'read', '', id)
-      if (answer && answer.ok && typeof answer.images === 'number') { last = undefined; return answer.images }
+      if (answer && typeof answer.images === 'number') { last = undefined; return answer.images }
       const tagged = answer ? claudeWhyOfTag(answer.reason) : null
       last = tagged ?? (answer ? undefined : { why: 'no-rows', rows: 0, footerRows: 0 })
       return null
