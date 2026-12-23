@@ -487,3 +487,68 @@ describe('overlapping probes coalesce onto ONE probe', () => {
     for (const r of results) expect(r).toEqual(results[0])
   })
 })
+
+// The one marked question (lane FLT43): the answer is read between the markers
+// only, and the PATH the shell gave is kept for the app's own starts.
+describe('a login shell whose profile prints (POSIX)', () => {
+  const BEGIN = '__CCC_LOGIN_PATH_BEGIN__'
+  const NEXT = '__CCC_LOGIN_PATH_NEXT__'
+  const END = '__CCC_LOGIN_PATH_END__'
+  const marked = (found: string, pathValue: string): string => `${BEGIN}${found}${NEXT}${pathValue}${END}`
+  const miss = (stdout: string): void => calls()[calls().length - 1].done(Object.assign(new Error('exit 1'), { code: 1 }), stdout)
+  beforeEach(async () => {
+    platform.value = 'darwin'
+    process.env.SHELL = '/bin/zsh'
+    const login = await import('../../../src/main/login-shell')
+    login._resetKeptLoginShellPathForTest()
+  })
+  const kept = async (): Promise<string | null> => (await import('../../../src/main/login-shell')).keptLoginShellPath()
+
+  it.each([
+    ['a line of its own before the answer', 'welcome to this machine\n'],
+    ['a line shaped like the answer', '/usr/local/bin/brew\n'],
+  ])('%s is not read: only the text between the markers is', async (_label, noise) => {
+    const p = probeClaudeCli()
+    answer(0, `${noise}${marked('/opt/homebrew/bin/claude', '/opt/homebrew/bin:/usr/bin')}`)
+    expect(await p).toMatchObject({ installed: true, path: '/opt/homebrew/bin/claude' })
+    expect(await kept()).toBe('/opt/homebrew/bin:/usr/bin')
+  })
+
+  it('the question asks command -v and prints the shell\'s PATH, and exits with command -v\'s status', async () => {
+    const p = probeClaudeCli()
+    answer(0, marked('/opt/homebrew/bin/claude', '/usr/bin'))
+    await p
+    const command = calls()[0].args[1]
+    expect(calls()[0].args[0]).toBe('-lc')
+    expect(command).toContain('command -v claude')
+    expect(command).toContain(`"$PATH" ${END}`)
+    expect(command.endsWith('exit $s')).toBe(true)
+  })
+
+  it('a plain not found stays one, whatever the profile printed, and the PATH it gave is kept', async () => {
+    const p = probeClaudeCli()
+    miss(`welcome\n${marked('', '/opt/tools:rel:/usr/bin')}`)
+    await settle()
+    answer(1, null)
+    expect(await p).toMatchObject({ installed: false })
+    expect(await kept()).toBe('/opt/tools:/usr/bin')
+  })
+
+  it('no answer keeps the PATH given before: a shell ended at its limit, or a line with no markers', async () => {
+    const first = probeClaudeCli()
+    answer(0, marked('/a/claude', '/a'))
+    await first
+    const second = probeClaudeCli()
+    calls()[1].done(Object.assign(new Error('ended'), { code: null, killed: true, signal: 'SIGTERM' }), marked('', '/b'))
+    await settle()
+    answer(2, null)
+    await second
+    expect(await kept()).toBe('/a')
+    const third = probeClaudeCli()
+    answer(3, 'only a line the profile printed\n')
+    await settle()
+    answer(4, null)
+    expect(await third).toMatchObject({ installed: false })
+    expect(await kept()).toBe('/a')
+  })
+})

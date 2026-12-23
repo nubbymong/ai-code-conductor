@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { execFileSync } from 'node:child_process'
 
 /** Each question put to a login shell by child_process.execFile, answered by
  *  the case: `reply` calls back at once. No process is started. */
@@ -20,7 +21,8 @@ vi.mock('child_process', async (importOriginal) => ({
 import {
   defaultLoginShell, localSessionShell, isShFamilyShell, shFamilyLoginShell,
   LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellWithOwnPath, findOnPosixPath, findOnPosixPathAsync,
-  loginShellPathReadAsync, LOGIN_SHELL_PATH_TIMEOUT_MS,
+  loginShellPathReadAsync, LOGIN_SHELL_PATH_TIMEOUT_MS, loginShellFindCommand, readLoginShellFind,
+  keepLoginShellPath, keptLoginShellPath, _resetKeptLoginShellPathForTest,
 } from '../../../src/main/login-shell'
 
 // The three CLI probes (cli:check, the setup probe, the setup PTY) used to fall
@@ -165,5 +167,76 @@ describe('the question a login shell is put (child_process answered by the test)
     expect(await loginShellPathReadAsync('/usr/bin/pwsh', {})).toEqual({ outcome: 'path', path: '/a' })
     expect(exec.calls).toHaveLength(1)
     expect(exec.calls[0].opts).toMatchObject({ timeout: LOGIN_SHELL_PATH_TIMEOUT_MS, killSignal: 'SIGKILL' })
+  })
+})
+
+const NEXT = '__CCC_LOGIN_PATH_NEXT__'
+
+describe('the PATH a login shell gave, kept for the app\'s own starts', () => {
+  beforeEach(() => _resetKeptLoginShellPathForTest())
+
+  it('keeps absolute folders only, takes a newer answer, and never no answer', () => {
+    expect(keptLoginShellPath()).toBeNull()
+    keepLoginShellPath('rel:/a:.:/b')
+    expect(keptLoginShellPath()).toBe('/a:/b')
+    keepLoginShellPath(null)
+    keepLoginShellPath('rel:.')
+    expect(keptLoginShellPath()).toBe('/a:/b')
+    keepLoginShellPath('/c')
+    expect(keptLoginShellPath()).toBe('/c')
+  })
+
+  it('a shell that is not the user\'s own never replaces what the user\'s own shell gave', () => {
+    keepLoginShellPath('/fallback', false)
+    expect(keptLoginShellPath()).toBe('/fallback')
+    keepLoginShellPath('/own')
+    keepLoginShellPath('/fallback/again', false)
+    expect(keptLoginShellPath()).toBe('/own')
+  })
+
+  it('is kept from the PATH question, and not from a question with no PATH', async () => {
+    exec.reply = (_n, done) => done(null, `${BEGIN}/from/the/question${END}`)
+    await loginShellPathReadAsync('/usr/bin/fish', {})
+    expect(keptLoginShellPath()).toBe('/from/the/question')
+    exec.reply = (_n, done) => done(Object.assign(new Error('exit 1'), { code: 1 }), '')
+    await loginShellPathReadAsync('/usr/bin/fish', {})
+    expect(keptLoginShellPath()).toBe('/from/the/question')
+  })
+})
+
+describe('the question a sh-family login shell is put for a program', () => {
+  it('is read between the last opening marker and the next closing one: what command -v found, and the PATH', () => {
+    expect(readLoginShellFind(`x\n${BEGIN}/a/claude${NEXT}/a:rel${END}y`)).toEqual({ found: '/a/claude', path: '/a' })
+    expect(readLoginShellFind(`${BEGIN}${NEXT}/a${END}`)).toEqual({ found: '', path: '/a' })
+    expect(readLoginShellFind(`${BEGIN}claude${NEXT}${END}`)).toEqual({ found: 'claude', path: null })
+    expect(readLoginShellFind('/a/claude\n')).toBeNull()
+    expect(readLoginShellFind(`${BEGIN}/a/claude${END}`)).toBeNull()
+    expect(readLoginShellFind(`${BEGIN}/a/claude${NEXT}/a`)).toBeNull()
+  })
+
+  it('names a plain program only', () => {
+    expect(() => loginShellFindCommand('claude; rm -r x')).toThrow(/plain program name/)
+    expect(() => loginShellFindCommand('../claude')).toThrow(/plain program name/)
+    expect(() => loginShellFindCommand('')).toThrow(/plain program name/)
+  })
+
+  // A real sh, on the CI runners: the line as it is written, also in a shell
+  // whose profile stops at the first failure (set -e).
+  it.skipIf(process.platform === 'win32')('a real sh prints the program and the PATH, and exits with command -v\'s status', () => {
+    for (const prefix of ['', 'set -eu; ']) {
+      const run = (program: string): { status: number; out: string } => {
+        try {
+          return { status: 0, out: execFileSync('/bin/sh', ['-c', prefix + loginShellFindCommand(program)], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' }) }
+        } catch (err) {
+          const e = err as { status: number; stdout: string }
+          return { status: e.status, out: e.stdout }
+        }
+      }
+      expect(run('sh')).toMatchObject({ status: 0 })
+      expect(readLoginShellFind(run('sh').out)?.found).toMatch(/\/sh$/)
+      const missing = run('ccc-no-such-program')
+      expect(missing.status).not.toBe(0)
+      expect(readLoginShellFind(missing.out)).toEqual({ found: '', path: '/usr/bin:/bin' })
+    }
   })
 })
