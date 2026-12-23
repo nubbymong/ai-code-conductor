@@ -532,9 +532,8 @@ describe('7. a turn that ends on one lone frame', () => {
     codex.dispose()
   }, 30_000)
 
-  // #853 with #859: a message Codex would take in a turn goes the same soon after one. On Windows, where a digit can
-  // read as keys, it waits until the lone frame has stood its 2 seconds; on the others it is typed into the turn the
-  // frame looks like ("/", then Backspace and the text as one paste). The system is set for each case, so every rule
+  // #853 with #859, #880: a message Codex would take in a turn goes the same soon after one, typed as into a turn
+  // ("/", then Backspace and the text as one paste) on every system. The system is set for each case, so every rule
   // runs wherever the tests do.
   const inTurn = (text: string): string[] => ['/', `${TAKE_BACK_JOIN_KEY}${PASTE_START}${text}${PASTE_END}`, TURN_ENTER]
   it.each([
@@ -549,7 +548,7 @@ describe('7. a turn that ends on one lone frame', () => {
       const began = performance.now()
       expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
       expect(performance.now() - began).toBeLessThan(5_000)
-      expect(codex.sent).toEqual(system === 'win32' ? [text, '\r'] : inTurn(text))
+      expect(codex.sent).toEqual(inTurn(text))
       expect(codex.submitted).toEqual([text])
       expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
       codex.dispose()
