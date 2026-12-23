@@ -5,6 +5,10 @@
  * it in a second, read-only terminal (components/terminal/terminalReader.ts).
  */
 
+/** The line standing where output is missing: main writes it before a replay that came after a gap (helper-pty.ts), and
+ *  the reader writes it first where the copy's oldest text is gone and there is no row for the conversation. */
+export const EARLIER_NOT_HELD = '[Earlier output of this terminal is no longer held, so it is not shown.]'
+
 /** One piece of the copy. A piece is at most 64 KiB. */
 export interface EarlierPart {
   /** The text as the window was sent it. */
@@ -33,3 +37,18 @@ export interface EarlierEnd {
 }
 
 export type EarlierMessage = ({ kind: 'part' } & EarlierPart) | ({ kind: 'end' } & EarlierEnd)
+
+const whole = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0
+
+/** A message on the tab's earlier-lines channel, or null when it is none. */
+export function readEarlierMessage(raw: unknown): EarlierMessage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const m = raw as Record<string, unknown>
+  if (m.kind === 'end') {
+    return (m.word === 'whole' || m.word === 'gap' || m.word === 'dropped') && typeof m.alternate === 'boolean'
+      ? { kind: 'end', word: m.word, alternate: m.alternate }
+      : null
+  }
+  if (m.kind !== 'part' || typeof m.text !== 'string' || !whole(m.cols) || !whole(m.rows) || typeof m.at !== 'number') return null
+  return { kind: 'part', text: m.text, cols: m.cols, rows: m.rows, at: m.at, sized: m.sized === true, asIs: m.asIs === true, more: m.more === true }
+}

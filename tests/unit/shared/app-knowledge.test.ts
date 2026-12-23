@@ -3131,7 +3131,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
 
   it('a held terminal shown again from the middle of its output quotes the notice the app writes, then all the helper still holds, with its workaround', () => {
     const p = para(held)!
-    const notice = src('main', 'session-helper', 'helper-pty.ts').match(/const EARLIER_OUTPUT_NOT_SHOWN = '([^']+)'/)![1]
+    const notice = src('shared', 'earlier-output.ts').match(/export const EARLIER_NOT_HELD = '([^']+)'/)![1]
     // #848: nothing is cut here; the tab keeps its own lines and draws the earlier ones on scrolling up.
     expect(p).toContain(`its tab first shows the line ${notice}, then all of the output the helper still holds, and the program in it, if it is still running, is asked to draw its screen again. A tab keeps ${TERMINAL_SCROLLBACK_LINES.toLocaleString('en-US')} lines on screen, and scrolling to the top draws the earlier ones.`)
     // A program started inside what is held keeps its screen and modes, so only an earlier one is drawn on the normal screen.

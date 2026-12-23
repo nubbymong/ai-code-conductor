@@ -81,6 +81,7 @@ import { HolderError, type HolderConnection } from './connection'
 import type { PictureKey } from './picture-press'
 import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
+import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
 import type { ReplayAtHolderSize } from '../../shared/replay-at-holder-size'
@@ -298,10 +299,6 @@ export const REATTACH_TRIES = 3
 export const REATTACH_WINDOW_MS = 60_000
 /** How long an end the app sends of its own accord may take. */
 const END_WAIT_MS = 3_000
-/** The line a terminal shown again from the middle of its output starts
- *  with, in the shape of the app's other words in a terminal
- *  (PTY_IO_FAILED_TEXT). */
-const EARLIER_OUTPUT_NOT_SHOWN = '[Earlier output of this terminal is no longer held, so it is not shown.]'
 /** Before that line: the cancel character ends a sequence the old stream left
  *  half read, and the attribute reset drops a colour it left set. */
 const CANCEL = '\x18'
@@ -1443,7 +1440,7 @@ export class HelperPty implements IPty {
     if (!this.shownAny) {
       try { replayGapNotice?.(this.label) } catch { /* the line says it in the text all the same */ }
     }
-    this.showReplay(`${CANCEL}${ATTRIBUTE_RESET}${this.shownAny ? '\r\n' : ''}${EARLIER_OUTPUT_NOT_SHOWN}\r\n${text}`, at)
+    this.showReplay(`${CANCEL}${ATTRIBUTE_RESET}${this.shownAny ? '\r\n' : ''}${EARLIER_NOT_HELD}\r\n${text}`, at)
   }
 
   /**
