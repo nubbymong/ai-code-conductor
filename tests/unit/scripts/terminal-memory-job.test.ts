@@ -10,8 +10,8 @@ import { TEST_JOB_RE } from '../../../scripts/release-gate.mjs'
 /**
  * The Terminal memory (os) job of ci.yml (2.1.3-beta.43, lane MEM43, #848): the
  * built app with full terminals widened and narrowed, the window's typed-array
- * bytes judged, and the graphics process's readings across tab changes (no
- * figure of them judged). It is evidence for a change, not a check a pull request or the
+ * bytes judged, and what the graphics process holds across tab changes. It is
+ * evidence for a change, not a check a pull request or the
  * release waits for, so it must start ONLY on a dispatch that names it, run
  * with retries off (a retried or flaky test fails the job) and keep its
  * readings. Its condition is EVALUATED here for each event, as
@@ -29,7 +29,7 @@ type Input = { type?: string; default?: unknown; required?: boolean; description
 const ci = yaml.load(read('.github/workflows/ci.yml')) as { on: { pull_request: { types: string[] }; workflow_dispatch: { inputs: Record<string, Input> } }; jobs: Record<string, Job> }
 const job = ci.jobs['terminal-memory']
 const SPEC = 'tests/e2e/terminal-memory.spec.ts'
-/** The readings of what the graphics process holds, in the same job (#848). */
+/** What the graphics process holds across tab changes, in the same job (#848). */
 const GRAPHICS = 'tests/e2e/terminal-graphics.spec.ts'
 const OSES = ['windows-2025', 'macos-15']
 
@@ -144,7 +144,7 @@ describe('ci.yml: the Terminal memory job only reads, runs Playwright once per t
     expect([...at].sort((a, b) => a - b)).toEqual(at)
   })
 
-  it('runs the graphics readings in the same step, after the memory check, into the same uploaded folder', () => {
+  it('runs the graphics check in the same step, after the memory check, into the same uploaded folder', () => {
     const cmd = String(step('Run the terminal memory check').run).trim()
     expect(cmd.split(/\s+/).filter((a) => a.endsWith('.spec.ts'))).toEqual([SPEC, GRAPHICS])
     const spec = read(GRAPHICS)

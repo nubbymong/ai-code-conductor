@@ -2,20 +2,26 @@
  * What the graphics process holds as the tabs are changed, in the built app
  * (#848; 2.1.3-beta.43, lane MEM43).
  *
- * READINGS ONLY: no figure is judged. The terminal on screen draws with a WebGL
- * context of its own, taken off when its tab is left (and one more while the
- * earlier lines lie over it). Whether a context that was taken off is given back
- * is what these readings say: for 1, 6 and 12 plain terminals (no assistant, no
- * session helper), each filled, after each tab was shown once (0 rounds), after
- * one round and after five rounds through the tabs with the same tab shown at the
- * end, after two forced collections, and after a minute at rest. With one tab, the
- * earlier lines are opened and closed as well. At each step: the number of WebGL
- * contexts made, still alive and not lost (the page's getContext is wrapped and
- * holds weak references), and the memory of the graphics and window processes
+ * The terminal on screen draws with a WebGL context of its own, taken off when
+ * its tab is left (and one more while the earlier lines lie over it). A context
+ * that was taken off is given back at once (terminalWebgl.ts). For 1, 6 and 12
+ * plain terminals (no assistant, no session helper), each filled, this reads
+ * after each tab was shown once (0 rounds), after one round and after five
+ * rounds through the tabs with the same tab shown at the end, after two forced
+ * collections, and after a minute at rest. With one tab, the earlier lines are
+ * opened and closed as well. At each step: the number of WebGL contexts made,
+ * still alive and not lost (the page's getContext is wrapped and holds weak
+ * references), and the memory of the graphics and window processes
  * (app.getAppMetrics; private bytes are Windows only). The runner's graphics kind
  * is recorded: a runner without a graphics card draws in software, where the
  * buffers lie in the graphics process itself, and no reading says what a real
  * card's driver adds.
+ *
+ * Judged, all with no forced collection: after any tab change no more than two
+ * contexts are not lost; the graphics process after five rounds holds no more
+ * than 20 per cent over what it held after one; the earlier lines' context is
+ * given back as they are let go of; and a tab shown again draws the text it drew
+ * before (a cut of its first rows is compared pixel by pixel).
  *
  * The counting is installed after the app has started and before any terminal is
  * made (the premise is asserted), so every terminal's context is counted.
@@ -40,6 +46,13 @@ const REST_MS = 60_000
 const PRINTED = TERMINAL_SCROLLBACK_LINES + 500
 const WIDTH = 1920
 const HEIGHT = 1000
+/** Contexts not lost that any tab change may leave: the shown terminal's and the earlier lines'. */
+const CONTEXTS_ALLOWED = 2
+/** How far over its first round the graphics process may be after all of them. */
+const GRAPHICS_GROWTH_ALLOWED = 1.2
+/** Of the cut's pixels: how many may differ after a tab is shown again, and how many must hold drawn text. */
+const CUT_DIFFER_ALLOWED = 0.005
+const CUT_DRAWN_AT_LEAST = 0.02
 /** For a runner whose page gets no WebGL2 as the app starts: the software renderer is allowed for this check alone. */
 const SOFTWARE_GL = ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader']
 const COLORS = ['#89b4fa', '#a6e3a1', '#f9e2af']
@@ -156,19 +169,48 @@ const contexts = (): Promise<Contexts> => ctx!.page.evaluate(() => {
   return { made: made.length, alive, notLost, inPage, shown }
 })
 
-const processes = (): Promise<unknown[]> => ctx!.app.evaluate(({ app }) => app.getAppMetrics()
+interface Proc { type: string; workingSetKB: number; privateKB?: number }
+
+const processes = (): Promise<Proc[]> => ctx!.app.evaluate(({ app }) => app.getAppMetrics()
   .filter((m) => m.type === 'GPU' || m.type === 'Tab')
   .map((m) => ({ type: m.type, workingSetKB: m.memory.workingSetSize, privateKB: m.memory.privateBytes })))
 
 /** Two frames drawn: what a click or a key changed is on screen. */
 const frames = (): Promise<void> => ctx!.page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
+/** The graphics process's memory: its private bytes where they are given (Windows), else its working set. */
+const graphicsKB = (list: Proc[]): number => list.filter((p) => p.type === 'GPU').reduce((sum, p) => sum + (p.privateKB ?? p.workingSetKB), 0)
+
 /** The contexts and the processes now, recorded under `tag`. */
-async function reading(tag: string): Promise<Contexts> {
+async function reading(tag: string): Promise<Contexts & { graphicsKB: number }> {
   await frames()
   const now = await contexts()
-  record(tag, { contexts: now, processes: await processes() })
-  return now
+  const list = await processes()
+  record(tag, { contexts: now, processes: list })
+  return { ...now, graphicsKB: graphicsKB(list) }
+}
+
+/** A cut of the shown terminal's first rows, away from the cursor and the scroll bar. */
+async function cut(id: string): Promise<Buffer> {
+  const box = (await paneOf(id).locator('.xterm-screen').first().boundingBox())!
+  return ctx!.page.screenshot({ clip: { x: box.x, y: box.y, width: Math.min(400, box.width), height: Math.min(150, box.height) } })
+}
+
+/** The share of the pixels that differ between two cuts, and of those in the second that are not its first pixel's colour. */
+function compareCuts(a: Buffer, b: Buffer): Promise<{ sameSize: boolean; differ: number; drawn: number }> {
+  return ctx!.app.evaluate(({ nativeImage }, [first, second]) => {
+    const bitmap = (data: string): Buffer => nativeImage.createFromBuffer(Buffer.from(data, 'base64')).toBitmap()
+    const x = bitmap(first)
+    const y = bitmap(second)
+    let differ = 0
+    let drawn = 0
+    for (let i = 0; i < y.length; i += 4) {
+      if (x[i] !== y[i] || x[i + 1] !== y[i + 1] || x[i + 2] !== y[i + 2]) differ++
+      if (y[i] !== y[0] || y[i + 1] !== y[1] || y[i + 2] !== y[2]) drawn++
+    }
+    const pixels = y.length / 4
+    return { sameSize: x.length === y.length, differ: differ / pixels, drawn: drawn / pixels }
+  }, [a.toString('base64'), b.toString('base64')] as const)
 }
 
 async function collect(): Promise<void> {
@@ -220,7 +262,8 @@ async function readerStep(tag: string, id: string): Promise<void> {
 
   for (let i = 0; i < 2_000 && await earlier.count() === 1; i++) await page.keyboard.press('Shift+PageDown')
   await expect(earlier, 'let go of at their bottom').toHaveCount(0)
-  await reading(`${tag}: the earlier lines let go of`)
+  const closed = await reading(`${tag}: the earlier lines let go of`)
+  expect.soft(closed.notLost, 'the earlier lines give their context back as they are let go of').toBe(1)
   await collect()
   await reading(`${tag}: let go of, after two forced collections`)
 }
@@ -281,19 +324,36 @@ async function run(tabs: number): Promise<void> {
   await expect.poll(() => page.evaluate(() => Object.keys((window as unknown as { __graphicsDone: Record<string, boolean> }).__graphicsDone).length),
     { message: 'every terminal printed its lines', timeout: 180_000 }).toBe(tabs)
 
+  /** The most contexts not lost after any one tab change. */
+  let most = 0
+  const change = async (id: string): Promise<void> => {
+    await show(id, kind.webgl2)
+    most = Math.max(most, (await contexts()).notLost)
+  }
   // Each tab shown once, the first last: it is the tab on screen at every reading from here on.
-  for (const id of [...ids].reverse()) await show(id, kind.webgl2)
+  for (const id of [...ids].reverse()) await change(id)
   const zero = await reading(`${tag}: 0 rounds`)
   if (kind.webgl2) {
     expect.soft(zero.made, 'premise: each tab that was shown drew with a context').toBeGreaterThanOrEqual(tabs)
     expect.soft(zero.inPage, 'premise: the tab on screen alone has a canvas').toBe(1)
   }
+  const drawnBefore = await cut(ids[0])
 
+  let first = 0
   for (let round = 1; round <= ROUNDS; round++) {
-    for (const id of [...ids.slice(1), ids[0]]) await show(id, kind.webgl2)
-    if (round === 1) await reading(`${tag}: after 1 round`)
+    for (const id of [...ids.slice(1), ids[0]]) await change(id)
+    if (round === 1) first = (await reading(`${tag}: after 1 round`)).graphicsKB
   }
-  await reading(`${tag}: after ${ROUNDS} rounds`)
+  const last = (await reading(`${tag}: after ${ROUNDS} rounds`)).graphicsKB
+  const drawnAfter = await compareCuts(drawnBefore, await cut(ids[0]))
+  record(`${tag}: judged`, { mostContextsNotLost: most, graphicsAfterOneRoundKB: first, graphicsAfterAllKB: last, cut: drawnAfter })
+  if (kind.webgl2) {
+    expect.soft(most, 'contexts not lost after any tab change').toBeLessThanOrEqual(CONTEXTS_ALLOWED)
+    expect.soft(last, `the graphics process after ${ROUNDS} rounds, against after 1`).toBeLessThanOrEqual(first * GRAPHICS_GROWTH_ALLOWED)
+    expect.soft(drawnAfter.drawn, 'premise: the cut holds drawn text').toBeGreaterThan(CUT_DRAWN_AT_LEAST)
+    expect.soft(drawnAfter.sameSize, 'premise: the cuts are of one size').toBe(true)
+    expect.soft(drawnAfter.differ, 'a tab shown again draws the text it drew before').toBeLessThanOrEqual(CUT_DIFFER_ALLOWED)
+  }
   await collect()
   await reading(`${tag}: after two forced collections`)
   await page.waitForTimeout(REST_MS)
