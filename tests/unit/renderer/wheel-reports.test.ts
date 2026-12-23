@@ -59,6 +59,10 @@ describe('the reports one wheel event is worth', () => {
     expect(createWheelSum()(wheel(10, { deltaX: 200 }), CODEX, at())).toBe(0)
   })
 
+  it('sends nothing for a sliver of movement that Chromium counts as no wheel at all', () => {
+    expect(createWheelSum()(wheel(0.4, { wheelDeltaY: 0 }), CODEX, at())).toBe(0)
+  })
+
   it('counts an assistant\'s rows a report, and the terminal\'s own scroll sensitivity', () => {
     expect(createWheelSum()(notch(), { rowsPerReport: 3, from: '0.1.0' }, at())).toBe(1)
     expect(createWheelSum()(notch(), CODEX, at({ sensitivity: 2 }))).toBe(6)

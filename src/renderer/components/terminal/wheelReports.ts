@@ -27,7 +27,7 @@ export function createWheelSum(): (event: ChromiumWheel, declared: ProviderWheel
   let way = 0
   return (event, declared, at) => {
     if (at.mode === 'none' || at.mode === 'x10' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return null
-    if (!event.deltaY || !event.wheelDeltaY || !(at.cellHeight > 0)) return null
+    if (!event.deltaY || event.wheelDeltaY === undefined || !(at.cellHeight > 0)) return null
     if (at.version && finalRelease(at.version) && compareVersions(at.version, declared.from) < 0) return null
     const sign = Math.sign(event.deltaY)
     if (sign !== way) { way = sign; owed = 0 }

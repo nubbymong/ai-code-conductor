@@ -111,7 +111,17 @@ async function menuStaysShut(ms = 1500): Promise<void> {
   expect(opened, 'the app opened its menu').toBe(false)
 }
 
-/** #874: what one wheel notch up over the terminal asks main to write to the tab's program. */
+/** #874: one notch of a mouse wheel up over the terminal, as Chromium gives it on Windows (100 px of deltaY, 120 of
+ *  wheelDeltaY). Made in the page, so the two readings below are of one same event. */
+async function notchUp(): Promise<void> {
+  const at = await aPoint()
+  await page.evaluate(({ x, y }) => {
+    document.querySelector('[data-terminal-active] .xterm-screen')!.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: -100, wheelDeltaY: 120, clientX: x, clientY: y, bubbles: true, cancelable: true } as WheelEventInit))
+  }, at)
+}
+
+/** What one notch asks main to write to the tab's program. */
 async function notchWrites(): Promise<string> {
   await ctx.app.evaluate(({ ipcMain }) => {
     const g = globalThis as unknown as { notch: string; hear: (event: unknown, id: string, data: string) => void }
@@ -120,9 +130,7 @@ async function notchWrites(): Promise<string> {
     ipcMain.on('pty:write', g.hear)
   })
   const read = () => ctx.app.evaluate(() => (globalThis as unknown as { notch: string }).notch)
-  const at = await aPoint()
-  await page.mouse.move(at.x, at.y)
-  await page.mouse.wheel(0, -100)
+  await notchUp()
   await expect.poll(read, { timeout: 10_000, message: 'the notch wrote nothing' }).toContain('\u001b[<64;')
   await page.waitForTimeout(500)
   const written = await read()
@@ -139,9 +147,7 @@ async function ownScrollRows(sid: string): Promise<number> {
   await ptyWrite(page, sid, 'plain\r')
   await expect.poll(() => terminalText(page), { timeout: 10_000, message: 'the fake did not print its lines' }).toContain('row 120')
   const before = await topRow()
-  const at = await aPoint()
-  await page.mouse.move(at.x, at.y)
-  await page.mouse.wheel(0, -100)
+  await notchUp()
   await expect.poll(topRow, { timeout: 10_000, message: 'the terminal did not scroll' }).toBeLessThan(before)
   await page.waitForTimeout(500)
   return before - await topRow()
