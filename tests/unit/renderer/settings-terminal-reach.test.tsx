@@ -47,7 +47,7 @@ const SWITCHES = ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBack
 const LINES: Record<string, string> = {
   classicTerminalCopyPaste: 'Claude Code only. Codex takes the mouse itself, unless its own /tui is set to Scrollback.',
   clickableQuestions: 'Claude Code only. Codex has no clickable answers.',
-  disableBackgroundTasks: 'Claude Code only. Codex has no such detach; its background commands run as before.',
+  disableBackgroundTasks: 'Claude Code only. Codex does not move a session into the background; background commands run as before.',
   startClaudeInPowerShell: 'Claude Code only. Codex starts directly.',
 }
 
