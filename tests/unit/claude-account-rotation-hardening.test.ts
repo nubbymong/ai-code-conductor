@@ -318,22 +318,23 @@ describe('the rotation follower proves the identity folder before it backs up', 
     expect(backedUp, 'one rotation, one backup').toBe(1)
   })
 
-  it('the credential moved while the backup read its files: nothing is handed over, the new stamp is recorded, and the poll after backs up the settled one', async () => {
+  it('the credential moved while the backup read its files: the identity file is handed over all the same, and the moved sign-in is followed once it has settled', async () => {
     let reads = 0
     h.prove = async () => true
-    // A /login or a rotation lands between the backup's three reads (they are three jobs, a stall apart).
+    // A /login or a rotation lands between the backup's reads (they are jobs, a stall apart).
     h.backup = () => { reads++; if (reads === 1) writeCreds('rt-3') }
     await armed()
 
-    await poll() // proof, reads, then the stamp is looked at again: it moved
+    await poll() // proof, reads, hand-over: no sign-in goes with the identity file
     expect(reads).toBe(1)
-    expect(h.unconfirmed, 'the stamp had moved').toBe(1)
-    expect(h.handedOver, 'one account\'s email beside the other\'s token is never handed over').toBe(0)
-    await poll() // the same stamp at the poll after: settled
-    expect(reads).toBe(2)
+    expect(h.unconfirmed).toBe(0)
     expect(h.handedOver).toBe(1)
+    await poll() // the moved stamp is seen: armed again
+    expect(h.handedOver).toBe(1)
+    await poll() // the same stamp at the poll after: settled
+    expect(h.handedOver).toBe(2)
     await poll()
-    expect(h.handedOver, 'one rotation, one backup').toBe(1)
+    expect(h.handedOver, 'one change, one backup').toBe(2)
   })
 
   it('a watch that ended while the files were read hands nothing over', async () => {

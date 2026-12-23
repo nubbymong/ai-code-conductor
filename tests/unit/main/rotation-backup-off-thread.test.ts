@@ -248,7 +248,7 @@ describe('a rotation backed up off the main thread', () => {
     expect(saves.map((s) => s.lost)).toEqual([lost])
   })
 
-  describe('the credential stamp is looked at again after the reads', () => {
+  describe('the caller is asked again after the reads', () => {
     /** A thread that holds each job until the test answers it, with the worker's own job function. */
     function held(): { thread: FileThreads; next: () => Promise<FileJob> } {
       const queue: Array<{ job: FileJob; done: (a: FileAnswer) => void }> = []
@@ -263,32 +263,23 @@ describe('a rotation backed up off the main thread', () => {
         },
       }
     }
-    const credFile = (): string => path.join(home(), '.claude', '.credentials.json')
-    const stamp = (): string => String(fs.statSync(credFile()).mtimeMs)
-    const login = (): void => {
-      // A /login to another account lands between two of the reads: its token, a later stamp.
-      fs.writeFileSync(credFile(), '{"claudeAiOauth":{"accessToken":"at-b","refreshToken":"rt-b"}}')
-      const later = new Date(Date.now() + 10_000)
-      fs.utimesSync(credFile(), later, later)
-    }
 
-    it('a /login between the reads hands nothing over: later, no save', async () => {
+    it('a watch that ends between the reads hands nothing over: later, no save', async () => {
       lay({})
-      const before = stamp()
+      let watching = true
       const t = held()
-      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => stamp() === before }))
-      await t.next() // .claude.json: this account's email
-      login()
+      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => watching }))
+      await t.next() // .claude.json
+      watching = false
       await t.next() // the accounts list
       expect(await run).toBe('later')
-      expect(saves, 'nothing is written while the sign-in is moving').toEqual([])
+      expect(saves, 'an account that is no longer watched is not written back').toEqual([])
     })
 
-    it('the sign-in that stayed as it was is handed over: done, the identity saved', async () => {
+    it('a watch that goes on is handed over: done, the identity saved', async () => {
       lay({})
-      const before = stamp()
       const t = held()
-      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => stamp() === before }))
+      const run = backupProfileHomeToCanonicalOffThread(ID, deps({ threads: () => t.thread, confirm: async () => true }))
       await t.next(); await t.next()
       expect(await run).toBe('done')
       expect(saves).toHaveLength(1)
