@@ -137,3 +137,33 @@ another machine, and `providers/codex/composer-submit.ts` is the one rule that
 decides whether Codex may be typed into
 (`tests/unit/architecture/codex-one-typing-door.test.ts`). The line's own rules
 (a drawn row, the level's form, the `=` form only) are unchanged.
+
+## Added 2026-12-23 (2.1.3-beta.43, lane GOAL43, #880 and #881): type unless something is in the way, and Persistent
+
+The composer rule's question changed from "is every row one the app knows?" to
+"is there a reason not to type?". There are two reasons: a question or a list is
+open, so Enter would answer it; or the user's own unsent text is at the prompt,
+so it would be sent along. A turn under way is handled as #853 says.
+
+- **Codex.** The last row with the prompt glyph is the composer; under it the
+  draft's wrapped rows, then the footer with the model and effort. Any other
+  row there (a goal's mark, "IDE context", a row a later Codex adds) is no
+  reason. With no footer the app looks for a reason only: a question's words, a
+  list, or the question Codex's permission hook reported. After the text, a
+  prompt that cannot be read gets its Enter unless a question or a list came up.
+  Still refused beside the two reasons: Codex still starting, and no prompt on
+  the screen at all.
+- **Claude Code.** The same rule (`readClaudeForTyping`): a row under the prompt
+  box that the app does not know is no reason. A question or a picker, vim mode,
+  the history view, the user's own text, and a shell or a password prompt left
+  where the program was stay reasons. A prompt button that sends, and Announce,
+  type nothing over unsent text.
+- **After a paste** the app says nothing unless it knows the picture did not
+  arrive.
+- **Persistent.** Codex keeps the mode as a reasoning level in place of the
+  others. A `LevelChoice` may be a `mode`: its menu row stands last under a
+  line, ticked while on. `/persistent` turns it on. Turning it off gives the
+  level before by name (the footer's this run, else the conversation record's
+  last turn outside the mode, else the saved tab's), and `/persistent` only
+  where none is known, because Codex remembers the level before only while it
+  runs. A level the menu does not hold has a ticked row by its own name.
