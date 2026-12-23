@@ -19,7 +19,8 @@
  *     rotation case — the worker stores `ord+1` + a clear divider).
  *
  * Heuristic fallback (spec F14, bind-once): pty-manager calls
- * `registerRun(sessionId, cwd, startedAtMs)` at spawn. If no exact bind has
+ * `registerRun(sessionId, searchDir, startedAtMs)` at spawn (searchDir null for
+ * a run the log service does not index: nothing is searched). If no exact bind has
  * arrived `heuristicDelayMs` (~20 s) later, the Task-3 heuristic binder scans
  * the project dir for the newest matching JSONL and, if found, binds it with
  * confidence 'heuristic'. An EXACT bind always supersedes a heuristic one: a
@@ -128,8 +129,10 @@ interface SessionState {
 export interface TranscriptBinder {
   /** A discovery source reports a transcript path for a session (exact). */
   notifyTranscriptPath(sessionId: string, rawPath: string): void
-  /** pty-manager: a run started — arm the heuristic fallback timer. */
-  registerRun(sessionId: string, cwd: string, startedAtMs: number): void
+  /** pty-manager: a run started. Its bind state starts afresh, and with a folder
+   *  to search the heuristic fallback timer is armed; null for a run the log
+   *  service does not index, for which nothing is searched. */
+  registerRun(sessionId: string, searchDir: string | null, startedAtMs: number): void
   /** pty-manager: a run ended — cancel timers + clear per-session bind state
    *  (the last exact bind is kept: getLastExactResumeTarget). */
   endRun(sessionId: string): void
@@ -369,7 +372,7 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
       s.debounceHandle = setTimer(() => commitExact(sessionId), debounceMs)
     },
 
-    registerRun(sessionId: string, cwd: string, startedAtMs: number): void {
+    registerRun(sessionId: string, searchDir: string | null, startedAtMs: number): void {
       const s = getOrCreate(sessionId)
       // A new run for the same sessionId (restart / respawn into the same transcript)
       // must bind its OWN transcript row — dedupe must NOT carry across runs. Reset the
@@ -386,11 +389,15 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
       }
       // Re-arm a fresh heuristic fallback timer (clear any stale one first).
       cancelHeuristic(s)
-      s.heuristicCwd = cwd
+      s.heuristicCwd = searchDir
       s.heuristicStartedAtMs = startedAtMs
+      if (searchDir === null) {
+        log(`[binder] registerRun sid=${sessionId} (not indexed: nothing is searched)`)
+        return
+      }
       s.heuristicRetriesLeft = heuristicRetryCap
       s.heuristicHandle = setTimer(() => fireHeuristic(sessionId), heuristicDelayMs)
-      log(`[binder] registerRun sid=${sessionId} cwd=${cwd}`)
+      log(`[binder] registerRun sid=${sessionId} cwd=${searchDir}`)
     },
 
     endRun(sessionId: string): void {

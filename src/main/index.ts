@@ -1300,7 +1300,7 @@ if (!gotTheLock) {
     })
     // Logs v2 (Task 8): route transcript paths the child gateway lifts from hook
     // POSTs into the binder. Resolved lazily — the binder is created later by
-    // initLogging(), and is null when logging is disabled (then this is a no-op).
+    // initLogging() (until then this is a no-op).
     const routeTranscriptPath = (sessionId: string, path: string) => {
       // P3.10: a Codex session's hook names the rollout it is on -- the exact
       // claim of its conversation -- and never reaches a Claude sink
