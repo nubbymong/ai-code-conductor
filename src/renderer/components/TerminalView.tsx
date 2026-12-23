@@ -949,8 +949,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // its Restart's own kill clears it, so a view mounted
     // before that adopts instead of starting a second time.
     const markExited = (line: string | null, keepTracker = false) => {
-      // Queued output comes before the line that ends it.
-      hiddenOutput?.flush()
+      // Queued output, and a replay that waits, come before the line that ends it.
+      hiddenOutput?.drain()
       if (line) writeAppLine(`\r\n\x1b[90m${line}\x1b[0m`)
       useSessionStore.getState().updateSession(sessionId, { ptyExited: true })
       if (!keepTracker) clearSpawned(sessionId)
@@ -1363,7 +1363,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         pane: container,
         shown: () => isActiveRef.current,
         renderer: () => (webglHandleRef.current?.isActive() ? 'webgl' : 'dom'),
-        settle: (then) => { if (hiddenOutput) hiddenOutput.settle(then); else then() },
+        settle: (then, replay) => { if (hiddenOutput) hiddenOutput.settle(then, replay); else then() },
         before: () => {
           ptyResizeCount += 1
           // ConPTY repaints the pane on resize: redraw output, not activity.
@@ -1834,7 +1834,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // Same rule as above for a torn-down view.
                 if (disposed) { noteStartAnswered(sessionId, spawnToken, false); endSpawnElsewhere(spawnToken, line); return }
                 console.error('[TerminalView] pty.spawn failed', err)
-                hiddenOutput?.flush()
+                hiddenOutput?.drain()
                 // Lane L15, second review round (MINOR): this start's link was
                 // set before the spawn (attaching, or restarting after the
                 // app's own Restart), and only an output or a start that
@@ -2313,7 +2313,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // down view saw end with nothing started: say it here, and end the session.
       unsubSpawnEnd = listenForSpawnEnd(sessionId, (line) => {
         adoptedStartEnded = true
-        hiddenOutput?.flush()
+        hiddenOutput?.drain()
         if (line) writeAppLine(line)
         markExited(null)
       })

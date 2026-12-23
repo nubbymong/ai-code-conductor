@@ -40,7 +40,9 @@
  *
  * A terminal takes a size only once xterm has parsed all it was given
  * (#848, `settle`): output made for one width and parsed at another draws a
- * screen no program drew.
+ * screen no program drew. A replay waits the same way, and holds its place:
+ * nothing received after it is written before it (`flush` stops at it,
+ * `drain` writes it now).
  */
 export const HIDDEN_OUTPUT_FLUSH_MS = 1000
 
@@ -79,19 +81,25 @@ export interface HiddenOutputQueue {
   /** Output for the terminal: written now when visible (after anything
    *  queued), queued when hidden. */
   push(chunk: string): void
-  /** Write everything queued, now. */
+  /** Write what is queued, now; nothing while a replay waits (settle), which
+   *  all of it follows. */
   flush(): void
+  /** Write everything, now, a replay that waits with what followed it: for a
+   *  line of the app's own, which comes after all that was received. */
+  drain(): void
   /** Write what is queued, and run `then` once xterm has parsed all it was
    *  given (at once when it has): output that comes meanwhile stays queued
    *  and is written after `then`. A later call replaces an earlier one that
    *  still waits. A write xterm refuses, or no word within
-   *  SETTLE_WAIT_MAX_MS, runs it all the same. */
-  settle(then: () => void): void
+   *  SETTLE_WAIT_MAX_MS, runs it all the same. `replay`: `then` writes a
+   *  replay, which is not replaced: a later settle runs it first. */
+  settle(then: () => void, replay?: boolean): void
   /** Something was written to the terminal outside this queue. */
   noteWrite(): void
   /** A screen read is about to happen: write everything queued, and write
    *  each chunk at once for the next SCREEN_READ_LIVE_MS. `behind` is true
-   *  while a batch is not yet parsed: the screen read now does not show it.
+   *  while a batch is not yet parsed, or a replay waits: the screen read now
+   *  does not show it.
    *  Inside quietScreenRead it writes nothing and opens no live window, and
    *  `behind` is the same. */
   prepareScreenRead(): { behind: boolean }
@@ -150,6 +158,8 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   let marked = 0
   /** What waits for the parse (settle). */
   let waiter: (() => void) | null = null
+  /** The waiter writes a replay: all that is queued follows it. */
+  let holding = false
   let waitTimer: ReturnType<typeof setTimeout> | null = null
   /** A size that did not wait out its parse has been logged. */
   let warnedSettle = false
@@ -171,6 +181,7 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   }
 
   const flush = (): void => {
+    if (holding) return
     if (timer !== null) { clearTimeout(timer); timer = null }
     if (disposed || queued === '') return
     const chunk = queued
@@ -208,6 +219,7 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     const then = waiter
     if (then === null) return
     waiter = null
+    holding = false
     stopWaiting()
     try { then() } catch (err) { console.warn('[hiddenOutputQueue] the size after a parse failed', err) }
     flush()
@@ -238,10 +250,17 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       giveUp('xterm refused a write', err)
     }
   }
-  const settle = (then: () => void): void => {
-    if (disposed) return
-    waiter = then
+  const drain = (): void => {
+    if (holding) release()
     flush()
+  }
+  const settle = (then: () => void, replay = false): void => {
+    if (disposed) return
+    // A replay still waiting is not replaced: it goes now, in its place.
+    if (holding) release()
+    flush()
+    waiter = then
+    holding = replay
     if (handed === confirmed) { release(); return }
     // A mark already out answers for all given so far.
     if (marked === handed && waitTimer !== null) return
@@ -268,6 +287,7 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       if (timer === null) timer = setTimeout(flush, HIDDEN_OUTPUT_FLUSH_MS)
     },
     flush,
+    drain,
     settle,
     noteWrite() {
       handed++
@@ -275,17 +295,18 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     prepareScreenRead() {
       if (disposed) return { behind: false }
       // L5r: a quiet read writes nothing and opens no live window.
-      if (quietReads > 0) return { behind: behind() }
+      if (quietReads > 0) return { behind: behind() || holding }
       // A steady clock: a wall clock set back or forward (time sync, a manual
       // change) must not stretch or cut the live window.
       liveUntil = performance.now() + SCREEN_READ_LIVE_MS
       flush()
-      return { behind: behind() }
+      return { behind: behind() || holding }
     },
     dispose() {
       if (timer !== null) { clearTimeout(timer); timer = null }
       stopWaiting()
       waiter = null
+      holding = false
       queued = ''
       unparsed.clear()
       disposed = true

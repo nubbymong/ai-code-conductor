@@ -74,8 +74,9 @@ export interface SizeMember {
   shown(): boolean
   /** How it is drawn now: its cell width depends on it. */
   renderer(): 'webgl' | 'dom'
-  /** Runs `then` once xterm has parsed all it was given (hiddenOutputQueue's settle); none: at once. */
-  settle?(then: () => void): void
+  /** Runs `then` once xterm has parsed all it was given (hiddenOutputQueue's settle); none: at once. `replay`: `then` writes a replay, so
+   *  nothing received after it is written first. */
+  settle?(then: () => void, replay?: boolean): void
   /** Just before main is told a size. */
   before?(): void
   /** Just after. */
@@ -509,7 +510,7 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
           finish()
         }
       }
-      if (e.m.settle) e.m.settle(go)
+      if (e.m.settle) e.m.settle(go, true)
       else go()
     },
     send,

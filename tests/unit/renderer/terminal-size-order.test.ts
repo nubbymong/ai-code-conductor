@@ -132,7 +132,7 @@ function real(id: string, opts: { cols: number; shown?: boolean; mark?: 'real' |
     pane,
     shown: () => shown,
     renderer: () => 'webgl',
-    settle: (then) => r.queue.settle(then),
+    settle: (then, replay) => r.queue.settle(then, replay),
     before: opts.before,
   }
   sizes.add(member)
