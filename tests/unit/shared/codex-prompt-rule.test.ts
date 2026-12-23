@@ -13,7 +13,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   codexCommandTyped, codexComposerDraft, codexComposerRows, codexListShown, codexPastedContentShown, codexTextTyped,
-  readCodexScreen, type ScreenLine,
+  codexQuestionReading, readCodexScreen, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 
 const WIDTH = 120
@@ -144,5 +144,41 @@ describe('#880: shell mode is the user\'s own', () => {
       expect(readCodexScreen(lines).text).not.toBe('')
       expect(codexComposerDraft(lines)).not.toBe('')
     }
+  })
+})
+
+// Codex draws a composer before its session takes anything (startup_draft.rs
+// at rust-v0.179.0): the header, the folder or "loading", and no footer. The
+// frames are Codex's own snapshots of it.
+describe('#880: Codex\'s own start screen is not a prompt yet', () => {
+  const frame = (rows: string[]): ScreenLine[] => rows.map((r) => (r === '@' ? placeholder() : line(r)))
+  const HEADER = '  >_ OpenAI Codex (v0.179.0)'
+  const tail = ['', '  ? for shortcuts']
+  const LOADING: ReadonlyArray<[string, string[]]> = [
+    ['loading', ['', HEADER, '     loading', '', '', '@', ...tail]],
+    ['resuming', ['', HEADER, '     loading', `  Resuming session\u2026`, '', '@', ...tail]],
+    ['forking, a text typed', ['', HEADER, '     loading', `  Forking session\u2026`, '', `${GLYPH} draft while loading`, '']],
+    ['waiting for the start', ['', HEADER, '     loading', '', '', `${GLYPH} first line`, '  second line', '', '  Waiting for startup  \u00b7 esc cancel']],
+    ['18 columns', ['', '  >_ OpenAI Codex\u2026', '     loading', '', '', `${GLYPH} first startup`, '  line', '']],
+  ]
+  const KNOWN = ['', HEADER, '     workspace', '', '', '@', ...tail]
+
+  it.each(LOADING)('%s: starting, and says nothing of a question', (_name, rows) => {
+    expect(readCodexScreen(frame(rows)).screen).toBe('starting')
+    expect(readCodexScreen(frame(rows), null, { startOver: true }).screen).toBe('starting')
+    expect(codexQuestionReading(frame(rows)).shows).toBeNull()
+  })
+
+  it('the folder known and no footer yet: starting, unless a door has waited it out', () => {
+    expect(readCodexScreen(frame(KNOWN)).screen).toBe('starting')
+    expect(readCodexScreen(frame(KNOWN), null, { startOver: true }).screen).toBe('ready')
+  })
+
+  it.each<[string, string[]]>([
+    ['a new session with its footer', ['', HEADER, '     workspace', '', '', '@', '', FOOTER]],
+    ['no model footer, after a reply', ['', HEADER, '     workspace', '', `${GLYPH} hi`, '', '\u2022 ok', '', '@', ...tail]],
+    ['the word quoted in a reply', ['', HEADER, '     workspace', '', '\u2022 it says', '     loading', '', '@', '', FOOTER]],
+  ])('%s reads ready', (_name, rows) => {
+    expect(readCodexScreen(frame(rows)).screen).toBe('ready')
   })
 })
