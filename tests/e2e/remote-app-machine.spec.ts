@@ -1775,7 +1775,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
     // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
     // 2db7e0ab91292cecba6c3577): the usage reads, each one press in
-    // Advanced. The app's own (getAppMetrics, read twice): its main part
+    // Advanced. The app's own (getAppMetrics): its main part
     // holds memory, and the read says when it was made. The machine's,
     // through this branch's helper on its links: the Helper line, then one
     // line per session, E2's tab by its sidebar name and E6's partner as its

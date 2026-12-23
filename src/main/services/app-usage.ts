@@ -5,8 +5,8 @@
  * chevron): nothing here runs on a timer of its own, and nothing is kept
  * between reads.
  *
- * One read is two readings of Electron's process metrics USAGE_READ_GAP_MS
- * apart. A process's CPU is worked out from its `cumulativeCPUUsage` (its CPU
+ * One read is two readings of Electron's process metrics, USAGE_READ_GAP_MS
+ * apart unless the first is the minute reading's (below). A process's CPU is worked out from its `cumulativeCPUUsage` (its CPU
  * seconds since it started) at the two points, over the time between them,
  * never from `percentCPUUsage`, which is the share since the last call of
  * anyone's and so moves with whoever else asked. Memory is the working set at
@@ -22,7 +22,7 @@
  * reading and the figures show at once.
  *
  * Reads asked while one is under way share its answer: the metrics are read
- * twice per answer, however many ask.
+ * at most twice per answer, however many ask.
  *
  * Imports nothing of Electron (ipc/service-health-handlers.ts hands it
  * `app.getAppMetrics`).
