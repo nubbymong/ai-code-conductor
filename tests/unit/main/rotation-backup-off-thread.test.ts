@@ -17,9 +17,9 @@
  *  - the write is a save job (offthread-save.ts): staged beside the file, exclusive, owner-only, into the
  *    folder the main process proved, which the thread checks by its file identity at the moment it writes;
  *  - a folder whose proof lapsed while the reads ran is not written to: 'later' (the follower stays armed);
- *  - the reads are two jobs, a stall apart: the sign-in's stamp is looked at again after them, and a
- *    /login that landed between the reads, or a watch that ended, hands nothing over: 'later' (review
- *    round, finding 2);
+ *  - the reads are two jobs, a stall apart: after them the caller is asked whether its watch has ended,
+ *    and an ended watch hands nothing over: 'later'. A sign-in that moved meanwhile does not stop the
+ *    hand-over (no sign-in goes with what is written; the follower sees it at its next poll);
  *  - a drive or thread that did not answer a read (not taken, an I/O error, no answer in 30 s) is
  *    'unanswered': nothing is saved and NOTHING is done the old way on this thread, which would only
  *    wait for the same drive (review round, finding 3); a file that the drive answered about but this

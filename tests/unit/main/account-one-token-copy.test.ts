@@ -1,5 +1,5 @@
 // A Claude account's sign-in is kept once on this computer: in the account's own
-// folder, where Claude Code keeps it. The identity folder beside it holds the
+// folder, where Claude Code keeps it. The identity folder inside it holds the
 // account's name, email and Claude Code state, never a token.
 //
 // Each case is one thing that must not break, held together with "no second

@@ -52,7 +52,7 @@ const h = vi.hoisted(() => ({
   onAsync: null as null | (() => void),
   /** The pure cases' stand-in for the off-thread backup: what it answers instead of 'done' ('lost': its save was lost). */
   outcome: null as null | 'later' | 'unanswered' | 'lost',
-  /** What the stand-in handed over (the stamp was confirmed) and what it did not (the stamp had moved). */
+  /** What the stand-in handed over (the watch went on) and what it did not (the watch had ended). */
   handedOver: 0,
   unconfirmed: 0,
   /** Set while the test's stand-in for the file thread starts a program: the fake records the start as the thread's. */
@@ -686,10 +686,9 @@ describe('the real backup after a rotation', () => {
   })
 
   describe('the saves of a rotation backup are readings, not kept (review round, finding 1)', () => {
-    // The backup's two saves go to the file thread; the exit-time backup, a capture and a sign-out write or
-    // remove the same files on this thread. What the saver held for them must never be written over theirs
-    // at the quit, and a job still on the thread must not leave an older text, or a signed-out account's
-    // tokens, as the last word.
+    // The backup's one save, of the identity file, goes to the file thread; the exit-time backup and a capture
+    // write the same file on this thread. What the saver held for it must never be written over theirs at the
+    // quit, and a job still on the thread must not leave an older text as the last word.
     const KEY = '__cccFileThreads'
     type Held = { job: import('../../src/main/file-thread').FileJob; done: (a: import('../../src/main/file-thread').FileAnswer) => void }
     let held: Held[] = []

@@ -473,7 +473,7 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   let outcome: 'done' | 'nothing' | 'later' | 'unanswered' = 'done'
   try { outcome = await backupProfileHomeToCanonicalOffThread(profileId, { confirm, lost: again }) } catch { /* best-effort, like the exit-time backup */ }
   if (rotationStampByProfile.get(profileId) !== seen) return
-  // The credential moved while the files were read, or the proof lapsed: nothing was written, and the next poll asks again.
+  // The watch ended, or the folder's proof lapsed: nothing was written, and the next poll asks again.
   if (outcome === 'later') seen.armed = true
   // The drive or the thread did not answer a read: nothing was written and nothing was done the old way
   // on this thread (that would only have waited for the drive too); asked again in a minute.

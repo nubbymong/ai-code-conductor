@@ -3815,7 +3815,7 @@ export function cleanupSessionHomes(): void {
   // NOTE: intentionally NOT removing the account-homes root -- see UPGRADE GUARD above.
 }
 
-/** The account's identity folder: its name, email and Claude Code state, kept beside its own folder. It holds no sign-in; it is never used directly as a process HOME/CLAUDE_CONFIG_DIR. */
+/** The account's identity folder: its name, email and Claude Code state, kept inside the account's folder. It holds no sign-in; it is never used directly as a process HOME/CLAUDE_CONFIG_DIR. */
 export function getAccountIdentityDir(id: string): string {
   return path.join(getProfileConfigDir(id), 'identity')
 }
@@ -4342,7 +4342,7 @@ export interface RotationBackupDeps {
 /**
  * backupProfileHomeToCanonical with no file call on the calling thread. Answers 'done' (handed to be
  * written), 'nothing' (the home has no identity, or names another account than the profile's: the email
- * guard; or a file the backup will not take), 'later' (the sign-in moved while the files were read, or
+ * guard; or a file the backup will not take), 'later' (the watch ended while the files were read, or
  * the identity folder's proof lapsed: nothing was written and the caller asks again at its next poll) or
  * 'unanswered' (the drive or the thread did not answer a read, or answered that the accounts list could
  * not be read: nothing was written, and NOTHING was done the old way on this thread, which would only

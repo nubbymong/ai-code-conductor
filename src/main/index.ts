@@ -1069,7 +1069,8 @@ if (!gotTheLock) {
     // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
     registerAccountsHandlers(getWindow)
     // SAFETY: snapshot the real Claude config before the multi-account feature
-    // does anything, so the user's original login is always recoverable.
+    // does anything, so the user's Claude Code settings as they were can be got
+    // back. The snapshot keeps the settings, without the sign-in.
     try { backupRealClaudeOnce() } catch (e) { logInfo(`[backup] snapshot skipped: ${e}`) }
     // One-time migration to the USERPROFILE fake-home isolation layout (older
     // profiles isolated only CLAUDE_CONFIG_DIR, which never isolated the account
@@ -1103,8 +1104,8 @@ if (!gotTheLock) {
       // launch (a prior session rotated the primary account's OAuth token, leaving
       // external `claude -p` on a dead refresh token). Freshest-wins + email-guarded.
       try { const r = syncPrimaryCredentialsWithGlobal(); if (r !== 'none') logInfo(`[profiles] primary<->global credential sync at launch: ${r}`) } catch (e) { logInfo(`[profiles] credential sync skipped: ${e}`) }
-      // Each account keeps one copy of its sign-in: the ones earlier versions kept (beside the
-      // accounts and in the one-time snapshot) go.
+      // Each account keeps one copy of its sign-in: the ones earlier versions kept (inside each
+      // account's folder and in the one-time snapshot) go.
       void removeStoredSignInCopies({ alsoRemove: removeSnapshotSignIns }).catch((e) => logInfo(`[profiles] stored sign-in cleanup skipped: ${e}`))
     }).catch((e) => logInfo(`[profiles] start profile steps failed: ${e}`))
     registerScreenshotHandlers(getWindow)
