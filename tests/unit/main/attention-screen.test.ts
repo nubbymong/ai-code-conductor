@@ -1188,6 +1188,27 @@ describe('a session this app did not start, its screen read by its package', () 
     expect(s.seen().slice(1)).toEqual([false, 0])
   })
 
+  it('Claude Code: a draft with such words and no row under its box raises nothing', async () => {
+    const s = claude()
+    const box = screens.READY.findIndex((row) => row.text === POINTER)
+    const left = [...screens.READY.slice(0, box), screens.plain(`${POINTER} press Enter to confirm`), screens.READY[box + 1]]
+    await s.show(left)
+    watchKeptScreen(SID)
+    await s.show(left)
+    expect(s.seen().slice(1)).toEqual([false, 0])
+  })
+
+  it.each([['vim\'s normal mode', screens.VIM_NORMAL], ['a footer too tall to read as one', screens.TALL_TAIL]])('Claude Code: a permission answered onto a prompt box in %s ends Needs you', async (_what, after) => {
+    const s = claude()
+    await s.show(screens.TOOL_QUESTION)
+    watchKeptScreen(SID)
+    await later()
+    expect(s.seen().slice(1)).toEqual([true, 1])
+    s.key()
+    await s.show(after)
+    expect(s.seen().slice(1)).toEqual([false, 1])
+  })
+
   it.each([['a command', CODEX_COMMAND_APPROVAL], ['a tool', CODEX_TOOL_APPROVAL]])('Codex: the approval of %s raises Needs you, and its answer ends it', async (_what, approval) => {
     const s = codex()
     await s.show(approval)
