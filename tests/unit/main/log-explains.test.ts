@@ -21,7 +21,7 @@ vi.mock('fs', async () => {
   }
 })
 
-const { logInfo, logWarn, logError } = await import('../../../src/main/debug-logger')
+const { logInfo, logWarn } = await import('../../../src/main/debug-logger')
 const { setLogNames, forgetLogFacts } = await import('../../../src/main/log-facts')
 const { forStart } = await import('../../../src/main/log-scope')
 const { createLogMinute } = await import('../../../src/main/log-minute')
@@ -146,17 +146,18 @@ describe('a lost connection: a machine\'s sessions went quiet in the night', () 
 })
 
 describe('a failed start: the second start of a config did not run', () => {
+  // The line is the one pty:spawn writes for a start that throws (log-scope.test.ts drives that door itself).
   it('one search of the config\'s name shows both starts, which failed and why', async () => {
     const TAB = 'c'.repeat(24)
     await forStart(TAB, { config: 'Nightly' }, async () => { logInfo(`[pty] ${TAB}: started`) })
     logInfo('[update] looked for a newer version')
     await forStart(TAB, { config: 'Nightly' }, async () => {
-      logError(`[pty] ${TAB}: the session did not start:`, new Error('the program would not start'))
-    }).catch(() => {})
+      marks.noteStartFailed(TAB, 'the start failed', Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }))
+    })
 
     const found = search('config=Nightly')
     expect(found.map((l) => [/\[(INFO|ERROR)\]/.exec(l)![1], / start=(\d+)/.exec(l)![1]])).toEqual([['INFO', '1'], ['ERROR', '2']])
-    expect(found[1]).toContain('did not start: the program would not start')
+    expect(found[1]).toContain('the session did not start: the start failed (ENOENT)')
     expect(found[1]).toContain(`session=${TAB.slice(0, 8)}`)
   })
 })
