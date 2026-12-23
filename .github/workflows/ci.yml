@@ -20,6 +20,7 @@ on:
   # remote-helper-e2e when the dispatch names them (probe_p19, probe_p21,
   # snap_e2e, remote_helper_e2e; snap_e2e_paste adds the Snap spec's clipboard
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
+  # terminal-memory when terminal_memory is set (2.1.3-beta.43, lane MEM43),
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
   # (2.1.3-beta.42, lane REACH41, PR 1), vision-browser-probe when
@@ -145,6 +146,13 @@ on:
       # escape-stall-stress job). Off unless a dispatch sets it.
       escape_stall_stress:
         description: 'Run the Escape stall stress experiment (escape-stall-stress, lane SD38) on windows-2025 and windows-11-arm, each on a quiet and a busy desktop: the built app started again and again with launchIsolatedApp, its Escape presses counted in two interleaved arms (as-is, and Chromium native window occlusion off for that start), with the stall readings of each; the counts are printed in each job summary and uploaded'
+        type: boolean
+        required: false
+        default: false
+      # 2.1.3-beta.43, lane MEM43 (issue 848): the window's memory check (the
+      # terminal-memory job). Off unless a dispatch sets it.
+      terminal_memory:
+        description: 'Run the window memory check (terminal-memory) on windows-2025 and macos-15: the built app with full terminals, widened and narrowed ten times; the typed-array bytes the window holds are judged, and every reading is uploaded'
         type: boolean
         required: false
         default: false
@@ -2939,6 +2947,114 @@ jobs:
           path: |
             ${{ runner.temp }}/snap-e2e
             test-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The window's memory after a terminal is widened and narrowed (2.1.3-beta.43,
+  # lane MEM43, issue 848). The built app with three plain terminals, each filled
+  # past what it keeps; the typed-array bytes of the window
+  # (Runtime.getHeapUsage's backingStorageSize, after two forced collections) are
+  # read settled at the narrow width, after one round of wide and narrow, and
+  # after ten. It fails where the window holds more than 15 per cent of what the
+  # old wide lines would take (tests/e2e/terminal-memory.spec.ts says how; the
+  # guard every run has is tests/unit/renderer/terminal-line-storage.test.ts).
+  #
+  # It runs ONLY on a dispatch that names it (`terminal_memory`), never on a pull
+  # request or a push: not one of the checks a PR waits for, not in release.yml
+  # and not read by scripts/release-gate.mjs. It only reads: no secret, read-only
+  # permissions, the actions pinned by commit. Plain terminals need no session
+  # helper, so nothing is built in Rust. Playwright runs with retries off, and a
+  # retried or flaky test fails the job. The readings are uploaded as
+  # terminal-memory-<os>. The job timeout: about 10 minutes of install, native
+  # rebuild and build, then the one spec (its own bounds: 21 minutes at most).
+  # tests/unit/scripts/terminal-memory-job.test.ts reads it.
+  terminal-memory:
+    if: github.event_name == 'workflow_dispatch' && inputs.terminal_memory == true
+    name: Terminal memory (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        if: runner.os == 'macOS'
+        run: pip install setuptools
+
+      # A screen as wide as the wide width: the runner's own is 1024x768.
+      - name: Set the screen to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($bounds.Width) x $($bounds.Height)"
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) { throw "the screen is $($bounds.Width) x $($bounds.Height), not 1920 x 1080" }
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      # As the macOS Test job does: node-pty and better-sqlite3 built for
+      # Electron. Windows uses their prebuilt binaries as they are.
+      - name: Rebuild native modules
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Run the terminal memory check
+        shell: bash
+        env:
+          MEMORY_E2E_OUT: ${{ runner.temp }}/terminal-memory
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/terminal-memory/playwright-report.json
+        run: npx playwright test tests/e2e/terminal-memory.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/terminal-memory/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: terminal-memory-${{ matrix.os }}
+          path: ${{ runner.temp }}/terminal-memory
           if-no-files-found: warn
           retention-days: 30
 
