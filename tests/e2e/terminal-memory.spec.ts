@@ -719,6 +719,9 @@ test('a tab left and shown again has its earlier lines over its terminal, and no
   await show(READ_ID)
   await frames()
   await expect(earlierLines(), 'none opened while the tab was not on screen').toHaveCount(0)
+  // A page down first: a view already at its first row moves no further up, so it would ask nothing.
+  await pane().locator('.xterm-helper-textarea').first().focus()
+  await shiftPage('PageDown')
   await openEarlier()
   await expect.poll(overItsTerminal, { message: 'over its terminal', timeout: 30_000 }).toBe(true)
 })
