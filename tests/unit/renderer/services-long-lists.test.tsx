@@ -188,6 +188,8 @@ describe('twelve machines and forty sessions on one', () => {
     expect(SERVICES_CSS).toContain(`${long} { display: flow-root; margin: 0 -6px -6px 0; }`)
     expect(SERVICES_CSS).toContain(`${long} > .svc-card { float: left; width: calc((100% - 18px) / 3); margin: 0 6px 6px 0; }`)
     expect(SERVICES_CSS).toContain(`${long} > .svc-card[data-local] { width: calc((100% - 18px) / 3 * 2 + 6px); }`)
+    // The second card stands on the right: a left float could not come under this computer's card past a longer left one.
+    expect(SERVICES_CSS).toContain(`${long} > .svc-card:nth-child(2) { float: right; }`)
   })
 
   it('a long name is one line that says itself at a hover, on a session and on a machine', async () => {
