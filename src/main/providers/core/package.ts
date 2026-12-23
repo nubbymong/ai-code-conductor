@@ -118,7 +118,8 @@ export interface AuthOperationResult {
   /** A sign-out or a sign-in that did not succeed: its CLI ran (whatever
    *  followed). For a sign-out the realm may then have changed even when the
    *  result says why it could not be read back; for a sign-in it tells a
-   *  failed run from a try refused before the CLI started. */
+   *  failed run from a try refused before the CLI started. A cancelled sign-in
+   *  does not say it ran, also when its CLI had started. */
   ran?: boolean
 }
 

@@ -83,6 +83,15 @@ describe('an account whose sign-in failed', () => {
     expect(viewOf(h, id).signInFailed).toBeUndefined()
   })
 
+  it('does not say so after a sign-in whose tool could not be started', async () => {
+    const h = await harness({ script: { 'login': () => ({ spawnError: 'spawn ENOENT' }) } })
+    const id = await signedOut(h, 'No tool')
+
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: id, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'not-started' })
+
+    expect(viewOf(h, id).signInFailed).toBeUndefined()
+  })
+
   it('does not say so after a sign-in the user cancelled', async () => {
     const h = await harness({
       script: { 'login': (r) => new Promise((resolve) => { r.opts.signal?.addEventListener('abort', () => resolve({ spawnError: 'cancelled' })) }) },
