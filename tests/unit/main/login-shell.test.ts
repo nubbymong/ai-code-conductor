@@ -22,7 +22,7 @@ import {
   defaultLoginShell, localSessionShell, isShFamilyShell, shFamilyLoginShell,
   LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellWithOwnPath, findOnPosixPath, findOnPosixPathAsync,
   loginShellPathReadAsync, LOGIN_SHELL_PATH_TIMEOUT_MS, loginShellFindCommand, readLoginShellFind,
-  keepLoginShellPath, keptLoginShellPath, _resetKeptLoginShellPathForTest,
+  keepLoginShellPath, keptLoginShellPath, _resetKeptLoginShellPathForTest, withPathFolders, withLoginShellFolders,
 } from '../../../src/main/login-shell'
 
 // The three CLI probes (cli:check, the setup probe, the setup PTY) used to fall
@@ -238,5 +238,33 @@ describe('the question a sh-family login shell is put for a program', () => {
       expect(missing.status).not.toBe(0)
       expect(readLoginShellFind(missing.out)).toEqual({ found: '', path: '/usr/bin:/bin' })
     }
+  })
+})
+
+// The one way a folder goes on a POSIX PATH: the headless run, a review or
+// analysis, the sign-in check and npm all use these two.
+describe('the folders added to a PATH', () => {
+  beforeEach(() => _resetKeptLoginShellPathForTest())
+
+  it('puts the first ones ahead and the others after the PATH\'s own, in order, with none twice', () => {
+    const env = { PATH: '/usr/bin:/a', HOME: '/h' }
+    expect(withPathFolders(env, ['/first', '/a'], ['/usr/bin', '/b', '/first', '/c'])).toEqual({ PATH: '/first:/usr/bin:/a:/b:/c', HOME: '/h' })
+    expect(env.PATH).toBe('/usr/bin:/a')
+  })
+
+  it.each([
+    ['nothing to add', { PATH: '/usr/bin:/a' }, ['/a'], ['/usr/bin']],
+    ['no PATH at all', {}, ['/first'], ['/b']],
+    ['an empty PATH', { PATH: '' }, ['/first'], ['/b']],
+  ] as Array<[string, Record<string, string>, string[], string[]]>)('%s: the environment itself', (_label, env, first, after) => {
+    expect(withPathFolders(env, first, after)).toBe(env)
+  })
+
+  it('adds what the login shell gave after the PATH\'s own folders, and nothing before any answer', () => {
+    const env = { PATH: '/usr/bin:/bin' }
+    expect(withLoginShellFolders(env)).toBe(env)
+    keepLoginShellPath('/bin:/opt/homebrew/bin:rel:/home/u/nodes/bin:/usr/bin')
+    expect(withLoginShellFolders(env)).toEqual({ PATH: '/usr/bin:/bin:/opt/homebrew/bin:/home/u/nodes/bin' })
+    expect(env).toEqual({ PATH: '/usr/bin:/bin' })
   })
 })
