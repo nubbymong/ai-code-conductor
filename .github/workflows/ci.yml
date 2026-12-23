@@ -1801,6 +1801,28 @@ jobs:
           export B32_CAPTURE_CHILD_ENV
           node scripts/ci/b32-capture.cjs second "$B32_CAPTURE_DIR"
 
+      # 2.1.3-beta.43 (#876): with this leg's Codex, installed by npm, a session
+      # the app launches runs through the session helper's holder and a tool of
+      # the app answers it through the holder's relay
+      # (tests/integration/codex-npm-kept.test.ts). Windows only: the launcher
+      # it is about is npm's codex.cmd. The helper is built from this commit.
+      - name: Build the session helper for the held npm Codex check
+        id: kept_helper
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli == 'pinned' }}
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin aicc-helper
+
+      - name: "The real Codex from npm, held by the session helper: the app's tools go through the relay"
+        if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
+        env:
+          CCC_CODEX_NPM_KEPT_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_NPM_KEPT_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_NPM_KEPT_HELPER: helper/target/debug/aicc-helper.exe
+        run: npx vitest run tests/integration/codex-npm-kept.test.ts
+
       - name: No run of the CLI touched the runner's own Codex home
         if: ${{ !cancelled() }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
