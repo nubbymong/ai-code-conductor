@@ -236,8 +236,9 @@ test('after an update and a start at another width, every tab is back with its s
   expect(Object.fromEntries(TABS.map((id) => [id, toldSoFar.filter((s) => s.id === id).length])), 'main was told one size for each tab').toEqual(Object.fromEntries(TABS.map((id) => [id, 1])))
   for (const id of [...TABS].reverse()) {
     await shown.locator(`[data-session-id="${id}"]`).click({ timeout: 10_000 })
-    await expect.poll(() => ruleWidths(shown, id), { timeout: 15_000, message: `${id} holds a screen drawn at its width` }).not.toEqual([])
-    expect(new Set(await ruleWidths(shown, id)), `${id}: every full-width line is of its width`).toEqual(new Set([front!.cols - 1]))
+    // A hidden tab's rows are painted when it is shown, a frame after the click: until then they are what was last painted. So the screen is
+    // waited for; nothing but the paint may change it (no size is told and nothing is drawn again, below).
+    await expect.poll(async () => [...new Set(await ruleWidths(shown, id))], { timeout: 15_000, message: `${id}: every full-width line is of its width` }).toEqual([front!.cols - 1])
   }
   await shown.waitForTimeout(3_000)
   const after = { told: (await sizesTold(next)).length, drawn: resizes(cliLog) }
