@@ -8,8 +8,8 @@ import type { Session } from 'electron'
 import { keepSpellCheckLocal, NO_DICTIONARY_URL } from '../../../src/main/spell-check'
 
 const stand = () => {
-  const session = { setSpellCheckerDictionaryDownloadURL: vi.fn(), setSpellCheckerEnabled: vi.fn() }
-  return { session: session as unknown as Session, url: session.setSpellCheckerDictionaryDownloadURL, enabled: session.setSpellCheckerEnabled }
+  const session = { setSpellCheckerDictionaryDownloadURL: vi.fn(), setSpellCheckerEnabled: vi.fn(), setSpellCheckerLanguages: vi.fn() }
+  return { session: session as unknown as Session, url: session.setSpellCheckerDictionaryDownloadURL, enabled: session.setSpellCheckerEnabled, languages: session.setSpellCheckerLanguages }
 }
 
 describe('keepSpellCheckLocal', () => {
@@ -18,6 +18,7 @@ describe('keepSpellCheckLocal', () => {
     keepSpellCheckLocal(s.session, 'darwin')
     expect(s.url).not.toHaveBeenCalled()
     expect(s.enabled).not.toHaveBeenCalled()
+    expect(s.languages).not.toHaveBeenCalled()
   })
 
   it("on Windows keeps the system's checker on, with no address a dictionary could come from", () => {
@@ -25,13 +26,17 @@ describe('keepSpellCheckLocal', () => {
     keepSpellCheckLocal(s.session, 'win32')
     expect(s.url).toHaveBeenCalledWith(NO_DICTIONARY_URL)
     expect(s.enabled).not.toHaveBeenCalled()
+    expect(s.languages).not.toHaveBeenCalled()
   })
 
-  it('on Linux, where a check needs a download, turns it off', () => {
+  it('on Linux, where a check needs a download, drops the dictionary load already begun and turns it off, before the address is set', () => {
     const s = stand()
     keepSpellCheckLocal(s.session, 'linux')
-    expect(s.url).toHaveBeenCalledWith(NO_DICTIONARY_URL)
+    expect(s.languages).toHaveBeenCalledWith([])
     expect(s.enabled).toHaveBeenCalledWith(false)
+    expect(s.url).toHaveBeenCalledWith(NO_DICTIONARY_URL)
+    expect(s.languages.mock.invocationCallOrder[0]).toBeLessThan(s.url.mock.invocationCallOrder[0])
+    expect(s.enabled.mock.invocationCallOrder[0]).toBeLessThan(s.url.mock.invocationCallOrder[0])
   })
 
   it('the address is one no server can have (.invalid, RFC 2606), and is a valid URL Electron accepts', () => {
