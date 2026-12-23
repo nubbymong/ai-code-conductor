@@ -459,15 +459,9 @@ async function followCredentialRotation(profileId: string): Promise<void> {
   if (credentialDirHardeningStartsIcacls(getAccountIdentityDir(profileId))) return
   seen.armed = false
   // The backup's reads are jobs of the file thread, which can be a stall apart. So after them, and before
-  // anything is handed over, the stamp is looked at once more (and the watch checked: an account removed
-  // meanwhile is not written back). Moved: the new stamp is recorded here, nothing is written, and the poll
-  // after this one backs up the settled stamp.
-  const confirm = async (): Promise<boolean> => {
-    const now = await credentialRotationStamp(profileId)
-    if (rotationStampByProfile.get(profileId) !== seen || now === null) return false
-    if (now !== seen.last) { seen.last = now; return false }
-    return true
-  }
+  // anything is handed over, the watch is checked once more: an account removed meanwhile is not written
+  // back. (A sign-in that moved meanwhile is the next poll's: no sign-in goes with what is written.)
+  const confirm = async (): Promise<boolean> => rotationStampByProfile.get(profileId) === seen
   // A save of the backup ended without being written (the thread did not take it, the drive said an error,
   // the folder was not the proven one): nothing is kept of it, so the next backup reads the home again, in
   // a minute, not at every poll.

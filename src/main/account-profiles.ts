@@ -4343,10 +4343,9 @@ export interface RotationBackupDeps {
   /** Hands a file to be saved: true once written or handed on. */
   save?: (request: SaveRequest) => boolean
   /**
-   * Asked once, after the reads and before anything is handed over: is the sign-in the one the backup
-   * began with? Answers false when it moved (a /login or a rotation between the reads), or the watch
-   * that asked has ended (an account removed meanwhile is not written back); the backup then writes
-   * nothing and answers 'later'. The caller records what it saw.
+   * Asked once, after the reads and before anything is handed over: does the watch that asked still
+   * go on? Answers false when it has ended (an account removed meanwhile is not written back); the
+   * backup then writes nothing and answers 'later'.
    */
   confirm?: () => Promise<boolean>
   /** A save of the backup ended without being written (not taken, an error, a refusal, no answer, the quit): the caller asks again. */
@@ -4370,9 +4369,8 @@ export interface RotationBackupDeps {
  * names no profile (listProfiles reads it so). One that is there and cannot be read (denied, a folder, a
  * loop) is not that: the guard cannot be applied, so the answer is 'unanswered'.
  *
- * The reads are separate jobs and can be a stall apart, so the settled rule is held again after them:
- * `confirm` looks at the sign-in's stamp once more, and nothing awaits between that look and the
- * hand-over.
+ * The reads are separate jobs and can be a stall apart, so the caller is asked again after them
+ * (`confirm`: has the watch ended?), and nothing awaits between that answer and the hand-over.
  */
 export async function backupProfileHomeToCanonicalOffThread(id: string, deps: RotationBackupDeps = {}): Promise<'done' | 'nothing' | 'later' | 'unanswered'> {
   if (!isValidProfileId(id)) return 'nothing'
@@ -4417,7 +4415,7 @@ export async function backupProfileHomeToCanonicalOffThread(id: string, deps: Ro
     } catch { /* a list that did not parse names no profile, as listProfiles reads it */ }
   }
   if (profile?.accountEmail && canonicaliseEmail(profile.accountEmail) !== canonicaliseEmail(homeEmail ?? '')) return 'nothing'
-  // The files were read a stall apart: the sign-in's stamp is looked at again, and the watch is checked.
+  // The files were read a stall apart: the watch is checked again.
   if (deps.confirm && !(await deps.confirm())) return 'later'
   // The proof is good for ten minutes and the reads above can last as long as a stall does: a proof that
   // lapsed meanwhile would make the write start a program and wait for it. Nothing awaits between this
