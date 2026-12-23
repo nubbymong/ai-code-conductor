@@ -105,7 +105,8 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
       'if (SetCloseOnExec(master) == -1) {',
       'throw Napi::Error::New(napiEnv, "Could not set master fd to close-on-exec.");',
     ]))
-    expect(source).toMatch(/\n#if defined\(__linux__\)\n\nstatic int\nSetCloseOnExec\(int fd\) \{\n/)
+    // Defined under that same guard: no preprocessor line stands between them.
+    expect(source).toMatch(/\n#if defined\(__linux__\)\n(?:(?!#)[^\n]*\n)*static int\nSetCloseOnExec\(int fd\) \{\n/)
   })
 
   it('applied twice it is the same text, and a source already changed (a CI tree after its rebuild step) is accepted as it is', async () => {
@@ -139,6 +140,20 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
       let message = ''
       try { withCloseOnExec(bad, NODE_PTY_VERSION) } catch (e) { message = (e as Error).message }
       expect(namesNodePty(message), message).toBe(true)
+      expect(message, what).not.toContain('\n')
+    }
+  })
+
+  it('refuses a source where node-pty marks the parent\'s master itself: a step with nothing left to do fails, it does not pass', async () => {
+    const { withCloseOnExec, CLOSE_ON_EXEC, NODE_PTY_VERSION } = await script()
+    const source = await pristine()
+    const own = source.replace(PARENT, `${PARENT}      if (SetCloseOnExec(master) == -1) {}\n`)
+    expect(own).not.toBe(source)
+    for (const [what, bad] of [['its own line', own], ['its own line beside ours', own.replace(PARENT, `${PARENT}${CLOSE_ON_EXEC}\n`)]] as const) {
+      let message = ''
+      try { withCloseOnExec(bad, NODE_PTY_VERSION) } catch (e) { message = (e as Error).message }
+      expect(namesNodePty(message), what).toBe(true)
+      expect(message, what).toContain('delete this script')
       expect(message, what).not.toContain('\n')
     }
   })

@@ -58,7 +58,7 @@
 //! While the app runs: end the console host of each of its terminals whose
 //! program has ended, among those started in the time it is given.
 //! On Windows' own ConPTY a terminal's host
-//! ends only when the pseudoconsole is closed, and node-pty (1.2.0-beta.15,
+//! ends only when the pseudoconsole is closed, and node-pty (1.2.0-beta.19,
 //! its `conpty.cc`) forgets the pseudoconsole, unclosed, as soon as its
 //! program exits, so the kill that follows closes nothing and the host runs
 //! until the app quits. node-pty's bundled ConPTY ends its host with the

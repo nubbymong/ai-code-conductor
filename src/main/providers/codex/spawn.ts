@@ -627,7 +627,7 @@ function askQuestionForArgv(q: unknown): q is string {
 }
 
 /** The Windows command line node-pty builds from a file and its arguments
- *  (its lib/windowsPtyAgent.js argsToCommandLine, node-pty 1.2.0-beta.15):
+ *  (its lib/windowsPtyAgent.js argsToCommandLine, node-pty 1.2.0-beta.19):
  *  an argument holding a space or a tab is quoted unless it already starts
  *  AND ends with a double quote, and every double quote is escaped. Mirrored
  *  here so a launch can check what the process will read; the tests pin it to
