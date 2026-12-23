@@ -35,7 +35,7 @@ export const COPY_WIDTHS = 8
 export const COPY_REPAINT_MS = 2000
 /** What a block costs of the bound beyond its text, so a flood of tiny blocks stays bounded. */
 const BLOCK_COST = 256
-/** Text of the closed blocks kept to read a switch cut in two by a block's end. */
+/** Text of a closed block's end kept to read a switch cut in two there. */
 const TAIL_CHARS = 32
 
 interface Block {
@@ -46,8 +46,9 @@ interface Block {
   packed: Buffer | null
   /** The bytes of text. */
   used: number
-  /** The alternate screen after this block's text, once it is closed. */
+  /** The alternate screen after this block's text, and the last of the text up to its end, once it is closed. */
   altAfter: boolean
+  tail: string
   /** Its text ends at a line's end, once it is closed. */
   endsLine: boolean
   cols: number
@@ -79,8 +80,10 @@ interface Copy {
   /** The next chunk, if it is this long, is a replay drawn at its holder's size. */
   holder: { cols: number; rows: number; length: number } | null
   word: EarlierEnd['word']
-  /** The alternate screen where the copy starts, and whether it starts part-way through a line. */
+  /** The alternate screen where the copy starts, the last of the text before it, and whether it starts part-way through
+   *  a line. */
   alternate: boolean
+  tail: string
   midLine: boolean
   /** The alternate screen after the closed blocks, and the last of their text. */
   scanAlt: boolean
@@ -97,7 +100,7 @@ export function beginCopy(sessionId: string, cols: number, rows: number): void {
   if (before) discard(before)
   setEarlier(sessionId, {
     blocks: [], open: false, scratch: null, bytes: 0, held: 0, runs: 0, cols, rows, sizedAt: null, windowEnd: 0,
-    holder: null, word: 'whole', alternate: false, midLine: false, scanAlt: false, scanTail: '', carry: '',
+    holder: null, word: 'whole', alternate: false, tail: '', midLine: false, scanAlt: false, scanTail: '', carry: '',
   } satisfies Copy)
   hold(sessionId, 'earlierOutput', releaseCopy)
 }
@@ -164,18 +167,20 @@ export function copyOf(sessionId: string, all = true): ({ parts: EarlierPart[] }
   const parts = c.blocks.slice(from).map((b): EarlierPart => ({ text: textOf(b), cols: b.cols, rows: b.rows, at: b.at, sized: b.sized, asIs: b.asIs, more: b.more }))
   const before = from > 0 ? c.blocks[from - 1] : null
   const alternate = before ? before.altAfter : c.alternate
+  const tail = before ? before.tail : c.tail
   const midLine = before ? !before.endsLine : c.midLine
-  return { parts, word: c.word, alternate: midLine && parts.length > 0 ? fromLineStart(parts[0], alternate) : alternate }
+  return { parts, word: c.word, alternate: midLine && parts.length > 0 ? fromLineStart(parts[0], alternate, tail) : alternate }
 }
 
 /** Text that starts part-way through a line can start inside a sequence: it starts at the next line, where there is one.
- *  The alternate screen after what was cut off the front is answered. */
-function fromLineStart(first: EarlierPart, alternate: boolean): boolean {
+ *  The alternate screen after what was cut off the front is answered, read with the last of the text before it, where
+ *  such a sequence began. */
+function fromLineStart(first: EarlierPart, alternate: boolean, tail: string): boolean {
   const end = first.text.indexOf('\n')
   if (end < 0) return alternate
   const head = first.text.slice(0, end + 1)
   first.text = first.text.slice(end + 1)
-  return altAfter(alternate, head)
+  return altAfter(alternate, tail + head)
 }
 
 /** A block's text. Packed blocks are unpacked here, in the one turn the copy is sent in (main's reading of an 8 MiB
@@ -244,7 +249,7 @@ function start(c: Copy, cols: number, rows: number, at: number, sized: boolean, 
   }
   const before = c.blocks[c.blocks.length - 1]
   if (!before || before.cols !== cols) c.runs++
-  c.blocks.push({ buf: c.scratch, packed: null, used: 0, altAfter: false, endsLine: false, cols, rows, at, sized, asIs, more: false })
+  c.blocks.push({ buf: c.scratch, packed: null, used: 0, altAfter: false, tail: '', endsLine: false, cols, rows, at, sized, asIs, more: false })
   c.open = true
   c.bytes += BLOCK_COST
   c.held += BLOCK_COST
@@ -260,6 +265,7 @@ function close(c: Copy): void {
   c.held += own.length
   c.open = false
   block.altAfter = switches(c, own.toString('latin1'))
+  block.tail = c.scanTail
   block.endsLine = own[own.length - 1] === 0x0a
   toPack.push({ copy: c, block })
   packNext()
@@ -335,6 +341,7 @@ function dropOldest(c: Copy): void {
   else if (next.cols !== gone.cols) c.runs--
   c.word = 'dropped'
   c.alternate = gone.altAfter
+  c.tail = gone.tail
   c.midLine = !gone.endsLine
 }
 
@@ -344,7 +351,8 @@ function dropOldest(c: Copy): void {
 function switches(c: Copy, text: string): boolean {
   const read = c.scanTail + text
   c.scanAlt = altAfter(c.scanAlt, read)
-  c.scanTail = read.slice(-TAIL_CHARS)
+  // A string of its own: a slice would hold the whole block's text in memory with it.
+  c.scanTail = Buffer.from(read.slice(-TAIL_CHARS), 'latin1').toString('latin1')
   return c.scanAlt
 }
 
