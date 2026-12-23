@@ -387,6 +387,9 @@ function unreadBox(lines: readonly ScreenRow[]): { top: number; bottom: number }
 /** A row under the box drawn from its first column: a shell's, not the
  *  footer's, which is drawn in from it. */
 const FIRST_COLUMN_RE = /^\S/
+/** A shell prompt that may start a column in: a row holding a powerline separator, not drawn in as the footer is
+ *  (a status line of the user's own with the same arrows is). */
+const POWERLINE_PROMPT_RE = /^(?! {2}).*[\ue0b0-\ue0b6]/
 
 /** #880: the reading the app TYPES by. A row under the box that it does not
  *  know, more rows there than any footer, or borders drawn another way do not
@@ -408,7 +411,7 @@ export function readClaudeForTyping(lines: readonly ScreenRow[] | null | undefin
   const under = rows.slice(box.bottom + 1)
   const gone = under.some((l, i) => EXITED_RE.test(l.text)
     || (!(i === under.length - 1 && TMUX_STATUS_BAR_RE.test(l.text))
-      && (FIRST_COLUMN_RE.test(l.text) || (!FOOTER_ROW_RE.test(l.text) && WAITING_ROW_RE.test(l.text)))))
+      && (FIRST_COLUMN_RE.test(l.text) || POWERLINE_PROMPT_RE.test(l.text) || (!FOOTER_ROW_RE.test(l.text) && WAITING_ROW_RE.test(l.text)))))
   if (gone || under.some((l) => BLOCKING_ROW_RE.some((re) => re.test(l.text)))) return read
   if (under.some((l) => VIM_COMMAND_MODE_RE.test(l.text))) return { ...read, why: 'vim-mode' }
   return upReading(rows, box, under.filter(nonBlank))
