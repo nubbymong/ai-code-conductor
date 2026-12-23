@@ -481,6 +481,29 @@ describe('a tab is back when its own screen is drawn and its card has its status
     expect(app.readTab('c')).toBe('ready')
   })
 
+  it('a held plain terminal, the run over it: main\'s answer comes before its old screen, and the run ends at its redraw, not at the answer', async () => {
+    vi.useFakeTimers()
+    try {
+      app.hearFirstOutput(['c'])
+      let end: unknown
+      const ended = app.restoreRunner.run({ ids: ['c'], front: 'c' }).then((e) => { end = e })
+      markSpawned('c')
+      markTakenOver('c')
+      await vi.advanceTimersByTimeAsync(300)
+      expect(end, 'the start has answered and nothing has come yet').toBeUndefined()
+      oldScreen('c')
+      await vi.advanceTimersByTimeAsync(1_700)
+      expect(end, 'the old screen is not the tab\'s own').toBeUndefined()
+      emit('c', 'redrawn')
+      await vi.advanceTimersByTimeAsync(500)
+      await ended
+      expect(end).toMatchObject({ total: 1, ready: 1, kept: 0 })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+
   it('a tab of another machine that has sent its old screen has answered: not drawn yet, it is not said to be silent', () => {
     setTabs(tab('a', { sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'edge-box', port: 22, username: 'me' } }))
     spawn('a')

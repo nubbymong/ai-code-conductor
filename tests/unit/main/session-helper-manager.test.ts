@@ -45,6 +45,7 @@ import { buildHelperHooksBlock, buildHooksBlock, switchHooksToHelper, type Helpe
 import { HOOK_ARGS_MIN_CLAUDE } from '../../../src/main/hooks/helper-hook-commands'
 import type { InboxHolderPort, NoReplyWhy } from '../../../src/main/canvas/decision-inbox'
 import { adoptRun, beginLaunch, dropRun } from '../../../src/main/sessions/session-directory'
+import { heldTerminalForItsTab } from '../../../src/main/sessions/kept-launches'
 
 /** What whenHeldKnown answers now, or undefined while it waits. */
 function heldNow(p: unknown): boolean | undefined {
@@ -2388,6 +2389,9 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     expect(m.holdsFor(PLAIN)).toBe(true)
     expect(m.holdsFor(PARTNER)).toBe(true)
     expect(m.holdsFor(UNSAVED)).toBe(false)
+    // #877: and the start's answer can ask it of the module, as pty:spawn does.
+    expect(heldTerminalForItsTab(PLAIN)).toBe(true)
+    expect(heldTerminalForItsTab(UNSAVED)).toBe(false)
     await until(() => helper.holders.get(s.plain)!.attaches === 2 && helper.holders.get(s.partner)!.attaches === 2, 'the keepers')
     const status = await m.status()
     expect(status.sessions.find((x) => x.id === s.plain)).toMatchObject({ kind: 'plain', label: 'Build', attached: false, tabOpen: true })
