@@ -11,9 +11,10 @@
  * marks), and one Codex does not have.
  */
 import { describe, expect, it } from 'vitest'
+import { Terminal } from '@xterm/headless'
 import {
-  codexCommandTyped, codexComposerDraft, codexComposerRows, codexListShown, codexPastedContentShown, codexTextTyped,
-  codexQuestionReading, readCodexScreen, type ScreenLine,
+  codexCommandTyped, codexComposerDraft, codexComposerRows, codexDialogShown, codexListShown, codexPastedContentShown, codexTextTyped,
+  codexQuestionReading, readCodexScreen, readXtermScreen, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 
 const WIDTH = 120
@@ -215,6 +216,43 @@ describe('#880: a centred dialog is a question', () => {
       expect(codexQuestionReading(lines)).toEqual({ shows: 'question', unhooked: true })
       expect(codexComposerDraft(lines)).toBeNull()
     })
+  })
+
+  // A wide character is one letter for two columns, so the dialog's column is not its place in the row's text.
+  // The window is drawn by the terminal the app reads with: a Japanese reply on every row, then the dialog over it.
+  const overWide = async (cols: number, dialog: string[], lead: string): Promise<ScreenLine[]> => {
+    const term = new Terminal({ cols, rows: 30, allowProposedApi: true })
+    const width = Math.max(Math.min(cols - 4, 72), Math.min(cols, 8))
+    const x = (cols - width) >> 1
+    const said = `${lead}${'\u65e5\u672c\u8a9e\u306e\u8fd4\u4fe1\u3067\u3059\u3002'.repeat(40)}`
+    let out = ''
+    for (let y = 2; y < 24; y++) {
+      // As many letters as fit the row: two columns each, after the lead.
+      out += `\u001b[${y + 1};1H${[...said].slice(0, lead.length + ((cols - lead.length) >> 1)).join('')}`
+    }
+    out += `\u001b[27;1H${GLYPH} \u001b[2mAsk Codex to do anything\u001b[0m\u001b[29;1H${FOOTER}`
+    dialog.forEach((t, k) => { out += `\u001b[${9 + k};${x + 1}H${t.padEnd(width).slice(0, width)}` })
+    await new Promise<void>((done) => term.write(out, done))
+    const lines = readXtermScreen(term)
+    term.dispose()
+    return lines
+  }
+  describe.each(DIALOGS)('%s over a reply in wide characters', (_name, rows) => {
+    it.each([80, 120, 200])('at %i columns, on an even and an odd column', async (cols) => {
+      for (const lead of ['', 'a']) {
+        const lines = await overWide(cols, rows, lead)
+        expect(codexDialogShown(lines), `lead "${lead}"`).toBe(true)
+        expect(readCodexScreen(lines).screen).toBe('blocked')
+        expect(codexQuestionReading(lines)).toEqual({ shows: 'question', unhooked: true })
+        expect(codexComposerDraft(lines)).toBeNull()
+      }
+    })
+  })
+
+  it('a numbered list of a reply in wide characters is still none', async () => {
+    const lines = await overWide(120, ['  1. Resume goal', '  2. Leave paused'], '')
+    expect(codexDialogShown(lines)).toBe(false)
+    expect(readCodexScreen(lines).screen).toBe('ready')
   })
 
   it.each<[string, string[]]>([
