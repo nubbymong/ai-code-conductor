@@ -30,7 +30,7 @@ import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
-import { usesClaude, usesCodex } from '../onboarding/provider-choice'
+import { usesClaude, usesCodex, harnessesInUse } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
 import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
@@ -41,6 +41,8 @@ import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/
 import type { ProviderId } from '../../shared/providers'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
+import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
+import { PROVIDER_NAMES } from '../provider-names'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
@@ -114,6 +116,18 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'hooks', label: 'Hooks' },
   { id: 'about', label: 'About' }
 ]
+
+/** #875: under a Terminal switch, which assistants it reaches, from their
+ *  packages' own answers. Shown only where an assistant in use is not reached
+ *  (harnessesInUse, by the settings' own rule). */
+function TerminalReach({ setting }: { setting: AssistantTerminalSetting }) {
+  // One string, so the store hands back the same value until the choice changes.
+  const inUse = useSettingsStore((s) => harnessesInUse(s.settings).join(' ')).split(' ')
+  const assistants = listRendererProviders()
+  if (!assistants.some((d) => inUse.includes(d.id) && d.terminalSettings[setting] !== true)) return null
+  const line = terminalSettingReach(assistants.map((d) => ({ name: PROVIDER_NAMES[d.id] ?? d.shortName, answer: d.terminalSettings[setting] })))
+  return <span className="block text-[10px] text-[var(--text-muted)]" data-testid={`terminal-reach-${setting}`}>{line}</span>
+}
 
 /** With Codex in use, or a Codex session in front: these settings apply to it
  *  too (one status strip for every session). Usage track MP6: a Codex
@@ -554,8 +568,9 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
-                    Classic terminal copy/paste
-                    <span className="block text-[10px] text-[var(--text-muted)]">Disables Claude&apos;s mouse mode so selection + right-click copy/paste work the classic way: select text then right-click to copy; with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes. A Codex session can paste by itself on a right-click (see the Feature Guide). Trade-off: you lose Claude&apos;s click-to-expand and scroll-inside-Claude; xterm scrollback + native selection take over. Changes apply to newly-launched sessions.</span>
+                    Select and right-click to copy, instead of the assistant taking the mouse
+                    <span className="block text-[10px] text-[var(--text-muted)]">With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.</span>
+                    <TerminalReach setting="classicTerminalCopyPaste" />
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -566,8 +581,9 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
-                    Clickable question options (Claude Code)
-                    <span className="block text-[10px] text-[var(--text-muted)]">Claude Code 2.1.195+ renders its multiple-choice questions as clickable targets. Off by default: stray clicks in the terminal could select an answer, so answers stay keyboard-only (type the option number or arrow + Enter); wheel scroll is unaffected. Applies to newly-launched sessions.</span>
+                    Clickable question options
+                    <span className="block text-[10px] text-[var(--text-muted)]">Off by default, so a stray click never picks an answer: type its number, or use the arrows and Enter.</span>
+                    <TerminalReach setting="clickableQuestions" />
                   </span>
                 </label>
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2">
@@ -579,7 +595,8 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   />
                   <span>
                     Disable background tasks
-                    <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B (or /bg) from detaching a session into a background agent and stranding your conversation. On by default. Turn off only if you deliberately use Claude Code background agents. Applies to newly-launched sessions.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B or /bg from moving a session into the background and stranding its conversation.</span>
+                    <TerminalReach setting="disableBackgroundTasks" />
                   </span>
                 </label>
                 {/* 2.1.3-beta.32 (D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
@@ -591,7 +608,10 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                       onChange={(e) => save({ startClaudeInPowerShell: e.target.checked })}
                       className="mt-0.5 rounded border-surface1"
                     />
-                    <span>Start in PowerShell</span>
+                    <span>
+                      Start in PowerShell
+                      <TerminalReach setting="startClaudeInPowerShell" />
+                    </span>
                   </label>
                 )}
                 {/* 2.1.3-beta.6 (plan section B): the session helper, a preview. */}

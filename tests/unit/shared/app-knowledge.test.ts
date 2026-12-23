@@ -3865,10 +3865,16 @@ describe('right-click paste only on the input line', () => {
     expect(shortcuts()).toContain('Text of several lines going to a prompt that would run each line as it arrives (one that has not turned on bracketed paste) opens the menu first, so nothing runs unasked.')
     expect(shortcuts()).not.toContain('going to a plain shell prompt')
   })
-  it('the Settings help line for Classic terminal copy/paste says the same, and no longer that any right-click pastes', () => {
+  // #875 (2.1.3-beta.43): the switch is named for what it does, and its help cut to what a user must know.
+  it('the Settings help line for the copy and paste switch says the same, and no longer that any right-click pastes', () => {
     const settings = fs.readFileSync(path.join(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-    expect(settings).toContain('with nothing selected, right-click on the input line (the prompt, or the box drawn around it) to paste. A right-click anywhere else in the terminal opens the menu, with Paste in it, so a stray click never pastes.')
+    expect(settings).toContain('Select and right-click to copy, instead of the assistant taking the mouse')
+    expect(settings).toContain('With nothing selected, a right-click pastes on the input line and opens the menu anywhere else.')
+    // One sentence under the switch: that clicking to expand is off with it on is the guide's to say.
+    expect(settings).not.toContain('Clicking to expand')
+    expect(shortcuts()).toContain('select text and right-click to copy it. With it on, clicking to expand in Claude Code is off.')
     expect(settings).not.toContain('right-click with nothing selected to paste')
+    expect(shortcuts()).toContain('That switch, Clickable question options, Disable background tasks and, on Windows, Start in PowerShell are for Claude Code, and with Codex in use a line under each says so: Codex takes the mouse itself, unless its own /tui is set to Scrollback (a right-click in its tab then follows the first switch), has no clickable answers, does not move a session into the background, and starts directly.')
   })
 })
 

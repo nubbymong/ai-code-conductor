@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > The window gives back the memory a terminal took while it was wider.
 
 ### Changed
+- Settings, Terminal: each switch now says when it does not reach one of the assistants you use, and what that assistant does instead. The old Classic terminal copy/paste switch now says what it does.
 - Where Codex offers its Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and press it again to go back to the level before it.
 - On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later), as it does on macOS and Linux.
 - A terminal now keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less of the window's memory. Scroll to the top and the app draws the earlier lines again from its own copy of what the terminal was sent (kept in memory only), where you can select and copy them and open their links. They reach back some hours of a working session, or 10,000 lines of plain output. Where they do not reach back to the start, Earlier in this conversation at the top opens the tab's Transcripts, which hold the rest. When a session kept through the session helper printed more than the helper holds, its tab now takes all the helper still holds, not only the last 10,000 lines of it.

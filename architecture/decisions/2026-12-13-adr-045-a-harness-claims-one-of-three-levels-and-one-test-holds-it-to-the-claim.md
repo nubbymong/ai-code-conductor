@@ -86,3 +86,15 @@ its work through the app's own modules rather than its package.
   They are not items of the checklist of `harness.ts`, whose cells name the
   main package's members. `tests/unit/architecture/terminal-feel.test.ts` holds
   every registered assistant to an answer: a third one is red until it has one.
+- 2026-12-23 (2.1.3-beta.43, #875): the terminal settings are part of the same
+  answer. Settings, Terminal (General, and Font's Terminal part) is one list in
+  the renderer's provider core: `ASSISTANT_TERMINAL_SETTINGS`, which act on a
+  session's start or screen, and `EVERY_TERMINAL_SETTINGS`, which the app acts
+  on itself for every tab. For each of the first, a renderer package states
+  `terminalSettings`: it reaches the harness's sessions, or what the harness does
+  instead. The page writes that under the switch where an assistant in use is not
+  reached, and names no assistant itself.
+  The same test is red when an assistant has no answer, when an answer says other
+  than what the code of the harness's main package names (comments left out, a
+  type's field counted), and when a section titled Terminal saves a setting that
+  is not on the list.

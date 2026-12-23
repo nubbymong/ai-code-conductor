@@ -366,6 +366,13 @@ export const codexDescriptor: RendererProviderDescriptor = {
   wheelScroll: { rowsPerReport: 1, from: '0.162.0' },
   // #854: Ctrl+O is Codex's own copy key (the last answer).
   copyKeys: ['o'],
+  // #875: none of the four Terminal switches reaches it: main's package reads none of them.
+  terminalSettings: {
+    classicTerminalCopyPaste: { instead: 'takes the mouse itself, unless its own /tui is set to Scrollback' },
+    clickableQuestions: { instead: 'has no clickable answers' },
+    disableBackgroundTasks: { instead: 'does not move a session into the background; background commands run as before' },
+    startClaudeInPowerShell: { instead: 'starts directly' },
+  },
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   modeControl: codexModeControl(CODEX_PRESET_ROWS),

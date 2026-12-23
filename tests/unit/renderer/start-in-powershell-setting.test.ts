@@ -1,7 +1,8 @@
 // beta.32 lane L3, D28: Settings, General, Terminal, "Start in
 // PowerShell". Off by default; shown on Windows only (where a local Claude
 // Code tab can start without PowerShell); three words and no description (the
-// no-explanatory-text rule); bound to the setting main reads
+// no-explanatory-text rule), with only the line every switch of one assistant
+// carries (#875, 2.1.3-beta.43); bound to the setting main reads
 // at each local Claude Code spawn (startClaudeInPowerShell,
 // pty-claude-direct-start.test.ts drives what it does). Mutations to prove
 // this can fail: default it on; show it off Windows; give it a description.
@@ -26,7 +27,7 @@ describe('the Start in PowerShell switch', () => {
     const block = page.slice(at, page.indexOf('</label>', at))
     expect(block).toContain('checked={settings.startClaudeInPowerShell === true}')
     expect(block).toContain('onChange={(e) => save({ startClaudeInPowerShell: e.target.checked })}')
-    expect(block).toContain('<span>Start in PowerShell</span>')
+    expect(block).toMatch(/<span>\s*Start in PowerShell\s*<TerminalReach setting="startClaudeInPowerShell" \/>\s*<\/span>/)
     expect(block).not.toContain('text-[10px]')
     // Gated on Windows, right before the label opens.
     const before = page.slice(page.lastIndexOf('\n', page.lastIndexOf('<label', at) - 1) - 80, at)
