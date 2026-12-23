@@ -440,6 +440,20 @@ describe('a session this app did not start (after an update, or attached to on a
     expect(s.marked()).toBe(false)
   })
 
+  it('and where a question it was left with was answered, the box drawn before the next reading', async () => {
+    const s = kept(screens.TOOL_QUESTION)
+    await drawn()
+    expect(kinds()).toEqual(['screen'])
+    s.shows(S.BOX)
+    s.key('1')
+    await drawn()
+    expect(s.marked()).toBe(true)
+    s.send(ev('UserPromptSubmit', { prompt: 'go on' }))
+    expect(s.marked()).toBe(false)
+    expect(s.changes(), 'no flicker').toEqual([true, false])
+    expect(kinds()).toEqual([])
+  })
+
   it.each([
     ['no box', S.NO_BOX], ['the words further up', S.FURTHER_UP], ['a tool\'s output', S.IN_TOOL_OUTPUT], ['a reply that says where the box is', S.REPLY_ABOUT_IT],
   ])('raises nothing with %s', async (_how, rows) => {
