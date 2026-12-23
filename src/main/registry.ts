@@ -12,6 +12,10 @@
  * written by platform-config-store.ts: a file that is there but did not read
  * is refused and kept, never replaced by an empty one.
  *
+ * A key is read from the file `reg.exe export` writes (readKey), so a folder
+ * name comes back as it was saved; what reg.exe prints comes in the console's
+ * code page.
+ *
  * The startup function `migrateRegistryKeys()` copies ALL values from the
  * old key to the new key (if the old key still exists) and then deletes it,
  * unless a value could not be copied, in which case the old key is kept.
@@ -23,6 +27,10 @@
  * on it.
  */
 import { execFileSync } from 'child_process'
+import { randomBytes } from 'crypto'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
 import { logInfo, logWarn } from './debug-logger'
 import { readPlatformConfigValue, writePlatformConfigValue } from './platform-config-store'
 import { systemTool } from './windows-programs'
@@ -186,9 +194,9 @@ function migrateRegistryKeysOnce(): void {
   let notCopied = false
   const refused = new Set<string>()
   for (const legacy of LEGACY_KEYS) {
-    const values = readAllRegValues(legacy)
+    const values = readKey(legacy)
     if (values === null) continue
-    for (const [name, value] of Object.entries(values)) {
+    for (const { name, value } of values.values()) {
       if (refused.has(name)) continue
       if (readRegValue(BRAND_KEY, name) === null) {
         if (writeRegValue(BRAND_KEY, name, value)) {
@@ -212,7 +220,7 @@ function migrateRegistryKeysOnce(): void {
   // first-run setup as if the data were gone). For a value of the
   // intermediate key, keeping it is only more cautious than needed.
   if (notCopied) return
-  if (readAllRegValues(OLD_KEY) !== null) {
+  if (readKey(OLD_KEY)?.size) {
     try {
       runReg(['delete', `HKCU\\${OLD_KEY}`, '/f'])
       note('info', '[registry] Deleted the original (pre-rename) registry key')
@@ -345,29 +353,127 @@ function note(level: 'info' | 'warn', line: string): void {
  *  would be read back cut short. */
 const REG_SZ_VALUE = '([^\\r\\n]+)'
 
-/** A value's text, or null when the key or value is not there. A reg.exe
- *  that did not answer throws its RegistryTimeoutError: it is not "not
- *  there". */
-function readRegValue(key: string, valueName: string, limitMs: number = REG_LIMIT_MS): string | null {
-  let result: string
+/** A key's REG_SZ values, each by its lower-cased name (the registry's names
+ *  are not case-sensitive). */
+type KeyValues = Map<string, { name: string; value: string }>
+
+/** A value as the app takes it: without spaces or tabs at its ends; an empty
+ *  one, and a key's default value, are not values. */
+function addValue(values: KeyValues, name: string, raw: string): void {
+  const value = raw.replace(/^[ \t]+|[ \t]+$/g, '')
+  if (name && value) values.set(name.toLowerCase(), { name, value })
+}
+
+/** The largest export read: the app's keys hold a few short values. */
+const REG_EXPORT_MAX_BYTES = 1 << 20
+
+/** A key's values, or null when the key is not there. Read from the file
+ *  `reg.exe export` writes: UTF-16, so every name comes as it was saved. The
+ *  file is in the temp folder, under a name of its own, and is removed on
+ *  every path. An export that fails (the key is not there, no temp folder, a
+ *  full disk, a file that does not read as an export) is followed by a query
+ *  of the key. A reg.exe that did not answer throws its
+ *  RegistryTimeoutError: it is not "not there". */
+function readKey(key: string, limitMs: number = REG_LIMIT_MS): KeyValues | null {
+  const file = path.join(os.tmpdir(), `aicc-reg-${process.pid}-${randomBytes(8).toString('hex')}.reg`)
   try {
-    result = runReg(['query', `HKCU\\${key}`, '/v', valueName], limitMs)
+    runReg(['export', `HKCU\\${key}`, file, '/y'], limitMs)
+    if (fs.statSync(file).size <= REG_EXPORT_MAX_BYTES) {
+      const values = exportedValues(fs.readFileSync(file), key)
+      if (values) return values
+    }
   } catch (err) {
     if (err instanceof RegistryTimeoutError) throw err
-    return null // key/value doesn't exist
+  } finally {
+    try {
+      fs.rmSync(file, { force: true })
+    } catch {
+      // Left in the temp folder.
+    }
   }
-  const match = result.match(new RegExp(`${valueName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
-  if (match && match[1].trim()) {
-    return match[1].trim()
+  return queryKey(key, limitMs)
+}
+
+/** The quoted text that starts at `at`, its escapes (\\ and \") undone, and
+ *  where it ends; null when none starts and ends there. */
+function quotedText(text: string, at: number): { text: string; end: number } | null {
+  if (text[at] !== '"') return null
+  let out = ''
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === '"') return { text: out, end: i + 1 }
+    if (text[i] === '\\' && (text[i + 1] === '\\' || text[i + 1] === '"')) i++
+    out += text[i]
   }
   return null
+}
+
+/** The key's own REG_SZ values in an export, or null when the bytes do not
+ *  read as one: UTF-16 with its mark, the header, this key's section first,
+ *  each of its lines a value, and the empty line at its end (a file cut short
+ *  has none). Subkeys' sections follow and are not read. A REG_SZ holding a
+ *  line break is written as hex(1), UTF-16 too; other types are not the app's
+ *  and are passed over. */
+function exportedValues(bytes: Buffer, key: string): KeyValues | null {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xfe) return null
+  const text = bytes.toString('utf16le', 2)
+  if (!text.startsWith('Windows Registry Editor Version 5.00\r\n')) return null
+  const open = text.indexOf('\r\n[')
+  const close = text.indexOf(']\r\n', open)
+  if (open < 0 || close < 0 || text.slice(open + 3, close).toLowerCase() !== `HKEY_CURRENT_USER\\${key}`.toLowerCase()) return null
+  const values: KeyValues = new Map()
+  // The end of a line that the next one does not continue.
+  const lineEnd = /[^\\]\r\n/g
+  let at = close + 3
+  while (at < text.length) {
+    if (text.startsWith('\r\n', at)) return values
+    const name = text[at] === '@' ? { text: '', end: at + 1 } : quotedText(text, at)
+    if (!name || text[name.end] !== '=') return null
+    const from = name.end + 1
+    if (text[from] === '"') {
+      const value = quotedText(text, from)
+      if (!value || !text.startsWith('\r\n', value.end)) return null
+      addValue(values, name.text, value.text)
+      at = value.end + 2
+      continue
+    }
+    lineEnd.lastIndex = from
+    const found = lineEnd.exec(text)
+    if (!found) return null
+    const data = text.slice(from, found.index + 1)
+    if (data.startsWith('hex(1):')) addValue(values, name.text, Buffer.from(data.slice(7).replace(/[^0-9a-f]/gi, ''), 'hex').toString('utf16le').replace(/\0+$/, ''))
+    at = found.index + 3
+  }
+  return null
+}
+
+/** A key's values as reg.exe prints them, or null when the key is not there.
+ *  A reg.exe that did not answer throws its RegistryTimeoutError. */
+function queryKey(key: string, limitMs: number): KeyValues | null {
+  let result: string
+  try {
+    result = runReg(['query', `HKCU\\${key}`], limitMs)
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) throw err
+    return null // Key doesn't exist
+  }
+  const values: KeyValues = new Map()
+  for (const line of result.split('\n')) {
+    const match = line.match(new RegExp(`^\\s+(\\S+)\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
+    if (match) addValue(values, match[1], match[2].trim())
+  }
+  return values
+}
+
+/** A value's text, or null when the key or value is not there (readKey). */
+function readRegValue(key: string, valueName: string, limitMs: number = REG_LIMIT_MS): string | null {
+  return readKey(key, limitMs)?.get(valueName.toLowerCase())?.value ?? null
 }
 
 /** What a value saved through reg.exe may not hold: a control character
  *  (a carriage return, a line feed, a tab, a NUL, and the rest of \p{Cc}),
  *  or a line or paragraph separator (U+2028, U+2029). reg.exe would take a
- *  line break, and the read-back (readRegValue, which reads reg.exe's answer
- *  line by line) would return only the part before it; a NUL cannot be
+ *  line break, and a read from what it prints (queryKey, line by line) would
+ *  return only the part before it; a NUL cannot be
  *  handed to a program at all; and no folder or setting the app saves holds
  *  any of them. */
 const REG_VALUE_UNSAFE_RE = /[\p{Cc}\u2028\u2029]/u
@@ -397,25 +503,4 @@ function writeRegValue(key: string, valueName: string, value: string, limitMs: n
     if (err instanceof RegistryTimeoutError) throw err
     return false
   }
-}
-
-/** Every REG_SZ value of a key, or null when the key is not there or holds
- *  none. A reg.exe that did not answer throws its RegistryTimeoutError. */
-function readAllRegValues(key: string): Record<string, string> | null {
-  let result: string
-  try {
-    result = runReg(['query', `HKCU\\${key}`])
-  } catch (err) {
-    if (err instanceof RegistryTimeoutError) throw err
-    return null // Key doesn't exist
-  }
-  const values: Record<string, string> = {}
-  const lines = result.split('\n')
-  for (const line of lines) {
-    const match = line.match(new RegExp(`^\\s+(\\S+)\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
-    if (match) {
-      values[match[1].trim()] = match[2].trim()
-    }
-  }
-  return Object.keys(values).length > 0 ? values : null
 }

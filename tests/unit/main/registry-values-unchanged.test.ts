@@ -75,7 +75,7 @@ describe('a value reaches reg.exe as one argument, unchanged', () => {
     h.keys.set(BRAND, new Map([['DataDirectory', value]]))
     h.answer = (args) => (args[1] === BRAND ? `\r\n${BRAND}\r\n    DataDirectory    REG_SZ    ${value}\r\n\r\n` : (() => { throw new Error('not there') })())
     expect(readRegistry('DataDirectory')).toBe(value)
-    expect(h.calls[0].args).toEqual(['query', BRAND, '/v', 'DataDirectory'])
+    expect(h.calls[0].args).toEqual(['export', BRAND, expect.any(String), '/y'])
   })
 
   // Mutation to prove this can fail: sanitize the value copied forward from an earlier key.

@@ -107,6 +107,8 @@ const adds = () => h.calls.filter((c) => c.args[0] === 'add')
 const deletes = () => h.calls.filter((c) => c.args[0] === 'delete')
 /** The key and limit of each call, in order. */
 const queried = () => h.calls.map((c) => [c.args[1], c.timeout])
+/** A call that reads a key: its export, or the query made when that fails. */
+const reading = (args: string[]) => args[0] === 'export' || args[0] === 'query'
 
 async function load() {
   vi.resetModules()
@@ -175,7 +177,7 @@ describe('a reg.exe that did not answer is told apart from a value that is not t
 
     seed(BRAND, { DataDirectory: REG_DATA })
     h.calls.length = 0
-    h.stall = (args) => args[0] === 'query'
+    h.stall = reading
     const err = thrown(() => registry.readRegistry('DataDirectory'))
     expect(err?.name).toBe('RegistryTimeoutError')
     expect(err).toBeInstanceOf(registry.RegistryTimeoutError)
@@ -195,7 +197,7 @@ describe('a reg.exe that did not answer is told apart from a value that is not t
   it('a current key that does not answer is never filled from a legacy key: nothing is written over it', async () => {
     seed(BRAND, { DataDirectory: REG_DATA })
     seed(INTERMEDIATE, { DataDirectory: full('older') })
-    h.stall = (args) => args[0] === 'query' && args[1] === BRAND
+    h.stall = (args) => reading(args) && args[1] === BRAND
     const { registry } = await load()
     expect(thrown(() => registry.readRegistry('DataDirectory'))?.name).toBe('RegistryTimeoutError')
     expect(adds()).toEqual([])
@@ -204,7 +206,7 @@ describe('a reg.exe that did not answer is told apart from a value that is not t
 
   it("a read that may answer 'absent': one try, and no answer reads as not set, with nothing else asked or written", async () => {
     seed(INTERMEDIATE, { InstallPath: full('older') })
-    h.stall = (args) => args[0] === 'query'
+    h.stall = reading
     const { registry, logged } = await load()
     expect(registry.readRegistry('InstallPath', 'absent')).toBeNull()
     expect(queried()).toEqual([[BRAND, FIRST]])
@@ -224,11 +226,11 @@ describe('a reg.exe that did not answer is told apart from a value that is not t
 describe('the start-up key migration, on a timeout, writes nothing more, deletes nothing and keeps the original key', () => {
   let origLists = 0
   const stalls: Array<[string, (args: string[]) => boolean]> = [
-    ['the first legacy key list', (args) => args[0] === 'query' && args.length === 2 && args[1] === INTERMEDIATE],
+    ['the first legacy key list', (args) => reading(args) && args[1] === INTERMEDIATE],
     // Read as "not there", this one copied the legacy value over the current one.
-    ['the current key check of a value it holds', (args) => args[0] === 'query' && args[1] === BRAND && args[3] === 'DataDirectory'],
+    ['the current key check of a value it holds', (args) => reading(args) && args[1] === BRAND],
     ['a copy into the current key', (args) => args[0] === 'add'],
-    ['the original key read before its delete', (args) => args[0] === 'query' && args.length === 2 && args[1] === ORIGINAL && ++origLists === 2],
+    ['the original key read before its delete', (args) => reading(args) && args[1] === ORIGINAL && ++origLists === 2],
   ]
   it.each(stalls)('%s', async (_what, stall) => {
     origLists = 0
@@ -274,7 +276,7 @@ describe('the start-up key migration, on a timeout, writes nothing more, deletes
 describe('the data and resources folders: a registry that does not answer is never read as "not set"', () => {
   it('the data folder: no default folder, no first-run setup, and the start is told why', async () => {
     seed(BRAND, { DataDirectory: REG_DATA, ResourcesDirectory: REG_RES })
-    h.stall = (args) => args[0] === 'query'
+    h.stall = reading
     const { paths, registry } = await load()
     const err = thrown(() => paths.getDataDirectory())
     expect(err?.name).toBe('RegistryTimeoutError')
@@ -296,7 +298,8 @@ describe('the data and resources folders: a registry that does not answer is nev
 
   it('the resources folder alone: never the data folder\'s resources', async () => {
     seed(BRAND, { DataDirectory: REG_DATA, ResourcesDirectory: REG_RES })
-    h.stall = (args) => args[0] === 'query' && args[3] === 'ResourcesDirectory'
+    // The data folder is read first; every read after it does not answer.
+    h.stall = (_args, n) => n >= 2
     const { paths } = await load()
     expect(paths.getDataDirectory()).toBe(REG_DATA)
     expect(thrown(() => paths.getResourcesDirectory())?.name).toBe('RegistryTimeoutError')
@@ -325,7 +328,7 @@ describe('the data and resources folders: a registry that does not answer is nev
 
   it('a log line asked for while the folder read waits does not read the folder again: 5 s and 15 s, once', async () => {
     seed(BRAND, { DataDirectory: REG_DATA, ResourcesDirectory: REG_RES })
-    h.stall = (args) => args[0] === 'query'
+    h.stall = reading
     const { paths, logger } = await load()
     logAsksForFolder(logger, paths)
     expect(thrown(() => paths.getDataDirectory())?.name).toBe('RegistryTimeoutError')
@@ -356,7 +359,7 @@ describe('the data and resources folders: a registry that does not answer is nev
 
 describe('the update watcher\'s source and install folders: no answer reads as not set, after one try', () => {
   it('the source and install folders read as not set, and nothing throws', async () => {
-    h.stall = (args) => args[0] === 'query'
+    h.stall = reading
     const { watcher } = await load()
     expect(watcher.getInstallPath()).toBe('')
     expect(watcher.getProjectRootPath()).toBe('')
@@ -365,7 +368,7 @@ describe('the update watcher\'s source and install folders: no answer reads as n
   })
 
   it('its data folder read stays strict: no answer is never "not set"', async () => {
-    h.stall = (args) => args[0] === 'query'
+    h.stall = reading
     const { watcher } = await load()
     expect(thrown(() => watcher.getDataDirectoryFromRegistry())?.name).toBe('RegistryTimeoutError')
   })
@@ -380,7 +383,7 @@ describe('a slow reg.exe call is logged with its time', () => {
     expect(registry.writeRegistry('SourcePath', full('a-private-folder'))).toBe(true)
     const slow = logged().filter((l) => /took \d+ ms/.test(l))
     expect(slow).toHaveLength(2)
-    expect(slow[0]).toContain(`reg.exe query ${BRAND} /v DataDirectory took 1500 ms`)
+    expect(slow[0]).toContain(`reg.exe export ${BRAND} took 1500 ms`)
     expect(slow[1]).toContain(`reg.exe add ${BRAND} /v SourcePath took 1500 ms`)
     expect(logged().filter((l) => l.includes('a-private-folder'))).toEqual([])
   })
@@ -400,9 +403,10 @@ describe('a slow reg.exe call is logged with its time', () => {
     vi.mocked(logger.logWarn).mockImplementation(() => { registry.readRegistry('DataDirectory') })
     vi.mocked(logger.logInfo).mockImplementation(() => { registry.readRegistry('DataDirectory') })
     expect(registry.readRegistry('GitHubRepo')).toBeNull()
-    // Three reads of GitHubRepo (the current key and the two legacy keys),
-    // each slow, each logged once; each log line reads the data folder once,
-    // and that read, slow too, is not logged.
-    expect(h.calls.length).toBeLessThanOrEqual(6)
+    // The read of GitHubRepo: the current key's export, then an export and a
+    // query of each legacy key that is not there, each slow and logged once;
+    // each log line reads the data folder once (one export), slow too, not
+    // logged.
+    expect(h.calls.length).toBeLessThanOrEqual(10)
   })
 })

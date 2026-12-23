@@ -92,7 +92,7 @@ describe('helper tools start from the system folder', () => {
       expect(Array.isArray(c.args)).toBe(true)
       expect(c.opts).not.toHaveProperty('shell')
     }
-    expect(h.execFileSync[0].args).toEqual(['query', 'HKCU\\Software\\AI Code Conductor', '/v', 'DataDir'])
+    expect(h.execFileSync[0].args).toEqual(['export', 'HKCU\\Software\\AI Code Conductor', expect.any(String), '/y'])
     expect(h.execFileSync.find((c) => c.args[0] === 'add')?.args).toEqual(['add', 'HKCU\\Software\\AI Code Conductor', '/v', 'DataDir', '/t', 'REG_SZ', '/d', 'E:\\x y', '/f'])
     expect(h.execSync).toEqual([])
   })
