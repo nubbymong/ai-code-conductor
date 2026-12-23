@@ -145,7 +145,7 @@ import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
 import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
 import { drawnFromLimits } from './drawn-limits'
-import { holderLabel, scriptCommand } from '../../src/main/remote-helper/scripts'
+import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 
 const need = (name: string): string => {
@@ -570,6 +570,27 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     expect(lines.find((l) => /^[0-9a-f]{64}\s/.test(l))?.slice(0, 64)).toBe(helper.sha256)
     expect(lines.filter((l) => /^[0-7]{3}$/.test(l))).toEqual(['700', '700', '700'])
   })
+
+  // 2.1.3-beta.43: the first contact's script goes on the exec's input (`sh -s`); before, its text was in the
+  // command. Both ways are run here in turn on this machine, three of each, and answer the same; the times are a reading.
+  it('the first contact answers with its script on the input as it did with the script in the command (both ways timed, a reading)', () => {
+    const ms: { before: number[]; now: number[] } = { before: [], now: [] }
+    const answers: { before: string[]; now: string[] } = { before: [], now: [] }
+    for (let k = 0; k < 3; k++) for (const way of ['before', 'now'] as const) {
+      const nonce = newNonce()
+      const values = [nonce, machine.did, machines.installId()]
+      const command = way === 'before' ? `/bin/sh -c '${scriptText('probe')}' aicc ${values.join(' ')}` : scriptCommand('probe', values)
+      const t = Date.now()
+      const r = sshRun(command, way === 'now' ? Buffer.from(`${scriptText('probe')}\n`, 'ascii') : undefined)
+      ms[way].push(Date.now() - t)
+      const res = readScriptResult(r.out, nonce)
+      expect(res?.ok, `${way}: ${r.out} ${r.err}`).toBe(true)
+      answers[way].push(['os', 'arch', 'home', 'user', 'shell', 'claude', 'il-claude', 'claude-version', 'il-claude-version'].map((key) => `${key}=${res?.values.get(key) ?? ''}`).join(' '))
+    }
+    expect(answers.now).toEqual(answers.before)
+    note('first-contact-times', ms)
+    console.log(`READING ${LEG.row.id} first-contact-times ${JSON.stringify(ms)}`)
+  }, 300_000)
 
   it('a Check passes again with nothing uploaded', async () => {
     const r = await machines.check(machine.did)

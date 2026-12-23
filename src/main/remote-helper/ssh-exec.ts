@@ -10,11 +10,13 @@
  * never the app's own. A fixed option the local ssh's `ssh -V` does not know
  * is left out (each one names the version that brought it).
  *
- * On a POSIX machine the command is always `/bin/sh -c '<script>' aicc
+ * On a POSIX machine the command is `/bin/sh -c '<script>' aicc
  * <values...>`: ssh joins its words into one string the host's login shell
  * parses, so the script text holds no single quote, backslash or line end
  * (scripts.ts checks it), and every value is checked against its own small
- * alphabet before ssh starts. On a Windows machine (2.1.3-beta.30, plan C1,
+ * alphabet before ssh starts. The first contact's is `/bin/sh -s <values...>`
+ * with the script on the input (scripts.ts), as the ssh shell there may be
+ * cmd.exe. On a Windows machine (2.1.3-beta.30, plan C1,
  * step L5.7) it is `powershell.exe ... -EncodedCommand <base64>`, the same
  * text under every ssh shell there, with the values checked the same way
  * and written into the script (scripts-windows.ts); the machine's flavour
@@ -69,7 +71,7 @@ import type { ChildProcess, SpawnOptions } from 'child_process'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
 import type { ScriptName } from './scripts'
-import { hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
+import { execInputHead, hostScriptCommand, type ScriptHost, type ScriptStatusReading } from './host-scripts'
 import { statusLineOf, type StatusCarrier } from './scripts-windows'
 import { ASKPASS_MIN_SSH, type LeaseOptions, type SignInLease, type SshSignIn } from './askpass'
 import { REMOTE_USER_MAX, REMOTE_USER_RULE, remoteUserNameProblem } from '../../shared/remote-names'
@@ -979,7 +981,8 @@ export async function runScript(
     // 2.1.3-beta.39 (containers under machines): the engine's sudo password line comes first on a
     // container exec's input (host-scripts.ts ScriptContainer), where sudo reads it; never any other exec's.
     // 2.1.3-beta.39 (PR 4): a container exec from a Windows machine reads the fixed script's text first (host-scripts.ts stdinHead), in the same place.
-    const first = stdinHead ?? (opts.host?.container?.sudo === 'stdin' ? opts.host.container.sudoLine?.() : undefined)
+    // 2.1.3-beta.43: the first contact's text goes there too, after the password's line where there is one (execInputHead).
+    const first = execInputHead(stdinHead, opts.host)
     const input = first ? (opts.stdin ? Buffer.concat([first, opts.stdin]) : first) : opts.stdin
     // An exec held open for its answer (openWhen, no input of its own) keeps its standard input open after the first line.
     if (opts.openWhen && !opts.stdin) { if (first) child.stdin?.write(first) }
@@ -1226,7 +1229,7 @@ export async function openScriptStream(
   try {
     child = runner.spawn(runner.sshPath(), args, signInSpawnOptions(runner.env(), lease))
     // 2.1.3-beta.39: a container exec behind the engine's sudo reads its password line first (runScript's).
-    const first = stdinHead ?? (host?.container?.sudo === 'stdin' ? host.container.sudoLine?.() : undefined)
+    const first = execInputHead(stdinHead, host)
     if (first) child.stdin?.write(first)
   } catch (e) {
     lease?.end({ code: null, stderr: '' })

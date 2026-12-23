@@ -49,6 +49,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { afterHashLine, execArgv, newNonce, readScriptResult, sshEnv, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { scriptCommand, scriptText, type ScriptName } from '../../src/main/remote-helper/scripts'
+import { hostScriptCommand } from '../../src/main/remote-helper/host-scripts'
 import { WINDOWS_CONTAINER_FRAME } from '../../src/main/remote-helper/scripts-windows'
 import { parseSelfTestResult, parseVersionLine } from '../../src/main/session-helper/protocol'
 import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
@@ -90,9 +91,11 @@ function viaHost(command: string, input?: Buffer, timeoutMs = 240_000): Ran {
   return { code: r.status, raw, out: raw.toString('utf8').replace(/\r\n/g, '\n'), err: String(r.stderr ?? ''), ms: Date.now() - t }
 }
 
-/** One fixed script of today's list, run inside container `id` through the engine's exec, as ssh runs it. */
+/** One fixed script of today's list, run inside container `id` through the engine's exec, as the app sends it: its command, and on
+ *  the input whatever the app puts before the script's own (the first contact's text). */
 function inBox(id: string, script: ScriptName, values: string[], input?: Buffer, timeoutMs?: number): Ran {
-  return viaHost(`docker exec -i ${id} ${scriptCommand(script, values)}`, input, timeoutMs)
+  const { command, stdinHead } = hostScriptCommand(script, values, { flavour: 'posix', container: { engine: 'docker', id, sudo: 'plain' } })
+  return viaHost(command, stdinHead ? Buffer.concat([stdinHead, input ?? Buffer.alloc(0)]) : input, timeoutMs)
 }
 
 /** The container's id by its name: the engine's own answer on the machine, read before anything runs in it. */
