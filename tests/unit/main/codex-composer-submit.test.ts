@@ -1661,3 +1661,37 @@ describe('Codex\'s start screen', () => {
     expect(run.writes[0].at).toBeGreaterThanOrEqual(8_000)
   })
 })
+
+// #880: a view the app cannot read, while Codex says it is asking.
+describe('an Enter that would go unread, while Codex says it is asking', () => {
+  const ready = (): ScreenLine[] => ['', '  >_ OpenAI Codex (v0.179.0)', '', `${P} Ask Codex to do anything`, '', `  GPT-5.5 medium ${DOT} C:\\work`]
+    .map((text) => (text.startsWith(P) ? { text, typed: P } : plain(text)))
+  const unknown = (): ScreenLine[] => ['', '  Zorbling wants a word with you', '', '  press something'].map(plain)
+
+  const run = (askingFrom: number) => {
+    let t = 0
+    const writes: string[] = []
+    const deps: ComposerSubmitDeps = {
+      readScreen: () => (writes.length === 0 ? ready() : unknown()),
+      write: (data) => { writes.push(data) },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += ms },
+      size: () => ({ cols: 100, rows: 30 }),
+      asking: () => writes.length > 0 && t >= askingFrom,
+    }
+    return { deps, writes, time: () => t }
+  }
+
+  it('the question is said at once: no Enter, and it is answered as a question', async () => {
+    const r = run(0)
+    expect(await submitToCodexComposer('carry on', r.deps, { readyWaitMs: 5_000 })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(r.writes).toEqual(['carry on'])
+  })
+
+  it('no question said: the Enter goes all the same', async () => {
+    const r = run(Number.POSITIVE_INFINITY)
+    expect(await submitToCodexComposer('carry on', r.deps, { readyWaitMs: 5_000 })).toEqual({ delivered: true })
+    expect(r.writes).toEqual(['carry on', ENTER])
+  })
+})
