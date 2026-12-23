@@ -12,6 +12,8 @@ import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
 import { forgetAttachOnly, markAttachOnly } from '../utils/attachOnly'
+import { useStartNowStore } from '../components/terminal/coveredPane'
+import { wouldAskTab } from '../lib/restore-run-app'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
 // Shared restart logic for SessionHeader and the v2 bottom bar. 2.1.3-beta.42 (REACH41 PR 3): the Recover this file also had (a second way to start a tab, with no caller) is gone: a tab's own Restart is the one way a program is started again.
@@ -192,6 +194,9 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // Force re-mount with clean metadata: of the session's own view alone
   // while its partner runs on.
   remountSession(session, 'idle', overrides, options?.keepPartner ? { ownViewOnly: true } : undefined)
+  // #877: a restarted tab starts whether it is shown or not. The view it mounts waits for a size only a shown tab has, so App lays the tab out behind
+  // the shown one meanwhile (terminal/coveredPane.ts). One that would ask the user something waits for its click, as a restored tab does.
+  if (!wouldAskTab(session.id)) useStartNowStore.getState().start([session.id])
   return true
 }
 

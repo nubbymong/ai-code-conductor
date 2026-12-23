@@ -105,7 +105,7 @@ import { reconcileRefusedMultiSpawn } from '../utils/refusedMultiSpawn'
 import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } from '../hooks/useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
-import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { useTerminalSizeWaitStore, useStartNowStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
 import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
@@ -1416,8 +1416,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (shownSize && (shownSize.cols !== term.cols || shownSize.rows !== term.rows)) {
           try { term.resize(shownSize.cols, shownSize.rows) } catch { /* ignore */ }
         }
-        // Fitted at its pane's size: it waits no more (terminal/coveredPane.ts).
+        // Fitted at its pane's size: it waits no more, and has nothing left to be started for (terminal/coveredPane.ts).
         useTerminalSizeWaitStore.getState().set(sessionId, false)
+        useStartNowStore.getState().done(sessionId)
         // Seed the integrity geometry from the initial (font-aware) fit so the
         // first throttled report carries the real cols/rows instead of 0 — and
         // so the ResizeObserver's "changed" guard has a correct baseline.

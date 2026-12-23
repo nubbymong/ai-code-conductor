@@ -1272,19 +1272,20 @@ export default function App() {
               // Priority: logs > webview > excalidraw > partner > claude. Logs
               // sits TOP so an open log view isn't suppressed by Draw/Web/Partner.
               const altPaneShowing = isShowingLogs || isShowingWebview || isShowingExcalidraw
-              // A terminal the pane in front covers, whose view waits for a size
-              // to start in (a Restart pressed there): laid out behind that pane,
-              // invisible, so it starts at once (terminal/coveredPane.ts).
-              const mainStartsBehind = altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true
-              const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               // One condition shows the tab AND says it is on screen, so a
               // drawer or modal left open in a background session (the Freeze
               // modal) holds no flag over the active session's pane (TabOnScreen).
               const tabShown = session.id === activeSessionId
-              // 2.1.3-beta.34 (lane UH): a tab the restore notice's Start the
-              // rest starts, laid out behind the shown one until its view has
+              // 2.1.3-beta.34 (lane UH): a tab asked to start now (a restored one,
+              // a restarted one), laid out behind the shown one until its view has
               // fitted and started (terminal/coveredPane.ts).
               const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)
+              // A terminal the pane in front covers, whose view waits for a size
+              // to start in (a Restart pressed there): laid out behind that pane,
+              // invisible, so it starts at once (terminal/coveredPane.ts). A tab
+              // that starts now lays its session terminal out behind a partner too.
+              const mainStartsBehind = startsNow || (altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true)
+              const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               return (
                 <div
                   key={tabViewKey(session)}

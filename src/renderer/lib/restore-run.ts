@@ -10,6 +10,8 @@
  *            start at once, at its size.
  *   LIMITS   10 s a session, 30 s for the cover. A session that does not come back is KEPT with a word and left as it was: nothing the run started
  *            is cancelled (the deps have no way to stop a start), it goes on and comes back by itself.
+ *   UPDATES  while a machine's helper is being updated for a tab, the tab's own 10 s do not count and it holds none of the three places; it has its
+ *            10 s from the update's end. The cover's 30 s run as they are.
  *   MACHINES a machine is asked once: its first tab begins alone; while it has not answered its other tabs wait; when it does not answer
  *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
  *            machine has answered but that has printed nothing yet lets the machine's other tabs go, and says Not ready if its time runs out.
@@ -42,6 +44,8 @@ export type Reading =
   | 'unreached'
   /** Not back, but the machine of the tab has answered (its CLI runs there). */
   | 'answered'
+  /** The helper of the tab's machine is being updated before the tab starts: the machine has answered, and the tab's own time does not count. */
+  | 'updating'
   /** The tab's start opened a question for the user (an account, a sign-in, a password): the word that says which. */
   | { asks: string }
 
@@ -164,6 +168,8 @@ interface Rec {
   machine: string | null
   /** Its machine has answered it (Reading 'answered'). */
   answered: boolean
+  /** Its machine's helper is being updated (Reading 'updating'). */
+  updating: boolean
 }
 
 interface MachineState {
@@ -253,7 +259,7 @@ class Active {
     const seen = new Set<string>()
     const ids = input.ids.filter((id) => (seen.has(id) ? false : (seen.add(id), true)))
     this.front = input.front
-    this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false }))
+    this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false, updating: false }))
   }
 
   start(): void {
@@ -299,7 +305,9 @@ class Active {
     for (const r of [...this.recs]) {
       if (r.state === 'ready' || r.state === 'kept') continue
       const reading = this.deps.read(r.id)
-      if (reading === 'gone') this.drop(r)
+      r.updating = reading === 'updating'
+      if (r.updating) this.updatingIt(r)
+      else if (reading === 'gone') this.drop(r)
       else if (reading === 'ready') this.ready(r)
       else if (reading === 'unreached') this.keep(r, KEPT_WORDS.noAnswer, 'silence')
       else if (reading === 'answered') this.answeredIt(r)
@@ -318,6 +326,12 @@ class Active {
   private answeredIt(r: Rec): void {
     r.answered = true
     if (r.machine !== null && this.machines.get(r.machine)?.state !== 'answered') this.machines.set(r.machine, { state: 'answered', by: r.id })
+  }
+
+  /** Its machine's helper is being updated: the machine answered, and a start under way is counted from now for as long as that lasts. */
+  private updatingIt(r: Rec): void {
+    this.answeredIt(r)
+    if (r.startedAt !== null) r.startedAt = this.deps.now()
   }
 
   private drop(r: Rec): void {
@@ -381,7 +395,7 @@ class Active {
     }
     const frontAlone = front !== undefined && front.state === 'starting' && size === undefined
     if (frontAlone) return
-    const under = (): number => this.recs.filter((r) => r.state === 'starting').length
+    const under = (): number => this.recs.filter((r) => r.state === 'starting' && !r.updating).length
     for (const r of this.recs) {
       if (r.state !== 'waiting') continue
       if (under() >= RESTORE_LIMITS.concurrency) break
