@@ -57,7 +57,9 @@ export function modelMenu(rows: readonly ModelChoice[], now: ModelReading, pick:
 
 /** 42 the Effort menu: Default first while the choice is for the next start,
  *  then only the levels the model runs, lightest first; the level the record
- *  reads ticked. */
+ *  reads ticked. A level read that is none of them has a row of its own, by
+ *  its name (#881: the bar never shows what the menu lacks), and a mode stands
+ *  last, under a line. */
 export function effortMenu(levels: readonly LevelChoice[], now: ModelReading, pick: (id: string) => void): MenuEntry[] {
   let ticked = false
   const tick = (id: string): boolean => {
@@ -67,7 +69,11 @@ export function effortMenu(levels: readonly LevelChoice[], now: ModelReading, pi
   }
   const out: MenuEntry[] = []
   if (now.byDefault) out.push(row('effort', DEFAULT_CHOICE, MENU_WORDS.default, tick(DEFAULT_CHOICE), pick))
-  for (const l of levels) out.push(row('effort', l.id, l.label, tick(l.id), pick))
+  for (const l of levels) if (!l.mode) out.push(row('effort', l.id, l.label, tick(l.id), pick))
+  const read = now.level
+  if (read && read !== DEFAULT_CHOICE && !levels.some((l) => l.id === read)) out.push(row('effort', read, read, true, () => {}))
+  const modes = levels.filter((l) => l.mode)
+  if (modes.length > 0) out.push({ kind: 'rule', id: 'effort-modes' }, ...modes.map((l) => ({ ...row('effort', l.id, l.label, tick(l.id), pick), ...(l.tip ? { hover: l.tip } : {}) })))
   return out
 }
 

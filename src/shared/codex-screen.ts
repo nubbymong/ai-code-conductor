@@ -178,7 +178,9 @@ const GLYPH_PREFIX_RE = new RegExp(`^[${GLYPHS}] ?`)
  *  CXF38: and "persistent", a level of Codex 0.177.4's (GPT-6.3-Astra lists
  *  it; codex-rs/protocol/src/openai_models.rs ReasoningEffort::Persistent at
  *  rust-v0.177.4, drawn as its as_str by chatwidget/status_controls.rs). */
-const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'default']
+/** #881: Persistent, the mode Codex keeps as a level of its own. */
+export const CODEX_PERSISTENT_LEVEL = 'persistent'
+const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', CODEX_PERSISTENT_LEVEL, 'default']
 /** CXF38: the processing tier Codex adds after the level when one is chosen
  *  (chatwidget/status_surfaces.rs model_with_reasoning_display_name,
  *  "{model} {label}{service_tier_label}", the tier's name in lower case, from
@@ -1057,6 +1059,8 @@ export interface CodexFooterReading {
   readonly model: string | null
   readonly level: string | null
   readonly planMode: boolean
+  /** #881: the level the footer showed before it showed Persistent, this run. */
+  readonly before?: string
 }
 
 /** CXF38: the footer reading, from the one footer row the typing gate reads

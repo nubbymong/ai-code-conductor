@@ -10,7 +10,7 @@
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useRegistryStore } from '../stores/registryStore'
 import { codexModelNames, codexEffortRuns, type CodexModelSources, type ModelRegistry } from '../../shared/model-registry'
-import { codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading } from '../../shared/codex-screen'
+import { CODEX_PERSISTENT_LEVEL, codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading } from '../../shared/codex-screen'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
 import { tabRunsOnAMachine } from '../hooks/useRunsOnAMachine'
 import type { CliBarCommand, PlanModeWhy, SubmitTextResult } from '../../shared/types'
@@ -85,6 +85,15 @@ export const defaultCodexFooterDeps: CodexFooterDeps = { readScreen: readSession
  *  strip's one footer read, its Plan mode reading included. */
 export function codexFooterShown(sessionId: string, deps: CodexFooterDeps = defaultCodexFooterDeps): CodexFooterReading | null {
   return codexFooterReading(deps.readScreen(sessionId), deps.footerModels?.(sessionId) ?? null)
+}
+
+/** #881: `now`, with the level the footer showed before Persistent took its
+ *  place, carried from the last reading. Codex remembers it too, but only
+ *  while it runs. */
+export function codexFooterAfter(prior: CodexFooterReading | null | undefined, now: CodexFooterReading): CodexFooterReading {
+  if (now.level !== CODEX_PERSISTENT_LEVEL) return now
+  const before = prior?.level === CODEX_PERSISTENT_LEVEL ? prior.before : (prior?.level ?? undefined)
+  return before === undefined ? now : { ...now, before }
 }
 
 /** The note a Plan mode launch shows when main could not type /plan, here or

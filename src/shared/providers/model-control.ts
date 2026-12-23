@@ -27,6 +27,12 @@ export interface ModelChoice {
 export interface LevelChoice {
   readonly id: string
   readonly label: string
+  /** A mode the harness keeps as a level of its own, in place of the others:
+   *  its row stands last, under a line; applyLevel turns it on, and off when
+   *  it is the level read. */
+  readonly mode?: true
+  /** One sentence, the row's hover. */
+  readonly tip?: string
 }
 
 /** The id of Default: the harness's own choice, at the next start (both

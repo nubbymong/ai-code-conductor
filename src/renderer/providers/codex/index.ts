@@ -9,8 +9,8 @@ import type { CliBarCommand } from '../../../shared/types'
 import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
-import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
-import { codexBackgroundTerminals, codexModelLine, codexTurnOnScreen } from '../../../shared/codex-screen'
+import { buildEffortRows, buildModelPickerRows, codexModelShown, resolveModelInfo, type ModelRegistry } from '../../../shared/model-registry'
+import { CODEX_PERSISTENT_LEVEL, codexBackgroundTerminals, codexModelLine, codexTurnOnScreen } from '../../../shared/codex-screen'
 import { liveRun, takesLine } from './run'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
@@ -89,6 +89,26 @@ function levelsOf(registry: ModelRegistry, model: string | null): LevelChoice[] 
   return buildEffortRows(registry, model || null, 'codex').filter((e) => e.supported).map((e) => ({ id: e.value, label: e.label || e.value }))
 }
 
+// #881: Persistent, Codex's own mode for working on until stopped. It keeps it
+// as a level, so while it is on there is no other; /persistent turns it on and
+// off, and picking a level turns it off.
+const PERSISTENT_ROW: LevelChoice = { id: CODEX_PERSISTENT_LEVEL, label: 'Persistent', mode: true, tip: 'Codex keeps working until you stop it.' }
+
+/** The mode's row where `model` lists it. */
+function modeOf(registry: ModelRegistry, model: string | null): LevelChoice[] {
+  const info = model ? resolveModelInfo(registry, model) : null
+  return info?.known && info.efforts?.includes(CODEX_PERSISTENT_LEVEL) ? [PERSISTENT_ROW] : []
+}
+
+/** The level a tab in the mode goes back to, by the best the app holds: what
+ *  its footer showed before the mode this run, else the conversation's last
+ *  turn outside it (its record), else the level the tab was saved with; only
+ *  one of `levels`. */
+function levelBefore(s: Session, levels: readonly LevelChoice[]): string | null {
+  const held = [s.codexFooter?.before, s.reasoningEffortBefore, codexModelSources(s).configuredLevel]
+  return held.find((l): l is string => !!l && levels.some((x) => x.id === l && !x.mode)) ?? null
+}
+
 /** The row a name (an id or a label, as the footer or a report names it) is,
  *  by the footer gate's match (either case, a space for a hyphen). */
 function rowIdOf(registry: ModelRegistry, name: string | null): string | null {
@@ -123,7 +143,13 @@ const codexModelControl: SessionModelControl = {
     if (saved && !out.some((m) => m.id === saved)) out.push({ id: saved, label: `${saved} (not in the list)`, older: false })
     return out
   },
-  levels: (registry, s) => levelsOf(registry, modelNow(registry, s).id),
+  levels: (registry, s) => {
+    const now = modelNow(registry, s)
+    const levels = levelsOf(registry, now.id)
+    // A live run only: Codex has no launch setting for the mode.
+    if (!liveRun(s)) return levels
+    return [...levels, ...(now.level === CODEX_PERSISTENT_LEVEL ? [PERSISTENT_ROW] : modeOf(registry, now.id))]
+  },
   current: (registry, s): ModelReading => {
     const now = modelNow(registry, s)
     const live = liveRun(s)
@@ -135,7 +161,7 @@ const codexModelControl: SessionModelControl = {
       return offered ? { kind: 'nextStart', save: codexNextStartPatch(s, registry, { model: id }) } : { kind: 'refused', why: NOT_OFFERED }
     }
     if (!takesLine(s)) return { kind: 'picker' }
-    const line = codexModelLine(id, modelNow(registry, s).level, { slugs: rowsOf(registry).map((r) => r.value), levels: levelsOf(registry, id).map((l) => l.id) })
+    const line = codexModelLine(id, modelNow(registry, s).level, { slugs: rowsOf(registry).map((r) => r.value), levels: [...levelsOf(registry, id), ...modeOf(registry, id)].map((l) => l.id) })
     return line ? { kind: 'line', line } : { kind: 'refused', why: NOT_OFFERED }
   },
   applyLevel: (registry, s, id) => {
@@ -144,7 +170,12 @@ const codexModelControl: SessionModelControl = {
       return id === DEFAULT_CHOICE || levels.includes(id) ? { kind: 'nextStart', save: codexNextStartPatch(s, registry, { level: id }) } : { kind: 'refused', why: NOT_OFFERED }
     }
     if (!takesLine(s)) return { kind: 'picker' }
-    const line = codexModelLine(null, id, { slugs: rowsOf(registry).map((r) => r.value), levels })
+    const slugs = rowsOf(registry).map((r) => r.value)
+    if (id === CODEX_PERSISTENT_LEVEL && levels.includes(id)) {
+      const back = modelNow(registry, s).level === id ? levelBefore(s, codexModelControl.levels(registry, s)) : null
+      return { kind: 'line', line: (back ? codexModelLine(null, back, { slugs, levels }) : null) ?? '/persistent' }
+    }
+    const line = codexModelLine(null, id, { slugs, levels })
     return line ? { kind: 'line', line } : { kind: 'refused', why: NOT_OFFERED }
   },
   // 2.1.3-beta.42 (#847, #853): main types it, on this computer as on another

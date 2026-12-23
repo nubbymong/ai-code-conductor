@@ -45,6 +45,7 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.rights !== undefined) updates.rights = data.rights.turn || data.rights.conv || data.rights.unknown ? data.rights : undefined
       if (data.model) updates.modelName = data.model
       if (data.reasoningEffort) updates.reasoningEffort = data.reasoningEffort
+      if (data.reasoningEffortBefore) updates.reasoningEffortBefore = data.reasoningEffortBefore
       // Claude live effort (statusline effort.level) -- updates on mid-session /effort.
       // Mark effortLive so the sidebar card can show the pill ONLY now that a real
       // statusline tick has confirmed the level (no spawn/persisted guess shown first).

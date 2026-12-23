@@ -501,6 +501,9 @@ export interface StatuslineData {
   // Codex: reasoning effort label (e.g. "xhigh"), surfaced alongside model in the
   // ContextBar. Always undefined for Claude sessions.
   reasoningEffort?: string
+  /** #881: while `reasoningEffort` is a mode that takes the level's place (Codex's Persistent), the level of the
+   *  conversation's last turn outside it, from its record. */
+  reasoningEffortBefore?: string
   // Claude: live reasoning effort from the statusline payload (effort.level),
   // reflects mid-session /effort changes. Maps to session.effortLevel.
   effortLevel?: string
@@ -915,7 +918,7 @@ export type SubmitNotSentWhy = 'working' | 'text-at-prompt' | 'starting' | 'list
  *  (pty:submitCommand): Compact, /model with or without a pick,
  *  /permissions. Main asks the session's package which lines it has
  *  (controlLine) and types no other text. */
-export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}`
+export type CliBarCommand = '/compact' | '/model' | `/model ${string}` | '/permissions' | `/permissions ${string}` | '/persistent'
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: why main could not type a Codex
  *  Plan mode launch's /plan (pty:planModeNote), here or on another machine

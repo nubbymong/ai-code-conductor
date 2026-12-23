@@ -28,7 +28,7 @@ import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { sendCodexCommand, codexFooterShown, type CodexFooterReading } from '../lib/codexComposer'
+import { sendCodexCommand, codexFooterShown, codexFooterAfter, type CodexFooterReading } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -127,7 +127,7 @@ function useCodexFooterReading(session: Session | null, active: boolean): void {
       if (now === null) return
       const store = useSessionStore.getState()
       const record = store.sessions.find((x) => x.id === sessionId)
-      if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: now })
+      if (record && record.createdAt === run && !sameFooter(record.codexFooter, now)) store.updateSession?.(sessionId, { codexFooter: codexFooterAfter(record.codexFooter, now) })
     }
     read()
     const t = setInterval(read, FOOTER_READ_MS)
@@ -568,7 +568,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 so it is intentionally also gated by showModel above -- an
                 orphaned effort with no model would look broken. */}
             {sl.showEffort && (session.reasoningEffort || session.effortLevel) && (
-              <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>
+              <span className="strip-level ml-1 font-normal" data-level={session.reasoningEffort || session.effortLevel} style={{ color: 'var(--text-muted)' }}>
                 {session.reasoningEffort || session.effortLevel}
               </span>
             )}

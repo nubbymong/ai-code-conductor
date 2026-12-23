@@ -1136,7 +1136,11 @@ confirm it (see *Sign-in recovery* below).
   picker. **Compact** types only while Codex waits at an empty prompt; a
   **Model** or **Effort** pick is typed while Codex works too, and one made
   during a turn counts from the next turn (on Windows a line that holds a digit
-  waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. On a session that is
+  waits for the turn to end; in Plan mode, Codex takes a message when its turn ends). Each says why when it cannot. Where Codex lists its
+  Persistent mode for the model, **Effort** ends with **Persistent** under a
+  line: press it to turn the mode on, and press it again to turn it off and go
+  back to the level before it (to Codex's own choice where the app knows none).
+  On a session that is
   not running, both list *Default* first,
   and a pick is saved for the session's next start.
 - **Switch account.** With two or more Codex accounts, the account pill at the

@@ -110,6 +110,10 @@ export interface Session {
   modelName?: string
   // Codex: reasoning effort label (e.g. "xhigh"). Always undefined for Claude sessions.
   reasoningEffort?: string
+  /** #881: while the level read is a mode in its place (Codex's Persistent),
+   *  the conversation's level outside it, from its record (the statusline's).
+   *  Goes with the run, which reads it again. */
+  reasoningEffortBefore?: string
   /** CXF38 (2.1.3-beta.38): the last reading of Codex's own footer on this
    *  run (its model, its level, its Plan mode), written by the status strip
    *  while the tab is shown and only when it changed; it holds while no
@@ -616,6 +620,7 @@ export const NEW_RUN_CLEARED = {
   // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
   // reading were that run's; the Model pill and the card read them.
   reasoningEffort: undefined,
+  reasoningEffortBefore: undefined,
   codexFooter: undefined,
   // P3.8 round 4 (L1): the preset the last Codex run launched with was
   // that run's; the new run's spawn reports its own.

@@ -815,6 +815,8 @@ input[type="range"] {
 .hp-effort[data-level="ultracode"] { --e: var(--effort-ultracode); }
 .hp-effort[data-level="ultra"] { --e: var(--effort-ultra); }
 .hp-effort[data-level="persistent"] { --e: var(--effort-persistent); }
+/* #881: written as Codex writes it, on the card and beside the strip's model name. */
+.hp-effort[data-level="persistent"] .hp-ew, .strip-level[data-level="persistent"] { text-transform: capitalize; }
 /* Above high the levels share one colour and differ by form. */
 .hp-effort[data-level="max"] .hp-ew { text-transform: uppercase; font-weight: 800; letter-spacing: .05em; }
 .hp-spark { display: inline-block; width: 8px; height: 8px; margin-right: 3px; vertical-align: -.5px; }

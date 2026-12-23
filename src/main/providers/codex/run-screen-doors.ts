@@ -12,7 +12,7 @@
 // fakes of them.
 import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
-import { codexPromptKeeps } from '../../../shared/codex-screen'
+import { CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
 import { CODEX_EFFORTS } from '../../sanitize-restored-spawn-options'
 import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
@@ -53,10 +53,11 @@ const PERMISSIONS_LINE = /^\/permissions(?: :(?:read-only|workspace|danger-full-
  *  null: the door is not a way to type any text. */
 export function codexControlLine(command: string): 'take' | 'idle' | null {
   if (command === '/compact' || command === '/plan') return 'idle'
+  if (command === '/persistent') return 'take'
   if (PERMISSIONS_LINE.test(command)) return 'take'
   const pick = codexModelPick(command)
   if (!pick) return null
-  return pick.level === null || (CODEX_EFFORTS as readonly string[]).includes(pick.level) ? 'take' : null
+  return pick.level === null || pick.level === CODEX_PERSISTENT_LEVEL || (CODEX_EFFORTS as readonly string[]).includes(pick.level) ? 'take' : null
 }
 
 /** What a /model line picks: a model, a reasoning level, both or neither
