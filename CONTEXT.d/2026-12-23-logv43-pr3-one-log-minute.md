@@ -18,6 +18,11 @@ Part of #849. ADR-070.
   an hour by the minute reading and count from when the app started, which their
   Copy says; the freezes' total stays the week's. Lost with the file: how often
   quick file calls ran.
+- What a reading costs, timed in the running app on the CI runners (6
+  processes): Electron's process list 0.24 ms on Windows x64 and 0.21 ms on
+  macOS arm64; the main process's own memory, asked for on macOS and Linux
+  alone, answers in 1.5 ms on macOS. The minute lines those apps wrote end
+  `1 ms` or `2 ms`. No program is started.
 - A start that did not start is said once at `pty:spawn`, with its refusal's
   code or a reason from a closed list and the error's code, never its words.
 - `tests/unit/main/log-explains.test.ts` is the proof: a slow growth, a lost
