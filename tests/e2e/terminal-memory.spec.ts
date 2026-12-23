@@ -20,7 +20,10 @@
  * the bytes the lines must hold (no line was lost on the way), and the line
  * storage's settled mark seen at every step. A
  * build that never sets the mark is waited for once and then given a fixed wait
- * at each step, so its figures are still read and printed.
+ * at each step, so its figures are still read and printed. Nothing else waits
+ * for a time: a tab's first output says its session has started, and A is read
+ * once the typed arrays hold the lines and have stopped growing (what a hidden
+ * tab holds back is written on its own time).
  *
  * Widths: the window is set to each size and the page is also laid out at it
  * (a runner's screen can be smaller than the size asked), as other specs do.
@@ -131,8 +134,8 @@ async function settled(): Promise<void> {
   await page.waitForTimeout(UNMARKED_WAIT_MS)
 }
 
-/** The window's typed-array bytes after two forced collections; every figure is recorded. */
-async function figures(tag: string): Promise<number> {
+/** The window's heap figures after two forced collections. */
+async function heapUsage(): Promise<{ usedSize: number; totalSize: number; backingStorageSize: number }> {
   cdp ??= await ctx!.page.context().newCDPSession(ctx!.page)
   await cdp.send('HeapProfiler.enable')
   await cdp.send('HeapProfiler.collectGarbage')
@@ -141,6 +144,23 @@ async function figures(tag: string): Promise<number> {
   if (typeof usage.backingStorageSize !== 'number') {
     throw new Error('Runtime.getHeapUsage of this Electron gives no backingStorageSize: typed arrays cannot be read, and no other figure stands in')
   }
+  return { ...usage, backingStorageSize: usage.backingStorageSize }
+}
+
+/** Waits until the typed arrays hold at least `bytes` of lines and have stopped growing. */
+async function linesIn(bytes: number): Promise<void> {
+  let last = 0
+  await expect.poll(async () => {
+    const now = (await heapUsage()).backingStorageSize
+    const still = now >= bytes && Math.abs(now - last) < bytes / 100
+    last = now
+    return still
+  }, { message: `the typed arrays hold the lines (${mb(bytes)}) and have stopped growing`, timeout: 120_000, intervals: [1_000] }).toBe(true)
+}
+
+/** The window's typed-array bytes after two forced collections; every figure is recorded. */
+async function figures(tag: string): Promise<number> {
+  const usage = await heapUsage()
   const processes = await ctx!.app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, workingSetKB: m.memory.workingSetSize, privateKB: m.memory.privateBytes })))
   record(tag, { backingStorage: mb(usage.backingStorageSize), backingStorageSize: usage.backingStorageSize, heapUsed: mb(usage.usedSize), heapTotal: mb(usage.totalSize), processes })
   return usage.backingStorageSize
@@ -163,6 +183,23 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
   })
   await setWidth(NARROW_WIDTH)
 
+  // Each session's output, listened for before any of them starts: whether it has
+  // said anything, and the columns its fill says it printed at.
+  await page.evaluate((ids) => {
+    const w = window as unknown as { electronAPI: { pty: { onData: (id: string, cb: (data: string) => void) => () => void } }; __memoryStarted: Record<string, boolean>; __memoryDone: Record<string, string> }
+    w.__memoryStarted = {}
+    w.__memoryDone = {}
+    for (const id of ids) {
+      let tail = ''
+      w.electronAPI.pty.onData(id, (data) => {
+        w.__memoryStarted[id] = true
+        tail = (tail + data).slice(-400)
+        const mark = /MEMDONE:(\d+):END/.exec(tail)
+        if (mark) w.__memoryDone[id] = mark[1]
+      })
+    }
+  }, IDS)
+
   const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
@@ -171,22 +208,11 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
   // Each tab shown once, last to first, so each has started and taken the pane's width; the first is shown at the end.
   for (const id of [...IDS].reverse()) {
     await show(id)
-    await page.waitForTimeout(1_500)
+    await expect.poll(() => page.evaluate((id) => (window as unknown as { __memoryStarted: Record<string, boolean> }).__memoryStarted[id] === true, id),
+      { message: `${id} has started`, timeout: 60_000 }).toBe(true)
   }
 
   // Fill each past what it keeps; each program says the columns it printed at.
-  await page.evaluate((ids) => {
-    const w = window as unknown as { electronAPI: { pty: { onData: (id: string, cb: (data: string) => void) => () => void } }; __memoryDone: Record<string, string> }
-    w.__memoryDone = {}
-    for (const id of ids) {
-      let tail = ''
-      w.electronAPI.pty.onData(id, (data) => {
-        tail = (tail + data).slice(-400)
-        const mark = /MEMDONE:(\d+):END/.exec(tail)
-        if (mark) w.__memoryDone[id] = mark[1]
-      })
-    }
-  }, IDS)
   for (const id of IDS) {
     await page.evaluate(({ id, count }) => {
       const api = (window as unknown as { electronAPI: { pty: { write: (id: string, data: string) => void } } }).electronAPI
@@ -201,11 +227,9 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
   record('narrow columns at the fill', narrow)
 
   // What a hidden tab holds back is written when it is shown.
-  for (const id of [...IDS].reverse()) {
-    await show(id)
-    await page.waitForTimeout(2_000)
-  }
+  for (const id of [...IDS].reverse()) await show(id)
   await settled()
+  await linesIn(IDS.reduce((sum, id) => sum + TERMINAL_SCROLLBACK_LINES * narrow[id] * BYTES_PER_CELL, 0))
   const a = await figures('A settled at the narrow width')
 
   const wide: Record<string, number> = {}
