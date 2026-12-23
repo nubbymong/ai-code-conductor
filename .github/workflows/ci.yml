@@ -6962,8 +6962,8 @@ jobs:
           security list-keychains -d user
 
       # The check below runs under Node (vitest) and runs after the build step has rebuilt node-pty for Electron's ABI,
-      # so it must load neither node-pty nor better-sqlite3: a later import of either would fail it with an
-      # ABI error that reads as a product bug. The pin test walks the live
+      # so it must load neither node-pty nor better-sqlite3: a later import of either could fail it with a load
+      # error that reads as a product bug. The pin test walks the live
       # file's imports and fails first.
       - name: "Run the password sign-in check on the machine"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
