@@ -20,6 +20,12 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => {
   return { useAccountProfilesStore: hook }
 })
 
+// The real rule, watched: the line's names are joined by it and by nothing of its own.
+vi.mock('../../../src/shared/host-accounts', async (original) => {
+  const real = await original<typeof import('../../../src/shared/host-accounts')>()
+  return { ...real, joinNames: vi.fn(real.joinNames) }
+})
+
 const save = vi.fn(async (_key: string, _data: unknown) => true)
 ;(window as any).electronAPI = {
   accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
@@ -35,6 +41,7 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { registerRendererProvider, _resetRendererProviderRegistryForTest, terminalSettingReach } = await import('../../../src/renderer/providers/core')
 const { claudeDescriptor } = await import('../../../src/renderer/providers/claude')
+const { joinNames } = await import('../../../src/shared/host-accounts')
 
 const SWITCHES = ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks', 'startClaudeInPowerShell']
 const LINES: Record<string, string> = {
@@ -117,6 +124,12 @@ describe('terminalSettingReach', () => {
       .toBe('Claude Code and Kite only. Codex starts directly.')
     expect(terminalSettingReach([{ name: 'A', answer: true }, { name: 'B', answer: true }, { name: 'C', answer: true }, { name: 'D', answer: no }]))
       .toBe('A, B and C only. D starts directly.')
+  })
+
+  it('joins the names by the one rule every list of the app is joined by', () => {
+    vi.mocked(joinNames).mockClear()
+    terminalSettingReach([{ name: 'A', answer: true }, { name: 'B', answer: true }, { name: 'C', answer: no }])
+    expect(joinNames).toHaveBeenCalledWith(['A', 'B'])
   })
 
   it('says only what each does where none is reached', () => {
