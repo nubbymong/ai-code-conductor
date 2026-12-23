@@ -277,10 +277,11 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
     else go()
   }
 
-  /** The terminal on screen: its width from the FitAddon where something the rule reads changed; a tab just shown, its own rows only. */
+  /** The terminal on screen: its width from the FitAddon where something the rule reads changed; a tab just shown, its own rows only,
+   *  where the measure is of its font, its scale and the way it is drawn (the columns of another renderer's cell are not its own). */
   function shownStep(e: Entry): void {
     const { term, fitAddon, id } = e.m
-    if (!e.wasShown && row && measureFits(e)) {
+    if (!e.wasShown && row && measureFits(e) && measure?.renderer === e.m.renderer()) {
       const keep = e.key === keyOf(e)
       // Worked out when it is taken, not now: the wait for the parse may be long.
       const size = () => ({ cols: keep ? term.cols : ruleCols(id) ?? term.cols, rows: rowsOf(e) })
