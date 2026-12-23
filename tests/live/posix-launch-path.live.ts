@@ -1,7 +1,9 @@
 // What a login shell says, on a real macOS or Linux machine (lane FLT43, PR 3):
-// a fish user whose default node comes from nvm.fish, and a zsh (macOS) or bash
+// a fish user whose default node comes from nvm.fish, a zsh (macOS) or bash
 // (Linux) user whose login profile prints and whose Claude Code and node sit in
-// different folders. A stand-in plays each program: the "npm-installed Claude
+// different folders, one whose Claude Code, node and Codex are set up only in
+// .zshrc or .bashrc (which may print, wait for input or start another shell),
+// and a bash login shell with a logout file. A stand-in plays each program: the "npm-installed Claude
 // Code" is a script whose first line asks env for a node, and the stand-in node
 // prints the folder it was started from. Run by ci.yml in the macOS and Linux
 // Test jobs, after fish is installed and nvm.fish is checked out there
@@ -22,8 +24,13 @@ vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: () => ({ ...proc
 vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
 vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))
+// The Codex lookup's neighbours that need the app; neither is asked here.
+vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '', getDataDirectory: () => '' }))
+vi.mock('../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, issueMcpSessionToken: () => '' }))
 
-const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync, _resetKeptLoginShellPathForTest, loginShellFindCommand, readLoginShellFind } = await import('../../src/main/login-shell')
+const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync, _resetKeptLoginShellPathForTest, loginShellFindCommand, readLoginShellFind, findInLoginShell } = await import('../../src/main/login-shell')
+const { resolveCodexBinaryAsync } = await import('../../src/main/providers/codex/spawn')
+const { codexOperationBaseEnv } = await import('../../src/main/providers/codex/process-env')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest } = await import('../../src/main/claude-cli-probe')
 const { spawnClaudeHeadless } = await import('../../src/main/claude-headless')
 const { reviewerEnv } = await import('../../src/main/providers/review-support')
@@ -71,6 +78,31 @@ const SHELL_VARS = ['HOME', 'SHELL', 'PATH', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
 function useEnv(env: Record<string, string | undefined>): void {
   for (const key of SHELL_VARS) delete process.env[key]
   for (const [key, value] of Object.entries(env)) if (value !== undefined) process.env[key] = value
+}
+
+/** A home whose .zshrc (macOS) or .bashrc (Linux) holds `lines`. On Linux the
+ *  login bash reads .bashrc through .profile, as Ubuntu's own does, and the
+ *  .bashrc starts with the usual guard for a shell that is not interactive. */
+function rcHome(name: string, lines: string[]): { home: string; shell: string; env: Record<string, string> } {
+  const home = path.join(root, name)
+  const mac = process.platform === 'darwin'
+  const shell = mac ? '/bin/zsh' : '/bin/bash'
+  if (mac) write(path.join(home, '.zshrc'), lines)
+  else {
+    write(path.join(home, '.profile'), ['. "$HOME/.bashrc"'])
+    write(path.join(home, '.bashrc'), ['case $- in *i*) ;; *) return;; esac', ...lines])
+  }
+  return { home, shell, env: { HOME: home, SHELL: shell, PATH: BARE, USER: savedEnv.USER ?? 'runner' } }
+}
+
+/** No process of this id (negative: no process left in that group). */
+const gone = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ESRCH'
+  }
 }
 
 beforeAll(() => {
@@ -143,7 +175,7 @@ describe.skipIf(process.platform === 'win32')('a login shell on this machine', (
     expect(run.stdout).toContain(`ran-by=${nvmBin}`)
   }, 120_000)
 
-  it('a profile that prints, and Claude Code and node in different folders: the probe reads only its own answer, and every start finds that node', async () => {
+  it('a profile that prints, and Claude Code and node in different folders: the probe reads only its own answer, and a headless run and a review find that node', async () => {
     const home = path.join(root, 'sh-home')
     const npmBin = path.join(home, 'npm-global', 'bin')
     const nodeBin = path.join(home, 'nodes', 'bin')
@@ -175,5 +207,99 @@ describe.skipIf(process.platform === 'win32')('a login shell on this machine', (
     const review = exec(claude, ['--version'], reviewerEnv({ ...process.env } as Record<string, string>, process.platform))
     expect(review.code, review.out).toBe(0)
     expect(review.out).toContain(`ran-by=${nodeBin}`)
+  }, 120_000)
+
+  it('a claude, node and codex set up only in .zshrc or .bashrc: the CLI check, a headless run and the Codex lookup find them', async () => {
+    const { home, shell, env } = rcHome('rc-alone', ['export PATH="$HOME/nodes/bin:$PATH"'])
+    const nodeBin = path.join(home, 'nodes', 'bin')
+    standInNode(nodeBin)
+    const claude = standInClaude(nodeBin)
+    const codex = path.join(nodeBin, 'codex')
+    write(codex, ['#!/bin/sh', 'echo codex-stand-in'], 0o755)
+    useEnv(env)
+
+    // READING: the plain question alone, as it was asked before.
+    const plain = readLoginShellFind(exec(shell, ['-l', '-c', loginShellFindCommand('claude')], env).out)
+    console.log(`[reading] ${shell} -l -c finds a claude set up only in its rc file: ${plain?.found ? 'yes' : 'no'}`)
+    expect(plain?.found).toBe('')
+
+    expect(await probeClaudeCli()).toMatchObject({ installed: true, path: claude })
+    const run = await spawnClaudeHeadless(['--version'], 60_000)
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`ran-by=${nodeBin}`)
+
+    _resetKeptLoginShellPathForTest()
+    expect(await resolveCodexBinaryAsync({ env: { ...env } })).toEqual({ cmd: codex, args: [] })
+    _resetKeptLoginShellPathForTest()
+    expect((await codexOperationBaseEnv({ ...env })).PATH?.split(':')).toContain(nodeBin)
+  }, 120_000)
+
+  it('an rc file that prints: only what is between the markers is read', async () => {
+    const { home, env } = rcHome('rc-prints', ['echo "welcome to this machine"', 'echo /usr/local/bin/claude', 'export PATH="$HOME/nodes/bin:$PATH"', 'echo ready'])
+    const nodeBin = path.join(home, 'nodes', 'bin')
+    standInNode(nodeBin)
+    const claude = standInClaude(nodeBin)
+    useEnv(env)
+    expect(await probeClaudeCli()).toMatchObject({ installed: true, path: claude })
+  }, 120_000)
+
+  it('an rc file that waits for input is ended at the limit, leaves no process, and the first answer stands', async () => {
+    const { home, shell, env } = rcHome('rc-waits', [
+      'echo $$ > "$HOME/shell-pid"',
+      // Its input is from nowhere, so this read returns at once ...
+      'read -r ccc_line',
+      // ... and this one waits for a program that never writes.
+      `read -r ccc_line < <(sh -c 'echo $$ > "$HOME/input-pid"; exec sleep 60')`,
+    ])
+    useEnv(env)
+    const t0 = Date.now()
+    const asked = await findInLoginShell(shell, process.env, ['claude'])
+    const took = Date.now() - t0
+    console.log(`[reading] an rc file that waits for input: both questions took ${took} ms`)
+    expect(asked).toMatchObject({ status: 'miss', interactive: false, askedInteractive: true, said: { found: '' } })
+    expect(took).toBeGreaterThanOrEqual(7_500)
+    expect(took).toBeLessThan(12_000)
+    const shellPid = Number(fs.readFileSync(path.join(home, 'shell-pid'), 'utf8'))
+    const inputPid = Number(fs.readFileSync(path.join(home, 'input-pid'), 'utf8'))
+    expect(shellPid).toBeGreaterThan(1)
+    expect(inputPid).toBeGreaterThan(1)
+    await vi.waitFor(() => expect([gone(-shellPid), gone(inputPid)]).toEqual([true, true]), { timeout: 5_000 })
+  }, 120_000)
+
+  it('an rc file that starts another shell gives no answer, and the first "not found" stands', async () => {
+    const { shell, env } = rcHome('rc-execs', ['exec /bin/sh'])
+    useEnv(env)
+    const t0 = Date.now()
+    const asked = await findInLoginShell(shell, process.env, ['claude'])
+    console.log(`[reading] an rc file that starts another shell: both questions took ${Date.now() - t0} ms`)
+    expect(asked).toMatchObject({ status: 'miss', interactive: false, askedInteractive: true, said: { found: '' } })
+  }, 120_000)
+
+  it('a claude that is nowhere stays "not found", after both questions', async () => {
+    const { shell, env } = rcHome('rc-none', ['export CCC_STAND_IN=1'])
+    useEnv(env)
+    const t0 = Date.now()
+    expect((await findInLoginShell(shell, process.env, ['claude'], { interactive: false })).status).toBe('miss')
+    const plain = Date.now() - t0
+    const t1 = Date.now()
+    expect(await findInLoginShell(shell, process.env, ['claude'])).toMatchObject({ status: 'miss', askedInteractive: true })
+    console.log(`[reading] a miss on this machine: the plain question ${plain} ms, both questions ${Date.now() - t1} ms`)
+    expect(await probeClaudeCli()).toMatchObject({ installed: false })
+  }, 120_000)
+
+  it('a bash login shell is asked without its logout file running', async () => {
+    const home = path.join(root, 'logout-home')
+    const ran = path.join(home, 'logout-ran')
+    write(path.join(home, '.bash_logout'), ['echo ran > "$HOME/logout-ran"'])
+    const env = { HOME: home, SHELL: '/bin/bash', PATH: BARE, USER: savedEnv.USER ?? 'runner' }
+    useEnv(env)
+    // READING: an exit of a login bash runs that file, so this case can tell.
+    exec('/bin/bash', ['-l', '-c', 'exit 0'], env)
+    console.log(`[reading] /bin/bash -l -c "exit 0" runs .bash_logout: ${fs.existsSync(ran) ? 'yes' : 'no'}`)
+    expect(fs.existsSync(ran)).toBe(true)
+    fs.rmSync(ran)
+    expect((await findInLoginShell('/bin/bash', process.env, ['sh'])).files[0]).toMatch(/\/sh$/)
+    expect((await findInLoginShell('/bin/bash', process.env, ['ccc-no-such-program'])).status).toBe('miss')
+    expect(fs.existsSync(ran)).toBe(false)
   }, 120_000)
 })
