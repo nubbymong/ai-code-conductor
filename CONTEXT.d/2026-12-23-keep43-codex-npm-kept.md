@@ -3,11 +3,14 @@
 **#878.** Codex writes a rollout for every thread, its sub-agents and its own
 among them, so the app's resume list could hold almost only those. The list, the
 claim of a new conversation and a hook that names a transcript now take only one
-the user started (`source` not an object; `thread_source` absent or `user`).
+the user started (`source` a word, or `{ custom }`, which Codex's own list takes
+too; `thread_source` absent or `user`). One function says so, in the list's
+library; the app reads by it. A sub-agent's transcript named by hooks is read
+once a launch.
 The list is ordered by the time of each conversation's last record, read from a
 bounded tail, not by the file's time. There is one walk now; the synchronous
 one, which only tests used, is gone. Cost: with 1,000 records the list takes
-about a quarter of a second where the old walk, which stopped at 20, took
+a quarter to a third of a second where the old walk, which stopped at 20, took
 about 20 ms. Unchanged: the list looks at the last 30 day folders, by
 the day a conversation was made.
 
