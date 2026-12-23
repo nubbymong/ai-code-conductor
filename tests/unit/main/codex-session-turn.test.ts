@@ -249,39 +249,13 @@ describe('what goes into a turn follows the system the run\'s Codex is on', () =
     expect(posix.submitted).toEqual([{ text: 'take 2 of them', inTurn: true }])
   }, 20_000)
 
-  it('on a machine that may draw no busy sign, a prompt that reads ready is typed with the turn\'s care', async () => {
-    const posix = fakeCodex({ running: false, remote: 'posix' })
-    expect(await submit('carry on')).toEqual({ delivered: true })
-    expect(posix.sent[0]).toBe('/')
-    screen._resetCodexScreensForTest()
-    const win = fakeCodex({ running: false, remote: 'windows' })
-    expect(await submit('carry on')).toEqual({ delivered: true })
-    expect(win.sent).toEqual(['carry on', '\r'])
-  }, 20_000)
-})
-
-// #847: Codex draws no Plan mode label in a long folder or a narrow window; the
-// run's record says the mode of the turn.
-describe('a turn the record says is in Plan mode', () => {
-  const plan = { sandbox: 'read-only', asks: 'on-request', reviewer: 'user', plan: true } as const
-
-  it('takes no text while it runs, with no label on screen; the next turn does', async () => {
-    const codex = fakeCodex()
-    screen.noteCodexRecordRights(SID, { turn: plan, conv: plan })
-    const waiting = submit('carry on')
-    await new Promise((r) => setTimeout(r, 600))
-    expect(codex.sent).toEqual([])
-    codex.endTurn()
-    expect(await waiting).toEqual({ delivered: true })
-    expect(codex.submitted).toEqual([{ text: 'carry on', inTurn: false }])
-  }, 20_000)
-
-  it('the record\'s turn that is not in Plan mode takes it', async () => {
-    const codex = fakeCodex()
-    screen.noteCodexRecordRights(SID, { turn: plan })
-    screen.noteCodexRecordRights(SID, { turn: { sandbox: 'read-only', asks: 'on-request', reviewer: 'user' } })
-    expect(await submit('carry on')).toEqual({ delivered: true })
-    expect(codex.submitted).toEqual([{ text: 'carry on', inTurn: true }])
+  it('on a tab on either kind of machine, a prompt that reads ready gets the "/" first (#880)', async () => {
+    for (const remote of ['posix', 'windows'] as const) {
+      const codex = fakeCodex({ running: false, remote })
+      expect(await submit('carry on')).toEqual({ delivered: true })
+      expect(codex.sent[0]).toBe('/')
+      screen._resetCodexScreensForTest()
+    }
   }, 20_000)
 })
 

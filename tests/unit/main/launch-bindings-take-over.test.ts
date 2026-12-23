@@ -72,8 +72,6 @@ const h = vi.hoisted(() => ({
   rewriteFails: false,
   /** What the take-over did with the set of token files its start set aside, in order. */
   tokenSet: [] as string[],
-  /** #871: the Codex provider given a run screen that records what it is told of the run's rights; null: none, as elsewhere. */
-  noted: null as Array<[string, unknown]> | null,
 }))
 
 /** The module's functions, each recorded by name, then run as they are; what
@@ -158,7 +156,6 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
       prepareSessionHooks: (sid: string) => ({ hookFile: `/tmp/codex-hooks/x/${sid}/hook.json`, dispose: () => {} }),
       rewriteSessionHooks: (dir: string, sid: string, port: number, secret: string) => { h.rewrites.push([dir, sid, port, secret]); return { hookFile: path.join(dir, 'hook.json'), dispose: () => { h.disposed.push(dir) } } },
       removeSessionHookFolder: (dir: string) => { h.hookFoldersRemoved.push(dir) },
-      ...(h.noted ? { runScreen: new Proxy({ noteRights: (sid: string, r: unknown) => { h.noted!.push([sid, r]) } } as Record<string, unknown>, { get: (o, k) => (typeof k === 'string' && k in o ? o[k] : () => undefined) }) } : {}),
     } : {}),
     ingestSessionTelemetry: (_sid: string, o: Record<string, unknown>) => { h.telemetry.push(o); return { stop: () => {} } },
   }),
@@ -651,20 +648,15 @@ describe('a Codex take-over of a session whose record names no run start', () =>
     return { win, status: () => sent.filter(([channel]) => channel === 'statusline:update').map(([, data]) => data) }
   }
   const start = (win: Parameters<typeof spawnPty>[0]) => spawnPty(win, CODEX_SID, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() } as never)
-  afterAll(() => { h.noted = null })
-
-  it.each([['with its conversation', undefined], ['with no conversation in the record', null]] as const)('%s: the first thing the tab hears is that its mode is not known, in the turn of the take-over; the run screen is told the same', (_name, conversation) => {
-    h.noted = []
+  it.each([['with its conversation', undefined], ['with no conversation in the record', null]] as const)('%s: the first thing the tab hears is that its mode is not known, in the turn of the take-over', (_name, conversation) => {
     keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1', ...(conversation === null ? { conversation } : {}) })
     const tab = recording()
     start(tab.win)
     expect(h.takenOver).not.toBeNull()
     expect(tab.status()).toEqual([{ sessionId: CODEX_SID, rights: { unknown: true } }])
-    expect(h.noted).toEqual([[CODEX_SID, { unknown: true }]])
   })
 
   it('a record that names its run start says nothing of the kind, and nor does a launch this app makes', () => {
-    h.noted = []
     keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1', run: { since: 5 } })
     const taken = recording()
     start(taken.win)
@@ -677,7 +669,6 @@ describe('a Codex take-over of a session whose record names no run start', () =>
     start(launched.win)
     expect(h.takenOver).toBeNull()
     expect(launched.status()).toEqual([])
-    expect(h.noted).toEqual([])
   })
 })
 

@@ -74,7 +74,7 @@
 // the rest, shown whole, is sent without them and the answer counts them
 // (`leftOut`), as plan D24 has it.
 import {
-  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft, codexPlanModeUnderComposer,
+  readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
   codexPromptBoxText, codexPromptKeeps, codexPickerShown, codexTitleBusy, codexTurnRowShown, codexListShown, codexComposerWithoutFooter,
   type CodexConfirmOptions, type CodexFooterModels, type ScreenLine,
 } from '../../../shared/codex-screen'
@@ -298,13 +298,6 @@ export interface ComposerSubmitDeps {
    *  line break or a tab could act on its own: a text holding one is never
    *  typed while a turn runs. */
   textReadsAsKeys?: boolean
-  /** #853: a turn may run that the screen does not show (Codex on macOS
-   *  draws no busy sign while a reply streams), so a text that may go into a
-   *  turn is typed by the turn rule at a prompt that reads ready too. */
-  turnMayGoUnseen?: boolean
-  /** #847: the run's own record says its running turn is in Plan mode, which Codex does not always draw (a long folder, a
-   *  narrow window). */
-  recordPlanTurn?: () => boolean
   /** #853: lets others type into this run while a text waits for a turn to
    *  end; resolves once `over` says so. Absent: the wait polls here. */
   whileWaiting?: (over: () => Promise<boolean>) => Promise<void>
@@ -379,6 +372,10 @@ export interface ComposerSubmitOptions {
    *  with `whileWorking` is told it. */
   explain?: boolean
 }
+
+/** #880: how many times the "/" is typed for one text: a view that does not
+ *  show it gets no more than these and nothing else. */
+const TURN_TRIES = 2
 
 /** #853: whether Codex takes `text` while a turn runs. Where it reads a paste
  *  as keys, a digit, a line break or a tab could act on its own. */
@@ -677,13 +674,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     try { return { lines: afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), title } } catch { return { lines: null, title } }
   }
 
-  /** #853: a turn of Plan mode can ask a question with choices, and the app's
-   *  Enter there asks the user to send it unanswered (recorded on the real
-   *  Codex, 0.153.4 and 0.155.1): no turn of that mode takes a text. Asked on
-   *  each read that is about to be acted on; where a turn may go unseen, the
-   *  mode alone is enough. */
-  const planTurn = (shot: Shot): boolean => (codexPlanModeUnderComposer(shot.lines) || deps.recordPlanTurn?.() === true) && (deps.turnMayGoUnseen === true || turnRunning(shot, models))
-
   // The caller's own say: still wanted (asked before each poll of the ready
   // wait and before the write).
   const wanted = (): boolean => {
@@ -969,10 +959,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         log('a question came up as the "/" was typed; no further key sent')
         return notDelivered('prompt-on-screen')
       }
-      if (planTurn(shot)) {
-        log('Codex shows Plan mode; the "/" is taken back')
-        return (await removeSlash(atSlash)) ? 'later' : notDelivered('not-drawn')
-      }
       if (codexCommandTyped(shot.lines, '/', models, shot.title, turn)) { slashAt = from; break }
       // #868: a screen with no box to read is no reading.
       const held = codexPromptBoxText(shot.lines, models)
@@ -1025,10 +1011,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           log('a question came up before the text; no further key sent')
           return notDelivered('prompt-on-screen')
         }
-        if (planTurn(shot)) {
-          log('Codex shows Plan mode; no text typed')
-          return (await removeSlash(atSlash)) ? 'later' : notDelivered('not-drawn')
-        }
         const gone = stateOf(shot, true)
         if (gone === 'ready' || gone === 'turn') break
         if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
@@ -1062,11 +1044,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         return promptAfterWrite()
       }
       tallest = Math.max(tallest, codexComposerRows(shot.lines, models) ?? 0)
-      if (planTurn(shot)) {
-        log('Codex shows Plan mode; no Enter')
-        const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys })
-        return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
-      }
       const shown = shownBy(shot, turn)
       if (shown) {
         wasShown = true
@@ -1100,7 +1077,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
     // Then Delete and Enter. Delivered only once the composer reads without
     // the text (a command: or its own picker or full-access question).
-    log(`typed into a turn: the text went ${textAfter} ms and its Enter ${deps.now() - unseenAt} ms after the read before (the clock is ${holdMs} ms)`)
+    log(`typed into a turn: the text went ${textAfter} ms and its Enter ${deps.now() - unseenAt} ms after the read before (the clock is ${holdMs} ms); the text ${wroteAt - slashAt} ms after the read that showed the "/" began`)
     deps.write(TURN_ENTER)
     if ('leftOut' in sent) log(`the composer dropped ${sent.leftOut} character(s) outside the BMP from the paste; the rest was sent without them`)
     const enteredAt = deps.now()
@@ -1142,7 +1119,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     log('its wait ran out before it began (queued behind another submission); nothing typed')
     return notDelivered('busy-timeout')
   }
-  let rule: 'take' | 'after' | null = opts.whileWorking === 'take' && !takesInTurn(body, deps.textReadsAsKeys === true) ? 'after' : opts.whileWorking ?? null
+  // #880: one way to type where a turn may take the text: the "/" first, at a
+  // ready prompt too, which proves that keys reach the prompt; never the plain
+  // write after it. Where Codex reads a paste as keys, a text with a digit, a
+  // tab or a line break waits out a turn on screen.
+  const turnWay = opts.whileWorking === 'take'
+  const waitsForTurn = turnWay && !takesInTurn(body, deps.textReadsAsKeys === true)
+  let rule: 'take' | 'after' | null = opts.whileWorking ?? null
+  let turnTries = 0
   const says = opts.whileWorking !== undefined || opts.explain === true
   let told = false
   const tellWaiting = (): void => {
@@ -1163,7 +1147,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (!wanted()) return withdrawn()
     let shot = await read()
     if (firstTaken(shot)) return interrupted()
-    if (rule === 'take' && planTurn(shot)) rule = 'after'
+    if (rule === 'take' && waitsForTurn && turnRunning(shot, models)) rule = 'after'
     let state = stateOf(shot, rule === 'take')
     // #880: Codex's start is waited for past the door's own wait, and said.
     if (state === 'waiting' && readCodexScreen(shot.lines, models).screen === 'starting') {
@@ -1176,7 +1160,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (!deps.live()) return notDelivered('session-gone')
       shot = await read()
       if (firstTaken(shot)) return interrupted()
-      if (rule === 'take' && planTurn(shot)) rule = 'after'
+      if (rule === 'take' && waitsForTurn && turnRunning(shot, models)) rule = 'after'
       state = stateOf(shot, rule === 'take')
       if (typeable(state)) {
         // 3. A visible text must fit the composer to be confirmed at all.
@@ -1184,10 +1168,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           const { cols, rows } = deps.size()
           if (estimateComposerRows(body, cols) > rows - COMPOSER_ROW_MARGIN) return notDelivered('too-tall')
         }
-        if (state === 'ready' && !(rule === 'take' && deps.turnMayGoUnseen === true)) break
+        if (state === 'ready' && !turnWay) break
         if (!wanted()) return withdrawn()
         const typed = await typeIntoTurn()
         if (typed !== 'later') return typed
+        if (++turnTries >= TURN_TRIES) return timedOut(state, shot)
         rule = 'after'
         tellWaiting()
         waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)

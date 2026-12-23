@@ -181,8 +181,6 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
       // remains.
       const decorated = decorateStatuslineWithColour(data)
       if (!win.isDestroyed()) win.webContents.send('statusline:update', decorated)
-      // #847: the composer rule reads the turn's Plan mode from the record.
-      if (data.rights) provider.runScreen?.noteRights?.(sessionId, data.rights)
     },
   )
   const part = building(sessionId, core)
@@ -339,7 +337,6 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   // is told it is not known before any line is read, by the delivery a run's facts from another machine take.
   if (!kept.run) {
     deliverStatus({ sessionId, rights: { unknown: true } }, () => win, { usageIsThisComputers: true })
-    runScreen?.noteRights?.(sessionId, { unknown: true })
   }
   bindCodexLaunch({
     win, sessionId, provider, launch, codexCwd: launchCwd, codexSpawnTimestamp: Date.now(),

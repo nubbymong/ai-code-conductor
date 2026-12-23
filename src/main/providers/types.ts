@@ -1572,10 +1572,6 @@ export interface SessionRunScreen {
    *  'idle' only at the ready prompt; null for any other text, which is not
    *  typed. Absent: the package has none of its own to type this way. */
   controlLine?(command: string): 'take' | 'idle' | null
-  /** 2.1.3-beta.42 (#847): what the run's own record says it may do, told as it is read (main's reading of the record here,
-   *  or the helper's on another machine): the rule that types text reads the turn's Plan mode from it where the screen does
-   *  not say it. Absent: the package needs no such word. */
-  noteRights?(sessionId: string, rights: RunRightsReport): void
   /** ADR-032 (plan 2.1.3-beta.21 phase 2): the CLI's own clipboard image
    *  paste on the package's own screen reading, after anything already in
    *  flight for the run (the door member `clipboard` says what it does).

@@ -65,7 +65,7 @@
 // required: a pane is never fed unclamped output.
 import { Terminal } from '@xterm/headless'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, codexSandboxScreen, codexMxcFailureRow, codexQuestionReading, createCodexTitleWatch, type CodexTitleWatch, type CodexFooterModels, type ScreenLine } from '../../../shared/codex-screen'
-import type { RunRightsReport, SessionSandboxState } from '../../../shared/types'
+import type { SessionSandboxState } from '../../../shared/types'
 import { codexImagePlaceholderShown, codexScreenPastPlaceholder } from '../../../shared/codex-image-screen'
 import type { SubmitTextResult } from '../../../shared/types'
 import type { HeldScreenRows, PressKey, RunScreenClipboardResult, ScreenQuestionReading } from '../types'
@@ -117,9 +117,7 @@ interface RunScreen {
   /** #853: the submissions that wait for a turn to end, in that order. */
   afterTurn: Line
   /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
-  turn: { textReadsAsKeys: boolean; turnMayGoUnseen: boolean }
-  /** #847: whether the run's record says its running turn is in Plan mode. */
-  planTurn?: boolean
+  turn: { textReadsAsKeys: boolean }
   /** #853: the latest of each command line asked for, by its first word: one
    *  still waiting when the next is asked is not typed. */
   latest: Map<string, CommandInHand>
@@ -314,13 +312,9 @@ export interface RemoteScreen {
   sandbox?: (state: SessionSandboxState | null) => void
 }
 
-/** #853: Codex on Windows reads a paste as keys, and on macOS draws no busy
- *  sign while a reply streams. Another machine says only whether it is
- *  Windows, so any other one may be a Mac. */
+/** #853: Codex on Windows reads a paste as keys; another machine says whether it is Windows. */
 function turnFacts(remote: RemoteScreen | undefined): RunScreen['turn'] {
-  return remote
-    ? { textReadsAsKeys: remote.system === 'windows', turnMayGoUnseen: remote.system !== 'windows' }
-    : { textReadsAsKeys: process.platform === 'win32', turnMayGoUnseen: process.platform === 'darwin' }
+  return { textReadsAsKeys: remote ? remote.system === 'windows' : process.platform === 'win32' }
 }
 
 /** The models a run's footer must name: a run on another machine's, where
@@ -347,12 +341,6 @@ function decideAtFirstByte(sessionId: string, run: RunScreen, held: () => HeldSc
   }
   run.source = openPane(run.cols, run.rows)
   logInfo(`[codex-screen] ${sessionId}: not on a holder that reads its screen (started the usual way, or its holder reads none), so main's own pane is opened before its first byte`)
-}
-
-/** #847: the run's record says what its turn may do (noteRights): its Plan mode is kept for the composer rule. */
-export function noteCodexRecordRights(sessionId: string, rights: RunRightsReport): void {
-  const pane = runs.get(sessionId)
-  if (pane) pane.planTurn = rights.turn?.plan === true
 }
 
 /** The session's output, as its terminal receives it. */
@@ -601,7 +589,6 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         sleep,
         log: (msg) => logInfo(`[${tag}] ${sessionId}: ${msg}`),
         ...pane.turn,
-        recordPlanTurn: () => pane.planTurn === true,
         whileWaiting: async (over) => {
           const place = waited.leave ? null : pane.afterTurn()
           leaveKeys()
