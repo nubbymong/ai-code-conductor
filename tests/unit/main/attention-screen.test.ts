@@ -1179,6 +1179,15 @@ describe('a session this app did not start, its screen read by its package', () 
     expect(s.seen()).toEqual([1, false, 0])
   })
 
+  it.each(['press Enter to confirm', 'Esc to cancel'])('Claude Code: a draft left at its prompt that holds "%s" raises nothing: the prompt is on the screen', async (draft) => {
+    const s = claude()
+    const left = screens.READY.map((row) => (row.text === POINTER ? screens.plain(`${POINTER} ${draft}`) : row))
+    await s.show(left)
+    watchKeptScreen(SID)
+    await s.show(left)
+    expect(s.seen().slice(1)).toEqual([false, 0])
+  })
+
   it.each([['a command', CODEX_COMMAND_APPROVAL], ['a tool', CODEX_TOOL_APPROVAL]])('Codex: the approval of %s raises Needs you, and its answer ends it', async (_what, approval) => {
     const s = codex()
     await s.show(approval)
