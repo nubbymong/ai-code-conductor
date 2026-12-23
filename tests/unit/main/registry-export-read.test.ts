@@ -189,6 +189,60 @@ describe('a folder name reads back as it was written', () => {
   })
 })
 
+// An export that is not this key's whole section is not used: the query of the
+// key follows, and its answer is what counts.
+describe('an export that does not read as the key', () => {
+  const printsData = () => h.prints.set(BRAND, Buffer.from(`\r\n${BRAND}\r\n    DataDirectory    REG_SZ    D:\\printed\r\n\r\n`))
+  const read = async () => {
+    const { readRegistry } = await load()
+    return [readRegistry('DataDirectory'), h.calls.map((c) => c[0])]
+  }
+
+  // Mutation to prove this can fail: answer the values read so far when the
+  // text ends without its empty line.
+  it('a file cut short after a whole line', async () => {
+    const whole = regExportBytes({ key: BRAND, values: [['DataDirectory', 'D:\\cut'], ['ResourcesDirectory', 'D:\\res']] }).toString('utf16le', 2)
+    const cut = whole.slice(0, whole.indexOf('\r\n', whole.indexOf('"DataDirectory"')) + 2)
+    h.exports.set(BRAND, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(cut, 'utf16le')]))
+    printsData()
+    expect(await read()).toEqual(['D:\\printed', ['export', 'query']])
+  })
+
+  // Mutation to prove this can fail: do not compare the section's key.
+  it('a file whose first section is another key', async () => {
+    h.exports.set(BRAND, regExportBytes({ key: 'HKCU\\Software\\Another Program', values: [['DataDirectory', 'D:\\theirs']] }))
+    printsData()
+    expect(await read()).toEqual(['D:\\printed', ['export', 'query']])
+  })
+
+  // The file as reg.exe writes a key that holds more than plain text values.
+  // Mutations to prove this can fail: drop the hex(1) value; end the read at a
+  // value of another type, or at the default value; leave an escaped quote.
+  it('a default value and other types are passed over, a value holding a line break or a quote is read, and so is what follows', async () => {
+    const text = [
+      'Windows Registry Editor Version 5.00',
+      '',
+      '[HKEY_CURRENT_USER\\Software\\AI Code Conductor]',
+      '@="the default value"',
+      '"Number"=dword:0000002a',
+      '"Expands"=hex(2):25,00,54,00,45,00,4d,00,50,00,25,00,\\',
+      '  00,00',
+      '"TwoLines"=hex(1):61,00,0d,00,0a,00,\\',
+      '  62,00,00,00',
+      '"Quoted"="D:\\\\the \\"old\\" one"',
+      '"DataDirectory"="D:\\\\data"',
+      '',
+      '',
+    ].join('\r\n')
+    h.exports.set(BRAND, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]))
+    const { _registryKeyForTest: app } = await load()
+    const names = ['DataDirectory', 'Quoted', 'TwoLines', 'Number', 'Expands']
+    expect(names.map((n) => app.read('Software\\AI Code Conductor', n))).toEqual(['D:\\data', 'D:\\the "old" one', 'a\r\nb', null, null])
+    // Every one of them came from the file: no query was needed.
+    expect(h.calls.map((c) => c[0])).not.toContain('query')
+  })
+})
+
 describe('the exported file is removed', () => {
   const exportsOf = () => h.calls.filter((c) => c[0] === 'export')
   const gone = () => h.files.filter((f) => fs.existsSync(f))

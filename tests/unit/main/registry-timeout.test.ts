@@ -24,6 +24,9 @@ const h = vi.hoisted(() => ({
   calls: [] as Array<{ args: string[]; timeout: unknown }>,
   /** Whether the nth call (from 1) stalls: reg.exe does not answer in its limit. */
   stall: (() => false) as (args: string[], n: number) => boolean,
+  /** Whether an `export` fails though its key is there (no temp folder, a full
+   *  disk): the query of the key is then asked. */
+  exportFails: (() => false) as (args: string[]) => boolean,
   /** The fake clock, in ms; performance.now answers it. */
   now: 0,
   /** How long an answered call takes, in ms. */
@@ -45,7 +48,10 @@ vi.mock('child_process', () => ({
     h.now += h.callMs
     const [verb, key] = args
     const values = h.keys.get(key)
-    if (verb === 'export') return answerRegExport(args, h.keys)
+    if (verb === 'export') {
+      if (h.exportFails(args)) throw new Error('ERROR: Cannot write to the file.')
+      return answerRegExport(args, h.keys)
+    }
     if (verb === 'query') {
       if (!values || values.size === 0) throw new Error('ERROR: The system was unable to find the specified registry key or value.')
       if (args[2] === '/v') {
@@ -130,6 +136,7 @@ beforeEach(async () => {
   h.keys.clear()
   h.calls.length = 0
   h.stall = () => false
+  h.exportFails = () => false
   h.now = 0
   h.callMs = 40
   for (const v of VARS) saved[v] = process.env[v]
@@ -204,6 +211,24 @@ describe('a reg.exe that did not answer is told apart from a value that is not t
     expect(h.keys.get(BRAND)?.get('DataDirectory')).toBe(REG_DATA)
   })
 
+  // The export can fail with the key there, and the query that follows is then
+  // the call that does not answer.
+  // Mutation to prove this can fail: take the RegistryTimeoutError rethrow out
+  // of queryKey.
+  it('an export that fails and a query that does not answer: never "not set", and no earlier key is taken', async () => {
+    seed(BRAND, { DataDirectory: REG_DATA })
+    seed(INTERMEDIATE, { DataDirectory: full('older') })
+    h.exportFails = (args) => args[1] === BRAND
+    h.stall = (args) => args[0] === 'query' && args[1] === BRAND
+    const { registry } = await load()
+    expect(thrown(() => registry.readRegistry('DataDirectory'))?.name).toBe('RegistryTimeoutError')
+    expect(h.calls.map((c) => [c.args[0], c.args[1], c.timeout])).toEqual([
+      ['export', BRAND, FIRST], ['query', BRAND, FIRST], ['export', BRAND, SECOND], ['query', BRAND, SECOND],
+    ])
+    expect(adds()).toEqual([])
+    expect(h.keys.get(BRAND)?.get('DataDirectory')).toBe(REG_DATA)
+  })
+
   it("a read that may answer 'absent': one try, and no answer reads as not set, with nothing else asked or written", async () => {
     seed(INTERMEDIATE, { InstallPath: full('older') })
     h.stall = reading
@@ -253,6 +278,24 @@ describe('the start-up key migration, on a timeout, writes nothing more, deletes
     expect(skipped).toHaveLength(1)
     expect(skipped[0]).toMatch(/the original key is kept/)
     expect(logged().filter((l) => /Deleted the original/.test(l))).toEqual([])
+  })
+
+  // Read as "not there", the current key would have had the earlier values
+  // copied over it and the original key deleted.
+  // Mutation to prove this can fail: take the RegistryTimeoutError rethrow out
+  // of queryKey.
+  it('the current key: an export that fails and a query that does not answer', async () => {
+    seed(BRAND, { DataDirectory: REG_DATA })
+    seed(INTERMEDIATE, { DataDirectory: full('intermediate'), Theme: 'dark' })
+    seed(ORIGINAL, { DataDirectory: full('original'), ResourcesDirectory: REG_RES })
+    h.exportFails = (args) => args[1] === BRAND
+    h.stall = (args) => args[0] === 'query' && args[1] === BRAND
+    const { registry, logged } = await load()
+    expect(() => registry.migrateRegistryKeys()).not.toThrow()
+    expect(adds()).toEqual([])
+    expect(deletes()).toEqual([])
+    expect(h.keys.get(BRAND)).toEqual(new Map([['DataDirectory', REG_DATA]]))
+    expect(logged().filter((l) => /migration skipped/i.test(l))).toHaveLength(1)
   })
 
   it('the delete itself: reg.exe may have finished it before it was stopped, so the line does not say the key is kept', async () => {
