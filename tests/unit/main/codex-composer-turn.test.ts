@@ -1015,6 +1015,34 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     expect(s.composer).toBe('')
   })
 
+  // A text the user sends is never held back by a turn: the held one makes way for it.
+  const OTHER = 'and check the tests too'
+
+  it('makes way for a text that goes into the turn, and goes after the reply', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 30_000 })
+    let queued = true
+    const behind: Partial<ComposerSubmitDeps> = {
+      intoTurnWaiting: () => queued && s.now >= 3_000,
+      // As the run's keys do it: the one behind goes, then this one has them again.
+      whileWaiting: async (over) => {
+        if (queued) { queued = false; expect(s.composer).toBe(''); expect(await take(s, OTHER)).toEqual({ delivered: true }) }
+        await over()
+      },
+    }
+    expect(await held(s, {}, behind)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: OTHER, inTurn: true }, { text: HELD, inTurn: false }])
+    expect(s.writes).toEqual([HELD, TAKE_BACK_KEY, '/', `${TAKE_BACK_JOIN_KEY}${paste(OTHER)}`, SEND, HELD, ENTER])
+  })
+
+  it('stays where the user pressed a key since it was written: nothing of theirs could be cleared', async () => {
+    const s = codex({ unseen: true, turnEndsAt: 10_000 })
+    let asked = 0
+    const behind: Partial<ComposerSubmitDeps> = { ...then(s, [1_000, () => s.userPressesNow(`${String.fromCharCode(27)}[A`)]), intoTurnWaiting: () => s.now >= 3_000, whileWaiting: async (over) => { asked++; await over() } }
+    expect(await held(s, {}, behind)).toEqual({ delivered: true })
+    expect(s.writes).toEqual([HELD, ENTER])
+    expect(asked).toBe(0)
+  })
+
   it('a first-prompt text is not held for a turn: it must never run after another one', async () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000 })
     let interrupted = 0

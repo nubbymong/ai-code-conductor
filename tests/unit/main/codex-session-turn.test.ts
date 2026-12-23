@@ -32,7 +32,7 @@ const SID = 'turn2222turn2222turn2222'
 /** A fake Codex in a turn until `end()`: it draws what it holds, takes each
  *  write as keys, and submits on Enter. On another machine (`remote`) its
  *  screen is read there, as the session helper's holder gives it. */
-function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean; version?: string } = {}) {
+function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean; version?: string; unseen?: boolean } = {}) {
   const SID_OF = opts.sid ?? SID
   const sent: string[] = []
   const submitted: Array<{ text: string; inTurn: boolean }> = []
@@ -41,12 +41,13 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
   let asked = opts.asks === true
   const rows = (): string[] => {
     if (asked) return ['  p11', '  Would you like to run the following command?', `${P} 1. Yes, proceed`, '  2. No']
-    const status = running ? [`${BULLET} Working (2s ${BULLET} esc to interrupt)`] : []
+    // `unseen`: a streaming reply as macOS draws it, no status row and no spinner: the queue hint under a draft is all.
+    const status = running && !opts.unseen ? [`${BULLET} Working (2s ${BULLET} esc to interrupt)`] : []
     const row = composer === '' ? `${P} ${DIM('Ask Codex to do anything')}` : `${P} ${composer}`
     if (/^\/[a-z]*$/.test(composer)) return ['  p11', ...status, row, '  /model  choose the model', '  /permissions  choose']
     return ['  p11', ...status, row, FOOTER, ...(running && composer ? ['  tab to queue message'] : [])]
   }
-  const title = (): string => (running ? '\u2839 work' : 'work')
+  const title = (): string => (running && !opts.unseen ? '\u2839 work' : 'work')
   // The holder's own terminal on the other machine.
   const there = new Terminal({ cols: 100, rows: 30, allowProposedApi: true })
   const redraw = (): void => {
@@ -155,6 +156,39 @@ describe('a text that waits for the turn', () => {
     expect([await first, await other, await second]).toEqual([{ delivered: true }, { delivered: true }, { delivered: true }])
     expect(codex.submitted.map((x) => x.text)).toEqual(['/permissions :workspace', '/model --reasoning=high'])
   }, 20_000)
+})
+
+// 2.1.3-beta.43 (fault 11): a note written into a reply the screen does not show is held in the prompt until it ends,
+// and makes way for what the user sends meanwhile.
+describe('a note held in a reply the screen does not show (macOS)', () => {
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const soon = <T,>(p: Promise<T>): Promise<T | 'held back'> => Promise.race([p, pause(8_000).then(() => 'held back' as const)])
+
+  it('makes way for a message, and goes after the reply', async () => {
+    const codex = fakeCodex({ unseen: true })
+    await drawn()
+    const note = submit('after the turn', { whileWorking: 'after' })
+    await pause(1_200)
+    expect(codex.sent).toEqual(['after the turn'])
+    expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'into the turn', inTurn: true }])
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.at(-1)).toEqual({ text: 'after the turn', inTurn: false })
+  }, 30_000)
+
+  it('two notes keep their order when a message passes them', async () => {
+    const codex = fakeCodex({ unseen: true })
+    await drawn()
+    const first = submit('the first one', { whileWorking: 'after' })
+    const second = submit('the second one', { whileWorking: 'after' })
+    await pause(1_200)
+    expect(await soon(submit('into the turn'))).toEqual({ delivered: true })
+    await pause(1_200)
+    codex.endTurn()
+    expect([await first, await second]).toEqual([{ delivered: true }, { delivered: true }])
+    expect(codex.submitted.map((s) => s.text)).toEqual(['into the turn', 'the first one', 'the second one'])
+  }, 30_000)
 })
 
 describe('a model and a reasoning level picked while a turn runs go as one line, the last pick of each', () => {
