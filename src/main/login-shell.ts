@@ -181,6 +181,29 @@ export function _resetKeptLoginShellPathForTest(): void {
   keptPath = null
 }
 
+/** `env` with folders added to a POSIX PATH, none twice: `first` ahead of its
+ *  own, `after` behind them, its own order unchanged. `env` itself when
+ *  nothing is added, and when it has no PATH or an empty one (the program's
+ *  default PATH would be lost, and an empty entry means the run's folder). */
+export function withPathFolders(env: Record<string, string>, first: readonly string[], after: readonly string[] = []): Record<string, string> {
+  const current = env.PATH
+  if (!current) return env
+  const have = new Set(current.split(':'))
+  const take = (folders: readonly string[]): string[] => folders.filter((f) => !have.has(f) && !!have.add(f))
+  const ahead = take(first)
+  const behind = take(after)
+  if (!ahead.length && !behind.length) return env
+  return { ...env, PATH: [...ahead, current, ...behind].join(':') }
+}
+
+/** macOS and Linux: `env` with the folders of the kept login shell's PATH
+ *  that it lacks, after its own (withPathFolders). For the programs the app
+ *  starts itself, which were given the app's own PATH: an app opened from the
+ *  Dock has none of Homebrew, npm, a node manager. */
+export function withLoginShellFolders(env: Record<string, string>): Record<string, string> {
+  return withPathFolders(env, [], keptLoginShellPath()?.split(':') ?? [])
+}
+
 /** The login shell asked for the PATH a Claude session's launcher carries
  *  (when it reports one): the user's own (defaultLoginShell) when it is NOT
  *  of the sh family -- the case where the launcher is another shell
