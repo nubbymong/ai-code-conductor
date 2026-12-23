@@ -13,6 +13,7 @@ import { atlasCoordinator } from './terminal/atlasCoordinator'
 import { createHiddenOutputQueue, type HiddenOutputQueue } from './terminal/hiddenOutputQueue'
 import { consoleRepaintApplies, createConsoleRepaintAligner, type ConsoleRepaintAligner } from './terminal/consoleRepaint'
 import { keepLineSelection } from './terminal/lineSelectionKeep'
+import { keepLinesAtWidth } from './terminal/lineStorage'
 import {
   createStaleGlyphRepainter,
   shouldRepaintOnOutput,
@@ -75,13 +76,13 @@ import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource }
 import { planModeNote } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
+import { createWheelReports } from './terminal/wheelReports'
 import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from '../stores/settingsStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp, sessionRunStamp } from './TabToast'
 import { sayConversationResumed } from '../utils/conversationResumed'
 import { LAUNCH_NOTE_MS, TOAST_WORDS, TOAST_MS, COPY_NOT_TAKEN_WHY } from '../lib/tab-toast-words'
 import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
-import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
 import { useEffortSubscription } from '../hooks/useEffortSubscription'
@@ -104,7 +105,7 @@ import { reconcileRefusedMultiSpawn } from '../utils/refusedMultiSpawn'
 import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } from '../hooks/useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
-import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { useTerminalSizeWaitStore, useStartNowStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
 import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
@@ -337,9 +338,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // for the flush when it is shown below. The init effect's own closures use
   // that run's queue directly.
   const hiddenOutputRef = useRef<HiddenOutputQueue | null>(null)
-  // Whether #145 input diagnostics are on, readable from the init effect's
-  // long-lived onData closure.
-  const inputDiagRef = useRef(false)
   // #21: the http/https link under the cursor, owned by a LinkHoverControl
   // (terminalLinks.ts) rather than xterm's own decorations: xterm clears and
   // re-asks the hovered link on every viewport re-render, which strobed the
@@ -501,8 +499,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // helperOnlyNotStarted and the others), a KEPT tab's among them, which
       // has no route note. It is a refusal for the tab's own header dot; a
       // partner terminal's is not its tab's. Read from the push only: the
-      // catch-up answer (below) may be an earlier start's.
-      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // catch-up answer (below) may be an earlier start's. #877: a start that
+      // waits for its machine's helper update (`waits`) has started nothing and
+      // been refused nothing; the update's end says how it ended
+      // (utils/helperUpdate.ts).
+      if (msg.nothing === true && msg.waits !== true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
       // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
       if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
       // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
@@ -659,24 +660,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     }
   }, [isActive, terminalReady])
 
-
-  // Input diagnostics (#145), opt-in via CCC_INPUT_DEBUG=1. Active session only,
-  // so one dictation run yields one readable trace rather than N interleaved
-  // copies. Answers what an external tool ACTUALLY sends — see
-  // inputDiagnostics.ts for why measuring had to replace reasoning here.
-  useEffect(() => {
-    if (!isActive || !terminalReady) return
-    const container = xtermContainerRef.current
-    if (!container) return
-    let dispose: (() => void) | null = null
-    let cancelled = false
-    void window.electronAPI.inputDebug.enabled().then((on) => {
-      if (!on || cancelled) return
-      inputDiagRef.current = true
-      dispose = installInputDiagnostics(container, (line) => window.electronAPI.inputDebug.log(`[${sessionId}] ${line}`))
-    }).catch(() => { /* diagnostics are never load-bearing */ })
-    return () => { cancelled = true; inputDiagRef.current = false; dispose?.() }
-  }, [isActive, terminalReady, sessionId])
 
   useEffect(() => {
     if (!terminalReady) return
@@ -1090,6 +1073,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // gives it to the program: xterm's onKey, which hears no chord the app
       // claims for itself and none it sends nothing for.
       term.onKey?.(({ domEvent }) => { if (isProgramCopyKey(domEvent, copyKeys)) noteGesture() })
+      // #848: after a change of width the lines are held at that width, every
+      // kind of tab's alike (terminal/lineStorage.ts).
+      keepLinesAtWidth(term)
       // A local Codex session runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
       consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
@@ -1164,13 +1150,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // cursor Up/Down to the PTY -- i.e. every notch typed an arrow key at
       // claude. Returning false from this handler stops xterm processing the
       // event at all; the controller has already written the tmux scroll key.
-      // Returns true (xterm's normal path, untouched) in every other session.
+      // Returns true (xterm's normal path, untouched) in every other session,
+      // but one (#874): over a program that tracks the mouse, a tab whose
+      // assistant states how far its screen moves is sent the reports the
+      // terminal's own scroll is worth (terminal/wheelReports.ts).
+      const wheelReports = createWheelReports(
+        term,
+        !shellOnly && provider ? tryGetRendererProvider(provider)?.wheelScroll : undefined,
+        () => useSessionStore.getState().sessions.find((s) => s.id === sessionId)?.launchedCliVersion,
+      )
       term.attachCustomWheelEventHandler((event) => {
         // isMouseTracking: when the remote app has asked for mouse reports (CC's
         // clickable questions, a remote TUI) the wheel is ITS input, so the
         // controller declines and xterm forwards the report as usual.
         const tracking = isMouseTracking(term as unknown as { modes?: { mouseTrackingMode?: string } })
-        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return true
+        if (!tmuxWheelRef.current.handleWheel(event, tracking)) return wheelReports(event)
         event.preventDefault()
         return false
       })
@@ -1412,8 +1406,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (shownSize && (shownSize.cols !== term.cols || shownSize.rows !== term.rows)) {
           try { term.resize(shownSize.cols, shownSize.rows) } catch { /* ignore */ }
         }
-        // Fitted at its pane's size: it waits no more (terminal/coveredPane.ts).
+        // Fitted at its pane's size: it waits no more, and has nothing left to be started for (terminal/coveredPane.ts).
         useTerminalSizeWaitStore.getState().set(sessionId, false)
+        useStartNowStore.getState().done(sessionId)
         // Seed the integrity geometry from the initial (font-aware) fit so the
         // first throttled report carries the real cols/rows instead of 0 — and
         // so the ResizeObserver's "changed" guard has a correct baseline.
@@ -1919,16 +1914,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // comes from PTY output; un-ack on real keystrokes. Provider sessions use
         // the hook-driven attention source (attention-source.ts) instead.
         if (shellOnly && !isControlReportOnly(data)) attentionAckedRef.current = false
-        // #145 diagnostics: record what actually leaves for the PTY. The write path
-        // is identical for shell and Claude sessions, so when the same dictation
-        // lands in PowerShell but not in Claude, this line is what proves whether
-        // the bytes handed to claude.exe were correct and complete. Control reports
-        // are skipped — they'd bury the real input.
-        if (inputDiagRef.current && !isControlReportOnly(data)) {
-          window.electronAPI.inputDebug.log(
-            `[${sessionId}] pty:write ${shellOnly ? 'shell' : 'claude'} ${describeBytes(data)}`,
-          )
-        }
         // Focus-report chunks (RC8): the TUI answers \x1b[I / \x1b[O with a
         // small redraw. Grace the working pill so a session click/switch does
         // not flash it — the exact-match twin of the main process's sleep-moon

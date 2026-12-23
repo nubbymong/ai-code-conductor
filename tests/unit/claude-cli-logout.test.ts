@@ -42,7 +42,7 @@ vi.mock('node:child_process', () => ({
   execFile: (cmd: string, args: string[], opts: unknown, cb: ExecCb) => { execCalls.push([cmd, ...args]); return execFileImpl(cmd, args, opts, cb) },
 }))
 const logs = vi.hoisted(() => ({ info: [] as string[] }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.info.push(m) }, logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.info.push(m) }, logWarn: vi.fn(), logError: vi.fn() }))
 const gateSeam = vi.hoisted(() => ({ refuse: false }))
 vi.mock('../../src/main/managed-launch-diagnostics', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/managed-launch-diagnostics')>()

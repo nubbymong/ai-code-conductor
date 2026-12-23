@@ -64,11 +64,11 @@ function loadOrCreateInstallSecret(): string {
     const saved = readConfig<{ secret?: string; v?: number }>('conductorSecret')
     if (saved?.secret && /^[0-9a-f]{64}$/.test(saved.secret)) {
       if (saved.v === CONDUCTOR_SECRET_VERSION) return saved.secret
-      logWarn('[conductor-mcp] rotating the auth secret: the stored one predates the file-mode fix and must be treated as compromised')
+      logWarn('[conductor-mcp] rotating the auth secret, as the stored one predates the file-mode fix and must be treated as compromised')
     }
   } catch { /* fall through and mint a fresh one */ }
   const secret = crypto.randomBytes(32).toString('hex')
-  try { saveConfig('conductorSecret', { secret, v: CONDUCTOR_SECRET_VERSION }) } catch (err) { logWarn(`[conductor-mcp] could not persist auth secret: ${err}`) }
+  try { saveConfig('conductorSecret', { secret, v: CONDUCTOR_SECRET_VERSION }) } catch (err) { logWarn(`[conductor-mcp] could not persist the auth secret (${err})`) }
   return secret
 }
 

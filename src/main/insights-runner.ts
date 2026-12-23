@@ -1355,7 +1355,7 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
     makeArchiveDir(archiveDir)
     upsertRun(run)
     notifyRenderer(getWindow, run)
-    logInfo(`[insights] Run ${id} account=${account.accountEmail ?? '(default)'} home=${account.home ?? 'global'}`)
+    logInfo(`[insights] Run ${id} account=${account.profileId ?? '(default)'} home=${account.home ?? 'global'}`)
 
     // #48/#49: the whole run -- the interactive /insights PTY and the headless
     // KPI extraction -- reads this account's credential home. Hold the profile
@@ -1443,7 +1443,7 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
         if (account.profileId) {
           run.authFailedRefreshExpiry = readProfileAuthInfo(account.profileId).refreshTokenExpiresAt
         }
-        logError(`[insights] ${account.accountEmail ?? 'this account'} needs to sign in again`)
+        logError(`[insights] ${account.profileId ?? 'this account'} needs to sign in again`)
       }
     }
 
@@ -2069,7 +2069,7 @@ export async function runCrossAccountInsights(
     // equal it, so with Claude Code off the first member is a Codex account.
     const synthesisMember = members.find(m => m.profileId === primaryId) ?? members[0]
     logInfo(
-      `[insights] Cross-account synthesis running under ${synthesisMember.label}` +
+      `[insights] Cross-account synthesis running under ${synthesisMember.profileId ?? synthesisMember.label}` +
       `${synthesisMember.profileId === primaryId ? ' (primary)' : ' (primary unavailable or did not produce KPIs)'}`
     )
     // Compute the roll-up ONCE and build the prompt from it, so the model reasons

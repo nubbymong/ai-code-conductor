@@ -58,7 +58,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/debug-logger', () => {
   const sink = (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) }
-  return { logInfo: sink, logWarn: sink, logError: sink, logDebug: sink }
+  return { logInfo: sink, logWarn: sink, logError: sink }
 })
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()

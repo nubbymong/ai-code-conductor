@@ -186,16 +186,15 @@ export interface HeldToolLaunch {
   env: Readonly<Record<string, string | undefined>>
 }
 
-/** What a provider's heldToolLaunch answers: the launch's arguments in their
- *  relay form (the same shape it was given), or why the launch keeps its
- *  loopback route. `no-tools`: the launch names none of the app's loopback
+/** What a provider's heldToolLaunch answers: the launch's argument list in its
+ *  relay form, or why the launch keeps its loopback route. `no-tools`: the
+ *  launch names none of the app's loopback
  *  entries for this session (the built-in tools are off, or the server was not
  *  started when it was built). `unsafe-path`: a path the relay needs cannot
  *  ride the launch exactly. `cmd-line`: the launch is a cmd.exe line, or
- *  hands its arguments to one, and the relay's cannot pass that line's
- *  quoting rule. */
+ *  hands its arguments to one, which the relay's never go on. */
 export type HeldToolLaunchAnswer =
-  | { args: string[] | string }
+  | { args: string[] }
   | { refused: 'no-tools' | 'unsafe-path' | 'cmd-line' }
 
 /** 2.1.3-beta.18 section 2: what a remote launch is
@@ -1174,9 +1173,10 @@ export interface TelemetrySource {
   /** Codex (P3.10): the session's own hook reported `rolloutPath` as the
    *  conversation it is on. The watcher claims it exactly (it checks the
    *  path is a rollout inside its realm whose session_meta names the id in
-   *  its name), or confirms the claim it has. Returns what it claimed, or
-   *  null when the path is refused. */
-  noteExactRollout?(rolloutPath: string): { id: string; cwd: string } | null
+   *  its name), or confirms the claim it has. Returns what it claimed,
+   *  `not-the-users` for a rollout the user did not start (#878), or null
+   *  when the path is refused. */
+  noteExactRollout?(rolloutPath: string): { id: string; cwd: string } | 'not-the-users' | null
   /** Codex (P3.10): another session's hook proved `rolloutPath` is that
    *  session's conversation: a claim of it here that was only inferred is
    *  let go, and claiming goes on. True when a claim was let go. */

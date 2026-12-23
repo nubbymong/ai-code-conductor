@@ -32,7 +32,7 @@ vi.mock('../../../src/main/providers', async () => {
   return { getProvider: () => ({ runScreen: CLAUDE_RUN_SCREEN }) }
 })
 vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.push(m) }, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logs.push(m) }, logWarn: () => {}, logError: () => {} }))
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))
 vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
 

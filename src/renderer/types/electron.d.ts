@@ -234,6 +234,10 @@ export interface ElectronAPI {
     allowClose: () => void
     cancelClose: () => void
     isMaximized: () => Promise<boolean>
+    /** Answers once the window's size has settled: at once after a short quiet, or when a change of screen is over.
+     *  While the window's own screen is gone after a change it answers only at a user's input after a wait of some
+     *  seconds, with the size as it is (window-home.ts). */
+    settled: () => Promise<void>
     onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
     onCloseRequested: (callback: () => void) => () => void
   }
@@ -253,11 +257,6 @@ export interface ElectronAPI {
    *  session. No clipboard content and no path go to main. */
   paste: {
     imageKey: (press: PasteKeyPress) => Promise<PasteKeyResult>
-  }
-  /** Input diagnostics (#145), gated on CCC_INPUT_DEBUG=1 in the main process. */
-  inputDebug: {
-    enabled: () => Promise<boolean>
-    log: (line: string) => void
   }
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
@@ -455,7 +454,7 @@ export interface ElectronAPI {
     launchClaude: (sessionId: string) => Promise<void | import('../../shared/providers').ProviderLaunchRefused>
     skip: (sessionId: string) => Promise<void>
     getState: (sessionId: string) => Promise<{ state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }>
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
     /** END a remote session. A bare id for a LIVE one (main holds its spawn
      *  target); `{ sessionId, configId }` for a DETACHED one, which main
@@ -496,10 +495,6 @@ export interface ElectronAPI {
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
   }
   debug: {
-    onDebug: (callback: (data: any) => void) => () => void
-    enable: () => Promise<boolean>
-    disable: () => Promise<boolean>
-    isEnabled: () => Promise<boolean>
     openFolder: () => Promise<string>
     /** WP2 PR 4 (P4.4): each provider account's log folders, by kind; never paths. */
     accountLogFolders: () => Promise<AccountLogFolders[]>

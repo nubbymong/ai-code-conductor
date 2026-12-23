@@ -833,15 +833,22 @@ export function codexFolderQuestion(lines: ScreenLine[] | null | undefined): boo
 
 /** #861: what the live screen says of a question, for a tab's Needs you mark.
  *  A question of its folder is one no hook of Codex tells of. 'composer': the
- *  composer is on screen, so the questions of a start are behind the run. */
+ *  composer is on screen, so the questions of a start are behind the run, and
+ *  words of a question above it are a reply's own (#871): Codex's questions
+ *  take the composer's place. */
 export function codexQuestionReading(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): { shows: 'question' | 'none' | null; unhooked?: true; composer?: true } {
   if (codexFolderQuestion(lines) || codexDialogShown(lines)) return { shows: 'question', unhooked: true }
   // A composer with no footer under it says nothing: a row like it can stand in a view of the conversation.
   if (layout(lines, models).footerless) return { shows: null }
   const { screen } = readCodexScreen(lines, models)
   if (screen === 'ready' || screen === 'busy') return { shows: 'none', composer: true }
-  if (screen === 'unrecognised') return { shows: null, composer: true }
-  return { shows: screen === 'blocked' ? 'question' : null }
+  // Its start-up row stands directly above the composer, so the composer is on screen there too.
+  if (screen === 'unrecognised' || screen === 'starting') return { shows: null, composer: true }
+  if (screen !== 'blocked') return { shows: null }
+  // The typing rule takes a question's words wherever they stand; whether the composer is still under them is read apart.
+  // A prompt row with no footer under it is no composer to go by here either.
+  const under = composerLayout(lines as ScreenLine[], models)
+  return under.screen === 'no-prompt' || under.footerless ? { shows: 'question' } : { shows: 'question', composer: true }
 }
 
 /** The index of the composer row: the last row with the prompt glyph. */

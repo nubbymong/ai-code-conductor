@@ -53,7 +53,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 // Every log sink: info, warn, error and debug alike.
 vi.mock('../../../src/main/debug-logger', () => {
   const sink = (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) }
-  return { logInfo: sink, logWarn: sink, logError: sink, logDebug: sink }
+  return { logInfo: sink, logWarn: sink, logError: sink }
 })
 vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()

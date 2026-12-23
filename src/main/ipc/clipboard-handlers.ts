@@ -1,11 +1,10 @@
 /**
- * Clipboard reads for the terminal paste keybindings + the opt-in input
- * diagnostics stream. Lifted out of `index.ts` (2.1.1) as a pure move; called
+ * The app window's clipboard calls: the text a paste keybinding reads, and a
+ * program's copy written. Lifted out of `index.ts` (2.1.1) as a pure move; called
  * from inside the once-guarded registerMainWindowIpc() block, never per window.
  */
 import { clipboard, ipcMain, type BrowserWindow } from 'electron'
 import { readClipboardTextWithRetry } from '../clipboard-text'
-import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
 import { isProgramCopyText } from '../../shared/program-clipboard'
 import { appWindowSender } from './trusted-sender'
@@ -27,17 +26,6 @@ export function registerClipboardHandlers(getWindow: () => BrowserWindow | null)
   // for the same Windows delayed-render reason as the image reads (paste/).
   ipcMain.handle(IPC.CLIPBOARD_READ_TEXT, async (): Promise<string> => {
     return readClipboardTextWithRetry()
-  })
-
-  // Input diagnostics (#145). Opt-in via CCC_INPUT_DEBUG=1 so it costs nothing
-  // normally: the renderer asks once and only then attaches listeners. Lines land
-  // in the debug log (<dataDir>/debug/app.log) prefixed [input-diag].
-  // `on`, not `handle` — this is a fire-and-forget stream; a round trip per
-  // keystroke would itself perturb what we are trying to measure.
-  ipcMain.handle(IPC.DEBUG_INPUT_ENABLED, () => process.env.CCC_INPUT_DEBUG === '1')
-  ipcMain.on(IPC.DEBUG_LOG_INPUT, (_e, line: string) => {
-    if (process.env.CCC_INPUT_DEBUG !== '1') return
-    logInfo(`[input-diag] ${String(line).slice(0, 400)}`)
   })
 
   // No clipboard:saveImage channel since 2.1.3-beta.22 (ADR-032):

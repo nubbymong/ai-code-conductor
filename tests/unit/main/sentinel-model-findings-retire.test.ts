@@ -35,7 +35,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: () => null, getAllWindows: () => [] },
   app: { getPath: () => os.tmpdir() },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 // Claude Code on; every other provider off, so nothing of it runs.
 const ON = new Set(['claude'])

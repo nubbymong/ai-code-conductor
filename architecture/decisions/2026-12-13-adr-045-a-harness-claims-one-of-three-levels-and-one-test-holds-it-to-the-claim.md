@@ -79,3 +79,10 @@ its work through the app's own modules rather than its package.
 - 2026-12-22 (2.1.3-beta.42, #847): `mode`, a Full item owed at each of the
   three places: the harness's mode control (ADR-053). Codex names one; Claude
   Code's is the known gap `modeFromTheApp`.
+- 2026-12-23 (2.1.3-beta.43, #874): how a terminal feels is part of what a
+  harness answers for: how far the wheel moves its screen (`wheelScroll`), what
+  its right press does (`rightPress`) and the keys it copies on (`copyKeys`),
+  each a fact of its renderer package, "none" meaning the terminal's own way.
+  They are not items of the checklist of `harness.ts`, whose cells name the
+  main package's members. `tests/unit/architecture/terminal-feel.test.ts` holds
+  every registered assistant to an answer: a third one is red until it has one.

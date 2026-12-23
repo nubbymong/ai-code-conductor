@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { ClaudeMarkerAnswer, ClaudeMarkerAsk, ClaudeMarkerMode } from '../../../src/shared/types'
 import { CLAUDE_MARKER_REFUSED } from '../../../src/shared/canvas-marker-line'
 
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const T = await import('../../../src/main/canvas/claude-marker-typing')
 const { DecisionInbox, decisionKeyOf } = await import('../../../src/main/canvas/decision-inbox')

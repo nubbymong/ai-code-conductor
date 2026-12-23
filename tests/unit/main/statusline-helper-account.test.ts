@@ -53,7 +53,7 @@ vi.mock('../../../src/main/providers', () => {
   const provider = { deliverStatusline: () => {}, healGlobalStatusline: () => {} }
   return { getProvider: () => provider, tryGetProvider: () => provider }
 })
-vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {}, logError: () => {} }))
 // Claude Code's own account list and usage read on this computer: what its package's usage source asks (providers/claude/remote-launch.ts CLAUDE_ACCOUNT_USAGE), and what core asked for every helper tab before the source was the package's. It holds me@example.com too, so a look-up for a tab handed no source would show its bars.
 const core = vi.hoisted(() => ({ profiles: 0, usage: [] as unknown[][] }))
 vi.mock('../../../src/main/account-profiles', () => ({ listProfiles: () => { core.profiles++; return [{ id: 'profile-core', name: 'Core', accountEmail: 'me@example.com' }] } }))

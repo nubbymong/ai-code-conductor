@@ -68,7 +68,6 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (line: string) => { h.log.push(line) },
   logWarn: (line: string) => { h.log.push(line) },
   logError: vi.fn(),
-  logDebug: vi.fn(),
 }))
 
 const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/claude-start-lookup')

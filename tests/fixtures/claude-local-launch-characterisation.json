@@ -4621,7 +4621,7 @@
       ],
       [
         "log",
-        "[pty-manager] Launching shell-only PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe  cwd=<root>/Zoë O'Neil [proj] (1)"
+        "[pty-manager] Launching shell-only PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe (0 arguments) cwd=<root>/Zoë O'Neil [proj] (1)"
       ],
       [
         "spawn",
@@ -4743,7 +4743,7 @@
       ],
       [
         "log",
-        "[pty-manager] Launching shell-only PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe  cwd=<root>/Zoë O'Neil [proj] (1)"
+        "[pty-manager] Launching shell-only PTY: <sysroot>/System32/WindowsPowerShell/v1.0/powershell.exe (0 arguments) cwd=<root>/Zoë O'Neil [proj] (1)"
       ],
       [
         "spawn",

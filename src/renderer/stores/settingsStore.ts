@@ -206,7 +206,6 @@ export interface AppSettings {
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
-  debugMode: boolean
   keyboardShortcuts: Record<string, string>
   inputBarMaxHeight: number
   /** @deprecated The fly-out it pinned open retired with the two-mode
@@ -573,7 +572,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultWorkingDirectory: '',
   terminalFontSize: 13,
   terminal: { ...DEFAULT_TERMINAL_SETTINGS },
-  debugMode: false,
   keyboardShortcuts: { ...DEFAULT_SHORTCUTS },
   inputBarMaxHeight: 400,
   configPanelPinned: false,
@@ -770,9 +768,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   isLoaded: false,
 
   hydrate: (settings, options) => {
+    // The Verbose switch is gone: what a settings file saved for it is left out here, so the next save writes none.
+    const { debugMode: _gone, ...saved } = settings as AppSettings & { debugMode?: unknown }
     const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
-      ...settings,
+      ...saved,
       // The channel main's updater uses (the saved choice, or
       // else this build's own channel), so the title bar chip, the footer pill,
       // Settings and the Review page show it from the first screen. It never

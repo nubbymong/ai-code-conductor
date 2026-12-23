@@ -42,7 +42,6 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 const knownLabels = vi.fn(async () => ['5h', 'Weekly', 'Fable'])
 const fetchAll = vi.fn(async () => [])
 ;(window as any).electronAPI = {
-  debug: { isEnabled: vi.fn().mockResolvedValue(false) },
   accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
   accountUsage: { knownLabels, fetchAll },
 }

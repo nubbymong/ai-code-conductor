@@ -80,7 +80,7 @@ vi.mock('electron', () => ({
   app: { getVersion: () => '0.0.0', getPath: () => '' },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env, resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null, holdProfileForRun: () => () => {} }))

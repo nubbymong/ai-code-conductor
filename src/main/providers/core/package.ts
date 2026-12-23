@@ -403,7 +403,7 @@ export interface ProviderLaunchOperations {
   warmFirstStart?(executable: string): Promise<unknown>
 }
 
-/** A realm's folders the Memory page and Settings, Debug Logging show (P4.4):
+/** A realm's folders the Memory page and Settings, App log show (P4.4):
  *  main only, never sent to a renderer. What is read inside them is checked
  *  by the reader itself (no link, no `.git`, a local folder). */
 export interface ProviderAccountFolders {

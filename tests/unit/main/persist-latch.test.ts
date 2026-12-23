@@ -38,7 +38,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   registerSetupHandlers: () => {},
 }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(), logDebug: vi.fn(), logTrace: vi.fn(),
+  logInfo: vi.fn(), logError: vi.fn(), logWarn: vi.fn(),
 }))
 
 // Only the named file fails, and only on READ. Everything else — the atomic
@@ -497,6 +497,16 @@ describe('window geometry (the persister that hid its failure best)', () => {
   it('geometry without usable width/height falls back to the default', () => {
     writeFileSync(wsFile(), JSON.stringify({ isMaximized: true }))
     expect(windowState.loadWindowState()).toEqual(windowState.DEFAULT_WINDOW_STATE)
+  })
+
+  it('saves the home it is handed, not where the window is, while the window is away from its own screen (issue 848)', () => {
+    rmSync(wsFile(), { force: true })
+    windowState.loadWindowState()
+    const win = { getBounds: () => ({ x: 5, y: 6, width: 900, height: 700 }), isMaximized: () => false }
+    windowState.saveWindowStateFor(win as never, REAL)
+    expect(JSON.parse(realReadFileSync(wsFile(), 'utf-8'))).toEqual(REAL)
+    windowState.saveWindowStateFor(win as never, null)
+    expect(JSON.parse(realReadFileSync(wsFile(), 'utf-8'))).toEqual({ x: 5, y: 6, width: 900, height: 700, isMaximized: false })
   })
 
   it('writes to the same path the hand-rolled version used, so upgrading installs keep their geometry', () => {

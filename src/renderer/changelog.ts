@@ -43,6 +43,22 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.43',
+    date: '2026-12-23',
+    highlights: 'The window gives back the memory a terminal took while it was wider.',
+    changes: [
+      { type: 'fix', description: 'A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.' },
+      { type: 'fix', description: 'When your screens sleep or are unplugged, the window goes back to the screen it was on once that screen returns, where and as you left it. While that screen is still away the window stays where the system put it. Under Linux with Wayland the app cannot place its window, so it stays there.' },
+      { type: 'fix', description: 'From Codex 0.162.0, one notch of the mouse wheel moved a Codex session one row, where it moves a Claude Code session about three. A notch now moves both about as far as each other at the same font. If you set tui.mouse_scroll_speed to 3 to make up for the slow wheel, take that line out. Codex\'s other scrolling parts, such as a long prompt in its input box or a side panel, now move further for a notch than before.' },
+      { type: 'fix', description: 'After an update that keeps your sessions running, a question still on a session\'s screen raises Needs you again. So does one on the screen of a session taken over after a crash or attached to on another machine.' },
+      { type: 'fix', description: 'On Windows, a Codex session started from a global npm or pnpm install of Codex now runs on through an app update, and such an install now starts in a network folder too. A session an earlier version started still ends once, on the update to this version, and its tab resumes the conversation.' },
+      { type: 'fix', description: 'The list of Codex conversations to resume now shows the ones you started, the one used last first. Before, conversations Codex writes for its sub-agents and for its own use could fill it.' },
+      { type: 'fix', description: 'A tab the app itself starts again now starts whether you are looking at it or not, for example a tab on another machine whose session helper is updated first after an app update. Before, it could wait until you clicked it, and the Restoring cover could count it as back before it had started. A tab whose start would ask you something still waits for your click.' },
+      { type: 'fix', description: 'After an app update that keeps your sessions running, the card of a Claude Code session on this computer shows its last status again, without waiting for the session to say something new. This starts with the update after this one, because the version you update from is the one that lets the sessions go.' },
+      { type: 'improvement', description: 'One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.42',
     date: '2026-12-23',
     highlights: 'Image paste and Snap into a tab on another machine take one path on every system, a Mac you added included: the picture goes to the machine over the tab\'s own connection, the assistant\'s own paste key is pressed once, and the tab says in a few words when it could not.',

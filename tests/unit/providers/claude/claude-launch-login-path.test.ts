@@ -98,7 +98,7 @@ vi.mock('electron', () => ({
   app: { getVersion: () => '0.0.0', getPath: () => '' },
   BrowserWindow: { getAllWindows: () => [] },
 }))
-vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env, resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
 vi.mock('../../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: vi.fn() }))
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res' }))

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { redactTokens, wrapLogger } from '../../../src/main/github/security/token-redactor'
+import { redactTokens } from '../../../src/main/github/security/token-redactor'
 
 // Realistic token lengths (36+ chars after prefix) — real GitHub tokens.
 const PAT_CLASSIC = 'ghp_' + 'a'.repeat(36)
@@ -46,16 +46,5 @@ describe('redactTokens', () => {
   })
   it('leaves normal text untouched', () => {
     expect(redactTokens('normal log line')).toBe('normal log line')
-  })
-})
-
-describe('wrapLogger', () => {
-  it('redacts only string args', () => {
-    const collected: unknown[] = []
-    const logger = wrapLogger((...a: unknown[]) => collected.push(...a))
-    logger(`Bearer ${PAT_CLASSIC}`, { num: 42 }, 'normal')
-    expect(collected[0]).toBe('Bearer [REDACTED]')
-    expect(collected[1]).toEqual({ num: 42 })
-    expect(collected[2]).toBe('normal')
   })
 })

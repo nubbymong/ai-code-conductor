@@ -15,12 +15,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 
 const settings: { value: Record<string, unknown> } = { value: {} }
-/** The debug lines the server wrote (the per-call lines of its tool wrapper). */
-const debugLines: string[] = []
+/** The lines the server wrote (the per-call line of its tool wrapper). */
+const serverLines: string[] = []
 
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/debug-logger')>()),
-  logDebug: (...a: unknown[]) => { debugLines.push(a.map(String).join(' ')) },
+  logInfo: (...a: unknown[]) => { serverLines.push(a.map(String).join(' ')) },
 }))
 
 vi.mock('../../../src/main/vision-manager', () => ({
@@ -190,9 +190,9 @@ describe('app_state: what it answers', () => {
     noteAskAppState(windowState())
     const client = await connect('ask-tool-8', server.issueMcpSessionToken('ask-tool-8', 'claude'))
     try {
-      debugLines.length = 0
+      serverLines.length = 0
       for (let i = 0; i < 3; i++) expect((await client.callTool({ name: 'app_state', arguments: {} })).isError).toBeFalsy()
-      expect(debugLines.filter((l) => l.includes('tool=app_state'))).toEqual([])
+      expect(serverLines.filter((l) => l.includes('tool=app_state'))).toEqual([])
     } finally {
       await client.close()
     }

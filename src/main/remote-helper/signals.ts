@@ -45,6 +45,7 @@ import { toolsChangedOn, wireToolStreams, type HelperToolLink } from '../session
 import type { ProviderId } from '../../shared/providers/ids'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteRunFacts, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
+import { watchKeptScreen } from '../question-watch'
 import { limitsTabUp, type LimitsAsker, type LimitsTab } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
 
@@ -246,6 +247,8 @@ export class RemoteSignals {
   started(kind: 'launch' | 'attach'): void {
     this.kind = kind
     this.awaitStatus()
+    // #871: an attach reaches a session this run did not start, which may stand at a question no event will tell of.
+    if (kind === 'attach') watchKeptScreen(this.o.appPtyId)
     const machineId = this.o.machineId
     if (!machineId) return
     try {

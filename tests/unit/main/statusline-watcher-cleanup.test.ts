@@ -20,7 +20,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => tmp,
 }))
 
-import { cleanupStatusFile, sweepStaleStatusFiles } from '../../../src/main/session-signals/status-file'
+import { cleanupStatusFile, showKeptStatus, startStatuslineWatcher, sweepStaleStatusFiles } from '../../../src/main/session-signals/status-file'
 
 function statusDir(): string { return path.join(tmp, 'status') }
 function writeStatus(sessionId: string, ageMs: number): string {
@@ -63,4 +63,49 @@ describe('sweepStaleStatusFiles (boot-time reaper)', () => {
     fs.rmSync(statusDir(), { recursive: true, force: true })
     expect(() => sweepStaleStatusFiles(1)).not.toThrow()
   })
+})
+
+// #877: the take-over reads the file once. What the CLI writes while it does is a newer status, not part of what was read.
+describe('a take-over reading its status file', () => {
+  it('leaves a status the CLI writes meanwhile, and nothing else of its own', async () => {
+    const file = path.join(statusDir(), 'kept-two.json')
+    fs.writeFileSync(file, JSON.stringify({ sessionId: 'kept-two', contextUsedPercent: 5, forTakeOver: true }))
+    const sent: Array<Record<string, unknown>> = []
+    const win = { isDestroyed: () => false, webContents: { send: (_channel: string, data: Record<string, unknown>) => { sent.push(data) } } }
+    const read = fs.promises.readFile.bind(fs.promises) as (...a: unknown[]) => Promise<string>
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementationOnce((async (...a: unknown[]) => {
+      const text = await read(...a)
+      fs.writeFileSync(file, JSON.stringify({ sessionId: 'kept-two', contextUsedPercent: 9 }))
+      return text
+    }) as never)
+    try {
+      await showKeptStatus('kept-two', win as never, () => true)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(sent).toMatchObject([{ sessionId: 'kept-two', contextUsedPercent: 5 }])
+    expect(fs.readdirSync(statusDir())).toEqual(['kept-two.json'])
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ contextUsedPercent: 9 })
+  })
+})
+
+// #877: the file the app writes as an update lets go of a session is for that session's take-over alone.
+describe('the watcher and a file written for a take-over', () => {
+  it('delivers nothing from it, and delivers what the CLI writes over it', async () => {
+    const sent: Array<Record<string, unknown>> = []
+    const win = { isDestroyed: () => false, webContents: { send: (_channel: string, data: Record<string, unknown>) => { sent.push(data) } } }
+    const stop = startStatuslineWatcher(() => win as never)
+    try {
+      const file = path.join(statusDir(), 'kept-one.json')
+      fs.writeFileSync(file, JSON.stringify({ sessionId: 'kept-one', contextUsedPercent: 5, forTakeOver: true }))
+      await new Promise((r) => setTimeout(r, 400))
+      expect(sent).toHaveLength(0)
+      fs.writeFileSync(file, JSON.stringify({ sessionId: 'kept-one', contextUsedPercent: 6 }))
+      await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 8000 })
+      expect(sent[0]).toMatchObject({ sessionId: 'kept-one', contextUsedPercent: 6 })
+      expect(sent[0]).not.toHaveProperty('forTakeOver')
+    } finally {
+      stop()
+    }
+  }, 15_000)
 })

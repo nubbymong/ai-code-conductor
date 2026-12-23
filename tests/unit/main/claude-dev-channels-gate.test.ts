@@ -41,7 +41,7 @@ vi.mock('../../../src/main/providers', async () => {
   return { getProvider: () => ({ runScreen: CLAUDE_RUN_SCREEN }) }
 })
 vi.mock('../../../src/main/remote-helper', () => ({ isRemoteHelperTab: () => false, remoteTabScreen: () => undefined }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 // The renderer half's own reader and write path are the app's; here the
 // sender below hands each its session's screen and records its writes.
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => null }))

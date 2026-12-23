@@ -252,6 +252,10 @@ export interface ElectronAPI {
     allowClose: () => void
     cancelClose: () => void
     isMaximized: () => Promise<boolean>
+    /** Answers once the window's size has settled: at once after a short quiet, or when a change of screen is over.
+     *  While the window's own screen is gone after a change it answers only at a user's input after a wait of some
+     *  seconds, with the size as it is (window-home.ts). */
+    settled: () => Promise<void>
     onMaximizedChanged: (callback: (maximized: boolean) => void) => () => void
     onCloseRequested: (callback: () => void) => () => void
   }
@@ -271,11 +275,6 @@ export interface ElectronAPI {
    *  session. No clipboard content and no path go to main. */
   paste: {
     imageKey: (press: PasteKeyPress) => Promise<PasteKeyResult>
-  }
-  /** Input diagnostics (#145), gated on CCC_INPUT_DEBUG=1 in the main process. */
-  inputDebug: {
-    enabled: () => Promise<boolean>
-    log: (line: string) => void
   }
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
@@ -457,7 +456,7 @@ export interface ElectronAPI {
      *  session helper: `anchored`, its session is
      *  held by a connection kept open for it and ends with it; `noReattach`,
      *  an SSH Persistent tab its machine does not keep. */
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) => () => void
     /** SSH tmux enhancement (items 8/9/10): subscribe to per-session
      *  persistence + remote-account descriptors pushed by main. */
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) => () => void
@@ -506,10 +505,6 @@ export interface ElectronAPI {
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
   }
   debug: {
-    onDebug: (callback: (data: unknown) => void) => () => void
-    enable: () => Promise<boolean>
-    disable: () => Promise<boolean>
-    isEnabled: () => Promise<boolean>
     openFolder: () => Promise<string>
     /** WP2 PR 4 (P4.4): each provider account's log folders, by kind; never paths. */
     accountLogFolders: () => Promise<AccountLogFolders[]>
@@ -1401,6 +1396,7 @@ const electronAPI: ElectronAPI = {
     allowClose: () => ipcRenderer.send(IPC.WINDOW_ALLOW_CLOSE),
     cancelClose: () => ipcRenderer.send(IPC.WINDOW_CANCEL_CLOSE),
     isMaximized: () => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED),
+    settled: () => ipcRenderer.invoke(IPC.WINDOW_SETTLED),
     onMaximizedChanged: (callback) => onChannel(IPC.WINDOW_MAXIMIZED_CHANGED, callback),
     onCloseRequested: (callback) => {
       const handler = () => callback()
@@ -1417,10 +1413,6 @@ const electronAPI: ElectronAPI = {
   },
   paste: {
     imageKey: (press: PasteKeyPress) => ipcRenderer.invoke(IPC.PASTE_IMAGE_KEY, press),
-  },
-  inputDebug: {
-    enabled: () => ipcRenderer.invoke(IPC.DEBUG_INPUT_ENABLED),
-    log: (line: string) => ipcRenderer.send(IPC.DEBUG_LOG_INPUT, line)
   },
   // Deliberately no `load`: the renderer never needs a credential's VALUE --
   // main injects it into the shell's environment at spawn (ADR-018 security
@@ -1488,7 +1480,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.SSH_FLOW_SKIP, sessionId),
     getState: (sessionId: string) =>
       ipcRenderer.invoke(IPC.SSH_FLOW_GET_STATE, sessionId),
-    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
+    onFlowState: (sessionId: string, callback: (msg: { state: string; info?: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; anchored?: true; noReattach?: true }) => void) =>
       onChannel(`${IPC.SSH_FLOW_STATE}:${sessionId}`, callback),
     onSessionInfo: (sessionId: string, callback: (msg: { tmuxPersistent?: boolean; remoteAccount?: string }) => void) =>
       onChannel(`${IPC.SSH_SESSION_INFO}:${sessionId}`, callback),
@@ -1523,10 +1515,6 @@ const electronAPI: ElectronAPI = {
     onUpdate: (callback) => onChannel<{ sessionId: string; email: string; colourKey: string }>(IPC.ACCOUNT_IDENTITY_UPDATE, callback),
   },
   debug: {
-    onDebug: (callback: (data: unknown) => void) => onChannel(IPC.DEBUG_ON_DEBUG, callback),
-    enable: () => ipcRenderer.invoke(IPC.DEBUG_ENABLE),
-    disable: () => ipcRenderer.invoke(IPC.DEBUG_DISABLE),
-    isEnabled: () => ipcRenderer.invoke(IPC.DEBUG_IS_ENABLED),
     openFolder: () => ipcRenderer.invoke(IPC.DEBUG_OPEN_FOLDER),
     accountLogFolders: () => ipcRenderer.invoke(IPC.DEBUG_ACCOUNT_LOG_FOLDERS),
     openAccountLogFolder: (args: { accountId: string; folder: AccountLogFolderKind }) => ipcRenderer.invoke(IPC.DEBUG_OPEN_ACCOUNT_LOG_FOLDER, args)

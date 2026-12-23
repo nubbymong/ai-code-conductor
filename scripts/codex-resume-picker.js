@@ -169,10 +169,12 @@ async function launchCodex(resumeUuid, sourceCwd, rollout) {
   const retarget = lib.resolveRetargetCwd(resumeUuid, sourceCwd, process.cwd(), lib.isDirectory)
   // Codex itself never gets the pick file's name.
   const env = lib.childEnv(process.env)
+  // What goes before every argument of that executable (node's script, #876).
+  const lead = lib.envWords(process.env, 'CCC_CODEX_EXECUTABLE_ARGS')
   // The folder Codex starts in: the pick's own worktree, else this one.
   const where = retarget.cwd || process.cwd()
   const run = (args) => {
-    const target = lib.launchTarget(cmd, args, os.platform(), process.env, where)
+    const target = lib.launchTarget(cmd, [...lead, ...args], os.platform(), process.env, where)
     if (!target) {
       console.error(`\n  ${lib.launchRefusal(cmd, os.platform(), where)}\n`)
       process.exit(1)

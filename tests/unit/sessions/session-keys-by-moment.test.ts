@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({ warns: [] as string[], alive: true }))
 vi.mock('../../../src/main/process-alive', () => ({ processGone: () => !h.alive }))
 vi.mock('../../../src/main/debug-logger', () => ({
   logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')) },
-  logError: () => {}, logInfo: () => {}, logDebug: () => {},
+  logError: () => {}, logInfo: () => {},
 }))
 
 const dir = await import('../../../src/main/sessions/session-directory')

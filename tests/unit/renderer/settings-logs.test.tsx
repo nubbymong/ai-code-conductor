@@ -59,7 +59,6 @@ const api = vi.hoisted(() => ({
 
 if (typeof window !== 'undefined') {
   (window as any).electronAPI = {
-    debug: { isEnabled: vi.fn().mockResolvedValue(false) },
     accountProfiles: { globalEmail: vi.fn().mockResolvedValue(null) },
     logs2: { storage: api.storage, reclaim: api.reclaim, clearAll: api.clearAll, exportConversation: api.exportConversation, onNewMessages: api.onNewMessages },
   }

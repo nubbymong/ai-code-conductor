@@ -18,7 +18,7 @@ const spawnMock = vi.hoisted(() => vi.fn())
 const execFileMock = vi.hoisted(() => vi.fn())
 vi.mock('child_process', async (importOriginal) => ({ ...(await importOriginal<typeof import('child_process')>()), spawn: spawnMock, execFile: execFileMock }))
 const logInfo = vi.hoisted(() => vi.fn())
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo, logDebug: logInfo }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo }))
 
 import {
   POWERSHELL_PATH_UNKNOWN, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_AT_START, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READ_TIMEOUT_MS, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,

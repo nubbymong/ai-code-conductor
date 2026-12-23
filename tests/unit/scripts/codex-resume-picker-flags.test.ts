@@ -113,15 +113,15 @@ describe('whether a picked conversation may have had full access last', () => {
     }
   })
 
-  it('[host] a listed conversation says which file it is', () => {
+  it('[host] a listed conversation says which file it is', async () => {
     const home = join(root, 'home')
     const now = new Date()
     const day = join(home, 'sessions', String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), String(now.getUTCDate()).padStart(2, '0'))
     mkdirSync(day, { recursive: true })
     const at = join(day, 'rollout-listed.jsonl')
     writeFileSync(at, JSON.stringify(meta) + '\n')
-    const walk = lib.walkRollouts as (home: string, days: number, where: string, platform: string) => Array<{ file?: string }>
-    expect(walk(home, 30, '/srv/demo', 'linux').map((r) => r.file)).toEqual([at])
+    const walk = lib.walkRolloutsAsync as (home: string, days: number, where: string, platform: string) => Promise<Array<{ file?: string }>>
+    expect((await walk(home, 30, '/srv/demo', 'linux')).map((r) => r.file)).toEqual([at])
   })
 })
 

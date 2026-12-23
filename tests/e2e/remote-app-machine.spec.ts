@@ -912,6 +912,12 @@ async function routeOf(ptyId: string, from = 0, ms = 60_000): Promise<{ line: st
 /** The main process's remote-helper lines (the post-connect command and the password are never among them). */
 const remoteLines = () => mainLines.filter((l) => l.includes('[remote-helper]'))
 
+/** What a route line says of its machine since the app log cleans it (src/main/log-clean.ts): the user at the host
+ *  reads "an address", and the port and the machine's short id stand after it. A user name with a space keeps its
+ *  first words. A pattern, for a RegExp. */
+const onMachine = (port: number | string, did: string): string =>
+  `through the session helper on (?:[^@()]* )?an address:${port} \\(${did.slice(0, 8)}\\)`
+
 /** Watch the Machines page's toast (2.1.3-beta.32, lane L6): every one it shows from now on, in order (each action's toast is a new line; data-ok says how it went). */
 async function watchNotice(page: Page): Promise<void> {
   await page.evaluate(() => {
@@ -1442,7 +1448,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const route = await routeOf(id, from)
     note('E2-route', route.line)
     expect(route.line, 'not kept until it is ended (an SSH Persistent tab on a machine that keeps it)').toContain(', kept until it is ended')
-    expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+    expect(route.line).toMatch(new RegExp(onMachine(hosts.port, run.did!)))
     run.helperSid = route.helperSid
     await shows(page, id, 'FAKE-CLI READY', 'E2-banner', 60_000)
     await type(page, id, 'hello\r')
@@ -1476,7 +1482,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const partner = `${id}-partner`
     const route = await routeOf(partner, from)
     note('E6-route', route.line)
-    expect(route.line).toContain(`${partner}: a partner terminal through the session helper on ${hosts.user}@127.0.0.1:${hosts.port}`)
+    expect(route.line).toMatch(new RegExp(`${escape(partner)}: a partner terminal ${onMachine(hosts.port, run.did!)}`))
     await sleep(IS_WIN ? 3000 : 1500)
     await type(page, partner, `${SAY.partner()}\r`)
     // On Windows the folder as the shell names it (the typed line names none), its letters in either case.
@@ -2067,7 +2073,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await openSession(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
       note('E13-route', route.line)
-      expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+      expect(route.line).toMatch(new RegExp(onMachine(hosts.port, run.did!)))
       await shows(page, id, 'FAKE-CLI READY', 'E13-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
@@ -2351,7 +2357,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await launchConfig(page, DIALOG_LABEL)
       const route = await routeOf(id, from)
       note('E14-route', route.line)
-      expect(route.line).toContain(`${hosts.user}@127.0.0.1:${hosts.port}`)
+      expect(route.line).toMatch(new RegExp(onMachine(hosts.port, did)))
       await shows(page, id, 'FAKE-CLI READY', 'E14-banner', 60_000)
       await type(page, id, 'pwd\r')
       // A Windows path's letters in either case.
@@ -2455,7 +2461,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       const id = await launchConfig(page, PASSWORD.label)
       const route = await routeOf(id, from)
       note('password-route', route.line)
-      expect(route.line).toContain(`${id}: a Terminal only tab through the session helper on ${passwordUser}@127.0.0.1:${port}`)
+      expect(route.line).toMatch(new RegExp(`${escape(id)}: a Terminal only tab ${onMachine(port, did)}`))
       await sleep(IS_WIN ? 3000 : 1500)
       await type(page, id, `${SAY.password()}\r`)
       // On Windows the account's name as its shell says it (the typed line names it not), its letters in either case.

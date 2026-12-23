@@ -28,7 +28,6 @@ import { providerCapability, requestPartProblems, tryGetProvider, tryGetProvider
 import type { ConversationCarryNotice } from '../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
-import { logUserInput, isDebugModeEnabled } from '../debug-capture'
 import { logInfo } from '../debug-logger'
 import { loadCredential } from '../credential-store'
 import { readConfig } from '../config-manager'
@@ -1887,9 +1886,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
 
   ipcMain.on('pty:write', (_event, sessionId: string, data: string) => {
-    if (isDebugModeEnabled()) {
-      logUserInput(sessionId, data, 'inputBar')
-    }
     // #853: what the app typed is never typed again once the user has pressed a key since.
     noteUserKeys(sessionId, data)
     writePty(sessionId, data)

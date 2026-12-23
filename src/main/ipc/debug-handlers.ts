@@ -1,34 +1,17 @@
 import { ipcMain, shell } from 'electron'
 import type { BrowserWindow } from 'electron'
-import {
-  enableDebugMode,
-  disableDebugMode,
-  isDebugModeEnabled,
-  getDebugDir,
-} from '../debug-capture'
 import { getLogDir, logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
 import { appWindowSender } from './trusted-sender'
 import { listAccountLogFolders, openAccountLogFolder, realAccountFileFs } from '../account-folders'
 import type { AccountFoldersSource, LogFolderDeps } from '../account-folders'
 
-export function registerDebugHandlers(): void {
-  ipcMain.handle('debug:enable', async () => {
-    enableDebugMode()
-    return true
-  })
-
-  ipcMain.handle('debug:disable', async () => {
-    disableDebugMode()
-    return true
-  })
-
-  ipcMain.handle('debug:isEnabled', async () => {
-    return isDebugModeEnabled()
-  })
-
-  ipcMain.handle('debug:openFolder', async () => {
-    // Open the log directory where app.log lives
+/** Settings, App log, "Open logs folder": the folder app.log is in. Answers only the app's own window,
+ *  its main frame, and takes no argument: main names the folder. */
+export function registerDebugHandlers(getWindow: () => BrowserWindow | null): void {
+  const trusted = appWindowSender(getWindow)
+  ipcMain.handle(IPC.DEBUG_OPEN_FOLDER, async (e) => {
+    if (!trusted(e)) throw new Error('That request was not accepted.')
     const dir = getLogDir()
     shell.openPath(dir)
     return dir
@@ -36,8 +19,8 @@ export function registerDebugHandlers(): void {
 }
 
 /**
- * WP2 PR 4, P4.4 (row 56): each provider account's own log folders, beside
- * "Open log folder". Two channels keyed by account id and folder KIND; main
+ * WP2 PR 4, P4.4 (row 56): each provider account's own log folders, under
+ * the button above. Two channels keyed by account id and folder KIND; main
  * resolves the folder from `accounts` (asked afresh per request) and never
  * takes a path from the renderer. Both answer only the app's own window, its
  * main frame, checked before any argument is read; what a folder must pass

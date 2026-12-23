@@ -127,7 +127,7 @@ vi.mock('../../../src/main/update-watcher', () => ({
 
 const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: log.info, logError: log.error, logWarn: vi.fn(), logDebug: vi.fn(), logTrace: vi.fn(),
+  logInfo: log.info, logError: log.error, logWarn: vi.fn(),
 }))
 
 const sw = await import('../../../src/main/vision-switch')

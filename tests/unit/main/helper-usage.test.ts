@@ -228,3 +228,18 @@ describe('the shares and the strict reading', () => {
     expect(readUsageReport(none, 100)).toEqual(none)
   })
 })
+
+describe('a machine that does not answer in time is said once', () => {
+  it('once when it begins, and again after a read in time', async () => {
+    const lines: string[] = []
+    const holder = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { silent: true })
+    const r = createMachineUsageReader({ links: () => [holder], now: () => 1, log: (l) => lines.push(l) })
+    for (let n = 0; n < 2; n++) await settle(r.read('dev-1'))
+    expect(lines).toHaveLength(1)
+    holder.silent = false
+    await settle(r.read('dev-1'))
+    holder.silent = true
+    await settle(r.read('dev-1'))
+    expect(lines).toHaveLength(2)
+  })
+})

@@ -25,6 +25,9 @@
 // Codex's source; a Linux runner has no display and so no clipboard to paste
 // from, and Codex pastes nothing there.
 //
+// And the wheel (#874): how many rows the real Codex moves for one report, for
+// one notch as the app sent it before (one report) and as it sends it now.
+//
 // HOST QUARANTINE: this suite starts the REAL Codex CLI on a terminal and makes temp folders. It runs only in CI's `codex-conformance` job, which installs the CLI and sets CCC_CODEX_PRESS_BIN. [CI] [VM] only -- never run on the owner's machine.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
@@ -38,6 +41,8 @@ import { spawn as spawnPty, type IPty } from 'node-pty'
 import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../src/shared/codex-screen'
 import { isClipboardWrite, hasHighlight, pressCopied, PROGRAM_COPY_WAIT_MS, type PressScreen } from '../../src/renderer/utils/terminalInput'
 import { codexOverSshEnv } from '../../src/main/providers/codex/over-ssh-env'
+import { createWheelSum } from '../../src/renderer/components/terminal/wheelReports'
+import { codexDescriptor } from '../../src/renderer/providers/codex'
 
 const BIN = process.env.CCC_CODEX_PRESS_BIN ?? ''
 const VERSION = process.env.CCC_CODEX_PRESS_VERSION ?? '?'
@@ -260,6 +265,27 @@ async function rightPress(tui: Tui, col: number, row: number): Promise<{ before:
 
 const draftOf = async (tui: Tui): Promise<string> => codexComposerDraft(await tui.screen(), null) ?? ''
 
+/** The screen row of each numbered line of the conversation: a row that holds the number alone, as Codex's footer
+ *  shows the thread's title too. */
+const numbered = async (tui: Tui): Promise<Map<string, number>> =>
+  new Map((await tui.screen()).flatMap((l, row) => { const m = /^\s*wheelrow(\d\d)\s*$/.exec(l.text); return m ? [[m[1], row] as [string, number]] : [] }))
+
+/** Wheels up by `reports`, written as the app writes them (xterm's one, then the
+ *  rest in one write), and gives how many rows the numbered lines moved down. */
+async function wheelUp(tui: Tui, reports: number): Promise<number> {
+  const before = await numbered(tui)
+  const one = mouse(64, 10, 10)
+  tui.write(one)
+  if (reports > 1) tui.write(one.repeat(reports - 1))
+  await settled(tui, 700)
+  const after = await numbered(tui)
+  const moved = [...before].flatMap(([line, row]) => (after.has(line) ? [after.get(line)! - row] : []))
+  const shown = JSON.stringify((await tui.screen()).map((l) => l.text).filter((t) => t.trim() !== ''))
+  expect(moved.length, `too few lines to compare: ${shown}`).toBeGreaterThan(5)
+  expect(new Set(moved).size, `the lines did not move together (${moved.join()}): ${shown}`).toBe(1)
+  return moved[0]
+}
+
 describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own selection (${process.platform})`, () => {
   beforeAll(async () => {
     await new Promise<void>((resolve, reject) => { provider.once('error', reject); provider.listen(0, '127.0.0.1', () => resolve()) })
@@ -328,6 +354,44 @@ describe.skipIf(!LIVE)(`the real Codex ${VERSION}: a right press on its own sele
       expect(press.after.writes, 'no clipboard write on the press').toBeGreaterThan(press.before.writes)
       const sent = (tui.writes[tui.writes.length - 1] ?? '').trim()
       expect(sent.length >= 8 && WORD.startsWith(sent), 'the write is the selection').toBe(true)
+    } finally {
+      await tui.close()
+    }
+  }, CASE_MS)
+
+  it('the wheel: a notch moves the conversation as far as the terminal\'s own scroll, within one row', async () => {
+    const tui = await startCodex('the wheel', {})
+    try {
+      expect(tui.mouseTracked(), 'Codex tracks the mouse').toBe(true)
+      // Sixty numbered lines in one message (under the size Codex folds a paste at); the turn then fails at this test's
+      // provider. The first line is long, ordinary words: it is what the thread is titled after.
+      const lead = 'sixty numbered lines follow this one long line of ordinary words, which is what the thread takes its title from'
+      tui.write([lead, ...Array.from({ length: 60 }, (_, i) => `wheelrow${String(i).padStart(2, '0')}`)].join('\n'))
+      await settled(tui, 1_500, 20_000)
+      tui.write('\r')
+      const sent = await until(async () => {
+        const read = readCodexScreen(await tui.screen(), null)
+        return read.screen === 'ready' && read.text === '' && (await numbered(tui)).has('59') ? true : null
+      }, 30_000)
+      expect(sent, `the message did not reach the conversation: ${JSON.stringify((await tui.screen()).map((l) => l.text).filter((t) => t.trim() !== ''))}`).not.toBeNull()
+      await settled(tui, 1_500, 20_000)
+
+      const perReport = await wheelUp(tui, 1)
+      note(`the wheel: one report (all a notch was before) moved ${perReport} row(s)`)
+      expect(perReport, 'the rows the package states').toBe(codexDescriptor.wheelScroll!.rowsPerReport)
+      // A notch at the cell heights of a 12, a 14 and a 20 px font, counted by the app's own sum. The distance a
+      // Claude Code tab moves at the same font is the terminal's own scroll: 50 px over the cell.
+      for (const cellHeight of [14, 17, 24]) {
+        const reports = createWheelSum()({ deltaX: 0, deltaY: -100, wheelDeltaY: 120, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false },
+          codexDescriptor.wheelScroll!, { mode: 'vt200', version: VERSION, cellHeight, most: ROWS })!
+        const moved = await wheelUp(tui, reports)
+        note(`the wheel, cell ${cellHeight} px: a notch sends ${reports} report(s) and moved ${moved} row(s); the terminal's own scroll is ${(50 / cellHeight).toFixed(2)} rows`)
+        expect(Math.abs(moved - 50 / cellHeight)).toBeLessThanOrEqual(1)
+      }
+      // Several notches' worth in one write: none is lost.
+      const burst = await wheelUp(tui, 12)
+      note(`the wheel: 12 reports in two writes moved ${burst} row(s)`)
+      expect(burst).toBe(12)
     } finally {
       await tui.close()
     }

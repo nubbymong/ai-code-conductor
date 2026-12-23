@@ -1656,7 +1656,8 @@ export function watchAndClaimRollout(
         if (!head || head.kind === 'partial') continue
         if (head.kind === 'too-long') { settled.add(fullPath); continue }
         const found = parseSessionMetaLine(head.line)
-        if (found && sameSessionFolder(found.cwd) && found.at >= since) {
+        // #878: a new conversation of this session is one the user started.
+        if (found && found.byUser && sameSessionFolder(found.cwd) && found.at >= since) {
           candidates++
           if (!first) first = { path: fullPath, meta: found }
           continue
@@ -1820,8 +1821,9 @@ export function watchAndClaimRollout(
      *  rollout, or a conversation switched inside the TUI with its own resume
      *  or new) is let go and this one claimed, read beside any other session
      *  on it. A picker launch's decisions are the picker's word; this is the
-     *  process's own, and wins. */
-    noteExactRollout(rolloutPath: string): { id: string; cwd: string } | null {
+     *  process's own, and wins. #878: but never another rollout that is a
+     *  sub-agent's: the session's conversation is the one the user started. */
+    noteExactRollout(rolloutPath: string): { id: string; cwd: string } | 'not-the-users' | null {
       if (stopped) return null
       const exact = exactRollout(rolloutPath)
       if (!exact) return null
@@ -1833,6 +1835,7 @@ export function watchAndClaimRollout(
         }
         return { id: exact.meta.id, cwd: exact.meta.cwd }
       }
+      if (!exact.meta.byUser) return 'not-the-users'
       if (claimedPath) release()
       if (intervalHandle) { clearInterval(intervalHandle); intervalHandle = null }
       claim(exact.path, exact.meta, true, { exact: true, fromHook: true, shared: claimed.has(exact.path) })

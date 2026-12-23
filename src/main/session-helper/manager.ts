@@ -377,7 +377,7 @@ const MCP_CONFIG_STAYS_BECAUSE: Record<Exclude<HelperMcpConfigResult, 'switched'
 const RELAY_LAUNCH_STAYS_BECAUSE: Record<Extract<HeldToolLaunchAnswer, { refused: string }>['refused'], string> = {
   'no-tools': 'its launch names no conductor tool server of the app\'s (the built-in tools are off, or the tool host was not started when it was built)',
   'unsafe-path': 'the helper\'s path or its store\'s path cannot be given on its launch exactly',
-  'cmd-line': 'its launch is one command line through cmd.exe, or hands its arguments to one (an npm launcher), and the relay\'s arguments cannot pass that line\'s quoting rule',
+  'cmd-line': 'its launch is one command line through cmd.exe, or hands its arguments to one (a launcher the app does not read as npm\'s or pnpm\'s), and the relay\'s arguments are not put on such a line',
 }
 
 /** What a session's hooks through its holder need of the app (2.1.3-beta.8,
@@ -2503,7 +2503,7 @@ export class SessionHelperManager implements MachinesSource {
         const refused = checkLaunch(spec, this.os)
         if (refused) { stays(`the helper would refuse its relay form (${refused.why})`); return undefined }
         relayed = true
-        return { argv: spec.argv, ...(spec.line !== undefined ? { line: spec.line } : {}) }
+        return { argv: spec.argv }
       }
     }
     return route

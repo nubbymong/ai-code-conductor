@@ -148,7 +148,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -182,7 +181,6 @@ const dataListeners = new Set<(data: string) => void>()
     onPlanModeNote: vi.fn((id: string, cb: (why: string) => void) => { planNotes.set(id, cb); return () => { if (planNotes.get(id) === cb) planNotes.delete(id) } }),
     onUsualPathNote: vi.fn((id: string, cb: (note: string) => void) => { usualNotes.set(id, cb); return () => { if (usualNotes.get(id) === cb) usualNotes.delete(id) } }),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }

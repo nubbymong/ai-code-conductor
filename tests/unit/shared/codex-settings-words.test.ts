@@ -69,7 +69,7 @@ describe('the known issues of this release', () => {
     expect(issues).toContain('under codex-realms in')
     // The easy way to an account's folder: its log folder is opened from Settings, and config.toml is one up.
     const hooks = issues.split('\n').find((line) => line.startsWith('Hooks in your own Codex settings')) ?? ''
-    expect(hooks).toContain('Settings, General, Debug Logging')
+    expect(hooks).toContain('Settings, General, App log')
     expect(hooks).toContain('one folder up')
     // Tool connections and notify do come along, and AGENTS.md reaches the account: neither is an issue.
     expect(issues).not.toMatch(/MCP servers, hooks and notify/)
@@ -81,10 +81,11 @@ describe('the known issues of this release', () => {
     expect(issues).toContain('Yes, and always allow access')
   })
 
-  it('a tab kept through the update: its mode reads Not known, and a question open then is not raised again (#871)', () => {
+  it('a tab kept through the update: its mode reads Not known, and no issue says a question open then is not raised again (#871)', () => {
     expect(issues).toContain('A Codex session kept through that update also reads Not known for its mode')
-    expect(issues).toContain('A question that was on screen while the app was updated does not raise Needs you again')
-    expect(issues).toContain('look at each tab once after the update')
+    // A question on the screen of a session taken over raises Needs you (attention-screen.test.ts).
+    expect(issues).not.toContain('does not raise Needs you again')
+    expect(issues).not.toContain('look at each tab once after the update')
   })
 
   it('going back to an earlier version', () => {

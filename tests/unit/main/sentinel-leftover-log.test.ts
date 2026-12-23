@@ -23,7 +23,7 @@ vi.mock('electron', () => ({
 const log = vi.hoisted(() => ({ info: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { log.info.push(a.map(String).join(' ')) },
-  logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn(),
+  logWarn: vi.fn(), logError: vi.fn(),
 }))
 
 import { initSentinel } from '../../../src/main/sentinel/index'

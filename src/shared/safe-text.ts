@@ -14,11 +14,9 @@
 // from its content, and the line and paragraph separators (U+2028/2029) let a
 // path fake a second, separate message on its own line.
 //
-// Factored out so the app log gets the same treatment as the terminal: the
-// debug logger escapes CR and LF at its sink and nothing else, so a working
-// directory logged raw put ESC and bidi controls into app.log, where whoever
-// reads the log after an incident sees them rendered (adversarial review,
-// MINOR). One regex, every sink.
+// One regex for every place that shows text: the terminal, the transcript and
+// the app log, whose one cleaner (log-clean.ts) takes this class out of every
+// line.
 //
 // The class is every character a reader cannot see, named by Unicode rather
 // than listed by hand: \p{Cc} (the C0 and C1 controls) and
@@ -51,6 +49,12 @@ export function stripSpoofableText(raw: string, max = 500): string {
   if (clean.length <= max) return clean
   const points = Array.from(clean)
   return points.length <= max ? clean : points.slice(0, max).join('')
+}
+
+/** `raw` with the same characters taken OUT, so a word one of them split is whole again (the app log
+ *  cleans by the word). A line break stays; a tab and the two Unicode separators become a space. */
+export function removeSpoofableText(raw: string): string {
+  return raw.replace(SPOOFABLE, (ch) => (ch === '\n' || ch === '\r' ? ch : ch === '\t' || ch === '\u2028' || ch === '\u2029' ? ' ' : ''))
 }
 
 /** A user-chosen path as a log line names it: the same strip, cut at 300 characters. The one rule for the PTY

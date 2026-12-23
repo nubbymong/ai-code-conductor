@@ -11,7 +11,7 @@ import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
 import { windowsFolderAsRun, windowsPathFolderIsFullyQualified } from '../windows-path-names'
-import { codexShellEnv, CMD_UNSAFE_PATH_RE } from './cli-runner'
+import { codexStartOf } from './codex-start'
 import { CODEX_CONVERSATION_ID_RE, codexFolderIdentity, resolveCodexResume } from './rollout-lookup'
 import { codexHookCommand, codexHookConfigArgs, codexPlainWrapperDir, codexLocalAppData, verifyPlainCodexHookWrapper, CODEX_HOOK_FILE_ENV, CODEX_HOOK_SCRIPT, CODEX_HOOK_STALE_MS, CODEX_HOOK_WRAPPER } from './hooks'
 import { HOOK_MODE_ENV } from '../../session-helper/protocol'
@@ -529,62 +529,40 @@ export const CODEX_OPEN_ELSEWHERE_ENV = 'CCC_CODEX_OPEN_ELSEWHERE'
 /** What the resume picker adds to a conversation it resumes, as a JSON list
  *  (scripts/lib/codex-resume-picker-lib.js resumeWords reads it). */
 export const CODEX_RESUME_WORDS_ENV = 'CCC_CODEX_RESUME_WORDS'
+/** What the resume picker puts before the Codex arguments (codex-start.ts), as a JSON list. */
+export const CODEX_LEAD_ARGS_ENV = 'CCC_CODEX_EXECUTABLE_ARGS'
 export const CODEX_OPEN_ELSEWHERE_MAX = 64
 
 /** A value that must reach cmd.exe exactly as written holds no control character. */
 const hasControl = (s: string): boolean => [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
-/** The shim's path is quoted on the line, but cmd.exe still expands `%` inside
- *  quotes and the npm shim re-reads its own path (`%~dp0`): the characters
- *  refused there are cli-runner's CMD_UNSAFE_PATH_RE (shared with the hook
- *  wrapper's route, P3.10 round 1). */
-/** Arguments go unquoted (none needs quoting): any character cmd.exe gives a
- *  meaning, and any whitespace, is refused. */
-const CMD_UNSAFE_ARG_RE = /["%&^|<>!()\s]/
-/** A drive or a share, never `\x`, `\\?\` or `\\.\` (as cli-runner). */
-const WIN_ABSOLUTE_RE = /^([A-Za-z]:\\|\\\\[^\\?.][^\\]*\\[^\\]+\\)/
-
-/** A .cmd/.bat shim runs through cmd.exe named by ABSOLUTE path -- ComSpec or
- *  SystemRoot as the parent spells them (Windows names are case-insensitive),
- *  never a PATH lookup -- with AutoRun and delayed expansion off, in the `/s`
- *  form: cmd.exe strips exactly the outer pair of quotes and runs
- *  `"<shim>" <args>`, whatever the shim's path holds (spaces, parentheses).
- *  The line goes to node-pty VERBATIM: its per-argument quoting would escape
- *  the inner quotes. Throws when the path or an argument cannot pass through
- *  unchanged. The same line cli-runner's `codexCommandLine` builds for
- *  discovery and sign-in; mirrored by `launchTarget` in
- *  scripts/lib/codex-resume-picker-lib.js. */
-export function codexCmdExeTarget(shim: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>): { cmd: string; commandLine: string } {
-  const shell = codexShellEnv(env, 'win32')
-  const usable = (p: string | undefined): p is string =>
-    typeof p === 'string' && WIN_ABSOLUTE_RE.test(p) && /[\\/]cmd\.exe$/i.test(p) && !CMD_UNSAFE_PATH_RE.test(p) && !hasControl(p)
-  const system32 = shell.SystemRoot ? path.win32.join(shell.SystemRoot, 'System32', 'cmd.exe') : undefined
-  const cmd = usable(shell.ComSpec) ? shell.ComSpec : usable(system32) ? system32 : null
-  if (!cmd) {
-    throw new Error('Cannot start Codex: the Windows folder (SystemRoot) is not set to an absolute path.')
-  }
-  if (!WIN_ABSOLUTE_RE.test(shim) || /[. ]$/.test(shim) || CMD_UNSAFE_PATH_RE.test(shim) || hasControl(shim)
-      || args.some((a) => a === '' || CMD_UNSAFE_ARG_RE.test(a) || hasControl(a))) {
-    throw new Error('Cannot start Codex: its path or launch options contain characters cmd.exe would reinterpret.')
-  }
-  return { cmd, commandLine: `/d /v:off /s /c "${[`"${shim}"`, ...args].join(' ')}"` }
+/** The cmd.exe line of a batch launcher and its network folder rule, in the
+ *  resume list's library (the list also runs them on its own). */
+const cmdExe = require('../../../../scripts/lib/codex-resume-picker-lib.js') as {
+  cmdExeTarget(shim: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>): { file: string; args: string[] } | 'shell' | 'line'
+  inNetworkFolder(folder: string | undefined): boolean
+  NETWORK_FOLDER_REFUSAL: string
 }
 
-/** A folder cmd.exe cannot start in: a share or a device path (two leading
- *  slashes of either kind). The npm launcher is never started there. */
-const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-/** Why a launch through the npm launcher in such a folder is refused (the
- *  resume picker says the same, scripts/lib/codex-resume-picker-lib.js). */
-export const CODEX_NETWORK_FOLDER_REFUSAL = 'Cannot start Codex in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the standalone Codex.'
+/** A .cmd/.bat launcher runs through cmd.exe: the line node-pty takes
+ *  VERBATIM (its per-argument quoting would escape the inner quotes). Throws
+ *  when no cmd.exe can be named, or the path or an argument cannot pass
+ *  through unchanged. */
+export function codexCmdExeTarget(shim: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>): { cmd: string; commandLine: string } {
+  const target = cmdExe.cmdExeTarget(shim, args, env)
+  if (target === 'shell') throw new Error('Cannot start Codex: the Windows folder (SystemRoot) is not set to an absolute path.')
+  if (target === 'line') throw new Error('Cannot start Codex: its path or launch options contain characters cmd.exe would reinterpret.')
+  return { cmd: target.file, commandLine: target.args.join(' ') }
+}
 
-/** Refuses, with the reason, a launch that would start the npm launcher
+/** Why a launch through a batch launcher in a network folder is refused (the
+ *  resume list says the same). */
+export const CODEX_NETWORK_FOLDER_REFUSAL = cmdExe.NETWORK_FOLDER_REFUSAL
+
+/** Refuses, with the reason, a launch that would start a batch launcher
  *  through cmd.exe in a folder cmd.exe cannot start in. */
 function refuseCmdExeNetworkFolder(viaCmdExe: boolean, folder: string | undefined): void {
-  if (viaCmdExe && typeof folder === 'string' && CMD_EXE_NETWORK_FOLDER_RE.test(folder)) throw new Error(CODEX_NETWORK_FOLDER_REFUSAL)
+  if (viaCmdExe && cmdExe.inNetworkFolder(folder)) throw new Error(CODEX_NETWORK_FOLDER_REFUSAL)
 }
-
-/** cmd.exe takes a command line under this many characters (its documented
- *  limit is 8,191 including the terminator). */
-export const CMD_EXE_LINE_MAX = 8_191
 
 /** Set a variable main owns, removing every other spelling of it first: on
  *  Windows names are case-insensitive and a child reads the FIRST match in
@@ -935,7 +913,11 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   const tools = readConductorToolSwitches()
   const conductorOn = tools.master
   const mcpPort = conductorOn ? getConductorMcpPort() : 0
-  const viaCmdExe = win32 && /\.(cmd|bat)$/i.test(executable)
+  // #876 (codex-start.ts): only another batch file goes through cmd.exe. The hook
+  // command goes by what was found (`launcher`): the one the user has reviewed.
+  const start = codexStartOf(executable, launch.env, () => resolveNodeExe({ env: launch.env, platform: process.platform }))
+  const launcher = win32 && /\.(cmd|bat)$/i.test(executable)
+  const viaCmdExe = win32 && /\.(cmd|bat)$/i.test(start.file)
   if (mcpPort > 0) {
     // cccSessionId is the ONLY query param, so the URL stays free of `&` — a
     // second param would be a cmd.exe command separator on the win32 .cmd-shim
@@ -960,6 +942,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   // Built on the REALM's environment; nothing set below names a realm or a
   // credential, so CODEX_HOME stays the one the launch set.
   const env: Record<string, string> = { ...launch.env }
+  if (start.nodePath !== undefined) setOwned(env, 'NODE_PATH', start.nodePath, win32)
   setOwned(env, 'CLAUDE_MULTI_SESSION_ID', opts.sessionId, win32)
   // 2.1.3-beta.18 (ADR-030 S12): the hook mode's variables come only from the
   // session helper, on the launch a holder runs for this session (its
@@ -1005,9 +988,9 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     let resDir: string | null = null
     try { resDir = getResourcesDirectory() || null } catch { resDir = null }
     const scriptsDir = resDir ? path.join(resDir, 'scripts') : null
-    let command = scriptsDir ? codexHookCommand(scriptsDir, process.platform, viaCmdExe) : null
+    let command = scriptsDir ? codexHookCommand(scriptsDir, process.platform, launcher) : null
     let target = scriptsDir ? path.join(scriptsDir, win32 ? CODEX_HOOK_WRAPPER : CODEX_HOOK_SCRIPT) : null
-    if (!command && win32 && viaCmdExe && resDir && scriptsDir) {
+    if (!command && launcher && resDir && scriptsDir) {
       const plainDir = codexPlainWrapperDir(codexLocalAppData(), resDir)
       if (plainDir && verifyPlainCodexHookWrapper(scriptsDir, plainDir)) {
         command = codexHookCommand(plainDir, 'win32', true)
@@ -1116,7 +1099,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
       const target = codexCmdExeTarget(executable, args, env)
       return { cmd: target.cmd, args: [], commandLine: target.commandLine, env, resumeId: resumed.resumeId, cwd, resumeCwdMismatch, resumePath, hooksInstalled }
     }
-    return { cmd: executable, args, env, resumeId: resumed.resumeId, cwd, resumeCwdMismatch, resumePath, hooksInstalled }
+    return { cmd: start.file, args: [...start.args, ...args], env, resumeId: resumed.resumeId, cwd, resumeCwdMismatch, resumePath, hooksInstalled }
   }
 
   // Picker swap: when useResumePicker is true and the picker script is
@@ -1136,18 +1119,21 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
     const nodeExe = pickerScript ? pickerNodeFor(env, process.platform) : null
     if (pickerScript && !nodeExe) logInfo(`[codex-spawn] ${opts.sessionId}: ${CODEX_RESUME_LIST_SKIPPED_NO_NODE}`)
     if (pickerScript && nodeExe) {
-      // The picker starts the same proven executable (never its own lookup),
-      // through cmd.exe under the same rules; refuse here what it would. Its
-      // line may resume a conversation (`resume <id>` before the flags). The
-      // picker itself (node) starts in any folder; where it would start the
-      // npm launcher in a network folder, it refuses that with the reason.
+      // The picker starts the same proven executable as this launch would
+      // (never its own lookup), through cmd.exe under the same rules, and
+      // refused here where it would be. Its line may resume a conversation
+      // (`resume <id>` before the flags). The picker itself (node) starts in
+      // any folder; where it would start a batch launcher in a network folder,
+      // it refuses that with the reason.
       if (viaCmdExe) codexCmdExeTarget(executable, ['resume', '00000000-0000-0000-0000-000000000000', ...resumeRights, ...flags], env)
       const pickerEnv = { ...env }
       // #852: what the picker adds to a conversation it resumes; a new one it
       // starts gets `flags` alone. Never one this app inherited.
       dropVariable(pickerEnv, CODEX_RESUME_WORDS_ENV, win32)
       if (resumeRights.length > 0) setOwned(pickerEnv, CODEX_RESUME_WORDS_ENV, JSON.stringify(resumeRights), win32)
-      setOwned(pickerEnv, 'CCC_CODEX_EXECUTABLE', executable, win32)
+      setOwned(pickerEnv, 'CCC_CODEX_EXECUTABLE', start.file, win32)
+      dropVariable(pickerEnv, CODEX_LEAD_ARGS_ENV, win32)
+      if (start.args.length > 0) setOwned(pickerEnv, CODEX_LEAD_ARGS_ENV, JSON.stringify(start.args), win32)
       // P3.5 (rows 32, 38): where the picker records each decision it makes,
       // so the status line and the tab follow what the session runs: a file
       // in a folder of its own, made for this launch with an unguessable
@@ -1205,8 +1191,8 @@ function buildCodexSpawnCommand(opts: SpawnOptions, part: CodexSpawnPart, sandbo
   // so does a question the Windows command line would not keep as one
   // argument (askArgvSurvives).
   if (askQuestionForArgv(opts.askPrompt)) {
-    const args = [...flags, '--', opts.askPrompt]
-    if (askArgvSurvives(executable, args, win32)) return { cmd: executable, args, env, hooksInstalled, askPromptOnArgv: true }
+    const args = [...start.args, ...flags, '--', opts.askPrompt]
+    if (askArgvSurvives(start.file, args, win32)) return { cmd: start.file, args, env, hooksInstalled, askPromptOnArgv: true }
   }
-  return { cmd: executable, args: flags, env, hooksInstalled }
+  return { cmd: start.file, args: [...start.args, ...flags], env, hooksInstalled }
 }

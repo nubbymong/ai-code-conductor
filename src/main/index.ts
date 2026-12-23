@@ -1,10 +1,10 @@
 // 2.1.3-beta.34 (freeze tracking): first, so every module loaded after it has
 // its program starts, sync file calls and JSON work timed (main-thread-timing.ts).
 import './main-thread-timing-install'
-import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor, screen } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
+import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
@@ -60,9 +60,8 @@ import { refreshWindowsPath } from './windows-path-refresh'
 import { providerProbeRefusal } from './provider-launch-gate'
 import { providerUseWithoutLease } from './provider-in-use'
 import { registerDebugHandlers, registerAccountLogFolderHandlers } from './ipc/debug-handlers'
-import { disableDebugMode } from './debug-capture'
 import { registerUpdateHandlers } from './ipc/update-handlers'
-import { adoptRenamedRepoIfLive, getUpdateChannel } from './github-update'
+import { adoptRenamedRepoIfLive } from './github-update'
 import { installClientCertificatePolicy } from './client-certificate'
 import { focusExistingWindow } from './second-instance'
 import { askRelaunch, endSessionsForClose, relaunchOnce, relaunchOptions, relaunchWanted, SESSION_CAP_MS, windowHiddenForClose, windowMade } from './close-sessions'
@@ -144,7 +143,7 @@ import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, w
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
-import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
+import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep, noteDisplayChange, noteDisplayAfterInput } from './freeze-record'
 import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
 import { createProcessKeeper, createWindowTimeKeeper, windowStateOf, workerNamesByPid } from './hourly-processes'
 import { readPoolWatch } from './poolwatch-read'
@@ -175,6 +174,8 @@ import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
+import { createWindowHome, canPlaceWindows, type WindowHome, type HomeScreen, type HomeWindow } from './window-home'
+import { registerWindowSettledHandler } from './ipc/window-settled-handlers'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
 import { resolveConductorMcpPort } from '../shared/mcp-ports'
 import { IPC } from '../shared/ipc-channels'
@@ -183,7 +184,7 @@ import { CSP_POLICY } from '../shared/csp-policy'
 import { PROVIDER_IDS } from '../shared/providers/ids'
 
 import { migrateRegistryKeys } from './registry'
-import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, setVerboseBaseline, getLogDir } from './debug-logger'
+import { installGlobalErrorHandlers, logInfo, logWarn, logError, closeDebugLogger, getLogDir, writeLogNow } from './debug-logger'
 import { createCloseCoordinator, onAllWindowsClosed } from './window-close-coordinator'
 import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 
@@ -355,6 +356,8 @@ function registerMainWindowIpc(): void {
     }
   })
   ipcMain.handle('window:isMaximized', () => mainWindow?.isMaximized() ?? false)
+  // #848: the window asks whether its size has settled (window-home.ts).
+  registerWindowSettledHandler(() => mainWindow, () => windowHome)
 
   ipcMain.handle('dialog:openFolder', async () => {
     if (!mainWindow) return null
@@ -450,6 +453,9 @@ function trackWindowTime(win: BrowserWindow): void {
   note()
 }
 
+/** The window's own screen (#848, window-home.ts): one for each window made. */
+let windowHome: WindowHome | null = null
+
 function createWindow(): void {
   const state = clampToVisibleDisplay(loadWindowState())
 
@@ -487,6 +493,18 @@ function createWindow(): void {
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
   trackWindowTime(mainWindow)
+  // #848: the window remembers its own screen, comes back to it once after the screens were off or unplugged, and says
+  // when its size has settled.
+  windowHome = createWindowHome({
+    window: mainWindow as unknown as HomeWindow,
+    screen: screen as unknown as HomeScreen,
+    power: powerMonitor,
+    clock: { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) },
+    places: canPlaceWindows(process.platform, process.env, app.commandLine.getSwitchValue('ozone-platform')),
+    willResizeIsUsers: process.platform !== 'darwin',
+    record: { changeStarted: () => noteDisplayChange('started'), changeSettled: () => noteDisplayChange('settled'), displayAfterInput: noteDisplayAfterInput },
+    log: logInfo,
+  })
   // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
   // rule says so (cards-note.ts); the window sends nothing for it.
   lookWhenFront(mainWindow)
@@ -521,7 +539,7 @@ function createWindow(): void {
   mainWindow.webContents.on('did-finish-load', () => noteAppPageLoaded())
 
   mainWindow.on('close', (e) => {
-    if (mainWindow) saveWindowStateFor(mainWindow)
+    if (mainWindow) saveWindowStateFor(mainWindow, windowHome?.awayHome())
     // Ask-before-close lives in the coordinator, shared with before-quit so
     // Cmd+Q on macOS gets the same dialog BEFORE any teardown (rc.14 review F2).
     closeCoordinator.onWindowClose(() => e.preventDefault())
@@ -976,7 +994,7 @@ if (!gotTheLock) {
     // Ahead of initLogging + the register*() run below on purpose: nothing
     // between here and there may throw and skip the first-run wipe prompt.
     registerLogsWipeHandlers(getWindow)
-    registerDebugHandlers()
+    registerDebugHandlers(getWindow)
     // WP2 PR 4, P4.4 (row 56): each account's own log folders, keyed by
     // account id and folder kind; the folders come from the accounts service.
     registerAccountLogFolderHandlers(getWindow, async () => (await getAccountsService()?.accountFolders()) ?? null)
@@ -999,7 +1017,6 @@ if (!gotTheLock) {
     void refreshModelRegistry().then((changed) => { if (changed) sentinelModelDataChanged() })
     // Sentinel (spec 2026-06-11): optional service; OFF = no init, dot hidden, zero impact.
     // Its state channel is registered either way and answers null while off.
-    // readConfig('settings') is available here (getUpdateChannel reads the same file for the beta-channel check below).
     startSentinel(isSentinelEnabled(readConfig<{ sentinelEnabled?: boolean }>('settings')?.sentinelEnabled), getResourcesDirectory())
     registerConfigHandlers({
       // #266 MAJOR-2: unticking the watchdog must tear down RUNNING watchers.
@@ -1048,18 +1065,6 @@ if (!gotTheLock) {
     // and the architecture it runs as. The release install job reads this
     // line from app.log on the Windows on Arm runner, and a field log shows it.
     try { logInfo(`[boot] AI Code Conductor ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
-    // Beta builds default to verbose logging (lightweight async DEBUG lines ->
-    // app.log) so field issues are captured. NEVER on stable. This enables only
-    // the verbose level, NOT the per-event hot-path TRACE logs and NOT the heavy
-    // per-PTY debug capture (debugMode) -- so it's perf-neutral. Sticky baseline:
-    // toggling debug mode off later won't silence it on beta. The channel is the
-    // one the updater uses (getUpdateChannel), so a beta build with no saved
-    // choice logs verbosely from its first run. Unreadable
-    // settings are not a skip: getUpdateChannel then answers with the build's
-    // own channel. The try only keeps start-up going if something else throws.
-    try {
-      if (getUpdateChannel() === 'beta') { setVerboseBaseline(true); logInfo('[boot] verbose logging enabled (beta channel)') }
-    } catch { /* start-up goes on without the verbose baseline */ }
     registerAccountProfilesHandlers(getWindow)
     // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
     registerAccountsHandlers(getWindow)
@@ -1489,7 +1494,7 @@ if (!gotTheLock) {
       reportUserWaitFlag((m) => logInfo(m))
       // The quit guard's one line, written at once (by then app.log's stream is closed, and the
       // process ends right after it).
-      const quitLog = (m: string): void => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } }
+      const quitLog = (m: string): void => { writeLogNow('INFO', m) }
       startFreezeWatchdog({
         version: runningVersion,
         logDir: getLogDir(),
@@ -1876,7 +1881,6 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     stopLoopStallMonitor()
     stopUpdateWatcher()
     stopUpdateServer()
-    disableDebugMode()
     // No browser start begins from here on: the boot's timers can still fire, and a
     // start after the end below would start a browser nothing ends.
     refuseVisionStartsAtQuit()

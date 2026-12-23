@@ -73,7 +73,7 @@ vi.mock('../../../src/main/question-watch', async (importOriginal) => {
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   const keep = (...args: unknown[]): void => { h.logs.push(args.map(String).join(' ')) }
-  return { ...real, logInfo: keep, logWarn: keep, logError: keep, logDebug: () => {} }
+  return { ...real, logInfo: keep, logWarn: keep, logError: keep }
 })
 // The setup screen's CLI terminal (not a tab): what it is given. The rest as the unit setup's own stand-in.
 vi.mock('../../../src/main/ipc/setup-handlers', async () => {

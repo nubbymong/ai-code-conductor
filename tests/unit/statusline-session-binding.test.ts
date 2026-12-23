@@ -46,7 +46,7 @@ vi.mock('../../src/main/sentinel/index', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/sentinel/index')>()),
   sentinelObserve: () => {},
 }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (...a: unknown[]) => { h.warned.push(a.map(String).join(' ')) }, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (...a: unknown[]) => { h.warned.push(a.map(String).join(' ')) }, logError: () => {} }))
 
 const watcher = {
   ...(await import('../../src/main/session-signals/status-file')),

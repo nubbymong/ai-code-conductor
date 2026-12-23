@@ -94,7 +94,6 @@ vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatch
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
 vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePicker: () => false }))
 
 const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise<unknown>(() => {}))
@@ -113,7 +112,6 @@ const spawn = vi.fn((_id: string, _opts: Record<string, unknown>) => new Promise
     tabsRestored: vi.fn(),
     tabsComingBack: vi.fn(),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }

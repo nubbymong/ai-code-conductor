@@ -157,7 +157,6 @@ vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = { show: () => {} }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
-vi.mock('../../../src/renderer/utils/inputDiagnostics', () => ({ installInputDiagnostics: () => () => {}, describeBytes: () => '' }))
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))
 vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useStatuslineSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
@@ -180,7 +179,6 @@ const shownTold: Array<{ id: string; spawnsBefore: number }> = []
     onData: vi.fn(() => () => {}),
     onExit: vi.fn(() => () => {}),
   },
-  inputDebug: { enabled: vi.fn(async () => false), log: vi.fn() },
   clipboard: { readText: vi.fn(async () => '') },
   ssh: { onSessionInfo: vi.fn(() => () => {}), onFlowState: vi.fn(() => () => {}) },
 }
@@ -574,7 +572,7 @@ describe('a Restart while another pane is in front of the terminal starts at onc
     const { readFileSync } = await import('fs')
     const { join } = await import('path')
     const app = readFileSync(join(process.cwd(), 'src/renderer/App.tsx'), 'utf8')
-    expect(app).toContain("const mainStartsBehind = altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true")
+    expect(app).toContain("const mainStartsBehind = sizeWaits[session.id] === true && (startNow[session.id] === true || (altPaneShowing && !isShowingPartner))")
     expect(app).toContain("const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true")
     expect(app).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
     expect(app).toContain('style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}')

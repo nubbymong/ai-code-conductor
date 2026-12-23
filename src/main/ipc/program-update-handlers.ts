@@ -38,6 +38,7 @@ import { appWindowSender } from './trusted-sender'
 import { runLocalUpdate } from '../program-update'
 import { runsThroughRemoteHelper, updateRemoteProgram } from '../remote-helper'
 import { logInfo, logWarn } from '../debug-logger'
+import { cleanLogText } from '../log-clean'
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
 /** The first read, a little after start-up, and how often it is read again. */
@@ -150,7 +151,7 @@ export class ProgramUpdates {
     }
     logInfo(`[program-update] install step of ${p.displayName} to ${version} on this computer`)
     const r = await (this.d.runLocal ?? runLocalUpdate)(argv, this.d.platform)
-    if (!r.ok) { logWarn(`[program-update] the install step of ${p.displayName} failed (${r.reason}): ${r.line}`); return r }
+    if (!r.ok) { logWarn(`[program-update] the install step of ${p.displayName} failed (${r.reason}): ${cleanLogText(r.line, 200)}`); return r }
     // A launch runs only the executable discovery proved: prove the new one.
     try {
       const again = await svc.checkAgain(providerId)

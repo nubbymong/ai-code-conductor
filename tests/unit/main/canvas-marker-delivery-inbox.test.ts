@@ -22,7 +22,7 @@
 //    round 1, review MINOR).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const delivery = await import('../../../src/main/canvas/canvas-marker-delivery')
 const inboxMod = await import('../../../src/main/canvas/decision-inbox')

@@ -12,6 +12,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { createReadFailureLatch, loadConfigLatched, saveConfigLatched, mergeById } from './persist-latch'
 import { logInfo, logWarn, logError } from './debug-logger'
+import { optionNames } from './log-clean'
 import { LEGACY_PIN_NOT_USED } from '../shared/legacy-version'
 import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders, inactiveAccountRefusal, launchRefusalText, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
 import { withProfileHome } from './pty-manager'
@@ -520,8 +521,8 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   }
 
   activeProcesses.set(agent.id, child)
-  logInfo(`[cloud-agent] Dispatched agent ${agent.id} (${agent.name}) pid=${child.pid} profile=${resolvedProfileId ?? '(default/global)'} account=${accountEmail ?? '(none)'}`)
-  logInfo(`[cloud-agent] Started: ${start.file} ${start.args.join(' ')}`)
+  logInfo(`[cloud-agent] Dispatched agent ${agent.id} (${agent.name}) pid=${child.pid} profile=${resolvedProfileId ?? '(default/global)'}`)
+  logInfo(`[cloud-agent] Started: ${start.file} ${optionNames(start.args)}`)
   logInfo(`[cloud-agent] CWD: ${params.projectPath}, prompt length: ${params.description.length}`)
 
   const cleanupTmpFile = (): void => cleanupTmpFileFor(tmpFile)

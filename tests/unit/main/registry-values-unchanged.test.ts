@@ -23,7 +23,7 @@ vi.mock('child_process', () => ({
   },
 }))
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { readRegistry, writeRegistry, migrateRegistryKeys } = await import('../../../src/main/registry')
 const { logWarn } = await import('../../../src/main/debug-logger')

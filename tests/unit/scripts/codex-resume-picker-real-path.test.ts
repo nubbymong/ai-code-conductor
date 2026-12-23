@@ -12,12 +12,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'fs'
 import { join, dirname, basename } from 'path'
 import { tmpdir } from 'os'
 
-type Listed = { id: string; cwd: string; sourceCwd: string; mtime: number; label: string }
+type Listed = { id: string; cwd: string; sourceCwd: string; lastUsed: number; label: string }
 type Worktree = { path: string; branch: string | null; isMain: boolean }
 // Helper module is plain Node.js (CommonJS); use require() to import.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
-  walkRollouts: (home: string, maxDays: number, where: string | Worktree[], platform?: string) => Listed[]
   walkRolloutsAsync: (home: string, maxDays: number, where: string | Worktree[], platform?: string, deps?: { realpath?: (p: string) => Promise<string>; waitMs?: number }) => Promise<Listed[]>
   realPathLookup: (deps?: { realpath?: (p: string) => Promise<string>; waitMs?: number }) => (p: string) => Promise<string | null>
   realPathDriveOf: (p: string) => string
@@ -70,9 +69,9 @@ describe('a conversation recorded under the real folder, the session is in the l
     expect(out[0]).toMatchObject({ cwd: REAL, sourceCwd: LINK })
   })
 
-  it('is not offered by the walk that compares the spelling alone (as before)', () => {
+  it('is not offered when the disk gives no real path: the spelling alone does not match', async () => {
     put(1, REAL)
-    expect(lib.walkRollouts(home, 30, LINK)).toEqual([])
+    expect(await lib.walkRolloutsAsync(home, 30, LINK, undefined, { realpath: fakeReal({}) })).toEqual([])
   })
 })
 
@@ -283,23 +282,21 @@ describe('what the lookup asks the disk', () => {
   })
 })
 
-describe('what is listed is what the spelling walk lists', () => {
-  it('the same conversations in the same order, when every folder is spelled alike', async () => {
+describe('what is listed when every folder is spelled alike', () => {
+  it('the same conversations in the same order, with no disk asked', async () => {
     put(1, LINK, 30)
     put(2, LINK, 10)
     put(3, OTHER, 20)
     put(4, LINK, 20)
-    const sync = lib.walkRollouts(home, 30, LINK)
-    const async_ = await lib.walkRolloutsAsync(home, 30, LINK, undefined, { realpath: fakeReal(ALL_ONE_FOLDER) })
-    expect(async_).toEqual(sync)
-    expect(sync.map((c) => c.id)).toEqual([idOf(2), idOf(4), idOf(1)])
+    const out = await lib.walkRolloutsAsync(home, 30, LINK, undefined, { realpath: fakeReal({}) })
+    expect(out.map((c) => c.id)).toEqual([idOf(2), idOf(4), idOf(1)])
   })
 
   it('at most twenty, newest first', async () => {
     for (let n = 1; n <= 25; n++) put(n, LINK, n)
     const out = await lib.walkRolloutsAsync(home, 30, LINK, undefined, { realpath: fakeReal(ALL_ONE_FOLDER) })
     expect(out).toHaveLength(20)
-    expect(out.map((c) => c.id)).toEqual(lib.walkRollouts(home, 30, LINK).map((c) => c.id))
+    expect(out.map((c) => c.id)).toEqual(Array.from({ length: 20 }, (_, i) => idOf(i + 1)))
     expect(out[0].id).toBe(idOf(1))
   })
 

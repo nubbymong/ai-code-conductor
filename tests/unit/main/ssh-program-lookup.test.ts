@@ -83,7 +83,7 @@ vi.mock('../../../src/main/bundled-conpty', async (importOriginal) => ({
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   const capture = (...args: unknown[]) => { h.logs.push(args.map(String).join(' ')) }
-  return { ...real, logDebug: capture, logTrace: capture, logInfo: capture, logWarn: capture, logError: capture }
+  return { ...real, logInfo: capture, logWarn: capture, logError: capture }
 })
 
 const findOnWindowsPath = vi.hoisted(() => vi.fn())

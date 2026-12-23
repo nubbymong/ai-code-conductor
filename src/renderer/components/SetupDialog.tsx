@@ -913,7 +913,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               Data Directory
             </label>
             <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
-              Internal app data: session configs, logs, debug captures
+              Internal app data: session configs and logs
             </p>
             <div className="flex gap-2">
               <input

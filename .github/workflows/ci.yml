@@ -20,6 +20,7 @@ on:
   # remote-helper-e2e when the dispatch names them (probe_p19, probe_p21,
   # snap_e2e, remote_helper_e2e; snap_e2e_paste adds the Snap spec's clipboard
   # paste part to snap-e2e), paste-e2e when paste_e2e names its part,
+  # terminal-memory and window-screen when terminal_memory is set (2.1.3-beta.43, lane MEM43),
   # remote-host-facts and remote-host-facts-linux when remote_host_facts is
   # set (plan 2.1.3-beta.30, step L7.1), and remote-host-facts-macos with them
   # (2.1.3-beta.42, lane REACH41, PR 1), vision-browser-probe when
@@ -145,6 +146,13 @@ on:
       # escape-stall-stress job). Off unless a dispatch sets it.
       escape_stall_stress:
         description: 'Run the Escape stall stress experiment (escape-stall-stress, lane SD38) on windows-2025 and windows-11-arm, each on a quiet and a busy desktop: the built app started again and again with launchIsolatedApp, its Escape presses counted in two interleaved arms (as-is, and Chromium native window occlusion off for that start), with the stall readings of each; the counts are printed in each job summary and uploaded'
+        type: boolean
+        required: false
+        default: false
+      # 2.1.3-beta.43, lane MEM43 (issue 848): the window's memory checks (the
+      # terminal-memory and window-screen jobs). Off unless a dispatch sets it.
+      terminal_memory:
+        description: 'Run the checks of issue 848 on windows-2025 and macos-15, with the built app: terminal-memory (full terminals widened and narrowed ten times; the typed-array bytes the window holds are judged) and window-screen (the order of the events a change of screen sends, and the window coming back to its own screen); every reading is uploaded'
         type: boolean
         required: false
         default: false
@@ -1805,6 +1813,34 @@ jobs:
         if: ${{ !cancelled() }}
         run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
 
+      # 2.1.3-beta.43 (#876): with this leg's Codex, installed by npm, a session
+      # the app launches runs through the session helper's holder and a tool of
+      # the app answers it through the holder's relay
+      # (tests/integration/codex-npm-kept.test.ts). Windows only: the launcher
+      # it is about is npm's codex.cmd. The helper is built from this commit. These
+      # steps come after the leg's own checks, so a failure here hides none of
+      # them, and check the runner's own home again after their run.
+      - name: Build the session helper for the held npm Codex check
+        id: kept_helper
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.cli == 'pinned' }}
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin aicc-helper
+
+      - name: "The real Codex from npm, held by the session helper: the app's tools go through the relay"
+        if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
+        env:
+          CCC_CODEX_NPM_KEPT_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_NPM_KEPT_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_NPM_KEPT_HELPER: helper/target/debug/aicc-helper.exe
+        run: npx vitest run tests/integration/codex-npm-kept.test.ts
+
+      - name: The held npm Codex check did not touch the runner's own Codex home
+        if: ${{ !cancelled() && steps.kept_helper.outcome == 'success' }}
+        run: node tests/integration/codex-conformance-ci.mjs own-home check "${{ runner.temp }}/own-codex-home.txt"
+
       # 2.1.3-beta.42 (#854): the app leaves a right click to a Codex that acts
       # on the press itself (src/renderer/utils/terminalInput.ts). What it says
       # Codex does is proven here: select a word, press the right button, and
@@ -2239,14 +2275,17 @@ jobs:
   # of 90 s each and a close hook of 60 s: 6.5 min) makes the checks 208.5, so 254, 286 and 301 (45 + 208.5 = 253.5, rounded up;
   # 45 + 3.5 + 29 + 208.5 = 286; 45 + 46.8 + 208.5 = 300.3, rounded up). The tab toast spec's seventh test (2.1.3-beta.43, #880:
   # a broadcast one tab missed, bound 60 s: 1 min) makes the checks 209.5, so 255, 287 and 302 (45 + 209.5 = 254.5, rounded up;
-  # 45 + 3.5 + 29 + 209.5 = 287; 45 + 46.8 + 209.5 = 301.3, rounded up).
+  # 45 + 3.5 + 29 + 209.5 = 287; 45 + 46.8 + 209.5 = 301.3, rounded up). The window motion spec's second test (2.1.3-beta.43,
+  # #860: it waits for a quiet tab's working chip to go, which now takes 65 s, so its bound is 270 s, where it was 180: 1.5 min)
+  # makes the checks 211, so 256, 289 and 303 (45 + 211 = 256; 45 + 3.5 + 29 + 211 = 288.5, rounded up; 45 + 46.8 + 211 = 302.8,
+  # rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 302 || inputs.snap_e2e_paste == 'probe' && 287 || 255 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 303 || inputs.snap_e2e_paste == 'probe' && 289 || 256 }}
     permissions:
       contents: read
     strategy:
@@ -2941,6 +2980,114 @@ jobs:
           path: |
             ${{ runner.temp }}/snap-e2e
             test-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The window's memory after a terminal is widened and narrowed (2.1.3-beta.43,
+  # lane MEM43, issue 848). The built app with three plain terminals, each filled
+  # past what it keeps; the typed-array bytes of the window
+  # (Runtime.getHeapUsage's backingStorageSize, after two forced collections) are
+  # read settled at the narrow width, after one round of wide and narrow, and
+  # after ten. It fails where the window holds more than 15 per cent of what the
+  # old wide lines would take (tests/e2e/terminal-memory.spec.ts says how; the
+  # guard every run has is tests/unit/renderer/terminal-line-storage.test.ts).
+  #
+  # It runs ONLY on a dispatch that names it (`terminal_memory`), never on a pull
+  # request or a push: not one of the checks a PR waits for, not in release.yml
+  # and not read by scripts/release-gate.mjs. It only reads: no secret, read-only
+  # permissions, the actions pinned by commit. Plain terminals need no session
+  # helper, so nothing is built in Rust. Playwright runs with retries off, and a
+  # retried or flaky test fails the job. The readings are uploaded as
+  # terminal-memory-<os>. The job timeout: about 10 minutes of install, native
+  # rebuild and build, then the one spec (its own bounds: 21 minutes at most).
+  # tests/unit/scripts/terminal-memory-job.test.ts reads it.
+  terminal-memory:
+    if: github.event_name == 'workflow_dispatch' && inputs.terminal_memory == true
+    name: Terminal memory (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        if: runner.os == 'macOS'
+        run: pip install setuptools
+
+      # A screen as wide as the wide width: the runner's own is 1024x768.
+      - name: Set the screen to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($bounds.Width) x $($bounds.Height)"
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) { throw "the screen is $($bounds.Width) x $($bounds.Height), not 1920 x 1080" }
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      # As the macOS Test job does: node-pty and better-sqlite3 built for
+      # Electron. Windows uses their prebuilt binaries as they are.
+      - name: Rebuild native modules
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Run the terminal memory check
+        shell: bash
+        env:
+          MEMORY_E2E_OUT: ${{ runner.temp }}/terminal-memory
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/terminal-memory/playwright-report.json
+        run: npx playwright test tests/e2e/terminal-memory.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/terminal-memory/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: terminal-memory-${{ matrix.os }}
+          path: ${{ runner.temp }}/terminal-memory
           if-no-files-found: warn
           retention-days: 30
 
@@ -8577,3 +8724,98 @@ jobs:
 
       - name: Print the PR's numbers - fails only if pty-manager.ts grows past its cap
         run: node scripts/ci/pr-numbers.mjs
+
+  # 2.1.3-beta.43, lane MEM43 (#848), pull request 3: the window's own screen,
+  # in the built app. It changes the screen's resolution on the Windows runner
+  # (and moves the pointer), so the spec runs only here: it skips itself unless
+  # WINDOW_SCREEN_CI is set. It only reads the repository. It is none of the
+  # required checks and no other job needs it.
+  window-screen:
+    if: github.event_name == 'workflow_dispatch' && inputs.terminal_memory == true
+    name: Window screen (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        if: runner.os == 'macOS'
+        run: pip install setuptools
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Rebuild native modules
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Build the app
+        run: npm run build
+
+      # The runner's screen starts at a size the check knows; a runner that
+      # cannot be set to it fails here, not in a reading.
+      - name: Set the screen to 1920 x 1080
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms
+          $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Output "screen: $($size.Width) x $($size.Height)"
+          if ($size.Width -ne 1920 -or $size.Height -ne 1080) { exit 1 }
+
+      - name: Run the window screen check
+        shell: bash
+        env:
+          WINDOW_SCREEN_CI: '1'
+          WINDOW_SCREEN_OUT: ${{ runner.temp }}/window-screen
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/window-screen/playwright-report.json
+        run: npx playwright test tests/e2e/window-screen.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/window-screen/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: window-screen-${{ matrix.os }}
+          path: ${{ runner.temp }}/window-screen
+          if-no-files-found: warn
+          retention-days: 14

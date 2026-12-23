@@ -78,6 +78,7 @@ import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvid
 import { getGateway } from '../hooks'
 import { removeLocalSessionSettings, removeLocalSessionMcpConfig, removeLocalSessionStatusUrl, getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl } from '../hooks/per-session-settings'
 import { forgetSessionTokenFiles, giveBackSessionTokenFiles } from '../hooks/session-token-files'
+import { removeStatusFile, showKeptStatus } from '../session-signals/status-file'
 import { logInfo, logError, logWarn } from '../debug-logger'
 import { readConfig } from '../config-manager'
 import { resolveCwd } from '../path-utils'
@@ -96,6 +97,7 @@ import { forgetCodexSessionGuidance } from '../canvas/codex-guidance'
 import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
+import { watchKeptScreen } from '../question-watch'
 import { getSessionMeta } from '../session-registry'
 import { accountOf, awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
@@ -516,9 +518,13 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // now, not at the blanks' ten minutes. A
   // start's mark of having gone without its files is kept: its tab says so.
   giveBackSessionTokenFiles(b.sessionId)
+  // #871: it may stand at a question no event of this run will tell of: its screen is read for one.
+  watchKeptScreen(b.sessionId)
   // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
   logInfo(`[pty] ${b.sessionId}: took over the session ${taken.afterCrash ? 'the last run held when it did not quit' : 'the last update kept running'}, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
+  // #877: its card as it was, with no click and no new status; nothing once this process is no longer the tab's own.
+  void showKeptStatus(b.sessionId, b.win, () => isCurrentProcess(b.sessionId, proc))
   return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
 }
 
@@ -1044,9 +1050,9 @@ export function describeLaunch(sessionId: string): KeptLaunchFacts {
 /**
  * What a kept session left on disk, removed once it is no longer kept (S16
  * step 4): the next start ended it, the update did not start, or a quit or a
- * new start of its tab came first. Its three per-session files, as its exit
- * would have removed them, and its hook folder, which its provider removes
- * only from its own hook root. And its resume list's pick
+ * new start of its tab came first. Its three per-session files and its status
+ * file (#877), as its exit would have removed them, and its hook folder, which
+ * its provider removes only from its own hook root. And its resume list's pick
  * folder, which its provider removes only while it is still the one made.
  * It gives back no token files set aside: its tab's start shares the session's
  * id and may be going on as a fresh launch.
@@ -1055,6 +1061,7 @@ export function removeKeptLaunchFiles(kept: KeptLaunch): void {
   removeLocalSessionSettings(kept.sessionId)
   removeLocalSessionMcpConfig(kept.sessionId)
   removeLocalSessionStatusUrl(kept.sessionId)
+  removeStatusFile(kept.sessionId)
   if (kept.hookFolder) {
     try { tryGetProvider(kept.provider)?.removeSessionHookFolder?.(kept.hookFolder) } catch (err) { logWarn(`[pty] ${kept.sessionId}: the hook folder an update kept could not be removed: ${(err as Error)?.message ?? err}`) }
   }

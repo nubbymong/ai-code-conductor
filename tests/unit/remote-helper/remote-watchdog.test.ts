@@ -26,7 +26,7 @@ const H = vi.hoisted(() => ({ logs: [] as string[] }))
 // The Watchdog is on (Settings, Session Watchdog), as on the host line.
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({ watchdog: { enabled: true } }) }))
 vi.mock('../../../src/main/debug-logger', () => ({
-  logInfo: (m: string) => { H.logs.push(m) }, logWarn: (m: string) => { H.logs.push(m) }, logError: (m: string) => { H.logs.push(m) }, logDebug: () => {},
+  logInfo: (m: string) => { H.logs.push(m) }, logWarn: (m: string) => { H.logs.push(m) }, logError: (m: string) => { H.logs.push(m) },
 }))
 vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => () => {} }))
 

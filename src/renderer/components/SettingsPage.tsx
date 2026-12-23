@@ -200,25 +200,10 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
     if (initialTab) setActiveTab(initialTab)
     setRevealLogs(initialSection === 'logs' && tabRequest ? tabRequest : 0)
   }, [tabRequest])
-  useEffect(() => {
-    window.electronAPI.debug.isEnabled().then(debugEnabled => {
-      if (debugEnabled !== settings.debugMode) {
-        updateSettings({ debugMode: debugEnabled })
-      }
-    })
-  }, [])
-
   const save = async (updates: Partial<typeof settings>) => {
     // Await the IPC write so any read-after-write (e.g. the main process
     // re-reading settings for an update check) sees the new value.
     await updateSettings(updates)
-    if ('debugMode' in updates) {
-      if (updates.debugMode) {
-        await window.electronAPI.debug.enable()
-      } else {
-        await window.electronAPI.debug.disable()
-      }
-    }
   }
 
   const openDebugFolder = async () => {
@@ -641,27 +626,12 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 </p>
               </Section>
 
-              <Section title="Debug Logging" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-                <Field label="Verbose Logging">
-                  <div className="flex items-center gap-3">
-                    <Toggle
-                      on={settings.debugMode}
-                      onClick={() => save({ debugMode: !settings.debugMode })}
-                      label="Verbose Logging"
-                    />
-                    <span className={`text-xs font-medium ${settings.debugMode ? 'text-blue' : 'text-[var(--text-muted)]'}`}>
-                      {settings.debugMode ? 'ON' : 'OFF'}
-                    </span>
-                  </div>
-                </Field>
-                <p className="text-[11px] text-[var(--text-muted)] mt-1 leading-relaxed">
-                  Logs PTY input/output, session events, and IPC calls to app.log. Persists across updates.
-                </p>
+              <Section title="App log" icon={<path d="M4 4l8 8M4 12l8-8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
                 <button
                   onClick={openDebugFolder}
-                  className="mt-2 text-[11px] text-blue hover:text-blue/80 transition-colors"
+                  className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                 >
-                  Open log folder
+                  Open logs folder
                 </button>
                 {/* WP2 PR 4, P4.4 (row 56): each Codex account's own log folders */}
                 <AccountLogFoldersPanel />

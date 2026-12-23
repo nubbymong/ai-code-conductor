@@ -12,7 +12,6 @@ import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, 
 
 import * as os from 'os'
 
-import { logPtyOutput, isDebugModeEnabled } from './debug-capture'
 import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, keepNotIndexedWindow } from './logging/indexing-gaps'
 import { codexFolderKey } from './logging/codex-folder-key'
 import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service'
@@ -23,7 +22,7 @@ import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
 import { buildResumeTranscriptPath, quoteArgForShell, expandResumeTargetCwd } from './spawn-claude-command'
 import { forgetSessionName } from './logging/session-name-sidecar'
-import { logInfo, logDebug, logError, logWarn } from './debug-logger'
+import { logInfo, logError, logWarn } from './debug-logger'
 import { checkDeployedScript } from './script-folders'
 import { bundledConptyFailed, BUNDLED_EARLY_EXIT_MS } from './bundled-conpty'
 import { guardPtyIo, PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from './pty-input-guard'
@@ -1831,7 +1830,7 @@ function spawnPtyResolved(
     let localStarted: pty.IPty | undefined
     try {
     if (shellOnly) {
-      logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} ${spawnArgs.join(' ')} cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
+      logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} (${spawnArgs.length} arguments) cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
 
       // A sign-in tab's line (signInTab above), built BEFORE the shell starts
       // and only under the account's own home (local-sign-in-tab.ts
@@ -1897,7 +1896,7 @@ function spawnPtyResolved(
           const startLine = signInLine !== null ? signInLine : launchLine
           if (startLine && !held) {
             if (signInLine !== null) logInfo(`[pty-manager] sign-in tab ${sessionId}: starting Claude Code so the account can sign in`)
-            else logInfo(`[pty-manager] shell-only first-run command for ${sessionId}: ${launchLine}`)
+            else logInfo(`[pty-manager] shell-only first-run command typed for ${sessionId} (${launchLine.length} characters)`)
             ptyProcess.write(startLine + '\r')
           }
           releaseLaunchHold()
@@ -2048,14 +2047,6 @@ function spawnPtyResolved(
         }
       }
     }
-
-    // Debug capture only — the transcripts worker tails Claude's own transcript
-    // files, so PTY bytes are no longer recorded for logging.
-    ptyProcess.onData((data) => {
-      if (isDebugModeEnabled()) {
-        logPtyOutput(sessionId, data)
-      }
-    })
 
     // A PTY IS RUNNING FOR THIS ID, marked last (the canvas ownership lease reads this fact, not the metadata map).
     markPtySessionAlive(sessionId)
@@ -2300,7 +2291,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   sessionKeys: ({ id }) => closeSessionKeys(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {
-      logDebug(`[pty] Window already destroyed, skipping exit notification for ${id}`)
+      logInfo(`[pty] Window already destroyed, skipping exit notification for ${id}`)
       return
     }
     run.window.webContents.send(`pty:exit:${id}`, exitCode)

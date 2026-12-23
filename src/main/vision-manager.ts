@@ -1653,7 +1653,8 @@ async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: num
   const args = buildBrowserLaunchArgs(debugPort, profileDir, headless, url)
 
   const command = `"${executable}" ${args.join(' ')}`
-  logInfo(`[vision] Launching browser: ${command}`)
+  // The program, its port and its own profile folder, never the address it opens.
+  logInfo(`[vision] Launching browser: "${executable}" --remote-debugging-port=${debugPort} --user-data-dir=${profileDir}`)
   // Windows: through the session helper when it can, so the browser keeps
   // none of the app's handles; it is then tracked by pid and creation time.
   const started = await startThroughHelper(executable, args, headless)

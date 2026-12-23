@@ -497,6 +497,9 @@ interface OwnRunPart extends LaunchedRunPart {
   /** lastCodexHookRollout: the last rollout its hook named that its watch
    *  took, so the frequent events cost one comparison. */
   lastHookRollout: string | undefined
+  /** #878: rollouts its hooks named that the user did not start (a
+   *  sub-agent's, Codex's own): each is read once a launch. */
+  others: Set<string>
   /** codexAskSessions (P4.3): it runs as Ask Conductor. */
   ask: boolean
   /** codexFolders (C1; round 2, K1, K2; fixer 7b, N1): its folder's
@@ -508,7 +511,7 @@ interface OwnRunPart extends LaunchedRunPart {
 
 const newPart = (): OwnRunPart => ({
   lease: undefined, telemetry: undefined, hookFile: undefined, hooked: false, hooksHeard: false,
-  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined, rights: undefined, cliVersion: undefined,
+  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, others: new Set(), ask: false, folders: undefined, rights: undefined, cliVersion: undefined,
 })
 
 /** The part a read or a release by the tab's id reaches (the walk's run, the
@@ -673,6 +676,7 @@ export function forgetHooks(sessionId: string, core: LifecycleCore): void {
   part.resumedId = undefined
   part.refusedLogged = false
   part.lastHookRollout = undefined
+  part.others = new Set()
 }
 
 /** P3.10: a session's own hook named conversation `uuid`: P3.6's doubt
@@ -753,8 +757,13 @@ function hookTranscript(sessionId: string, rolloutPath: string, core: LifecycleC
     const kept = keptOf(sessionId, core)
     if (kept) kept.hooksHeard = true
   }
-  if (part.lastHookRollout === rolloutPath) return true
+  if (part.lastHookRollout === rolloutPath || part.others.has(rolloutPath)) return true
   const took = part.telemetry?.noteExactRollout?.(rolloutPath) ?? null
+  if (took === 'not-the-users') {
+    part.others.add(rolloutPath)
+    logInfo(`[pty] Codex session ${sessionId}: a hook named a transcript the user did not start (a sub-agent's or Codex's own); the session stays on its conversation`)
+    return true
+  }
   if (!took) {
     if (!part.refusedLogged) {
       part.refusedLogged = true

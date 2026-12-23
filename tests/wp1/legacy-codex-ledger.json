@@ -521,6 +521,21 @@
       "path": "tests/unit/verify-release-parser.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the live SSH phase of scripts/verify-release.mjs, whose output it read; the session helper is proved against real machines by CI's own legs (tests/live/remote-windows-host.live.ts is one)"
+    },
+    {
+      "path": "tests/unit/main/debug-logger-levels.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Verbose switch: the debug and trace levels it held are gone, and what a line may hold is held by tests/unit/main/log-clean.test.ts"
+    },
+    {
+      "path": "tests/unit/main/debug-logger-statusline-redact.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with redactStatuslinePayload, which no code called; every line is cleaned in one place, held by tests/unit/main/log-clean.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/input-diagnostics.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the input diagnosis it tested, whose question (#145) is answered"
     }
   ],
   "entries": [
@@ -3562,6 +3577,18 @@
       "note": "created by the clipboard paste; offered through the registered provider (SessionProvider.clipboardPaste)"
     },
     {
+      "path": "src/main/providers/codex/codex-start.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #876: how a found Codex is started on Windows: an npm or pnpm codex.cmd is node with the package's own entry, read from disk and never run, any other file as it is (WP1.68); tests/unit/providers/codex/codex-npm-kept.test.ts",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
+    },
+    {
       "path": "src/main/providers/codex/composer-submit.ts",
       "predicates": [
         "P01",
@@ -5525,6 +5552,16 @@
       "disposition": "added",
       "evidence": "created after the WP1 baseline (by WP2); WP2 PR 3 P3.10 (row 43): its pure xterm screen reading moved byte-identically to src/shared/codex-screen.ts, so main's Watchdog reads a Codex pane as the renderer's commands do; re-exported here unchanged (WP1.66); tests/unit/renderer/screen-registry.test.ts, tests/unit/renderer/codex-screen-hooks-review.test.ts",
       "note": "the reading now lives in src/shared/codex-screen.ts (readXtermScreen, ScreenLine, XtermLike)"
+    },
+    {
+      "path": "src/renderer/components/terminal/wheelReports.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the one rule of the wheel, reading a package's stated rows a report; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports.test.ts",
+      "note": "P11: its header names Codex as the case that states the fact"
     },
     {
       "path": "src/renderer/components/tokenomics/KpiRow.tsx",
@@ -8062,6 +8099,18 @@
       "note": "P01: the folder name says codex-hook"
     },
     {
+      "path": "tests/fixtures/update-from-beta41/kept-codex-holder.json",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane SURV42 (#871, a question open during an update raises Needs you again): beta.41's kept record of a Codex session whose hooks go through its holder, in its own shape; no legacy Codex code path (WP1.68); tests/unit/main/update-from-beta41.test.ts",
+      "note": "the record names its harness, as beta.41 wrote it"
+    },
+    {
       "path": "tests/fixtures/update-from-beta41/kept-codex.json",
       "predicates": [
         "P01",
@@ -8239,6 +8288,21 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.8: the conformance run's pure comparisons (help captures against the P3.1 fixtures, flags in help, features, the version class from cli-contract) (WP1.71); tests/integration/codex-conformance-lib.test.ts; WP2 PR 4 P4.10 (5b5e5117): the help differences reviewed per OS accepted by name, each failing when its fixture line is not there exactly once, and the run's own folders compared as names (WP1.71); tests/integration/codex-conformance-lib.test.ts; WP2 PR 4 P4.10 review (e8655849): the Linux help warning's reason restated from the pinned CLI's source, codex-rs/arg0/src/lib.rs:345-350; the accepted text unchanged (WP1.71); docs/wp1/evidence/ci-matrix.md",
       "note": ""
+    },
+    {
+      "path": "tests/integration/codex-npm-kept.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P05",
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #876 test (tests/integration/codex-npm-kept.test.ts): the real Codex from npm on the Windows runner, held by the built session helper, answers a tool of the app through the relay and is counted as kept at an update; a stand-in model on a loopback port (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
       "path": "tests/integration/codex-own-home.mjs",
@@ -8479,6 +8543,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/architecture/log-no-private-text.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/architecture/log-no-private-text.test.ts): reads the log calls of src/main that it can know by name, and lists those that put a value of one of its listed names into a message, each with its reason; holds that none of the calls it reads puts an account's address in, and that no file of src names what went with the Verbose switch (WP1.2)",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 1; it reads source files only, starts no process and writes nothing; Codex is named in three of its listed entries"
+    },
+    {
       "path": "tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "predicates": [
         "P13"
@@ -8487,6 +8561,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25: menus, popovers and key listeners step aside for the native panes and hear no keys from a hidden tab; the guard names Codex only for the window-level Codex introduction and onboarding pages it allows, with no legacy Codex code path (WP1.68); tests/unit/architecture/menus-register-over-native-panes.test.ts",
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/architecture/terminal-feel.test.ts",
+      "predicates": [
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): holds every registered assistant to an answer for the wheel, the right press and the copy keys (ADR-045); no legacy Codex code path (WP1.68); tests/unit/architecture/terminal-feel.test.ts",
+      "note": "P08: its table has a member named for the second provider"
     },
     {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
@@ -10238,6 +10323,16 @@
       "note": "created by 2.1.3-beta.19 section 2; the provider id list mocked to add the stand-in; nothing started"
     },
     {
+      "path": "tests/unit/main/log-clean.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/log-clean.test.ts): made-up texts driven through logInfo, logWarn, logError and a line of a worker say what may stand in app.log, package names with their versions staying as written (WP1.2)",
+      "note": "created by 2.1.3-beta.43 lane LOGV43 PR 1; every value in it is made up and assembled at run time; a Codex package name and option are among its texts"
+    },
+    {
       "path": "tests/unit/main/logging-switch-wiring.test.ts",
       "predicates": [
         "P13"
@@ -11750,6 +11845,19 @@
       "note": ""
     },
     {
+      "path": "tests/unit/providers/codex/codex-npm-kept.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #876 test (tests/unit/providers/codex/codex-npm-kept.test.ts): each way Codex is installed on Windows by each kind of start: the launch, the relay and the manager's kept count, over made-up installs; nothing is started (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
+    },
+    {
       "path": "tests/unit/providers/codex/conversation-carry-folders.test.ts",
       "predicates": [
         "P01",
@@ -12438,6 +12546,18 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.7 review follow-up test (tests/unit/providers/codex/telemetry-settle-reject.test.ts), reworked after CI at 427807fb: keeping a run's running time that throws is logged, the status line still updates, and neither the watch nor its end throws (WP1.68); WP2 PR 3 fixer 9 A2 (row 36): one warning for three failed keeps, and the once-per-run case (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; WP2 PR 3 fixer 10 (ADR-009 D4, row 36): a large rollout's run whose keep fails, works and fails again while its count runs is warned of twice, and one watch that lets its claim go and claims again warns again (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts; its token_count helper reports a total equal to its input, so the status line's token count (the tokens in the window the share is measured from) is the marker its assertions read (WP1.68); tests/unit/providers/codex/telemetry-settle-reject.test.ts",
       "note": "created by WP2 PR 3 P3.7; the running-time store is replaced by vi.mock to throw on demand; real files in a temp folder, no Codex process"
+    },
+    {
+      "path": "tests/unit/providers/codex/telemetry-started-by.test.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #878 test (tests/unit/providers/codex/telemetry-started-by.test.ts): a new conversation is claimed, and a hook's transcript taken, only when the user started it (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
       "path": "tests/unit/providers/codex/telemetry-symlink-real.test.ts",
@@ -15488,6 +15608,26 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/wheel-reports-xterm.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the rule through the real xterm, every other tab given what a terminal with no handler is given; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports-xterm.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/wheel-reports.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the reports one wheel event is worth; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/window-close-dialogs.test.tsx",
       "predicates": [
         "P13"
@@ -15628,6 +15768,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.6 test (tests/unit/scripts/codex-resume-picker-real-path.test.ts): the Codex resume list offers a conversation recorded under the real folder or the link of a symlinked folder, tagged with the worktree it is the same folder as; an unresolvable, slow, relative or share folder is compared by its spelling, each folder is asked once and only when the spelling does not match, a mount that did not answer does not silence another, and the list is what the spelling walk lists otherwise (WP1.68)",
       "note": "created by the 2.1.3-beta.6 section E track; the real-path lookup is a stand-in, no link and no Codex process"
+    },
+    {
+      "path": "tests/unit/scripts/codex-resume-picker-started-by.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 #878 test (tests/unit/scripts/codex-resume-picker-started-by.test.ts): the resume list leaves out what Codex started itself and orders by each conversation's last record (WP1.68)",
+      "note": "created by 2.1.3-beta.43 lane KEEP43 (#876, #878)"
     },
     {
       "path": "tests/unit/scripts/codex-resume-picker-worktrees.test.ts",

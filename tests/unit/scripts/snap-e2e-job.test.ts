@@ -238,8 +238,9 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: accounts.hooks, tests: accounts.tests, own: accounts.own }, 'the Accounts spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
     expect(accounts.ms / MIN).toBe(2.5)
     const motion = slots('tests/e2e/window-motion.spec.ts')
-    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its three tests (the third, 2.1.3-beta.42, the waiting part\'s loops, bound 120 s); its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 180_000, 180_000, 120_000] })
-    expect(motion.ms / MIN).toBe(11)
+    expect({ hooks: motion.hooks, tests: motion.tests, own: motion.own }, 'the motion spec: its start hook, then its three tests (the third, 2.1.3-beta.42, the waiting part\'s loops, bound 120 s); its close hook takes the config\'s').toEqual({ hooks: 2, tests: 3, own: [150_000, 180_000, 270_000, 120_000] })
+    // 2.1.3-beta.43 (#860): the second test waits for a quiet tab's working chip to go, so its bound is 270 s, where it was 180.
+    expect(motion.ms / MIN).toBe(12.5)
     const toast = slots('tests/e2e/tab-toast.spec.ts')
     expect({ hooks: toast.hooks, tests: toast.tests, own: toast.own }, 'the toast spec: its start hook, then its seven tests, four of them with a bound of their own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 7, own: [150_000, 60_000, 60_000, 60_000, 60_000] })
     expect(toast.ms / MIN).toBe(8.5)
@@ -390,11 +391,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(rightPress.ms / MIN).toBe(6.5)
 
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms
-    expect(checks / MIN).toBe(209.5)
+    expect(checks / MIN).toBe(211)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([255, 287, 302])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([256, 289, 303])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -541,6 +542,15 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(out, 'MOTION_E2E_OUT is not set').not.toBe('')
     expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
     expect(read(MOTION_SPEC)).toContain('process.env.MOTION_E2E_OUT')
+  })
+
+  // 2.1.3-beta.43 (#860): the chip leaves a quiet tab only after IDLE_AFTER_MS, so the spec's wait for that must be longer.
+  it('waits for a quiet tab\'s working chip to go for longer than the app keeps it', () => {
+    const ms = (re: RegExp, file: string) => Number(re.exec(read(file))?.[1]?.replace(/_/g, ''))
+    const kept = ms(/export const IDLE_AFTER_MS = (\d[\d_]*)/, 'src/renderer/stores/activeStore.ts')
+    const waited = ms(/\[data-testid="working-badge"\]`\)\)\.toHaveCount\(0, \{ timeout: (\d[\d_]*) \}\)/, MOTION_SPEC)
+    expect(kept).toBeGreaterThan(0)
+    expect(waited).toBeGreaterThan(kept)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {

@@ -15,7 +15,7 @@ import { tmpdir } from 'os'
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const lib = require('../../../scripts/lib/codex-resume-picker-lib.js') as {
-  walkRollouts: (home: string, maxDays: number, where: string | Array<{ path: string; branch: string | null; isMain: boolean }>, platform?: string) => Array<{ id: string }>
+  walkRolloutsAsync: (home: string, maxDays: number, where: string | Array<{ path: string; branch: string | null; isMain: boolean }>, platform?: string) => Promise<Array<{ id: string }>>
   writePick: (file: string | undefined, decision: { id: string } | { fresh: true }, ops?: { renameSync?: (from: string, to: string) => void; sleep?: (ms: number) => void; dirId?: string }) => boolean
   recordPick: (file: string | undefined, resumeUuid: string | null, dirId?: string | null, ops?: { renameSync?: (from: string, to: string) => void; sleep?: (ms: number) => void }) => string | null
   folderIdOf: (dir: string) => string | null
@@ -45,7 +45,7 @@ function rollout(home: string, day: Date, id: string, cwd: string, prompt: strin
 }
 
 describe('the picker lists every worktree\'s conversations, with links (row 32)', () => {
-  it('after a staged sign in again, the conversations carried into the account\'s new folder are listed there (P3.3)', () => {
+  it('after a staged sign in again, the conversations carried into the account\'s new folder are listed there (P3.3)', async () => {
     const old = temp('old-realm')
     rollout(old, new Date(Date.now() - 3 * 24 * 3600 * 1000), ID1, '/srv/demo', 'before the sign in again')
     const fresh = temp('new-realm')
@@ -54,10 +54,22 @@ describe('the picker lists every worktree\'s conversations, with links (row 32)'
     mkdirSync(join(fresh, rel), { recursive: true })
     linkSync(join(old, rel, `rollout-x-${ID1}.jsonl`), join(fresh, rel, `rollout-x-${ID1}.jsonl`))
     removeOwn(old)
-    expect(lib.walkRollouts(fresh, 30, '/srv/demo', 'linux').map((c) => c.id)).toEqual([ID1])
+    expect((await lib.walkRolloutsAsync(fresh, 30, '/srv/demo', 'linux')).map((c) => c.id)).toEqual([ID1])
   })
 
-  it('never lists a conversation reached through a link or junction at the year, month or day level (thesis 4)', () => {
+  it('never lists a rollout that is itself a link to a file', async (ctx) => {
+    const outside = temp('file-target')
+    const home = temp('home')
+    const now = new Date()
+    rollout(outside, now, ID1, '/srv/demo', 'elsewhere')
+    const rel = join('sessions', String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), String(now.getUTCDate()).padStart(2, '0'))
+    mkdirSync(join(home, rel), { recursive: true })
+    // A file link needs a privilege Windows does not always give.
+    try { symlinkSync(join(outside, rel, `rollout-x-${ID1}.jsonl`), join(home, rel, `rollout-x-${ID1}.jsonl`), 'file') } catch { ctx.skip(); return }
+    expect(await lib.walkRolloutsAsync(home, 30, '/srv/demo', 'linux')).toEqual([])
+  })
+
+  it('never lists a conversation reached through a link or junction at the year, month or day level (thesis 4)', async () => {
     const outside = temp('outside')
     const now = new Date()
     rollout(outside, now, ID1, '/srv/demo', 'elsewhere')
@@ -67,15 +79,15 @@ describe('the picker lists every worktree\'s conversations, with links (row 32)'
     const yearHome = temp('home')
     mkdirSync(join(yearHome, 'sessions'), { recursive: true })
     symlinkSync(join(outside, 'sessions', y), join(yearHome, 'sessions', y), 'junction')
-    expect(lib.walkRollouts(yearHome, 30, '/srv/demo', 'linux')).toEqual([])
+    expect((await lib.walkRolloutsAsync(yearHome, 30, '/srv/demo', 'linux'))).toEqual([])
     const monthHome = temp('home')
     mkdirSync(join(monthHome, 'sessions', y), { recursive: true })
     symlinkSync(join(outside, 'sessions', y, m), join(monthHome, 'sessions', y, m), 'junction')
-    expect(lib.walkRollouts(monthHome, 30, '/srv/demo', 'linux')).toEqual([])
+    expect((await lib.walkRolloutsAsync(monthHome, 30, '/srv/demo', 'linux'))).toEqual([])
     const dayHome = temp('home')
     mkdirSync(join(dayHome, 'sessions', y, m), { recursive: true })
     symlinkSync(join(outside, 'sessions', y, m, d), join(dayHome, 'sessions', y, m, d), 'junction')
-    expect(lib.walkRollouts(dayHome, 30, '/srv/demo', 'linux')).toEqual([])
+    expect((await lib.walkRolloutsAsync(dayHome, 30, '/srv/demo', 'linux'))).toEqual([])
   })
 })
 

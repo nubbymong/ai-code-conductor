@@ -23,6 +23,9 @@ import { FIRST_LINE_MAX_BYTES, readBoundedFirstLine, type FirstLine } from '../.
 import { withPathWalkDeadline } from '../../windows-programs'
 import type { PickFolderIdentity } from '../types'
 
+/** Who started a conversation (#878): the resume list's own reading, in its library. */
+const { startedByUser } = require('../../../../scripts/lib/codex-resume-picker-lib.js') as { startedByUser(meta: Record<string, unknown>): boolean }
+
 /** A conversation id as Codex writes it and as a launch may name it: the
  *  canonical UUID form, the same one the spawn schema requires of a resume
  *  id (src/main/ipc/pty-handlers.ts) and the picker's isResumeId. */
@@ -57,6 +60,8 @@ export interface RolloutSessionMeta {
   model: string
   cliVersion: string
   timestamp: string
+  /** The user started this conversation: not a sub-agent, not Codex itself. */
+  byUser: boolean
 }
 
 /** The session_meta of a rollout's first line, or null when it is not one. */
@@ -73,6 +78,7 @@ export function parseSessionMetaLine(line: string): RolloutSessionMeta | null {
       model: String(p.model ?? ''),
       cliVersion: String(p.cli_version ?? ''),
       timestamp,
+      byUser: startedByUser(p),
     }
   } catch {
     return null

@@ -23,7 +23,7 @@ afterEach(() => {
 })
 
 /** One run of the list: the line typed, the listed conversation's last turn, the words in the environment, and how each start ends. Answers what the pick file said at each start, and the arguments. */
-async function run(o: { typed: string; turn: object; words?: string[]; ends?: number[] }): Promise<{ marks: unknown[]; args: string[][] }> {
+async function run(o: { typed: string; turn: object; words?: string[]; lead?: string[]; ends?: number[] }): Promise<{ marks: unknown[]; args: string[][]; envs: Array<Record<string, string>> }> {
   const dir = mkdtempSync(join(tmpdir(), 'ccc-picker-pick-'))
   temps.push(dir)
   const rollout = join(dir, 'rollout.jsonl')
@@ -31,14 +31,16 @@ async function run(o: { typed: string; turn: object; words?: string[]; ends?: nu
   const pick = join(dir, 'pick.json')
   const marks: unknown[] = []
   const args: string[][] = []
+  const envs: Array<Record<string, string>> = []
   let done: () => void = () => {}
   const ended = new Promise<void>((resolve) => { done = resolve })
   const stand = {
     ...lib,
     listWorktrees: () => [],
-    walkRolloutsAsync: async () => [{ id: ID, cwd: dir, sourceCwd: dir, file: rollout, label: 'a task', model: 'm', mtime: Date.now(), worktreeLabel: null }],
+    walkRolloutsAsync: async () => [{ id: ID, cwd: dir, sourceCwd: dir, file: rollout, label: 'a task', model: 'm', lastUsed: Date.now(), worktreeLabel: null }],
   }
-  const spawnSync = (_file: string, given: string[]) => {
+  const spawnSync = (_file: string, given: string[], opts: { env: Record<string, string> }) => {
+    envs.push(opts.env)
     marks.push(JSON.parse(readFileSync(pick, 'utf8')))
     args.push([...given])
     return { status: o.ends?.[marks.length - 1] ?? 0 }
@@ -55,13 +57,14 @@ async function run(o: { typed: string; turn: object; words?: string[]; ends?: nu
       env: {
         CCC_CODEX_EXECUTABLE: join(dir, 'codex'), CCC_CODEX_PICK_FILE: pick, CCC_CODEX_PICK_DIR_ID: lib.folderIdOf(dir),
         ...(o.words ? { CCC_CODEX_RESUME_WORDS: JSON.stringify(o.words) } : {}),
+        ...(o.lead ? { CCC_CODEX_EXECUTABLE_ARGS: JSON.stringify(o.lead) } : {}),
       },
     },
     console: { log: () => {}, error: () => {} },
     setImmediate,
   })
   await ended
-  return { marks, args }
+  return { marks, args, envs }
 }
 
 describe('the mark of a pick says when the conversation picked may have had full access last', () => {
@@ -86,5 +89,20 @@ describe('the mark of a pick says when the conversation picked may have had full
     expect((await run({ typed: '1', turn: BOXED, words: WORDS })).marks).toEqual([{ id: ID }])
     expect((await run({ typed: '1', turn: BOXED })).marks).toEqual([{ id: ID }])
     expect((await run({ typed: 'n', turn: FULL, words: WORDS })).marks).toEqual([{ fresh: true }])
+  })
+})
+
+// #876: an npm install's Codex is node with the package's entry, which the app
+// names before Codex's own arguments.
+describe('what goes before every argument of the Codex the list starts', () => {
+  const SCRIPT = 'C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js'
+
+  it('[host] a resume, its retry as a new conversation and a new one each start with it, and Codex\'s environment does not name it', async () => {
+    const resumed = await run({ typed: '1', turn: BOXED, lead: [SCRIPT], ends: [1, 0] })
+    expect(resumed.args.map((a) => a.slice(0, 2))).toEqual([[SCRIPT, 'resume'], [SCRIPT]])
+    const fresh = await run({ typed: 'n', turn: BOXED, lead: [SCRIPT] })
+    expect(fresh.args).toEqual([[SCRIPT]])
+    for (const env of [...resumed.envs, ...fresh.envs]) expect(env.CCC_CODEX_EXECUTABLE_ARGS).toBeUndefined()
+    expect((await run({ typed: 'n', turn: BOXED })).args).toEqual([[]])
   })
 })

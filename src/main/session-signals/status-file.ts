@@ -24,7 +24,8 @@ import * as path from 'path'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { getProvider } from '../providers'
 import { logWarn } from '../debug-logger'
-import { deliverStatus } from './status'
+import { keptForItsTab, launchKeptForUpdate } from '../sessions/kept-launches'
+import { deliverStatus, showStatusAgain, takeLastStatus } from './status'
 import { isOwnSession, sanitiseStatusPayload, setStatusWindow } from './status-post'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
@@ -47,6 +48,8 @@ function getStatusDir(): string {
  *  ipc/pty-handlers.ts sessionIdSchema): a status file's name is read as a
  *  session only when it is one. */
 const STATUS_FILE_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,200}$/
+
+const statusFileOf = (sessionId: string): string => path.join(getStatusDir(), `${sessionId}.json`)
 
 /**
  * Watch the status directory for updates and send to the renderer.
@@ -91,7 +94,10 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
       // ingest, deliverStatusPost): a status file is read from the resources
       // folder, so what it holds is checked field by field before anything
       // reads it.
-      const data = sanitiseStatusPayload(JSON.parse(content))
+      const read = JSON.parse(content)
+      // #877: written by the app as an update let go of the session, for its take-over (cleanupStatusFile): nothing is delivered or filed from it here.
+      if (read?.forTakeOver === true) return
+      const data = sanitiseStatusPayload(read)
       if (!data) return
       // A status file is `<session id>.json`, written for that session alone:
       // a payload naming another session is not taken.
@@ -162,12 +168,38 @@ export function startStatuslineWatcher(getWindow: () => BrowserWindow | null): (
  * Clean up the status file for a given session. Intended to be wired into the
  * per-session PTY exit teardown so the poll fan-out doesn't grow for the life of
  * the install. Safe to call when the file is already gone.
+ *
+ * #877: a session an update keeps is not over. Its file stays, holding the last status the app was given (the status line writes it only when its
+ * post fails), and the kill before its take-over leaves it: showKeptStatus reads it then. A status the CLI writes while the app is away replaces it.
  */
 export function cleanupStatusFile(sessionId: string): void {
-  const filePath = path.join(getStatusDir(), `${sessionId}.json`)
+  const last = takeLastStatus(sessionId)
+  if (launchKeptForUpdate(sessionId)) {
+    if (!last) return
+    try { fs.writeFileSync(statusFileOf(sessionId), JSON.stringify({ ...last, sessionId, forTakeOver: true })) } catch { /* its card starts empty */ }
+  } else if (!keptForItsTab(sessionId)) removeStatusFile(sessionId)
+}
+
+/** The session's status file goes; nothing when it has none. */
+export function removeStatusFile(sessionId: string): void {
+  try { fs.unlinkSync(statusFileOf(sessionId)) } catch { /* none */ }
+}
+
+/** A kept session's status, as its tab takes it over (#877): what its card showed, or what the CLI wrote since. Nothing when its file holds none.
+ *  The file is read once: after a run that did not quit, a take-over must not show again what an update before it wrote. `stillTheirs`: whether the
+ *  process taken over is still the tab's own when the file is read: a Restart meanwhile is a new run, whose card starts empty. */
+export async function showKeptStatus(sessionId: string, win: BrowserWindow, stillTheirs: () => boolean): Promise<void> {
+  // Moved aside before it is read, so a status the CLI writes meanwhile is a new file, never one removed unread. The new name is no session's,
+  // so the watcher leaves it, and the boot sweep reaps one a run left behind.
+  const taken = path.join(getStatusDir(), `${sessionId}.taken.json`)
   try {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
-  } catch { /* ignore */ }
+    await fs.promises.rename(statusFileOf(sessionId), taken)
+    const text = await fs.promises.readFile(taken, 'utf-8')
+    await fs.promises.unlink(taken).catch(() => {})
+    const read = JSON.parse(text) as Record<string, unknown>
+    const data = sanitiseStatusPayload(read)
+    if (data && stillTheirs() && isOwnSession(data.sessionId, sessionId, 'status file')) showStatusAgain(data, read, win)
+  } catch { /* none to show */ }
 }
 
 const STALE_STATUS_MS = 1000 * 60 * 60 * 24 * 3 // 3 days

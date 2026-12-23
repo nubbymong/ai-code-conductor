@@ -32,8 +32,7 @@ vi.mock('../../src/main/debug-logger', () => ({
   logInfo: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
   logWarn: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
   logError: (...a: unknown[]) => { logs.lines.push(a.map(String).join(' ')) },
-  logDebug: () => {}, logTrace: () => {}, setVerboseMode: () => {}, isVerboseMode: () => false, setVerboseBaseline: () => {},
-  setTraceMode: () => {}, isTraceMode: () => false, installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
+  installGlobalErrorHandlers: () => {}, closeDebugLogger: () => {},
 }))
 vi.mock('../../src/main/data-paths', () => ({ getDataDirectory: () => 'C:/fake/data' }))
 

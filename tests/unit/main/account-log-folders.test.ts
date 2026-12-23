@@ -26,9 +26,6 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn((ch: string, fn: (e: unknown, ...a: unknown[]) => Promise<unknown>) => { handlers.set(ch, fn) }) },
   shell: { openPath: (p: string) => shellOpen(p), showItemInFolder: (p: string) => shellReveal(p) },
 }))
-vi.mock('../../../src/main/debug-capture', () => ({
-  enableDebugMode: vi.fn(), disableDebugMode: vi.fn(), isDebugModeEnabled: vi.fn(() => false), getDebugDir: vi.fn(() => ''),
-}))
 
 const { registerAccountLogFolderHandlers } = await import('../../../src/main/ipc/debug-handlers')
 const { parseLogDirSetting, listAccountLogFolders, openAccountLogFolder, hasShellObjectName } = await import('../../../src/main/account-folders')

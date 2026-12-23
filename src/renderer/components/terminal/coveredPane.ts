@@ -15,9 +15,9 @@ import { create } from 'zustand'
  * lays its pane out under the pane in front, at that pane's size, invisible
  * and out of the pointer's way, so the view builds its terminal and starts at
  * once at the size it would have. Once it has fitted, it stops waiting and the
- * pane is hidden again. A view whose tab is not the one shown still waits as
- * before (its whole tab is hidden), and a main view behind the partner
- * terminal still starts only when it is shown.
+ * pane is hidden again. A view whose tab is not the one shown waits as before
+ * (its whole tab is hidden), and so does a main view behind the partner
+ * terminal, unless its tab was asked to start now (useStartNowStore, below).
  */
 interface TerminalSizeWaitState {
   /** The terminal views (by their PTY id) waiting for a size to start in. */
@@ -85,13 +85,15 @@ export function terminalPaneStyle(o: { shown: boolean; startsBehind: boolean }):
 }
 
 /**
- * 2.1.3-beta.34 (lane UH): the tabs the restore notice's Start
- * the rest asked to start now, by id. A tab that is not the one shown starts
- * only once it is shown (its whole tab is `display: none`, App.tsx), so while
- * one of these waits for a size its tab is laid out behind the one shown
+ * The tabs asked to start now, by id (2.1.3-beta.34, lane UH): the restore run
+ * asks for each restored tab it begins, and so does the app's own restart of a
+ * tab (#877, hooks/useRestartSession.ts). A tab that is not the one shown
+ * starts only once it is shown (its whole tab is `display: none`, App.tsx), so
+ * while one of these waits for a size its tab is laid out behind the one shown
  * (tabStartsNow), invisible and out of the pointer's way, and its view builds
- * its terminal and starts at once. Once it has fitted it stops waiting, its
- * tab is hidden again, and it leaves this set (below).
+ * its terminal and starts at once. A shown one behind its partner terminal is
+ * laid out behind that. Once it has fitted it stops waiting, its tab is hidden
+ * again, and it leaves this set (below).
  */
 interface StartNowState {
   ids: Record<string, true>
@@ -123,8 +125,8 @@ useTerminalSizeWaitStore.subscribe((now, before) => {
   }
 })
 
-/** Whether a tab that is not shown starts now behind the one shown: Start the
- *  rest asked for it, and its view waits for a size. */
+/** Whether a tab that is not shown starts now behind the one shown: it was
+ *  asked to, and its view waits for a size. */
 export function tabStartsNow(id: string, shown: boolean, asked: Readonly<Record<string, true>>, waiting: Readonly<Record<string, true>>): boolean {
   return !shown && asked[id] === true && waiting[id] === true
 }

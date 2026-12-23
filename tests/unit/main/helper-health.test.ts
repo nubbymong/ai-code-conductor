@@ -581,3 +581,44 @@ describe('the overlay\'s first read answers what is held at once (review round 1
     expect(machine(fresh!, HELPER_HEALTH_THIS_COMPUTER)).toMatchObject({ answered: 1, cpu: 22 })
   })
 })
+
+describe('a background pass that fails is said once', () => {
+  it('one line for the passes that keep failing, and one again after a pass has succeeded', async () => {
+    const log: string[] = []
+    let broken = true
+    let asked = 0
+    const c = new HelperHealthCollector({ links: () => { asked++; if (broken) throw new Error('the links cannot be listed'); return [] }, now: () => now, log: (line) => log.push(line) })
+    const next = () => pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    c.start()
+    await next()
+    await next()
+    expect(asked).toBe(2)
+    expect(log).toEqual(['[helper-health] a pass failed: the links cannot be listed'])
+    broken = false
+    await next()
+    broken = true
+    await next()
+    await next()
+    c.stop()
+    expect(log).toHaveLength(2)
+  })
+})
+
+describe('a holder that gives no report is said once', () => {
+  const lines = (log: string[]) => log.filter((l) => l.includes('no report'))
+  it('once when it begins, not at every ask, and again after it has given one', async () => {
+    const log: string[] = []
+    const refuse = () => Promise.reject(new Error('the connection closed'))
+    const l = link(null, 'h1', 1, { answer: refuse })
+    const c = collector([l], log)
+    for (let n = 0; n < 3; n++) { await c.read(true); await pass(HELPER_HEALTH_OPEN_EVERY_MS) }
+    expect(l.asks).toBeGreaterThan(1)
+    expect(lines(log)).toHaveLength(1)
+    l.answer = ok(report({ cpu: 30 }))
+    await c.read(true)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    l.answer = refuse
+    await c.read(true)
+    expect(lines(log)).toHaveLength(2)
+  })
+})
