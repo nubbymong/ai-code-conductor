@@ -603,6 +603,13 @@ describe('where the earlier lines are laid, and when', () => {
 })
 
 describe('the frame the reader waits for', () => {
+  it('while one reader takes the place of another, one box is named', async () => {
+    await mount()
+    showReader()
+    showReader()
+    expect(container.querySelectorAll('[data-testid="earlier-reader"]')).toHaveLength(1)
+  })
+
   it('ends after the frame is drawn, so what follows is a task of its own', async () => {
     await mount()
     let done = false
