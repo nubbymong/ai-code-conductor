@@ -543,6 +543,15 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(read(MOTION_SPEC)).toContain('process.env.MOTION_E2E_OUT')
   })
 
+  // 2.1.3-beta.43 (#860): the chip leaves a quiet tab only after IDLE_AFTER_MS, so the spec's wait for that must be longer.
+  it('waits for a quiet tab\'s working chip to go for longer than the app keeps it', () => {
+    const ms = (re: RegExp, file: string) => Number(re.exec(read(file))?.[1]?.replace(/_/g, ''))
+    const kept = ms(/export const IDLE_AFTER_MS = (\d[\d_]*)/, 'src/renderer/stores/activeStore.ts')
+    const waited = ms(/\[data-testid="working-badge"\]`\)\)\.toHaveCount\(0, \{ timeout: (\d[\d_]*) \}\)/, MOTION_SPEC)
+    expect(kept).toBeGreaterThan(0)
+    expect(waited).toBeGreaterThan(kept)
+  })
+
   it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
     const run = step(RUN)
     const check = step(CHECK)
