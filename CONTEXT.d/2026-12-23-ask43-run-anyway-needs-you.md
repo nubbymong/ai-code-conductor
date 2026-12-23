@@ -12,8 +12,9 @@
   reads it, so buttons and broadcasts type as before.
 - The box is one run of rows with no blank row in it, right above the prompt box:
   the question at the start of its first row (after an indent or a frame's mark),
-  the reason's words with their colon, and the row of keys last. A reply that
-  speaks of it, or the same words in a draft or under the prompt, is no box.
+  the reason's words with their colon, and the row of keys last, a row under the
+  question's that begins with a key. A reply that speaks of it, or the same words
+  in a draft or under the prompt, is no box.
 - Its rows are the real box's, read from a picture of the one a 2.1.35x build
   drew on Windows inside the app (23 Dec 2026): "Run anyway?" and "Auto mode
   blocked it:" on one row, a mark of the frame in the first column of each row,
@@ -23,7 +24,9 @@
   documentation calls the prompt the one that says "Blocked by auto mode".
 - Known limit: a whole quote of the box with no mark of the conversation on its
   rows, right above the prompt box, reads as the box until the user's next
-  prompt. Missed rather than raised: a key rebound from ctrl+x; a frame drawn
+  prompt; so does a reply's paragraph that opens with the question, has the
+  reason's words and puts a key at the start of a later row, among its last
+  three. Missed rather than raised: a key rebound from ctrl+x; a frame drawn
   with one of the conversation's own marks; no blank row between the reply and
   the box; a box taller than the screen or than 24 rows; more than two rows
   under the row that holds a key.
