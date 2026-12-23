@@ -205,8 +205,6 @@ export interface LoggingRunBinding {
 export interface LoggingRun {
   /** The log service the run is registered with; null when it is not indexed. */
   logSup: ReturnType<typeof getLogSupervisor> | null
-  /** A local Codex run, whose transcript the Codex log binder binds. */
-  codexLocalRun: boolean
 }
 
 /**
@@ -405,11 +403,10 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   })
   // P3.12 (row 31): a local Codex run's transcript is the rollout its own
   // watcher claims (the Codex log binder, told by the Codex lifecycle bind's onRollout), bound
-  // from here on; Claude's discovery after this, in pty-manager.ts (its heuristic scan of
-  // ~/.claude/projects, its resume-bind) is Claude's alone.
-  const codexLocalRun = codexRunProvider
-  if (codexLocalRun) getCodexLogBinder()?.startRun(sessionId, !!logSup)
-  return { logSup, codexLocalRun }
+  // from here on; the transcript binder, which pty-manager.ts tells after this, is told only of
+  // a run whose conversations it records (SessionProvider.recordedByTranscriptBinder).
+  if (codexRunProvider) getCodexLogBinder()?.startRun(sessionId, !!logSup)
+  return { logSup }
 }
 
 /** A restored tab's launch, which a take-over replaces (2.1.3-beta.17, S16

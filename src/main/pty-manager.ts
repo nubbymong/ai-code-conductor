@@ -2018,7 +2018,7 @@ function spawnPtyResolved(
       })
     }
 
-    const { logSup, codexLocalRun } = bindLoggingRun({
+    const { logSup } = bindLoggingRun({
       sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
       runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
       codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
@@ -2027,16 +2027,18 @@ function spawnPtyResolved(
     })
     // The session's end ends its logging run (finishSession's loggingRun row).
     run.logSup = logSup
-    // Logs v2 (Task 8): arm the heuristic transcript-discovery fallback for this run.
-    // The exact sources (hooks + statusline) bind first; if neither has bound ~20s
-    // later, the binder scans ~/.claude/projects for the newest matching JSONL.
-    // Gated on logSup (the consolidated shouldRegisterRun decision) + a known cwd,
-    // and on a Claude run (P3.12: a Codex run is registered too, and has its own).
-    if (logSup && effectiveLaunchCwd && !codexLocalRun) {
-      // FIX 4: register with the effective launch cwd so the 20s heuristic
-      // fallback scans the folder Claude ran in (the resume override when active).
+    // Logs v2 (Task 8): a local run of an assistant whose conversations the
+    // transcript binder records tells the binder it started, Logging on or off:
+    // its key is what keeps the late end of an older run from ending this one's,
+    // and a tab started on a conversation it knows is on it at once. Only a run
+    // the log service indexes (logSup, the shouldRegisterRun decision) is
+    // searched for a transcript that no exact source names: the hooks and the
+    // status line bind first, else the newest one of the folder ~20s later.
+    if (localLaunch?.provider.recordedByTranscriptBinder && effectiveLaunchCwd) {
+      // FIX 4: the effective launch cwd (the resume override when active), the
+      // folder the conversation runs in.
       const binder = getTranscriptBinder()
-      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now()), () => endBinderRun(sessionId))
+      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, logSup ? effectiveLaunchCwd : null, Date.now()), () => endBinderRun(sessionId))
       // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
       // know the conversation's uuid + the real launch cwd, so we can bind that
       // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
@@ -2047,7 +2049,7 @@ function spawnPtyResolved(
       if (binder && resumeUuidForBind) {
         const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
         if (resumePath) {
-          logInfo(`[binder] resume-bind sid=${sessionId} path=${resumePath}`)
+          logInfo(`[binder] resume-bind sid=${sessionId} conversation=${resumeUuidForBind}`)
           binder.notifyTranscriptPath(sessionId, resumePath)
         }
       }

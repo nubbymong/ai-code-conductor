@@ -97,7 +97,7 @@ function spawnPartOf(id: string): SpawnPartContract {
 }
 const PARTS: Record<string, Record<string, unknown>> = {
   codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },
-  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude') },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it
