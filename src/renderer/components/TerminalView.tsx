@@ -2218,8 +2218,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // The notice names this chunk only: the next one, of its length.
         const at = replayAt
         replayAt = null
-        if (at && at.length === data.length) writeAtHolderSize(filtered, at)
-        else hiddenOutput?.push(filtered)
+        if (at && at.length === data.length) {
+          // #877: a screen written at its holder's size is a session taken over: nothing was launched, so no resume replay is to be settled.
+          resumeNudgesLeft = 0
+          writeAtHolderSize(filtered, at)
+        } else hiddenOutput?.push(filtered)
 
         // Post-resume settle nudge: every chunk re-arms the timer; it fires only
         // once a burst has gone quiet for 600ms, and only while shots remain.

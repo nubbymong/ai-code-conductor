@@ -286,13 +286,13 @@ describe('an attach to a session kept for the tab', () => {
     return { answer, typed }
   }
 
-  it('a holder that offers picture: nothing is read of a stand-in, its image paste works (the picture sent, the key read again typed), and no holder size is read before the attach', async () => {
+  it('a holder that offers picture: nothing is read of a stand-in, its image paste works (the picture sent, the key read again typed), and the holder\'s size is read once before the attach', async () => {
     const id = 'paste-tab-kept'
     const { holder, second, reads, execs } = await reattached(id)
     expect(execs).toEqual(['reads', 'field', 'hold', 'list', 'bridge'])
-    // A helper tab on another machine shows its replay as before: no size read first.
+    // The holder's size, as a tab on this computer reads it (#877).
     await new Promise((r) => setTimeout(r, 50))
-    expect(holder.screenReads).toBe(reads)
+    expect(holder.screenReads).toBe(reads + 1)
     expect(holder.attached!.ackedCaps).toEqual(expect.arrayContaining(['screen', 'title', 'paste']))
     const tab = remoteTabPaste(id)!
     expect(tab.standIn).toBe(true)

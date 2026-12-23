@@ -171,8 +171,10 @@ function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'p
   if (updating.has(id)) return 'updating'
   // Its start has not come back. A machine that has already answered (the update before the app's own restart) is no silent one.
   if (!hasSpawned(id) || isStartAwaited(id)) return answered.has(id) ? 'answered' : 'pending'
-  // Its machine has answered and nothing is printed yet: its screen may still be held back for that output, which is no silence of the machine's.
-  if (!s.shellOnly && answered.has(id) && !firstOutput.has(id)) return 'answered'
+  // Its machine has answered and nothing of its own is printed yet: its screen may still be held back for that output, and one sent its old
+  // screen has sent that much already; neither is silence of the machine's.
+  const heard = (!s.shellOnly && answered.has(id)) || (redrawOwed.has(id) && machineKeyOf(id) !== null)
+  if (heard && !firstOutput.has(id)) return 'answered'
   if (useTabLinkStore.getState().links[id] !== undefined) return 'pending'
   if ((!s.shellOnly || redrawOwed.has(id)) && !firstOutput.has(id)) return 'pending'
   // Its card showed a status before and its session runs on: here main shows the last one as it takes the session over, a machine's holder sends its
