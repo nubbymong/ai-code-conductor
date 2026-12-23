@@ -846,6 +846,13 @@ describe('#885: a long text Codex took in parts', () => {
     expect(s.sent).toEqual([{ text: own, inTurn: true }])
   })
 
+  it('and so after a second placeholder of another size, which Codex gives no number', async () => {
+    const own = `${long.slice(0, 6_000)}#12 is the one to fix`
+    const s = codex({ drawsLong: (c) => `${placeholder(4_000)}${placeholder(2_000)}${c.slice(6_000)}`, turnEndsAt: 60_000 })
+    expect(await take(s, own)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: own, inTurn: true }])
+  })
+
   it('a rest that is not the text\'s from that character on is not the app\'s: no Enter', async () => {
     const s = codex({ drawsLong: (c) => `${placeholder(5_100)}${c.slice(5_165)}`, turnEndsAt: 60_000 })
     expect(await take(s, long)).toMatchObject({ delivered: false, typed: true })

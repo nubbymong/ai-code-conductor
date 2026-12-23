@@ -327,6 +327,25 @@ describe('#880: a placeholder drawn only in part is no reading', () => {
   })
 })
 
+// #868: once a composer was seen on its footer, one with none is a half-drawn screen, except where Codex itself put
+// something in the footer's place.
+describe('#880: a composer with no footer after one was seen', () => {
+  const bare = (composer: string, under: string[] = []): ScreenLine[] => screen([line(composer)], null, under)
+  const reads = () => { const read = codexFootedReads(); read(screen([placeholder()], FOOTER)); return read }
+
+  it('is no reading', () => {
+    expect(reads()(bare(`${GLYPH} carry on`))).toBeNull()
+  })
+
+  it.each<[string, ScreenLine[], boolean]>([
+    ['Codex says it is asking', bare(`${GLYPH} carry on`), true],
+    ['a command\'s popup stands in its place', bare(`${GLYPH} /`, ['  /model        choose what model to use', '  /permissions  choose what Codex is allowed to do']), false],
+    ['the queue hint stands in its place', bare(`${GLYPH} carry on`, ['  tab to queue message']), false],
+  ])('is read where %s', (_what, lines, asked) => {
+    expect(reads()(lines, asked)).toBe(lines)
+  })
+})
+
 // A goal tab whose prompt is read with no question on it answers none, so a
 // mark the user answered may clear. Codex's own report that it is asking is
 // held by the attention source, above any screen.
