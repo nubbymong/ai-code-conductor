@@ -128,8 +128,8 @@ export interface CanvasMarkerWiring {
    *  past its bound, 2.1.3-beta.37) or that
    *  had no run to go to, one the queue still held when its session ended
    *  or restarted, or one whose write was on its way then and answered not
-   *  delivered, or failed. Never called for a delivered or typed one, except a Claude
-   *  Code marker whose type request was already sent when its session's
+   *  delivered, or failed. Never called for a delivered or typed one, except
+   *  a Claude Code marker whose type request was already sent when its session's
    *  markers were cleared: it is told at the clear and may still be typed
    *  (see the header). */
   onUndelivered?: (u: CanvasMarkerUndelivered) => void
@@ -394,8 +394,9 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
 
 /** A marker the queue still held, or whose write was still on its way, when its
  *  session ended or restarted: told to its canvas as not sent (the session
- *  gone), as the chain tells one of its own. A marker with no canvas named (only direct callers;
- *  canvas:agentMarker always names one) tells no canvas. */
+ *  gone), as the chain tells one of its own. A marker with no canvas named
+ *  (only direct callers; canvas:agentMarker always names one) tells no
+ *  canvas. */
 function tellForgotten(wiring: CanvasMarkerWiring, sessionId: string, line: string, canvasId: string | undefined): void {
   if (!canvasId) {
     logWarn(`[canvas-marker] ${sessionId}: no canvas was named for a marker held when its session ended, so no canvas is told`)

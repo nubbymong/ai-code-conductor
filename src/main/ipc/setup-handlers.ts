@@ -444,8 +444,9 @@ export function registerSetupHandlers(): void {
     // Through the one output pipeline (session-output.ts), with the window
     // check every tab's output gets. Not a session, so `observed: false`: no
     // Services row counts it (no view of it reports a count, and nothing would
-    // ever end the row), and it has no Watchdog or run screen. No generation
-    // guard, as before: its exit's send has none either.
+    // ever end the row), and it has no Watchdog or run screen. It has no
+    // generation of a session's either: what it says and its exit are passed on
+    // only while the slot holds this terminal.
     const setupOutput: SessionOutputRoute = { observed: false }
     term.onData((data) => { if (cliSetupPty === term) emitSessionOutput(win, sessionId, data, setupOutput) })
 
