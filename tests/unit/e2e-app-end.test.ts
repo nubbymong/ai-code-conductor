@@ -13,9 +13,11 @@ import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, treeKillMayEndRoot, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, quitHoldLines, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
+  CLOSE_WAIT_MS, END_LIST_LIMIT_MS, PROCESS_READ_LIMIT_MS, QUIT_FIRST_WAIT_MS, QUIT_OWN_PART_MAX_MS, treeKillMayEndRoot, QUIT_SECOND_WAIT_MS, isVisionBrowserMain, parsePosixRunning, parseWindowsRunning, noEndLines, quitApp, quitHoldLines, readAppEnd, survivorLines, survivors, taskkillPids, visionBrowsersUnder, watchClose,
   type EndedChild, type Running,
 } from '../e2e/helpers/app-end'
+import { quitOwnPart, quitOwnPartLine } from '../e2e/helpers/quit-reading'
+import { USER_CLOSE_HANG_MS } from '../e2e/helpers/user-close'
 
 const APP = 1000
 const SELF = 50
@@ -453,6 +455,76 @@ describe('the tree kill after a graceful quit (QUITTIME40 check, issue 801)', ()
     expect(close).toMatch(/killProcessTree\(pid, startedAbout\(a\.dataDir\), treeKillMayEndRoot\(child\)\)/)
     const kill = text.slice(text.indexOf('function killProcessTree'), text.indexOf('function killProcessTree') + 1500)
     expect(kill).toMatch(/const ended = mayEndRoot \? killTree\(pid\) : \[\]/)
+  })
+})
+
+// One close judges the app's own part by its log and gives the process's end longer (services-sentinel-v4's first app): a first quit the test itself
+// holds counted into the close's 5 s, so Chromium's own shutdown after the app's part ran them out (CI run 51395443022).
+describe('a close whose app\'s own part is judged', () => {
+  const ends = (c: Child, after: number): void => { setTimeout(() => { c.exitCode = 0; c.stdio.forEach((s) => { if (s) s.destroyed = true }); c.emit('close') }, after) }
+  const begin = (c: Child, second: () => Promise<unknown>) => quitApp({ child: c, watch: watchClose(c), firstQuit: async () => {}, secondQuit: second, endWaitMs: USER_CLOSE_HANG_MS, say: () => {} })
+
+  it('waits the time it is given for the process\'s end: an app that ends 6 s after its second quit was ended by it', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const done = begin(c, async () => { ends(c, 6_000) })
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + 6_500)
+    expect(await done).toEqual({ how: 'second quit', ms: QUIT_FIRST_WAIT_MS + 6_000 })
+  })
+
+  it('and lets go at that time, when nothing ends it', async () => {
+    vi.useFakeTimers()
+    const c = new Child()
+    const done = begin(c, () => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(QUIT_FIRST_WAIT_MS + USER_CLOSE_HANG_MS)
+    expect(await done).toEqual({ how: 'no end', ms: QUIT_FIRST_WAIT_MS + USER_CLOSE_HANG_MS })
+  })
+
+  // The red run's own lines, their times as written: not in order, and the latest of them is not the last.
+  const RED = [
+    '[2026-12-23T17:40:01.000Z] [INFO] App quitting...',
+    '[2026-12-23T17:41:47.754Z] [INFO] App quitting...',
+    '[2026-12-23T17:41:48.351Z] [INFO] [quit] holding the quit for 2 killed terminal(s) to report their ends (at most 1000 ms)',
+    '[2026-12-23T17:41:48.272Z] [INFO] [fs] fsyncSync held the main thread 516 ms',
+    '[2026-12-23T17:41:48.881Z] [INFO] [quit] all 2 reported their ends after 530 ms (78 to 592 ms after their kills)',
+    '[2026-12-23T17:41:48.428Z] [INFO] [pty] PTY exited for session two',
+    '    at a line under a record, with no time of its own',
+    '',
+  ].join('\r\n')
+
+  it('reads the app\'s own part from its log: the last App quitting... line to the latest line from there on, 1127 ms of the red run', () => {
+    const part = quitOwnPart(RED)
+    expect(part).toEqual({ from: Date.parse('2026-12-23T17:41:47.754Z'), to: Date.parse('2026-12-23T17:41:48.881Z') })
+    expect(part!.to - part!.from).toBe(1127)
+    expect(quitOwnPart('[2026-12-23T17:41:48.881Z] [INFO] [pty] no quit line\n')).toBeNull()
+    expect(quitOwnPart('App quitting...\n'), 'a quit line with no time of its own').toBeNull()
+    expect(quitOwnPart('')).toBeNull()
+  })
+
+  it('prints the app\'s own part and when its process ended after it, or that it did not by itself', () => {
+    const part = quitOwnPart(RED)
+    const firstQuitAt = Date.parse('2026-12-23T17:41:45.250Z')
+    expect(quitOwnPartLine(part, { firstQuitAt, exitAt: Date.parse('2026-12-23T17:41:50.253Z'), how: 'second quit' }))
+      .toBe('[app-end] quit: the app\'s own part took 1127 ms, from App quitting... (2504 ms after the first quit) to its last log line; its process ended 1372 ms after that line')
+    expect(quitOwnPartLine(part, { firstQuitAt, exitAt: null, how: 'no end' })).toContain('; its process did not end by itself: the tree kill ended it')
+    expect(quitOwnPartLine(part, { firstQuitAt, exitAt: null, how: 'second quit' })).toContain('; when its process ended was not read')
+    expect(quitOwnPartLine(null, { firstQuitAt, exitAt: null, how: 'no end' })).toBe('[app-end] quit: the app\'s own part was not read: app.log has no App quitting... line with a time')
+  })
+
+  it('closeIsolatedApp gives the quit the time, and the spec asks it of its in-test close alone, holding the app\'s own part to the close\'s 5 s', () => {
+    expect(QUIT_OWN_PART_MAX_MS).toBe(QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS)
+    const read = (file: string): string => readFileSync(resolve(__dirname, '../e2e', file), 'utf8').replace(/\r\n/g, '\n')
+    const helper = read('helpers/electron-app.ts')
+    const close = helper.slice(helper.indexOf('export async function closeIsolatedApp'), helper.indexOf('/** Best-effort recursive size'))
+    expect(close).toMatch(/endWaitMs: opts\.endWaitMs,/)
+    expect(close).toMatch(/quitOwnPart\(/)
+    const spec = read('services-sentinel-v4.spec.ts')
+    expect(spec.match(/closeIsolatedApp\([^\n]*endWaitMs[^\n]*/g)).toEqual(['closeIsolatedApp(ctx, { endWaitMs: USER_CLOSE_HANG_MS })'])
+    expect(spec).toMatch(/toBeLessThanOrEqual\(QUIT_OWN_PART_MAX_MS\)/)
+    // Not in a hook: the longer wait would not fit the hook's 30 s.
+    const after = spec.slice(spec.indexOf('test.afterAll('), spec.indexOf("test('Simple:"))
+    expect(after).toContain('closeIsolatedApp(ctx)')
+    expect(after).not.toContain('endWaitMs')
   })
 })
 

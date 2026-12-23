@@ -83,7 +83,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type AppClosed, type IsolatedApp } from './helpers/electron-app'
-import { watchClose } from './helpers/app-end'
+import { QUIT_OWN_PART_MAX_MS, watchClose } from './helpers/app-end'
 import { USER_CLOSE_HANG_MS, armHideStamp, parseHideStamp, parseStampTimes, userCloseLine, userCloseProblems, userCloseReading } from './helpers/user-close'
 import { readVisionRelaunches } from './helpers/vision-relaunch'
 
@@ -898,7 +898,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // (close-sessions.ts), then the force kill at the cap. Two tabs that ignore their exit keys make that wait the full 5 s, as 10 of 16 quits in the
   // installed app's own logs were. The window must be hidden at once (a hook in main reads isVisible at the hide) and off the screen for the wait, and the
   // time from the press to the process's end is the user's quit time with this code: it is printed. The first app is closed first, by the e2e quit (its
-  // graceful close is held to account here), so two apps do not share the machine's ports.
+  // graceful close is held to account here), so two apps do not share the machine's ports. That close judges the app's own part, from App quitting...
+  // to its last log line (the close's 5 s): its first quit is held by the test's own design, so those 2.5 s are not the app's, and Chromium's own
+  // shutdown after the app's part has 20 s and is printed (issue 808).
   // What is judged is the press to the app's 'quit' event (7 s: the 5 s cap, the teardown, the will-quit wait for terminals the quit killed), and that the
   // window is not shown again; the process's end after it is Chromium's own shutdown, printed, and a problem only when it has not come in 20 s (issue 808).
   //
@@ -911,7 +913,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
   // and shot as close-dialog-widest-row.png: in both, Go to tab (and the chip, the told mark and Tell) stay whole inside the row.
   test('Close all with a tab that does not end: the window goes off the screen at once and the app\'s quit event comes at the 5 s cap', async () => {
     test.setTimeout(120_000)
-    holdToAGracefulClose(await closeIsolatedApp(ctx))
+    const first = await closeIsolatedApp(ctx, { endWaitMs: USER_CLOSE_HANG_MS })
+    holdToAGracefulClose(first)
+    if (first) {
+      expect(first.log.ownPartMs, 'the app\'s own part was read from its log').toEqual(expect.any(Number))
+      expect(first.log.ownPartMs!, `the app's own part of its quit (App quitting... to its last log line) took ${first.log.ownPartMs} ms`).toBeLessThanOrEqual(QUIT_OWN_PART_MAX_MS)
+    }
     ctx = undefined
     const second = await launchIsolatedApp({
       seedExtra: seed,

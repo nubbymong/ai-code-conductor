@@ -59,6 +59,9 @@ export const QUIT_FIRST_WAIT_MS = 2_500
  * 2.5 s is the room.
  */
 export const QUIT_SECOND_WAIT_MS = 2_500
+/** The app's own part of a quit, from its `App quitting...` line to its last log line (quit-reading.ts quitOwnPart), may take this long at most where a
+ *  close judges it: the close's 5 s. Chromium's own shutdown after that part is not in it (issue 808). */
+export const QUIT_OWN_PART_MAX_MS = QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS
 /** How long the second quit's own return is waited for once the app has closed (Playwright finishes its own close after the process ends). */
 const QUIT_RETURN_WAIT_MS = 500
 /** How much of a command line is kept, and how many of the other processes are named. */
@@ -117,6 +120,9 @@ export interface AppQuit {
   firstQuit: () => Promise<unknown>
   /** The second quit: Playwright's app.close(), which the app lets through while the first is held. */
   secondQuit: () => Promise<unknown>
+  /** How long the app's end is waited for after the second quit: QUIT_SECOND_WAIT_MS unless given. Only a close whose app's own part is judged by
+   *  its log gives more. */
+  endWaitMs?: number
   say: (line: string) => void
 }
 
@@ -140,9 +146,10 @@ function settled(p: Promise<unknown>, limitMs: number): Promise<void> {
 }
 
 /**
- * End the app by its own quit, inside QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS (5 s): one quit; when the app has not ended QUIT_FIRST_WAIT_MS after it
- * (a quit held behind the close dialog), a second. Says one line (which quit ended it, and when) and answers it. Sends no quit to an app that already
- * ended, or whose first quit threw because it ended meanwhile. Never throws; a quit nothing ends is left to the tree kill that follows.
+ * End the app by its own quit, inside QUIT_FIRST_WAIT_MS + QUIT_SECOND_WAIT_MS (5 s; longer only where `endWaitMs` says so): one quit; when the app
+ * has not ended QUIT_FIRST_WAIT_MS after it (a quit held behind the close dialog), a second. Says one line (which quit ended it, and when) and answers
+ * it. Sends no quit to an app that already ended, or whose first quit threw because it ended meanwhile. Never throws; a quit nothing ends is left to
+ * the tree kill that follows.
  */
 export async function quitApp(q: AppQuit): Promise<QuitReading> {
   const { child } = q
@@ -169,7 +176,7 @@ export async function quitApp(q: AppQuit): Promise<QuitReading> {
   }
   const held = since()
   const second = new Promise((res) => res(q.secondQuit())).then(() => undefined, () => undefined)
-  const ended = await q.watch.wait(QUIT_SECOND_WAIT_MS) || hasExited(child)
+  const ended = await q.watch.wait(q.endWaitMs ?? QUIT_SECOND_WAIT_MS) || hasExited(child)
   const ms = since()
   if (!ended) {
     const first = sent.threw === undefined ? `was not answered in ${QUIT_FIRST_WAIT_MS} ms` : sent.threw ? 'threw' : 'was sent'

@@ -148,6 +148,39 @@ export function quitProblems(r: QuitReading, opts: { endsItself?: boolean } = {}
   return out
 }
 
+/** The app's own part of its quit, as its log times it (Date ms): from the last `App quitting...` line to the latest line from there on (the
+ *  teardown's lines, the ends of the terminals it killed and the will-quit hold's; they are not always written in the order of their times).
+ *  Null when no quit line with a time is there. */
+export function quitOwnPart(text: string): { from: number; to: number } | null {
+  const lines = text.split(/\r?\n/)
+  const timeOf = (line: string): number => Date.parse(/^\[([^\]]+)\] /.exec(line)?.[1] ?? '')
+  let at = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].includes('App quitting...')) { at = i; break }
+  }
+  const from = at < 0 ? NaN : timeOf(lines[at])
+  if (Number.isNaN(from)) return null
+  let to = from
+  for (const line of lines.slice(at + 1)) {
+    const t = timeOf(line)
+    if (t > to) to = t
+  }
+  return { from, to }
+}
+
+/** The line a close that judges the app's own part prints: that part, and when the app's process ended after it (Chromium's own shutdown is in that
+ *  time, printed and not judged by it). No path, no name. */
+export function quitOwnPartLine(
+  part: { from: number; to: number } | null,
+  of: { firstQuitAt: number; exitAt: number | null; how: 'first quit' | 'second quit' | 'no end' | 'already ended' },
+): string {
+  if (!part) return '[app-end] quit: the app\'s own part was not read: app.log has no App quitting... line with a time'
+  const end = of.how === 'no end' ? 'its process did not end by itself: the tree kill ended it'
+    : of.exitAt === null ? 'when its process ended was not read'
+      : `its process ended ${of.exitAt - part.to} ms after that line`
+  return `[app-end] quit: the app's own part took ${part.to - part.from} ms, from App quitting... (${part.from - of.firstQuitAt} ms after the first quit) to its last log line; ${end}`
+}
+
 /** How many of the app's log lines from its quit are kept, and how many of its end when no quit line is there. */
 const LOG_FROM_QUIT_MAX = 40
 const LOG_END_LINES = 15

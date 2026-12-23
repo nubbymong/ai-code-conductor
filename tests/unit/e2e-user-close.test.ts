@@ -248,8 +248,9 @@ describe('the Services spec uses it', () => {
     expect(body).toContain("getByTestId('close-dialog-discard')")
     expect(body).toContain('userCloseProblems(')
     expect(body).toContain('userCloseLine(')
-    expect(body.indexOf('closeIsolatedApp(ctx)'), 'the first app is closed by the e2e quit first').toBeGreaterThan(0)
-    expect(body.indexOf('closeIsolatedApp(ctx)')).toBeLessThan(body.indexOf('launchIsolatedApp('))
+    const firstClose = body.search(/closeIsolatedApp\(ctx[,)]/)
+    expect(firstClose, 'the first app is closed by the e2e quit first').toBeGreaterThan(0)
+    expect(firstClose).toBeLessThan(body.indexOf('launchIsolatedApp('))
   })
 
   // Round 3: the process may take up to Chromium's own shutdown after the app's part, and pass; the title promises what is judged.
