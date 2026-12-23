@@ -55,6 +55,7 @@ const webContents = { mainFrame, send: (c: string, d: unknown) => { sent.push([c
 const win = { isDestroyed: () => destroyed, webContents }
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+const { killPty } = await import('../../../src/main/pty-manager')
 const { emitSessionOutput } = await import('../../../src/main/session-output')
 const { copyOf, releaseCopy, COPY_BLOCK_BYTES } = await import('../../../src/main/session-copy')
 registerPtyHandlers(() => win as never)
@@ -150,6 +151,29 @@ describe('the window asks for a tab\'s earlier lines', () => {
     ask(id)
     expect(sent).toEqual([])
     expect(copyOf(id)).toBeNull()
+  })
+
+  it('the sandbox setup\'s Stop ends the run as a close does, and keeps the copy while its tab stays; any other kill but a Restart\'s lets go of it', async () => {
+    const kill = (id: string, ...rest: unknown[]): void => { H.on.get('pty:kill')!(fromApp, id, ...rest) }
+    for (const reason of ['stop', 'restart']) {
+      const id = tab()
+      await spawn(id)
+      emitSessionOutput(win, id, 'kept text')
+      vi.mocked(killPty).mockClear()
+      kill(id, reason)
+      expect(vi.mocked(killPty).mock.calls, reason).toEqual([[id, { reason: reason === 'restart' ? 'restart' : 'close' }]])
+      sent.length = 0
+      ask(id)
+      expect(messages(id).map((m) => m.text).filter(Boolean), reason).toEqual(['kept text'])
+      releaseCopy(id)
+    }
+    for (const rest of [[], ['STOP'], [true], ['close']]) {
+      const id = tab()
+      await spawn(id)
+      emitSessionOutput(win, id, 'gone text')
+      kill(id, ...rest)
+      expect(copyOf(id), JSON.stringify(rest)).toBeNull()
+    }
   })
 
   it('logs nothing of the output it sends', async () => {
