@@ -25,6 +25,8 @@ import { paneSketchProps } from './canvas-panel-harness'
 const CanvasNotesPanel = (await import('../../../src/renderer/components/CanvasNotesPanel')).default
 const { planApproveBlock, decisionLabels, deliverAgentMarker } = await import('../../../src/renderer/components/CanvasNotesPanel')
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 
 const SID = 'session-1'
 const CID = 'canvas-a'
@@ -444,6 +446,26 @@ describe('the agent marker leaves through the queue', () => {
       expect(reviewSubmit).toHaveBeenCalledTimes(1)
       expect(agentMarker).toHaveBeenCalledWith({ sessionId: SID, canvasId: CID, line: `Review R1 · 1 note · canvas ${CID}`, ref: { reviewId: 'R1' } })
     } finally {
+      delete api.canvas.agentMarker
+    }
+  })
+
+  // #880: a note held until the session's turn ends says so at once, not after a wait is up.
+  it.each([['queued', { text: 'Waiting for Codex', tone: 'info', untilSeen: true }], ['sent', undefined]] as const)('a marker answered "%s": what its tab says', async (delivery, says) => {
+    const api = (globalThis as any).window.electronAPI
+    api.canvas.agentMarker = vi.fn(async () => ({ delivery }))
+    const before = useSessionStore.getState().sessions
+    useSessionStore.setState({ sessions: [{ id: SID, label: 'a', provider: 'codex', sessionType: 'local', createdAt: 1 } as never] })
+    usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    try {
+      deliverAgentMarker(SID, CID, `Review R1 · 1 note · canvas ${CID}`)
+      await new Promise((r) => setTimeout(r, 0))
+      const notice = usePasteHintStore.getState().notices[SID]
+      if (says) expect(notice).toMatchObject(says)
+      else expect(notice).toBeUndefined()
+    } finally {
+      useSessionStore.setState({ sessions: before })
+      usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
       delete api.canvas.agentMarker
     }
   })
