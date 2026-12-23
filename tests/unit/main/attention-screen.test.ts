@@ -870,7 +870,7 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
     expect(s.marked()).toBe(false)
   })
 
-  it('the same question told by an event its holder queued is counted once, whichever of the two comes first', async () => {
+  it('the same question told by an event its holder queued is kept once, whichever of the two comes first', async () => {
     for (const eventFirst of [true, false]) {
       const s = kept()
       s.shows(Q)
@@ -882,6 +882,8 @@ describe.each(ASSISTANTS)('a session this app did not start: %s', (_name, facts,
       expect(s.marked(), String(eventFirst)).toBe(true)
       // One question, the event's: none is left beside it from the screen.
       expect(pendingQuestions.get(SID)?.map((q) => q.kind), String(eventFirst)).toEqual(['approval'])
+      // The mark is sent once where the event tells of it first; where the screen does, the event sends the same state again.
+      expect(s.raised(), String(eventFirst)).toBe(eventFirst ? 1 : 2)
       _resetAttentionSourceForTest()
     }
   })
