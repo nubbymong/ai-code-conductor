@@ -2572,13 +2572,13 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/sidebar-refresh-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # 2.1.3-beta.36 lane SVB: the Services overlay's usage reads, beside the
-      # approved Services and Sentinel mockup v4, in the same built app, dark,
-      # at 1600 by 1000 and 1280 by 720: Simple, the app's own read (real),
-      # This computer's read, the short window's scroll and fade, and the
-      # chevron off. Each shot asserted on what it must show before it is
-      # taken. Same rules: retries off, and a retried or flaky test fails the
-      # job.
+      # 2.1.3-beta.36 lane SVB, rebuilt for 2.1.3-beta.43 (#850, the approved
+      # Services v2): the Services page, one card for each machine, in the same
+      # built app, at 1600 by 1000, 1280 by 720 and 1100 and 1500 px wide: both
+      # views in both themes, the app's own read (real), this computer's read,
+      # the short window's scroll and fade with added machines, and the helper
+      # off. Each shot asserted on what it must show before it is taken. Same
+      # rules: retries off, and a retried or flaky test fails the job.
       - name: Run the Services usage shots
         if: ${{ !cancelled() }}
         shell: bash
