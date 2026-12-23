@@ -710,6 +710,9 @@ describe('each package reads its own screen', () => {
       expect(await screen.readQuestion!(SID)).toEqual({ shows: 'none', composer: true })
       answer = { ok: false, reason: 'not at the prompt (why: blocking-words (20 rows read, 0 under the prompt box))' }
       expect(await screen.readQuestion!(SID)).toEqual({ shows: 'question' })
+      // Rows under the prompt box tell that one is drawn (#871), so the words are a draft's or a hint's.
+      answer = { ok: false, reason: 'not at the prompt (why: blocking-words (20 rows read, 2 under the prompt box))' }
+      expect(await screen.readQuestion!(SID)).toEqual({ shows: 'question', composer: true })
       answer = { ok: false, reason: 'not at the prompt (why: no-prompt-box (20 rows read, 0 under the prompt box))' }
       expect(await screen.readQuestion!(SID)).toEqual({ shows: null })
       answer = { ok: false, reason: 'not at the prompt (why: no-rows (0 rows read, 0 under the prompt box))' }
