@@ -65,12 +65,22 @@ the rest.
 
 ## Readings
 
-From the `terminal_memory` job of this change's CI (Windows and macOS, 140 columns): a full terminal of 1,000 lines is
-1.9 MB of typed arrays and twelve are 22.5 MB (10,000 lines of the same width would be about 16.8 MB and 202 MB, worked
-out from 12 bytes a cell); a reader of some 5,000 lines on view adds 7.6 MB and 0.0 MB are left once it is let go of;
-on macOS the longest task while a 2 MiB first read over eight widths was drawn was 50 ms. The job prints the same
-readings, and the long tasks of the newest part and of the whole copy on both systems, each time it runs, and fails
-over 200 ms.
+From the `terminal_memory` job of this change's CI (run 51356234025; terminals of 140 columns; where the reader is
+read, without the GPU):
+
+| | Windows | macOS |
+|---|---|---|
+| Typed arrays of one full terminal of 1,000 lines | 1.9 MB | 1.9 MB |
+| Of twelve | 22.3 MB | 22.5 MB |
+| A reader of about 5,000 lines on view, and what is left once it is let go of | 7.4 MB, 0.0 MB | 7.4 MB, 0.0 MB |
+| The whole of a full copy on view | 19.8 MB | 22.1 MB |
+| The newest 2 MiB drawn, and the page's longest task | 0.8 s, 105 ms | 1.2 s, 79 ms |
+| The whole copy drawn, and the page's longest task | 2.6 s, 149 ms | 5.4 s, 76 ms |
+
+10,000 lines of the same width would be about 16.8 MB a terminal and 202 MB for twelve (12 bytes a cell). The job
+fails over 200 ms. The long tasks move with the runner, and most with how many colours a screen has: with a colour of
+its own for every cell, one paint of that screen without the GPU was measured at up to 285 ms on macOS, so the check
+prints a new colour every two cells.
 
 ## Consequences
 
