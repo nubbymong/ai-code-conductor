@@ -1,7 +1,26 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+/** Each question put to a login shell by child_process.execFile, answered by
+ *  the case: `reply` calls back at once. No process is started. */
+const exec = vi.hoisted(() => ({
+  calls: [] as Array<{ file: string; args: string[]; opts: Record<string, unknown>; ended: boolean }>,
+  reply: null as null | ((call: number, done: (err: unknown, stdout: string) => void) => void),
+}))
+vi.mock('child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('child_process')>()),
+  execFile: (file: string, args: string[], opts: Record<string, unknown>, done: (err: unknown, stdout: string) => void) => {
+    const call = { file, args, opts, ended: false }
+    exec.calls.push(call)
+    const n = exec.calls.length - 1
+    queueMicrotask(() => exec.reply?.(n, done))
+    return { stdin: { end: () => { call.ended = true } } }
+  },
+}))
+
 import {
   defaultLoginShell, localSessionShell, isShFamilyShell, shFamilyLoginShell,
   LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellWithOwnPath, findOnPosixPath, findOnPosixPathAsync,
+  loginShellPathReadAsync, LOGIN_SHELL_PATH_TIMEOUT_MS,
 } from '../../../src/main/login-shell'
 
 // The three CLI probes (cli:check, the setup probe, the setup PTY) used to fall
@@ -130,5 +149,21 @@ describe('a program found in a POSIX PATH without a shell', () => {
     expect(findOnPosixPath('claude', 'rel:/a', runnable)).toBeNull()
     expect(findOnPosixPath('../claude', '/b', () => true)).toBeNull()
     expect(findOnPosixPath('', '/b', () => true)).toBeNull()
+  })
+})
+
+const BEGIN = '__CCC_LOGIN_PATH_BEGIN__'
+const END = '__CCC_LOGIN_PATH_END__'
+
+describe('the question a login shell is put (child_process answered by the test)', () => {
+  beforeEach(() => {
+    exec.calls.length = 0
+    exec.reply = (_n, done) => done(null, `${BEGIN}/a${END}`)
+  })
+
+  it('is ended with SIGKILL at its limit, so a shell that ignores SIGTERM cannot hold the wait', async () => {
+    expect(await loginShellPathReadAsync('/usr/bin/pwsh', {})).toEqual({ outcome: 'path', path: '/a' })
+    expect(exec.calls).toHaveLength(1)
+    expect(exec.calls[0].opts).toMatchObject({ timeout: LOGIN_SHELL_PATH_TIMEOUT_MS, killSignal: 'SIGKILL' })
   })
 })
