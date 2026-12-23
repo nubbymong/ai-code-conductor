@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T11:13:23.533Z",
-  "head": "bec8ccd7d5238e4fed280c235ec8737111b89927",
-  "tree": "41812598b662632dd9b76c5341f1123bc3c64726",
+  "generatedAt": "2026-12-23T12:38:46.324Z",
+  "head": "70a4d7c2d5b5aa93ce38906cd78b81ad6d1b10d3",
+  "tree": "0248815bf7a62c6bd39f5e1141a143214b7fb971",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6282,
-  "excludedFileCount": 1161,
-  "scannedFileCount": 5121,
+  "trackedFileCount": 6294,
+  "excludedFileCount": 1163,
+  "scannedFileCount": 5131,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1391,
-  "pathDigest": "89c691492655518b2c0d845a2fe00dee469cd2a303a21dc05ac67c7c3aca76d0",
+  "matchedPathCount": 1392,
+  "pathDigest": "00f6492cbd3733637ec69385cbec77e89e77768d0e51edd1ac9da98aaf643076",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4172,7 +4172,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 327
+      "lineCount": 329
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -10355,6 +10355,13 @@
         "P13"
       ],
       "lineCount": 7
+    },
+    {
+      "path": "tests/unit/renderer/terminalview-earlier-lines.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/terminalview-program-right-press.test.tsx",
