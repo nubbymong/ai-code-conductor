@@ -483,8 +483,8 @@ export function createWindowHome(deps: WindowHomeDeps): WindowHome {
     // Where a change left the window is not the user's place (a screen with no
     // room for it): only a move from there is. A clock set back reads as long ago.
     else if (since < 0 || since >= HOME_AFTER_CHANGE_MS) { if (!home || placeNow() !== rest) takeHome() }
-    // Inside that time look again once it is up: a maximise, a snap or a drag
-    // is taken then. While its screen is away only a drag counts.
+    // Inside that time look again once it is up: a maximise or a snap is taken
+    // then. While its screen is away only a drag counts, and that is taken above.
     else if (!away) arm('hold', HOME_AFTER_CHANGE_MS - since, hold)
   }
 
