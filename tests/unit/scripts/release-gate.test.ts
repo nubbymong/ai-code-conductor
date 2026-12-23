@@ -1152,7 +1152,6 @@ describe('release-gate plumbing', () => {
   })
 })
 
-// ── the real fixture and the real registry ─────────────────────────
 // #844: no installed copy says how old its model list is, so the gate says it
 // to the person cutting a release.
 describe('release-gate: the age of a copied model list (#844)', () => {
@@ -1164,7 +1163,7 @@ describe('release-gate: the age of a copied model list (#844)', () => {
   }
   const after = (date: string, days: number) => Date.parse(date) + days * DAY
 
-  it('says nothing for a list read within ${MODEL_LIST_STALE_DAYS} days', async () => {
+  it(`says nothing for a list read within ${MODEL_LIST_STALE_DAYS} days`, async () => {
     expect(MODEL_LIST_STALE_DAYS).toBe(90)
     expect(await gate(after(CODEX_EXPECTED.fetchedAt, 0), { expected: { ...EXPECTED, fetchedAt: '2026-09-29' } })).toEqual({ code: EXIT_OK, warnings: [] })
     expect((await gate(after(EXPECTED.fetchedAt, 90), { codexExpected: { ...CODEX_EXPECTED, fetchedAt: EXPECTED.fetchedAt } })).warnings).toEqual([])
@@ -1187,6 +1186,7 @@ describe('release-gate: the age of a copied model list (#844)', () => {
   })
 })
 
+// ── the real fixture and the real registry ─────────────────────────
 describe('release-gate shipped fixture', () => {
   const expected = JSON.parse(readFileSync(DEFAULT_EXPECTED_PATH, 'utf-8'))
   const registry = JSON.parse(readFileSync(DEFAULT_REGISTRY_PATH, 'utf-8'))
