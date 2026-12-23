@@ -72,8 +72,7 @@ describe('a restore whose write does not answer', () => {
       // The front tab starts by itself; the others are back once the run started them.
       read: (id) => (id === 'a' || started.includes(id) ? 'ready' : 'pending'),
       start: (id) => { started.push(id) },
-      frontSize: () => ({ cols: 100, rows: 30 }),
-      sameShape: () => true,
+      sized: () => true,
       machineOf: () => null,
       wouldAsk: () => null,
       watch: () => () => {},

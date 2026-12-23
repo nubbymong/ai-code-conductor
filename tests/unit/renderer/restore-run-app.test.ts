@@ -3,9 +3,10 @@
  * The restore run wired to the app's stores (2.1.3-beta.42, WAIT42 PR 7, #825): lib/restore-run-app.ts.
  *
  * What it reads of a tab (ready, pending, a question for the user, a machine that was not reached, gone), what it would ask at a tab's first
- * click (so a tab that asks is kept and not begun), which machine a tab is on, whether two tabs' panes have the same shape, and the one way a
- * tab behind the front is begun: its size is the front tab's (so its first click resizes nothing), and it is laid out behind the front tab
- * (useStartNowStore), exactly the way the old Start the rest began one. The engine itself is restore-run.test.ts.
+ * click (so a tab that asks is kept and not begun), which machine a tab is on, and the one way a tab behind the front is begun: it is laid out
+ * behind the front tab (useStartNowStore), exactly the way the old Start the rest began one, with no size handed to it: the one rule of
+ * terminal widths (#848, terminal/terminalSize.ts) gives it the width its pane has, once it has its first measure. The engine itself is
+ * restore-run.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -50,7 +51,9 @@ const { useAccountProfilesStore } = await import('../../../src/renderer/stores/a
 const { useLogsStore } = await import('../../../src/renderer/stores/useLogsStore')
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
-const { useStartNowStore, lastShownSize, noteShownSize } = await import('../../../src/renderer/components/terminal/coveredPane')
+const { useStartNowStore } = await import('../../../src/renderer/components/terminal/coveredPane')
+const { terminalSize } = await import('../../../src/renderer/components/terminal/terminalSize')
+const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 
 const tab = (id: string, over: Record<string, unknown> = {}) => ({
@@ -66,49 +69,93 @@ beforeEach(() => {
   useLaunchAckStore.setState({ queue: [] } as never)
   useAccountProfilesStore.setState({ profiles: [] } as never)
   useStartNowStore.setState({ ids: {} })
+  useGitHubStore.setState({ panelVisible: true, sessionStates: {} })
   app.resetRestoreRunForTests()
 })
-afterEach(() => { for (const id of IDS) clearSpawned(id) })
+afterEach(() => {
+  for (const id of IDS) clearSpawned(id)
+  terminalSize.dispose()
+  document.body.textContent = ''
+  vi.restoreAllMocks()
+})
+
+/** A terminal view as TerminalView is to the rule: a pane, a terminal as wide as its columns in 8 px cells, a fit of the pane, and its first
+ *  fit and start. `shown`: the tab in front; else it starts behind it, laid out. */
+const row = () => {
+  let el = document.getElementById('row')
+  if (!el) {
+    el = document.createElement('div')
+    el.id = 'row'
+    el.style.width = '1918px'
+    document.body.appendChild(el)
+    terminalSize.watchRow(el)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const style = (this as HTMLElement).style
+      const width = parseFloat(style.width) || 0
+      return { width, height: parseFloat(style.height) || 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+  }
+  return el
+}
+function view(id: string, shown: boolean) {
+  const pane = document.createElement('div')
+  pane.style.width = '1918px'
+  pane.style.height = '540px'
+  const element = document.createElement('div')
+  const screen = document.createElement('div')
+  screen.className = 'xterm-screen'
+  element.appendChild(screen)
+  pane.appendChild(element)
+  row().appendChild(pane)
+  const term = {
+    cols: 80, rows: 24, element, options: { scrollback: 1000, fontFamily: 'f', fontSize: 14 },
+    resize(c: number, r: number) { this.cols = c; this.rows = r; screen.style.width = `${c * 8}px` },
+  }
+  term.resize(80, 24)
+  const fit = () => term.resize(Math.floor((parseFloat(pane.style.width) - 14) / 8), 27)
+  terminalSize.add({ id, term, fitAddon: { fit }, pane, shown: () => shown, renderer: () => 'webgl' })
+  terminalSize.firstFit(id, { adopted: false })
+  terminalSize.spawned(id, term.cols, term.rows)
+  return term
+}
+/** The rule's first measure: the front tab's first fit on screen. */
+const measureRule = () => { view('front-view', true) }
+
 
 describe('the tab behind the front is begun the way Start the rest began it', () => {
-  it('its size is the front tab\'s, so its first click resizes nothing; and it is laid out behind the front tab to build and spawn', () => {
-    expect(lastShownSize('b')).toBeUndefined()
-    app.startRestoredTab('b', { cols: 132, rows: 41 })
-    expect(lastShownSize('b')).toEqual({ cols: 132, rows: 41 })
+  it('laid out behind the front tab to build and spawn, and handed no size', () => {
+    app.startRestoredTab('b')
     expect(useStartNowStore.getState().ids).toEqual({ b: true })
-  })
-
-  it('with no size to give (the front tab has none yet), nothing is seeded and the tab is still begun', () => {
-    app.startRestoredTab('c', undefined)
-    expect(lastShownSize('c')).toBeUndefined()
-    expect(useStartNowStore.getState().ids).toEqual({ c: true })
-  })
-
-  it('a size that is no size (0 columns) is not noted', () => {
-    app.startRestoredTab('d', { cols: 0, rows: 0 })
-    expect(lastShownSize('d')).toBeUndefined()
-  })
-
-  it('the run hands the front tab\'s noted size on: the runner reads it from the same place the view notes it', () => {
-    noteShownSize('a', 120, 30)
-    expect(lastShownSize('a')).toEqual({ cols: 120, rows: 30 })
   })
 })
 
-describe('two tabs have the same shape unless a side pane is open on either', () => {
-  it('closed panes: the same shape; a Logs, browser or canvas pane open on either: not', () => {
-    expect(app.sameShapeTabs('a', 'b')).toBe(true)
-    useLogsStore.setState({ bySessionId: { a: { isOpen: true } } } as never)
-    expect(app.sameShapeTabs('a', 'b')).toBe(false)
-    expect(app.sameShapeTabs('b', 'a')).toBe(false)
-    useLogsStore.setState({ bySessionId: {} } as never)
-    useWebviewStore.setState({ bySessionId: { b: { isOpen: true } } } as never)
-    expect(app.sameShapeTabs('a', 'b')).toBe(false)
-    useWebviewStore.setState({ bySessionId: {} } as never)
-    useExcalidrawStore.setState({ bySessionId: { a: { isOpen: true } } } as never)
-    expect(app.sameShapeTabs('a', 'c')).toBe(false)
-    useExcalidrawStore.setState({ bySessionId: {} } as never)
-    expect(app.sameShapeTabs('a', 'c')).toBe(true)
+describe('each tab of a restore starts at the rule\'s width (#848)', () => {
+  it('the second and third as soon as the rule has its first measure; a tab whose panel is open at fewer columns; none is sent a size after its start', async () => {
+    vi.useFakeTimers()
+    const sent = vi.fn()
+    ;(window as unknown as { electronAPI: { pty: Record<string, unknown> } }).electronAPI.pty.resize = sent
+    const started: Record<string, [number, number]> = {}
+    const stop = useStartNowStore.subscribe((s) => {
+      for (const id of Object.keys(s.ids)) if (!started[id]) { const t = view(id, false); started[id] = [t.cols, t.rows]; markSpawned(id) }
+    })
+    try {
+      setTabs(tab('a', { shellOnly: true }), tab('b', { shellOnly: true, githubIntegration: { enabled: true } }), tab('c', { shellOnly: true }))
+      row()
+      const ended = app.restoreRunner.run({ ids: ['a', 'b', 'c'], front: 'a' })
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(started, 'nothing but the front tab until it has been measured').toEqual({})
+      const front = view('a', true)
+      expect(front.cols).toBe(238)
+      expect(started, 'begun at once, at the measure').toEqual({ b: [Math.floor((1918 - 340 - 14) / 8), 27], c: [238, 27] })
+      markSpawned('a')
+      await vi.advanceTimersByTimeAsync(2_000)
+      await expect(ended).resolves.toMatchObject({ total: 3, ready: 3, kept: 0 })
+      expect(sent, 'no size after a start').not.toHaveBeenCalled()
+    } finally {
+      stop()
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -245,15 +292,13 @@ describe('the run\'s one runner', () => {
     }
   })
 
-  it('the second run after a crash (the live tab on screen is not one of its own): its tabs are begun at once, at the live tab\'s size', async () => {
+  it('the second run after a crash (the live tab on screen is not one of its own): its tabs are begun at once, with no measure to wait for', async () => {
     vi.useFakeTimers()
     try {
       setTabs(tab('live', { shellOnly: true }), tab('rest1', { shellOnly: true }), tab('rest2', { shellOnly: true }))
       markSpawned('live')
-      noteShownSize('live', 120, 30)
       const ended = app.restoreRunner.run({ ids: ['rest1', 'rest2'], front: 'live' })
       expect(useStartNowStore.getState().ids).toEqual({ rest1: true, rest2: true })
-      expect([lastShownSize('rest1'), lastShownSize('rest2')]).toEqual([{ cols: 120, rows: 30 }, { cols: 120, rows: 30 }])
       markSpawned('rest1')
       markSpawned('rest2')
       await expect(ended).resolves.toMatchObject({ total: 2, ready: 2, kept: 0 })
@@ -292,7 +337,7 @@ describe('a tab of another machine that has answered and printed nothing (2.1.3-
       app.hearFirstOutput(['a', 'b'])
       const ended = app.restoreRunner.run({ ids: ['a', 'b'], front: 'a' })
       markSpawned('a')
-      noteShownSize('a', 100, 30)
+      measureRule()
       useTabLinkStore.getState().set('a', 'attaching')
       expect(useStartNowStore.getState().ids, 'the machine is asked of one tab first').toEqual({})
       push('a', { state: 'through-helper', running: true })
