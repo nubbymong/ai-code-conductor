@@ -80,7 +80,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/CommandBar.tsx': 18,
     'src/renderer/components/CommandDialog.tsx': 31,
     'src/renderer/components/ConductorHealthPill.tsx': 1,
-    'src/renderer/components/ConductorServicesPanel.tsx': 8,
+    'src/renderer/components/ConductorServicesPanel.tsx': 7,
     'src/renderer/components/config-editor/AccountField.tsx': 3,
     'src/renderer/components/config-editor/groups.tsx': 14,
     'src/renderer/components/config-editor/MachineField.tsx': 7,
