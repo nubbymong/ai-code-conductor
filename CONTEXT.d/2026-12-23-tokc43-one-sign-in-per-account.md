@@ -18,7 +18,10 @@ sign-in is still kept in step with this computer's own Claude Code sign-in.
 - The one-time snapshot (`claude-backup.ts`) leaves `.credentials.json` out and
   writes the identity file without token fields. The start removes the sign-in
   file from a snapshot an earlier version made and from a left-over
-  `initial.tmp`, by exact path, and nothing else of it.
+  `initial.tmp`, by exact path, then writes an identity file there that still
+  holds a token field again without it, as an account's identity copy is
+  written (`rewriteWithoutTokenFields`: never through a link, off the main
+  thread), and changes nothing else of it.
 - A folder a quit left behind goes back, or is cleared, without the identity
   folder's sign-in file.
 - `restoreProfileHomeFromCanonical` and `copyCredentialFile` are gone: neither

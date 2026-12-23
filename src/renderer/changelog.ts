@@ -58,6 +58,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'After an app update that keeps your sessions running, the card of a Claude Code session on this computer shows its last status again, without waiting for the session to say something new. This starts with the update after this one, because the version you update from is the one that lets the sessions go.' },
       { type: 'fix', description: 'Auto mode\'s "Run anyway?" box, shown when Claude Code stopped without a command auto mode blocked, now shows Needs you, also for a command of a sub-agent or a workflow, on this computer and on a machine you added. It clears when you allow or deny it, send a new message, or the session ends. The prompt under it stays free, so buttons and broadcasts type as before.' },
       { type: 'improvement', description: 'One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.' },
+      { type: 'improvement', description: 'The app now keeps one sign-in for each Claude account, in the account\'s own folder, where Claude Code keeps it. When it starts, it removes the second copies earlier versions kept, and your accounts stay signed in. The one-time backup of your Claude Code settings keeps settings, not a sign-in: from a backup an earlier version made, the app also takes out the sign-in file and the token fields of the identity file.' },
     ],
   },
   {

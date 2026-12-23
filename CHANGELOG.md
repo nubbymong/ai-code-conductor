@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.
+- The app now keeps one sign-in for each Claude account, in the account's own folder, where Claude Code keeps it. When it starts, it removes the second copies earlier versions kept, and your accounts stay signed in. The one-time backup of your Claude Code settings keeps settings, not a sign-in: from a backup an earlier version made, the app also takes out the sign-in file and the token fields of the identity file.
 
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
