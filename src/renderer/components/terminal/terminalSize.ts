@@ -299,7 +299,12 @@ export function createTerminalSize(opts: { idle?: (step: () => void) => () => vo
       const size = () => ({ cols: e.key === keyOf(e) ? term.cols : ruleCols(id) ?? term.cols, rows: fitAddon.proposeDimensions?.()?.rows ?? term.rows })
       const now = size()
       if (now.cols === term.cols && now.rows === term.rows && sameAsSent(id, now.cols, now.rows)) { e.key = keyOf(e); keepReads(e); return }
-      take(e, () => { const at = size(); resizeTerm(e, at.cols, at.rows) })
+      // Whether the measure still fits is asked again when the size is taken: the scale or the renderer can change in the wait.
+      take(e, () => {
+        if (!measureFits(e) || measure?.renderer !== e.m.renderer()) { fitTerm(e); return }
+        const at = size()
+        resizeTerm(e, at.cols, at.rows)
+      })
       return
     }
     // The DOM renderer's cell moves with the columns: asked again with nothing changed, the FitAddon can say a column more or less.
