@@ -1413,8 +1413,27 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 
   test.afterAll(async () => {
     test.setTimeout(60_000)
-    // #849: the app has been up for minutes. Its minute lines hold figures and counts only, and each ends with what the
-    // reading itself took on this runner.
+    // #849: what the app's reading once a minute costs on this runner. Electron's own two calls of it are timed in the
+    // running app, twenty times; then the minute lines it wrote (figures and counts only, each ending with its own ms).
+    try {
+      const cost = await live?.app.evaluate(async ({ app }) => {
+        const times = 20
+        let list = 0
+        let memory = 0
+        let processes = 0
+        for (let i = 0; i < times; i++) {
+          const t0 = performance.now()
+          processes = app.getAppMetrics().length
+          const t1 = performance.now()
+          await process.getProcessMemoryInfo()
+          list += t1 - t0
+          memory += performance.now() - t1
+        }
+        return { processes, getAppMetricsMs: +(list / times).toFixed(3), ownMemoryMs: +(memory / times).toFixed(3) }
+      })
+      note('minute-cost', cost)
+      console.log(`[minute cost] ${process.platform} ${process.arch}: ${JSON.stringify(cost)}`)
+    } catch { /* the app had gone */ }
     try {
       const minutes = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8').split('\n').filter((l) => l.includes('[minute] '))
       note('minute-lines', minutes.slice(-5))
