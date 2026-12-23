@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T18:16:48.740Z",
-  "head": "66e908c6bd107da6ffe2da0b58d2daffcb0d0634",
-  "tree": "a40f25bfcd2a56521894faba0467dce859cc2ae4",
+  "generatedAt": "2026-12-23T19:40:23.870Z",
+  "head": "69277976cfed5b088c1f86a077341dce9a8c53bf",
+  "tree": "87e69fca6da8f36f3b038462fd80db859c4d9dd9",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6314,
+  "trackedFileCount": 6315,
   "excludedFileCount": 1169,
-  "scannedFileCount": 5145,
+  "scannedFileCount": 5146,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1402,
-  "pathDigest": "76ee0cf07fae3f7832bc792b33c231133a227cc5f3b166d1406e3bd58722d06b",
+  "matchedPathCount": 1404,
+  "pathDigest": "de163cff5a39c905073653739b83d36adb6cd86bbb5a1faddafeb598512c2ae7",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2422,7 +2422,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 5
+      "lineCount": 7
     },
     {
       "path": "src/main/providers/codex/rate-limits.ts",
@@ -2555,7 +2555,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 270
+      "lineCount": 269
     },
     {
       "path": "src/main/providers/codex/telemetry.ts",
@@ -5515,6 +5515,14 @@
       "lineCount": 9
     },
     {
+      "path": "tests/live/posix-launch-path.live.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "tests/live/remote-helper-device.live.ts",
       "predicates": [
         "P04",
@@ -5910,6 +5918,13 @@
         "P13"
       ],
       "lineCount": 14
+    },
+    {
+      "path": "tests/unit/main-spawn-console-audit.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/account-folders-links-real.test.ts",
@@ -8145,7 +8160,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 15
+      "lineCount": 21
     },
     {
       "path": "tests/unit/providers/codex/rate-limits.test.ts",
@@ -8325,7 +8340,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 316
+      "lineCount": 313
     },
     {
       "path": "tests/unit/providers/codex/spawn-extra-args.test.ts",
@@ -8385,7 +8400,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 475,
+      "lineCount": 489,
       "truncated": true
     },
     {
