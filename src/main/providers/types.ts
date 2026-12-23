@@ -1249,6 +1249,9 @@ export interface AttentionHookTraits {
    *  question on the screen does not let type: a prompt then answers every
    *  question, a sub-agent's too. */
   readonly promptIsAlwaysTheUsers?: boolean
+  /** Whether a prompt event's text is one the CLI made itself (a task or an
+   *  agent reporting back), not its user's words (#882). */
+  readonly promptIsItsOwn?: (text: string) => boolean
 }
 
 export interface SessionProvider {

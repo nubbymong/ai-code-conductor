@@ -431,11 +431,11 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
       const all = by.agent === undefined && facts?.attentionHooks?.promptIsAlwaysTheUsers === true
       endCalls(sid, (c) => all || c.agent === by.agent)
       over = (q) => all || q.agent === by.agent
-      // #882: a prompt the CLI makes itself opens with a tag. Another machine's comes without its text, and may then be a
-      // sub-agent reporting back where a sub-agent's call was refused.
+      // #882: a prompt the CLI makes itself is not the user's, by its package's reading. Another machine's comes without its
+      // text, and may then be a sub-agent reporting back where a sub-agent's call was refused.
       const state = questionWatchState(sid)
       const said = payloadString(e, 'prompt')
-      userSent = by.agent === undefined && (said === undefined ? state?.refused !== 'agent' : !said.startsWith('<'))
+      userSent = by.agent === undefined && (said === undefined ? state?.refused !== 'agent' : !facts?.attentionHooks?.promptIsItsOwn?.(said))
       if (userSent && state) delete state.refused
       break
     }
