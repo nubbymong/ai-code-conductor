@@ -987,7 +987,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; unreached?: true; clear?: true; resumed?: true; running?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -998,14 +998,16 @@ function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: 
 /** The flow state main answers for a tab through the helper (its catch-up),
  *  and the one each start pushes: with the machine that keeps it, for a
  *  kept tab, `nothing` for one whose start started nothing (a note,
- *  NOTHING_STARTED_FLOW), and how the helper holds a started one (its part's held). */
+ *  NOTHING_STARTED_FLOW), `waits` beside it for one that waits for its machine's
+ *  helper update (nothing started, and nothing refused, #877), and how the helper
+ *  holds a started one (its part's held). */
 export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | null {
   const part = transportOf(sessionId)
   const started = part?.started
   if (!started) return null
   const did = keptOn.get(sessionId)
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
-  if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
+  if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true, ...(started instanceof HelperUpdateWait ? { waits: true as const } : {}) }
   return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held }
 }
 

@@ -25,6 +25,8 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionStatusUrl: (sid: string) => h.rec('removeLocalSessionStatusUrl')(sid),
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
+// The session's status file (#877) is session-signals/status-file.ts's, tested with the take-over (launch-bindings-take-over.test.ts).
+vi.mock('../../../src/main/session-signals/status-file', () => ({ removeStatusFile: (sid: string) => h.rec('removeStatusFile')(sid), showKeptStatus: async () => {} }))
 vi.mock('../../../src/main/config-manager', () => ({ readConfig: () => ({}) }))
 vi.mock('../../../src/main/path-utils', () => ({ isHomeOrAncestor: () => false }))
 vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour: (d: unknown) => d }))
@@ -216,12 +218,13 @@ describe('what the release records of a kept session (describeLaunch)', () => {
 })
 
 describe('what a kept session left, removed once it is not kept (removeKeptLaunchFiles)', () => {
-  it('its three per-session files, and its hook folder by its provider', () => {
+  it('its per-session files, its status file (#877) included, and its hook folder by its provider', () => {
     seam.removeKeptLaunch({ sessionId: KEPT, provider: 'codex', hookFolder: FOLDER })
     expect(h.calls).toEqual([
       `removeLocalSessionSettings ${KEPT}`,
       `removeLocalSessionMcpConfig ${KEPT}`,
       `removeLocalSessionStatusUrl ${KEPT}`,
+      `removeStatusFile ${KEPT}`,
       `removeSessionHookFolder codex ${FOLDER}`,
     ])
   })
@@ -232,6 +235,6 @@ describe('what a kept session left, removed once it is not kept (removeKeptLaunc
     h.calls.length = 0
     h.folderRemover = false
     lb.removeKeptLaunchFiles({ sessionId: KEPT, provider: 'codex', hookFolder: FOLDER })
-    expect(h.calls).toEqual([`removeLocalSessionSettings ${KEPT}`, `removeLocalSessionMcpConfig ${KEPT}`, `removeLocalSessionStatusUrl ${KEPT}`])
+    expect(h.calls).toEqual([`removeLocalSessionSettings ${KEPT}`, `removeLocalSessionMcpConfig ${KEPT}`, `removeLocalSessionStatusUrl ${KEPT}`, `removeStatusFile ${KEPT}`])
   })
 })

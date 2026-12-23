@@ -15,6 +15,9 @@ const emit = (id: string): void => { for (const cb of [...(dataListeners.get(id)
 // The flow state main pushes for a tab of another machine: who listens, and a way to push one.
 const flowListeners = new Map<string, Set<(msg: { state: string; running?: true }) => void>>()
 const push = (id: string, msg: { state: string; running?: true }): void => { for (const cb of [...(flowListeners.get(id) ?? [])]) cb(msg) }
+// Main's words on a machine's helper update: who listens, and a way to say one.
+const updateListeners = new Set<(n: { sessionId: string; state: string }) => void>()
+const helperSays = (sessionId: string, state: string): void => { for (const cb of [...updateListeners]) cb({ sessionId, state }) }
 ;(window as unknown as { electronAPI: unknown }).electronAPI = {
   pty: {
     onData: vi.fn((id: string, cb: (data: string) => void) => {
@@ -24,6 +27,7 @@ const push = (id: string, msg: { state: string; running?: true }): void => { for
       return () => { set.delete(cb) }
     }),
   },
+  machines: { remote: { onHelperUpdate: vi.fn((cb: (n: { sessionId: string; state: string }) => void) => { updateListeners.add(cb); return () => { updateListeners.delete(cb) } }) } },
   ssh: {
     onFlowState: vi.fn((id: string, cb: (msg: { state: string; running?: true }) => void) => {
       const set = flowListeners.get(id) ?? new Set<(msg: { state: string; running?: true }) => void>()
@@ -336,6 +340,61 @@ describe('a tab of another machine is not asked about the sign-in of this comput
       markSpawned('e')
       emit('e')
       await expect(ended).resolves.toMatchObject({ total: 2, ready: 1, kept: 1, keptIds: ['d'] })
+    } finally {
+      app.restoreRunner.release()
+      vi.useRealTimers()
+    }
+  })
+})
+
+// #877: the machine's helper is updated before the tab can start; that time is not the tab's own.
+describe('a tab whose machine\'s helper is being updated', () => {
+  const remote = (id: string) => tab(id, { sessionType: 'ssh', remoteVia: 'helper', sshConfig: { host: 'edge-box', port: 22, username: 'me' } })
+
+  it('reads updating while main says so, and not after the update, however it ends', () => {
+    setTabs(remote('a'))
+    app.hearFirstOutput(['a'])
+    markSpawned('a')
+    for (const end of ['failed', 'waiting', 'again']) {
+      helperSays('a', 'updating')
+      expect(app.readTab('a'), end).toBe('updating')
+      helperSays('another', end)
+      expect(app.readTab('a'), end).toBe('updating')
+      helperSays('a', end)
+      expect(app.readTab('a'), end).toBe('pending')
+    }
+    helperSays('a', 'updating')
+    app.stopHearing(['a'])
+    expect(updateListeners.size).toBe(0)
+    expect(app.readTab('a'), 'nothing is left of it once the run stopped hearing').toBe('pending')
+  })
+
+  it('an update that passed is the machine\'s answer: until its output the tab reads answered, so it is not said to be silent', () => {
+    setTabs(remote('b'))
+    app.hearFirstOutput(['b'])
+    helperSays('b', 'updating')
+    helperSays('b', 'updated')
+    markSpawned('b')
+    useTabLinkStore.getState().set('b', 'attaching')
+    expect(app.readTab('b')).toBe('answered')
+    emit('b')
+    useTabLinkStore.getState().set('b', null)
+    expect(app.readTab('b')).toBe('ready')
+  })
+
+  it('the cover ending after the update passed and before the new start says Not ready: the machine has answered', async () => {
+    vi.useFakeTimers()
+    try {
+      setTabs(remote('c'))
+      app.hearFirstOutput(['c'])
+      const ended = app.restoreRunner.run({ ids: ['c'], front: 'c' })
+      helperSays('c', 'updating')
+      await vi.advanceTimersByTimeAsync(29_500)
+      // The update passed; the start of the app's own restart has not come back when the cover's 30 s end.
+      helperSays('c', 'updated')
+      await vi.advanceTimersByTimeAsync(600)
+      await expect(ended).resolves.toMatchObject({ total: 1, ready: 0, kept: 1, keptIds: ['c'] })
+      expect(app.restoreRunner.view()?.chips[0]).toMatchObject({ state: 'kept', word: 'Not ready' })
     } finally {
       app.restoreRunner.release()
       vi.useRealTimers()

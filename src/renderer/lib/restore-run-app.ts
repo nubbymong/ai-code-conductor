@@ -44,8 +44,11 @@ const firstOutput = new Set<string>()
 const listening = new Map<string, () => void>()
 /** Who is told of a tab's first output: the run, once it watches, whether the tab was listened for before it began or not. */
 const tellAtFirstOutput = new Map<string, () => void>()
-/** Tabs whose machine main says has answered (its CLI runs there), whatever they have printed; heard from with their output. */
+/** Tabs whose machine main says has answered (its CLI runs there, or its helper update passed), whatever they have printed; heard from with their
+ *  output. */
 const answered = new Set<string>()
+/** Tabs whose machine's helper main says it is updating, so their own time in a run does not count; heard with their output too. */
+const updating = new Set<string>()
 
 function listenForFirstOutput(id: string, onHeard?: () => void): void {
   if (firstOutput.has(id)) return
@@ -66,7 +69,14 @@ function listenForFirstOutput(id: string, onHeard?: () => void): void {
     answered.add(id)
     tellAtFirstOutput.get(id)?.()
   })
-  if (typeof off === 'function') listening.set(id, () => { off(); if (typeof offFlow === 'function') offFlow() })
+  // Its machine's helper update: said before the tab's start comes back, and over at any later word.
+  const offUpdate = window.electronAPI?.machines?.remote?.onHelperUpdate?.((n) => {
+    if (n.sessionId !== id) return
+    if (n.state === 'updating') updating.add(id)
+    else updating.delete(id)
+    if (n.state === 'updated') answered.add(id)
+  })
+  if (typeof off === 'function') listening.set(id, () => { off(); if (typeof offFlow === 'function') offFlow(); if (typeof offUpdate === 'function') offUpdate(); updating.delete(id) })
 }
 
 function sessionOf(id: string) {
@@ -128,19 +138,21 @@ export function readTab(id: string): Reading {
   if (useAccountGateStore.getState().isPending(id)) return { asks: ASK_WORDS.account }
   if (useLaunchAckStore.getState().isPending(id)) return { asks: ASK_WORDS.signIn }
   const start = readStart(id, s)
-  if (start !== 'pending' && start !== 'answered') return start
+  if (start !== 'pending' && start !== 'answered' && start !== 'updating') return start
   // Not back, and its machine waits for the user's answer: that is what it waits for.
   const signIn = openSignInWord(s)
   return signIn ? { asks: signIn } : start
 }
 
 /** Where the tab's own start stands. */
-function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'pending' | 'answered' | 'ready' | 'unreached' {
+function readStart(id: string, s: NonNullable<ReturnType<typeof sessionOf>>): 'pending' | 'answered' | 'updating' | 'ready' | 'unreached' {
   const nothing = useTabLinkStore.getState().nothing[id]
   if (nothing === 'unreached') return 'unreached'
   // Not started by rule (its provider is off, a refusal, Not now): settled, and counted as ready.
   if (nothing === 'refused' || s.neverStarted || s.ptyExited) return 'ready'
-  if (!hasSpawned(id) || isStartAwaited(id)) return 'pending'
+  if (updating.has(id)) return 'updating'
+  // Its start has not come back. A machine that has already answered (the update before the app's own restart) is no silent one.
+  if (!hasSpawned(id) || isStartAwaited(id)) return answered.has(id) ? 'answered' : 'pending'
   // Its machine has answered and nothing is printed yet: its screen may still be held back for that output, which is no silence of the machine's.
   if (!s.shellOnly && answered.has(id) && !firstOutput.has(id)) return 'answered'
   if (useTabLinkStore.getState().links[id] !== undefined) return 'pending'

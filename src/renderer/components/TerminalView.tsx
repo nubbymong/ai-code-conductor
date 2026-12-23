@@ -106,7 +106,7 @@ import { reconcileRefusedMultiSpawn } from '../utils/refusedMultiSpawn'
 import { isConfigLaunchBlocked, useLaunchGateSettings, restartLaunchRefusal } from '../hooks/useLaunchConfig'
 import { useConfigStore } from '../stores/configStore'
 import { generateId } from '../utils/id'
-import { useTerminalSizeWaitStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
+import { useTerminalSizeWaitStore, useStartNowStore, noteShownSize, lastShownSize } from './terminal/coveredPane'
 import { isFrontCovered } from '../stores/restoreCoverStore'
 
 // Re-export for consumers
@@ -503,8 +503,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // helperOnlyNotStarted and the others), a KEPT tab's among them, which
       // has no route note. It is a refusal for the tab's own header dot; a
       // partner terminal's is not its tab's. Read from the push only: the
-      // catch-up answer (below) may be an earlier start's.
-      if (msg.nothing === true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
+      // catch-up answer (below) may be an earlier start's. #877: a start that
+      // waits for its machine's helper update (`waits`) has started nothing and
+      // been refused nothing; the update's end says how it ended
+      // (utils/helperUpdate.ts).
+      if (msg.nothing === true && msg.waits !== true && parentOfPartnerPtyId(sessionId) === null) useTabLinkStore.getState().noteNothing(sessionId, msg.unreached === true ? 'unreached' : 'refused')
       // 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched on its conversation (main's one push of it, never its catch-up answer): the tab's own toast says so.
       if (msg.resumed === true && parentOfPartnerPtyId(sessionId) === null) sayConversationResumed(sessionId)
       // 2.1.3-beta.42 (PR 3): a tab that waited for its machine attached after all, or its refusal is a later one: the earlier reading goes.
@@ -1425,8 +1428,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (shownSize && (shownSize.cols !== term.cols || shownSize.rows !== term.rows)) {
           try { term.resize(shownSize.cols, shownSize.rows) } catch { /* ignore */ }
         }
-        // Fitted at its pane's size: it waits no more (terminal/coveredPane.ts).
+        // Fitted at its pane's size: it waits no more, and has nothing left to be started for (terminal/coveredPane.ts).
         useTerminalSizeWaitStore.getState().set(sessionId, false)
+        useStartNowStore.getState().done(sessionId)
         // Seed the integrity geometry from the initial (font-aware) fit so the
         // first throttled report carries the real cols/rows instead of 0 — and
         // so the ResizeObserver's "changed" guard has a correct baseline.

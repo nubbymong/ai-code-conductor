@@ -641,10 +641,11 @@ export const NEW_RUN_CLEARED = {
   // TerminalView clears it at its pre-spawn check, once the launch passes
   // the Multi Spawn rule and before the PTY starts (and it is set again if
   // main then starts nothing). A Restart pressed while the partner view
-  // is shown remounts a main view that is hidden, and a hidden view starts
-  // only when it is shown, so clearing it here would count a tab as running
-  // that nothing had started. (A restart's record carries it from the
-  // live one.)
+  // is shown remounts a main view that is hidden. It starts at once behind
+  // the partner terminal (#877), except one whose start would ask the user
+  // something, which starts only when it is shown: clearing it here would
+  // count such a tab as running that nothing had started. (A restart's record
+  // carries it from the live one.)
   // #85: the wheel->tmux-scrollback translation is armed off this flag,
   // and a restart re-runs SSH connect, auth and remote setup before
   // anything decides whether tmux is in play this time. Left set, the

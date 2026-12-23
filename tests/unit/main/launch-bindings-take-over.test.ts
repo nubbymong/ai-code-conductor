@@ -970,3 +970,147 @@ describe('B1e: what a session kept for its tab says before its take-over', () =>
     expect(holdsCodexToken(CODEX_SID)).toBe(false)
   })
 })
+
+// #877: what a tab's card showed is there after an update. A status line posts to the app and writes its file only when that fails, so a session that is
+// let go to be kept (idle, and saying nothing until it is used) has no file of its own to read.
+const { setKeptLaunchCheck } = await import('../../../src/main/sessions/kept-launches')
+const { deliverStatus } = await import('../../../src/main/session-signals/status')
+describe('the card\'s status over an update', () => {
+  const STATUS = path.join(os.tmpdir(), 'status')
+  const fileOf = (id: string): string => path.join(STATUS, `${id}.json`)
+  const sent: Array<Record<string, unknown>> = []
+  const win = { isDestroyed: () => false, webContents: { send: (channel: string, data: Record<string, unknown>) => { if (channel === 'statusline:update') sent.push(data) } } } as unknown as Parameters<typeof spawnPty>[0]
+  const later = new Date(Date.now() + 3 * 3600_000).toISOString()
+  const before = new Date(Date.now() - 3600_000).toISOString()
+  const status = (extra: Record<string, unknown> = {}) => ({ sessionId: CLAUDE_SID, model: 'Opus', contextUsedPercent: 42, rateLimitCurrent: 30, rateLimitCurrentResets: later, ...extra })
+  let waiting = false
+  beforeEach(() => {
+    fs.mkdirSync(STATUS, { recursive: true })
+    fs.rmSync(fileOf(CLAUDE_SID), { force: true })
+    sent.length = 0
+    waiting = false
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: () => waiting })
+  })
+  afterAll(() => {
+    setKeptTabSignals(null)
+    fs.rmSync(fileOf(CLAUDE_SID), { force: true })
+  })
+
+  /** The run before the update: a launch, its status delivered, then the update lets go of the session (its kill walks the release table). */
+  const oldRun = async (data: Record<string, unknown>): Promise<void> => {
+    spawnPty(win, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    deliverStatus(data as never, () => win as never)
+    setKeptLaunchCheck((id) => id === CLAUDE_SID)
+    killPty(CLAUDE_SID, { reason: 'quit' })
+    // Its terminal's end is reported while the update is still on, as it is before the app goes.
+    for (const p of h.ptys) for (const cb of [...p.exit]) cb({ exitCode: 0 })
+    setKeptLaunchCheck(null)
+    sent.length = 0
+  }
+  /** The new run: the restored tab starts and takes the kept session over. Its file is read after this returns. */
+  const takeOver = (): void => {
+    keepFor(CLAUDE_SID)
+    waiting = true
+    spawnPty(win, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    waiting = false
+    expect(h.takenOver).not.toBeNull()
+  }
+  /** The take-over has sent the card its status. */
+  const shownOnce = (): Promise<unknown> => vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 })
+
+  it('is there at the take-over, with no click and no new status, each window with the time it was read', async () => {
+    const from = Date.now()
+    await oldRun(status())
+    takeOver()
+    await shownOnce()
+    // Read once: nothing of this update is there for a later take-over to show again.
+    expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false)
+    expect(sent[0]).toMatchObject({ sessionId: CLAUDE_SID, model: 'Opus', contextUsedPercent: 42, rateLimitCurrent: 30, rateLimitCurrentResets: later })
+    expect(sent[0].rateLimitsAt as number).toBeGreaterThanOrEqual(from)
+    expect(sent[0].rateLimitsAt as number).toBeLessThanOrEqual(Date.now())
+  })
+
+  it('a newer status the CLI wrote while the app was away is the one shown', async () => {
+    await oldRun(status())
+    fs.writeFileSync(fileOf(CLAUDE_SID), JSON.stringify(status({ contextUsedPercent: 61, timestamp: Date.now() })))
+    takeOver()
+    await shownOnce()
+    expect(sent[0]).toMatchObject({ contextUsedPercent: 61 })
+  })
+
+  it('a window past its reset, and the name and transcript of the run before, are not shown again', async () => {
+    await oldRun(status({
+      rateLimitCurrentResets: before,
+      rateLimitWeekly: 12,
+      rateLimitWeeklyResets: later,
+      usageBuckets: [{ key: '5h', label: '5h', percent: 30, resetsAt: before }, { key: 'weekly', label: 'Week', percent: 12, resetsAt: later }],
+      sessionName: 'an earlier name',
+      transcriptPath: path.join(os.tmpdir(), 'x.jsonl'),
+    }))
+    takeOver()
+    await shownOnce()
+    expect(sent[0]).toMatchObject({ rateLimitWeekly: 12, contextUsedPercent: 42 })
+    expect(sent[0]).not.toHaveProperty('rateLimitCurrent')
+    expect(sent[0]).not.toHaveProperty('rateLimitCurrentResets')
+    expect((sent[0].usageBuckets as Array<{ key: string }>).map((b) => b.key)).toEqual(['weekly'])
+    expect(sent[0]).not.toHaveProperty('sessionName')
+    expect(sent[0]).not.toHaveProperty('transcriptPath')
+  })
+
+  it('a newer status that reaches the tab before the file is read is the only one shown', async () => {
+    await oldRun(status())
+    takeOver()
+    deliverStatus(status({ contextUsedPercent: 77 }) as never, () => win as never)
+    // The file has been read by now, so an older one would have followed.
+    await vi.waitFor(() => expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false), { timeout: 5000 })
+    await tick(60)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ contextUsedPercent: 77 })
+  })
+
+  it('nothing is shown once the process taken over is no longer the tab\'s own: a Restart lands while the file is read', async () => {
+    await oldRun(status())
+    let restarted = false
+    const read = fs.promises.readFile.bind(fs.promises) as (...a: unknown[]) => Promise<string>
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementation((async (...a: unknown[]) => {
+      const text = await read(...a)
+      if (String(a[0]).endsWith(`${CLAUDE_SID}.taken.json`)) { killPty(CLAUDE_SID, { reason: 'restart' }); restarted = true }
+      return text
+    }) as never)
+    try {
+      takeOver()
+      await vi.waitFor(() => expect(restarted).toBe(true), { timeout: 5000 })
+      await tick(60)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(sent).toHaveLength(0)
+  })
+
+  it('is kept through a second update when nothing new was said after the first', async () => {
+    await oldRun(status())
+    takeOver()
+    await shownOnce()
+    setKeptLaunchCheck((id) => id === CLAUDE_SID)
+    killPty(CLAUDE_SID, { reason: 'quit' })
+    for (const cb of [...kept!.exit]) cb({ exitCode: 0 })
+    setKeptLaunchCheck(null)
+    sent.length = 0
+    takeOver()
+    await shownOnce()
+    expect(sent[0]).toMatchObject({ contextUsedPercent: 42 })
+  })
+
+  it('a session that really ends leaves no file and nothing to show', async () => {
+    spawnPty(win, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    deliverStatus(status() as never, () => win as never)
+    killPty(CLAUDE_SID, { reason: 'close' })
+    for (const p of h.ptys) for (const cb of [...p.exit]) cb({ exitCode: 0 })
+    expect(fs.existsSync(fileOf(CLAUDE_SID))).toBe(false)
+    sent.length = 0
+    takeOver()
+    // Nothing is to come, so there is nothing to wait for but a while.
+    await tick(60)
+    expect(sent).toHaveLength(0)
+  })
+})

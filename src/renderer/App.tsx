@@ -472,9 +472,9 @@ export default function App() {
   // 2.1.3-beta.19 fix round: terminal views waiting for a size to start in
   // (a Restart with another pane in front): terminal/coveredPane.ts.
   const sizeWaits = useTerminalSizeWaitStore((s) => s.waiting)
-  // 2.1.3-beta.42 (#825): the tabs the restore run starts now, without showing
-  // them (terminal/coveredPane.ts). The restore notice's Start the rest, the
-  // store's first user, is gone.
+  // The tabs asked to start now, without showing them (terminal/coveredPane.ts):
+  // the restore run's (2.1.3-beta.42, #825) and those the app restarts itself
+  // (#877). The restore notice's Start the rest, the store's first user, is gone.
   const startNow = useStartNowStore((s) => s.ids)
   const anyStartsNow = sessions.some((s) => tabStartsNow(s.id, s.id === activeSessionId, startNow, sizeWaits))
   const activeSession = sessions.find((s) => s.id === activeSessionId)
@@ -1272,19 +1272,21 @@ export default function App() {
               // Priority: logs > webview > excalidraw > partner > claude. Logs
               // sits TOP so an open log view isn't suppressed by Draw/Web/Partner.
               const altPaneShowing = isShowingLogs || isShowingWebview || isShowingExcalidraw
-              // A terminal the pane in front covers, whose view waits for a size
-              // to start in (a Restart pressed there): laid out behind that pane,
-              // invisible, so it starts at once (terminal/coveredPane.ts).
-              const mainStartsBehind = altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true
-              const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               // One condition shows the tab AND says it is on screen, so a
               // drawer or modal left open in a background session (the Freeze
               // modal) holds no flag over the active session's pane (TabOnScreen).
               const tabShown = session.id === activeSessionId
-              // 2.1.3-beta.34 (lane UH): a tab the restore notice's Start the
-              // rest starts, laid out behind the shown one until its view has
+              // 2.1.3-beta.34 (lane UH): a tab asked to start now (a restored one,
+              // a restarted one), laid out behind the shown one until its view has
               // fitted and started (terminal/coveredPane.ts).
               const startsNow = tabStartsNow(session.id, tabShown, startNow, sizeWaits)
+              // A terminal the pane in front covers, whose view waits for a size
+              // to start in (a Restart pressed there): laid out behind that pane,
+              // invisible, so it starts at once (terminal/coveredPane.ts). One that
+              // was asked to start now is laid out behind a partner terminal too,
+              // whether its tab is shown or not.
+              const mainStartsBehind = sizeWaits[session.id] === true && (startNow[session.id] === true || (altPaneShowing && !isShowingPartner))
+              const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true
               return (
                 <div
                   key={tabViewKey(session)}

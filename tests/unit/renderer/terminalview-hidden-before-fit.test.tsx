@@ -574,7 +574,7 @@ describe('a Restart while another pane is in front of the terminal starts at onc
     const { readFileSync } = await import('fs')
     const { join } = await import('path')
     const app = readFileSync(join(process.cwd(), 'src/renderer/App.tsx'), 'utf8')
-    expect(app).toContain("const mainStartsBehind = altPaneShowing && !isShowingPartner && sizeWaits[session.id] === true")
+    expect(app).toContain("const mainStartsBehind = sizeWaits[session.id] === true && (startNow[session.id] === true || (altPaneShowing && !isShowingPartner))")
     expect(app).toContain("const partnerStartsBehind = altPaneShowing && isShowingPartner && sizeWaits[partnerPtyId] === true")
     expect(app).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
     expect(app).toContain('style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}')
