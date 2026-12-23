@@ -9,7 +9,8 @@
   cell is measured again only when the font, the scale or the renderer changes.
 - The tab on screen fits 80 ms after the last change, or, when the window's own
   size changes, once `window:settled` answers. A tab shown keeps its columns and
-  takes its own rows. Every other started tab takes the rule's columns 1 s after
+  takes its own rows, where the measure is of its renderer too; else it fits its
+  pane. Every other started tab takes the rule's columns 1 s after
   the width has held, one in each idle step, and only with a measure of its own
   font and scale.
 - Order, one for a tab on screen, a hidden one and a replay at a holder's size:
@@ -40,3 +41,26 @@ given (the wait has a 500 ms cap); a session told a width no pane has (two tabs
 shown in quick turns, a hidden tab with a panel open, a restart under a pane in
 front, a font change, a replay, a closed view in the middle of a nudge); a
 redraw of many sessions at once read as activity or as a question.
+
+After the review of it:
+
+- What a terminal takes is decided after the parse, not before: a tab left during
+  that wait takes the rule's columns, and is marked done only when it has them.
+  A replay holds its place in the output queue (`flush` stops at it, `drain`
+  writes it before a line of the app's own). The 500 ms bound is from the first
+  ask. A tab that waited to start gets its width just before the start
+  (`beforeStart`). A DOM terminal with nothing changed is not fitted again. A
+  closed tab's last size is dropped.
+- Re-attaching and a repaint: no change in the view. The first output still
+  means attached, in a hidden tab as in the one on screen. While a helper is
+  updating, or before its terminal attaches, a size is only kept for the program,
+  so a resize then brings no repaint. The sidebar e2e spec sets that state on
+  connected stand-ins, and now waits for every tab's width first.
+- One CI case stands for both assistants: the rule never asks which assistant a
+  terminal holds, and the runner has none signed in. Both assistants' recorded
+  redraws after a size are held on a real xterm
+  (`tests/unit/renderer/terminal-size-order.test.ts`).
+- Readings, `terminal-memory` with twelve terminals: the longest page task was
+  61 ms (69 ms in the run of pull request 3) and the freeze record held no stall.
+  No cause is named yet for the stalls of 1.0 to 1.5 s, so #848 stays open for
+  that part.
