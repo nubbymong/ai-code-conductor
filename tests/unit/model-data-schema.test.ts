@@ -16,6 +16,7 @@ import { createHash } from 'crypto'
 import bundledJson from '../../resources/model-registry.json'
 import snapshotJson from '../../resources/claude-code-model-configuration.json'
 import { parseModelData, validateModelData, mergeModelData, MODEL_DATA_FORMAT } from '../../src/main/model-registry-data'
+import { modelCoverageFindings } from '../../src/main/sentinel/sentinel-models'
 import { resolveModelInfo, evaluateModelCoverage, mergeRegistry, buildModelPickerRows, effortLevelsFor, literalPattern, type ModelRegistry } from '../../src/shared/model-registry'
 
 const bundled = bundledJson as unknown as ModelRegistry
@@ -36,7 +37,7 @@ const reasonOf = (value: unknown): string => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('the bundled file', () => {
-  it('passes the rules a fetched file is held to, so it can be published as it is', () => {
+  it('passes the rules a fetched file is held to', () => {
     const r = validateModelData(file(), bundled)
     expect(r.ok ? 'ok' : r.reason).toBe('ok')
     expect((bundledJson as Loose).formatVersion).toBe(MODEL_DATA_FORMAT)
@@ -768,6 +769,23 @@ describe('how a fetched file joins the bundled one', () => {
     expect(buildModelPickerRows(merged, 'claude').some((r) => r.value === 'claude-fable-6')).toBe(false)
     // A shipped model the file does not mark at all stays as the bundled file has it.
     expect(merged.models.find((m) => m.id === 'claude-opus-5-5')).not.toHaveProperty('pickable')
+  })
+
+  // `articleExempt` says a model is carried beside the list copy, and that copy
+  // ships in the same build: the file cannot add or remove the mark.
+  it('whether a shipped model is carried beside the list is the bundled file\'s to say: a file without the mark raises nothing', () => {
+    const exempt = (reg: ModelRegistry) => reg.models.filter((m) => m.articleExempt).map((m) => m.id).sort()
+    expect(exempt(bundled).length).toBeGreaterThan(0)
+    const without = mergeModelData(bundled, fetched((f) => { for (const m of f.models) delete m.articleExempt }), '2026-11-14')
+    expect(exempt(without)).toEqual(exempt(bundled))
+    expect(evaluateModelCoverage(without, snapshotJson as never).extra).toEqual([])
+    expect(modelCoverageFindings(without, snapshotJson as never, 0, null)).toEqual([])
+    const claiming = mergeModelData(bundled, fetched((f) => { f.models.find((m: Loose) => m.id === 'claude-opus-5-5').articleExempt = true }), '2026-11-14')
+    expect(exempt(claiming)).toEqual(exempt(bundled))
+    expect(claiming.models.find((m) => m.id === 'claude-opus-5-5')).not.toHaveProperty('articleExempt')
+    // A model the build does not ship takes the file's mark, as it takes its `pickable`.
+    const added = mergeModelData(bundled, fetched((f) => { f.models.unshift({ ...NEW_MODEL, articleExempt: true }) }), '2026-11-14')
+    expect(added.models[0]).toMatchObject({ id: 'claude-fable-6', articleExempt: true })
   })
 
   it('a fetched file cannot take an effort level away, for either assistant; it can add one and correct one', () => {
