@@ -20,7 +20,7 @@
  *  3. the route's own preparation of the chunk (route.prepare), which runs
  *     only for a current process, as each one's side effects must;
  *  4. the PTY integrity count (PtyIntegrityMonitor.recordPtyData): what the
- *     tab is sent, so the Services page's byte gap compares like with like;
+ *     tab is sent, so the terminal watch's byte gap compares like with like;
  *  5. the Watchdog's feed (WatchdogManager.feedData, through the feed the PTY
  *     manager registers: setSessionOutputWatchdog), a no-op for a session
  *     whose Watchdog is not armed;

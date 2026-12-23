@@ -148,7 +148,7 @@ export const RELEASE_ROWS = [
    *  session's end for the terminal check too (P3.16a Q5). */
   {
     row: 'integrityEnd', block: 'kill-tail',
-    fixed: 'a close with no process left ends the Services record: more than a let-go, and its ' +
+    fixed: 'a close with no process left ends the terminal watch\'s record: more than a let-go, and its ' +
       'block reads what the run\'s end read',
   },
   // Process gone, before the session's end: run by the exit of THAT process (never by session id), in the order their
@@ -185,7 +185,7 @@ export const RELEASE_ROWS = [
     fixed: 'the renderer\'s rename takes a name for any id, bounded at 512 with the oldest evicted; a holding ' +
       'per id would not be bounded with it',
   },
-  /** The Services record: a Restart's mark restarts its count quietly; any other end ends it. */
+  /** The terminal watch's record: a Restart's mark restarts its count quietly; any other end ends it. */
   {
     row: 'servicesRecord', block: 'session-end',
     fixed: 'the session\'s end restarts the record quietly or ends it (resetSession or ' +

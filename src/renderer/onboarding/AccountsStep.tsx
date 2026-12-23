@@ -82,8 +82,8 @@ export function AccountsStep({ onNext, onBack }: { onNext: () => void; onBack: (
             <div>
               <b>Claude Code outside the Conductor keeps working exactly as today.</b>
               <span>
-                Terminal, IDE, anywhere: same login, same history. Nothing is moved or rewritten, and your setup is
-                backed up once before accounts are ever set up.
+                Terminal, IDE, anywhere: same login, same history. Nothing is moved or rewritten, and your Claude
+                Code settings are backed up once before accounts are ever set up.
               </span>
             </div>
           </div>

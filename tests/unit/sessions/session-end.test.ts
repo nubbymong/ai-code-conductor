@@ -9,7 +9,7 @@
 // session's end is unchanged: a stale exit runs no row and tells the tab nothing; one
 // that comes while a start of the tab is pending is parked on it (the first one is
 // kept), and runs at a cancel or a failure with no process, once; a start that lands
-// drops it. A Restart's mark makes the Services record restart (resetSession).
+// drops it. A Restart's mark makes the terminal watch's record restart (resetSession).
 //
 // The real spawnPty, killPty and beginSpawnPreparation on a mock stack (the teardown
 // ledger's): node-pty records, nothing is started. This file names no provider by its
@@ -267,7 +267,7 @@ describe('the session\'s end: every row once, in T5\'s order, the cleanup rows a
     expect(exits(seen)).toHaveLength(1)
   })
 
-  it('a Restart\'s mark makes the Services record restart (resetSession), and its exit before the next spawn is the end', async () => {
+  it('a Restart\'s mark makes the terminal watch\'s record restart (resetSession), and its exit before the next spawn is the end', async () => {
     const id = sid('restart')
     const run = await start(id)
     killPty(id, { reason: 'restart' })
@@ -293,7 +293,7 @@ describe('the rule that decides it is unchanged', () => {
     killPty(id, { reason: 'restart' })
     beginSpawnPreparation(win, id, DEFAULT_PROVIDER_ID as never)
     expect(during(() => old.exit(5)), 'parked: nothing yet').toEqual([])
-    // The cancel takes the Restart mark first (a close), so the Services record ends.
+    // The cancel takes the Restart mark first (a close), so the terminal watch's record ends.
     const seen = during(() => killPty(id, { reason: 'close' }))
     const end = seen.slice(0, seen.indexOf('fx pty:exit 5') + 1)
     expect(ownRows(end)).toEqual(t5(id, 'endSession', 5))

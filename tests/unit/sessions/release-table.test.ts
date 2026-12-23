@@ -267,7 +267,7 @@ describe('keys (S2.6 H1): six session-end rows are keyed, claimed before the acq
       ['credentialSync', 'session-end-tail', ['accountWatch']],
     ])
     expect([...new Set(keyedRows.flatMap(([, , keys]) => keys as string[]))], 'the keys, in the rows\' order').toEqual([...RUN_KEYS])
-    // Nothing else is keyed: vision, the canvas link, a pending name, the Services record and review usage stay at the session's end.
+    // Nothing else is keyed: vision, the canvas link, a pending name, the terminal watch's record and review usage stay at the session's end.
     for (const row of ['vision', 'canvasLink', 'sessionName', 'servicesRecord', 'reviewUsage', 'reviewSession']) {
       expect(RELEASE_ROWS.find((r) => r.row === row) && 'keys' in RELEASE_ROWS.find((r) => r.row === row)!, `${row} is not keyed`).toBe(false)
     }

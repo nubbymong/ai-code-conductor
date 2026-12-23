@@ -14,12 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > The window gives back the memory a terminal took while it was wider.
 
 ### Changed
+- Where Codex offers its Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and press it again to go back to the level before it.
+- On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later), as it does on macOS and Linux.
 - One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.
 - A line of the app log now says what it is about: the session, its config, machine and account, and the part of the app that wrote it. A line names an account and a machine by their names, never by an address.
 - Services, Advanced no longer draws PTY integrity, Session Watchdog or the event log, and its menus no longer have Show log. What the services did, and what the terminal check finds, is in the app log: Open logs, in the Services menu, opens its folder.
 - When a prompt sent to many sessions misses exactly one, the tab you pressed in now names it, for example Not delivered to api, where it said Not delivered to 1 session, so it is not taken for the tab you are reading.
 - The app now keeps one sign-in for each Claude account, in the account's own folder, where Claude Code keeps it. When it starts, it removes the second copies earlier versions kept, and your accounts stay signed in. The one-time backup of your Claude Code settings keeps settings, not a sign-in: from a backup an earlier version made, the app also takes out the sign-in file and the token fields of the identity file.
-- After an update or a restart, the Restoring screen now stays until every tab is drawn at its own size and shows its status, so a tab is not still catching up when you first open it. A tab that takes too long is marked Not ready, as before.
+- After an update that keeps your sessions running, the Restoring screen now stays until each tab is drawn at its own size, so a tab is not still catching up when you first open it. From the update after this one it also waits until a card shows the status it had. A tab that takes too long is marked Not ready, as before.
 
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - From Codex 0.162.0, one notch of the mouse wheel moved a Codex session one row, where it moves a Claude Code session about three. A notch now moves both about as far as each other at the same font. If you set tui.mouse_scroll_speed to 3 to make up for the slow wheel, take that line out. Codex's other scrolling parts, such as a long prompt in its input box or a side panel, now move further for a notch than before.
 - After an update that keeps your sessions running, a question still on a session's screen raises Needs you again. So does one on the screen of a session taken over after a crash or attached to on another machine.
 - On Windows, a Codex session started from a global npm or pnpm install of Codex now runs on through an app update, and such an install now starts in a network folder too. A session an earlier version started still ends once, on the update to this version, and its tab resumes the conversation.
+- While a Codex conversation has a goal, prompt buttons, broadcasts, Snap and the picks in the status line reach Codex again. Before, they were refused with Prompt not readable. The app now holds back when a question or a list is open, or when your own unsent text is at the prompt.
 - The list of Codex conversations to resume now shows the ones you started, the one used last first. Before, conversations Codex writes for its sub-agents and for its own use could fill it.
 - A tab the app itself starts again now starts whether you are looking at it or not, for example a tab on another machine whose session helper is updated first after an app update. Before, it could wait until you clicked it, and the Restoring cover could count it as back before it had started. A tab whose start would ask you something still waits for your click.
 - After an app update that keeps your sessions running, the card of a Claude Code session on this computer shows its last status again, without waiting for the session to say something new. This starts with the update after this one, because the version you update from is the one that lets the sessions go.

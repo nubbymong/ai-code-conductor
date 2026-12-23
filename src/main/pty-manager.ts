@@ -1038,8 +1038,8 @@ function localLaunchFor(options: SpawnPtyOptions | undefined): LocalLaunch | nul
  * A launch that is refused never reaches spawnPtyResolved, which is where a
  * Restart's mark is cleared for every launch that does (the session directory's). So a
  * refused one clears it here: no process follows the one the Restart ended,
- * and that process's exit is the session's end on the Services page, with
- * its event, and not a count started again.
+ * and that process's exit is the session's end for the terminal watch, and
+ * not a count started again.
  *
  * When that exit came first it took the mark, and started the count again
  * for the launch that was to follow. The refusal then finds no mark, and
@@ -2404,7 +2404,7 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
     dropRun(id, 'ending')
     confirmEndAtGrace(run) // S2.6 H2: its session ends at the grace when its exit is never reported and it is gone
   },
-  // P3.16a round 2 (Q5): a close with no process left to report its end ends the Services record now.
+  // P3.16a round 2 (Q5): a close with no process left to report its end ends the terminal watch's record now.
   integrityEnd: ({ id, why, run }) => { if (!run && why === 'close') getPtyIntegrityMonitor()?.endSession(id) },
 }
 

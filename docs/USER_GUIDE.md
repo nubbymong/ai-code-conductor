@@ -699,8 +699,10 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   **Remote** (another machine) above its buttons, and press **Enter** or
   **Send**: it goes at once to that side. **Choose sessions** opens
   **Send announcement to**, on that side, to pick the sessions by hand. Each
-  session takes it as it takes a prompt button's text, so a busy one can
-  decline it, and the tab you sent from says how many sessions it reached.
+  session takes it as it takes a prompt button's text: not while a question or
+  a list is open in it, or while text of your own waits unsent at its prompt.
+  The tab you sent from says how many sessions it reached, or how many it did
+  not; where it missed just one, it names it.
   What you write stays in the box, in every tab, until it is sent. With
   **Prompt buttons** set to **Type it only** (Settings, Custom Commands),
   Announce types it into each session for you to send.

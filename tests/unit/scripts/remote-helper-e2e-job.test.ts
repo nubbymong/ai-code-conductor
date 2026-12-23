@@ -3865,7 +3865,7 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     ])
   })
 
-  it('the Mac\'s password check loads neither node-pty nor better-sqlite3, which the entry\'s build step rebuilt for Electron\'s ABI before it (read from its live file\'s imports)', () => {
+  it('the Mac\'s password check loads neither node-pty, which the entry\'s build step rebuilt for Electron\'s ABI before it, nor better-sqlite3 (read from its live file\'s imports)', () => {
     const rebuilt = /onlyModules: \[([^\]]*)\]/.exec(String(macStep('Build the app, and put the helpers beside it').run))?.[1]
     const native = [...String(rebuilt).matchAll(/'([^']+)'/g)].map((m) => m[1])
     expect(native).toEqual(['node-pty', 'better-sqlite3'])
@@ -3877,7 +3877,7 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
     expect(reached.files.map((f) => f.replace(/\\/g, '/').replace(/^.*\/(?=src\/|tests\/)/, ''))).toEqual(expect.arrayContaining(['tests/live/remote-password.live.ts', 'src/main/remote-helper/askpass.ts', 'tests/live/host-tools.ts']))
     expect([...reached.bare].filter((m) => native.includes(m))).toEqual([])
     // Its step names the hazard where the next person reads it.
-    expect(read('.github/workflows/ci.yml')).toContain('runs after the build step has rebuilt node-pty and better-sqlite3 for Electron')
+    expect(read('.github/workflows/ci.yml')).toContain('runs after the build step has rebuilt node-pty for Electron')
   })
 
   it('the import walk can see a native module: a value import is found through a chain of relative ones, a type-only import is not', () => {

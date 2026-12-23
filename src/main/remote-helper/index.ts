@@ -1741,7 +1741,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
   // Through the one output pipeline (session-output.ts), as every other
-  // tab's output: counted, so the Services page's byte gap holds for this tab
+  // tab's output: counted, so the terminal watch's byte gap holds for this tab
   // too; fed to its Watchdog; and fed to its provider's run screen, opened
   // above as its holder's screen there, which parses no byte of it. Sent while
   // it is its session's current run (S2.6 H4: the one answer, isCurrent).
@@ -2050,7 +2050,7 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   // Its SSH flow overlay hides now, also over a card an earlier start left on it.
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   // Through the one output pipeline (session-output.ts), as every other
-  // tab's output: counted, for the Services page's byte gap, and fed to the
+  // tab's output: counted, for the terminal watch's byte gap, and fed to the
   // Watchdog as a local terminal tab's is (a no-op: a terminal's is never
   // armed). No run screen: it runs no provider's CLI. Sent while it is its
   // session's current run (S2.6 H4: the one answer, isCurrent).
@@ -2270,7 +2270,7 @@ const ATTACH_ONLY_REFUSED = 'this start only attaches to a session its machine k
 
 /** A note that stands as a tab's terminal (NoticePty): what it says reaches
  *  the tab through the one output pipeline (session-output.ts), as a helper
- *  tab's output does: counted, for the Services page's byte gap (beta.33 lane
+ *  tab's output does: counted, for the terminal watch's byte gap (beta.33 lane
  *  S1: every note is now; the two below were not), fed to the Watchdog, with
  *  no run screen (it runs no CLI). It is counted and fed, unlike main's own
  *  lines (MAIN_LINE), because it is the tab's whole process, not a line
