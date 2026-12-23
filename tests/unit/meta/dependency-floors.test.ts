@@ -80,7 +80,7 @@ const FLOORS: Floor[] = [
   { name: 'electron', floor: '44.13.3', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
   { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
   { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
-  { name: 'marked', floor: '18.4.0', was: '18.0.11', sites: ['dependencies'], allCopies: false },
+  { name: 'marked', floor: '18.4.2', was: '18.4.0', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
   { name: 'three', floor: '0.187.0', was: '0.186.0', sites: ['dependencies'], allCopies: false },
 ]
 
