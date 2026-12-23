@@ -67,7 +67,7 @@ type Lock = { packages: Record<string, { version: string }> }
 
 const FLOORS: Floor[] = [
   { name: 'dompurify', floor: '3.5.0', was: '3.4.16', sites: ['dependencies', 'overrides'], allCopies: true },
-  { name: 'zustand', floor: '5.0.15', was: '5.0.14', sites: ['dependencies'], allCopies: false },
+  { name: 'zustand', floor: '5.1.0', was: '5.0.15', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
   { name: 'zod', floor: '4.6.5', was: '4.5.4', sites: ['dependencies'], allCopies: false },
   { name: 'ws', floor: '8.22.0', was: '8.21.3', sites: ['dependencies'], allCopies: false },
   { name: '@types/ws', floor: '8.18.2', was: '8.18.1', sites: ['devDependencies'], allCopies: false },
