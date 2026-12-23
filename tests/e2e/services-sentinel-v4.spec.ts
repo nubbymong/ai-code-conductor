@@ -41,6 +41,8 @@
  * - services-slow-two-machines-dark.png (2.1.3-beta.43): the same press at 1280
  *   by 720 with two added machines whose cards arrive after the panel is shown:
  *   the line whole in the box, the fade off.
+ * - services-note-with-reason-dark.png (2.1.3-beta.43): a refused Stop browser:
+ *   the note and its reason under the head, meeting no control of it.
  * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
  *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
  *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
@@ -707,6 +709,40 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await slowRows(null)
     await shut()
     await size(1600, 1000)
+  })
+
+  test('A note with a reason stands under the head, over the content: it meets no control of the head, which stays pressable', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await ctx!.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('vision:stop')
+      ipcMain.handle('vision:stop', async () => { throw new Error('The browser did not close in the time allowed') })
+    })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await panel().locator('[data-service-id="mcp"] .svc-dots').click()
+    await page().getByRole('menuitem', { name: 'Stop browser' }).click()
+    const note = panel().locator('[data-testid="services-note"]')
+    await expect(note).toContainText('The browser did not close', { timeout: 10_000 })
+    // The note has eased into its place (220 ms).
+    await page().waitForTimeout(400)
+    const seen = await page().evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect()
+      const note = box('[data-testid="services-note"]')
+      const head = box('.svc-head')
+      const controls = ['.svc-switch', '[data-testid="services-open-logs"]', '[data-testid="services-panel-menu"]'].map((sel) => {
+        const c = box(sel)
+        const at = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)
+        return { sel, meets: !(note.right <= c.left || note.left >= c.right || note.bottom <= c.top || note.top >= c.bottom), onTop: !!at?.closest(sel) }
+      })
+      return { belowHead: note.top >= head.bottom, atRight: Math.abs(head.right - note.right) <= 1, controls }
+    })
+    record('note-with-reason', seen)
+    expect(seen.belowHead).toBe(true)
+    expect(seen.atRight).toBe(true)
+    for (const c of seen.controls) expect(c, c.sel).toEqual({ sel: c.sel, meets: false, onTop: true })
+    await panel().screenshot({ path: path.join(OUT, 'services-note-with-reason-dark.png') })
+    await shut()
   })
 
   // 2.1.3-beta.40 (lane STAT40): the lost-session part. A terminal number no real terminal reaches, so the
