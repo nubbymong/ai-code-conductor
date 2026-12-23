@@ -503,3 +503,54 @@ describe('the one-time snapshot of this computer\'s settings holds no sign-in', 
     expect(fs.existsSync(signInOf('initial'))).toBe(true)
   })
 })
+
+describe('a folder a quit left behind brings no copy back', () => {
+  /** What a folder is called while the app is making it anew: moved aside until the new one is in place. */
+  const ASIDE = '.owner-only-old'
+  /** The folder check with every folder passing, so only what was left behind is settled. */
+  async function check(id: string): Promise<void> {
+    profiles._setCredentialFolderRuleForTest(async (dirs) => dirs.map((dir) => ({ dir, ok: true, detail: 'owner-only' })))
+    try { await profiles.checkProfileCredentialFolders(id) } finally { profiles._setCredentialFolderRuleForTest(null) }
+  }
+
+  it('an old identity folder beside the one in place is cleared, and its copy is not carried back', async () => {
+    const id = account('a@example.test', 'tok-a')
+    const aside = profiles.getAccountIdentityDir(id) + ASIDE
+    fs.mkdirSync(aside, { recursive: true })
+    fs.writeFileSync(path.join(aside, '.credentials.json'), credJson('tok-left'))
+    await check(id)
+    expect(fs.existsSync(aside)).toBe(false)
+    expect(tokenFiles('tok-left')).toEqual([])
+    expect(fs.readFileSync(ownCred(id), 'utf8')).toBe(credJson('tok-a'))
+  })
+
+  it('an old account folder beside the one in place is cleared: a newer sign-in of its own is carried in, its identity copy is not', async () => {
+    const id = account('a@example.test', 'tok-a')
+    const aside = homeOf(id) + ASIDE
+    fs.mkdirSync(profiles.getAccountIdentityDir(id), { recursive: true })
+    fs.writeFileSync(identityFile(id), idJson('a@example.test'))
+    fs.mkdirSync(path.join(aside, '.claude'), { recursive: true })
+    fs.mkdirSync(path.join(aside, 'identity'))
+    const newer = path.join(aside, '.claude', '.credentials.json')
+    fs.writeFileSync(newer, credJson('tok-new'))
+    const later = new Date(Date.now() + 60_000)
+    fs.utimesSync(newer, later, later)
+    fs.writeFileSync(path.join(aside, 'identity', '.credentials.json'), credJson('tok-left'))
+    await check(id)
+    expect(fs.existsSync(aside)).toBe(false)
+    expect(fs.readFileSync(ownCred(id), 'utf8')).toBe(credJson('tok-new'))
+    expect(tokenFiles('tok-left')).toEqual([])
+  })
+
+  it.each(['identity folder', 'account folder'])('the %s moved aside with none in place goes back without the copy', async (which) => {
+    const id = account('a@example.test', 'tok-a')
+    plantCopy(id, 'tok-left', 'a@example.test')
+    const dir = which === 'identity folder' ? profiles.getAccountIdentityDir(id) : homeOf(id)
+    fs.renameSync(dir, dir + ASIDE)
+    await check(id)
+    expect(fs.existsSync(dir + ASIDE)).toBe(false)
+    expect(tokenFiles('tok-left')).toEqual([])
+    expect(fs.readFileSync(ownCred(id), 'utf8')).toBe(credJson('tok-a'))
+    expect(emailIn(identityFile(id))).toBe('a@example.test')
+  })
+})
