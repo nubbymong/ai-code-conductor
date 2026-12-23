@@ -1,6 +1,6 @@
 import React from 'react'
 import { CapWord } from './ui/Cap'
-import { requestFreezesFocus, requestWeekFocus } from '../lib/week-raise'
+import { requestWeekFocus } from '../lib/week-raise'
 import type { Tone } from '../lib/services-reading'
 import { useTitleStatusStore } from '../stores/titleStatusStore'
 
@@ -42,15 +42,15 @@ interface Props {
  * timeout); the subscriptions and timers it held are the bar's now, so it can be folded away.
  */
 export default function ConductorHealthPill({ open, onOpen, buttonRef, gone = false, flyout = false }: Props) {
-  const { reading: w, slow, why } = useTitleStatusStore((s) => s.services)
+  const { reading: w, slow } = useTitleStatusStore((s) => s.services)
   return (
     <button
       type="button"
       ref={buttonRef}
       onClick={() => {
-        // Opened from Slow: Services opens in Advanced, at Freezes today for a slow freeze and at
-        // This week for a raised cause. A press that closes it asks it nothing.
-        if (slow && !open) { if (why === 'now') requestFreezesFocus(); else requestWeekFocus() }
+        // Opened from Slow, for either reason: Services opens in Advanced at the week's line. A press
+        // that closes it asks it nothing.
+        if (slow && !open) requestWeekFocus()
         onOpen()
       }}
       data-conductor-pill={flyout ? undefined : ''}

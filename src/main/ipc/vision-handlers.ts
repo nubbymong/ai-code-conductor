@@ -130,8 +130,8 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
       return { ok: true, ...result }
     } catch (err: any) {
       const error = err?.message || 'Failed to launch browser'
-      // 2.1.3-beta.38: the window shows the reason only while its note is
-      // pointed at, so the log keeps one plain line of it too.
+      // 2.1.3-beta.38: the window shows the reason only for a few seconds, in
+      // its note, so the log keeps one plain line of it too.
       logInfo(`[vision] Start browser failed: ${error}`)
       return { ok: false, error }
     }

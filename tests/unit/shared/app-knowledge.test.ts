@@ -4947,11 +4947,12 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
 // Conductor, teaches the word the app shows.
 // Mutation to prove this can fail: the guide's sentence as it was ("The overlay's own menu has Copy diagnostics and Open logs").
 describe('the Services overlay menus are named as they are drawn (MENU38)', () => {
-  it('no section teaches Copy diagnostics or Copy details; the overlay\'s own menu has Copy report and Open logs', () => {
+  it('no section teaches Copy diagnostics or Copy details; the overlay has the Open logs folder button, and its own menu Copy report', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain('Copy diagnostics')
     expect(all).not.toContain('Copy details')
-    expect(all).toContain("The overlay's own menu has Copy report and Open logs.")
+    // #850 (2.1.3-beta.43): Open logs left the menu for a button of the overlay.
+    expect(all).toContain("The overlay has a button, Open logs folder, which opens that folder, and its own menu has Copy report.")
   })
 })
 
@@ -4995,8 +4996,9 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(k).not.toContain('no Start or Stop button')
     expect(k).not.toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
     expect(body('services')).toContain("The MCP server row's menu also has Start browser and Stop browser, for Vision's browser:")
-    // A press that failed says why when its note is pointed at.
-    expect(body('services')).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped, and the reason shows when you point at that note.')
+    // A press that failed says why in its note, under the words: the note takes no pointer.
+    expect(body('services')).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped, with the reason under those words in the note.')
+    expect(body('services')).not.toContain('point at that note')
     const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
     expect((b38.warnings ?? []).join('\n')).not.toMatch(/Start or Stop/)
     expect(b38.changes.map((c) => c.description).join('\n')).toContain('its menu has Start browser and Stop browser for Vision\'s browser')

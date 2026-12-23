@@ -145,7 +145,7 @@ describe('ConductorServicesPanel: the App section', () => {
     unmount = r.unmount
     await click(r.container.querySelector('[data-testid="services-panel-menu"]') as HTMLElement)
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')) as HTMLButtonElement[]
-    expect(items.map((b) => b.textContent)).toEqual(['Copy report', 'Open logs'])
+    expect(items.map((b) => b.textContent)).toEqual(['Copy report'])
     await click(named(items, 'Copy report'))
     expect(writeText).toHaveBeenCalledOnce()
     expect(JSON.parse(writeText.mock.calls[0][0] as string)).toEqual(snap)
@@ -491,7 +491,8 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items', () => {
   afterEach(() => { unmount(); vi.clearAllMocks() })
   const mcpUp = () => ({ ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening' as ServiceState, port: 19333 })
   const hooksUp = () => ({ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState })
-  const note = (c: HTMLElement) => c.querySelector('[data-testid="services-note"]')?.textContent
+  /** The words of what a press did (its reason, where it has one, is the note's own second line). */
+  const note = (c: HTMLElement) => c.querySelector('[data-testid="services-note"] .svc-note-t')?.textContent
   function withVision(launch: ReturnType<typeof vi.fn>, stop: ReturnType<typeof vi.fn>): void {
     ;(globalThis as any).window.electronAPI.vision = { launch, stop }
   }
@@ -584,12 +585,15 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items', () => {
     expect(note(r.container)).toBe('Not stopped')
   })
 
-  // A press that failed says its two words, and the whole reason when the
-  // note is pointed at (the tab toast's rule): the store's words for a Start
-  // (what main answered, else its own), the error's for a Stop. A press that
-  // worked, or one with no reason to give, has no title.
+  // A press that failed says its two words and, under them in the note itself,
+  // the reason (2.1.3-beta.43): the store's words for a Start (what main
+  // answered, else its own), the error's for a Stop. Nothing is kept in a hover
+  // title: the note stands under the head, over the content, and takes no press.
   describe('the reason a browser press failed', () => {
-    const title = (c: HTMLElement) => c.querySelector('[data-testid="services-note"]')?.getAttribute('title')
+    const why = (c: HTMLElement) => c.querySelector('[data-testid="services-note"] .svc-note-why')?.textContent ?? null
+    const words = (c: HTMLElement) => c.querySelector('[data-testid="services-note"] .svc-note-t')?.textContent
+    const titled = (c: HTMLElement) => c.querySelectorAll('.svc-note[title], .svc-note [title]').length
+    const said = (c: HTMLElement) => [words(c), why(c), titled(c)]
     const press = async (c: HTMLElement, label: 'Start browser' | 'Stop browser') => {
       await click(named(await menuOf(c, row(c, 'mcp')), label))
       await act(async () => { await Promise.resolve() })
@@ -602,19 +606,22 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items', () => {
       const r = await renderPanel({ onClose: () => {} })
       unmount = r.unmount
       await press(r.container, 'Start browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Started', null])
+      expect(said(r.container)).toEqual(['Started', null, 0])
       launch.mockResolvedValue({ ok: false, error: 'Port 9222 is in use' })
       await press(r.container, 'Start browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'Port 9222 is in use'])
+      expect(said(r.container)).toEqual(['Not started', 'Port 9222 is in use', 0])
+      // Announced as before: the status region holds the words and the reason.
+      const region = r.container.querySelector('.svc-note') as HTMLElement
+      expect([region.getAttribute('role'), region.getAttribute('aria-live'), region.textContent]).toEqual(['status', 'polite', 'Not startedPort 9222 is in use'])
       launch.mockResolvedValue({ ok: false })
       await press(r.container, 'Start browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'Failed to launch browser'])
+      expect(said(r.container)).toEqual(['Not started', 'Failed to launch browser', 0])
       launch.mockRejectedValue(new Error('the app could not be reached'))
       await press(r.container, 'Start browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Not started', 'the app could not be reached'])
+      expect(said(r.container)).toEqual(['Not started', 'the app could not be reached', 0])
       launch.mockResolvedValue({ ok: true, pid: 2 })
       await press(r.container, 'Start browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Started', null])
+      expect(said(r.container)).toEqual(['Started', null, 0])
     })
 
     it('Stop: the error\'s words, without the wrapper a rejected invoke puts in front; a Stop that worked has none', async () => {
@@ -625,15 +632,16 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items', () => {
       const r = await renderPanel({ onClose: () => {} })
       unmount = r.unmount
       await press(r.container, 'Stop browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Not stopped', 'the browser would not close'])
+      expect(said(r.container)).toEqual(['Not stopped', 'the browser would not close', 0])
       stop.mockResolvedValue({ ok: true })
       await press(r.container, 'Stop browser')
-      expect([note(r.container), title(r.container)]).toEqual(['Stopped', null])
+      expect(said(r.container)).toEqual(['Stopped', null, 0])
     })
 
-    it('a note with a reason stays while it is pointed at, then fades as any note does, and its reason goes with it', async () => {
+    it('a note with a reason stays six seconds, long enough to be read; a note without one goes as before', async () => {
       mockApi({ capturedAt: 1, services: [mcpUp()] })
-      withVision(vi.fn().mockResolvedValue({ ok: false, error: 'Port 9222 is in use' }), vi.fn())
+      const launch = vi.fn().mockResolvedValue({ ok: false, error: 'Port 9222 is in use' })
+      withVision(launch, vi.fn())
       const r = await renderPanel({ onClose: () => {} })
       unmount = r.unmount
       const items = await menuOf(r.container, row(r.container, 'mcp'))
@@ -642,30 +650,63 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items', () => {
         await click(named(items, 'Start browser'))
         await act(async () => { await Promise.resolve() })
         const shown = () => r.container.querySelector('.svc-note')?.hasAttribute('data-on')
+        expect([words(r.container), shown()]).toEqual(['Not started', true])
+        // Pointing at it neither holds it nor cuts it short.
         const el = r.container.querySelector('[data-testid="services-note"]') as HTMLElement
-        expect([note(r.container), shown()]).toEqual(['Not started', true])
         await act(async () => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-        await act(async () => { vi.advanceTimersByTime(10_000) })
+        await act(async () => { vi.advanceTimersByTime(5_999) })
         expect(shown()).toBe(true)
-        await act(async () => { el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
-        await act(async () => { vi.advanceTimersByTime(2_300) })
+        await act(async () => { vi.advanceTimersByTime(1) })
         expect(shown()).toBe(false)
-        // A faded note keeps its place but gives no reason: pointing at the
-        // blank spot it left shows nothing.
-        expect(title(r.container)).toBeNull()
+        launch.mockResolvedValue({ ok: true, pid: 3 })
+        const again = await menuOf(r.container, row(r.container, 'mcp'))
+        await click(named(again, 'Start browser'))
+        await act(async () => { await Promise.resolve() })
+        expect([words(r.container), shown()]).toEqual(['Started', true])
+        await act(async () => { vi.advanceTimersByTime(2_200) })
+        expect(shown()).toBe(false)
       } finally {
         vi.useRealTimers()
       }
     })
 
-    it('a press with no reason of its own to give has no title: a refused Relaunch', async () => {
+    it('with a note with a reason on show and the pointer over it, a press on Open logs folder opens the folder', async () => {
+      mockApi({ capturedAt: 1, services: [mcpUp()] })
+      const openFolder = vi.fn().mockResolvedValue('')
+      ;(window as any).electronAPI.debug = { openFolder }
+      withVision(vi.fn(), vi.fn().mockRejectedValue(new Error('the browser would not close')))
+      const r = await renderPanel({ onClose: () => {} })
+      unmount = r.unmount
+      await press(r.container, 'Stop browser')
+      const el = r.container.querySelector('[data-testid="services-note"]') as HTMLElement
+      await act(async () => { el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+      await click(r.container.querySelector('[data-testid="services-open-logs"]') as HTMLElement)
+      await act(async () => { await Promise.resolve() })
+      expect(openFolder).toHaveBeenCalledTimes(1)
+    })
+
+    it('the note stands just under the head at the right and takes no press; a long reason wraps, two lines at the most', () => {
+      const rule = (sel: string) => new RegExp(`\\.svc-panel \\.${sel} \\{([^}]*)\\}`).exec(SERVICES_CSS)?.[1] ?? ''
+      expect(rule('svc-note')).toMatch(/top: calc\(100% \+ \d+px\);/)
+      expect(rule('svc-note')).toMatch(/right: 0;/)
+      expect(rule('svc-note')).not.toMatch(/bottom:/)
+      expect(rule('svc-note')).toMatch(/pointer-events: none;/)
+      // No part of it takes the pointer back.
+      expect(SERVICES_CSS).not.toMatch(/\.svc-note[^{}]*\{[^}]*pointer-events: (?!none)/)
+      // The reason under the words, wrapped to two lines and cut there: there is no hover to read it by.
+      expect(rule('svc-note-why')).toMatch(/-webkit-line-clamp: 2;/)
+      expect(rule('svc-note-why')).toMatch(/overflow: hidden;/)
+      expect(rule('svc-note-why')).toMatch(/white-space: normal;/)
+    })
+
+    it('a press with no reason of its own to give has one line: a refused Relaunch', async () => {
       restartMock.mockResolvedValue({ ok: false, reason: 'busy' })
       const down = { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'crashed' as ServiceState, lastError: { message: 'Port 43917 is in use', ts: 1 } }
       mockApi({ capturedAt: 1, services: [down] })
       const r = await renderPanel({ onClose: () => {} })
       unmount = r.unmount
       await click(row(r.container, 'mcp').querySelector('[data-fold="why"] .svc-act')!)
-      expect([note(r.container), title(r.container)]).toEqual(['Not relaunched', null])
+      expect(said(r.container)).toEqual(['Not relaunched', null, 0])
       restartMock.mockResolvedValue({ ok: true })
     })
   })
@@ -767,28 +808,16 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     expect(words().firstChild).not.toBe(second)
   })
 
-  it('a table\'s header cells are all 9px and muted: the Session cell too, after the row rule it would otherwise take', () => {
-    const rules = SERVICES_CSS.split('\n')
-    const row = rules.findIndex((l) => l.startsWith('.svc-panel .svc-tr > .svc-td-n {'))
-    const head = rules.findIndex((l) => l.startsWith('.svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n {'))
-    expect(row).toBeGreaterThan(0)
-    // Equal specificity: the later rule wins, so the header's comes after the row's.
-    expect(head).toBeGreaterThan(row)
-    expect(rules[head]).toMatch(/font-size: 9px;[^}]*text-transform: uppercase;[^}]*color: var\(--text-muted\);/)
-    expect(rules[row]).toMatch(/font-size: 11px; color: var\(--card-name\)/)
-  })
-
-  it('the scrollbar tracks of the panel are transparent, so no black band stands between the columns', () => {
+  it('the scrollbar tracks of the panel are transparent, so no black band stands down it', () => {
     const rule = /(\.svc-panel::-webkit-scrollbar-track[^{}]*)\{([^}]*)\}/.exec(SERVICES_CSS)
     expect(rule?.[2].trim()).toBe('background: transparent;')
     const selectors = (rule?.[1] ?? '').split(',').map((s) => s.trim())
     expect(selectors).toEqual([
       '.svc-panel::-webkit-scrollbar-track',
       '.svc-panel .svc-scroll::-webkit-scrollbar-track',
-      '.svc-panel .svc-tbl::-webkit-scrollbar-track',
     ])
     // Each is a scroller of the panel.
-    for (const scroller of ['.svc-panel \\{[^}]*overflow: hidden auto', '\\.svc-scroll \\{[^}]*overflow: hidden auto', '\\.svc-tbl \\{[^}]*overflow: hidden auto']) expect(SERVICES_CSS).toMatch(new RegExp(scroller))
+    for (const scroller of ['.svc-panel \\{[^}]*overflow: hidden auto', '\\.svc-scroll \\{[^}]*overflow: hidden auto']) expect(SERVICES_CSS).toMatch(new RegExp(scroller))
   })
 
   it('the app\'s read is a card of its section: the tray\'s own surface and line, radius 9 and highlight, its head at the top', () => {

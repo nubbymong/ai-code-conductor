@@ -6,6 +6,7 @@
 import { ACCOUNTS_FEATURES } from './accounts'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
+import { SERVICES_FEATURES } from './services'
 import { SETTINGS_FEATURES } from './settings'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
@@ -21,6 +22,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[4], features: ACCOUNTS_FEATURES },
   { ...LAYERS[5], features: STRIP_FEATURES },
   { ...LAYERS[6], features: TERMINAL_FEATURES },
+  { ...LAYERS[7], features: SERVICES_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -80,7 +82,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/CommandBar.tsx': 18,
     'src/renderer/components/CommandDialog.tsx': 31,
     'src/renderer/components/ConductorHealthPill.tsx': 1,
-    'src/renderer/components/ConductorServicesPanel.tsx': 8,
+    'src/renderer/components/ConductorServicesPanel.tsx': 7,
     'src/renderer/components/config-editor/AccountField.tsx': 3,
     'src/renderer/components/config-editor/groups.tsx': 14,
     'src/renderer/components/config-editor/MachineField.tsx': 7,
@@ -180,7 +182,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sentinel/HarnessMark.tsx': 1,
     'src/renderer/components/sentinel/SentinelDot.tsx': 2,
     'src/renderer/components/sentinel/SentinelPanel.tsx': 25,
-    'src/renderer/components/services/ServicesParts.tsx': 19,
+    'src/renderer/components/services/ServicesParts.tsx': 15,
     'src/renderer/components/services/UsageBlock.tsx': 3,
     'src/renderer/components/session/SessionGitHubConfig.tsx': 5,
     'src/renderer/components/SessionHeader.tsx': 15,

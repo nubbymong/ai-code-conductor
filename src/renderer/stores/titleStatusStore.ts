@@ -16,16 +16,16 @@ import { worstService, type Reading } from '../lib/services-reading'
  *  - `machines`: the machine parts that are news now (a link lost while a session is open on the machine), as the fold
  *    reads them: only what it needs, so a change of a session's own state renders nothing here.
  *  - `sentinel`: the same for the Sentinel part.
- *  - `weekDrawn` (2.1.3-beta.42, #827): the causes of the rows This week draws right now, told by the Services panel: its
- *    rows while it is open in Advanced, none otherwise (shut, still fading out, gone, or in Simple, where This week is not
- *    on show). A raised cause is SEEN when its row is among them; opening Services in Simple sees nothing.
+ *  - `weekDrawn` (2.1.3-beta.42, #827): the causes of the week the Services panel's week line stands for right now: that
+ *    week's while the panel is shown and the line stands inside its scrolling box (2.1.3-beta.43), none otherwise (below
+ *    or above the box, shut, still fading out, gone, or in Simple, where the line is not drawn). A raised cause is SEEN
+ *    when it is among them; opening Services in Simple sees nothing.
  */
 
-/** The Services part, as it reads now: its reading, whether it says Slow, and why (what a press asks Services for). */
+/** The Services part, as it reads now: its reading, and whether it says Slow. */
 export interface ServicesNow {
   reading: Reading
   slow: boolean
-  why: 'now' | 'raise' | null
 }
 
 /** The Sentinel part, as it reads now: its dot's state and hover, and the keys of the findings and checks that are
@@ -46,7 +46,7 @@ export interface MachineNews {
   state: 'needs-check' | 'unreachable' | 'checking' | 'reconnecting' | 'not-reporting'
 }
 
-export const SERVICES_UNREAD: ServicesNow = { reading: worstService([]), slow: false, why: null }
+export const SERVICES_UNREAD: ServicesNow = { reading: worstService([]), slow: false }
 export const SENTINEL_UNREAD: SentinelNow = { state: 'off', tip: 'Sentinel', news: [], failed: false }
 
 interface TitleStatusState {
@@ -69,7 +69,7 @@ export const useTitleStatusStore = create<TitleStatusState>(() => ({
   weekDrawn: [],
 }))
 
-/** The Services panel tells which rows of This week it draws (none: it draws none). Written only when they change, so a
+/** The Services panel tells which causes its week line stands for (none: it draws none). Written only when they change, so a
  *  push that draws the same rows renders nothing. */
 export function setWeekDrawn(causes: readonly string[]): void {
   const was = useTitleStatusStore.getState().weekDrawn

@@ -1769,7 +1769,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(panel).toHaveAttribute('data-view', 'advanced')
     await expect(card.locator('[data-history]')).toBeVisible({ timeout: 10_000 })
     await expect(card.locator('[data-fold="more"]')).toHaveAttribute('data-open', 'true')
-    await expect(panel.locator('[data-testid="services-advanced"]')).toBeVisible()
+    await expect(panel.locator('[data-testid="services-week"]')).toBeVisible()
     await sleep(800)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))

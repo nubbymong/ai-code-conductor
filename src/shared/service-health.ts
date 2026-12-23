@@ -142,9 +142,10 @@ export interface WatchdogMonitorSnapshot {
   sessions: WatchdogSessionMonitor[]
 }
 
-/** One freeze of today, as the Services panel lists it and its Copy report
- *  copies it (2.1.3-beta.34 freeze tracking; main's freeze-record.ts writes each to
- *  freezes.jsonl beside app.log). */
+/** One freeze of today, as the window reads it: Slow takes its time, length and
+ *  kind, and the Services panel's Copy report copies its text (2.1.3-beta.34
+ *  freeze tracking; main's freeze-record.ts writes each to freezes.jsonl beside
+ *  app.log). */
 export interface FreezeEntry {
   /** When it began (Date.now() time). */
   at: number
@@ -152,14 +153,7 @@ export interface FreezeEntry {
   ms: number
   /** 'main': the app's main process was held; 'window': the window did not answer. */
   kind: 'main' | 'window'
-  /** What was in flight, as the log line names it (the hover title and the
-   *  report keep it). */
-  what: string
-  /** What the Services list shows: the operations in flight, else the
-   *  slowest that overlapped with its time, else 'Not tracked'; 'Window' for
-   *  a window freeze. Data, never a sentence. */
-  short: string
-  /** The text "Copy report" puts on the clipboard. */
+  /** The text "Copy report" puts on the clipboard: it says what was in flight. */
   report: string
 }
 
@@ -196,23 +190,32 @@ export interface WeekRow {
   isNew?: true
 }
 
+/** The week's freezes in all (2.1.3-beta.43, #850): every freeze of the seven days, counted before the rows are cut to
+ *  WEEK_ROWS_MAX. A background process's hot hours are no freeze and are not in it. */
+export interface WeekTotal {
+  times: number
+  ms: number
+}
+
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
   watchdog?: WatchdogMonitorSnapshot
   /** Today's freezes, oldest first: every build from 2.1.3-beta.40 (they were
-   *  betas only), for the Services list and for Slow in the title bar. */
+   *  betas only), for Copy report and for Slow in the title bar. */
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
-  /** The week's causes, longest first, at most 8 (2.1.3-beta.40): betas only. */
+  /** The week's causes, longest first, at most 8 (2.1.3-beta.40; every build from beta.43). */
   week?: WeekRow[]
+  /** The week's total: absent while main reads the freeze files, null when they could not all be read. */
+  weekTotal?: WeekTotal | null
   /** The causes in `week` that repeat (3 times or 60 s in it) or a background process over 5 % of a
    *  core for 6 hours, counted from the running build's own freezes and hours alone (2.1.3-beta.42; `week`
-   *  lists every build's): the Services part of the title bar says Slow for one whose row it has not shown. */
+   *  lists every build's): the Services part of the title bar says Slow for one the panel's week line has not shown. */
   raise?: string[]
-  /** Set once main has read the week's files at its start: `week` and `raise` are then whole, so a
-   *  cause that is not in `raise` has left it (until then they hold only what came in live). */
+  /** Set once main has read the week's files at its start, on a build that raises (a beta): `week` and `raise`
+   *  are then whole, so a cause that is not in `raise` has left it (until then they hold only what came in live). */
   weekRead?: true
 }
 

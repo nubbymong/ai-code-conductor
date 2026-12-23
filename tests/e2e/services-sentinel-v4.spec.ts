@@ -31,13 +31,18 @@
  * - services-chevron-off.png (1280 by 720): the helper off: This computer's
  *   chevron is off, and a press reads nothing.
  * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
- *   -light.png, services-freezes-today-dark.png and -light.png (2.1.3-beta.40,
- *   lane STAT40): the title bar's Services part says Slow, and Services opens
- *   in Advanced at the section that says why (a cause the week raised: This
- *   week; a freeze that is slow now, on every build: Freezes today). Stand-in
- *   rows (a week of two causes, one raised; a freeze of 24 s) answer the
- *   panel, as main answers them; the view the user chose is not saved by the
- *   press (the settings file is read back).
+ *   -light.png, services-slow-now-dark.png and -light.png (2.1.3-beta.40,
+ *   lane STAT40; the week in one line, 2.1.3-beta.43): the title bar's Services
+ *   part says Slow, and Services opens in Advanced at the week's line, focused,
+ *   for either reason (a cause the week raised; a freeze that is slow now, on
+ *   every build). Stand-in figures (a week of two causes, one raised; a freeze
+ *   of 24 s) answer the panel, as main answers them; the view the user chose is
+ *   not saved by the press (the settings file is read back).
+ * - services-slow-two-machines-dark.png (2.1.3-beta.43): the same press at 1280
+ *   by 720 with two added machines whose cards arrive after the panel is shown:
+ *   the line whole in the box, the fade off.
+ * - services-note-with-reason-dark.png (2.1.3-beta.43): a refused Stop browser:
+ *   the note and its reason under the head, meeting no control of it.
  * - statuses-lost-disconnected-, -reconnecting-, -not-reporting-, -long-names-,
  *   -two-machines- and -two-machines-folded- (dark and light, each at 1600 and at
  *   1280; 2.1.3-beta.40, lane STAT40): the lost-session part of the AICC group in
@@ -338,6 +343,25 @@ function helpers(): Record<string, unknown> {
   }
 }
 
+/** Two added machines with a helper's figures, as main holds them: with This computer's card the column is taller
+ *  than the box a 1280 by 720 window leaves. */
+function twoMachines(): { state: Record<string, unknown>; helpers: Record<string, unknown> } {
+  const now = Date.now()
+  const base = helpers() as { machines: Array<Record<string, unknown>> }
+  const added = [['e2e-build-box', 'Build box'], ['e2e-lab-box', 'Lab box']]
+  return {
+    state: {
+      ...NO_MACHINES,
+      machines: added.map(([did, name]) => ({
+        did, kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, label: name, name, hostName: name, target: 'dev@host:22',
+        checked: true, lastCheck: { at: now - 60_000, ok: true }, helperVersion: '0.4.0', inUse: 0,
+      })),
+    },
+    helpers: { ...base, machines: [...base.machines, ...added.map(([id]) => ({ ...base.machines[0], id }))] },
+  }
+}
+const NO_MACHINES = { available: true, bundled: { ok: false, why: 'not in this test' }, machines: [], candidates: [] }
+
 const MACHINE_READ = {
   machine: 'this-computer', at: 1, helper: { cpu: 30, mem: 76 * MB },
   sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }], unread: 0,
@@ -585,11 +609,11 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     { cause: 'Not tracked', times: 2, ms: 8_000 },
   ]
 
-  test('Slow for a cause the week raised: a press opens Services in Advanced at This week, and keeps the view', async () => {
+  test('Slow for a cause the week raised: a press opens Services in Advanced at the week line, and keeps the view', async () => {
     test.setTimeout(60_000)
     await shut()
     await answer({ 'machines:status': status('ready') })
-    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true })
+    await slowRows({ week: WEEK, raise: [WEEK[0].cause], weekRead: true, weekTotal: { times: 6, ms: 69_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
@@ -597,6 +621,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     const week = panel().locator('[data-testid="services-week"]')
     await expect(week).toBeVisible({ timeout: 15_000 })
     await expect(week).toBeInViewport()
+    await expect(week).toBeFocused()
+    await expect(week).toContainText('1m 9s')
     // The press chose no view for the user: the saved settings (read back from the file, after the
     // save has had its time) hold no Advanced.
     await page().waitForTimeout(1500)
@@ -612,12 +638,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await theme('dark')
   })
 
-  test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at Freezes today', async () => {
+  test('Slow now, a freeze of 24 s: the part says Slow on every build, and a press opens Services at the week line', async () => {
     test.setTimeout(60_000)
     await shut()
     const now = Date.now()
-    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', what: 'readFileSync of settings.json', short: 'readFileSync', report: 'froze 24 s' }]
-    await slowRows({ freezes })
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', report: 'froze 24 s' }]
+    await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
     await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
     await expect(pill()).toHaveAttribute('title', 'Services: slow')
     await away()
@@ -629,17 +655,94 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
     await expect(panel()).toHaveAttribute('data-view', 'advanced')
-    const list = panel().locator('[data-testid="services-freezes"]')
-    await expect(list).toBeVisible({ timeout: 15_000 })
-    await expect(list).toBeInViewport()
-    record('freezes-today', { view: 'advanced', rows: await list.locator('[data-freeze]').count() })
+    const line = panel().locator('[data-testid="services-week"]')
+    await expect(line).toBeVisible({ timeout: 15_000 })
+    await expect(line).toBeInViewport()
+    await expect(line).toBeFocused()
+    await expect(line).toContainText('24s')
+    record('slow-now', { view: 'advanced', line: await line.innerText() })
     await away()
     await page().waitForTimeout(500)
-    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-dark.png') })
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-now-dark.png') })
     await theme('light')
-    await panel().screenshot({ path: path.join(OUT, 'services-freezes-today-light.png') })
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-now-light.png') })
     await theme('dark')
     await slowRows(null)
+  })
+
+  // 2.1.3-beta.43 (#850): the cards arrive after the panel is shown, each answer held back 20 ms, and the line
+  // still ends whole in the box.
+  test('Slow with two added machines at 1280 by 720: once the cards are drawn the week line stands whole in the box, the fade off, and focused', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await size(1280, 720)
+    const two = twoMachines()
+    await answer(
+      { 'machines:status': status('ready'), 'serviceHealth:helpers': two.helpers, 'machines:remote:state': two.state },
+      { 'machines:status': 20, 'serviceHealth:helpers': 20, 'machines:remote:state': 20 },
+    )
+    const now = Date.now()
+    const freezes = [{ at: now - 3 * 60_000 - 24_000, ms: 24_000, kind: 'main', report: 'froze 24 s' }]
+    await slowRows({ freezes, weekTotal: { times: 1, ms: 24_000 } })
+    await expect(pill().locator('.cap-word[data-on]')).toHaveText('Slow', { timeout: 15_000 })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(panel().locator('[data-helper]')).toHaveCount(3, { timeout: 15_000 })
+    const line = panel().locator('[data-testid="services-week"]')
+    const where = () => page().evaluate(() => {
+      const sc = document.querySelector('[data-testid="svc-main-scroll"]')!
+      const box = sc.getBoundingClientRect()
+      const wk = document.querySelector('[data-testid="services-week"]')!.getBoundingClientRect()
+      return { inside: wk.top >= box.top - 0.5 && wk.bottom <= box.bottom + 0.5, fade: sc.hasAttribute('data-more') }
+    })
+    // The column is taller than the box, so there was something to scroll.
+    expect(await panel().locator('[data-testid="svc-main-scroll"]').evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+    await expect.poll(where, { timeout: 5_000 }).toEqual({ inside: true, fade: false })
+    // And it stays so once the rows have finished unfolding.
+    await page().waitForTimeout(600)
+    expect(await where()).toEqual({ inside: true, fade: false })
+    await expect(line).toBeFocused()
+    record('slow-two-machines', await where())
+    await away()
+    await panel().screenshot({ path: path.join(OUT, 'services-slow-two-machines-dark.png') })
+    await answer({ 'serviceHealth:helpers': helpers(), 'machines:remote:state': NO_MACHINES })
+    await slowRows(null)
+    await shut()
+    await size(1600, 1000)
+  })
+
+  test('A note with a reason stands under the head, over the content: it meets no control of the head, which stays pressable', async () => {
+    test.setTimeout(60_000)
+    await shut()
+    await ctx!.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('vision:stop')
+      ipcMain.handle('vision:stop', async () => { throw new Error('The browser did not close in the time allowed') })
+    })
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await panel().locator('[data-service-id="mcp"] .svc-dots').click()
+    await page().getByRole('menuitem', { name: 'Stop browser' }).click()
+    const note = panel().locator('[data-testid="services-note"]')
+    await expect(note).toContainText('The browser did not close', { timeout: 10_000 })
+    // The note has eased into its place (220 ms).
+    await page().waitForTimeout(400)
+    const seen = await page().evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect()
+      const note = box('[data-testid="services-note"]')
+      const head = box('.svc-head')
+      const controls = ['.svc-switch', '[data-testid="services-open-logs"]', '[data-testid="services-panel-menu"]'].map((sel) => {
+        const c = box(sel)
+        const at = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)
+        return { sel, meets: !(note.right <= c.left || note.left >= c.right || note.bottom <= c.top || note.top >= c.bottom), onTop: !!at?.closest(sel) }
+      })
+      return { belowHead: note.top >= head.bottom, atRight: Math.abs(head.right - note.right) <= 1, controls }
+    })
+    record('note-with-reason', seen)
+    expect(seen.belowHead).toBe(true)
+    expect(seen.atRight).toBe(true)
+    for (const c of seen.controls) expect(c, c.sel).toEqual({ sel: c.sel, meets: false, onTop: true })
+    await panel().screenshot({ path: path.join(OUT, 'services-note-with-reason-dark.png') })
+    await shut()
   })
 
   // 2.1.3-beta.40 (lane STAT40): the lost-session part. A terminal number no real terminal reaches, so the

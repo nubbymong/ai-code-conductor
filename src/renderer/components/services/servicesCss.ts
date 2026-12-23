@@ -17,10 +17,12 @@
  * usage chevrons and the reads they open (one group a block, with its own
  * CPU and memory); a state pill's dot and word in their own wrapper; the
  * note's text cut with an ellipsis.
+ *
+ * 2.1.3-beta.43 (#850): the note stands under the head, over the content.
  */
 export const SERVICES_CSS = `
 .svc-panel {
-  --svc-w: 380px; --svc-wide: 692px; --svc-a: calc(var(--svc-w) - 26px);
+  --svc-w: 380px; --svc-a: calc(var(--svc-w) - 26px);
   --svc-motion: 220ms; --svc-light: 300ms; --svc-ease: cubic-bezier(0.2, 0, 0, 1);
   --card-surface: color-mix(in srgb, var(--surface-raised) 45%, var(--surface-panel));
   --card-surface-hover: color-mix(in srgb, var(--surface-raised) 74%, var(--surface-panel));
@@ -39,20 +41,19 @@ export const SERVICES_CSS = `
   box-shadow: var(--highlight-inset), 0 22px 44px -14px rgba(0,0,0,.72), 0 3px 8px rgba(0,0,0,.35);
   overflow: hidden auto; font-size: 12px; line-height: 16px; font-weight: 400; text-align: left; user-select: none;
   transform-origin: calc(100% - 28px) 0;
-  transition: width var(--svc-motion) var(--svc-ease), left var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease), visibility 0s;
+  transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease), visibility 0s;
 }
-.svc-panel[data-view="advanced"] { width: var(--svc-wide); }
-.svc-panel[data-open="false"] { opacity: 0; transform: translateY(-4px); visibility: hidden; pointer-events: none; transition: width var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
+.svc-panel[data-open="false"] { opacity: 0; transform: translateY(-4px); visibility: hidden; pointer-events: none; transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel button { font: inherit; margin: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
 /* The "..." keeps the colour styles.css gives it (muted at rest): this reset, at 0,1,1, would beat its .svc-dots at 0,1,0.
    The exemption sits in :where() so it adds no weight: held at 0,1,1, the reset still loses to the 0,2,0 colours of .svc-seg and .svc-exp. */
 .svc-panel button:where(:not(.svc-dots)) { color: inherit; }
 .svc-panel .svc-a { width: var(--svc-a); }
-.svc-panel .svc-b { position: absolute; top: 12px; bottom: 12px; left: calc(var(--svc-w) - 2px); width: calc(var(--svc-wide) - var(--svc-w) - 12px); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transition: opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
-.svc-panel[data-view="advanced"] .svc-b { opacity: 1; visibility: visible; transition: opacity var(--svc-motion) var(--svc-ease) 70ms, visibility 0s; }
 .svc-panel .svc-meta { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-muted); }
 
-.svc-panel .svc-head { display: flex; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; }
+.svc-panel .svc-head { position: relative; display: flex; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; }
+.svc-panel .svc-head > .svc-act { height: 24px; gap: 6px; padding: 0 10px 0 8px; margin-left: auto; }
+.svc-panel .svc-head > .svc-act svg { flex: none; width: 12px; height: 12px; fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .svc-panel .svc-switch { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; width: 176px; height: 30px; padding: 2px; border: 1px solid var(--ctl-line); border-radius: var(--ctl-r); background: var(--surface-sunken); }
 .svc-panel .svc-switch::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 5px; background: var(--surface-raised); box-shadow: inset 0 0 0 1px var(--ctl-line), var(--highlight-inset); transition: transform var(--svc-motion) var(--svc-ease); }
 .svc-panel[data-view="advanced"] .svc-switch::before { transform: translateX(100%); }
@@ -61,12 +62,16 @@ export const SERVICES_CSS = `
 /* The panel takes focus as it opens (lane V3, finding 14): no ring on the panel itself. */
 .svc-panel:focus { outline: none; }
 .svc-panel :is(.svc-seg, .svc-dots, .svc-act, .svc-row, .svc-card):focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
-.svc-panel .svc-note { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
-.svc-panel .svc-note-in { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
+/* What a press did, just under the head at its right, over the content: it meets no control of the head and takes no
+   press. Under the words, a failure's reason where it gave one, two lines of it at the most. */
+.svc-panel .svc-note { position: absolute; z-index: 2; top: calc(100% + 4px); left: 0; right: 0; display: flex; justify-content: flex-end; pointer-events: none; }
+.svc-panel .svc-note-in { min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; height: 22px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--ctl-line); background: var(--card-surface); box-shadow: 0 6px 14px -8px rgba(0,0,0,.7); font-size: 11px; line-height: 14px; color: var(--text-primary); white-space: nowrap; overflow: hidden; opacity: 0; transform: translateY(3px); transition: opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease); }
+.svc-panel .svc-note-in[data-why] { flex-direction: column; align-items: flex-start; gap: 0; height: auto; padding: 4px 10px; border-radius: 8px; }
+.svc-panel .svc-note-why { max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; white-space: normal; color: var(--text-secondary); }
 .svc-panel .svc-note[data-on] .svc-note-in { opacity: 1; transform: none; }
 .svc-panel .svc-note-in[data-tick] { padding: 0 9px 0 7px; }
 .svc-panel .svc-note-in svg { flex: none; display: block; width: 10px; height: 10px; color: var(--status-success); }
-.svc-panel .svc-note-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.svc-panel .svc-note-t { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
 .svc-panel .svc-label { display: flex; align-items: baseline; gap: 6px; height: 16px; margin: 0 2px 6px; white-space: nowrap; }
 .svc-panel .svc-label-t { font-size: 10px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); }
@@ -132,6 +137,15 @@ export const SERVICES_CSS = `
 .svc-panel .svc-act:hover { background: color-mix(in srgb, var(--text-primary) 15%, var(--surface-raised)); }
 .svc-panel .svc-act:disabled { opacity: .45; cursor: default; }
 
+/* The week in one line (Services v2): its label, its two figures and one Copy, below the two sections.
+   Its scroll margin is the fade's height (.svc-scroll[data-more]): brought into view (opened from Slow) it stands clear
+   of the fade wherever it is in the list, and where it is last the box scrolls to its end and the fade is off. */
+.svc-panel .svc-wk { flex-direction: row; align-items: center; gap: 16px; height: 30px; margin-top: 12px; padding: 0 5px 0 7px; white-space: nowrap; scroll-margin-bottom: 34px; }
+.svc-panel .svc-wk :is(.svc-use-l, .svc-kv-i) { flex: none; }
+.svc-panel .svc-wk .svc-use-l { line-height: 16px; }
+.svc-panel .svc-wk .svc-act { margin-left: auto; }
+.svc-panel .svc-wk:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+
 /* A machine's helper: one card each, its machine's mark set into the surface. */
 .svc-panel .svc-cards { display: flex; flex-direction: column; gap: 6px; }
 .svc-panel .svc-card {
@@ -178,39 +192,20 @@ export const SERVICES_CSS = `
 .svc-panel .svc-keeps { margin: 0 0 4px; padding: 0; list-style: none; display: grid; gap: 1px; }
 .svc-panel .svc-keeps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Advanced: the second column. */
-.svc-panel .svc-b .svc-sec { flex: none; display: flex; flex-direction: column; min-height: 0; }
-.svc-panel .svc-b .svc-tray { min-height: 0; }
-.svc-panel .svc-tbl { display: block; padding: 2px 0 3px; max-height: 140px; overflow: hidden auto; }
-.svc-panel .svc-tr { display: grid; column-gap: 6px; align-items: center; height: 17px; padding: 0 9px 0 10px; }
-.svc-panel .svc-tbl--frz .svc-tr { grid-template-columns: 36px 52px minmax(0, 1fr); }
-.svc-panel .svc-tbl--frz .svc-tr > span:first-child { text-align: left; }
-.svc-panel .svc-tbl--wk .svc-tr { grid-template-columns: minmax(0, 1fr) 38px 52px; }
-.svc-panel .svc-tbl--wk .svc-wk-c { display: flex; align-items: baseline; gap: 6px; }
-.svc-panel .svc-tbl--wk .svc-wk-c > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.svc-panel .svc-tbl--wk [data-raised-mark] { flex: none; align-self: center; width: 6px; height: 6px; border-radius: 50%; background-color: var(--status-warning); }
-.svc-panel .svc-tbl--wk [data-new-mark] { flex: none; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
-.svc-panel .svc-label > .svc-act { margin-left: auto; height: 16px; padding: 0 7px; font-size: 10px; line-height: 12px; }
-.svc-panel .svc-tr > span { min-width: 0; text-align: right; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.svc-panel .svc-tr > .svc-td-n { text-align: left; font-family: inherit; font-size: 11px; color: var(--card-name); }
-/* A table's header cells are all the small muted type, a name's column too: it is a .svc-td-n, which the row rule above would make 11px and bright. */
-.svc-panel .svc-th > span, .svc-panel .svc-th > .svc-td-n { font-family: inherit; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
-.svc-panel .svc-tr > span[data-hot] { color: var(--status-warning); }
-
 /* The menus (an item's dots, a right click) are the one menu part's
    (ui/ItemMenu.tsx), drawn on the page: their rules are in styles.css. */
 
 /* v4: the sections scroll under the head when the window is short; the head
-   and the second column stay. A fade while more is below. */
+   stays. A fade while more is below. */
 .svc-panel .svc-scroll { max-height: var(--svc-room); margin: 0 -6px -10px; padding: 0 6px 10px; overflow: hidden auto; overscroll-behavior: contain; }
 .svc-panel .svc-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent calc(100% - 6px)); }
 
 /* The page's scrollbar track is transparent, so only the thumb shows; the app's own is the mantle colour,
-   which is a black band down the panel when the sections scroll. The panel's two scrollers (and the panel). */
-.svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track, .svc-panel .svc-tbl::-webkit-scrollbar-track { background: transparent; }
+   which is a black band down the panel when the sections scroll. The panel's scroller (and the panel). */
+.svc-panel::-webkit-scrollbar-track, .svc-panel .svc-scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* v4, Advanced: whose figures a card's line gives, first. It is always there and eases in and out with
-   the view (width and opacity, as the panel's width does), out of sight and out of the reading order in
+   the view (width and opacity), out of sight and out of the reading order in
    Simple: nothing snaps when the view is switched. */
 .svc-panel .svc-who { flex: none; display: inline-block; max-width: 0; margin-right: -12px; overflow: hidden; opacity: 0; visibility: hidden; font-weight: 500; color: var(--text-secondary); transition: max-width var(--svc-motion) var(--svc-ease), margin-right var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel[data-view="advanced"] .svc-who { max-width: 44px; margin-right: 0; opacity: 1; visibility: visible; transition: max-width var(--svc-motion) var(--svc-ease), margin-right var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), visibility 0s; }

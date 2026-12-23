@@ -14,7 +14,7 @@ import {
   HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, machineUsageGroups, reachStatesOf, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
-import { AdvancedColumn, HelperCard, ServiceRow, type HelperCardUsage } from './services/ServicesParts'
+import { HelperCard, ServiceRow, WeekLine, type HelperCardUsage } from './services/ServicesParts'
 import { DotsButton, ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu'
 import { helperCardMenu, serviceRowMenu, servicesHeadMenu } from './services/servicesMenus'
 import { UsageBlock, UsageChevron } from './services/UsageBlock'
@@ -25,7 +25,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
-import { seenOf, takeFreezesFocus, takeWeekFocus, unseenRaise } from '../lib/week-raise'
+import { takeWeekFocus } from '../lib/week-raise'
 import { setWeekDrawn } from '../stores/titleStatusStore'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -40,8 +40,9 @@ import { setWeekDrawn } from '../stores/titleStatusStore'
 //    machine's session helper (This computer, then each added machine by its
 //    own name), each a state word and at most one short action.
 //  - Advanced: every item open (its counters, or its helper's half hour,
-//    uptime, errors and report), and a second column with today's freezes and
-//    the week's causes. The panel grows to the right.
+//    uptime, errors and report), and under the two sections the week in one
+//    line: how often the app froze, for how long, and Copy. The panel keeps
+//    its width.
 //  - A click on an item opens it (its light on).
 // The helpers' figures are what main read of their own reports
 // (src/main/helper-health.ts): the figures held at once as it opens, then
@@ -60,9 +61,8 @@ import { setWeekDrawn } from '../stores/titleStatusStore'
 // one read (useUsageRead.ts); nothing polls. The sections scroll under the
 // head when the window is short.
 
-/** The width of each view (the mockup's --svc-w and --svc-wide). */
-const SIMPLE_W = 380
-const ADVANCED_W = 692
+/** The panel's width, the same in both views (the mockup's --svc-w). */
+const PANEL_W = 380
 
 /** The app's own read's place, and a machine's (by its card's key). */
 const APP_READ = 'app'
@@ -90,7 +90,25 @@ function rejectionReason(err: unknown): string | undefined {
     .trim() || undefined
 }
 
+/** How long the note shows what a press did; one that carries a reason stays long enough to be read. */
+const NOTE_MS = 2200
+const NOTE_WHY_MS = Math.max(NOTE_MS, 6000)
+
 interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
+
+/** The week's line, wherever in the panel it stands (none in Simple). */
+const lineOf = (within: HTMLElement | null): HTMLElement | null => within?.querySelector<HTMLElement>('[data-testid="services-week"]') ?? null
+
+/** Whether the line is on show in the scrolling box: whole inside it, and not still being moved by a row unfolding above
+ *  it (a running height transition; its end is measured). */
+function lineOnShow(box: HTMLElement | null): boolean {
+  const line = lineOf(box)
+  if (!box || !line) return false
+  if (box.getAnimations?.({ subtree: true }).some((a) => (a as CSSTransition).transitionProperty === 'grid-template-rows' && a.playState === 'running')) return false
+  const b = box.getBoundingClientRect()
+  const l = line.getBoundingClientRect()
+  return l.top >= b.top - 0.5 && l.bottom <= b.bottom + 0.5
+}
 
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
   open?: boolean
@@ -118,16 +136,14 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const [menu, setMenu] = useState<MenuState | null>(null)
   // The note says what a press did: its words, whether it worked (a tick draws
   // only for a success), and whether it shows now (the words stay while it fades).
-  // A press that failed with a reason of its own gives the whole of it as the
-  // note's hover title, and the note stays while it is pointed at. A faded note
-  // keeps its place and words but gives no title: the reason goes with it.
+  // It stands just under the head, over the content, and takes no press. A press
+  // that failed with a reason of its own has it under the words, in the note.
   // Each note is its own: `seq` keys the words, so a second note with the same
   // words is a new text node and the status region says it again.
   const [note, setNote] = useState<{ text: string; ok: boolean; why?: string; seq: number } | null>(null)
   const noteSeq = useRef(0)
   const [noteOn, setNoteOn] = useState(false)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
-  const [shift, setShift] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
@@ -160,13 +176,19 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
 
   const readStatus = useCallback(() => {
     const api = window.electronAPI
-    void Promise.resolve().then(() => api.machines?.status?.()).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
+    return Promise.resolve().then(() => api.machines?.status?.()).then((s) => { if (alive.current && s) setStatus(s) }).catch(() => { /* not read */ })
   }, [])
   const readMachines = useCallback(() => {
     const api = window.electronAPI
-    readStatus()
-    void Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ })
+    return Promise.all([
+      readStatus(),
+      Promise.resolve().then(() => api.machines?.remote?.state?.()).then((s) => { if (alive.current && s && Array.isArray(s.machines)) setMachines(s.machines) }).catch(() => { /* not read */ }),
+    ])
   }, [readStatus])
+
+  // Whether the first reads that draw above the week's line have answered (or have nothing to answer with): until then it
+  // can stand in the box only to be pushed out of it, so it is not counted as seen.
+  const [answered, setAnswered] = useState(false)
 
   // While open: the figures held at once, then the helpers' reports (and
   // This computer's status) every 10 s, and the machines' list every third.
@@ -178,16 +200,16 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     let drawn = 0
     const ask = (wait: boolean) => {
       const n = ++reads
-      void Promise.resolve().then(() => api.serviceHealth.helpers?.(true, wait)).then((h) => {
+      return Promise.resolve().then(() => api.serviceHealth.helpers?.(true, wait)).then((h) => {
         if (!alive.current || !h || n < drawn) return
         drawn = n
         setHelpers(h)
       }).catch(() => { /* no report this time */ })
     }
     let ticks = 0
-    ask(false)
-    ask(true)
-    readMachines()
+    const held = ask(false)
+    void ask(true)
+    void Promise.all([held, readMachines()]).then(() => { if (alive.current) setAnswered(true) })
     const t = window.setInterval(() => {
       ticks++
       ask(true)
@@ -207,31 +229,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     menuOpen: !!menu, closeMenu,
   })
 
-  // Advanced grows to the right; where the window ends first, the panel moves left by what it lacks.
-  useLayoutEffect(() => {
-    const host = (ref.current?.offsetParent as HTMLElement | null)?.getBoundingClientRect()
-    if (!host) { setShift(0); return }
-    const width = view === 'advanced' ? ADVANCED_W : SIMPLE_W
-    const left = host.right - SIMPLE_W
-    const over = left + width - (window.innerWidth - 8)
-    setShift(Math.max(0, Math.min(over, left - 8)))
-  }, [view, entered])
-
-  /** The note fades 2.2 s after it is said, or after it is let go. */
-  const fadeNote = useCallback(() => {
-    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
-    noteTimer.current = window.setTimeout(() => setNoteOn(false), 2200)
-  }, [])
-  const holdNote = useCallback(() => {
-    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
-    noteTimer.current = null
-  }, [])
-
   const say = useCallback((text: string, ok = true, why?: string) => {
     setNote({ text, ok, why, seq: ++noteSeq.current })
     setNoteOn(true)
-    fadeNote()
-  }, [fadeNote])
+    if (noteTimer.current != null) window.clearTimeout(noteTimer.current)
+    noteTimer.current = window.setTimeout(() => setNoteOn(false), why ? NOTE_WHY_MS : NOTE_MS)
+  }, [])
 
   /** Text as it is, to the clipboard (This week's Copy). */
   const copyText = useCallback(async (text: string) => {
@@ -256,49 +259,41 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
 
   const setView = (v: 'simple' | 'advanced') => {
     if (v === view) return
+    dropLine()
     setViewState(v)
     // config-saver retries a failed write and records it itself; the switch holds either way.
     void updateSettings({ servicesView: v })
   }
 
-  // 2.1.3-beta.40: opened from Slow (the title bar), it opens in Advanced at This week (a cause the
-  // week raised, FRZ40 PR 4) or at Freezes today (a freeze that is slow now, STAT40). The view is
-  // not kept: it is the user's to choose.
-  const [focusAt, setFocusAt] = useState<'week' | 'freezes' | null>(null)
+  // 2.1.3-beta.40: opened from Slow (the title bar), for either reason (a freeze that is slow now, STAT40; a cause the week
+  // raised, FRZ40 PR 4), it opens in Advanced with the week's line in view and focused (2.1.3-beta.43, #850). The view is not
+  // kept: it is the user's to choose.
+  // The cards and rows arrive after the panel is shown and push the line down, so the ask to have it in view stays open
+  // (keepLine, told of each growth by the observer below) until the first press, key or scroll in the panel, a change of
+  // view, or the panel shutting. No timer judges the content settled. Focus goes to the line once.
+  const [toLine, setToLine] = useState(false)
+  const lineAsked = useRef(false)
+  const keepLine = useCallback(() => { if (lineAsked.current) lineOf(scrollRef.current)?.scrollIntoView?.({ block: 'nearest' }) }, [])
+  const dropLine = useCallback(() => { lineAsked.current = false }, [])
   useEffect(() => {
-    if (!open) return
-    const freezes = takeFreezesFocus()
-    const week = takeWeekFocus()
-    if (!freezes && !week) return
+    if (!open) { dropLine(); return }
+    if (!takeWeekFocus()) return
+    lineAsked.current = true
     setViewState('advanced')
-    setFocusAt(freezes ? 'freezes' : 'week')
-  }, [open])
-  const focusShown = focusAt === 'week' ? (snap?.week?.length ?? 0) > 0 : focusAt === 'freezes' ? (snap?.freezes?.length ?? 0) > 0 : false
+    setToLine(true)
+  }, [open, dropLine])
   useEffect(() => {
-    if (!focusAt || !focusShown) return
-    // At This week (#827): the raised row Slow was said for, that is the first raised cause not yet in the saved list of seen
-    // ones, else the first raised row, else the section's head; Freezes today is the section. The saved list is read here, at
-    // the moment of the scroll: this effect is declared before the one below that tells the store the rows are drawn, and it is
-    // that one that makes the cause seen (the title bar's feed saves it in a later render), so the list is still the old one
-    // here. Keep the order.
-    let el: Element | null | undefined = null
-    if (focusAt === 'week') {
-      const raisedRows = [...(ref.current?.querySelectorAll('[data-testid="services-week"] [data-raised]') ?? [])]
-      const unseen = new Set(unseenRaise(snap, new Set(seenOf(useSettingsStore.getState().settings.servicesWeekSeen))))
-      el = raisedRows.find((r) => unseen.has(r.getAttribute('data-raised') ?? '')) ?? raisedRows[0]
-    }
-    el = el ?? ref.current?.querySelector(`[data-testid="services-${focusAt}"]`)
-    if (!el) return
-    el.scrollIntoView?.({ block: 'nearest' })
-    setFocusAt(null)
-  }, [focusAt, focusShown, view])
-
-  // 2.1.3-beta.42 (#827): a raised cause is SEEN when its row of This week is drawn while this is open, so the title bar's store is
-  // told which rows are on show: this snapshot's rows while open in Advanced (the column is mounted in Simple too, but hidden there),
-  // none otherwise, and none once this is gone.
-  const weekCauses = useMemo(() => (open && view === 'advanced' ? (snap?.week ?? []).map((w) => w.cause) : []), [open, view, snap])
-  useEffect(() => { setWeekDrawn(weekCauses) }, [weekCauses])
-  useEffect(() => () => setWeekDrawn([]), [])
+    // Once it is shown: a hidden panel cannot take focus, and the frame gives the panel its own first.
+    if (!toLine || !entered || view !== 'advanced') return
+    const line = lineOf(scrollRef.current)
+    if (!line) return
+    setToLine(false)
+    if (!lineAsked.current) return
+    keepLine()
+    // Never away from something the user has focused since.
+    const at = document.activeElement
+    if (at === ref.current || !ref.current?.contains(at)) line.focus({ preventScroll: true })
+  }, [toLine, entered, view, keepLine])
 
   const services = useMemo(() => (snap?.services ?? []).filter((s) => s.id !== SERVICE_ID.helper), [snap])
   const cards = useMemo(() => {
@@ -393,18 +388,28 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     openRead(machineRead(key), () => api.serviceHealth.machineUsage(key), (): MachineUsage => ({ machine: key, at: Date.now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }))
   }, [openRead])
 
-  // The sections scroll under the head: a fade while more is below.
+  // 2.1.3-beta.42 (#827): a raised cause is SEEN when the week was on show, so the title bar's store is told which causes
+  // the line on show stands for: this snapshot's week while the panel is shown and the line stands inside its box
+  // (2.1.3-beta.43), none otherwise (Simple draws no line), and none once this is gone.
+  const standsFor = useRef<{ shown: boolean; causes: string[] }>({ shown: false, causes: [] })
+  // The sections scroll under the head: a fade while more is below. Both are read from the page as it is laid out now.
   const measure = useCallback(() => {
     const sc = scrollRef.current
     setMore(!!sc && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)
+    setWeekDrawn(standsFor.current.shown && lineOnShow(sc) ? standsFor.current.causes : [])
   }, [])
+  useLayoutEffect(() => {
+    standsFor.current = { shown: open && entered && answered, causes: (snap?.week ?? []).map((w) => w.cause) }
+    measure()
+  }, [open, entered, answered, snap, view, measure])
+  useEffect(() => () => setWeekDrawn([]), [])
   // What is below changes without a render of ours: a window made shorter or
   // taller, a section that grows or shrinks (a block opening, a card coming or
   // going). Measured then, and on a scroll, not on every render.
   useEffect(() => {
     window.addEventListener('resize', measure)
     const sc = scrollRef.current
-    const watch = sc && typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null
+    const watch = sc && typeof ResizeObserver === 'function' ? new ResizeObserver(() => { keepLine(); measure() }) : null
     if (sc && watch) {
       watch.observe(sc)
       for (const child of Array.from(sc.children)) watch.observe(child)
@@ -413,7 +418,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       window.removeEventListener('resize', measure)
       watch?.disconnect()
     }
-  }, [measure])
+  }, [measure, keepLine])
   /** A read's place, and its usage fold. */
   const placeOf = useCallback((key: string): { host: HTMLElement; fold: HTMLElement | null } | null => {
     const sc = scrollRef.current
@@ -484,8 +489,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // Vision's browser, from the MCP server row's menu (2.1.3-beta.38): the
   // store's own Start and Stop, which the page that is now Agent tools called.
   // Start resolves whether it started (a failure's words are the store's
-  // error); Stop rejects when main could not stop it. A failure's reason is the
-  // note's hover title.
+  // error); Stop rejects when main could not stop it. A failure's reason is
+  // written in the note.
   const browser = (which: 'start' | 'stop') => {
     const words = BROWSER_SAY[which]
     const store = useConductorMcpStore.getState()
@@ -525,8 +530,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const advanced = view === 'advanced'
   const panelMenu = servicesHeadMenu({
     copyReport: () => { if (snap) void copy(helpers ? { ...snap, helpers } : snap) },
-    openLogs: () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) },
   })
+  // The app's log folder, by the same door Settings uses (#850): a refusal is said, a folder that opens is its own answer.
+  const openLogs = () => { void Promise.resolve().then(() => window.electronAPI.debug?.openFolder?.()).catch(() => say('Not opened', false)) }
 
   return (
     <>
@@ -540,7 +546,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         data-testid="services-panel"
         data-view={view}
         data-open={entered ? 'true' : 'false'}
-        style={{ left: `calc(100% - ${SIMPLE_W}px - ${shift}px)` }}
+        style={{ left: `calc(100% - ${PANEL_W}px)` }}
+        onPointerDownCapture={dropLine}
+        onWheelCapture={dropLine}
+        onKeyDownCapture={dropLine}
         onKeyDown={(e) => {
           if (e.key !== 'Escape') return
           // Prevented too, so no other listener acts on it.
@@ -555,11 +564,16 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               <button type="button" role="tab" className="svc-seg" aria-selected={advanced} onClick={() => setView('advanced')} data-testid="services-view-advanced">Advanced</button>
             </div>
             <div className="svc-note" role="status" aria-live="polite" data-on={noteOn ? '' : undefined}>
-              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} title={noteOn ? note?.why : undefined} onMouseEnter={noteOn && note?.why ? holdNote : undefined} onMouseLeave={noteOn && note?.why ? fadeNote : undefined}>
+              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} data-why={note?.why ? '' : undefined}>
                 {note?.ok ? <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /></svg> : null}
                 <span key={note?.seq ?? 0} className="svc-note-t">{note?.text ?? ''}</span>
+                {note?.why ? <span key={`why-${note.seq}`} className="svc-note-why">{note.why}</span> : null}
               </span>
             </div>
+            <button type="button" className="svc-act" data-testid="services-open-logs" onClick={openLogs}>
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
+              Open logs folder
+            </button>
             <DotsButton
               label="Services actions"
               expanded={menu?.key === 'panel'}
@@ -657,10 +671,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               })}
             </div>
           </section>
+
+          {advanced && <WeekLine snap={snap} onCopyText={(t) => void copyText(t)} />}
           </div>
         </div>
-
-        <AdvancedColumn snap={snap} onCopyText={(t) => void copyText(t)} />
       </div>
       {menu && <ItemMenu label={menu.label} items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
     </>

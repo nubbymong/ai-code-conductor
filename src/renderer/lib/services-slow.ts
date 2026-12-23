@@ -9,10 +9,10 @@
  *    of SLOW_BURST_MS or more that ended within SLOW_WINDOW_MS of each other. It
  *    holds until SLOW_WINDOW_MS after the last freeze that made it so, and the part
  *    sets one timeout for that moment, none while nothing is slow. A press opens
- *    Services in Advanced at Freezes today.
+ *    Services in Advanced at the week's line, whose Copy carries the freezes.
  *  - a cause the week raised (lib/week-raise.ts; betas only; only the running
- *    version's freezes raise), said until its row of This week has been drawn
- *    (Services open in Advanced; #827). A press opens Services at This week.
+ *    version's freezes raise), said until the week's line has been on show
+ *    (inside the box of Services in Advanced; #827). A press opens Services at that line.
  * Slow now wins when both hold. A freeze counts from the moment it ended
  * (at + ms), which is when main lists it.
  */

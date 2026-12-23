@@ -91,7 +91,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const servicesRef = useRef<HTMLButtonElement | null>(null)
   const servicesOpener = useRef<HTMLElement | null>(null)
   // Whether each part stays on the bar once its overlay has closed: pinned, or still news (set at each render, from what is
-  // news now: opening Sentinel, or Services in Advanced with its row of This week drawn (#827), marks what brought its part
+  // news now: opening Sentinel, or Services in Advanced with its week line on show (#827), marks what brought its part
   // out as seen, so a part held out only by its overlay folds away as it closes; Services opened in Simple leaves the news as
   // it is). Focus given to a part that is about to fold is lost, so Escape does not give it there.
   const servicesStays = useRef(false)
@@ -318,7 +318,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const aiccShown = groupOnBar(aicc, pins) || (overlayHost.current === 'aicc' && (panelMounted || sentinelMounted))
   aiccShownNow.current = aiccShown
   // A part that slid out for news and was pressed stays out while the overlay it opened is open: opening Sentinel, or Services in
-  // Advanced with its row of This week drawn (#827), marks what brought it out as seen, so the news is gone as the overlay opens,
+  // Advanced with its week line on show (#827), marks what brought it out as seen, so the news is gone as the overlay opens,
   // and the part must not shut from under it (it is the button that closes it; Services opened in Simple leaves the news as it
   // is). Whether it was out is what it was while the overlay was closed; it goes back when it closes.
   const servicesNewsOut = partOnBar(aicc, servicesPart, pins)
