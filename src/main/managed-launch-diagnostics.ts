@@ -779,10 +779,11 @@ export function mergeProjectGateResults(
  * its own. A path whose real path cannot be read is gated. The real paths are
  * asked only when both folders' own gate answered clean (a launch folder's
  * answer is `launchVerdict`; a candidate is gated before it is compared), so
- * a drive that stopped answering is never asked again: otherwise, and for a
- * network path, the two are compared by their spelling alone. They are asked
- * within the gate's own deadline; no answer in time counts as not the same
- * folder. On Windows a clean
+ * a drive that stopped answering is never asked again: otherwise the two are
+ * compared by their spelling alone. The gate never finds a network path clean
+ * (it reads none), so no real path is asked for one here either. They are
+ * asked within the gate's own deadline; no answer in time counts as not the
+ * same folder. On Windows a clean
  * sibling whose name differs only in case from one the gate did not find
  * clean (`leftOut`) is not handed to the picker either, and the log says why.
  * A sibling left out only because it has no folder (below) does not keep out
@@ -869,8 +870,7 @@ export async function gatePickerSiblingDirs(
   }
   for (const dir of candidates) {
     if (typeof dir !== 'string' || dir.length === 0 || seen.includes(dir)) continue
-    // A network path is not read here either: compared by its spelling alone.
-    const twins = isUncPath(dir) ? [] : seen.filter((s) => !isUncPath(s) && fold(s) === fold(dir))
+    const twins = seen.filter((s) => fold(s) === fold(dir))
     const result = await gate(dir)
     if (result.status === 'clean') {
       answeredClean.add(dir)
