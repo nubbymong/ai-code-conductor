@@ -266,7 +266,7 @@ export function noteScreenQuestion(sid: string, reading: ScreenQuestionReading, 
   let list = questionsOf(sid)
   const onScreen = list.some((q) => q.kind === 'screen')
   // On a session this app did not start, only where the CLI's prompt is not on the screen: its words above a prompt are a reply's.
-  const raise = reading.unhooked === true || (state.unheard === true && reading.shows === 'question' && !reading.composer && !list.some((q) => q.kind !== 'screen'))
+  const raise = reading.unhooked === true || (state.unheard === true && reading.shows === 'question' && !reading.composer)
   if (raise && !onScreen) {
     list = [...list, { kind: 'screen', seq: ++raised }]
     keepQuestions(sid, list)
