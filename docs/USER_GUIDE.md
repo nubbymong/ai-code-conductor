@@ -609,8 +609,8 @@ is short, the sections scroll under the overlay's head.
   cause: how many times each came and how long it held the app, **New** on a
   cause the week before did not have, and **Copy** for the rows. A cause the
   version you are running has had 3 times or for 60 s in the week, or a
-  background process of the app over 5 percent of a core for six hours in a
-  row (counted since the app started), makes **Services** in the title bar say **Slow**, once for each cause until
+  background process of the app over 5 percent of a core for six hours in a row
+  in this version, counted since the app started, makes **Services** in the title bar say **Slow**, once for each cause until
   its row in *This week* has been shown (opening **Services** in Simple does
   not show it); press it to open Advanced at *This week*, at that row, marked
   with an amber dot. Freezes of an older version are listed there and never
