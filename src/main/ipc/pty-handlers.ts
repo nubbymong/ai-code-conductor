@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionLiveOrStarting, SSHOptions, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
-import { beginCopy, copyGap, copyHolderSize, copySize } from '../session-copy'
+import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
@@ -35,7 +35,7 @@ import { readConfig } from '../config-manager'
 import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
-import { IPC, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
+import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, type HandReconnect } from '../session-helper/helper-pty'
 import { keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
@@ -1973,6 +1973,20 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     if (!fromApp(e)) return
     const parsed = sessionIdSchema.safeParse(id)
     if (parsed.success) keptTabShown(parsed.data)
+  })
+
+  // #848: a tab's earlier lines (session-copy.ts), in parts then the end, on the tab's own channel. All in one turn,
+  // so no output of the session comes between them: a chunk the window gets after the end is not in them. The app's
+  // window only, and a tab it has (a copy is there from the tab's spawn until its close).
+  ipcMain.on(IPC.PTY_EARLIER, (e, id: unknown) => {
+    if (!fromApp(e)) return
+    const parsed = sessionIdSchema.safeParse(id)
+    if (!parsed.success) return
+    const copy = copyOf(parsed.data)
+    if (!copy) return
+    const channel = ptyEarlierChannel(parsed.data)
+    for (const part of copy.parts) e.sender.send(channel, { kind: 'part', ...part })
+    e.sender.send(channel, { kind: 'end', word: copy.word, alternate: copy.alternate })
   })
 
   ipcMain.on(IPC.PTY_INTEGRITY_REPORT, (_event, report: PtyIntegrityReport) => {

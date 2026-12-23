@@ -76,6 +76,7 @@ export const IPC = {
   PTY_SPAWN: 'pty:spawn',
   PTY_WRITE: 'pty:write',
   PTY_RESIZE: 'pty:resize',
+  PTY_EARLIER: 'pty:earlier',   // renderer -> main: a tab id. main -> renderer, suffixed with :sessionId at runtime: EarlierMessage (shared/earlier-output.ts), the tab's earlier lines in parts, then the end (#848)
   PTY_KILL: 'pty:kill',
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
@@ -785,6 +786,11 @@ export function ptyExitChannel(sessionId: string): string {
  *  its replay at the holder's size (shared/replay-at-holder-size.ts). */
 export function ptyReplayAtHolderSizeChannel(sessionId: string): string {
   return `${IPC.PTY_REPLAY_AT_HOLDER_SIZE}:${sessionId}`
+}
+
+/** Where main sends a tab the earlier lines it asked for with `pty:earlier` (#848). */
+export function ptyEarlierChannel(sessionId: string): string {
+  return `${IPC.PTY_EARLIER}:${sessionId}`
 }
 
 /** 2.1.3-beta.25 plan phase 3, fix round 1: the per-session channel a Codex
