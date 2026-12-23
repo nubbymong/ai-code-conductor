@@ -2332,9 +2332,10 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(done, PROVE_RED ? WRONG : `${name}: ${text} is read back from Codex`).toBe(!PROVE_RED)
   }
   const pickLevel = (tui: Tui, name: string, level: string, footer: Footer) => line(tui, name, `/model --reasoning=${level}`, () => footer(tui)?.level === level)
-  /** A pick of what Codex may do, read back from the line Codex adds for it. */
+  /** A pick of what Codex may do, read back from the line Codex adds for it. 0.179.0 says a change it hands its own
+   *  server as requested; what the turns then run with is read from the conversation's record. */
   async function pickPermissions(tui: Tui, name: string, profile: string): Promise<void> {
-    const said = () => tui.shown().split('\n').filter((l) => l.includes('Permissions updated to')).at(-1)?.trim()
+    const said = () => tui.shown().split('\n').filter((l) => /Permissions updated to|Permission selection requested:/.test(l)).at(-1)?.trim()
     const before = said()
     await line(tui, name, `/permissions ${profile}`, () => said() !== undefined && said() !== before)
   }
