@@ -28,6 +28,7 @@ import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-m
 import type { ClaudeMarkerAnswer } from '../../shared/types'
 import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
+import { claudeRunAnywayBox } from '../../shared/claude-screen'
 
 export const CLAUDE_NOT_AT_PROMPT = 'Claude Code is not at its prompt, so nothing was sent.'
 export const CLAUDE_BUSY_NOW = 'Claude Code is busy with a turn, so nothing was sent.'
@@ -208,6 +209,13 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   return { requestId, ok: true }
 }
 
+/** #882: a 'read' also says whether auto mode's "Run anyway?" box stands above
+ *  the prompt (Needs you goes by it), read from the same screen in the same turn. */
+function withRunAnyway(raw: unknown, answer: ClaudeMarkerAnswer): ClaudeMarkerAnswer {
+  const ask = raw as { mode?: unknown; sessionId?: unknown }
+  return ask.mode === 'read' && idOk(ask.sessionId) && claudeRunAnywayBox(defaultClaudePromptDeps.readScreen(ask.sessionId)) ? { ...answer, aboveComposer: true } : answer
+}
+
 let markerHostArmed = false
 
 /** Answer main's canvas marker requests for the renderer's life. Armed once,
@@ -219,6 +227,6 @@ export function setupClaudeMarkerHost(): void {
   markerHostArmed = true
   canvas.onClaudeMarkerAsk((raw) => {
     const answer = answerClaudeMarkerAsk(raw)
-    if (answer) canvas.answerClaudeMarker(answer)
+    if (answer) canvas.answerClaudeMarker(withRunAnyway(raw, answer))
   })
 }

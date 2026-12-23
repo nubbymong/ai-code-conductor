@@ -1015,6 +1015,8 @@ export interface ClaudeMarkerAsk {
  *  that is not well formed, which no later read can change. */
 export interface ClaudeMarkerAnswer {
   requestId: string
+  /** A 'read' only (#882): auto mode's "Run anyway?" box stands above the prompt. */
+  aboveComposer?: boolean
   ok: boolean
   reason?: string
   /** A 'read' only: the image placeholders the prompt shows, when the

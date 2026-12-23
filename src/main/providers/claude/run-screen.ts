@@ -26,6 +26,7 @@ import { randomId } from '../../../shared/id'
 import { readsHookReplyBy } from '../../canvas/decision-inbox'
 import { pasteKeyTakenWhy } from '../../../shared/clipboard-paste'
 import type { HookEvent } from '../../../shared/hook-types'
+import { claudeRunAnywayBox } from '../../../shared/claude-screen'
 
 /** Each session's last retry, for the repeat window (REPEAT_WINDOW_MS, the
  *  window of the PTY manager's duplicate guard, which caught a repeated line
@@ -122,12 +123,14 @@ async function readPromptOnce(sessionId: string, typing: RunScreenTyping): Promi
  *  words or rows are, else nothing; null where no screen was read. `composer`:
  *  a prompt box is drawn (#871), whatever the screen reads as, so words in it
  *  or under it are a draft's or a hint's: a question takes the prompt's place,
- *  and one drawn under an earlier frame's box raises nothing. */
-function questionReading(up: boolean, why: ClaudeNotReadyWhy | null, box: boolean): ScreenQuestionReading | null {
-  if (up) return { shows: 'none', composer: true }
+ *  and one drawn under an earlier frame's box raises nothing. `above`: auto
+ *  mode's "Run anyway?" box stands over that prompt box (#882). */
+function questionReading(up: boolean, why: ClaudeNotReadyWhy | null, box: boolean, above: boolean): ScreenQuestionReading | null {
+  const drawn = above ? { composer: true as const, aboveComposer: true as const } : { composer: true as const }
+  if (up) return { shows: 'none', ...drawn }
   if (why === 'no-rows') return null
   const shows = why !== null && QUESTION_WHYS.has(why) ? 'question' : null
-  return box ? { shows, composer: true } : { shows }
+  return box ? { shows, ...drawn } : { shows }
 }
 
 /** #861: that reading of this session's screen now: its holder's where a helper
@@ -139,13 +142,13 @@ async function readClaudeQuestion(sessionId: string, held?: () => Promise<HeldSc
       const screen = await held()
       if (screen.cut) return null
       const r = readClaudeScreenWhy(screen.lines)
-      return questionReading(r.screen === 'ready' || r.screen === 'busy', r.why, r.box === true)
+      return questionReading(r.screen === 'ready' || r.screen === 'busy', r.why, r.box === true, claudeRunAnywayBox(screen.lines))
     } catch { return null }
   }
   const answer = await askClaudePrompt(sessionId, 'read', '', `question-${randomId()}`)
   if (!answer) return null
   const tagged = answer.ok ? null : claudeWhyOfTag(answer.reason)
-  return questionReading(answer.ok, tagged?.why ?? null, !!tagged?.footerRows) // the window tells of a box only by its rows
+  return questionReading(answer.ok, tagged?.why ?? null, !!tagged?.footerRows, answer.aboveComposer === true) // the window tells of a box only by its rows
 }
 
 /** The refusal for a reading that is not up (null: nothing answered), and

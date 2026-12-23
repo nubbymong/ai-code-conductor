@@ -565,3 +565,42 @@ export function claudePromptImages(lines: readonly ScreenRow[] | null | undefine
   const read = readClaudeScreen(lines)
   return read.screen === 'ready' || read.screen === 'busy' ? claudeImagePlaceholders(read.text) : null
 }
+
+// #882: auto mode's "Run anyway?" box, drawn above the prompt box when Claude Code stops without a command auto mode blocked.
+// It leaves the prompt free and no hook tells of it. It is one run of rows with no blank row in it, right above the prompt box:
+// its question first, at the start of its row (after an indent or one mark of a frame), the reason's words with their colon, and
+// its row of keys last, a row under the question's that begins with a key. A reply that speaks of it, or the same words in a
+// draft or under the prompt, is no box.
+const CARD_QUESTION_RE = /^(?:Run anyway\?|Allow Claude to run this command\?)/
+const CARD_REASON_RE = /(?:Auto mode blocked it|Blocked by auto mode):/
+/** A key of the box, ctrl+x and one letter: any letter, as a release may add or change one. */
+const CARD_KEY_RE = /\bctrl\+x [a-z](?![a-z+])/i
+/** A row that begins with a key, as the box's row of keys does: a key named in a sentence is none. */
+const CARD_KEY_ROW_RE = /^ctrl\+x [a-z](?![a-z+])/i
+/** The keys are on one of this many of the box's last rows: their row may wrap. */
+const CARD_KEY_ROWS = 3
+/** The rows above the prompt box the box may take. */
+const CARD_ROWS_MAX = 24
+/** A row of nothing but a frame's side or edge (a blank row is another thing: it ends the box). */
+const CARD_BARE_ROW_RE = /^[\s|\u2500-\u257f\u23a1-\u23a6]*$/
+/** A row's indent and the mark of the box's frame. */
+const CARD_MARK_RE = /^\s*(?:[+|\u2500-\u257f\u23a1-\u23a6]\s*)?/
+
+/** Whether auto mode's "Run anyway?" box stands above the screen's prompt box. */
+export function claudeRunAnywayBox(lines: readonly ScreenRow[] | null | undefined): boolean {
+  const box = lines ? promptBox(lines) : null
+  if (!lines || !box) return false
+  const run: string[] = []
+  let bands = 0
+  for (let i = box.top - 1; i >= 0; i--) {
+    const row = lines[i].text
+    // The band an app's own mod draws above the prompt (the Ask Conductor line).
+    if (!run.length && bands < BAND_ROWS_MAX && BAND_ROW_RE.test(row)) { bands++; continue }
+    if (!row.trim()) { if (run.length) break; continue }
+    if (box.top - i > CARD_ROWS_MAX) return false
+    if (!CARD_BARE_ROW_RE.test(row)) run.unshift(row.replace(CARD_MARK_RE, ''))
+  }
+  const words = run.join(' ')
+  return CARD_QUESTION_RE.test(words) && CARD_REASON_RE.test(words)
+    && run.some((r, i) => i > 0 && CARD_KEY_ROW_RE.test(r)) && run.slice(-CARD_KEY_ROWS).some((r) => CARD_KEY_RE.test(r))
+}

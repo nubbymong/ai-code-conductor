@@ -257,7 +257,7 @@ export function resolveClaudeMarkerAnswer(raw: unknown): void {
   const reason = typeof answer.reason === 'string' ? answer.reason.slice(0, 200) : undefined
   // ADR-032: a 'read' answers a placeholder count, a small whole number only.
   const images = typeof answer.images === 'number' && Number.isInteger(answer.images) && answer.images >= 0 && answer.images < 1000 ? answer.images : undefined
-  const said = { ...(answer.takes === true ? { takes: true } : {}), ...(answer.draft === true ? { draft: true } : {}), ...(answer.turn === true ? { turn: true } : {}) }
+  const said = { ...(answer.takes === true ? { takes: true } : {}), ...(answer.draft === true ? { draft: true } : {}), ...(answer.turn === true ? { turn: true } : {}), ...(answer.aboveComposer === true ? { aboveComposer: true } : {}) }
   waiting.resolve({ requestId: answer.requestId, ok: answer.ok === true, ...(reason !== undefined ? { reason } : {}), ...(images !== undefined ? { images } : {}), ...said })
 }
 
