@@ -15,8 +15,11 @@ that package moves in the lock file.
   by 13.2.0, then read, written and integrity-checked by 13.0.3 again.
 - node-pty 1.2.0-beta.15 to 1.2.0-beta.19. A kill now forgets the
   pseudoconsole it closed, so a later resize or clear does nothing;
-  `setParentWindow` is new and unused; the Linux child walks /proc/self/fd. No
-  change to the output worker or to how an exit and its code are reported.
+  `setParentWindow` is new and unused; where `close_range` is not available,
+  the Linux child now walks /proc/self/fd instead of trying descriptors one by
+  one (on the Linux versions the app supports the first call normally works, so
+  nothing changes there). No change to the output worker or to how an exit and
+  its code are reported.
   node-pty still does not mark the app's copy of a terminal's master
   close-on-exec, so `scripts/node-pty-close-on-exec.mjs` still applies; it now
   also refuses a source where node-pty does that itself (ADR-051).
