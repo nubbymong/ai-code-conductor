@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "34ff929ffd32544ba18d89c0ebfd19307a1b58a8b0416fdb522fce1c9197702e",
-  "manifestHead": "8757b5d9392583f62603b2daf1c0f0471e64b62f",
+  "manifestPathDigest": "6cd7d4c382f46ac32de9f7d392c75f2c4505a196a9fb3faae0803b293ffda8c9",
+  "manifestHead": "7ddda4aaaed1541ad4a1f69f7b08ed639b060632",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10990,6 +10990,15 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.39 test (tests/unit/main/sentinel-handled.test.ts): the guard that each handled entry's proof (test file, running case, record, ADR, CI run) is still there, and the matcher's cases: the evidence only, the entry's assistant only, analysis findings only, a quote that runs past the line stays a finding (WP1.68)",
       "note": "created by the beta.39 Sentinel handled-changes lane"
+    },
+    {
+      "path": "tests/unit/main/sentinel-model-list-read.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 model check (tests/unit/main/sentinel-model-list-read.test.ts): the read of the model list page and the Claude check through the real service; its one Codex line is that the notice about the age of the Codex list an earlier build raised is closed at start (WP1.68)"
     },
     {
       "path": "tests/unit/main/sentinel-runs-folder-checked.test.ts",

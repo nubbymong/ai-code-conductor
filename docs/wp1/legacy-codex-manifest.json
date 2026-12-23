@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-23T19:27:51.020Z",
-  "head": "8757b5d9392583f62603b2daf1c0f0471e64b62f",
-  "tree": "acf19ae21609776b229841bece13c6442f3b400a",
+  "generatedAt": "2026-12-23T20:04:34.746Z",
+  "head": "7ddda4aaaed1541ad4a1f69f7b08ed639b060632",
+  "tree": "f8d97887cbcfacb124f3a61050babba8d8a4fd11",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6338,
-  "excludedFileCount": 1171,
-  "scannedFileCount": 5167,
+  "trackedFileCount": 6342,
+  "excludedFileCount": 1172,
+  "scannedFileCount": 5170,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1405,
-  "pathDigest": "34ff929ffd32544ba18d89c0ebfd19307a1b58a8b0416fdb522fce1c9197702e",
+  "matchedPathCount": 1406,
+  "pathDigest": "6cd7d4c382f46ac32de9f7d392c75f2c4505a196a9fb3faae0803b293ffda8c9",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1491,7 +1491,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 68
+      "lineCount": 70
     },
     {
       "path": "scripts/release.js",
@@ -2765,7 +2765,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 79
+      "lineCount": 73
     },
     {
       "path": "src/main/sentinel/sentinel-quote.ts",
@@ -7349,7 +7349,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 425,
+      "lineCount": 428,
       "truncated": true
     },
     {
@@ -7358,6 +7358,13 @@
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/main/sentinel-model-list-read.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/main/sentinel-runs-folder-checked.test.ts",
@@ -10800,7 +10807,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 63
+      "lineCount": 70
     },
     {
       "path": "tests/unit/scripts/remote-helper-e2e-job.test.ts",
@@ -10868,7 +10875,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 124
+      "lineCount": 114
     },
     {
       "path": "tests/unit/sentinel-codex.test.ts",
@@ -10883,7 +10890,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 7
     },
     {
       "path": "tests/unit/sentinel-state.test.ts",
