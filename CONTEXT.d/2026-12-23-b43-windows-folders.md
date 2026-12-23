@@ -53,8 +53,8 @@ sign-in ran and did not sign the account in: not after a try refused before it
 started (another browser sign-in running, a refused key, a held account), and
 not after one the user cancelled. The mark is kept in memory only: after
 a restart it is gone until a sign-in fails again. Sign out with a tab of that
-account open answers "This account is in use by an open session. Close its
-sessions and try again."
+account open is refused, and the window says "This account is in use (1).
+Running now: 1 session."
 
 **The Codex sign-in file (reading, no mend).**
 Real CLI 0.153.4 and 0.155.1 on the hosted windows-2025 machine, a made-up
