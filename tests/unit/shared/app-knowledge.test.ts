@@ -4949,11 +4949,12 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
 // Conductor, teaches the word the app shows.
 // Mutation to prove this can fail: the guide's sentence as it was ("The overlay's own menu has Copy diagnostics and Open logs").
 describe('the Services overlay menus are named as they are drawn (MENU38)', () => {
-  it('no section teaches Copy diagnostics or Copy details; the overlay\'s own menu has Copy report and Open logs', () => {
+  it('no section teaches Copy diagnostics or Copy details; the overlay has the Open logs folder button, and its own menu Copy report', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain('Copy diagnostics')
     expect(all).not.toContain('Copy details')
-    expect(all).toContain("The overlay's own menu has Copy report and Open logs.")
+    // #850 (2.1.3-beta.43): Open logs left the menu for a button of the overlay.
+    expect(all).toContain("The overlay has a button, Open logs folder, which opens that folder, and its own menu has Copy report.")
   })
 })
 

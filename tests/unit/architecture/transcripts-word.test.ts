@@ -167,7 +167,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/onboarding/WhatsNewV2Step.tsx': [
     ['Compact and Logs work', HISTORY], ['Logs open at once', HISTORY], ['Logs by conversation', HISTORY], ['Logs lists your conversations', HISTORY],
   ],
-  'src/renderer/tips-library.ts': [['Tail a log file', 'a log file of the user\'s own, tailed in a shell'], ['the log tailer', 'a log tailer of the user\'s own, in a shell'], ['called Logs before 2.1.3', OLD_NAME], ['Open logs', MENU]],
+  'src/renderer/tips-library.ts': [['Tail a log file', 'a log file of the user\'s own, tailed in a shell'], ['the log tailer', 'a log tailer of the user\'s own, in a shell'], ['called Logs before 2.1.3', OLD_NAME]],
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
@@ -175,12 +175,12 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
     ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['now logs the rule', 'the verb: the app writes it to its own log'],
     ['(sessions, logs and configuration', OWN], ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN], ['sessions, logs and resources folders', OWN],
   ],
-  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME], ['**Open logs**', MENU]],
+  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'README.md': [['called Logs before 2.1.3', OLD_NAME]],
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 46
+const MAX_ALLOWED = 44
 
 function allFinds(): Find[] {
   const out: Find[] = []
