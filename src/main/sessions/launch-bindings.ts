@@ -1045,9 +1045,9 @@ export function describeLaunch(sessionId: string): KeptLaunchFacts {
 /**
  * What a kept session left on disk, removed once it is no longer kept (S16
  * step 4): the next start ended it, the update did not start, or a quit or a
- * new start of its tab came first. Its three per-session files, as its exit
- * would have removed them, and its hook folder, which its provider removes
- * only from its own hook root. And its resume list's pick
+ * new start of its tab came first. Its three per-session files and its status
+ * file (#877), as its exit would have removed them, and its hook folder, which
+ * its provider removes only from its own hook root. And its resume list's pick
  * folder, which its provider removes only while it is still the one made.
  * It gives back no token files set aside: its tab's start shares the session's
  * id and may be going on as a fresh launch.

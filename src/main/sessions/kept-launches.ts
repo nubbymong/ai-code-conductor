@@ -51,7 +51,7 @@ export interface KeptLaunch {
 export interface KeptLaunchBindings {
   describe(sessionId: string): KeptLaunchFacts
   /** Remove what the kept session left on disk: its three per-session files,
-   *  its hook folder and its pick folder. Only once the session is no longer
+   *  its status file, its hook folder and its pick folder. Only once the session is no longer
    *  kept: it ended, or it is being ended. */
   remove(kept: KeptLaunch): void
   /** The next start keeps the session for its tab. What
