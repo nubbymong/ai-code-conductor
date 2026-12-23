@@ -89,6 +89,8 @@ export function openReaderPane({ reader, live, container, whole, links, opened }
   return {
     show: () => {
       place()
+      // The box this one takes the place of is under it for a frame more: one box is named.
+      for (const other of Array.from(container.querySelectorAll('[data-testid="earlier-reader"]'))) other.removeAttribute('data-testid')
       box.setAttribute('data-testid', 'earlier-reader')
       box.style.visibility = ''
     },

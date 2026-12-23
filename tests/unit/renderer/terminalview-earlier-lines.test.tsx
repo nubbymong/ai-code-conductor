@@ -577,7 +577,7 @@ describe('where the earlier lines are laid, and when', () => {
     void reader().host.frame().then(() => { done++ })
     await microtasks()
     expect(done).toBe(0)
-    await act(async () => { frame(); await microtasks() })
+    await act(async () => { frame(); await sleep(5) })
     expect(done).toBe(1)
     vi.useFakeTimers()
     void reader().host.frame().then(() => { done++ })

@@ -1336,10 +1336,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         row: hasConversation,
         now: () => Date.now(),
         yield: () => new Promise<void>((done) => setTimeout(done, 0)),
-        // The next frame; a window that is not drawn gets none, so the wait is let go of after a short while.
+        // The next frame, once it is drawn: what follows is a task of its own, not part of the frame. A window that is
+        // not drawn gets none, so the wait is let go of after a short while.
         frame: () => new Promise<void>((done) => {
           const late = setTimeout(done, EARLIER_FRAME_WAIT_MS)
-          requestAnimationFrame(() => { clearTimeout(late); done() })
+          requestAnimationFrame(() => { clearTimeout(late); setTimeout(done, 0) })
         }),
         onScreen: () => isActiveRef.current && !disposed,
         released: () => (buttonHeld ? new Promise<void>((done) => releaseWaiters.push(done)) : Promise.resolve()),

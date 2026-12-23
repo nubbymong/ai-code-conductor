@@ -520,6 +520,10 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
       }
       if (wentBack()) { dropJob(); return }
     }
+    // The box is laid in a task of its own: xterm builds its screen there and the browser styles it, which is long on
+    // a page that draws without the GPU.
+    await host.yield()
+    if (gone()) return
     // A tab not on screen is given no reader, and takes nobody else's.
     if (!host.onScreen()) { dropJob(); return }
 
@@ -552,7 +556,8 @@ export function createEarlierReader(host: EarlierHost): EarlierReader {
     view = v
     job = null
     stopWaiting()
-    if (old) letGo(old.d, old.place)
+    // The one it takes the place of lies under it, and is let go of a frame later, in a task of its own.
+    if (old) void host.frame().then(() => letGo(old.d, old.place))
     // A selection made in the terminal it covers stays on its text.
     if (selection) d.term.select?.(selection.start.x, selection.start.y + moved, (selection.end.y - selection.start.y) * host.live.cols + selection.end.x - selection.start.x)
     let above = d.term.buffer.normal.viewportY < d.term.buffer.normal.baseY
