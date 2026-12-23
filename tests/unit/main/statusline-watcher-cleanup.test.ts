@@ -20,7 +20,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => tmp,
 }))
 
-import { cleanupStatusFile, startStatuslineWatcher, sweepStaleStatusFiles } from '../../../src/main/session-signals/status-file'
+import { cleanupStatusFile, showKeptStatus, startStatuslineWatcher, sweepStaleStatusFiles } from '../../../src/main/session-signals/status-file'
 
 function statusDir(): string { return path.join(tmp, 'status') }
 function writeStatus(sessionId: string, ageMs: number): string {
@@ -62,6 +62,30 @@ describe('sweepStaleStatusFiles (boot-time reaper)', () => {
   it('does not throw when the status dir is missing', () => {
     fs.rmSync(statusDir(), { recursive: true, force: true })
     expect(() => sweepStaleStatusFiles(1)).not.toThrow()
+  })
+})
+
+// #877: the take-over reads the file once. What the CLI writes while it does is a newer status, not part of what was read.
+describe('a take-over reading its status file', () => {
+  it('leaves a status the CLI writes meanwhile, and nothing else of its own', async () => {
+    const file = path.join(statusDir(), 'kept-two.json')
+    fs.writeFileSync(file, JSON.stringify({ sessionId: 'kept-two', contextUsedPercent: 5, forTakeOver: true }))
+    const sent: Array<Record<string, unknown>> = []
+    const win = { isDestroyed: () => false, webContents: { send: (_channel: string, data: Record<string, unknown>) => { sent.push(data) } } }
+    const read = fs.promises.readFile.bind(fs.promises) as (...a: unknown[]) => Promise<string>
+    const spy = vi.spyOn(fs.promises, 'readFile').mockImplementationOnce((async (...a: unknown[]) => {
+      const text = await read(...a)
+      fs.writeFileSync(file, JSON.stringify({ sessionId: 'kept-two', contextUsedPercent: 9 }))
+      return text
+    }) as never)
+    try {
+      await showKeptStatus('kept-two', win as never)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(sent).toMatchObject([{ sessionId: 'kept-two', contextUsedPercent: 5 }])
+    expect(fs.readdirSync(statusDir())).toEqual(['kept-two.json'])
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ contextUsedPercent: 9 })
   })
 })
 
