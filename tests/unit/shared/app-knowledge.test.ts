@@ -4035,7 +4035,11 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit.')
     expect(net).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours')
     expect(net).toContain('only in the app\'s slow background check of idle accounts, at most once every 3 hours for each')
-    expect(net).not.toMatch(/platform\.claude\.com|Read usage again|once per Claude Code command/)
+    expect(net).not.toMatch(/Read usage again|once per Claude Code command/)
+    // platform.claude.com was the renewal's host; since #844 it is named once,
+    // for the public model list Sentinel reads.
+    expect(net.split('platform.claude.com')).toHaveLength(2)
+    expect(net).toContain('Anthropic\'s public list of Claude models (`platform.claude.com`)')
   })
 
   it('README, PRIVACY.md and the user guide name no renewal and no read on opening the page', () => {
@@ -4052,8 +4056,13 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     for (const text of [readme, privacy, guide]) {
       expect(text).not.toContain('Read usage again')
       expect(text).not.toContain('renews its sign-in by itself')
-      expect(text).not.toContain('platform.claude.com')
     }
+    // platform.claude.com was the renewal's host. Since #844 it is named again,
+    // once each, for one other thing: the public model list Sentinel reads.
+    expect(guide).not.toContain('platform.claude.com')
+    for (const text of [readme, privacy]) expect(text.split('platform.claude.com')).toHaveLength(2)
+    expect(readme).toContain('Anthropic\'s public list of Claude models from `platform.claude.com`')
+    expect(privacy).toContain('| `platform.claude.com`, `raw.githubusercontent.com`, `api.github.com` | Sentinel (off by default)')
   })
 
   it('the beta.26 release note names the Account usage page as the app does and says what changed', () => {

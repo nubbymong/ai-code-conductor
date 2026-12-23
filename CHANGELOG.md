@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After an update that keeps your sessions running, the Restoring screen now stays until each tab is drawn at its own size, so a tab is not still catching up when you first open it. From the update after this one it also waits until a card shows the status it had. A tab that takes too long is marked Not ready, as before.
 - The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.
 - The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.
+- Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.
 
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
@@ -45,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A terminal that could not start closed with no reason. The tab now says that it did not start and why, as far as Windows says, and Restart tries again.
 - On a Mac, a canvas note sent while Codex was replying could be taken back and reported as not sent. It now waits and is sent once the reply ends.
 - On macOS and Linux, programs that a Codex run in the background (a review, an analysis, a Cloud Agent or an Insights run) left running are now ended when the run is over.
+- Sentinel's model check reads the page where Anthropic lists every model with its state. When it cannot read it, the check says so, and the notice about an old model list is gone.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

@@ -32,7 +32,7 @@ import { claudeAnalysisAccountLabel, codexAnalysisAccountLabel } from './sentine
 import { validateProposal } from './sentinel-apply'
 import {
   modelCoverageFindings, modelCheckFailedFinding, EXPECTED_MODEL_SET, codexModelCoverageFindings, CODEX_EXPECTED_MODEL_SET, type CodexLiveModelList,
-  registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID,
+  registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID, retiredModelNoticeIds,
 } from './sentinel-models'
 import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds } from './sentinel-codex'
 import { supportedVersionsOf, testedVersionOf, versionCheckOf } from './supported-range'
@@ -67,10 +67,13 @@ export function initSentinel(resourcesDir: string): SentinelState {
   // nothing now, as a newer Claude Code raises nothing; an open finding an
   // earlier version stored for one is closed here, at the start, whether or
   // not Codex is on, and a muted or dismissed one is kept (retireOpen).
+  // #844: the same for a notice about the age of a shipped model list: no
+  // build raises one now.
   try {
-    state.retireOpen(retiredCodexVersionFindingIds(state.snapshot().findings))
+    const stored = state.snapshot().findings
+    state.retireOpen([...retiredCodexVersionFindingIds(stored), ...retiredModelNoticeIds(stored)])
   } catch (err) {
-    logInfo(`[sentinel] closing the old newer-than-tested findings failed: ${(err as Error)?.message ?? err}`)
+    logInfo(`[sentinel] closing the findings no build raises now failed: ${(err as Error)?.message ?? err}`)
   }
   observer = makeObserver(state, getRegistry)
   sentinelDir = path.join(resourcesDir, 'sentinel')
@@ -319,10 +322,10 @@ function choiceAccount(choice: AccountChoice): SentinelHarnessRecord['account'] 
 }
 
 /**
- * Model-registry coverage against the Claude Code model configuration (#385).
+ * Model-registry coverage against Anthropic's list of models (#385, #844).
  *
  * The fetch fails soft to null (offline), which selects snapshot mode inside
- * modelCoverageFindings — an unread article is a degraded check, not an error.
+ * modelCoverageFindings — an unread page is a degraded check, not an error.
  * A THROW is different: it means the guard did not run, so it raises a finding
  * of its own rather than disappearing into a log line (review Q5).
  */
@@ -330,25 +333,27 @@ async function runModelCoverageCheck(record: boolean): Promise<void> {
   if (!state) return
   try {
     // O8: a notice for a model this build's registry now covers is closed
-    // before the article is read (up to 10 s), from the registry alone, so a
-    // start or a Re-run never shows it while the read is pending.
+    // before the model page is read (up to 10 s), from the registry alone, so
+    // a start or a Re-run never shows it while the read is pending.
     state.retireOpen(registryCoveredModelFindingIds(state.snapshot().findings, getRegistry()))
     const liveIds = await fetchArticleModelIds()
     const registry = getRegistry()
     const current = modelCoverageFindings(registry, EXPECTED_MODEL_SET, Date.now(), liveIds)
     for (const f of current) state.upsertFinding(f)
     // 2.1.3-beta.36 (lane SVS): the Models check's figures for the record:
-    // the models found (the article read now, else the list shipped with
-    // this build) and how many of them the registry knows. Only while Claude
-    // Code is in use (`record`): the findings above are raised either way, but
-    // an assistant never in use gets no record of its own.
+    // the models the page lists now and how many of them the registry knows,
+    // or (#844) that the page could not be read. Only while Claude Code is in
+    // use (`record`): the findings above are raised either way, but an
+    // assistant never in use gets no record of its own.
     if (record) {
-      const reference: ExpectedModelSet = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : EXPECTED_MODEL_SET
-      state.setHarness('claude', modelFigures(evaluateModelCoverage(registry, reference)))
+      const listed = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : null
+      state.setHarness('claude', modelsRecord(listed ? evaluateModelCoverage(registry, listed) : null))
     }
     // The check completed: every other model finding it no longer stands
-    // behind is closed too (never on the failure path below).
-    state.retireOpen(staleModelFindingIds(state.snapshot().findings, registry, current, EXPECTED_MODEL_SET, liveIds))
+    // behind is closed too (never on the failure path below), and (#844) a
+    // notice about a list's age the user unmuted since the start.
+    const stored = state.snapshot().findings
+    state.retireOpen([...staleModelFindingIds(stored, registry, current, EXPECTED_MODEL_SET, liveIds), ...retiredModelNoticeIds(stored)])
   } catch (err) {
     const msg = (err as Error).message
     logInfo(`[sentinel] model coverage check failed: ${msg}`)
@@ -369,15 +374,17 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
     const registry = getRegistry()
     const current = codexModelCoverageFindings(registry, CODEX_EXPECTED_MODEL_SET, Date.now(), live)
     for (const f of current) state.upsertFinding(f)
-    // 2.1.3-beta.36 (lane SVS): the Models check's figures (the list read
-    // from the installed CLI, which the picker then offers, else the list
-    // shipped with this build).
+    // 2.1.3-beta.36 (lane SVS): the Models check's figures, of the list read
+    // from the installed CLI (which the picker then offers), or (#844, the
+    // same rule as Claude Code's) that it could not be read.
     const list = live && typeof live.version === 'string' && Array.isArray(live.models) && live.models.length > 0 ? live : null
-    const reference: ExpectedModelSet = list ? { source: `the list bundled in the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : CODEX_EXPECTED_MODEL_SET
-    state.setHarness('codex', modelFigures(evaluateCodexModelCoverage(list ? withInstalledCodexModels(registry, list) : registry, reference)))
+    const listed: ExpectedModelSet | null = list ? { source: `the list bundled in the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : null
+    state.setHarness('codex', modelsRecord(listed ? evaluateCodexModelCoverage(withInstalledCodexModels(registry, list!), listed) : null))
     // O8: the check completed, so the Codex model findings it no longer
-    // stands behind are closed (never on the failure path below).
-    state.retireOpen(staleCodexModelFindingIds(state.snapshot().findings, registry, current, CODEX_EXPECTED_MODEL_SET, live))
+    // stands behind are closed (never on the failure path below), by the
+    // Claude half's rule for the notices about a list's age.
+    const stored = state.snapshot().findings
+    state.retireOpen([...staleCodexModelFindingIds(stored, registry, current, CODEX_EXPECTED_MODEL_SET, live), ...retiredModelNoticeIds(stored)])
   } catch (err) {
     const msg = (err as Error).message
     logInfo(`[sentinel] Codex model coverage check failed: ${msg}`)
@@ -396,11 +403,13 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
 }
 
 /** 2.1.3-beta.36 (lane SVS): a model check's figures: found is every model
- *  of the list (known or not), known those the registry covers; none for a
- *  list that could not be read. */
-function modelFigures(r: ReturnType<typeof evaluateModelCoverage>): Pick<SentinelHarnessRecord, 'modelsFound' | 'modelsKnown'> {
-  const found = r.covered.length + r.missing.length
-  return found > 0 ? { modelsFound: found, modelsKnown: r.covered.length } : { modelsFound: null, modelsKnown: null }
+ *  of the list it read (known or not), known those the registry covers; (#844)
+ *  a list that could not be read (null) is said as such, never counted as
+ *  nothing new. */
+function modelsRecord(r: ReturnType<typeof evaluateModelCoverage> | null): Pick<SentinelHarnessRecord, 'modelsFound' | 'modelsKnown' | 'modelsUnread'> {
+  return r
+    ? { modelsFound: r.covered.length + r.missing.length, modelsKnown: r.covered.length, modelsUnread: undefined }
+    : { modelsFound: null, modelsKnown: null, modelsUnread: true }
 }
 
 /** Said when the installed Codex could not be checked on a Re-run. */
@@ -1072,8 +1081,8 @@ async function startupCheck(): Promise<void> {
   for (const h of inUse) state.setHarness(h, { running: true })
   // Model-registry coverage (#385) runs FIRST and unconditionally: it does not
   // need a working `claude` binary, so it must not sit behind the --version
-  // probe's fail-open return below. It reads the live article when the network
-  // allows and falls back to the shipped snapshot when it does not (review S1).
+  // probe's fail-open return below. It reads the live model page when the
+  // network allows and falls back to the shipped copy when it does not (review S1).
   await Promise.all(SENTINEL_PROVIDERS.map((h) => MODEL_CHECKS[h]?.(inUse.includes(h))))
   let run: { end: () => void } | null = null
   try {
@@ -1245,7 +1254,7 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
  * O8: the model-registry check runs again too, as it does at start, so a
  * Re-run pressed at a model notice whose cause is gone closes it (the Codex
  * half already ran again, in runCodexChecks). It runs beside the rest, so an
- * article read that hangs does not hold up the analysis; its registry-only
+ * model-page read that hangs does not hold up the analysis; its registry-only
  * close happens at once, and the Re-run ends when it has finished.
  */
 export function sentinelRerun(only?: SentinelProvider): Promise<void> {
@@ -1254,7 +1263,7 @@ export function sentinelRerun(only?: SentinelProvider): Promise<void> {
   if (waiting && of.every((h) => waiting.of.includes(h))) return waiting.done
   const entry: { of: readonly SentinelProvider[]; done: Promise<void> } = { of, done: Promise.resolve() }
   // O8: the model check runs beside the rest and the Re-run ends once it has
-  // finished, but it holds no one's turn: an article read that hangs keeps
+  // finished, but it holds no one's turn: a model-page read that hangs keeps
   // no later Re-run waiting once every record has ended.
   let models: Promise<unknown> = Promise.resolve()
   const turn = oneAtATime(async () => {

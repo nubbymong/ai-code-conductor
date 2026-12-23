@@ -72,6 +72,17 @@ const FORMS: [string, (id: string) => string][] = [
   ['behind a gateway\'s name', (id) => `anthropic/${dotted(id)}`],
 ]
 
+// The model page lists it as retired on 30 November 2026.
+describe('Sonnet 4.5 is retired (#844)', () => {
+  it('is not offered for a new choice, and its name and price are read as before', () => {
+    expect(buildModelPickerRows(reg).map((r) => r.value)).not.toContain('claude-sonnet-4-5')
+    for (const name of ['claude-sonnet-4-5', 'claude-sonnet-4-5-20250929', 'claude-sonnet-4-5[1m]', 'us.anthropic.claude-sonnet-4-5-v1:0']) {
+      expect(resolveModelInfo(reg, name), name).toMatchObject({ known: true, id: 'claude-sonnet-4-5', label: 'Sonnet 4.5', fallbackPricing: price(3, 15, 0.3, 3.75) })
+    }
+    expect(shortModelName('claude-sonnet-4-5', reg)).toBe('Sonnet 4.5')
+  })
+})
+
 describe.each([...NEW_MODELS, ...FIVE_FIVE])('%s is its own entry (%s)', (id, label, published) => {
   it.each(FORMS)('%s', (_form, form) => {
     const name = form(id)
@@ -98,11 +109,13 @@ describe('the family choices mean the 5.6 models', () => {
     }
   })
 
-  it('the two new entries are carried beside the article copy, which does not list them', () => {
+  it('the two 5.6 entries are in the list shipped beside the registry, with no exemption', () => {
     const coverage = evaluateModelCoverage(reg, snapshotJson as never)
     expect(coverage.ok).toBe(true)
-    expect(coverage.extra.map((m) => m.id)).not.toContain('claude-opus-5-6')
-    expect(coverage.extra.map((m) => m.id)).not.toContain('claude-sonnet-5-6')
+    for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+      expect(coverage.covered.map((m) => m.id), id).toContain(id)
+      expect(reg.models.find((m) => m.id === id)?.articleExempt, id).toBeUndefined()
+    }
   })
 })
 

@@ -182,9 +182,11 @@ export function versionStateOf(installed: string | null, tested: string | null, 
   return analysed ? 'newer' : 'untested'
 }
 
-/** The Models check's word: covered when every model found is known, else
- *  how many are new. Null with no count. */
-export function modelsWord(found: number | null, known: number | null): { word: string; ok: boolean } | null {
+/** The Models check's word: could not be read for a list the check could not
+ *  read (`unread`), else covered when every model found is known, else how
+ *  many are new. Null with no count. */
+export function modelsWord(found: number | null, known: number | null, unread?: boolean): { word: string; ok: boolean; unread?: true } | null {
+  if (unread) return { word: 'could not be read', ok: false, unread: true }
   if (found === null || known === null) return null
   return known >= found ? { word: 'covered', ok: true } : { word: `${found - known} new`, ok: false }
 }

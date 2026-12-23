@@ -453,6 +453,22 @@ describe('CARRIED: Model and Effort picks (menus 15 and 42) reach the saved conf
     expect(JSON.stringify(n.onConfirm.mock.calls[0][0])).toContain('legacy-model-x')
   })
 
+  // #844: a retired model leaves the picker; a config that names it keeps it.
+  it('a saved config on a retired model reads by its label, has no row for it, and saves and starts on it as before', async () => {
+    const saved = claude({ model: 'claude-sonnet-4-5' })
+    const n = await mount({ initial: saved })
+    expect(n.ux('field-model')!.textContent).toMatch(/Sonnet 4\.5/)
+    n.press('field-model')
+    act(() => { document.querySelector<HTMLButtonElement>('[data-testid="model-menu-more"]')!.click() })
+    const values = [...document.querySelectorAll('[data-testid="model-menu"] [data-value], [data-testid="model-menu-more-list"] [data-value]')].map((r) => r.getAttribute('data-value'))
+    expect(values).toContain('claude-sonnet-4-6')
+    expect(values).not.toContain('claude-sonnet-4-5')
+    await n.save()
+    const config = n.onConfirm.mock.calls[0][0]
+    expect(config.claudeOptions?.model).toBe('claude-sonnet-4-5')
+    expect(buildLaunchSession({ ...saved, ...config } as never, { sessionId: 's' })!.model).toBe('claude-sonnet-4-5')
+  })
+
   it('an effort the registry stops offering for the model after the editor opened is dropped on save', async () => {
     const { useRegistryStore } = await import('../../../src/renderer/stores/registryStore')
     const before = useRegistryStore.getState().registry

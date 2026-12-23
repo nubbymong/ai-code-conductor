@@ -95,6 +95,13 @@ describe('a stored record keeps only its own fields', () => {
     expect(JSON.stringify(st.snapshot())).not.toMatch(/NOT-KEPT|somewhere/)
   })
 
+  // #844: a record says its model list could not be read only as `true`.
+  it('keeps that the model list could not be read, and only as true', async () => {
+    const st = await stateFrom({ ...OLDER, harnesses: { [CC]: { modelsUnread: true }, [OTHER]: { modelsUnread: 'yes' } } })
+    expect(st.harness(CC)!.modelsUnread).toBe(true)
+    expect('modelsUnread' in st.harness(OTHER)!).toBe(false)
+  })
+
   it('a record that is not an object is no record', async () => {
     const st = await stateFrom({ ...OLDER, harnesses: { [CC]: 'checked', [OTHER]: [1, 2] } })
     expect(st.harness(CC)).toBeNull()

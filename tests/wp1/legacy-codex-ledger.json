@@ -11035,6 +11035,15 @@
       "note": "created by the beta.39 Sentinel handled-changes lane"
     },
     {
+      "path": "tests/unit/main/sentinel-model-list-read.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 model check (tests/unit/main/sentinel-model-list-read.test.ts): the read of the model list page and the Claude check through the real service; its Codex lines are that the notice about the age of the Codex list an earlier build raised is closed at start, and after an unmute by the next completed check (WP1.68)"
+    },
+    {
       "path": "tests/unit/main/sentinel-runs-folder-checked.test.ts",
       "predicates": [
         "P13"

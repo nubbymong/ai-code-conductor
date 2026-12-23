@@ -16,6 +16,7 @@ import { createHash } from 'crypto'
 import bundledJson from '../../resources/model-registry.json'
 import snapshotJson from '../../resources/claude-code-model-configuration.json'
 import { parseModelData, validateModelData, mergeModelData, MODEL_DATA_FORMAT } from '../../src/main/model-registry-data'
+import { modelCoverageFindings } from '../../src/main/sentinel/sentinel-models'
 import { resolveModelInfo, evaluateModelCoverage, mergeRegistry, buildModelPickerRows, effortLevelsFor, literalPattern, type ModelRegistry } from '../../src/shared/model-registry'
 
 const bundled = bundledJson as unknown as ModelRegistry
@@ -36,7 +37,7 @@ const reasonOf = (value: unknown): string => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('the bundled file', () => {
-  it('passes the rules a fetched file is held to, so it can be published as it is', () => {
+  it('passes the rules a fetched file is held to', () => {
     const r = validateModelData(file(), bundled)
     expect(r.ok ? 'ok' : r.reason).toBe('ok')
     expect((bundledJson as Loose).formatVersion).toBe(MODEL_DATA_FORMAT)
@@ -58,7 +59,7 @@ describe('the bundled file', () => {
   // set "revision" in the file to today's date (YYYYMMDD, higher than the
   // one pinned), then pin the new revision and the digest the failure prints.
   it('its revision is raised with every edit (the content is pinned beside the revision)', () => {
-    const PINNED = { revision: 20261222, digest: '966e17a1df015f7141dcc25fef39b512ca72b3cd48804de4cdb38c8ff8d3026f' }
+    const PINNED = { revision: 20261223, digest: '4ac5f4bbeb4d0acfdef9d8a02129c355a5f1f6ee8ce53a7e466c2642a9650cf7' }
     const { revision, ...content } = bundledJson as Loose
     const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex')
     expect({ revision, digest }, 'resources/model-registry.json changed: raise its "revision" to today\'s date, then pin the new revision and digest here').toEqual(PINNED)
@@ -100,13 +101,15 @@ describe('the bundled file', () => {
   })
 
   it('agrees with the model list shipped beside it: nothing missing, nothing called retired', () => {
-    // The list shipped with this build was copied before Fable 5.2 was in
-    // it, so the entry is marked as carried deliberately (articleExempt)
-    // until that list is refreshed from the article.
+    // One entry is kept on purpose beside the shipped list, and marked so
+    // (articleExempt): the fast mode of Opus 4.8, which is not a model of its
+    // own on the source page. Sonnet 4.5, which the page lists as retired, is
+    // kept for its name and price and offered nowhere (pickable false).
     const r = evaluateModelCoverage(bundled, snapshotJson as never)
     expect(r.missing).toEqual([])
     expect(r.extra).toEqual([])
-    expect(bundled.models.find((m) => m.id === 'claude-fable-5-2')?.articleExempt).toBe(true)
+    expect(bundled.models.filter((m) => m.articleExempt).map((m) => m.id)).toEqual(['claude-opus-4-8-fast'])
+    expect(bundled.models.filter((m) => m.pickable === false && m.id.startsWith('claude-')).map((m) => m.id)).toEqual(['claude-sonnet-4-5'])
   })
 })
 
@@ -768,6 +771,23 @@ describe('how a fetched file joins the bundled one', () => {
     expect(buildModelPickerRows(merged, 'claude').some((r) => r.value === 'claude-fable-6')).toBe(false)
     // A shipped model the file does not mark at all stays as the bundled file has it.
     expect(merged.models.find((m) => m.id === 'claude-opus-5-5')).not.toHaveProperty('pickable')
+  })
+
+  // `articleExempt` says a model is carried beside the list copy, and that copy
+  // ships in the same build: the file cannot add or remove the mark.
+  it('whether a shipped model is carried beside the list is the bundled file\'s to say: a file without the mark raises nothing', () => {
+    const exempt = (reg: ModelRegistry) => reg.models.filter((m) => m.articleExempt).map((m) => m.id).sort()
+    expect(exempt(bundled).length).toBeGreaterThan(0)
+    const without = mergeModelData(bundled, fetched((f) => { for (const m of f.models) delete m.articleExempt }), '2026-11-14')
+    expect(exempt(without)).toEqual(exempt(bundled))
+    expect(evaluateModelCoverage(without, snapshotJson as never).extra).toEqual([])
+    expect(modelCoverageFindings(without, snapshotJson as never, 0, null)).toEqual([])
+    const claiming = mergeModelData(bundled, fetched((f) => { f.models.find((m: Loose) => m.id === 'claude-opus-5-5').articleExempt = true }), '2026-11-14')
+    expect(exempt(claiming)).toEqual(exempt(bundled))
+    expect(claiming.models.find((m) => m.id === 'claude-opus-5-5')).not.toHaveProperty('articleExempt')
+    // A model the build does not ship takes the file's mark, as it takes its `pickable`.
+    const added = mergeModelData(bundled, fetched((f) => { f.models.unshift({ ...NEW_MODEL, articleExempt: true }) }), '2026-11-14')
+    expect(added.models[0]).toMatchObject({ id: 'claude-fable-6', articleExempt: true })
   })
 
   it('a fetched file cannot take an effort level away, for either assistant; it can add one and correct one', () => {

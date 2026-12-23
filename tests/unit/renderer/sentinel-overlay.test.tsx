@@ -458,6 +458,14 @@ describe('the checks and the account line', () => {
     expect(lines[1].querySelector('.sen-check-s')!.getAttribute('data-state')).toBe('warn')
   })
 
+  it('a model list that could not be read says so on the Models line, with no figures, in the not-checked tone', async () => {
+    await show(snapOf({ harnesses: { [A]: rec({ modelsFound: null, modelsKnown: null, modelsUnread: true }) } }), [A])
+    press(toggle(A))
+    const line = [...rowEl(A).querySelectorAll('.sen-check')][1]
+    expect(line.textContent).toBe('Modelscould not be read')
+    expect(line.querySelector('.sen-check-s')!.getAttribute('data-state')).toBe('void')
+  })
+
   it('a new model takes the tone of the model finding it comes with: breaking red, a warning amber, none amber; covered is green', async () => {
     const models = (found: number, known: number) => ({ harnesses: { [A]: rec({ modelsFound: found, modelsKnown: known }) } })
     const word = () => rowEl(A).querySelectorAll('.sen-check')[1].querySelector('.sen-check-s')!

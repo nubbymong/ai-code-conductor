@@ -63,6 +63,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A terminal that could not start closed with no reason. The tab now says that it did not start and why, as far as Windows says, and Restart tries again.' },
       { type: 'fix', description: 'On a Mac, a canvas note sent while Codex was replying could be taken back and reported as not sent. It now waits and is sent once the reply ends.' },
       { type: 'fix', description: 'On macOS and Linux, programs that a Codex run in the background (a review, an analysis, a Cloud Agent or an Insights run) left running are now ended when the run is over.' },
+      { type: 'fix', description: 'Sentinel\'s model check reads the page where Anthropic lists every model with its state. When it cannot read it, the check says so, and the notice about an old model list is gone.' },
       { type: 'improvement', description: 'Settings, Terminal: each switch now says when it does not reach one of the assistants you use, and what that assistant does instead. The old Classic terminal copy/paste switch now says what it does.' },
       { type: 'improvement', description: 'Where Codex offers its Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and press it again to go back to the level before it.' },
       { type: 'improvement', description: 'On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later), as it does on macOS and Linux.' },
@@ -76,6 +77,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'After an update that keeps your sessions running, the Restoring screen now stays until each tab is drawn at its own size, so a tab is not still catching up when you first open it. From the update after this one it also waits until a card shows the status it had. A tab that takes too long is marked Not ready, as before.' },
       { type: 'improvement', description: 'The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.' },
       { type: 'improvement', description: 'The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.' },
+      { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
     ],
   },
   {

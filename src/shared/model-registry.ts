@@ -21,12 +21,13 @@ export interface ModelEntry {
   efforts?: string[]
   fallbackPricing?: ModelPricingSpec
   /** false = never offer this entry as a pinned model-picker row (#385). For
-   *  catch-all entries whose `id` is not a launchable model id (`codex-family`).
+   *  catch-all entries whose `id` is not a launchable model id (`codex-family`),
+   *  or a retired model kept for its name and price (#844).
    *  Absent means pickable, so a Sentinel/user overlay entry shows up in both
    *  pickers with no code change. */
   pickable?: boolean
   /** true = we carry this model deliberately even though Anthropic's Claude Code
-   *  model-configuration article does not list it, so neither the release gate
+   *  model list does not name it, so neither the release gate
    *  nor the Sentinel check reports it as possibly-retired (#385). */
   articleExempt?: boolean
 }
@@ -786,7 +787,7 @@ export function resolvePickedModelId(
  * alias), with any family that has no alias row appended in `models` order.
  * Within a family, pins keep `models` order (newest first by convention).
  * Entries with `pickable === false` are skipped: their `id` is a matcher, not a
- * launchable model.
+ * launchable model, or a retired model kept for its name and price.
  *
  * `provider` (P3.8, row 39): only the rows of that provider's families
  * (familyProvider). Claude Code's is the default, so every caller that
@@ -1051,13 +1052,12 @@ export function withInstalledCodexModels(registry: ModelRegistry, list: Installe
   return { ...alone, models: out, installedCodex: { version: list!.version } }
 }
 
-// ── Model coverage vs. the published Claude Code model configuration (#385) ──
+// ── Model coverage vs. the published list of Claude models (#385, #844) ──
 //
-// Anthropic's Claude Code model configuration support article is the reference
-// for the model options we offer (owner, #385).
-// `resources/claude-code-model-configuration.json` is a hand-refreshed snapshot
-// of its Supported models table, and this comparison runs in TWO places so the
-// registry cannot quietly drift from it:
+// What Anthropic lists is the reference for the models we offer (owner, #385).
+// `resources/claude-code-model-configuration.json` is a hand-refreshed copy of
+// the model status table of its model deprecations page (#844), and this
+// comparison runs in TWO places so the registry cannot quietly drift from it:
 //   - the Sentinel check (src/main/sentinel/sentinel-models.ts), at runtime, and
 //   - the release gate (scripts/release-gate.mjs), which refuses the cut.
 // The gate is dependency-free ESM that runs before `npm ci`, so it carries its
@@ -1067,15 +1067,15 @@ export function withInstalledCodexModels(registry: ModelRegistry, list: Installe
 export interface ExpectedModelSpec { id: string; label?: string }
 export interface ExpectedModelSet {
   source?: string
-  fetchedAt?: string                         // ISO date the article was last read
+  fetchedAt?: string                         // ISO date the source was last read
   models: ExpectedModelSpec[]
 }
 
 export interface ModelCoverageResult {
   ok: boolean
   reason: string | null
-  missing: ExpectedModelSpec[]               // article lists it, the registry does not
-  extra: ExpectedModelSpec[]                 // registry carries it, the article does not (retired/renamed?)
+  missing: ExpectedModelSpec[]               // the list has it, the registry does not
+  extra: ExpectedModelSpec[]                 // registry carries it, the list does not (retired/renamed?)
   covered: { id: string; by: string }[]
   /** The Codex half (P3.8 round 2, GS): Codex ids the registry lists more
    *  than once; they cover nothing and fail the check. */
@@ -1091,7 +1091,7 @@ export function isOverlaySourced(entry: ModelEntry): boolean {
   return !!(entry as Partial<OverlayModelEntry>).provenance
 }
 
-/** An article id is covered by a registry id when equal, or equal minus a -YYYYMMDD suffix. */
+/** A listed id is covered by a registry id when equal, or equal minus a -YYYYMMDD suffix. */
 export function registryIdCovers(registryId: string, expectedId: string): boolean {
   if (registryId === expectedId) return true
   const m = /^(.*)-(\d{8})$/.exec(expectedId)
@@ -1099,7 +1099,7 @@ export function registryIdCovers(registryId: string, expectedId: string): boolea
 }
 
 /**
- * Compare the registry against the article snapshot.
+ * Compare the registry against the copy of the list.
  *
  * Fails closed on an empty/missing expected set: a check that passes because it
  * had nothing to compare is worse than no check.
@@ -1125,8 +1125,10 @@ export function evaluateModelCoverage(
     if (hit) { covered.push({ id: exp.id, by: hit.id }); usedRegistryIds.add(hit.id) }
     else missing.push({ id: exp.id, label: exp.label })
   }
-  // Claude models we carry that the article no longer names. Excluded:
-  //  - non-Claude entries (the codex catch-all) — not the article's business
+  // Claude models we offer that the list no longer names. Excluded:
+  //  - non-Claude entries (the codex catch-all) — not the list's business
+  //  - entries no picker offers (`pickable: false`, a retired model kept for
+  //    its name and price), as in the Codex half
   //  - `articleExempt` entries — carried deliberately
   //  - OVERLAY entries (they carry `provenance`) — a model Sentinel or the user
   //    just added is necessarily absent from a snapshot frozen before it, and
@@ -1134,13 +1136,13 @@ export function evaluateModelCoverage(
   //    the whole point of letting an overlay add one (review Q4).
   const extra = registryModels
     .filter((m) => typeof m.id === 'string' && m.id.startsWith('claude-')
-      && !usedRegistryIds.has(m.id) && m.articleExempt !== true && !isOverlaySourced(m))
+      && !usedRegistryIds.has(m.id) && m.pickable !== false && m.articleExempt !== true && !isOverlaySourced(m))
     .map((m) => ({ id: m.id, label: m.label }))
   return {
     ok: missing.length === 0,
     reason: missing.length === 0
       ? null
-      : `${missing.length} model(s) from the Claude Code model configuration article are not in the registry`,
+      : `${missing.length} model(s) of the Claude model list are not in the registry`,
     missing, extra, covered,
   }
 }

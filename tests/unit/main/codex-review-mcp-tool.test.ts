@@ -1065,8 +1065,10 @@ describe('the caller chooses the review model and effort, and the result names w
 
     it("takes each Claude model id and alias of the registry, each one run as the review's model; never a pattern or a label", async () => {
       const models = claudeReviewModels(BUNDLED)
-      const fromJson = all.filter((m) => m.family !== codexFamily).flatMap((m) => [m.id, ...(m.aliases ?? [])])
+      // #844: the ones the pickers offer; a retired one is no new choice.
+      const fromJson = all.filter((m) => m.family !== codexFamily && m.pickable !== false).flatMap((m) => [m.id, ...(m.aliases ?? [])])
       expect([...models].sort()).toEqual([...new Set(fromJson)].sort())
+      expect(models).not.toContain('claude-sonnet-4-5')
       for (const [i, m] of models.entries()) {
         const r = await runClaudeReview({ cccSessionId: 'sess-allowed', mode: 'working', model: m }, sets, gitCwd, claudeDeps())
         expect(r.isError, m).toBe(false)

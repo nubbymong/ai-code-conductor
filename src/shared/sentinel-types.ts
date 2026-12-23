@@ -130,6 +130,9 @@ export interface SentinelHarnessRecord {
   /** The models the assistant offers, and how many of them the app knows. */
   modelsFound: number | null
   modelsKnown: number | null
+  /** #844: true when the last check could not read the assistant's list of
+   *  models; no figures then. Absent otherwise. */
+  modelsUnread?: boolean
   /** When its check last ended (epoch ms); null before its first. */
   checkedAt: number | null
   /** Its check runs now. */

@@ -74,6 +74,7 @@ export function storedHarnessRecord(v: unknown): SentinelHarnessRecord | null {
     versionState: typeof o.versionState === 'string' && VERSION_STATES.has(o.versionState) ? o.versionState as SentinelHarnessRecord['versionState'] : null,
     modelsFound: count(o.modelsFound),
     modelsKnown: count(o.modelsKnown),
+    ...(o.modelsUnread === true ? { modelsUnread: true } : {}),
     checkedAt: typeof o.checkedAt === 'number' && Number.isFinite(o.checkedAt) ? o.checkedAt : null,
     running: false,
     failed: typeof o.failed === 'string' && (SENTINEL_FAIL_CODES as readonly string[]).includes(o.failed) ? o.failed as SentinelHarnessRecord['failed'] : null,
