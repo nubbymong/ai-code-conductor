@@ -23,7 +23,7 @@ vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch:
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
 vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))
 
-const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync } = await import('../../src/main/login-shell')
+const { LOGIN_SHELL_PATH_COMMAND, extractLoginShellPath, loginShellPathReadAsync, findOnPosixPathAsync, _resetKeptLoginShellPathForTest } = await import('../../src/main/login-shell')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest } = await import('../../src/main/claude-cli-probe')
 const { spawnClaudeHeadless } = await import('../../src/main/claude-headless')
 const { reviewerEnv } = await import('../../src/main/providers/review-support')
@@ -90,6 +90,7 @@ afterAll(() => {
 beforeEach(() => {
   _resetClaudeCliProbeForTest()
   _resetClaudeLoginShellLookupForTest()
+  _resetKeptLoginShellPathForTest()
 })
 
 describe.skipIf(process.platform === 'win32')('a login shell on this machine', () => {
