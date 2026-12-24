@@ -188,6 +188,9 @@ function seed(root: string, codexPort: number): { project: string } {
   const realm = realmDirOf(root)
   fs.writeFileSync(path.join(realm, 'config.toml'), [
     '# update-keeps-sessions (#871): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
+    // Named: the CLI's own default model sends its tools another way, and the
+    // stand-in would not see the turn (run 51495856089).
+    'model = "gpt-5.5"',
     'model_provider = "uks"',
     'check_for_update_on_startup = false',
     '',
@@ -206,6 +209,10 @@ function seed(root: string, codexPort: number): { project: string } {
     '',
     '[analytics]',
     'enabled = false',
+    '',
+    // The offer of a newer model is marked as seen: it can come up after the composer is ready.
+    '[notice.model_migrations]',
+    '"gpt-5.5" = "gpt-6-sol"',
     '',
   ].join('\n'))
   codexSignIn(root, realm)
