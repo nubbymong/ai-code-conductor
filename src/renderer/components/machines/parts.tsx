@@ -6,10 +6,10 @@
 // Text from data (a machine's or a session's name, a version, a time, a
 // count) is marked `data-copy="data"`, and a reason's line `data-reason`
 // ("code": one of the shared table's lines; "data": text the app cannot know
-// in advance, held to one line with its whole text in the hover); a reason's
-// whole line is `data-reason-line`, one per section at most. The page's own
-// words are everything else (tests/unit/renderer/machines-words.test.tsx
-// walks them).
+// in advance, held to one line with its whole text in the hover, but for the
+// one that holds a setting's place, which wraps); a reason's whole line is
+// `data-reason-line`, one per section at most. The page's own words are
+// everything else (tests/unit/renderer/machines-words.test.tsx walks them).
 import React, { useEffect, useRef, useState } from 'react'
 import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { MACHINE_REASON_WORDS, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
@@ -323,11 +323,13 @@ export function FormRow({ label, labelTitle, htmlFor, input, testId, children }:
 }
 
 /** A reason's one line: a code's line, then the data after it, if any. The
- *  data is held to one line with an ellipsis, its whole text in the hover. */
-export function ReasonLine({ code, data, fallback, tone = 'muted', bare = false, testId }: {
+ *  data is held to one line with an ellipsis, its whole text in the hover,
+ *  unless it `wrap`s (a setting's place, read with no hover). */
+export function ReasonLine({ code, data, fallback, tone = 'muted', bare = false, wrap = false, testId }: {
   code?: MachineReasonCode | null
   /** The code's line alone, where its row's name already stands beside it. */
   bare?: boolean
+  wrap?: boolean
   data?: string | null
   /** Text with no code (main's sentence), drawn as data. */
   fallback?: string | null
@@ -342,7 +344,7 @@ export function ReasonLine({ code, data, fallback, tone = 'muted', bare = false,
   return (
     <span className="flex items-center gap-1.5 min-w-0 text-[12px] leading-5" style={{ color }} data-reason-line="" data-testid={testId}>
       {line !== null && <span className="shrink-0" data-reason="code">{line}</span>}
-      {shown !== '' && <span className="min-w-0 truncate" title={String(raw).replace(/\s+/g, ' ').trim()} data-reason="data">{shown}</span>}
+      {shown !== '' && <span className={wrap ? 'min-w-0 break-words py-0.5' : 'min-w-0 truncate'} title={String(raw).replace(/\s+/g, ' ').trim()} data-reason="data">{shown}</span>}
     </span>
   )
 }

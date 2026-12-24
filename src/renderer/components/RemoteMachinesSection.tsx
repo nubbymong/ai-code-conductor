@@ -61,15 +61,16 @@ export function needsCheckOf(m: Pick<RemoteMachineView, 'kind' | 'signIn' | 'las
   // The owner's word decides over the record: where it says the machine is out as something else, no setting is named.
   const reach = owner?.how === undefined || owner.how === m.lastCheck?.reach?.how ? m.lastCheck?.reach : undefined
   const place = reach ? refusalPlaceOf(m, reach.how, reach.missed) : ''
+  const wrap = place ? true : undefined
   const named = (rest: string): string => (place ? `${place}. ${rest}` : rest)
-  if (state === 'down' && seen) return place ? { data: named(lastCheckLine(seen)) } : { seen }
+  if (state === 'down' && seen) return place ? { data: named(lastCheckLine(seen)), wrap } : { seen }
   if (state !== 'check' && state !== 'down') return null
   // 2.1.3-beta.42 (REACH41 PR 7): a machine the owner stopped at Needs Check says the owner's own word for what it stopped at, not the
   // record's last Check's reason; an owner reading with no word of its own leaves the record's.
   const ownerWord = state === 'check' && owner?.state === 'needs-check' && owner.how !== undefined ? REACH_FINAL_WORDS[owner.how] : undefined
-  if (ownerWord) return { text: named(ownerWord) }
+  if (ownerWord) return { text: named(ownerWord), wrap }
   if (m.lastCheckCode) return { code: m.lastCheckCode, ...(m.lastCheckData ? { data: m.lastCheckData } : {}) }
-  return m.lastCheck?.detail ? { data: named(m.lastCheck.detail) } : { code: state === 'down' ? 'no-answer' : 'other-helper' }
+  return m.lastCheck?.detail ? { data: named(m.lastCheck.detail), wrap } : { code: state === 'down' ? 'no-answer' : 'other-helper' }
 }
 
 /** One other machine as its card draws it. */
