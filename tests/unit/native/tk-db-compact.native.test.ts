@@ -384,6 +384,60 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect(db.insertEvents([turn(500)])).toBe(1)
   })
 
+  it('a batch its cursor refuses takes its new texts back: the next turns do not take their ids', () => {
+    const db = tk()
+    compactAll(db)
+    const cursor = { path: 'F:/a.jsonl', size: undefined as never, mtime: T1, lastOffset: 10, lastIngestedAt: T1, scannedTo: 10 }
+    const first = { ...turn(0), dedupKey: 'c:first:1', sessionId: 'sess-first', model: 'model-first', priceModel: 'model-first' }
+    expect(() => db.insertEventsWithCursor([first], cursor)).toThrow()
+    expect(db.insertEvents([{ ...turn(0), dedupKey: 'c:second:1', sessionId: 'sess-second', model: 'model-second', priceModel: 'model-second' }])).toBe(1)
+    expect(db.insertEvents([first])).toBe(1)
+    expect(db.raw.prepare('SELECT sessionId, provider, model, priceModel FROM tk_events ORDER BY rowid').all()).toEqual(
+      ['second', 'first'].map((n) => ({ sessionId: `sess-${n}`, provider: 'claude', model: `model-${n}`, priceModel: `model-${n}` })))
+  })
+
+  it('a price name changed on the compact store is read back under its new name', () => {
+    const db = tk()
+    seed(db)
+    compactAll(db)
+    const of = () => db.raw.prepare("SELECT DISTINCT priceModel FROM tk_events WHERE model = 'claude-haiku-4-5-20251001'").all()
+    expect(of()).toEqual([{ priceModel: 'claude-haiku-4-5' }])
+    expect(db.rekeyPriceModels((model, stored) => (model === 'claude-haiku-4-5-20251001' && stored === 'claude-haiku-4-5' ? model : null))).toBe(1)
+    expect(of()).toEqual([{ priceModel: 'claude-haiku-4-5-20251001' }])
+  })
+
+  it.each([['a turn', 'DELETE FROM tk_turns WHERE rid = 5'], ['a key', 'DELETE FROM tk_turn_keys WHERE rid = 5']])('with %s missing from the copy at the switch it is refused, and the old rows stay whole', (_what, remove) => {
+    const db = tk()
+    seed(db)
+    const before = figures(db)
+    const beforeSums = sums(db)
+    // Every turn copied and the key table built: the next step is the switch.
+    for (let i = 0; i < 1000 && db.getMeta('compactBucket') !== '64'; i++) db.compactStep(ROOM, 7)
+    expect(shape(db)).toBe('table')
+    expect(db.raw.prepare(remove).run().changes).toBe(1)
+    expect(db.compactStep(ROOM, 7)).toMatchObject({ state: 'refused', finished: true })
+    expect(shape(db)).toBe('table')
+    expect(figures(db)).toEqual(before)
+    expect(sums(db)).toEqual(beforeSums)
+  })
+
+  it.each(['set aside', 'in the key table'])('with a wrong key %s it is refused, and the old rows stay whole', (where) => {
+    const db = tk()
+    seed(db)
+    if (where === 'set aside') db.compactStep(ROOM, 7)
+    else {
+      // The keys built: a row that changes behind the copy is copied straight into them.
+      for (let i = 0; i < 1000 && db.getMeta('compactBucket') !== '64'; i++) db.compactStep(ROOM, 7)
+      db.raw.prepare('UPDATE tk_events SET inTok = inTok + 1 WHERE rowid = 5').run()
+    }
+    const before = sums(db)
+    const table = where === 'set aside' ? 'tk_turn_keys_aside' : 'tk_turn_keys'
+    db.raw.exec(`CREATE TRIGGER spoil AFTER INSERT ON ${table} BEGIN UPDATE ${table} SET k = CAST(printf('%016d', NEW.rid) AS BLOB) WHERE rid = NEW.rid; END`)
+    expect(db.compactStep(ROOM, 7)).toMatchObject({ state: 'refused', finished: true })
+    expect(shape(db)).toBe('table')
+    expect(sums(db)).toEqual(before)
+  })
+
   it('a build from before it cannot open a compact store, and writes nothing', () => {
     const db = tk()
     seed(db)

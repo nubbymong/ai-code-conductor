@@ -13,7 +13,7 @@
  * nothing.
  */
 import { describe, it, expect } from 'vitest'
-import { openTkDb } from '../../../src/main/tokenomics/tk-db'
+import { describeBothShapes, openShaped as openTkDb } from './tk-store-shapes'
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 const A = 'claude:acct-a'
@@ -44,7 +44,7 @@ function seeded() {
 const sum = (rows: Array<{ costUsd: number | null }>): number => rows.reduce((a, r) => a + (r.costUsd ?? 0), 0)
 const tokens = (rows: Array<{ tokens: number }>): number => rows.reduce((a, r) => a + r.tokens, 0)
 
-describe('accounts left out of the Tokenomics figures (2.1.3-beta.4)', () => {
+describeBothShapes('accounts left out of the Tokenomics figures (2.1.3-beta.4)', () => {
   it('with none left out, every figure holds all four turns', () => {
     const db = seeded()
     const s = db.querySummary(PRICING, {})
@@ -129,7 +129,7 @@ describe('accounts left out of the Tokenomics figures (2.1.3-beta.4)', () => {
 // account. The totals go by each turn's account, and so do the list, the
 // detail and the session counts, and the Account filter goes by the account
 // the row is shown under.
-describe('a session resumed under another account, with an account left out (2.1.3-beta.4)', () => {
+describeBothShapes('a session resumed under another account, with an account left out (2.1.3-beta.4)', () => {
   const MOVED = 'sess-moved'
   /** One session with two turns under account A and then three under
    *  account B; beside it, a session of A alone and one of B alone. */
@@ -392,7 +392,7 @@ describe('a session resumed under another account, with an account left out (2.1
 
 // The figures of the last seven days and the seven before, and the models
 // with no price, are read with the same condition as the rest.
-describe('the seven-day figures and the unpriced models, with an account left out (2.1.3-beta.4)', () => {
+describeBothShapes('the seven-day figures and the unpriced models, with an account left out (2.1.3-beta.4)', () => {
   const DAY = 86_400_000
   /** Two days after the recent turns; the older ones are nine days before them. */
   const NOW = TS + 2 * DAY
@@ -435,7 +435,7 @@ describe('the seven-day figures and the unpriced models, with an account left ou
   })
 })
 
-describe('the progress reset behind Rescan (2.1.3-beta.4)', () => {
+describeBothShapes('the progress reset behind Rescan (2.1.3-beta.4)', () => {
   it('puts every file back to its start, keeps whose file it is, and deletes no row', () => {
     const db = seeded()
     const mark = `100:100:100:${'a'.repeat(32)}`
