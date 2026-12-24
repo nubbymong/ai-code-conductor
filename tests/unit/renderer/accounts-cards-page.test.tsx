@@ -1134,14 +1134,14 @@ describe('an account of an assistant this version does not have (2.1.3-beta.43)'
   it('is named with the sentence, and nothing else is drawn for it', async () => {
     const s = seed()
     await draw({ ...s, accounts: { ...s.accounts!, unavailable: [{ name: 'Workshop', assistant: 'futureai' }] } })
-    expect(all('accounts-unavailable').map((l) => l.textContent)).toEqual(['Workshop. This version of the app does not have futureai. Update the app to use this account.'])
+    expect(all('accounts-unknown-assistant').map((l) => l.textContent)).toEqual(['Workshop. This version of the app does not have futureai. Update the app to use this account.'])
     expect(cards().some((c) => (c.textContent ?? '').includes('Workshop'))).toBe(false)
   })
 
   it('when it is the only account: named, never said there are none, and Add account stays', async () => {
     const s = { ...emptySeed(), initialOpen: null }
     await draw({ ...s, accounts: { ...s.accounts!, unavailable: [{ name: 'Workshop', assistant: 'futureai' }] } })
-    expect(all('accounts-unavailable')).toHaveLength(1)
+    expect(all('accounts-unknown-assistant')).toHaveLength(1)
     expect(one('accounts-empty')).toBeNull()
     expect(all('accounts-add')).toHaveLength(1)
   })

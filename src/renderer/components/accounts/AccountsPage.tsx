@@ -493,7 +493,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             ))}
             {/* Accounts of an assistant this version does not have: named, never used (2.1.3-beta.43). */}
             {(snapshot?.unavailable ?? []).map((u, i) => (
-              <p key={i} className="text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-unavailable">
+              <p key={i} className="text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-unknown-assistant">
                 <span style={{ color: 'var(--text-primary)' }}>{u.name}</span>. {unavailableAssistantMessage(u.assistant, 'account')}
               </p>
             ))}
