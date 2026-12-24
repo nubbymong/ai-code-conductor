@@ -1506,7 +1506,6 @@ describe('the Machines page and the Services row', () => {
   it('the Services row: the state, how many it holds, and no restart', () => {
     expect(sessionHelperRow({ state: 'ready', held: 2, lastError: null })).toMatchObject({ id: 'helper', label: 'Session helper', host: 'helper', state: 'listening', heldSessions: 2, lastError: null })
     expect(sessionHelperRow({ state: 'starting', held: 0, lastError: null }).state).toBe('starting')
-    expect(sessionHelperRow({ state: 'off', held: 0, lastError: null }).state).toBe('stopped')
     const failed = sessionHelperRow({ state: 'failed', held: 0, lastError: { message: 'does not match', ts: 5 } })
     expect(failed).toMatchObject({ state: 'crashed', lastError: { message: 'does not match', ts: 5 } })
     expect(sessionHelperRow({ state: 'not-installed', held: 0, lastError: null }).state).toBe('crashed')

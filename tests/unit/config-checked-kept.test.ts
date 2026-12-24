@@ -283,13 +283,12 @@ describe('who asks for it', () => {
     'src/main/index.ts',
     'src/main/provider-accounts.ts',
     'src/main/providers/compose.ts',
-    'src/main/session-helper/app-wiring.ts',
     'src/main/tokenomics/tokenomics-service.ts',
     'src/main/ipc/upgrade-move-handlers.ts',
   ]
   const callsOf = (text: string): string[] => text.split('\n').filter((l) => /readConfigChecked(?:<[^(]*>)?\(\s*'settings'/.test(l))
 
-  it('every one of the nine calls of readConfigChecked(\'settings\', ...) in these files carries kept: true', () => {
+  it('every one of the eight calls of readConfigChecked(\'settings\', ...) in these files carries kept: true', () => {
     let total = 0
     for (const rel of KEPT_READERS) {
       const calls = callsOf(read(rel))
@@ -297,8 +296,9 @@ describe('who asks for it', () => {
       for (const line of calls) expect(line, `${rel}: ${line.trim()}`).toMatch(/kept:\s*true/)
       total += calls.length
     }
-    // Nine since 2.1.3-beta.43: index.ts reads the account names the app log writes (#849).
-    expect(total).toBe(9)
+    // Eight since 2.1.3-beta.44: the session helper reads no setting (nine from beta.43,
+    // when index.ts began to read the account names the app log writes, #849).
+    expect(total).toBe(8)
   })
 
   it('persist-latch and the read before a write must see the file: they never ask for the kept text', () => {
