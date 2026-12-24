@@ -8,10 +8,18 @@ import { join, resolve } from 'node:path'
  * earlier version meets Electron: a hidden page of its own on each store, the
  * engine's own reading and writing of each value, the key asked for first, and
  * only in the packaged app (the switch is not in the development program).
+ *
+ * The key store's stand-in answers for every system, and each test names the
+ * one it runs as, so it runs the same on every machine.
  */
 
 const dir = mkdtempSync(join(tmpdir(), 'aicc-store-wiring-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+const platform = process.platform
+const runOn = (name: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: name, configurable: true })
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true })
+  runOn(platform)
+})
 
 interface Page { partition: string | undefined; session: object; isDestroyed(): boolean; loadURL: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; debugger: { attach: ReturnType<typeof vi.fn>; detach: ReturnType<typeof vi.fn>; sendCommand: ReturnType<typeof vi.fn> } }
 const held = { name: 'sessionKey', value: 'made-up', domain: '.example.test', path: '/', expires: 4_000_000_000, httpOnly: true, secure: true, session: false }
@@ -21,6 +29,8 @@ const state = vi.hoisted(() => ({
   others: [] as unknown[],
   sent: [] as unknown[],
   key: true,
+  /** The mark on what the key store encrypts: v10 is the engine's own key, v11 a Linux key store's. */
+  tag: 'v10',
   signingIn: false,
   lines: [] as string[],
   data: '',
@@ -36,7 +46,10 @@ const sessionOf = (partition: string) => {
 
 vi.mock('electron', () => ({
   app: { get isPackaged() { return state.packaged }, getPath: () => state.data, once: (_event: string, fn: () => void) => { state.quit.push(fn) } },
-  safeStorage: { encryptStringAsync: vi.fn(async () => { if (!state.key) throw new Error('Encryption is not available'); return Buffer.from('x') }) },
+  safeStorage: {
+    encryptStringAsync: vi.fn(async () => { if (!state.key) throw new Error('Encryption is not available'); return Buffer.from(`${state.tag}cipher`) }),
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+  },
   session: { fromPartition: (p: string) => sessionOf(p), get defaultSession() { return sessionOf('') } },
   webContents: { getAllWebContents: () => [...(state.pages as Page[]).filter((p) => !p.close.mock.calls.length), ...state.others] },
   WebContentsView: class {
@@ -88,7 +101,8 @@ beforeEach(async () => {
   // A new run of the app: the door has not opened.
   vi.resetModules()
   ;({ startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring'))
-  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, signingIn: false, lines: [], quit: [] })
+  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], quit: [] })
+  runOn('win32')
   state.sessions.clear()
   seed()
   vi.useFakeTimers()
@@ -107,6 +121,14 @@ describe('the save of the stores, in the app', () => {
     const { session: _session, ...written } = held
     expect(state.sent).toContainEqual(['persist:account-a', 'Network.setCookie', written])
     expect(state.sessions.get('persist:account-a')!.cookies.flushStore).toHaveBeenCalled()
+    expect(record()).toEqual({ version: 1, done: ['', 'account-a'], complete: true })
+  })
+
+  it('saves the stores on Linux under a key store of its own', async () => {
+    runOn('linux')
+    state.tag = 'v11'
+    await start()
+    expect((state.pages as Page[]).map((p) => p.partition)).toEqual([undefined, 'persist:account-a'])
     expect(record()).toEqual({ version: 1, done: ['', 'account-a'], complete: true })
   })
 
