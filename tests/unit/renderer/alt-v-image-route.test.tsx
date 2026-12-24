@@ -41,6 +41,7 @@ const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHi
 const { DEFAULT_SHORTCUTS } = await import('../../../src/renderer/utils/shortcuts')
 const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { PASTE_SENTENCE, PASTE_NOTES } = await import('../../../src/shared/clipboard-paste')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 import type { PasteKeyResult } from '../../../src/shared/clipboard-paste'
 
@@ -123,7 +124,7 @@ describe('Alt+V with focus outside the terminal, a Claude Code or Codex session 
       answer = { outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] }
       usePasteHintStore.setState({ hints: {} })
       await altV([session('cl1')], 'cl1')
-      expect(usePasteHintStore.getState().hints.cl1, reason).toBe(PASTE_NOTES[reason])
+      expect(usePasteHintStore.getState().notices.cl1, reason).toMatchObject({ text: PICTURE_ROWS[reason].text, title: PASTE_NOTES[reason] })
       expect(h.writes, reason).toEqual([])
     }
     // Never the beta.20 fallback: no picture saved for a path, no path line.

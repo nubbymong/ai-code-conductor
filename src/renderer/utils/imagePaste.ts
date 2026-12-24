@@ -22,8 +22,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
 import { whenPromptSent } from './promptSent'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
-import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
-import { pictureRow } from '../../shared/picture-words'
+import { imagePasteKeyName, PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../shared/picture-words'
 import { TOAST_MS } from '../lib/tab-toast-words'
 import { PICTURE_NOTE_ORIGIN, pictureNoteAction } from '../lib/pictureToast'
 import type { Session } from '../stores/sessionStore'
@@ -72,25 +72,26 @@ const PROMPT_PICTURE_HINTS: ReadonlySet<PasteNotPastedReason> = new Set<PasteNot
 
 /**
  * 2.1.3-beta.31 (lane L7f; the owner's report of 2026-12-08):
- * the paste hint `note`, just shown for `sessionId`, goes as soon as the
+ * the paste hint whose notice is `key`, just shown for `sessionId`, goes as soon as the
  * session's prompt is sent: its main agent's UserPromptSubmit hook event (an
- * agent's, with an agent id, is not the user's prompt), while `note` is still
- * the hint shown. The watch ends when the hint goes, by its own timer or a
+ * agent's, with an agent id, is not the user's prompt), while that notice is still
+ * the one shown. The watch ends when it goes, by its own timer or a
  * newer hint. With the hooks switch off the listener hears nothing and the
  * hint keeps its few seconds, as before. The one-shot listener for the prompt is
  * utils/promptSent.ts (2.1.3-beta.40: shared with a tab's Conversation not
  * found toast).
  */
-export function clearHintWhenPromptSent(sessionId: string, note: string): void {
-  if (usePasteHintStore.getState().hints[sessionId] !== note) return
+export function clearHintWhenPromptSent(sessionId: string, key: number): void {
+  const up = (): boolean => usePasteHintStore.getState().notices[sessionId]?.key === key
+  if (!up()) return
   let stopFeed: (() => void) | null = null
-  const offHint = usePasteHintStore.subscribe((s) => { if (s.hints[sessionId] !== note) stop() })
+  const offHint = usePasteHintStore.subscribe(() => { if (!up()) stop() })
   function stop(): void {
     offHint()
     stopFeed?.()
   }
   stopFeed = whenPromptSent(sessionId, () => {
-    if (usePasteHintStore.getState().hints[sessionId] === note) usePasteHintStore.getState().clear(sessionId)
+    if (up()) usePasteHintStore.getState().clear(sessionId)
     offHint()
   })
   if (!stopFeed) offHint()
@@ -111,20 +112,21 @@ export function applyPasteResult(sessionId: string, result: PasteKeyResult, how:
     case 'pasted':
     case 'sent':
       return false
-    case 'not-pasted':
+    case 'not-pasted': {
       if (how.textChord && result.reason === 'no-picture') return true
-      {
-        // Lane MACP41: the rows a picture into a tab on another machine adds are read by their code, in the
-        // toast's own words, with the sentence as the hover; every other reason is shown by its sentence.
-        const row = pictureRow(result.reason)
-        // Stage 9: a cause the machine's page can mend has Open Machines in place of a hint that says what to do in the tab.
-        const action = pictureNoteAction(sessionId, result.reason)
-        const offer = action ? { action, origin: PICTURE_NOTE_ORIGIN } : undefined
-        if (row) usePasteHintStore.getState().notify(sessionId, { text: row.text, ...(offer ?? { hint: [row.hint] }), title: result.note, tone: 'info', ms: TOAST_MS.paste })
-        else usePasteHintStore.getState().show(sessionId, result.note)
-      }
-      if (PROMPT_PICTURE_HINTS.has(result.reason)) clearHintWhenPromptSent(sessionId, result.note)
+      // Lane MACP43: the words are the row of the reason's code (shared/picture-words.ts), the key named as this
+      // computer names it, and the sentence is the hover.
+      const row = PICTURE_ROWS[result.reason]
+      const hint = row.hint?.map((p) => (typeof p !== 'string' && 'pasteKey' in p ? { kbd: imagePasteKeyName(window.electronPlatform) } : p))
+      // Stage 9: a cause the machine's page can mend has Open Machines in place of a hint that says what to do in the tab.
+      const action = pictureNoteAction(sessionId, result.reason)
+      usePasteHintStore.getState().notify(sessionId, {
+        text: row.text, ...(action ? { action, origin: PICTURE_NOTE_ORIGIN } : { hint }), title: result.note, tone: 'info', ms: TOAST_MS.paste,
+      })
+      // Its key is the notice on show's: a picture's answer neither queues nor waits behind another.
+      if (PROMPT_PICTURE_HINTS.has(result.reason)) clearHintWhenPromptSent(sessionId, usePasteHintStore.getState().notices[sessionId].key)
       return false
+    }
   }
 }
 

@@ -11,6 +11,7 @@
  * as a failing vector.
  */
 import { createHash } from 'crypto'
+import { PASTE_PICTURE_MAX } from '../../shared/picture-words'
 
 /** Which family of rules applies: the Windows pipe, or the Unix socket. */
 export type HelperOs = 'windows' | 'unix'
@@ -408,8 +409,8 @@ export const PASTE_CHANNEL = 2
 /** A picture's name: `paste-<n>.png` or `paste-<n>.jpg`, `<n>` 1 to 9
  *  decimal digits with no leading zero. No other name goes into `paste/`. */
 export const PASTE_NAME_RE = /^paste-[1-9][0-9]{0,8}\.(?:png|jpg)$/
-/** The most one picture may be: 20 MiB. */
-export const PASTE_PICTURE_MAX = 20 * 1024 * 1024
+/** The most one picture may be: 20 MiB (the constant is the words' table's too). */
+export { PASTE_PICTURE_MAX }
 /** The most a session's `paste/` may hold with a new picture: 100 MiB. */
 export const PASTE_SESSION_MAX = 100 * 1024 * 1024
 /** The holder ends an upload with no chunk in this time (`timeout`, its

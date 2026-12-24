@@ -4140,6 +4140,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   /** Lane MACP41 (stage 6): the tab's CLI reads the clipboard itself (Codex) through a socket its holder, kept from
    *  before, made for it, which serves a PNG only; no JPEG is sent there. */
   get pasteByPngOnly(): boolean { return this.driver.pngOnly }
+  /** The holder is from before the update and takes no picture: a new start of the tab gives it one. */
+  get pasteOldHolder(): boolean { return !this.driver.pictureReady && this.driver.pictureWhy === PICTURE_OLD_HOLDER }
   /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
    *  otherwise. */
   get pasteNotAvailable(): string | undefined {

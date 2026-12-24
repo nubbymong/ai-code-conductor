@@ -27,7 +27,8 @@ import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extr
 import { claudeExtraArgsMarks, claudeTabArgMarks, BYPASS_IN_CYCLE_WARNING } from '../../../src/shared/extra-args-marks'
 import { readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 import { PROGRAM_COPY_GESTURE_MS, PROGRAM_COPY_MAX_BYTES } from '../../../src/shared/program-clipboard'
-import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
+import { HELPER_CODEX_NO_PLACEHOLDER_NOTE } from '../../../src/main/paste/helper-route'
 import { PARTNER_NOT_TYPED } from '../../../src/renderer/lib/tab-toast-words'
 import { DEV_CHANNELS_WARNING } from './claude-screens'
 
@@ -3384,7 +3385,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).not.toContain('takes no picture yet')
     // Lane MACP41, stage 6 fix (review MINOR): a holder of this build gives a Codex session the route's one line, not the Codex line about a command reading the clipboard; the entry says what the hint says, keeps the cause, and scopes the 10-second sentence to a session kept from beta.25 to beta.41.
     const codex = issue('Image paste (preview): in a Codex session on a Linux machine, a paste says the session did not show the picture and to press Alt+V in the session')!
-    expect(HELPER_NO_PLACEHOLDER_NOTE).toContain('the session did not show it. Press Alt+V in the session')
+    expect(PICTURE_ROWS['no-placeholder'].noteThere).toContain('the session did not show it. Press Alt+V in the session')
     expect(HELPER_CODEX_NO_PLACEHOLDER_NOTE).toContain('Codex did not show it within 10 seconds')
     expect(HELPER_CODEX_NO_PLACEHOLDER_NOTE).toContain('ommand Codex is running may be reading its clipboard')
     expect(codex).toContain('the commands Codex runs can read the picture as Codex does, and the session\'s socket serves one reader at a time')

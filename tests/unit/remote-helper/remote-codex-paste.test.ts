@@ -38,8 +38,9 @@ import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-laun
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, _resetCodexScreensForTest } from '../../../src/main/providers/codex/session-screen'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { PICTURE_OLD_HOLDER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
-import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_PLACEHOLDER_NOTE, HELPER_NO_READER_NOTES, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
+import { HELPER_CODEX_NO_PLACEHOLDER_NOTE, HELPER_NO_READER_NOTES, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import { PASTE_SENTENCE } from '../../../src/shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
@@ -261,7 +262,7 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     expect(launchOf(holder)).not.toHaveProperty('wayland')
     expect(launchOf(holder)).not.toHaveProperty('pictures')
     const answer = await route(PNG).paste(id, { press: { ...press.press, sessionId: id } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
     expect(holder.pictures).toEqual([])
     expect(holder.input).toEqual([])
     pty.kill()
@@ -315,7 +316,7 @@ describe('a Codex tab on a Linux machine reads its pictures from the session\'s 
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB, ...CODEX }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     const answer = await route(PNG, 600).paste(id, { press: { ...press.press, sessionId: id } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_NO_PLACEHOLDER_NOTE })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: PICTURE_ROWS['no-placeholder'].noteThere })
     expect(holder.pictures).toHaveLength(1)
     expect(holder.input.map((b) => b.toString('utf8'))).toEqual([CTRL_V])
     expect(codex.submitted).toEqual([])
@@ -434,7 +435,7 @@ describe('an attach to a session kept for a Codex tab reads nothing: the holder\
     const { holder, second } = await keptAttach('codex-paste-kept-none', BEFORE)
     holder.input.length = 0
     const answer = await route(PNG).paste('codex-paste-kept-none', { press: { ...press.press, sessionId: 'codex-paste-kept-none' } })
-    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
+    expect(answer).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: `Image paste is not available in this tab: ${PICTURE_OLD_HOLDER}.` })
     expect(holder.pictures).toHaveLength(0)
     expect(holder.input).toEqual([])
     second.kill()
@@ -592,7 +593,7 @@ describe('a Codex tab on a Windows machine reads its pictures from that machine\
     expect(tab.standIn).toBe(false)
     expect(tab.notAvailable).toBe(notAvailable)
     const { r, typed } = winRoute(PNG)
-    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: notAvailable })
+    expect(await r.paste(id, { press: { ...press.press, sessionId: id } })).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: notAvailable })
     expect(holder.pictures).toEqual([])
     expect(typed).toEqual([])
     pty.kill()

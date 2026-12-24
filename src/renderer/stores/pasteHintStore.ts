@@ -78,8 +78,7 @@ export interface TabNotice {
 export type TabNoticeInput = Omit<TabNotice, 'key'>
 
 interface PasteHintState {
-  /** Each tab's notice on show, by its text (what a caller that checks its
-   *  note is still up reads: utils/imagePaste.ts clearHintWhenPromptSent). */
+  /** Each tab's notice on show, by its text. */
   hints: Record<string, string>
   /** Each tab's notice on show. */
   notices: Record<string, TabNotice>

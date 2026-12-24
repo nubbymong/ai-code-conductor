@@ -19,9 +19,15 @@ import { HolderError } from '../../../src/main/session-helper/connection'
 import type { PictureKey } from '../../../src/main/session-helper/picture-press'
 import { PICTURE_NO_READER_WHYS } from '../../../src/main/session-helper/protocol'
 import {
-  HELPER_NOT_CONNECTED_NOTE, HELPER_NOT_SENT_NOTE, HELPER_NO_KEY_NOTE, HELPER_NO_READER_NOTES, HELPER_TOO_LARGE_NOTE, MACHINE_BUSY_RETRY_MS, MACHINE_BUSY_WAIT_MS,
+  HELPER_NO_READER_NOTES, MACHINE_BUSY_RETRY_MS, MACHINE_BUSY_WAIT_MS,
   helperPasteRoute, type HelperRouteDeps, type HelperTabPaste,
 } from '../../../src/main/paste/helper-route'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
+// The sentences of a tab on another machine (the table's).
+const HELPER_TOO_LARGE_NOTE = PICTURE_ROWS['too-large-to-send'].note
+const HELPER_NOT_CONNECTED_NOTE = PICTURE_ROWS['not-connected'].note
+const HELPER_NOT_SENT_NOTE = PICTURE_ROWS['not-written'].noteThere!
+const HELPER_NO_KEY_NOTE = PICTURE_ROWS['no-key'].noteThere!
 import { PASTE_NOTES, notPasted } from '../../../src/shared/clipboard-paste'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
@@ -112,7 +118,7 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
 
   it('any other refusal during the wait answers at once', async () => {
     putErrors = [busy(), busy(), new HolderError('not-connected', 'x')]
-    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_CONNECTED_NOTE })
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-connected', note: HELPER_NOT_CONNECTED_NOTE })
     expect(puts).toBe(3)
     expect(doorCalls).toEqual([])
   })
@@ -132,7 +138,7 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
   it('busy, then "not connected", with the tab still there: "not connected, try again" as before', async () => {
     putErrors = [busy(), new HolderError('not-connected', 'x')]
     const route = helperPasteRoute({ ...deps(), tab: () => tab })
-    expect(await route.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_CONNECTED_NOTE })
+    expect(await route.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'not-connected', note: HELPER_NOT_CONNECTED_NOTE })
   })
 })
 
@@ -169,7 +175,7 @@ describe('the closed answers of the holder, each its own row, none with the hold
     const big = Buffer.alloc(20 * 1024 * 1024 + 1, 1)
     const r = helperPasteRoute({ ...deps(), readPicture: async () => picture(big, JPG) })
     putErrors = [new HolderError('wrong-type', 'x')]
-    expect(await r.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: HELPER_TOO_LARGE_NOTE })
+    expect(await r.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'too-large-to-send', note: HELPER_TOO_LARGE_NOTE })
   })
 })
 
@@ -222,7 +228,7 @@ describe('the key goes through the press, and the turn ends as the design says',
   it('the door says the link changed before the key: "Not pasted: not connected"', async () => {
     doorAnswer = { outcome: 'not-connected' }
     held = fakePress(false)
-    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_CONNECTED_NOTE })
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-connected', note: HELPER_NOT_CONNECTED_NOTE })
   })
 
   it('a tab whose put gives no press (an older package of the app, a test): the same route, nothing to settle', async () => {

@@ -36,8 +36,9 @@ import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, remoteHelperPty, remoteTabPaste, remoteTabScreen, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { PICTURE_OLD_HOLDER, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
-import { HELPER_NOT_SENT_NOTE, helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
+import { helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import { PASTE_SENTENCE } from '../../../src/shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
@@ -232,8 +233,8 @@ describe('a Claude Code tab on a Windows machine takes pictures through the one 
     expect(tab.standIn).toBe(false)
     expect(tab.notAvailable).toBe(NOT_AVAILABLE)
     const { r, typed } = route(PNG)
-    expect(await r.paste(id, press(id))).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: NOT_AVAILABLE })
-    expect(await r.paste(id, { snap: { picture: picture(PNG) as unknown as NativeImage, sentence: 'Look at this.' } })).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: NOT_AVAILABLE })
+    expect(await r.paste(id, press(id))).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: NOT_AVAILABLE })
+    expect(await r.paste(id, { snap: { picture: picture(PNG) as unknown as NativeImage, sentence: 'Look at this.' } })).toEqual({ outcome: 'not-pasted', reason: 'old-holder', note: NOT_AVAILABLE })
     expect(holder.pictures).toEqual([])
     expect(holder.requests.filter((m) => m.t === 'file.put' || m.t === 'file.done')).toEqual([])
     expect(typed).toEqual([])
@@ -253,7 +254,7 @@ describe('a Claude Code tab on a Windows machine takes pictures through the one 
     const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
     await until('the launch', () => holder.launch !== null && holder.attached !== null)
     const { r, typed } = route(PNG)
-    expect(await r.paste(id, press(id))).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_SENT_NOTE })
+    expect(await r.paste(id, press(id))).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PICTURE_ROWS['not-written'].noteThere })
     expect(typed).toEqual([])
     expect(logs.join('\n')).toContain('the picture was not sent to the tab\'s machine (io)')
     expect(logs.join('\n')).not.toContain('io-clipboard')

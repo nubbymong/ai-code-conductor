@@ -50,6 +50,14 @@ vi.mock('../../../src/main/session-input', () => ({ pasteFromClipboard: vi.fn(),
 vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined }))
 
 const route = await import('../../../src/main/paste/helper-route')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
+// The sentences of a tab on another machine (the table's).
+const HELPER_TOO_LARGE_NOTE = PICTURE_ROWS['too-large-to-send'].note
+const HELPER_NOT_CONNECTED_NOTE = PICTURE_ROWS['not-connected'].note
+const HELPER_NOT_SENT_NOTE = PICTURE_ROWS['not-written'].noteThere!
+const HELPER_NO_PLACEHOLDER_NOTE = PICTURE_ROWS['no-placeholder'].noteThere!
+const HELPER_NO_KEY_NOTE = PICTURE_ROWS['no-key'].noteThere!
+const HELPER_BUSY_NOTE = PICTURE_ROWS.busy.noteThere!
 const paste = await import('../../../src/main/paste')
 const { PASTE_SENTENCE, PASTE_NOTES, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE } = await import('../../../src/shared/clipboard-paste')
 const { HolderError } = await import('../../../src/main/session-helper/connection')
@@ -165,16 +173,16 @@ describe('Alt+V and Ctrl+V in a helper tab: the picture by file.put, then the ke
 
   it('a binding the app cannot send: the picture is sent, no key is typed, and the hint asks for Claude Code\'s own key', async () => {
     tab!.key = { bytes: null, chord: 'ctrl+x ctrl+v', why: 'unexpressible' }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-key', note: route.HELPER_NO_KEY_NOTE })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-key', note: HELPER_NO_KEY_NOTE })
     expect(puts).toHaveLength(1)
     expect(door).toEqual([])
   })
 
   it('the door\'s answers: no placeholder in the wait, busy, the sentence not sent, the session gone', async () => {
     const cases = [
-      ['no-placeholder', 'no-placeholder', route.HELPER_NO_PLACEHOLDER_NOTE],
-      ['busy', 'busy', route.HELPER_BUSY_NOTE],
-      ['refused-key', 'no-key', route.HELPER_NO_KEY_NOTE],
+      ['no-placeholder', 'no-placeholder', HELPER_NO_PLACEHOLDER_NOTE],
+      ['busy', 'busy', HELPER_BUSY_NOTE],
+      ['refused-key', 'no-key', HELPER_NO_KEY_NOTE],
       ['sentence-not-sent', 'sentence-not-sent', PASTE_NOTES['sentence-not-sent']],
       ['prompt-on-screen', 'prompt-on-screen', PASTE_NOTES['prompt-on-screen']],
       ['session-gone', 'session-gone', PASTE_NOTES['session-gone']],
@@ -186,12 +194,12 @@ describe('Alt+V and Ctrl+V in a helper tab: the picture by file.put, then the ke
   })
 
   it('a hint after a picture was sent, or not sent, never says it is on this computer\'s clipboard (after Alt+V of a copied file it is not)', () => {
-    for (const note of [route.HELPER_NO_PLACEHOLDER_NOTE, route.HELPER_NO_KEY_NOTE, route.HELPER_BUSY_NOTE, route.HELPER_NOT_CONNECTED_NOTE, route.HELPER_NOT_SENT_NOTE, route.HELPER_TOO_LARGE_NOTE]) {
+    for (const note of [HELPER_NO_PLACEHOLDER_NOTE, HELPER_NO_KEY_NOTE, HELPER_BUSY_NOTE, HELPER_NOT_CONNECTED_NOTE, HELPER_NOT_SENT_NOTE, HELPER_TOO_LARGE_NOTE]) {
       expect(note).not.toMatch(/on the clipboard/)
       expect(note).not.toMatch(/\u2014/)
     }
-    expect(route.HELPER_NO_PLACEHOLDER_NOTE).toMatch(/session's machine/)
-    expect(route.HELPER_NO_KEY_NOTE).toMatch(/session's machine/)
+    expect(HELPER_NO_PLACEHOLDER_NOTE).toMatch(/session's machine/)
+    expect(HELPER_NO_KEY_NOTE).toMatch(/session's machine/)
   })
 })
 
@@ -283,26 +291,26 @@ describe('the picture to the machine: its size and file.put\'s refusals', () => 
     expect(await press('image', false)).toEqual({ outcome: 'sent' })
     expect(puts).toEqual([{ bytes: JPG, kind: 'jpg' }])
     onClipboard = picture(big, Buffer.alloc(PASTE_PICTURE_MAX + 1, 2))
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: route.HELPER_TOO_LARGE_NOTE })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large-to-send', note: HELPER_TOO_LARGE_NOTE })
     expect(puts).toHaveLength(1)
     expect(door).toHaveLength(1)
   })
 
   it('each refusal (but the machine\'s turn taken, which waits: paste-helper-route-picture.test.ts) its own hint, nothing typed after it', async () => {
     const cases: Array<[string, { reason: string; note: string }]> = [
-      ['not-connected', { reason: 'not-written', note: route.HELPER_NOT_CONNECTED_NOTE }],
+      ['not-connected', { reason: 'not-connected', note: HELPER_NOT_CONNECTED_NOTE }],
       ['unknown-type', { reason: 'not-available', note: PASTE_NOTES['not-available'] }],
-      ['too-large', { reason: 'too-large', note: route.HELPER_TOO_LARGE_NOTE }],
+      ['too-large', { reason: 'too-large-to-send', note: HELPER_TOO_LARGE_NOTE }],
       // `busy` at put is the machine's turn taken: asked again for 10 s, then said (paste-helper-route-picture.test.ts).
-      ['io', { reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE }],
-      ['timeout', { reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE }],
+      ['io', { reason: 'not-written', note: HELPER_NOT_SENT_NOTE }],
+      ['timeout', { reason: 'not-written', note: HELPER_NOT_SENT_NOTE }],
     ]
     for (const [code, want] of cases) {
       putError = new HolderError(code, 'refused')
       expect(await press('image', false), code).toEqual({ outcome: 'not-pasted', ...want })
     }
     putError = new Error('anything else')
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: route.HELPER_NOT_SENT_NOTE })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_SENT_NOTE })
     expect(door).toEqual([])
   })
 
@@ -388,7 +396,7 @@ describe('a helper tab served by a kept holder\'s data-control socket (Codex; a 
   it('a picture whose PNG is over the cap is too large there: no JPEG is sent (the socket serves a PNG only), nothing typed', async () => {
     tab = { ...tab!, pngOnly: true }
     onClipboard = picture(Buffer.alloc(PASTE_PICTURE_MAX + 1, 1), JPG)
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: route.HELPER_TOO_LARGE_NOTE })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large-to-send', note: HELPER_TOO_LARGE_NOTE })
     expect(puts).toEqual([])
     expect(door).toEqual([])
     // One within the cap goes as its PNG, as any tab's.
@@ -403,7 +411,7 @@ describe('a helper tab served by a kept holder\'s data-control socket (Codex; a 
     expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_CODEX_NO_PLACEHOLDER_NOTE })
     expect(route.HELPER_CODEX_NO_PLACEHOLDER_NOTE).toBe('The picture was sent to the session\'s machine, but Codex did not show it within 10 seconds, so nothing more was typed. A command Codex is running may be reading its clipboard there: press Alt+V again once it finishes.')
     tab = { ...tab!, pngOnly: false }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_NO_PLACEHOLDER_NOTE })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: HELPER_NO_PLACEHOLDER_NOTE })
   })
 
   it('a paste the door cannot tell of: nothing said, on the data-control tab as on any other (#880)', async () => {

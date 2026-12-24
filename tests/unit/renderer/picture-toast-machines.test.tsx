@@ -195,7 +195,7 @@ describe('no button on an outcome no row on a machine\'s page can mend', () => {
 
   it('an earlier version\'s holder says start the tab again and offers nothing', async () => {
     await open('tab-a')
-    await answer('tab-a', 'not-available', 'Image paste is not available in this tab: the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it.')
+    await answer('tab-a', 'old-holder', 'Image paste is not available in this tab: the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it.')
     expect(visible($('tab-toast-row'))).toContain('restart tab')
     expect(action()).toBeNull()
   })
