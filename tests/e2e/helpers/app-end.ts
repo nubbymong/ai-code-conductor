@@ -322,17 +322,19 @@ export function listRunningNow(limitMs: number = PROCESS_READ_LIMIT_MS): Running
 
 const when = (at: number): string => (at > 0 ? new Date(at).toISOString() : 'at a time not known')
 
+/** One process still running, as a line of a reading. */
+const survivorRow = (how: string, scrub: (text: string) => string) => (r: Running): string =>
+  `[app-end]   ${how}: ${scrub(r.name) || '?'} pid ${r.pid}, parent ${r.ppid}, started ${when(r.at)}: ${scrub(r.args).slice(0, COMMAND_MAX) || '(no command line)'}`
+
 /** The lines a held output is printed as. */
 export function survivorLines(s: Survivors, exited: string, waitedMs: number, scrub: (text: string) => string): string[] {
-  const row = (how: string) => (r: Running): string =>
-    `[app-end]   ${how}: ${scrub(r.name) || '?'} pid ${r.pid}, parent ${r.ppid}, started ${when(r.at)}: ${scrub(r.args).slice(0, COMMAND_MAX) || '(no command line)'}`
   const named = s.others.slice(0, OTHERS_MAX).map((r) => `${scrub(r.name) || '?'} ${r.pid}`)
   if (s.others.length > OTHERS_MAX) named.push(`and ${s.others.length - OTHERS_MAX} more`)
   return [
     `[app-end] the app's output is still held ${(waitedMs / 1000).toFixed(1)} s after its processes were ended; its own process ${exited}`,
     ...(s.under.length + s.parentGone.length === 0 ? ['[app-end]   no process under the app, and none whose parent is gone, is still running'] : []),
-    ...s.under.map(row('under the app')),
-    ...s.parentGone.map(row('its parent is gone')),
+    ...s.under.map(survivorRow('under the app', scrub)),
+    ...s.parentGone.map(survivorRow('its parent is gone', scrub)),
     ...(named.length > 0 ? [`[app-end]   others started since the app was: ${named.join(', ')}`] : []),
   ]
 }
@@ -392,4 +394,56 @@ export async function readAppEnd(end: AppEnd): Promise<boolean> {
     else end.say(`${held}; the process list could not be read (after ${took} ms): ${end.scrub(e instanceof Error ? e.message : String(e)).slice(0, COMMAND_MAX)}`)
   }
   return false
+}
+
+/**
+ * How long an app that was ended hard (its tree killed, no quit) may take to be gone (2.1.3-beta.43, SWEP43). The kill returns before the
+ * processes are gone and their files released (Snap e2e, CI run 51605363158: the restore spec's next write of the saved sessions answered EBUSY).
+ */
+export const GONE_WAIT_MS = 10_000
+const GONE_POLL_MS = 100
+
+export interface HardEnd {
+  child: EndedChild
+  /** watchClose(child), made before the kill. */
+  watch: { wait(limitMs: number): Promise<boolean> }
+  /** What the kill reached and is waited for: each process the tree kill named (Windows), the app's process group as a negated id (Linux and macOS). */
+  reached: readonly number[]
+  /** Whether that process, or any of that group, is still there. */
+  alive: (id: number) => boolean
+  /** When the app started, or a moment before. */
+  since: number
+  scrub: (text: string) => string
+  /** This test process, which taskkill names as the app's parent. */
+  self?: number
+  list?: (limitMs: number) => Promise<Running[]>
+}
+
+/**
+ * Wait until an app that was ended hard is gone: its `close` has come (it has exited and nothing holds its output) and nothing the kill reached
+ * is still there, so a spec can write the app's own files next. Throws, naming what still runs, when that is not so within GONE_WAIT_MS. It
+ * ends nothing.
+ */
+export async function waitAppGone(end: HardEnd): Promise<void> {
+  const self = end.self ?? process.pid
+  const began = Date.now()
+  const there = (): number[] => end.reached.filter((id) => id !== self && end.alive(id))
+  const closed = await end.watch.wait(GONE_WAIT_MS)
+  let still = there()
+  while (still.length > 0 && Date.now() - began < GONE_WAIT_MS) {
+    await new Promise((done) => setTimeout(done, GONE_POLL_MS))
+    still = there()
+  }
+  if (closed && still.length === 0) return
+  const { child } = end
+  const exited = hasExited(child) ? `has exited (code ${child.exitCode ?? 'none'}, signal ${child.signalCode ?? 'none'})` : 'has NOT exited'
+  const lines = [`[app-end] the app is not gone ${GONE_WAIT_MS / 1000} s after it was ended: its own process ${exited}${closed ? '' : ', its output is still held'}; still there of what the end reached: ${still.join(', ') || 'nothing'}`]
+  try {
+    const rows = await (end.list ?? listRunning)(END_LIST_LIMIT_MS)
+    const s = survivors(rows, { appPid: child.pid ?? 0, ended: still.filter((id) => id > 0), since: end.since, self, orphans: process.platform === 'win32' ? undefined : 1 })
+    lines.push(...s.under.map(survivorRow('under the app', end.scrub)), ...s.parentGone.map(survivorRow('its parent is gone', end.scrub)))
+  } catch (e) {
+    lines.push(`[app-end]   the process list could not be read: ${end.scrub(e instanceof Error ? e.message : String(e)).slice(0, COMMAND_MAX)}`)
+  }
+  throw new Error(lines.join('\n'))
 }
