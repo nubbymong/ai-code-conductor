@@ -562,17 +562,6 @@ export interface RemoteRunFacts {
   readonly rights?: RunRightsReport
 }
 
-/** A provider's launch of a session on another machine through the session
- *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
- *  tab's provider id through the registry and keeps ssh, the upload, routing,
- *  frames, the login shell's `-il` wrapper, the host account's variables,
- *  LANG, TERM and the terminal's light or dark scheme; it names no flag or
- *  variable of a CLI. Both steps are pure: they read and write nothing.
- *  Core asks for the launch twice: once before anything is read on the host
- *  (`reads` all null), to check the start, then with the reads; the
- *  program, its arguments and its variables do not change with what was
- *  read (a launch whose program, arguments or variables differ is refused),
- *  only the files and keep-lists may. */
 /** 2.1.3-beta.43 (PARI42 PR 9, scope 5.6 and 5.8): the one run by which a machine renews the saved copy of its limits: the
  *  session's own program, sign-in folder and variables, with fixed arguments. The session helper is given it in the launch and runs
  *  it itself, with no argument from any later message and no output kept. */
@@ -589,6 +578,17 @@ export interface RemoteLimitsReading {
   paused?(): Promise<boolean>
 }
 
+/** A provider's launch of a session on another machine through the session
+ *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
+ *  tab's provider id through the registry and keeps ssh, the upload, routing,
+ *  frames, the login shell's `-il` wrapper, the host account's variables,
+ *  LANG, TERM and the terminal's light or dark scheme; it names no flag or
+ *  variable of a CLI. Both steps are pure: they read and write nothing.
+ *  Core asks for the launch twice: once before anything is read on the host
+ *  (`reads` all null), to check the start, then with the reads; the
+ *  program, its arguments and its variables do not change with what was
+ *  read (a launch whose program, arguments or variables differ is refused),
+ *  only the files and keep-lists may. */
 export interface ProviderRemoteLaunch {
   /** The host files the launch needs read first, in order; none: nothing is read. */
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
