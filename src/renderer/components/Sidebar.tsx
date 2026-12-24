@@ -1493,6 +1493,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           <div className="flex gap-1 px-1 py-1">
             <input
               ref={newGroupInputRef}
+              data-testid="new-group-name"
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
               onBlur={() => { if (!newGroupName.trim()) { setShowNewGroupInput(false); setNewGroupName('') } }}
@@ -1505,6 +1506,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             />
             <button
               onClick={handleCreateGroup}
+              data-testid="new-group-ok"
               className="px-2 py-0.5 rounded text-xs bg-blue text-crust font-medium hover:bg-blue/90 shrink-0"
             >
               OK

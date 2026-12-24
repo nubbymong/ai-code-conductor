@@ -220,7 +220,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/sidebar/sidebarMenus.tsx': 2,
     'src/renderer/components/sidebar/SidebarNav.tsx': 2,
     'src/renderer/components/sidebar/SidebarSearch.tsx': 2,
-    'src/renderer/components/Sidebar.tsx': 17,
+    'src/renderer/components/Sidebar.tsx': 15,
     'src/renderer/components/StageEmptyState.tsx': 3,
     'src/renderer/components/statuses/ProviderCap.tsx': 2,
     'src/renderer/components/statuses/StatusesButton.tsx': 1,
