@@ -78,14 +78,14 @@ const press = (value: string) => {
  *  effort levels. #844: less Sonnet 4.5, which is retired and no longer
  *  offered. */
 const TODAY_SENT: ReadonlyArray<readonly [string, string]> = [
-  ['opus', '/model opus\n'], ['opus[1m]', '/model opus[1m]\n'], ['fable', '/model fable\n'], ['sonnet', '/model sonnet\n'], ['haiku', '/model haiku\n'],
-  ['claude-opus-5-6', '/model claude-opus-5-6\n'], ['claude-opus-5-5', '/model claude-opus-5-5\n'], ['claude-opus-5', '/model claude-opus-5\n'], ['claude-opus-4-8-fast', '/model claude-opus-4-8-fast\n'],
-  ['claude-opus-4-8', '/model claude-opus-4-8\n'], ['claude-opus-4-7', '/model claude-opus-4-7\n'], ['claude-opus-4-6', '/model claude-opus-4-6\n'],
-  ['claude-opus-4-5', '/model claude-opus-4-5\n'],
-  ['claude-fable-5-2', '/model claude-fable-5-2\n'], ['claude-fable-5-1', '/model claude-fable-5-1\n'], ['claude-fable-5', '/model claude-fable-5\n'],
-  ['claude-sonnet-5-6', '/model claude-sonnet-5-6\n'], ['claude-sonnet-5-5', '/model claude-sonnet-5-5\n'], ['claude-sonnet-5', '/model claude-sonnet-5\n'], ['claude-sonnet-4-6', '/model claude-sonnet-4-6\n'],
-  ['claude-haiku-5-5', '/model claude-haiku-5-5\n'], ['claude-haiku-4-5', '/model claude-haiku-4-5\n'],
-  ['low', '/effort low\n'], ['medium', '/effort medium\n'], ['high', '/effort high\n'], ['xhigh', '/effort xhigh\n'], ['max', '/effort max\n'], ['ultracode', '/effort ultracode\n'],
+  ['opus', '/model opus'], ['opus[1m]', '/model opus[1m]'], ['fable', '/model fable'], ['sonnet', '/model sonnet'], ['haiku', '/model haiku'],
+  ['claude-opus-5-6', '/model claude-opus-5-6'], ['claude-opus-5-5', '/model claude-opus-5-5'], ['claude-opus-5', '/model claude-opus-5'], ['claude-opus-4-8-fast', '/model claude-opus-4-8-fast'],
+  ['claude-opus-4-8', '/model claude-opus-4-8'], ['claude-opus-4-7', '/model claude-opus-4-7'], ['claude-opus-4-6', '/model claude-opus-4-6'],
+  ['claude-opus-4-5', '/model claude-opus-4-5'],
+  ['claude-fable-5-2', '/model claude-fable-5-2'], ['claude-fable-5-1', '/model claude-fable-5-1'], ['claude-fable-5', '/model claude-fable-5'],
+  ['claude-sonnet-5-6', '/model claude-sonnet-5-6'], ['claude-sonnet-5-5', '/model claude-sonnet-5-5'], ['claude-sonnet-5', '/model claude-sonnet-5'], ['claude-sonnet-4-6', '/model claude-sonnet-4-6'],
+  ['claude-haiku-5-5', '/model claude-haiku-5-5'], ['claude-haiku-4-5', '/model claude-haiku-4-5'],
+  ['low', '/effort low'], ['medium', '/effort medium'], ['high', '/effort high'], ['xhigh', '/effort xhigh'], ['max', '/effort max'], ['ultracode', '/effort ultracode'],
 ]
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
 
@@ -143,7 +143,7 @@ describe('Claude Code on the Model and Effort controls (test B)', () => {
     typed.answer = { typed: false, reason: 'Claude Code is busy with a turn, so nothing was sent.' }
     render()
     press('high')
-    expect(typed.lines).toEqual([['s1', '/effort high\n']])
+    expect(typed.lines).toEqual([['s1', '/effort high']])
     expect(sessionState.updateSession).not.toHaveBeenCalled()
   })
 })

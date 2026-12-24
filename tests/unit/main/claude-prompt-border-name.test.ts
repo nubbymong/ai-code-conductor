@@ -185,12 +185,13 @@ describe('the owner\'s screen: the session\'s 108-character name in the prompt b
   it("the status strip's Compact, model and effort (typeAtClaudePrompt): typed at the empty prompt, held back at one holding text", () => {
     const typed: string[] = []
     const deps = (rows: S.Row[]) => ({ ...viewDeps(rows), write: (_id: string, data: string) => { typed.push(data) } })
-    const NL = String.fromCharCode(10)
-    expect(typeAtClaudePrompt('s-strip-1', `/compact${NL}`, deps(OWNER_EMPTY))).toEqual({ typed: true })
-    expect(typeAtClaudePrompt('s-strip-2', `/model opus${NL}`, deps(OWNER_EMPTY))).toEqual({ typed: true })
-    expect(typed).toEqual([`/compact${NL}`, `/model opus${NL}`])
+    // Its Enter is a carriage return: Claude Code takes a line feed as a new row of the composer, and the command stays there unsent.
+    const ENTER = String.fromCharCode(13)
+    expect(typeAtClaudePrompt('s-strip-1', '/compact', deps(OWNER_EMPTY))).toEqual({ typed: true })
+    expect(typeAtClaudePrompt('s-strip-2', '/model opus', deps(OWNER_EMPTY))).toEqual({ typed: true })
+    expect(typed).toEqual([`/compact${ENTER}`, `/model opus${ENTER}`])
     // The prompt holding text is held back as at any prompt, with its own words, not the not-found ones.
-    expect(typeAtClaudePrompt('s-strip-3', `/compact${NL}`, deps(OWNER))).toEqual({ typed: false, reason: CLAUDE_TEXT_IN_PROMPT })
+    expect(typeAtClaudePrompt('s-strip-3', '/compact', deps(OWNER))).toEqual({ typed: false, reason: CLAUDE_TEXT_IN_PROMPT })
     expect(typed).toHaveLength(2)
     expect(CLAUDE_NOT_AT_PROMPT).not.toBe(CLAUDE_TEXT_IN_PROMPT)
   })

@@ -244,7 +244,7 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
   it('Compact writes /compact to THIS session pty', () => atReadyPrompt(async () => {
     await render(claudeSession.id)
     act(() => { buttonByTitle('Compact the conversation')!.click() })
-    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/compact\n')
+    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/compact\r')
   }))
 
   it('selecting a model writes /model <value> to THIS session pty', () => atReadyPrompt(async () => {
@@ -256,7 +256,7 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
     )
     expect(opt).toBeTruthy()
     act(() => { opt!.click() })
-    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/model opus\n')
+    expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/model opus\r')
   }))
 
   // 2.1.3-beta.34 (Restart session v2, D3): a press opens the warning; its

@@ -11,7 +11,7 @@
  * tests). The window writes nothing itself, says main's answer when it was not
  * sent, and only on the tab it was pressed on. App renders ONE strip,
  * re-pointed at whichever tab is shown. Claude's Compact keeps its one write,
- * `/compact\n`, typed only at Claude Code's ready prompt.
+ * `/compact` and its Enter, typed only at Claude Code's ready prompt.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
@@ -198,13 +198,13 @@ describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact throu
 describe("Claude's Compact keeps its one write", () => {
   // Typed only at Claude Code's own ready prompt (src/shared/claude-screen.ts;
   // its screens are covered in session-status-strip-claude-compact.test.tsx).
-  it("one write, /compact and a newline, at Claude Code's ready prompt", () => {
+  it("one write, /compact and its Enter, at Claude Code's ready prompt", () => {
     sessionState.sessions = [{ id: 's1', provider: 'claude', createdAt: 1000, contextPercent: 10 }]
     screens.set('s1', CLAUDE_READY)
     render()
     act(() => { button('Compact the conversation')!.click() })
     act(() => { vi.advanceTimersByTime(1_000) })
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r']])
     expect(submitCommand).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(60_000) })
   })

@@ -358,7 +358,7 @@ describe('a label-less entry never crashes the footer picker (#404 MAJOR-2, 3rd 
 })
 
 // ADR-009 MINOR on #404. SessionStatusStrip writes a picker row's value into a
-// LIVE PTY as a slash-command LINE (`/model <v>\n`) with no schema in front of
+// LIVE PTY as a slash-command LINE (`/model <v>`) with no schema in front of
 // it, and the pinned rows are derived from a hand-editable registry overlay.
 describe('isWritablePickerValue — the charset the PTY boundary enforces (#404)', () => {
   it('accepts every value the pickers actually offer', () => {

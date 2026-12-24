@@ -112,7 +112,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     showing('s1', S.READY)
     render()
     compact()
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r']])
     expect(note()).toBeNull()
   })
 
@@ -126,7 +126,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
       showing('s1', rows)
       render()
       compact()
-      expect(writes()).toEqual([['s1', '/compact\n']])
+      expect(writes()).toEqual([['s1', '/compact\r']])
       act(() => { vi.advanceTimersByTime(5_000) })
     }
   })
@@ -164,7 +164,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
       showing('s1', rows)
       render()
       compact()
-      expect(writes()).toEqual([['s1', '/compact\n']])
+      expect(writes()).toEqual([['s1', '/compact\r']])
       expect(note()).toBeNull()
       act(() => { vi.advanceTimersByTime(5_000) })
     }
@@ -190,11 +190,11 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     render()
     compact()
     compact()
-    expect(writes()).toEqual([['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r']])
     expect(note()).toMatch(/just sent/)
     act(() => { vi.advanceTimersByTime(5_000) })
     compact()
-    expect(writes()).toEqual([['s1', '/compact\n'], ['s1', '/compact\n']])
+    expect(writes()).toEqual([['s1', '/compact\r'], ['s1', '/compact\r']])
   })
 
   it('types into the session the strip shows, by its own screen', () => {
@@ -203,11 +203,11 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     showing('s2', S.READY)
     render('s2')
     compact()
-    expect(writes()).toEqual([['s2', '/compact\n']])
+    expect(writes()).toEqual([['s2', '/compact\r']])
     render('s1')
     act(() => { vi.advanceTimersByTime(5_000) })
     compact()
-    expect(writes()).toEqual([['s2', '/compact\n']])
+    expect(writes()).toEqual([['s2', '/compact\r']])
   })
 
   it('the wait after a send holds only the session it was sent to', () => {
@@ -218,7 +218,7 @@ describe("Compact on a Claude session types only at Claude Code's ready prompt",
     compact()
     render('s1')
     compact()
-    expect(writes()).toEqual([['s2', '/compact\n'], ['s1', '/compact\n']])
+    expect(writes()).toEqual([['s2', '/compact\r'], ['s1', '/compact\r']])
     expect(note()).toBeNull()
   })
 })
@@ -236,7 +236,7 @@ describe("the model and effort pills on a Claude session type only at Claude Cod
     showing('s1', S.READY)
     render()
     pickModel()
-    expect(writes()).toEqual([['s1', '/model opus\n']])
+    expect(writes()).toEqual([['s1', '/model opus\r']])
     expect(note()).toBeNull()
   })
 
@@ -253,7 +253,7 @@ describe("the model and effort pills on a Claude session type only at Claude Cod
     showing('s1', S.READY)
     render()
     pickEffort()
-    expect(writes()).toEqual([['s1', '/effort high\n']])
+    expect(writes()).toEqual([['s1', '/effort high\r']])
     expect(sessionState.updateSession).toHaveBeenCalledWith('s1', { effortLevel: 'high' })
   })
 })
