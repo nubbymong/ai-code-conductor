@@ -225,6 +225,26 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     expect(drawn(await render(v))).toEqual(good)
   })
 
+  it('lost for good: its tab, ended and still open, is named with its colour beside the kept figures and with none; a tab that never started is not', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    const never = { id: 'tab-never', label: 'Never', color: '#34b39a', sessionType: 'ssh', remoteDid: BOX, sshConfig: { host: 'build-box', port: 22, username: 'dev' }, ptyExited: true, neverStarted: true }
+    useSessionStore.setState({ sessions: [...useSessionStore.getState().sessions.map((s) => (s.id === 'tab-build' ? { ...s, ptyExited: true } : s)), never] as any })
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, lostAt: NOW - 1_000, history: { cpu: [], mem: [] } }), NOW + 60_000))
+    ;(window as any).electronAPI.machines.remote.state.mockResolvedValue({ machines: [view({ inUse: 0 })] })
+    const named = (at: HTMLElement) => all(block(at, 'sessions'), '[data-session]').map((r) => [text(q(r, '.svc-use-n')), r.style.getPropertyValue('--own') !== ''])
+    let c = await render(v)
+    expect(text(q(card(c), '.svc-st'))).toBe('unreachable')
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '0.3%', '212 MB'], ['Build tab', '0.3%', '212 MB']])
+    expect(named(c)).toEqual([['Build tab', true]])
+    await shutPage()
+    useLatestHelperCards.setState({ cards: null, last: new Map() })
+    c = await render(v)
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '-', '-'], ['Build tab', '-', '-']])
+    expect(named(c)).toEqual([['Build tab', true]])
+  })
+
   it('what was kept of a machine goes when the machine is removed', async () => {
     mockApi()
     await render(v)
