@@ -108,10 +108,6 @@ export const PASTE_SENTENCE = 'I just pasted an image, please view it.'
 export const SNAP_RECTANGLE_SENTENCE = 'I just snapped a region of my screen, please view it.'
 export const SNAP_WINDOW_SENTENCE = 'I just captured a window from my screen, please view it.'
 
-/** Each reason's sentence in a tab on this computer (shared/picture-words.ts), as Windows and Linux name the image
- *  paste key (ADR-032 decision 6: what a CLI does not take is reported, never typed; no path). */
-export const PASTE_NOTES = Object.fromEntries(Object.entries(PICTURE_ROWS).map(([reason, row]) => [reason, row.note])) as Readonly<Record<PasteNotPastedReason, string>>
-
 /** The image paste key as the paste hint names it on `platform`: Option+V on
  *  a Mac (plan 2.1.3-beta.21 phase 3: Option is its Alt, as the changelog and
  *  the Feature Guide say), Alt+V everywhere else. */

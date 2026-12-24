@@ -11,7 +11,8 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
 import { $, $$, click, flush, install, machine, mount, remoteState, rerender, unmount, visible } from './machines-harness'
-import { PASTE_NOTES, type PasteKeyResult, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import type { PasteKeyResult, PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import { OPEN_MACHINES_EVENT } from '../../../src/renderer/components/machines/useMachineFocus'
 
 vi.mock('../../../src/renderer/stores/paneOcclusionStore', async (importOriginal) => ({
@@ -73,7 +74,7 @@ function Shown({ sessionId }: { sessionId: string }) {
 }
 
 /** The paste answer main sends for a picture not pasted, applied as the app applies it. */
-async function answer(sessionId: string, reason: PasteNotPastedReason, note: string = PASTE_NOTES[reason]): Promise<void> {
+async function answer(sessionId: string, reason: PasteNotPastedReason, note: string = PICTURE_ROWS[reason].note): Promise<void> {
   const result: PasteKeyResult = { outcome: 'not-pasted', reason, note }
   await act(async () => { applyPasteResult(sessionId, result, { focused: false, textChord: false }) })
   await flush()
@@ -138,7 +139,7 @@ describe('Nobody signed in there: one action, Open Machines', () => {
     await open('tab-a')
     await answer('tab-a', 'signed-out')
     expect($('tab-toast-row')?.textContent).not.toContain('sign in there')
-    expect(notice('tab-a').title).toBe(PASTE_NOTES['signed-out'])
+    expect(notice('tab-a').title).toBe(PICTURE_ROWS['signed-out'].note)
     expect(notice('tab-a').ms).toBe(5000)
     expect(notice('tab-a').tone).toBe('info')
   })
@@ -183,7 +184,7 @@ describe('no button where the machine cannot be told or was removed', () => {
 })
 
 describe('no button on an outcome no row on a machine\'s page can mend', () => {
-  const rest = (Object.keys(PASTE_NOTES) as PasteNotPastedReason[]).filter((r) => r !== 'signed-out')
+  const rest = (Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]).filter((r) => r !== 'signed-out')
 
   it.each(rest)('%s offers nothing', async (reason) => {
     await open('tab-a')
@@ -449,7 +450,7 @@ describe('the notice goes as it did before', () => {
     listed([MAC_A])
     await mount(<Host sessionId="tab-a" />)
     vi.useFakeTimers()
-    await act(async () => { applyPasteResult('tab-a', { outcome: 'not-pasted', reason: 'signed-out', note: PASTE_NOTES['signed-out'] }, { focused: false, textChord: false }) })
+    await act(async () => { applyPasteResult('tab-a', { outcome: 'not-pasted', reason: 'signed-out', note: PICTURE_ROWS['signed-out'].note }, { focused: false, textChord: false }) })
     await act(async () => { vi.advanceTimersByTime(4999) })
     expect(notice('tab-a')).toBeTruthy()
     await act(async () => { vi.advanceTimersByTime(1) })

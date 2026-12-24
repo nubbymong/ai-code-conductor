@@ -263,11 +263,6 @@ export function wordsOfNote(note: string): ToastWords {
   return { text: note }
 }
 
-/** How long a note given as a sentence stays, when its giver set no time. */
-export function noteMs(note: string): number {
-  return TOAST_MS.paste
-}
-
 /** The plain text of a hint, for its title and the line Copy takes. */
 export function hintText(hint: readonly ToastHintPart[] | undefined): string {
   if (!hint) return ''

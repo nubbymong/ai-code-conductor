@@ -81,7 +81,7 @@ const TAB_3 = 'toast-e2e-3'
 const CAST = 'cbtoastcast'
 const MAC_HOST = 'mac-studio.invalid'
 const MAC_DID = 'e'.repeat(32)
-/** The sentence main gives the outcome `signed-out` (shared/clipboard-paste.ts PASTE_NOTES). */
+/** The sentence main gives the outcome `signed-out` (shared/picture-words.ts, the row's note). */
 const SIGNED_OUT_NOTE = 'Image paste needs this account signed in on that machine\'s own screen.'
 /** What main answers to machines:remote:state: one Mac nobody is signed into (and that sleeps when idle). */
 const macState = (): Record<string, unknown> => ({

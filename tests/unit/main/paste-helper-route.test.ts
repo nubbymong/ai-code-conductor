@@ -59,7 +59,7 @@ const HELPER_NO_PLACEHOLDER_NOTE = PICTURE_ROWS['no-placeholder'].noteThere!
 const HELPER_NO_KEY_NOTE = PICTURE_ROWS['no-key'].noteThere!
 const HELPER_BUSY_NOTE = PICTURE_ROWS.busy.noteThere!
 const paste = await import('../../../src/main/paste')
-const { PASTE_SENTENCE, PASTE_NOTES, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE } = await import('../../../src/shared/clipboard-paste')
 const { HolderError } = await import('../../../src/main/session-helper/connection')
 const { PASTE_PICTURE_MAX } = await import('../../../src/main/session-helper/protocol')
 import type { NativeImage } from 'electron'
@@ -146,7 +146,7 @@ describe('Alt+V and Ctrl+V in a helper tab: the picture by file.put, then the ke
     expect(puts).toHaveLength(1)
     onClipboard = null
     copied = { picture: picture(FILE_PNG) }
-    expect(await press('text', true)).toEqual({ outcome: 'not-pasted', reason: 'no-picture', note: PASTE_NOTES['no-picture'] })
+    expect(await press('text', true)).toEqual({ outcome: 'not-pasted', reason: 'no-picture', note: PICTURE_ROWS['no-picture'].note })
     copied = { error: 'no-image' }
     expect((await press('text', false)).outcome).toBe('not-pasted')
     expect(puts).toHaveLength(1)
@@ -159,9 +159,9 @@ describe('Alt+V and Ctrl+V in a helper tab: the picture by file.put, then the ke
     expect(await press('image', false)).toEqual({ outcome: 'sent' })
     expect(puts).toEqual([{ bytes: FILE_PNG, kind: 'png' }])
     copied = { error: 'too-large' }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: PASTE_NOTES['too-large'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: PICTURE_ROWS['too-large'].note })
     copied = { error: 'no-image' }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-picture', note: PASTE_NOTES['no-picture'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-picture', note: PICTURE_ROWS['no-picture'].note })
     expect(puts).toHaveLength(1)
   })
 
@@ -183,9 +183,9 @@ describe('Alt+V and Ctrl+V in a helper tab: the picture by file.put, then the ke
       ['no-placeholder', 'no-placeholder', HELPER_NO_PLACEHOLDER_NOTE],
       ['busy', 'busy', HELPER_BUSY_NOTE],
       ['refused-key', 'no-key', HELPER_NO_KEY_NOTE],
-      ['sentence-not-sent', 'sentence-not-sent', PASTE_NOTES['sentence-not-sent']],
-      ['prompt-on-screen', 'prompt-on-screen', PASTE_NOTES['prompt-on-screen']],
-      ['session-gone', 'session-gone', PASTE_NOTES['session-gone']],
+      ['sentence-not-sent', 'sentence-not-sent', PICTURE_ROWS['sentence-not-sent'].note],
+      ['prompt-on-screen', 'prompt-on-screen', PICTURE_ROWS['prompt-on-screen'].note],
+      ['session-gone', 'session-gone', PICTURE_ROWS['session-gone'].note],
     ] as const
     for (const [answer, reason, note] of cases) {
       doorAnswer = { outcome: answer }
@@ -225,11 +225,11 @@ describe('Snap into a helper tab', () => {
 describe('not available yet, never a path', () => {
   it('the stand-in not ready on the host (the s5 fallback until probe PR1): nothing sent, nothing typed, by a press or by Snap', async () => {
     tab!.standIn = false
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
-    expect(await press('image', true)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
-    expect(await press('text', true)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
+    expect(await press('image', true)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
+    expect(await press('text', true)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
     // Snap, with a key the tab could send: still nothing to the tab, and Q1 holds.
-    expect(await snap()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+    expect(await snap()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
     expect(written).toHaveLength(1)
     expect(puts).toEqual([])
     expect(door).toEqual([])
@@ -237,15 +237,15 @@ describe('not available yet, never a path', () => {
 
   it('a helper tab of the second CLI (Q7): its launch has no stand-in and no key, so not available yet; Snap leaves the picture on this computer\'s clipboard only', async () => {
     tab = { standIn: false, key: undefined, put: async () => { throw new Error('nothing is sent to that tab') } }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
-    expect(await snap()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
+    expect(await snap()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
     expect(written).toHaveLength(1)
     expect(door).toEqual([])
   })
 
   it('a launch that gave no key: not available yet, nothing sent', async () => {
     tab!.key = undefined
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
     expect(puts).toEqual([])
   })
 
@@ -277,10 +277,10 @@ describe('not available yet, never a path', () => {
 
   it('no such tab, or a door that throws: the session is gone', async () => {
     tab = null
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'session-gone', note: PASTE_NOTES['session-gone'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'session-gone', note: PICTURE_ROWS['session-gone'].note })
     tab = { standIn: true, key: { bytes: CTRL_V, chord: 'ctrl+v', from: 'default' }, put: async () => ({ name: 'paste-1.png', sha256: 'a'.repeat(64) }) }
     const r = route.helperPasteRoute({ ...deps(), door: async () => { throw new Error('ports not registered') } })
-    expect(await r.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'session-gone', note: PASTE_NOTES['session-gone'] })
+    expect(await r.paste('h1', { press: { sessionId: 'h1', chord: 'image', focused: false } })).toEqual({ outcome: 'not-pasted', reason: 'session-gone', note: PICTURE_ROWS['session-gone'].note })
   })
 })
 
@@ -299,7 +299,7 @@ describe('the picture to the machine: its size and file.put\'s refusals', () => 
   it('each refusal (but the machine\'s turn taken, which waits: paste-helper-route-picture.test.ts) its own hint, nothing typed after it', async () => {
     const cases: Array<[string, { reason: string; note: string }]> = [
       ['not-connected', { reason: 'not-connected', note: HELPER_NOT_CONNECTED_NOTE }],
-      ['unknown-type', { reason: 'not-available', note: PASTE_NOTES['not-available'] }],
+      ['unknown-type', { reason: 'not-available', note: PICTURE_ROWS['not-available'].note }],
       ['too-large', { reason: 'too-large-to-send', note: HELPER_TOO_LARGE_NOTE }],
       // `busy` at put is the machine's turn taken: asked again for 10 s, then said (paste-helper-route-picture.test.ts).
       ['io', { reason: 'not-written', note: HELPER_NOT_SENT_NOTE }],
@@ -430,6 +430,6 @@ describe('a helper tab served by a kept holder\'s data-control socket (Codex; a 
     expect(puts).toEqual([])
     expect(door).toEqual([])
     tab = { ...tab!, notAvailable: undefined }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
   })
 })

@@ -42,7 +42,8 @@ const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp, shownTerminalOf }
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
-const { PASTE_NOTES, noteForPlatform, notPasted } = await import('../../../src/shared/clipboard-paste')
+const { noteForPlatform, notPasted } = await import('../../../src/shared/clipboard-paste')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } = await import('../../../src/renderer/stores/canvasDecisionNoticeStore')
 const { decisionNoticeText } = await import('../../../src/shared/canvas-decision-notice')
@@ -114,7 +115,7 @@ const NOTES = {
 describe('the words of the approved mockup\'s NOTES table', () => {
   it('a picture\'s answer main gives is drawn in the mockup\'s words, with its times', () => {
     applyPasteResult('s1', notPasted('not-available'), { focused: false, textChord: false })
-    expect(st().notices.s1).toMatchObject({ text: NOTES.paste.text, title: PASTE_NOTES['not-available'], ms: NOTES.paste.ms })
+    expect(st().notices.s1).toMatchObject({ text: NOTES.paste.text, title: PICTURE_ROWS['not-available'].note, ms: NOTES.paste.ms })
     expect(TOAST_MS).toEqual({ paste: NOTES.paste.ms, mayBeSent: 7000, sent: NOTES.sent.ms })
   })
 
@@ -130,7 +131,7 @@ describe('the words of the approved mockup\'s NOTES table', () => {
     act(() => { applyPasteResult('s1', notPasted('busy'), { focused: false, textChord: false }) })
     expect(text()).toBe('Not pasted: session busy')
     expect(hint()).toBe('press Alt+V')
-    expect(toastEl().getAttribute('title')).toBe(PASTE_NOTES.busy)
+    expect(toastEl().getAttribute('title')).toBe(PICTURE_ROWS.busy.note)
   })
 
   // Review MINOR (fix round 1): each row comes from the app's own giver, not
@@ -219,7 +220,7 @@ describe('one notice at a time in a tab', () => {
 
 describe('the times', () => {
   it.each([
-    ['a paste notice', () => st().show('s1', PASTE_NOTES['not-available']), 5000],
+    ['a paste notice', () => st().show('s1', PICTURE_ROWS['not-available'].note), 5000],
     ['"May already be sent"', () => st().notify('s1', { text: TOAST_WORDS.mayBeSent, tone: 'error', ms: TOAST_MS.mayBeSent }), 7000],
     ['a send', () => st().notify('s1', { text: 'Sent to 8 sessions', tone: 'ok', ms: TOAST_MS.sent }), 3200],
   ])('%s stays its time, then goes back into the line', (_name, raise, ms) => {

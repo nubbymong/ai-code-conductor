@@ -17,12 +17,11 @@ vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ wr
 const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
-const { PASTE_NOTES } = await import('../../../src/shared/clipboard-paste')
 const { TOAST_MS, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
 import type { PasteKeyResult, PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
 
 const HOW = { focused: false, textChord: false }
-const result = (reason: PasteNotPastedReason): PasteKeyResult => ({ outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] })
+const result = (reason: PasteNotPastedReason): PasteKeyResult => ({ outcome: 'not-pasted', reason, note: PICTURE_ROWS[reason].note })
 const notice = (id: string) => usePasteHintStore.getState().notices[id]
 
 beforeEach(() => { usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} }) })
@@ -58,7 +57,7 @@ describe('the rows, read by code', () => {
     for (const reason of Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]) {
       expect(applyPasteResult(`s-${reason}`, result(reason), HOW)).toBe(false)
       const n = notice(`s-${reason}`)
-      expect(n).toMatchObject({ text: PICTURE_ROWS[reason].text, title: PASTE_NOTES[reason], tone: 'info', ms: TOAST_MS.paste })
+      expect(n).toMatchObject({ text: PICTURE_ROWS[reason].text, title: PICTURE_ROWS[reason].note, tone: 'info', ms: TOAST_MS.paste })
       expect(n.raw).toBeUndefined()
       expect(hintText(n.hint)).toBe(hintLine(reason))
     }

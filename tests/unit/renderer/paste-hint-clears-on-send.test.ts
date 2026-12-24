@@ -21,7 +21,7 @@ vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ wr
 
 const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
-const { PASTE_NOTES, PASTE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
 const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 import type { HookEventSignal } from '../../../src/shared/hook-types'
 import type { PasteKeyResult } from '../../../src/shared/clipboard-paste'
@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe('a paste hint about a picture that may be at the prompt goes once that prompt is sent', () => {
   it('"did not show it": cleared by the session\'s prompt going', () => {
-    applyPasteResult('s1', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s1', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     expect(hint('s1')).toBe(PICTURE_ROWS['no-placeholder'].text)
     vi.advanceTimersByTime(500)
     hookEvent('s1', 'UserPromptSubmit')
@@ -59,16 +59,16 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
   })
 
   it('"did not show it", and "at the prompt and not sent": the same', () => {
-    applyPasteResult('s2', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s2', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     hookEvent('s2', 'UserPromptSubmit')
     expect(hint('s2')).toBeUndefined()
-    applyPasteResult('s3', notPasted('sentence-not-sent', PASTE_NOTES['sentence-not-sent']), HOW)
+    applyPasteResult('s3', notPasted('sentence-not-sent', PICTURE_ROWS['sentence-not-sent'].note), HOW)
     hookEvent('s3', 'UserPromptSubmit')
     expect(hint('s3')).toBeUndefined()
   })
 
   it('another session\'s prompt, an agent\'s, and any other event leave it', () => {
-    applyPasteResult('s4', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s4', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     hookEvent('s5', 'UserPromptSubmit')
     hookEvent('s4', 'UserPromptSubmit', 'agent-1')
     hookEvent('s4', 'Stop')
@@ -80,9 +80,9 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
   // Lane MACP43: the notice goes by its key, so a later one with the same words has a watch of its own and the
   // earlier one ends (by its words, both watched and either could take the other away).
   it('the same answer twice: one watch, the newer notice\'s, and the prompt clears it', () => {
-    applyPasteResult('s10', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s10', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     const first = usePasteHintStore.getState().notices.s10.key
-    applyPasteResult('s10', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s10', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     expect(usePasteHintStore.getState().notices.s10.key).not.toBe(first)
     expect(listeners.size).toBe(1)
     hookEvent('s10', 'UserPromptSubmit')
@@ -91,13 +91,13 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
   })
 
   it('a hint of another kind does not watch for it', () => {
-    applyPasteResult('s6', notPasted('busy', PASTE_NOTES.busy), HOW)
-    applyPasteResult('s6', notPasted('no-picture', PASTE_NOTES['no-picture']), HOW)
+    applyPasteResult('s6', notPasted('busy', PICTURE_ROWS.busy.note), HOW)
+    applyPasteResult('s6', notPasted('no-picture', PICTURE_ROWS['no-picture'].note), HOW)
     expect(onEvent).not.toHaveBeenCalled()
   })
 
   it('a newer hint ends the watch: a prompt sent later leaves the newer hint', () => {
-    applyPasteResult('s7', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s7', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     usePasteHintStore.getState().show('s7', 'Something else.')
     expect(listeners.size).toBe(0)
     hookEvent('s7', 'UserPromptSubmit')
@@ -105,7 +105,7 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
   })
 
   it('the hint\'s own time running out ends the watch', () => {
-    applyPasteResult('s8', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s8', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     // A paste notice stays 5 s in the tab's toast (the approved mockup's
     // NOTES table).
     vi.advanceTimersByTime(4_900)
@@ -118,7 +118,7 @@ describe('a paste hint about a picture that may be at the prompt goes once that 
 
   it('no hook feed: the hint shows, as before', () => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI
-    applyPasteResult('s9', notPasted('no-placeholder', PASTE_NOTES['no-placeholder']), HOW)
+    applyPasteResult('s9', notPasted('no-placeholder', PICTURE_ROWS['no-placeholder'].note), HOW)
     expect(hint('s9')).toBe(PICTURE_ROWS['no-placeholder'].text)
   })
 })

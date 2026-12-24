@@ -35,7 +35,8 @@ vi.mock('../../../src/renderer/stores/paneOcclusionStore', async (importOriginal
 const { TabToast } = await import('../../../src/renderer/components/TabToast')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { PASTE_NOTES, notPasted } = await import('../../../src/shared/clipboard-paste')
+const { notPasted } = await import('../../../src/shared/clipboard-paste')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { pasteToastShown, readToast } = await import('../../e2e/helpers/paste-toast-words')
 
@@ -81,7 +82,7 @@ describe('what the paste e2e expects of the missing clipboard program\'s toast (
 
   it('the expected words are the toast\'s words, not the sentence, and the hint names the program', () => {
     const shown = pasteToastShown('no-clipboard-tool')
-    expect(shown.note).toBe(PASTE_NOTES['no-clipboard-tool'])
+    expect(shown.note).toBe(PICTURE_ROWS['no-clipboard-tool'].note)
     expect(shown.text).not.toBe(shown.note)
     expect(shown.text.length).toBeGreaterThan(0)
     expect(shown.hint).toContain('xclip')
@@ -93,16 +94,16 @@ describe('what the paste e2e expects of the missing clipboard program\'s toast (
   it('the old expectation, the sentence in the toast\'s text, is not met by the real toast', () => {
     raise('no-clipboard-tool')
     const read = readToast(toastsHolding('xclip')[0])
-    expect(read.all).not.toContain(PASTE_NOTES['no-clipboard-tool'])
-    expect(read.title).toBe(PASTE_NOTES['no-clipboard-tool'])
+    expect(read.all).not.toContain(PICTURE_ROWS['no-clipboard-tool'].note)
+    expect(read.title).toBe(PICTURE_ROWS['no-clipboard-tool'].note)
   })
 
   it('a reading with no toast words is not the expected reading', () => {
     const shown = pasteToastShown('no-clipboard-tool')
     const bare = document.createElement('div')
     bare.setAttribute('role', 'status')
-    bare.textContent = PASTE_NOTES['no-clipboard-tool']
-    expect(readToast(bare)).toEqual({ all: PASTE_NOTES['no-clipboard-tool'], text: null, hint: null, title: null })
+    bare.textContent = PICTURE_ROWS['no-clipboard-tool'].note
+    expect(readToast(bare)).toEqual({ all: PICTURE_ROWS['no-clipboard-tool'].note, text: null, hint: null, title: null })
     expect(readToast(bare)).not.toMatchObject({ text: shown.text, hint: shown.hint })
   })
 })

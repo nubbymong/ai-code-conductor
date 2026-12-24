@@ -58,7 +58,8 @@ vi.mock('../../../src/main/providers', () => ({ tryGetProvider: () => undefined 
 const paste = await import('../../../src/main/paste')
 const { CLAUDE_CLIPBOARD_PASTE } = await import('../../../src/main/providers/claude/clipboard-paste')
 const { CODEX_CLIPBOARD_PASTE } = await import('../../../src/main/providers/codex/clipboard-paste')
-const { PASTE_SENTENCE, PASTE_NOTES, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, imagePasteKeyName } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, imagePasteKeyName } = await import('../../../src/shared/clipboard-paste')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 const { logInfo } = await import('../../../src/main/debug-logger')
 import type { NativeImage } from 'electron'
 import type { PasteSessionWhere } from '../../../src/main/paste'
@@ -217,7 +218,7 @@ describe('a Claude Code or Codex session on this computer', () => {
     files = [FILE]
     sizes = { [FILE]: 1000 }
     writeResult = 'failed'
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PASTE_NOTES['not-written'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PICTURE_ROWS['not-written'].note })
     expect(door).toEqual([])
   })
 
@@ -225,7 +226,7 @@ describe('a Claude Code or Codex session on this computer', () => {
     onClipboard = null
     files = [FILE]
     sizes = { [FILE]: 11 * 1024 * 1024 }
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: PASTE_NOTES['too-large'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'too-large', note: PICTURE_ROWS['too-large'].note })
     sizes = { [FILE]: 1000 }
     decoded = null
     expect(await press('image', false)).toMatchObject({ outcome: 'not-pasted', reason: 'no-picture' })
@@ -249,20 +250,20 @@ describe('a Claude Code or Codex session on this computer', () => {
   it('the door\'s answers as the hint\'s words', async () => {
     for (const [outcome, reason] of [['no-placeholder', 'no-placeholder'], ['busy', 'busy'], ['sentence-not-sent', 'sentence-not-sent'], ['prompt-on-screen', 'prompt-on-screen'], ['session-gone', 'session-gone'], ['refused-key', 'no-key'], ['not-taken', 'not-available'], ['no-screen', 'not-available']] as const) {
       doorAnswer = { outcome }
-      expect(await press('image', false), outcome).toEqual({ outcome: 'not-pasted', reason, note: PASTE_NOTES[reason] })
+      expect(await press('image', false), outcome).toEqual({ outcome: 'not-pasted', reason, note: PICTURE_ROWS[reason].note })
     }
   })
 
   it('review round 2 (R2-1): a prompt up before the sentence was sent asks for no Enter (it would answer the prompt) and no second paste', () => {
-    expect(PASTE_NOTES['prompt-on-screen']).toBeTruthy()
-    expect(PASTE_NOTES['prompt-on-screen']).not.toMatch(/enter/i)
-    expect(PASTE_NOTES['prompt-on-screen']).not.toMatch(/Alt\+V/)
+    expect(PICTURE_ROWS['prompt-on-screen'].note).toBeTruthy()
+    expect(PICTURE_ROWS['prompt-on-screen'].note).not.toMatch(/enter/i)
+    expect(PICTURE_ROWS['prompt-on-screen'].note).not.toMatch(/Alt\+V/)
   })
 
   it('an account binding the table cannot send: no key, nothing typed, the hint for Claude Code\'s own key', async () => {
     const rule = { ...CLAUDE_CLIPBOARD_PASTE, key: () => ({ bytes: null, chord: 'cmd+i', why: 'unexpressible' as const }) }
     paste.setPasteDeps({ rule: () => rule })
-    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-key', note: PASTE_NOTES['no-key'] })
+    expect(await press('image', false)).toEqual({ outcome: 'not-pasted', reason: 'no-key', note: PICTURE_ROWS['no-key'].note })
     expect(door).toEqual([])
   })
 
@@ -341,7 +342,7 @@ describe('Snap\'s picture (2.1.5)', () => {
 
   it('a picture this computer\'s clipboard did not take: nothing pasted, and the hint says it was not written', async () => {
     writeResult = 'failed'
-    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PASTE_NOTES['not-written'] })
+    expect(await paste.pasteSnapPicture('s1', picture(), SNAP_RECTANGLE_SENTENCE)).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: PICTURE_ROWS['not-written'].note })
     expect(door).toEqual([])
   })
 })
@@ -422,9 +423,9 @@ describe('the paste hint names the image paste key by platform (final read, F-4)
     return { 'no-picture': noPicture, 'no-placeholder': noPlaceholder, busy, 'no-clipboard-tool': noTool }
   }
 
-  it('PASTE_NOTES is the Windows and Linux spelling, and only these four lines name the key', () => {
-    for (const [reason, line] of Object.entries(ALT)) expect(PASTE_NOTES[reason as keyof typeof ALT], reason).toBe(line)
-    expect(Object.keys(PASTE_NOTES).filter((r) => /Alt\+V/.test(PASTE_NOTES[r as keyof typeof PASTE_NOTES])).sort()).toEqual(Object.keys(ALT).sort())
+  it('a row\'s note is the Windows and Linux spelling, and only these four lines name the key', () => {
+    for (const [reason, line] of Object.entries(ALT)) expect(PICTURE_ROWS[reason as keyof typeof ALT].note, reason).toBe(line)
+    expect(Object.keys(PICTURE_ROWS).filter((r) => /Alt\+V/.test(PICTURE_ROWS[r as keyof typeof PICTURE_ROWS].note)).sort()).toEqual(Object.keys(ALT).sort())
   })
 
   it('macOS: Option+V, never Alt+V', async () => {

@@ -28,7 +28,7 @@ const HELPER_TOO_LARGE_NOTE = PICTURE_ROWS['too-large-to-send'].note
 const HELPER_NOT_CONNECTED_NOTE = PICTURE_ROWS['not-connected'].note
 const HELPER_NOT_SENT_NOTE = PICTURE_ROWS['not-written'].noteThere!
 const HELPER_NO_KEY_NOTE = PICTURE_ROWS['no-key'].noteThere!
-import { PASTE_NOTES, notPasted } from '../../../src/shared/clipboard-paste'
+import { notPasted } from '../../../src/shared/clipboard-paste'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 9, 9])
@@ -107,7 +107,7 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
 
   it('a turn that stays taken for 10 s: "machine busy", the key never pressed and the door never asked, a try every 500 ms', async () => {
     putErrors = Array.from({ length: 200 }, busy)
-    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'machine-busy', note: PASTE_NOTES['machine-busy'] })
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'machine-busy', note: PICTURE_ROWS['machine-busy'].note })
     expect(doorCalls).toEqual([])
     expect(slept.every((ms) => ms === 500)).toBe(true)
     // From the first try (at 0) to the one at 10 s: 21 tries, 20 waits.
@@ -146,10 +146,10 @@ describe('the closed answers of the holder, each its own row, none with the hold
   it('signed-out: "Nobody signed in there", the sentence for the hover', async () => {
     putErrors = [new HolderError('signed-out', 'secret text of the machine /Users/x')]
     const r = await paste()
-    expect(r).toEqual({ outcome: 'not-pasted', reason: 'signed-out', note: PASTE_NOTES['signed-out'] })
+    expect(r).toEqual({ outcome: 'not-pasted', reason: 'signed-out', note: PICTURE_ROWS['signed-out'].note })
     expect(JSON.stringify(r)).not.toMatch(/secret|Users/)
-    expect(PASTE_NOTES['signed-out']).toBe('Image paste needs this account signed in on that machine\'s own screen.')
-    expect(PASTE_NOTES['machine-busy']).toBe('Another image is being pasted on that machine.')
+    expect(PICTURE_ROWS['signed-out'].note).toBe('Image paste needs this account signed in on that machine\'s own screen.')
+    expect(PICTURE_ROWS['machine-busy'].note).toBe('Another image is being pasted on that machine.')
     expect(doorCalls).toEqual([])
   })
 
@@ -166,7 +166,7 @@ describe('the closed answers of the holder, each its own row, none with the hold
 
   it('no-reader with no closed word: the paste module\'s own "not available"', async () => {
     putErrors = [new HolderError('no-reader', 'whatever')]
-    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PASTE_NOTES['not-available'] })
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-available', note: PICTURE_ROWS['not-available'].note })
   })
 
   it('wrong-type: a JPEG says too large (the PNG was over 20 MiB), a PNG says not pasted', async () => {
