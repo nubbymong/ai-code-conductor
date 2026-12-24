@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.
 - The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.
 - Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.
+- The built-in browser keeps its sign-ins encrypted with this computer's own key store. If that key store does not answer, a page of the built-in browser stays closed and says so, and the sign-in is kept: press Try again, or restart the app where there is no button. On Linux, a page saved with another key store of this computer offers Start again, which empties that one page's sign-in, and if you have removed the key store for good, Sign out on the Accounts page frees an account. A Linux computer with no key store has none to use, and its sign-ins are protected only by a key built into the browser engine.
 
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
