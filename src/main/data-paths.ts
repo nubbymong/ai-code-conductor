@@ -227,7 +227,7 @@ export function getResourcesDirectory(): string {
   if (cachedResourcesDir) return cachedResourcesDir
 
   // The dev or end-to-end root (devOrE2eRoot, as getDataDirectory): resources
-  // live under it, so CONFIG/, screenshots/, skills/ etc. are all isolated
+  // live under it, so CONFIG/, screenshots/ etc. are all isolated
   // from prod. A root that is ignored is ignored here too.
   const { root, source, devFolder } = devOrE2eRoot()
   if (root) {

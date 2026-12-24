@@ -73,7 +73,7 @@ export async function sweepLeftovers(now: number = Date.now()): Promise<SweepRes
   if (skills === 'removed') sum.folders++
   else if (skills === 'failed') sum.failed++
 
-  const removed = `removed ${sum.files} files and ${sum.folders} empty folders`
+  const removed = `removed ${sum.files} files${sum.folders ? ' and the empty skills folder' : ''}`
   if (sum.failed) logWarn(`[leftovers] ${removed}; ${sum.failed} could not be removed and are tried again at the next start`)
   else if (sum.files || sum.folders) logInfo(`[leftovers] ${removed}`)
   return sum
