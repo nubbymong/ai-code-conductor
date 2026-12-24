@@ -38,17 +38,15 @@ describe('the one menu, as the surfaces say it (2.1.3-beta.38, the command bar a
 
   it('the tips name the menus\' items as they are now: no second row, Collapse, Move to All configs or This config only', () => {
     const oneRow = tip('tip.command-bar-one-row').variants.primary.body
-    expect(oneRow).toContain('The command bar is **one row**:')
+    expect(oneRow).toContain('**Right-click** the command bar to add a command or a section')
     expect(oneRow).not.toMatch(/second row|by default\*\*|switch for the whole row/)
-    expect(oneRow).toContain('**Show hidden tools**')
+    expect(oneRow).toContain('Show hidden tools brings hidden tools back')
     const sections = tip('tip.command-sections')
-    expect(sections.variants.primary.body).toContain('**Collapse** it, **Move** it to All configs or This config only')
-    expect(sections.variants.primary.body).toContain('your commands for **All configs** and those for **This config only**')
-    expect(sections.variants.postUse!.body).toContain('**Collapse** (same menu) folds a whole section into one chip')
+    expect(sections.variants.primary.body).toContain('Right-click a section to rename, colour or collapse it.')
+    expect(sections.variants.postUse!.body).toContain('Right-click a section and choose **Collapse** to fold it into one chip.')
     for (const t of [oneRow, sections.variants.primary.body, sections.variants.postUse!.body]) {
       expect(t).not.toMatch(/collapse (it )?to a chip|Global and Session bands|\*\*global\*\* commands/i)
     }
-    expect(tip('tip.command-send-to-all').variants.primary.body).toContain('a prompt button that shows in All configs or in This config only')
   })
 
   it('the guide lists the command bar\'s and Snap\'s menus with the menu keys; the README names the menu head\'s words', () => {

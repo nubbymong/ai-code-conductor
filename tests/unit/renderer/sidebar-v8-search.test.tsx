@@ -267,8 +267,8 @@ describe('the words that say it (tips, the Feature Guide, the tour)', () => {
   it('a tip for the search and one for the compact view', async () => {
     const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
     const body = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)?.variants.primary.body ?? ''
-    expect(body('tip.sidebar-search')).toContain('When the sidebar\'s list holds more than the panel shows, **Search** appears')
-    expect(body('tip.sidebar-compact')).toContain('tick **Compact view**, or switch on **Compact sidebar** in **Settings > General**')
+    expect(body('tip.sidebar-search')).toContain('When the sidebar list is longer than the panel, press **Search**')
+    expect(body('tip.sidebar-compact')).toContain('tick **Compact view**, or turn on Compact sidebar in Settings, General')
   })
 
   it('the Feature Guide says where Search and Compact view are, and how a row behaves', async () => {

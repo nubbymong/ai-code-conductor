@@ -75,12 +75,10 @@ describe('the tips library', () => {
     expect(t.variants.primary.body).toContain('Hooks need review')
     expect(t.variants.primary.body).toContain('Trust all and continue')
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
-    expect(t.variants.primary.body).toContain('A preview: add the Linux machine on the **Machines** page')
+    expect(t.variants.primary.body).toContain('As a preview, add the machine on the **Machines** page')
     expect(t.variants.primary.body).not.toContain('off by default')
     expect(t.variants.primary.actionTarget).toBe('machines')
-    // Codex's offer of a newer model follows the hooks review there: since beta.26 (#506) either
-    // answer reaches the prompt, so the tip says what each does.
-    expect(t.variants.primary.body).toContain('choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names.')
+    expect(t.variants.primary.body).toContain('choose Trust all and continue on Codex\'s Hooks need review screen, or its status line and attention mark stay off.')
   })
 
   it('has a right-click tip that says the paste is on the input line only', () => {
@@ -201,7 +199,7 @@ describe('the right-click tip names the box only where a program draws one', () 
   it('Claude Code draws a box around its prompt, Codex draws none', () => {
     const body = tip('tip.right-click-paste')!.variants.primary.body
     expect(body).not.toContain('for Claude Code and Codex the rows of the box')
-    expect(body).toContain('for a program that draws a box around its prompt, such as Claude Code, the rows of that box')
+    expect(body).toContain('right-click on the input line')
   })
 })
 

@@ -90,7 +90,7 @@ describe('the short button dialog, by its own names', () => {
     expect(knowledge).not.toContain('Tick Send to every open session')
     expect(knowledge).not.toContain('Turn on Send to every open session')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.command-broadcast-shift-click')!
-    expect(tip.variants.primary.body).toContain('turn on **Broadcast**, under **More**')
+    expect(tip.variants.primary.body).toContain('turn on Broadcast under More')
     expect(tip.variants.primary.body).not.toContain('**Send to every open session**')
     expect(source('README.md')).toContain('turn on **Broadcast** under More')
     expect(source('README.md')).not.toContain('**Send to every open session**')

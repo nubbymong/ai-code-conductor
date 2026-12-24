@@ -105,7 +105,7 @@ describe('the tip about removing the app, on each system', () => {
     expect(t.shortText).toBe('Uninstalling asks whether to keep your data')
     expect(t.body).toContain('The Windows uninstaller\'s second page, **Your data**')
     expect(t.body).not.toContain('~/')
-    expect(t.focus).toBe('Windows Settings -- Apps, then Uninstall')
+    expect(t.focus).toBe('Windows Settings: Apps, then Uninstall')
   })
 
   it('Linux reads the Linux folders, never the Windows uninstaller', () => {
@@ -306,7 +306,7 @@ describe('the Resources Folder tip, read on each system', () => {
   })
 
   it('names the folder the encrypted notes are kept in', () => {
-    for (const p of SYSTEMS) expect(resolveBody(tip, p), p).toMatch(/`secret_notes[/\\]` -- your notes; each note's text is encrypted/)
+    for (const p of SYSTEMS) expect(resolveBody(tip, p), p).toMatch(/`secret_notes[/\\]`: your notes; each note's text is encrypted/)
   })
 
   it('does not claim to list everything the app keeps there', () => {
@@ -331,7 +331,7 @@ describe('the Notes tip, read on Linux', () => {
   })
 
   it('says when a note\'s text reaches the app window', () => {
-    expect(body).toContain('a note\'s text reaches the app window only while you have that note open')
+    expect(body).toContain('A note\'s text reaches the app window only while you have that note open')
     expect(body).not.toContain('never sees plaintext')
   })
 })

@@ -156,9 +156,10 @@ describe('the surfaces beside it', () => {
     expect(t.variants.primary.actionTarget).toBe('machines')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
-    expect(t.variants.primary.body).toContain('`export PATH="$HOME/.local/bin:$PATH"` to `.zprofile`')
-    // 2.1.3-beta.42: a Mac you added takes pictures; code reviews are still not offered there.
-    expect(t.variants.primary.body).toContain('Image paste and Snap work there while someone is signed in at the Mac\'s own screen. Code reviews are not available on a Mac yet')
+    // 2.1.3-beta.43 (the tips): three sentences. The PATH line, pictures and reviews on a Mac are said by the guide.
+    const guideText = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(guideText).toContain('add the line export PATH="$HOME/.local/bin:$PATH" to the .zprofile file')
+    expect(guideText).toContain('code reviews are not available on a Mac or a Windows machine yet')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     // 2.1.3-beta.30 (plan section 7, L9): the Windows machines you added are listed beside them.
     expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
@@ -200,7 +201,6 @@ describe('the review round on lane L6', () => {
     expect(machines).not.toContain('adds detached when it is waiting for the app')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
-    expect(tip('tip.machines-page').variants.primary.body).toContain('plain **No tab** is one an earlier run left behind')
   })
 
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
@@ -279,7 +279,7 @@ describe('the review round on lane L6', () => {
 
   it('says a macOS test machine, not a real Mac, for the probes run on the test VM', () => {
     expect(read('docs/remote/helper-threat-model.md')).not.toContain('probe on a real Mac')
-    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('Their own installers can put them in')
+    expect(APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')).toContain('Claude Code\'s and Codex\'s own installers put them in')
   })
 })
 

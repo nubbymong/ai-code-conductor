@@ -265,7 +265,7 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     }
     const attention = tip('tip.remote-attention').variants.primary.body
     // 2.1.3-beta.39: every remote tab goes through the session helper, so one sentence covers a Linux machine, a Mac and a Windows machine.
-    expect(attention).toContain('A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.')
+    expect(attention).toContain('A session on another machine lights its tab when it waits for you, on a Linux machine, a Mac or a Windows machine, as a local one does.')
     expect(attention).not.toContain('the usual SSH path')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
@@ -289,7 +289,7 @@ describe('a saved password on a Mac: tried in beta.30, a saved sudo password sti
   it('the Feature Guide, the tips, the tour card, the user guide and README say so', () => {
     expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
-    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('then press **Add a machine** and give its address, user and sign-in, or **Fill from config** from a saved SSH config')
+    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('then press Add a machine on the Machines page and give its address, user and sign-in.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('and **Add a machine** accepts it at the machine\'s first connection)')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password. For a saved password')
@@ -441,15 +441,13 @@ describe('a tip says how to add a Windows machine', () => {
     expect(t.variants.primary.actionTarget).toBe('machines')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     const b = flat(t.variants.primary.body)
-    expect(b).toContain('the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later')
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
-    expect(b).toContain('Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), then press **Add a machine** and give its address, user and sign-in, or **Fill from config** from a saved SSH config: it looks at the machine first, so it knows a Windows machine before it asks, and its **Details** name the Windows files before anything is sent.')
+    expect(b).toContain('Turn on **OpenSSH Server** on the Windows machine, then press Add a machine on the Machines page.')
     // 2.1.3-beta.31 (lane L11): a drive path is taken now.
     expect(b).toContain('Give a session\'s folder there as a drive path, or under your home folder, as in ' + '\u0060~/My Work\u0060' + '.')
     expect(b).not.toContain('a drive path is not taken yet')
     expect(b).not.toContain('Remote OS')
-    expect(b).toContain('To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.')
-    expect(b).toContain('Code reviews are not available on a Windows machine yet')
+    expect(b).toContain('To sign an account in there, connect with a saved password, not a key.')
   })
 })
 

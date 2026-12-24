@@ -221,16 +221,13 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('the tip on Resuming sessions says an update with Keep running asks nothing, as the setting\'s own help does', () => {
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on.')
+    expect(JSON.stringify(tip.variants)).toContain('after an update with Keep running it never asks.')
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Keep running, you are not asked: each session keeps the account it was on.')
   })
 
   it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
+    // 2.1.3-beta.43 (the tips): the accounts tip says what holds from here on; the pages below keep the older case.
     const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
-    const accountsTip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
-    expect(accountsTip.variants.primary.body).toContain(`each session keeps the account it was on. ${once}`)
-    const updateTip = TIPS_LIBRARY.find((t) => t.id === 'tip.update-keeps-terminals')!
-    expect(updateTip.variants.primary.body).toContain(`however long those pages stay open. ${once}`)
     expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
     expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
     expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')

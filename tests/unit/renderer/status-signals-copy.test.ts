@@ -66,7 +66,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
     expect(s).toContain("then each of today's freezes with its report")
     expect(s).toContain('A freeze is never a toast')
     expect(section('troubleshooting')).toContain('To report a freeze, press Copy on This week')
-    expect(tipText('tip.freeze-report')).toContain('To report one, press **Copy** on the line')
+    expect(tipText('tip.freeze-report')).toContain('To report one, press **Copy** on the This week line')
     expect(guide).toContain("then each of today's freezes with its report")
     expect(readme).toContain("a **Copy** that carries each of today's with its report")
     expect(lines).toContain('with a Copy report in its header')
@@ -100,10 +100,9 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
     expect(t).not.toContain('shows Froze N s')
   })
 
-  it('the freeze tip, the services tip and the Settings card say it too, and none says Froze', () => {
-    expect(tipText('tip.freeze-report')).toContain('say **Slow**; press it to open that line')
+  it('the freeze tip and the Settings card say it too, and none says Froze', () => {
+    expect(tipText('tip.freeze-report')).toContain('says Slow when it is slow now; press it to open that line')
     expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
-    expect(tipText('tip.services-panel')).toContain('A machine you added that is unreachable shows in the title bar')
     const settings = flat(JSON.stringify(trainingSteps.find((c) => c.id === 'settings')))
     expect(settings).toContain('a freeze that is slow now makes the part say **Slow**')
     expect(settings).not.toContain('**Froze**')

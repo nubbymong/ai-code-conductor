@@ -148,24 +148,22 @@ describe('Remote Resumable and Not reachable are gone from what a user reads', (
 describe('the surfaces say the group as it is drawn', () => {
   const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
 
-  it('the tip of the group is titled Left running, names its statuses and its buttons, and says nothing of a pill, a user name or an age', () => {
+  it('the tip of the group is titled Left running, names where it is and what to press, and says nothing of a pill, a user name or an age', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-resumable')!
     expect(tip).toBeTruthy()
     const v = tip.variants.primary
     expect(v.title).toBe('Left running')
-    for (const must of ['**Left running** section', '**Ready**', '**Checking**', '**Unreachable**', '**Needs Check**', '**Ended**', '**Next try 4 min**', '**Open**', '**Continue**', '**Try now**', '**Shift+F10**', '**Remove**']) expect(v.body, must).toContain(must)
+    // 2.1.3-beta.43 (the tips): three sentences; the card's statuses and buttons are read on the card itself and in the guide.
+    for (const must of ['**Left running** section', 'Leave running', 'Ready', 'Remove']) expect(v.body, must).toContain(must)
     expect(v.body).not.toMatch(/a pill|how long ago|Resumable/)
     expect(v.focusHint).toContain('Left running')
   })
 
-  it('the tips that tell where a session you left running is say Left running; the Machines tips say Unreachable', () => {
+  it('the tips that tell where a session you left running is say Left running', () => {
     const body = (id: string): string => { const t = TIPS_LIBRARY.find((x) => x.id === id)!; return Object.values(t.variants).filter(Boolean).map((v) => (v as { body: string }).body).join('\n') }
     const all = TIPS_LIBRARY.map((t) => Object.values(t.variants).filter(Boolean).map((v) => (v as { body: string }).body).join('\n')).join('\n')
     expect(all).toContain('**Left running** section at the foot of the Running tab')
-    expect(all).toContain('retargeted in Left running')
-    expect(all).toContain('**All**, **Reachable**, **Needs Check** and **Unreachable** choose which machines are listed')
-    expect(all).toContain('or that it is **Unreachable**')
-    expect(all).toContain('while a tab is open on it or a session you left running waits for it')
+    expect(all).toContain('the session in Left running may not be reachable again')
     expect(body('tip.remote-resumable')).toContain('Left running')
   })
 

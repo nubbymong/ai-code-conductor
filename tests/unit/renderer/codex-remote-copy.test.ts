@@ -53,7 +53,7 @@ describe('no user-facing text says Codex runs on this computer only', () => {
     const NOTE = 'Codex sessions run on this computer, or on another machine through the session helper (a preview).'
     expect(read('src/renderer/onboarding/AssistantsStep.tsx')).toContain(NOTE)
     expect(read('src/renderer/onboarding/CodexReconfirmPage.tsx')).toContain(NOTE)
-    expect(read('src/renderer/tips-library.ts')).toContain('On another machine, a Codex config runs through the session helper only (a preview), on a Linux or Windows machine you added')
+    expect(read('src/renderer/tips-library.ts')).toContain('As a preview, add the machine on the **Machines** page, install Codex there')
     expect(read('src/renderer/training-steps.ts')).toContain('Codex sessions run on this computer, and, as a preview, on another machine through the session helper')
     expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain('Codex sessions run here, and on another machine through the session helper as a preview.')
     expect(read('docs/USER_GUIDE.md')).toContain('A Codex session never takes the usual SSH path')

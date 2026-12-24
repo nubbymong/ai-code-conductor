@@ -46,10 +46,9 @@ describe('the Feature Guide', () => {
 })
 
 describe('the tip and the release note', () => {
-  it('the usage tip says No reading since reset and Refresh', () => {
-    const tip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(tip).toContain('**No reading since reset**')
-    expect(tip).toContain('**Refresh**')
+  it('the usage tip says Refresh and never says 0% used', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
+    expect(tip).toContain('Press Refresh on a card to read that account now.')
     expect(tip).not.toContain('**0% used**')
   })
 

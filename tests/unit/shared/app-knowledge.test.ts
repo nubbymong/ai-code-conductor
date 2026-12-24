@@ -308,12 +308,10 @@ describe('app knowledge and tips after P3.15', () => {
     const t = tip('tip.paste-image')
     expect(t.body).not.toMatch(/Claude.s prompt/)
     // ADR-032 (2.1.3-beta.21): the assistant's own clipboard paste, in a session on this computer or a helper tab; no path typed anywhere.
-    expect(t.body).toMatch(/Press \*\*Alt\+V\*\* in a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(\*\*Option\+V\*\* on a Mac\)\. The app never types the image's path: it presses the assistant's own paste key, and the assistant reads the clipboard itself, so the image shows as \[Image #1\] in its prompt/)
-    expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
-    // 2.1.3-beta.25 plan phase 5: a Codex session there too
-    // (release review: a preview in the app on Windows only).
-    // 2.1.3-beta.30 (plan section 7, L9): in the app on every system, and to a Windows machine too.
-    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added \(a preview\) works the same way: the image goes to the machine first/)
+    // 2.1.3-beta.43 (the tips): three sentences; how the picture travels is the guide's to say.
+    expect(t.body).toMatch(/Press \*\*Alt\+V\*\* \(Option\+V on a Mac\) in a Claude Code or Codex session/)
+    expect(t.body).toMatch(/Click into the session first, or the app also sends a short sentence and presses Enter/)
+    expect(t.body).toMatch(/It works on a session on another machine as well/)
     // 2.1.3-beta.39: every SSH tab runs through the session helper, so the fetch request over the connection is no way in any more.
     expect(t.body).not.toMatch(/does not run through the session helper|fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
@@ -435,17 +433,17 @@ describe('app knowledge and tips after P3.15', () => {
     }
   })
   it('a tip for Codex users says the same in short', () => {
-    const t = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Codex Sandbox on Windows')!
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-windows-sandbox')!
     // Shown to the users the other Codex tips are shown to.
-    expect(t.requires).toEqual(TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Restart a Codex Session')!.requires)
+    expect(t.requires).toEqual(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.requires)
     expect(t.requires?.length).toBe(1)
     // Round 1 (a nit): offered on Windows only.
     expect(t.platforms).toEqual(['win32'])
     const p = t.variants.primary
     expect(p.shortText.length).toBeLessThan(60)
-    expect(p.body).toMatch(/On Windows the app picks Codex's sandbox for each session: \*\*MXC\*\* where Codex 0\.162\.0 or later passed the app's check on this computer, else the \*\*administrator sandbox\*\* already set up for that Codex account, else the \*\*non-admin sandbox\*\*, which needs no setup/)
-    expect(p.body).toMatch(/on \*\*Standard\*\* Codex asks before every edit, and on \*\*Auto\*\* edits fail/)
-    expect(p.body).toMatch(/the tab's toast says \*\*Sandbox setup\*\* with \*\*Stop\*\*/)
+    // 2.1.3-beta.43 (the tips): which of the three sandboxes, and the toast's buttons, are the guide's to say.
+    expect(p.body).toMatch(/On Windows the app picks Codex's sandbox for each session/)
+    expect(p.body).toMatch(/Codex asks before every edit on Standard, and edits fail on Auto/)
     expect(p.body).toMatch(/Do not run the app as administrator/)
     expect(p.body).not.toMatch(/Set up default sandbox/)
     expect(`${p.title} ${p.body}`).not.toMatch(/\u2014/)
@@ -463,7 +461,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
   // The Codex tips by title, as the P3.15 block finds them: their ids, and the
   // feature id they wait on, would name a dotted codex path in this file.
   const titled = (title: string) => TIPS_LIBRARY.find((t) => t.variants.primary.title === title)!
-  const codexTipGate = titled('Restart a Codex Session').requires
+  const codexTipGate = TIPS_LIBRARY.find((t) => t.id === 'tip.codex-restart-pick')!.requires
   const stepText = (id: string) => JSON.stringify(trainingSteps.find((s) => s.id === id)!)
   // The 2.1.1-beta.2 entry, found by its highlight so that a later release's
   // entry above it moves nothing here.
@@ -531,8 +529,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/Sign in again is not offered on it\./)
     expect(c).not.toMatch(/When a Codex account is signed out or expired, Sign in again/)
     expect(c).not.toMatch(/The app never signs in to it for you/)
-    const recovery = titled('Check Sign-in and Sign In Again').variants.primary.body
-    expect(recovery).toMatch(/signs in inside a new folder and moves there only once that sign-in works/)
+    const recovery = tip('tip.codex-check-sign-in').variants.primary.body
     expect(recovery).not.toMatch(/signs a signed-out or expired account back in/)
   })
 
@@ -623,8 +620,6 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // The path routes are gone from the text.
     expect(k).not.toMatch(/quoted for the shell|types only the image's path|where the image was saved|sh, bash, zsh, dash or ksh/)
     const t = tip('tip.paste-image').variants.primary.body
-    expect(t).toMatch(/In a plain terminal, or a session's partner shell, \*\*Alt\+V\*\* goes to the program there as a key and no path is typed/)
-    expect(t).toMatch(/an image file you copied in File Explorer or Finder/)
     expect(t).not.toMatch(/file manager|quoted for the shell|sh, bash, zsh, dash or ksh/)
     const guide = trainingSteps.flatMap((s) => s.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
     expect(guide).toMatch(/In a plain terminal, or a session's partner shell in a partner view, Alt\+V goes to the program there as a key/)
@@ -665,23 +660,21 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Edit on the account's line.
     // 2.1.3-beta.31: the line opens the account's details,
     // where Name and Colour are edited; Group and links opens the editor.
-    expect(editor).toMatch(/click an account\'s line, Claude or Codex, to open its details in the right bar/)
-    expect(editor).toMatch(/\*\*Group and links\*\* opens its editor/)
+    // 2.1.3-beta.43 (the tips): an account is a card, and the tip says so in two sentences.
+    expect(editor).toMatch(/Click an account on the \*\*Accounts\*\* page to change its name and colour in the right bar/)
+    expect(editor).toMatch(/Use Group and links there to give two accounts one name, colour and group/)
     expect(editor).not.toMatch(/choose \*\*Edit\*\* beside its name/)
     expect(editor).not.toMatch(/round chip/)
-    expect(editor).toMatch(/ties it to another of your accounts, Claude or Codex/)
     expect(editor).not.toMatch(/your account of the other assistant/)
     // Shown to the users the other Codex tips are shown to.
     expect(codexTipGate?.length).toBe(1)
-    const switching = titled('Switch a Codex Session\'s Account')
+    const switching = TIPS_LIBRARY.find((t) => t.id === 'tip.codex-switch-account')!
     expect(switching.requires).toEqual(codexTipGate)
-    expect(switching.variants.primary.body).toMatch(/click the \*\*account pill\*\* at the far left of its status line/)
-    expect(switching.variants.primary.body).toMatch(/inactive, or signed in a different way or as another account, is greyed/)
-    expect(titled('Codex\'s Own Commands, From the App').requires).toEqual(codexTipGate)
-    expect(titled('Codex\'s Own Commands, From the App').variants.primary.body).toMatch(/start in \*\*Plan mode\*\*/)
+    expect(switching.variants.primary.body).toMatch(/Click the \*\*account\*\* on a Codex session\'s status line/)
+    expect(switching.variants.primary.body).toMatch(/Conversation not carried/)
+    expect(tip('tip.codex-plan-compact').variants.primary.body).toMatch(/A config can also start in Plan mode/)
+    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.codex-plan-compact')!.requires).toEqual(codexTipGate)
     // The overload backoff as the Watchdog has it since P3.10 round 3.
-    expect(tip('tip.session-watchdog').variants.primary.body).toMatch(/from 30 seconds up to 5 minutes/)
-    expect(tip('tip.session-watchdog').variants.primary.body).toMatch(/gives up after two hours of waiting in all/)
     expect(tip('tip.session-watchdog').variants.primary.body).not.toMatch(/with capped attempts/)
     const net = tip('tip.transparency.network-activity').variants.primary.body
     expect(net).toMatch(/current Claude and Codex model pricing/)
@@ -691,7 +684,8 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(net).toMatch(/\*\*Sentinel\*\* \(off by default\)/)
     expect(net).toMatch(/Codex's public release notes \(`api\.github\.com`\)/)
     expect(net).toMatch(/\*\*Codex usage check\*\* \(`chatgpt\.com`/)
-    expect(tip('tip.multi-account').variants.primary.body).toMatch(/moves between your Codex accounts the same way/)
+    // 2.1.3-beta.43 (the tips): a Codex session's switch is tip.codex-switch-account's to say.
+    expect(tip('tip.multi-account').variants.primary.body).toMatch(/choose Switch account/)
   })
 
   it('the guide cards: the Codex card, the Transcripts card and the cards that name both assistants', () => {
@@ -740,7 +734,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(stepText('ai-usage-meter')).toMatch(/rate-limit windows of this run's sessions/)
     // The popover shows only the assistants that are on (row 14, OD27 M1 D5).
     expect(stepText('ai-usage-meter').match(/side by side when both are on/g) ?? []).toHaveLength(3)
-    expect(tip('tip.github.ai-usage-meter').variants.primary.body).toMatch(/5h \/ 7d rate-limit windows, side by side when both are on/)
+    expect(tip('tip.github.ai-usage-meter').variants.primary.body).toMatch(/a click shows the split by model and your assistants' limits/)
   })
 
   it('What\'s New (2.1.1-beta.2): a Codex Restart keeps its conversation, and PR 3\'s changes are listed', () => {
@@ -872,15 +866,15 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   })
 
   it('the tips for features that now work for both say so (P4.1, P4.2, P4.4, P4.5)', () => {
-    expect(tip('tip.vision-system').shortText).toBe('Give your agent a browser to drive')
-    expect(tip('tip.vision-system').body).toMatch(/gives your Claude and Codex sessions a real browser they can control/)
+    expect(tip('tip.vision-system').shortText).toBe('Give your assistant a browser to use')
+    expect(tip('tip.vision-system').body).toMatch(/turn on Vision so Claude Code and Codex can open pages, click and take screenshots/)
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
-    expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
+    expect(tip('tip.codex-sessions').body).toMatch(/then pick Codex in a config/)
     // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
     expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
-    expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push and canvas tools, with `claude_review` in place of `codex_review`/)
+    expect(tip('tip.transparency.vision-mcp').body).toMatch(/give your sessions a browser, the \*\*Agent Canvas\*\* and reviews/)
   })
 
   it('the README says what PR 3 and PR 4 made true', () => {
@@ -1078,8 +1072,8 @@ describe('Tokenomics says what it counts: this computer only (TK3)', () => {
   })
   it('the tip says the same, and no longer claims every session', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.tokenomics')!.variants.primary.body
-    expect(tip).toMatch(/spend dashboard for the Claude and Codex sessions on this computer/)
-    expect(tip).toMatch(/Its header says so: \*\*This computer\*\*\. A session on another machine, over SSH or through the session helper, is not counted\./)
+    expect(tip).toMatch(/what Claude Code and Codex on this computer cost/)
+    expect(tip).toMatch(/Sessions on another machine are not counted\./)
     expect(tip).not.toMatch(/every Claude and Codex session/)
   })
   // TK9 (#565): the page and Settings say states only; the explanation they
@@ -1345,7 +1339,7 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     expect(highlights).toMatch(/Its row lists the install or update commands, the publisher's own installer first, each with \*\*Run it for me\*\* and \*\*Copy\*\*/)
     expect(highlights).not.toMatch(/install or update commands to copy, then \*\*Check again\*\*/)
     const tips = JSON.stringify(TIPS_LIBRARY)
-    expect(tips).toMatch(/each with \*\*Run it for me\*\* and \*\*Copy\*\*\. Run it for me checks again when the command ends/)
+    expect(tips).toMatch(/each with \*\*Run it for me\*\* and Copy\./)
     expect(tips).not.toMatch(/install or update command to copy, then \*\*Check again\*\*/)
   })
 
@@ -1445,8 +1439,7 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     const all = JSON.stringify(TIPS_LIBRARY)
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
-    expect(titled('Check Sign-in and Sign In Again').body).toMatch(/\*\*Sign in again\*\* is not offered on it\./)
-    expect(titled('Hello Codex, Again').body).not.toMatch(/does not count/)
+    expect(tip('tip.hello-codex-replay').body).not.toMatch(/does not count/)
   })
   it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
     const b = titled('Feature Guide').body
@@ -1462,13 +1455,13 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   it('the remote attention tip names the machines it covers and how the signal comes', () => {
     const b = tip('tip.remote-attention').body
     // 2.1.3-beta.39: one way for every machine, the session helper; a tab still under tmux is the one that has no signal.
-    expect(b).toContain('A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.')
-    expect(b).toContain('The signal comes through the session helper on the machine, so there is nothing to set up there. (A tab that says **Under tmux** has none until you end it and start it again.)')
+    expect(b).toContain('A session on another machine lights its tab when it waits for you, on a Linux machine, a Mac or a Windows machine, as a local one does.')
+    expect(b).toContain('It follows the HTTP Hooks Gateway switch in Settings, Hooks. A tab that says **Under tmux** has no light until you end it and start it again.')
     expect(b).not.toContain('the usual SSH path')
     expect(b).not.toMatch(/over the session's own terminal|Windows hosts are not covered yet/)
   })
   it('the partner, SSH and Node.js tips say what the code does', () => {
-    expect(tip('tip.partner-terminal').body).toContain("On an SSH session it is a plain shell on the host, in the config's folder there (your home folder if that folder is not there), and a second one on **This computer** sits beside it")
+    expect(tip('tip.partner-terminal').body).toContain("On a session on another machine it runs on that machine, in the config's folder there (your home folder if that folder is not there), and a second one can run on This computer.")
     expect(tip('tip.partner-terminal').body).not.toMatch(/home for SSH sessions/)
     expect(tip('tip.ssh-persistence').body).not.toMatch(/for a plain one/)
     expect(tip('tip.resume-list-needs-node').body).toMatch(/Without Node\.js the session starts Claude Code or Codex directly instead/)
@@ -1531,7 +1524,7 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
   it('restart the app is the step where Claude Code is found, and Check again only where the row shows one', () => {
     const p = tip('tip.claude-powershell-profile').body
     expect(p).not.toMatch(/After you change the profile, press \*\*Check again\*\* in \*\*Settings, Accounts\*\*/)
-    expect(p).toMatch(/After you change the profile, restart the app so it looks again \(or press \*\*Check again\*\* on the Claude Code row in \*\*Settings, Accounts\*\* when it shows one\)\./)
+    expect(p).toMatch(/After you change the profile, restart the app so it looks again \(or press \*\*Check again\*\* on the Claude Code row in Settings, Accounts when it shows one\)\./)
     const n = tip('tip.resume-list-needs-node').body
     expect(n).not.toMatch(/press Check again on a setup page/)
     expect(n).toContain(`On Windows, restart the app after installing (or press Check again ${when}), then open a new session to get the list back.`)
@@ -2344,9 +2337,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the tips name the Session helper card and what the setting does', () => {
     // 2.1.3-beta.43 (#850): the overlay is one card for each machine; its session helper is one of its blocks.
-    expect(tip('tip.services-panel')).toContain('**one card for each machine**, This computer first, with everything that runs there')
+    expect(tip('tip.services-panel')).toContain('one card for each machine, This computer first, with everything that runs there')
     expect(tip('tip.services-panel')).not.toContain('holder')
-    expect(tip('tip.machines-page')).toContain('Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows')
   })
 
   it('the Settings and Combined Mode cards name the setting', () => {
@@ -2438,7 +2430,6 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(t.variants.primary.body).toContain('On a Mac or Linux it is ended after a crash and its tab resumes the conversation.')
     expect(t.provider).toBeUndefined()
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
-    expect(tipOf('tip.machines-page').variants.primary.body).toContain(`**${AGENT_SWITCH}**`)
   })
 
   it('the Settings and Machines cards name the new switch; Combined Mode points to it without naming a provider', () => {
@@ -2574,13 +2565,13 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(t.provider).toBeUndefined()
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.actionTarget).toBe('settings')
-    expect(t.variants.primary.body).toContain(`**${PLAIN_SWITCH}**`)
+    expect(t.variants.primary.body).toContain('Each kind has its switch in Settings, General, Terminal: Claude Code and Codex is on by default, plain terminals off.')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(t.variants.primary.shortText).toContain('Keep running')
-    expect(t.variants.primary.body).toContain('choose **Keep running** when the app asks before an update')
-    expect(t.variants.primary.body).toContain('Finish the installer within **two minutes**')
+    expect(t.variants.primary.body).toContain('Choose **Keep running** when the app asks before an update')
+    expect(t.variants.primary.body).toContain('then finish the installer soon')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(t.variants.primary.body).toContain('**Close all** ends them instead')
+    expect(t.variants.primary.body).toContain('Close all ends them instead.')
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
     const machines = (step('machines').highlights ?? []).join('\n')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
@@ -2595,7 +2586,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(machines).toContain('On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and the tab shows the same session again, however long those pages stay open')
     // 2.1.3-beta.38 (RECP3): it waits 30 minutes for the new version, not a terminal's two.
-    expect(t.variants.primary.body).toContain('a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each tab shows the same session, on the same account, with no resume, however long those pages stay open.')
+    expect(t.variants.primary.body).toContain('a Claude Code or Codex session waits 30 minutes for the new version, a plain terminal two minutes')
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/five minutes/)
     expect([machines, t.variants.primary.body].join(' ')).not.toMatch(/resume your sessions within/)
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
@@ -2857,8 +2848,8 @@ describe('the 2.1.3-beta.10 sweep', () => {
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.prompt-buttons-type-only')!
     expect(t.provider).toBeUndefined()
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
-    expect(t.variants.primary.body).toContain('In **Settings > Custom Commands**, set **Prompt buttons** to **Type it only**.')
-    expect(t.variants.primary.body).toContain('**Shell line** buttons always run.')
+    expect(t.variants.primary.body).toContain('Set **Prompt buttons** to Type it only in Settings, Custom Commands')
+    expect(t.variants.primary.body).toContain('Shell line buttons always run.')
     expect((step('settings').highlights ?? []).join('\n')).toContain('Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**')
   })
 
@@ -2934,8 +2925,6 @@ describe('the 2.1.3-beta.11 sweep', () => {
     const c = body('codex')
     expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
-    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!
-    expect(t.variants.primary.body).toContain('**Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account.')
     const dialog = src('renderer', 'components', 'settings', 'accounts', 'AddProviderAccountDialog.tsx')
     for (const words of ['Which account are you signing in to?', "'The same account as before'", "'A different account (add it as a new account)'"]) expect(dialog, words).toContain(words)
   })
@@ -3130,7 +3119,6 @@ describe('the 2.1.3-beta.15 sweep', () => {
     expect(quit).toContain('by typing that assistant\'s exit keys into it (Escape, Ctrl-C and /exit for Claude Code; Escape, Ctrl-C and a second Ctrl-C a moment later for Codex)')
     expect(quit).not.toContain('by typing Escape, Ctrl-C and /exit into it')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.terminal-only-ssh')!.variants.primary
-    expect(tip.body).toContain('The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself.')
     expect(tip.body).not.toContain('Escape, Ctrl-C and /exit')
   })
 
@@ -3376,7 +3364,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.42 (PARI42 PR 4, D40): the choice is there on a machine whether or not it keeps the session: Restart ends the assistant there first.
     expect(body('remote-sessions')).toContain("In a Codex session on a machine, Pick a conversation opens Codex's own list of conversations there, whether or not its machine keeps the session (from 2.1.3-beta.42: Restart ends the one kept there first, so there is a list to open).")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, whether or not its machine keeps the session: Restart ends the one kept there first. A Claude Code session on a machine has the same choice.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4: on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
@@ -3488,9 +3476,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const k = body('shortcuts')
     expect(k).toContain('right-click it and choose Broadcast: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way, on All.')
     expect(k).toContain('Where it cannot send, for example for a button with arguments or in Ask Conductor, the item is greyed out, with its reason under it.')
-    const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-send-to-all')!.variants.primary
-    expect(tipText.body).toContain('Right-click a **prompt button** that is not set to send to every session and choose **Broadcast**')
-    expect(tipText.body).toContain('the button itself does not change')
+    const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-broadcast-shift-click')!.variants.primary
+    expect(tipText.body).toContain('right-click one that is not set to send to every session and choose Broadcast')
+    expect(tipText.body).toContain('the button does not change')
   })
 
   // The right-click item is not offered on a button already set to send to
@@ -3561,22 +3549,21 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.38 release sweep: remote sessions are no longer a Windows
     // preview behind a setting, so the line names neither.
     expect(whatsNew).toContain('Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).')
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A Codex review from a Linux x86-64 tab runs there')
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A review from a Linux x86-64 tab runs there')
   })
 
   it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {
     const ids = TIPS_LIBRARY.map((x) => x.id)
-    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine']) expect(ids, id).toContain(id)
-    const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-picture-ctrl-v')!.variants.primary.body
-    expect(ctrl).toContain('With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture')
-    expect(ctrl).toContain('With text on the clipboard, **Ctrl+V** pastes the text, as before.')
+    for (const id of ['tip.paste-image', 'tip.command-broadcast-shift-click', 'tip.review-on-machine']) expect(ids, id).toContain(id)
+    const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-image')!.variants.primary.body
+    expect(ctrl).toContain('with only a picture there, Ctrl+V (Cmd+V on a Mac) does it too')
   })
 
   it('none of the new text uses an em dash, says Codex tab, or names a typed path for a picture', () => {
     const texts = [
       body('draw'), body('shortcuts'), body('machines'), body('code-review'), body('codex'), body('remote-sessions'),
       ...NEW_ISSUES.map((s) => issue(s) ?? ''),
-      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
+      ...['tip.paste-image', 'tip.command-broadcast-shift-click', 'tip.review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
     ]
     for (const text of texts) {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)
@@ -3895,13 +3882,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // The sort is gone: the groups order the lines, Available by room.
     expect(a).not.toContain('Sort the lines')
     expect(a).not.toContain('Resets soonest')
-    const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
     expect(usageTip).not.toContain('Resets soonest')
-    // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one card each, a pie of the week.
-    expect(usageTip).toContain('The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.')
-    expect(usageTip).toContain('Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now."))).toBe(true)
-    expect(usageTip).toContain('a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
     // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
@@ -3910,21 +3893,18 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(body('settings-scope')).toContain("A session that was refused, or that started with its project settings unchecked, shows one line in that account's details on the Accounts page (under Running), and What to do there says why and what to change. What was left out for each launch is written to the app log.")
     expect(body('settings-scope')).not.toContain('What account isolation changed')
     expect(body('settings-scope')).not.toContain("open the account's line.")
-    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(usage).toContain("waits out any rate limit with a countdown under the page's contexts.")
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
     expect(usage).not.toContain('countdown on the lines')
-    expect(usage).toContain('its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.')
+    expect(usage).toContain('A figure marked ~ is an estimate, because that sign-in has lapsed.')
     for (const text of [a, body('settings-scope'), usage]) expect(text).not.toContain(EM_DASH)
   })
 
   it('the tips say the same', () => {
-    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(usage).toContain('one request at a time, at least 10 minutes apart and each account at most every 3 hours')
-    expect(usage).toContain('The app never renews a sign-in itself: Claude Code renews it when you next open a session on the account.')
-    expect(usage).toContain('the same background check asks Codex to run its own usage check')
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
+    expect(usage).toContain('a slow check reads idle accounts')
     expect(usage).not.toMatch(/renews itself|Read usage again|refreshes a signed-in account/)
     const net = tip('tip.transparency.network-activity')
-    expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit.')
+    expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and on this computer none while the app waits out a rate limit.')
     expect(net).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours')
     expect(net).toContain('only in the app\'s slow background check of idle accounts, at most once every 3 hours for each')
     expect(net).not.toMatch(/Read usage again|once per Claude Code command/)
@@ -4057,8 +4037,6 @@ describe('the Accounts page sweep', () => {
     expect(all).toContain('its sign-in reads Needs attention')
     expect(all).toContain("shows the answer in the account's details as a state")
     expect(all).toContain('Its sign-in then reads Needs attention (point at it for why)')
-    expect(tipBody).toContain('otherwise its line shows the last reading from its latest session')
-    expect(tipBody).toContain('An account says **Sign in again**')
     expect(guide).toContain("your Codex accounts are on the **Accounts** page, and *Test connection* is now **Check sign-in**, in the Sign-in part of each account's details.")
     expect(guide).toContain('a Codex account you added with **Add account** on the Accounts page.')
     expect(guide).toContain('the account kept for a 2.1.1-beta.2 **Use this sign-in**')
@@ -4166,7 +4144,6 @@ describe('the Accounts page sweep', () => {
     expect(readme).not.toContain('Remove or Archive.')
     expect(highlights).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**')
     expect(highlights).not.toContain('**Sign out** and **Archive**')
-    expect(tip).toContain('**Sign in again**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.')
     expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
     // Settings, General: the per-limit toggles' hint named a view that is gone.
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
@@ -4274,15 +4251,12 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     const p = t!.variants.primary
     for (const k of ['bodyMac', 'bodyWin', 'focusHintMac', 'focusHintWin'] as const) expect(p[k], k).toBeUndefined()
     for (const said of [
-      'A **channel** is an MCP server that can push messages into a Claude Code conversation',
-      'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
-      "Put it in the config's **Arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
-      '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
-      "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
+      "in a config's Arguments, under More, Startup, to let that channel send messages into the session.",
+      'Load only channels you trust: messages can arrive that nobody typed, and a channel that relays permission prompts can answer them.',
     ]) expect(p.body).toContain(said)
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
     // Its focus hint names the dialog's own section and field.
-    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
+    expect(p.focusHint).toBe('Edit config: More, Startup, Arguments')
     const groups = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'groups.tsx'), 'utf8')
     const places = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'places.ts'), 'utf8')
     expect(places).toMatch(/startup: 'Startup'/)
@@ -4291,7 +4265,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
 
   it('every channel the tip gives as an example is one the rule takes', () => {
     const examples = [...tip()!.variants.primary.body.matchAll(/`(--(?:channels|dangerously-load-development-channels) [^`]+)`/g)].map((m) => m[1])
-    expect(examples.length).toBeGreaterThanOrEqual(2)
+    expect(examples.length).toBeGreaterThanOrEqual(1)
     for (const v of examples) expect(claudeExtraArgsProblem(v), v).toBeNull()
   })
 })
@@ -4536,7 +4510,7 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(body('remote-sessions')).toContain('Beside it, a tab whose machine keeps its session has Reconnect')
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.restart-on-machine')!.variants.primary.body
     expect(tip).not.toContain('Restart** menu')
-    expect(tip).toContain('**Reconnect**')
+    expect(tip).toContain('Reconnect only attaches to a session the machine kept.')
   })
 
   it('a known issue names the update a machine cannot take yet, with its workaround', () => {
@@ -4579,12 +4553,12 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
 
   it('the Sentinel tip names the title bar as well as Settings', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
-    expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
+    expect(tip.focusHint).toBe('Title bar: Sentinel. Settings, General: Sentinel')
   })
 
   it('the Sentinel count tip says amber is for warnings and names no one cause: the model checks raise amber too (SENT39)', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel-mark')!.variants.primary
-    expect(tip.body).toContain('**red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings.')
+    expect(tip.body).toContain('means something that breaks, and an amber one a warning.')
     expect(tip.body).not.toContain('what the analysis of a new version finds')
   })
 })
@@ -4649,8 +4623,7 @@ describe('a Codex account held because its sign-in is already another account he
   })
 
   it('the tip, the training step, the guide and the changelog say the same', () => {
-    expect(tip()).toContain('nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).')
-    expect(tip()).toContain('and one as another ChatGPT account becomes a new account to name, or is refused when it is already another account here (for an account set up before this version, see Known issues in the Feature Guide)\n')
+    expect(tip()).toContain('nothing runs on it until you confirm it with Still my account.')
     expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
     expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
@@ -4718,7 +4691,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the tray icon turns amber, and once it has been silent for 20 seconds the same window says AI Code Conductor is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in. It is dark, with a dark title bar, while Windows' apps are in dark mode and light otherwise, changes with that setting while it is open, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
   const K1 = 'On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).'
   const REOPEN = 'On Windows, a tab whose Claude Code or Codex session the session helper still holds is not reopened at all: it comes back on that same running session.'
-  const TRAY_TIP = "With either session helper setting on (**Settings, General, Terminal**; Claude Code and Codex sessions are on by default), an **AI Code Conductor** icon sits in the notification area by the clock, and it stays when the app stops answering or closes. Windows may put it behind the arrow there at first; the first time, a quiet Windows notification from it says **Sessions are kept here**.\n\n\u2022 **Green**: the app is running\n\u2022 **Amber**: the app is not answering, or sessions are held and the app is closed. A held Claude Code or Codex session waits 30 minutes for the app: open it before then and its tab takes the session back\n\u2022 **Red**: the first held session ends within 5 minutes\n\nWhen the app closes or stops answering, a notice at the lower right says so once, without taking the keyboard: **Open app** starts the app, **Close** hides it. When it stops answering, the notice asks you to give it a minute before ending it. Click or right-click the icon for **Open AI Code Conductor**, and **End all sessions**, which asks first. Plain terminals are neither counted nor ended there."
+  const TRAY_TIP = "With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first."
   const AGENT_TIP = 'On Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation.'
   // Fix round (review finding 1): a tab's agent hold on Windows waits 30
   // minutes whatever closed the app, an update included (manager.ts
@@ -4806,8 +4779,6 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
       expect(text).toContain("when the app's window or its page stops answering for a few seconds")
       expect(text).not.toContain('End only AI Code Conductor')
     }
-    expect(tip('tip.helper-tray').body).toContain('**Sessions are kept here**')
-    expect(tip('tip.helper-tray').body).toContain('give it a minute before ending it')
     expect(tip('tip.helper-tray').body).not.toContain('previews, off by default')
   })
 
@@ -4821,7 +4792,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
     // The terminals keep their two minutes, and the installer's workaround with them.
     expect(k).toContain('a terminal the helper keeps through an app update waits two minutes for the new version, counted from when the old version closes')
     expect(k).toContain("Workaround: after you choose Keep running, finish the installer's pages promptly, within two minutes.")
-    expect(tip('tip.update-keeps-terminals').body).toContain(UPDATE_TIP)
+    expect(tip('tip.update-keeps-terminals').body).toContain('a Claude Code or Codex session waits 30 minutes for the new version, a plain terminal two minutes')
     expect(tip('tip.update-keeps-terminals').body).not.toContain('a Claude Code or Codex session is kept the same way')
   })
 
@@ -4979,7 +4950,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
 
   it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary
-    expect(tip.body).toContain('Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal')
+    expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
     expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
     expect(JSON.stringify(trainingSteps)).not.toMatch(/caret in the session header/)
     for (const f of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)
