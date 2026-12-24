@@ -426,6 +426,8 @@ function revive(existing: Session, askPrompt: string | undefined, dir: string, p
     ...NEW_RUN_CLEARED,
     id: existing.id,
     askPrompt,
+    // It is being started again, so it reads as live: a second press hands over and does not replace the question.
+    neverStarted: undefined,
     workingDirectory: dir,
     status: 'idle',
     createdAt: Date.now(),
