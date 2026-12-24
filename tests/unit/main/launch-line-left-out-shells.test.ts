@@ -58,7 +58,9 @@ describe.skipIf(WIN)('in a shell of the sh family', () => {
 
 describe.runIf(WIN)('in Windows PowerShell', () => {
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  const report = `foreach ($m in 'MADEUP_SIGN_IN_KEY','MADEUP_SIGN_IN_URL','MADEUP_KEPT','${LEFT_OUT_ENV}') { "$m $(if (Test-Path -LiteralPath "env:$m") { 'there' } else { 'gone' })" }`
+  // The cmdlet is named with its module, as the app's own lines name theirs (PS_SET_LOCATION): named bare, and with no
+  // module loaded yet, Windows PowerShell first looks through every module on the runner's module path for it.
+  const report = `foreach ($m in 'MADEUP_SIGN_IN_KEY','MADEUP_SIGN_IN_URL','MADEUP_KEPT','${LEFT_OUT_ENV}') { "$m $(if (Microsoft.PowerShell.Management\\Test-Path -LiteralPath "env:$m") { 'there' } else { 'gone' })" }`
   const run = (variable: string | undefined): string => {
     const env: Record<string, string> = { SystemRoot: process.env.SystemRoot || 'C:\\Windows', ...made, ...(variable === undefined ? {} : { [LEFT_OUT_ENV]: variable }) }
     const script = `${leftOutStatement(true)}${report}`
