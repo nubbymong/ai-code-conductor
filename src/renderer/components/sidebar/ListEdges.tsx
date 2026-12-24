@@ -100,10 +100,12 @@ export function ListEdges({ listRef, onOverflow }: {
   }
 
   const handlers = (way: Way) => ({
-    // The focus stays where it was: the list's keys still reach it.
+    // The focus stays where it was, so the list's keys still reach it. A press that takes its chevron away removes the
+    // button before its mousedown, so the main button's pointerdown is cancelled too.
     onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return
+      e.preventDefault()
       down.current = true
       pressed.current = way
       press(way)
