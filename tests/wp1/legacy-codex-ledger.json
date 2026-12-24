@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "641ca897e7be89acf7e66e46aeeac08f8763bc77853ffe809adc824e1b01f1dc",
-  "manifestHead": "5e906cbbc6bc25195413dde9420c1e125f739030",
+  "manifestPathDigest": "7036a4bcfa62833756c39c6c0a0857e9c61a5f7b598963dde58495091f5a53ba",
+  "manifestHead": "a86270ee2dc44429525db1a35ec6eeb8f4b0de94",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13147,6 +13147,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.19 section 1.2 test: a real Node process stands in for ssh, closes its output, then exits 3; the bridge stream keeps that exit status, so a kept tab whose holder is gone says so at its first try; its child's HOME, USERPROFILE, APPDATA, LOCALAPPDATA, CLAUDE_CONFIG_DIR and CODEX_HOME all point at its own temp folder; no provider name compared (WP1.68); tests/unit/remote-helper/kept-gone-exit-status-real.test.ts",
       "note": "P04 and P13: the child's CODEX_HOME isolation only; nothing of Codex started; HOST QUARANTINE (CI and VM only)"
+    },
+    {
+      "path": "tests/unit/remote-helper/limits-reading-declare.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.43 (PARI42 PR 9): the line a machine reads its saved limits by is declared by the assistant's own package; the other package declares none, and no name is tested; no legacy Codex code path (WP1.68); tests/unit/remote-helper/limits-reading-declare.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/remote-helper/linux-picture-tab.test.ts",
