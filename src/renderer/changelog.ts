@@ -100,6 +100,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Sentinel\'s model check reads the page where Anthropic lists every model. When it cannot, it says so.' },
       { type: 'fix', description: 'A tab, config or account saved by a newer version, for an assistant this version does not have, is named and left alone, never started as Claude Code.' },
       { type: 'fix', description: 'Browser data left behind by closed tabs is removed when the app starts.' },
+      { type: 'fix', description: 'A terminal draws the parts of one piece of output together: when a line and the line break after it reach the app at the same time, they are drawn once, not one after the other.' },
     ],
   },
   {

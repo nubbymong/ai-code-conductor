@@ -1261,6 +1261,16 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       this.lettingGo?.done(false)
       return
     }
+    // 2.1.3-beta.43 (DRAW43): the terminal channel is one stream of bytes, and a frame of it is one read the holder made
+    // of its console, which can cut what a program wrote in one write. The terminal frames this read of the link brought
+    // are handed on as one output, so they are sent to the tab and drawn as one. Nothing is waited for.
+    let run: Buffer[] = []
+    const handOn = () => {
+      if (run.length === 0) return
+      const bytes = run.length === 1 ? run[0] : Buffer.concat(run)
+      run = []
+      this.emit('output', bytes)
+    }
     for (const f of frames) {
       if (this.closed) {
         // Letting go (letGo): the hook events before the holder's answer, then its answer; nothing else.
@@ -1276,9 +1286,11 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         continue
       }
       if (f.kind === 1) {
-        if (f.channel === TERMINAL_CHANNEL) this.emit('output', f.bytes)
+        if (f.channel === TERMINAL_CHANNEL) run.push(f.bytes)
         continue
       }
+      // What came before a control message is handed on before the message is taken.
+      handOn()
       // Every control message travels on channel 0 (section 6; a holder sends
       // all its JSON there): one on another channel is dropped, whatever it
       // carries, and answers no request.
@@ -1355,6 +1367,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         this.emit('notice', code, String(m.text ?? ''))
       }
     }
+    handOn()
   }
 
   /** A tool stream message, on a connection that acked `mcp`. One on a stream
