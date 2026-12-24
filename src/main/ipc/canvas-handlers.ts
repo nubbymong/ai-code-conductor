@@ -18,7 +18,6 @@ import {
   getCanvasStateById,
   getCanvasStateForSession,
   isSameCanvasProject,
-  listAllCanvases,
   listCanvasesForLibrary,
   onCanvasChanged,
   renderVersion,
@@ -53,8 +52,6 @@ import {
   clearComposerDraft,
   deleteAnnotation,
   dropReviewsForCanvas,
-  getReviewCountsForCanvas,
-  getReviewSnapshotForCanvas,
   getReviewStateForSession,
   deleteAnnotationsForVersions,
   markAddressedNotesSeen,
@@ -85,20 +82,16 @@ import {
   MAX_STAMP_TITLE_CHARS,
   MAX_TRAIL_ENTRIES_PER_NOTE,
   MAX_TRAIL_ENTRIES_PER_RUN,
-  artifactPhaseOf,
-  artifactRuns,
   cleanPageReportedText,
   sanitizeAuditLabel,
   sanitizeStamp,
   sanitizeTrail,
   type CanvasDismissResult,
-  type CanvasLibraryEntry,
   type CanvasLibraryResult,
   type CanvasResumeResult,
   type CanvasState,
   type CanvasTotalsAnswer,
   type EvidenceCaptureResult,
-  type ResumableRow,
 } from '../../shared/canvas'
 import { resolveCanvasSnapshot, setSnapshotSender } from '../canvas/canvas-snapshot-broker'
 import {
@@ -110,7 +103,6 @@ import {
   canvasTotalsFor,
   dismissCanvasForSession,
   installCanvasSessionLink,
-  listResumableRows,
   openOwnCanvasForSessionLink,
   resumeCanvasFromSession,
 } from '../canvas/canvas-session-link'
@@ -242,33 +234,6 @@ function configNameResolver(): (configId: string) => string | undefined {
   }
 }
 
-/** How many canvases NOT belonging to the asking session get a review-count
- *  read per library open. Their own are always counted; the rest are a courtesy
- *  and must not turn one click into a hundred synchronous file reads. */
-const MAX_REVIEW_SWEEP = 20
-
-/**
- * The DERIVED phase of a canvas's most recent artefact, for the Library row.
- *
- * Composed here for the same reason the counts are: `artifactPhaseOf` needs the
- * versions (canvas store) and the rounds (review store), and this handler is the
- * one place that already holds both. Undefined when either side cannot be read —
- * a row with no phase renders without one, never as "settled".
- */
-function latestArtifactPhase(canvasId: string): CanvasLibraryEntry['phase'] {
-  const canvas = getCanvasStateById(canvasId)
-  if (!canvas) return undefined
-  // The latest LIVE run. `artifactRuns` breaks a run on the archive flip, so
-  // the last run is often an ARCHIVED one — the artefacts the user has
-  // deliberately tucked away — and reporting its phase would make the Library
-  // row describe something the user has already put down.
-  const runs = artifactRuns(canvas.versions).filter((r) => !r[0]?.archived)
-  const run = runs[runs.length - 1]
-  if (!run) return undefined
-  const snapshot = getReviewSnapshotForCanvas(canvasId)
-  return artifactPhaseOf(run, snapshot?.reviews ?? [], snapshot?.annotations ?? []).kind
-}
-
 /**
  * W2 — a USER APPROVAL auto-completes the artefact when nothing is owed anywhere
  * on the canvas.
@@ -362,14 +327,6 @@ const canvasIdSchema = z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/)
 /** The sessions of the window's tabs, for the one read their Canvas buttons share. */
 const totalsSchema = z.object({ sessionIds: z.array(sessionIdSchema).max(256) }).strict()
 
-/** The totals sweep. A pure read, and since M4 subject to the SAME privacy rule
- *  as the Library: another live session's in-flight canvas is not returned, so a
- *  count derived from this list can never reveal one. `sessionId` scopes it to
- *  the PROJECT the session is in and names the caller for that rule. */
-const listAllSchema = z
-  .object({ openTileSessionIds: openTileSessionIdsSchema, sessionId: sessionIdSchema.optional() })
-  .strict()
-
 /**
  * THE LIBRARY QUERY (M4). Everything narrowing is applied in MAIN — the search,
  * the tab and the chip — which is what makes `truncated` honest AND what keeps a
@@ -389,10 +346,6 @@ const libraryListSchema = z
      *  and the seam does not change when a second ordering lands. */
     sort: z.literal('recent').optional(),
   })
-  .strict()
-
-const listResumablesSchema = z
-  .object({ sessionId: sessionIdSchema, openTileSessionIds: openTileSessionIdsSchema })
   .strict()
 
 /**
@@ -896,8 +849,8 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     // `openTileSessionIds` is accepted by the schema (callers send it) and
     // deliberately NOT read here: the Library's privacy rule reads the
     // PTY-lifecycle oracle alone, and threading a caller-composed hint through
-    // would read as though it still gated something. It survives on
-    // `canvas:listResumables`, where it decides only what to OFFER.
+    // would read as though it still gated something. On `canvas:totals` the
+    // window's session ids decide only what to OFFER to resume.
     const { sessionId, query, tab, filter } = libraryListSchema.parse(args)
     const configNameOf = configNameResolver()
     // Resolved HERE from main's own spawn record, never accepted from the
@@ -917,17 +870,6 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
       spawnLabelOf: canvasConfigNameForSession,
       undeliveredReviewsOf: (canvasId) => undelivered.get(canvasId),
     })
-  })
-
-  /** OWNERLESS IN-FLIGHT canvases on this project. Pure read — nothing moves
-   *  until the user names one and the compare-and-set below runs. */
-  ipcMain.handle(IPC.CANVAS_LIST_RESUMABLES, async (e, args: unknown): Promise<ResumableRow[]> => {
-    if (!trusted(e)) return refused('resumables list', [])
-    const { sessionId, openTileSessionIds } = listResumablesSchema.parse(args)
-    // The config name is resolved AT READ, here, because this is the layer that
-    // may read config-manager — so a renamed config renames the row, and no
-    // layer beneath ever holds a config id in a field named for a name.
-    return listResumableRows(sessionId, openTileSessionIds ?? [], configNameResolver())
   })
 
   /**
@@ -989,51 +931,6 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     if (!trusted(e)) return refused('totals', { bySessionId: {} })
     const { sessionIds } = totalsSchema.parse(args)
     return canvasTotalsFor(sessionIds, configNameResolver())
-  })
-
-  // The library. Pure read over every canvas on disk; listing one never binds
-  // it to anything.
-  ipcMain.handle(IPC.CANVAS_LIST_ALL, async (e, args: unknown) => {
-    if (!trusted(e)) return refused('list all', [])
-    const { openTileSessionIds, sessionId } = listAllSchema.parse(args ?? {})
-    // Scope to the asking session's project. Resolved HERE from main's own spawn
-    // record rather than accepted from the renderer, so the caller cannot ask to
-    // see another project's list by naming its path.
-    const cwd = sessionId ? canvasCwdForSession(sessionId) : undefined
-    // THE PRIVACY RULE, on this channel too (M4). The totals sweep reads this
-    // list, so a row withheld from the Library but returned here would put
-    // another live session's private in-flight work into a COUNT on the button.
-    const entries = listAllCanvases(openTileSessionIds ?? [], cwd, sessionId, canvasLivenessQuery().isSessionLive)
-    // What is outstanding on each, joined HERE: the review store imports the
-    // canvas store, so the reverse import would be a cycle, and this handler
-    // already holds both (same reason the delete handler drops reviews here).
-    //
-    // Bounded on purpose. Every miss is a synchronous read + full validation, so
-    // the sweep covers the rows a user actually acts on -- their own canvases,
-    // and the head of the rest -- and everything past that renders without a
-    // count rather than turning one library open into a hundred file reads.
-    let swept = 0
-    for (const e of entries) {
-      const isMine = e.ownedByThisSession || e.isActiveForThisSession
-      if (!isMine && swept >= MAX_REVIEW_SWEEP) continue
-      if (!isMine) swept++
-      const counts = getReviewCountsForCanvas(e.canvasId)
-      // Left UNDEFINED, never zeroed, when the store is unreadable: "nothing
-      // outstanding" and "could not tell" must not look the same in the UI.
-      if (!counts) continue
-      e.openReviewCount = counts.openReviewIds.length
-      e.draftNoteCount = counts.draftNotes
-      // LIVE rounds — the owed term the settled machine derives everything from.
-      // Left undefined with the others when the store is unreadable.
-      e.liveRoundCount = counts.liveRounds
-      // Rounds waiting on the user's verdicts — the queue's second input
-      // (#364). Same sweep bound and same undefined-when-unreadable rule.
-      e.verdictRounds = counts.verdictRounds
-      // The DERIVED phase of the row's most recent artefact, computed once here
-      // so the Library's owed-text and the pane's status line are one answer.
-      e.phase = latestArtifactPhase(e.canvasId)
-    }
-    return entries
   })
 
   // The only destructive canvas operation, and it exists because the user

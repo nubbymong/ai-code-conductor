@@ -715,7 +715,6 @@ export const IPC = {
   CANVAS_SNAPSHOT_REQUEST: 'canvas:snapshotRequest',   // push: main -> renderer: capture the live frame (id-correlated)
   CANVAS_SNAPSHOT_RESULT: 'canvas:snapshotResult',     // renderer -> main: the reply to one snapshotRequest
   CANVAS_RECLAIM: 'canvas:reclaim',                    // renderer -> main: OPEN HERE — point this session at a canvas IT ALREADY OWNS. Transfers nothing; a foreign canvas is refused (M4: the transfer path is canvas:resume)
-  CANVAS_LIST_ALL: 'canvas:listAll',                   // renderer -> main: { openTileSessionIds?, sessionId? } -> CanvasLibraryEntry[] (the totals sweep, scoped to that session's project; read-only, and subject to the SAME privacy rule as libraryList)
   CANVAS_TOTALS: 'canvas:totals',                      // renderer -> main: { sessionIds } -> CanvasTotalsAnswer (what each named tab's Canvas button shows, in one answer; the listing's own ownership, privacy and resume rules; no path, no note text)
   CANVAS_DELETE: 'canvas:delete',                      // renderer -> main: the USER deletes a canvas and its files (refused when a LIVE other session owns it; a completed canvas is its owner's alone)
   CANVAS_ARCHIVE_ARTIFACT: 'canvas:archiveArtifact',   // renderer -> main: { sessionId, canvasId, versionId, archived } -> tuck an artifact into (or out of) the Archived history group (reversible; owner-scoped)
@@ -724,10 +723,9 @@ export const IPC = {
   // Agent Canvas M4 — the ownership lease: the project Library, resume/dismiss
   // of ownerless in-flight work, and the read-only view of somebody else's
   // memorialised canvas. The PRIVACY RULE — an in-flight canvas whose owner is
-  // LIVE and is not the caller is invisible — is enforced in MAIN, on both
-  // listing channels, never left to the renderer.
+  // LIVE and is not the caller is invisible — is enforced in MAIN, on the
+  // library and the totals channels, never left to the renderer.
   CANVAS_LIBRARY_LIST: 'canvas:libraryList',           // renderer -> main: { sessionId, openTileSessionIds, query?, tab?, filter?, sort? } -> { rows: CanvasLibraryRow[]; truncated }
-  CANVAS_LIST_RESUMABLES: 'canvas:listResumables',     // renderer -> main: { sessionId, openTileSessionIds } -> ResumableRow[] (ownerless in-flight, same project; independent of what the caller already owns)
   CANVAS_RESUME: 'canvas:resume',                      // renderer -> main: { sessionId, canvasId, expectedOwnerSessionId, openTileSessionIds } -> compare-and-set adoption; first wins, everyone else gets 'changed'
   CANVAS_DISMISS: 'canvas:dismiss',                    // renderer -> main: { sessionId, canvasId, openTileSessionIds } -> DISCARD an ownerless (or own) in-flight canvas and its evidence
   CANVAS_GET_READONLY: 'canvas:getReadonly',           // renderer -> main: { sessionId, canvasId } -> CanvasState | null; COMPLETED canvases only for a non-owner, same project

@@ -155,6 +155,20 @@ function library() {
   return Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.canvasId])) as Record<keyof typeof ids, string>
 }
 
+/**
+ * What the two channels this read took over from answered: the listing with each canvas's
+ * count joined where there is one, and the canvases to resume, folded as the store folds them.
+ */
+function asListed(sessionId: string, tabs: string[]) {
+  const entries = store.listAllCanvases(tabs, link.canvasCwdForSession(sessionId), sessionId, link.isSessionLive)
+  for (const e of entries) {
+    const counts = reviews.getReviewCountsForCanvas(e.canvasId)
+    if (counts) e.openReviewCount = counts.openReviewIds.length
+  }
+  const rows = link.listResumableRows(sessionId, tabs)
+  return { ...totalsFromEntries(entries), resumables: rows.length, resumableRows: rows }
+}
+
 const totalsOf = async (sessionId: string) => {
   await useCanvasTotalsStore.getState().refresh(sessionId)
   return useCanvasTotalsStore.getState().bySessionId[sessionId]
@@ -164,13 +178,7 @@ describe('what a button shows', () => {
   it('is what the listing and the resumables said, for every kind of canvas', async () => {
     const lib = library()
     const tabs = [ME, PEER]
-    for (const sessionId of tabs) {
-      const args = { sessionId, openTileSessionIds: tabs }
-      const entries = await call(IPC.CANVAS_LIST_ALL, args)
-      const rows = await call(IPC.CANVAS_LIST_RESUMABLES, args)
-      const before = { ...totalsFromEntries(entries), resumables: rows.length, resumableRows: rows }
-      expect(await totalsOf(sessionId), sessionId).toEqual(before)
-    }
+    for (const sessionId of tabs) expect(await totalsOf(sessionId), sessionId).toEqual(asListed(sessionId, tabs))
     const mine = useCanvasTotalsStore.getState().bySessionId[ME]
     // Signed off is not counted; "could not tell" (two of them) is apart from "nothing owed".
     expect(mine).toMatchObject({ canvases: 4, unknown: 2, openReviews: 1, withOpenReviews: 1, onActive: 0, queue: 3, queueOnActive: 1 })

@@ -77,11 +77,9 @@ const writeText = vi.fn(async (_t: string) => {})
   ...((globalThis as any).window?.electronAPI ?? {}),
   canvas: {
     libraryList: libraryListMock,
-    listResumables: listResumablesMock,
     resume: resumeMock,
     dismiss: vi.fn(async () => ({ ok: true })),
     reclaim: vi.fn(async () => ({ ok: true, state: null })),
-    listAll: vi.fn(async () => []),
     totals: totalsFrom(undefined, listResumablesMock),
     getState: vi.fn(async () => null),
     completeReopen: vi.fn(async () => ({ ok: true })),

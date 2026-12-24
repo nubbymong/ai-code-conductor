@@ -13,7 +13,6 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => ({
 }))
 
 const { useCanvasTotalsStore, totalsFromEntries } = await import('../../../src/renderer/stores/canvasTotalsStore')
-const listAll = (window as any).electronAPI.canvas.listAll as ReturnType<typeof vi.fn>
 const totals = (window as any).electronAPI.canvas.totals as ReturnType<typeof vi.fn>
 
 /** Main's answer: the same canvases and the same resumables for every session asked about. */
@@ -29,8 +28,6 @@ const entry = (over: Partial<CanvasLibraryEntry>): CanvasLibraryEntry => ({
 
 beforeEach(() => {
   useCanvasTotalsStore.getState().reset()
-  listAll.mockReset()
-  listAll.mockResolvedValue([])
   totals.mockReset()
   answers([])
 })
@@ -44,8 +41,8 @@ describe('totalsFromEntries', () => {
       entry({ canvasId: 'x', openReviewCount: 7 }),                       // someone else's
       entry({ canvasId: 'y', ownedByOpenSession: true, openReviewCount: 3 }), // another open tile's
     ])
-    // `resumables` is NOT a fold of the listing — it comes from its own read
-    // (`canvas:listResumables`) and is merged in by `refresh`, so the pure fold
+    // `resumables` is NOT a fold of the listing — it is a list of its own in the
+    // answer and is merged in by `refresh`, so the pure fold
     // leaves it at zero. Asserted rather than relaxed, so a fold that started
     // inventing resumables out of library entries would fail here.
     expect(t).toEqual({ loaded: true, canvases: 3, openReviews: 3, withOpenReviews: 2, unknown: 0, onActive: 2, queue: 0, queueOnActive: 0, queueRows: [], resumables: 0, resumableRows: [] })
@@ -69,14 +66,13 @@ describe('totalsFromEntries', () => {
 })
 
 describe('the queue (#364): review-needed + verdict-owed, one derivation', () => {
-  it('C1: the queue is open versions ONLY — legacy verdictRounds never count', () => {
+  it('C1: the queue is open versions ONLY — a round still open never counts', () => {
     const t = totalsFromEntries([
       entry({ canvasId: 'a', title: 'Tips', ownedByThisSession: true, isActiveForThisSession: true, openReviewCount: 1, awaitingReview: true, awaitingReviewAt: '2026-08-23T10:00:00Z' }),
-      // Legacy sweep data still reporting verdictRounds: not user debt any
-      // more (a submit carries the verdict; piles settle on load) — b must
-      // NOT queue.
-      entry({ canvasId: 'b', title: 'Sidebar', ownedByThisSession: true, openReviewCount: 1, verdictRounds: 2, lastRenderedAt: '2026-08-23T11:00:00Z' }),
-      entry({ canvasId: 'c', ownedByThisSession: true, openReviewCount: 0, verdictRounds: 0 }),
+      // A round with notes still open is not user debt (a submit carries the
+      // verdict; piles settle on load) — b must NOT queue.
+      entry({ canvasId: 'b', title: 'Sidebar', ownedByThisSession: true, openReviewCount: 1, lastRenderedAt: '2026-08-23T11:00:00Z' }),
+      entry({ canvasId: 'c', ownedByThisSession: true, openReviewCount: 0 }),
     ])
     expect(t.queue).toBe(1)
     expect(t.queueOnActive).toBe(1)
@@ -84,9 +80,9 @@ describe('the queue (#364): review-needed + verdict-owed, one derivation', () =>
     expect(t.queueRows[0]).toMatchObject({ kind: 'review', at: '2026-08-23T10:00:00Z', onActive: true })
   })
 
-  it('a canvas owing BOTH — a fresh ready round and an older verdict round — still counts ONCE (#470)', () => {
+  it('a canvas with a ready render AND an older open round counts ONCE (#470)', () => {
     const t = totalsFromEntries([
-      entry({ canvasId: 'a', ownedByThisSession: true, isActiveForThisSession: true, openReviewCount: 1, awaitingReview: true, awaitingReviewAt: '2026-08-23T10:00:00Z', verdictRounds: 1 }),
+      entry({ canvasId: 'a', ownedByThisSession: true, isActiveForThisSession: true, openReviewCount: 1, awaitingReview: true, awaitingReviewAt: '2026-08-23T10:00:00Z' }),
     ])
     expect(t.queue).toBe(1)
     expect(t.queueOnActive).toBe(1)
@@ -97,7 +93,7 @@ describe('the queue (#364): review-needed + verdict-owed, one derivation', () =>
   })
 
   it("someone else's canvas never enters the queue", () => {
-    const t = totalsFromEntries([entry({ canvasId: 'x', awaitingReview: true, verdictRounds: 3 })])
+    const t = totalsFromEntries([entry({ canvasId: 'x', awaitingReview: true })])
     expect(t.queue).toBe(0)
     expect(t.queueRows).toEqual([])
   })
@@ -112,7 +108,7 @@ describe('the queue (#364): review-needed + verdict-owed, one derivation', () =>
 
   it('rounds waiting on the AGENT do not count: openReviewCount alone moves nothing', () => {
     const t = totalsFromEntries([
-      entry({ canvasId: 'a', ownedByThisSession: true, openReviewCount: 3, verdictRounds: 0 }),
+      entry({ canvasId: 'a', ownedByThisSession: true, openReviewCount: 3 }),
     ])
     expect(t.queue).toBe(0)
   })
@@ -218,7 +214,7 @@ describe('the tabs named to main', () => {
 })
 
 describe('eight tabs at a start', () => {
-  it('make one read between them, and none of the listing', async () => {
+  it('make one read between them', async () => {
     const totals = vi.fn(async ({ sessionIds }: { sessionIds: string[] }) => ({
       bySessionId: Object.fromEntries(sessionIds.map((id) => [id, { entries: [], resumables: [] }])),
     }))
@@ -226,7 +222,6 @@ describe('eight tabs at a start', () => {
     h.sessions = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}` }))
     try {
       await Promise.all(h.sessions.map((t) => useCanvasTotalsStore.getState().refresh(t.id)))
-      expect(listAll).toHaveBeenCalledTimes(0)
       expect(totals).toHaveBeenCalledTimes(1)
       for (const t of h.sessions) expect(useCanvasTotalsStore.getState().bySessionId[t.id]?.loaded).toBe(true)
     } finally {

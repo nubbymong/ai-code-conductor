@@ -46,8 +46,6 @@ const reclaim = vi.fn(async () => ({ ok: true, state: null }))
     onReviewChanged: () => () => {},
     getState,
     reviewGetState,
-    listAll,
-    listResumables,
     totals: totalsFrom(listAll, listResumables),
     resume,
     dismiss,

@@ -70,11 +70,9 @@ const completeReopenMock = vi.fn(async () => ({ ok: true }))
   canvas: {
     ...((globalThis as any).window?.electronAPI?.canvas ?? {}),
     libraryList: libraryListMock,
-    listResumables: listResumablesMock,
     resume: resumeMock,
     dismiss: dismissMock,
     reclaim: reclaimMock,
-    listAll: listAllMock,
     totals: totalsFrom(listAllMock, listResumablesMock),
     getState: getStateMock,
     completeReopen: completeReopenMock,

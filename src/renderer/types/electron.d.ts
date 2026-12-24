@@ -678,10 +678,6 @@ export interface ElectronAPI {
       filter?: CanvasLibraryFilter
       sort?: 'recent'
     }) => Promise<CanvasLibraryResult>
-    /** OWNERLESS IN-FLIGHT canvases on this project. Pure read; nothing moves
-     *  until the user picks one. Each row carries the owner it was listed
-     *  with — pass it straight back to `resume`. */
-    listResumables: (args: { sessionId: string; openTileSessionIds?: string[] }) => Promise<ResumableRow[]>
     /** RESUME one, first-wins. `expectedOwnerSessionId` is the row's own
      *  `expectedOwnerSessionId`: main compares and sets in one synchronous
      *  step, so a second session racing you is told 'changed'. */
@@ -701,7 +697,6 @@ export interface ElectronAPI {
     /** READ a COMPLETED canvas owned by another session in this project, for
      *  the read-only view. Never transfers ownership and grants no write. */
     getReadonly: (args: { sessionId: string; canvasId: string }) => Promise<CanvasState | null>
-    listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) => Promise<CanvasLibraryEntry[]>
     /** What every named tab's Canvas button shows, in one answer (`canvas:totals`). */
     totals: (args: { sessionIds: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. OWNER-GUARDED since M4:

@@ -576,9 +576,8 @@ export function openSubmittedNotesOf(state: CanvasReviewSessionState): Annotatio
  * settled, or empty.
  *
  * A pure wrapper over the shared `artifactPhaseOf`, and it exists so the
- * renderer and main compute this from ONE implementation. Main joins the same
- * helper onto every Library row (`CanvasLibraryEntry.phase`); the pane reads it
- * live from its own mirror. Two implementations of "who is this waiting on" is
+ * renderer and main compute this from ONE implementation. Main derives every
+ * Library row from the same helper; the pane reads it live from its own mirror. Two implementations of "who is this waiting on" is
  * exactly how the pill and the panel came to disagree, which is the class of
  * bug the settled machine exists to end.
  *

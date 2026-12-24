@@ -2498,36 +2498,14 @@ export interface CanvasLibraryEntry {
   /** True when this is the one canvas the asking session is currently showing.
    *  A session OWNS many and points at one, so this is a separate question. */
   isActiveForThisSession?: boolean
-  /** What is outstanding on this canvas: submitted reviews with notes still in
-   *  play, and unsubmitted notes. `undefined` means the review store could not
-   *  be read — deliberately not 0, so a broken store never renders as "clear". */
+  /** Submitted reviews on this canvas with notes still in play (`canvas:totals`).
+   *  `undefined` means there is no count to give (no readable review store) —
+   *  deliberately not 0, so a broken store never renders as "clear". */
   openReviewCount?: number
-  draftNoteCount?: number
-  /**
-   * How many rounds on this canvas are LIVE — submitted, not yet settled.
-   *
-   * Replaces the old `closeableNoteCount`, which existed to label a bulk
-   * close-out button that no longer exists: notes have no per-note controls in
-   * the settled machine, and what the row needs to say is simply whether a round
-   * is still in flight. `undefined` for an unreadable store, exactly like the
-   * counts above — "no live rounds" and "could not tell" must never render the
-   * same.
-   */
-  liveRoundCount?: number
-  /**
-   * The phase of the canvas's most recent live artefact, derived (never stored)
-   * by `artifactPhaseOf` after the settle rules have run — so the Library's
-   * owed-text and the pane's status line are the same answer computed once.
-   */
-  phase?: ArtifactPhase['kind']
   /** A ready-marked render on this canvas awaits the user's first review
    *  (#366). From the canvas record, so it is always present when true. */
   awaitingReview?: boolean
   awaitingReviewAt?: string
-  /** Rounds on this canvas waiting on the USER's verdicts — submitted reviews
-   *  where every remaining note is addressed (#364). `undefined` when the
-   *  review store could not be read, same rule as openReviewCount. */
-  verdictRounds?: number
   /** The subject was signed off (#476). From the canvas record, so it is
    *  always present when true — the row shows the Completed badge and offers
    *  View/Reopen instead of the working controls. */
