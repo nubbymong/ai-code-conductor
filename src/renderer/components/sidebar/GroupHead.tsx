@@ -20,6 +20,8 @@ export interface GroupAct {
   /** A fuller name for assistive technology, when the word alone is not. */
   ariaLabel?: string
   glyph: GroupActGlyph
+  /** Shown, and does nothing. */
+  off?: boolean
   onPress: () => void
   testId?: string
 }
@@ -178,6 +180,7 @@ export default function GroupHead({
               type="button"
               className="grp-act"
               data-do={a.glyph}
+              disabled={a.off}
               onClick={(e) => { e.stopPropagation(); a.onPress() }}
               title={a.label}
               aria-label={a.ariaLabel ?? a.label}

@@ -749,6 +749,9 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   **Alt+Down**. A row moves only inside the list it is in: to put a config in
   another group, right-click it and choose **Move to group**. A session is
   drawn in its config's group, and a new session joins the bottom of its group.
+- A group stays in **Saved** until you delete it, also when it is empty: it
+  shows 0, and a config dragged onto it moves into it. Right-click a group's
+  heading there for **Start all**, **Rename** and **Delete**.
 - Drag a group by its header, a group of one too, to move it, with everything
   in it, above or below another group. With the focus on its header,
   **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab

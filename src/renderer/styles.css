@@ -1317,6 +1317,10 @@ button.grp-tw:hover { color: var(--text-primary); }
 .grp-act[data-do="start"] svg { width: 7px; height: 9px; }
 .grp-act:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .grp-act:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+/* A group with no config, in Saved: its count beside its name, and Start all off. */
+.grp-head:has(> .q2-count) > .grp-name { flex: 0 1 auto; }
+.grp-head > .q2-count { margin-right: auto; }
+.grp-act:disabled { opacity: .4; pointer-events: none; }
 /* Quick Start's header is a group header: the same height, the same name,
    and Start all is the same action a group has, there under the pointer.
    While rows are ticked it offers only to clear them: the one Start is the

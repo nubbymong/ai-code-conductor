@@ -889,10 +889,18 @@ describe('a group with no config in Saved', () => {
 
   it('its heading has a menu: Start all off, Rename and Delete; Delete leaves the configs', async () => {
     render()
-    await act(async () => { block('e').querySelector('.grp-head')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
-    await settled()
+    const openMenu = async () => {
+      await act(async () => { block('e').querySelector('.grp-head')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
+      await settled()
+    }
+    await openMenu()
     expect(menuItem('head-menu-start-all')!.getAttribute('aria-disabled')).toBe('true')
-    expect(menuItem('head-menu-rename')).not.toBeNull()
+    await press(menuItem('head-menu-rename'))
+    await settled()
+    const field = block('e').querySelector<HTMLInputElement>('.grp-edit')!
+    expect(document.activeElement).toBe(field)
+    await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await openMenu()
     await press(menuItem('head-menu-delete'))
     await settled()
     expect(useConfigStore.getState().groups.map((g) => g.id)).toEqual(['a', 'b'])

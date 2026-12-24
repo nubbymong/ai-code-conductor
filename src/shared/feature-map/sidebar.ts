@@ -18,6 +18,14 @@ export const SIDEBAR_FEATURES = [
       { id: 'sidebar.lists.scroll-down', name: 'Scroll down', anchor: { testid: 'list-edge-down' }, kinds: ['action'], does: 'Moves the list down a page less a card; holding it goes on' },
       { id: 'sidebar.lists.group-name', name: 'Group name', anchor: { testid: 'new-group-name' }, kinds: ['input'] },
       { id: 'sidebar.lists.group-ok', name: 'OK', anchor: { testid: 'new-group-ok' }, kinds: ['action'], does: 'Makes the group' },
+      {
+        id: 'sidebar.lists.group-menu', name: 'Group menu', anchor: { menu: 48, testid: 'head-menu' }, kinds: [],
+        items: [
+          { id: 'sidebar.lists.group-menu.start-all', name: 'Start all', anchor: { menu: 48, item: 'start-all' }, kinds: ['action'], does: 'Starts the group\'s configs that are not running' },
+          { id: 'sidebar.lists.group-menu.rename', name: 'Rename…', anchor: { menu: 48, item: 'rename' }, kinds: ['action'], does: 'Renames the group in place' },
+          { id: 'sidebar.lists.group-menu.delete', name: 'Delete', anchor: { menu: 48, item: 'delete' }, kinds: ['action'], does: 'Deletes the group and keeps its configs' },
+        ],
+      },
     ],
   },
 ] as const satisfies readonly MapFeature[]

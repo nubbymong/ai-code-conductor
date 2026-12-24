@@ -68,7 +68,7 @@ import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { configMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
+import { configMenu, newMenu, runningHeadMenu, savedHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, type SearchItem } from './sidebar/listSearch'
 import { ListEdges } from './sidebar/ListEdges'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
@@ -390,12 +390,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const sideMenuEl = sideMenu
     ? <ItemMenu label="Sidebar" items={sidebarMenu(sidebarCompact, flipCompact)} at={sideMenu} onClose={() => setSideMenu(null)} testId="sidebar-menu" />
     : null
-  // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
-  // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.
-  const [runningGroupMenu, setRunningGroupMenu] = useState<{ at: MenuAt; groupId: string; name: string; sessionIds: string[] } | null>(null)
-  const openRunningGroupMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions: Session[]) => {
+  // A group header's menu: in Running (mockup v8, headMenu: Rename, Close all; `sessionIds` are its own) and in Saved
+  // (Start all, Rename, Delete). "Ungrouped" has none, and the sidebar's own menu answers.
+  const [groupHeadMenu, setGroupHeadMenu] = useState<{ at: MenuAt; groupId: string; name: string; sessionIds?: string[] } | null>(null)
+  const openGroupHeadMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions?: Session[]) => {
     e.preventDefault()
-    setRunningGroupMenu({ at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
+    setGroupHeadMenu({ at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, groupId: group.id, name: group.name, sessionIds: groupSessions?.map((x) => x.id) })
   }
   const runningListRef = useRef<HTMLDivElement | null>(null)
   // The entry the search went to: lit for a moment, as v8's [data-found].
@@ -759,6 +759,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     addGroup({ id, name: name.trim() })
     moveConfigToGroup(configId, id)
     setContextMenuConfig(null)
+    bringIntoView(savedListRef.current, `[data-group-id="${id}"]`, false)
   }
 
   const handleStartRename = (groupId: string, currentName: string) => {
@@ -796,7 +797,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleCreateGroup = () => {
     if (!newGroupName.trim()) return
-    addGroup({ id: generateId(), name: newGroupName.trim() })
+    const id = generateId()
+    addGroup({ id, name: newGroupName.trim() })
+    bringIntoView(savedListRef.current, `[data-group-id="${id}"]`, false)
     setNewGroupName('')
     setShowNewGroupInput(false)
   }
@@ -842,10 +845,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const colourOf = (x: { identityColorKey?: TerminalConfig['identityColorKey']; color?: string }): string =>
     resolveIdentityColor(x.identityColorKey ?? bucketLegacyColorToKey(x.color ?? ''), theme)
 
-  // What Saved draws: each group that holds a config, then the loose ones.
-  const groupData = groups
-    .map((group) => ({ group, configs: configs.filter((c) => c.groupId === group.id) }))
-    .filter((g) => g.configs.length > 0)
+  // What Saved draws: every group, one with no config too (it stays until it is deleted), then the loose configs.
+  const groupData = groups.map((group) => ({ group, configs: configs.filter((c) => c.groupId === group.id) }))
   const ungroupedConfigs = configs.filter((c) => !c.groupId || !groups.some((g) => g.id === c.groupId))
   // Phase 6: the loose tail is DIVIDED AND HEADED, but only when something
   // organised sits above it — a sidebar of nothing but loose configs needs
@@ -1060,6 +1061,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const handleConfigDragEnd = () => {
     setConfigDrag(null)
     setConfigDropMark(null)
+    setGroupDropMark(null)
   }
   /** Alt+Up / Alt+Down on a focused config row: one place up or down inside
    *  its own list, by the drag's rule. Nothing moves at either end. The row
@@ -1213,7 +1215,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       e.dataTransfer.setDragImage(whole, e.clientX - box.left, e.clientY - box.top)
     }
   }
+  /** A config dragged over a group that holds none: its block takes it. A group with configs takes rows of its own. */
+  const takesConfig = (groupId: string): boolean => !!configDrag && !configs.some((c) => c.groupId === groupId)
   const handleGroupDragOver = (e: React.DragEvent, targetId: string) => {
+    if (takesConfig(targetId)) {
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setGroupDropMark({ id: targetId, place: 'after' })
+      return
+    }
     if (!groupDrag) return
     const place = groupDropAt(e, targetId)
     setGroupDropMark((prev) => nextDropMark(prev, targetId, place))
@@ -1222,10 +1232,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     e.dataTransfer.dropEffect = 'move'
   }
   const handleGroupDragLeave = (e: React.DragEvent, targetId: string) => {
-    if (!groupDrag || dragStaysInside(e)) return
+    if (!(groupDrag || configDrag) || dragStaysInside(e)) return
     setGroupDropMark((prev) => leaveDropMark(prev, targetId))
   }
   const handleGroupDrop = (e: React.DragEvent, targetId: string) => {
+    if (configDrag && takesConfig(targetId)) {
+      e.preventDefault()
+      moveConfigToGroup(configDrag.id, targetId)
+      // The row is drawn anew in this group, so its drag end never comes.
+      handleConfigDragEnd()
+      return
+    }
     if (!groupDrag) return
     e.preventDefault()
     const place = groupDropAt(e, targetId)
@@ -1326,7 +1343,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         if (e.key !== 'Escape' || e.defaultPrevented || !selectMode) return
         const t = e.target as HTMLElement
         if (t.closest?.('input, textarea, [role="menu"]')) return
-        if (contextMenuConfig || sessionContextMenu || showNewMenu || sideMenu || runningGroupMenu) return
+        if (contextMenuConfig || sessionContextMenu || showNewMenu || sideMenu || groupHeadMenu) return
         // A menu whose open state lives in a child (the Quick Start heading's,
         // the foot cards') is a menu on the page all the same: it takes this
         // Escape, and its own listener closes it just after this handler.
@@ -1518,6 +1535,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
             <GroupHeader
               group={group}
+              empty={groupConfigs.length === 0}
+              onContextMenu={(e) => openGroupHeadMenu(e, group)}
               isRenaming={renamingGroupId === group.id}
               renameValue={renameValue}
               renameRef={renameInputRef}
@@ -1794,7 +1813,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onRenameFinish={handleFinishRename}
               onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
               onStartRename={() => handleStartRename(group.id, group.name)}
-              onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
+              onContextMenu={(e) => openGroupHeadMenu(e, group, groupSessions)}
               drag={groupDragOf(group.id)}
             />
             {!sessionGroupCollapsed[group.id] && (
@@ -1861,18 +1880,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* Session context menu */}
       {sideMenuEl}
-      {runningGroupMenu && (
-        <ItemMenu
-          label="Group"
-          items={runningHeadMenu({
-            onRename: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name),
-            onCloseAll: () => closeSessionBatch(runningGroupMenu.sessionIds),
-          })}
-          at={runningGroupMenu.at}
-          onClose={() => setRunningGroupMenu(null)}
-          testId="head-menu"
-        />
-      )}
+      {groupHeadMenu && (() => {
+        const { groupId, name, sessionIds, at } = groupHeadMenu
+        const onRename = () => handleStartRename(groupId, name)
+        const items = sessionIds
+          ? runningHeadMenu({ onRename, onCloseAll: () => closeSessionBatch(sessionIds) })
+          : savedHeadMenu({ empty: !configs.some((c) => c.groupId === groupId), onStartAll: () => { void launchGroup(groupId) }, onRename, onDelete: () => removeGroup(groupId) })
+        return <ItemMenu label="Group" items={items} at={at} onClose={() => setGroupHeadMenu(null)} testId="head-menu" />
+      })()}
       {sessionContextMenu && (() => {
         const s = sessions.find((s) => s.id === sessionContextMenu.sessionId)
         if (!s) return null

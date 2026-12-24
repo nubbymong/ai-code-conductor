@@ -74,15 +74,14 @@ export function foldSections(
   const placed = new Set(ordered.map((g) => g.id))
   ordered.push(...groups.filter((g) => !placed.has(g.id)))
 
-  // Two groups on the panel with one name: the section's name goes in front of the ones that came from a section. A damaged
-  // file can hold a group or a section with no name: such a group keeps none, and none is put in front of one.
-  const onPanel = ordered.filter((g) => outConfigs.some((c) => c.groupId === g.id))
+  // Two groups on the panel (Saved draws every group) with one name: the section's name goes in front of the ones that came
+  // from a section. A damaged file can hold a group or a section with no name: such a group keeps none, and none is put in
+  // front of one.
   const times = new Map<string, number>()
-  for (const g of onPanel) times.set(g.name, (times.get(g.name) ?? 0) + 1)
-  const meet = new Set(onPanel.filter((g) => times.get(g.name)! > 1).map((g) => g.id))
+  for (const g of ordered) times.set(g.name, (times.get(g.name) ?? 0) + 1)
   const named = ordered.map((g) => {
     const from = carried.get(g.id)
-    if (!from || !meet.has(g.id) || typeof g.name !== 'string' || !from.name || g.name.startsWith(`${from.name}: `)) return g
+    if (!from || times.get(g.name)! < 2 || typeof g.name !== 'string' || !from.name || g.name.startsWith(`${from.name}: `)) return g
     return { ...g, name: `${from.name}: ${g.name}` }
   })
   return { configs: outConfigs, groups: named }
