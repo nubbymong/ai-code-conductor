@@ -33,10 +33,13 @@ What changed:
   CONFIG_FILES, and what a person chose or what decides which account a session
   runs on or is counted under (the GitHub accounts and settings, the account
   marks, and the session, config and tab account records; config-dir-files.ts).
-  Left out is only what is fetched or read again. The GitHub file is hardened
-  like the other secret files, in the folder move too. The test names every
-  file the app writes in CONFIG, and a new one turns it red. The folder move
-  still takes everything.
+  Left out is only what is fetched or read again, the side copies the app sets
+  aside, and files no code writes any more. The GitHub file is hardened like
+  the other secret files, in the folder move too. The test names every file the
+  app writes in CONFIG. A new one turns it red when its module asks for the
+  folder, when it comes from one of the two places handed the folder (the
+  GitHub stores, the model registry), or when it is the name a provider package
+  saves its price list as. The folder move still takes everything.
 - tests/e2e/start-measure.spec.ts, in the snap e2e job, holds the built app:
   the start scripts hold none of the three late parts and stay under 8,000 KB,
   the stylesheets under 450 KB, and the first open of the canvas under 200 ms.
@@ -56,6 +59,28 @@ starts, least to most). The panes then still waited the 300 ms above:
 | first draw, ms from the page's start | 1,140 (1,056 to 1,192) | 1,028 (904 to 1,036) |
 | first draw, ms from the launch call | 1,964 (1,911 to 2,015) | 1,834 (1,789 to 1,864) |
 | first open of the canvas, press to first frame, ms | 48 (46 to 49) | 337 (336 to 338) |
+
+With the pane loading itself, the first open is 168 ms (167 to 175), CI run
+51556373611 on 6e91cbf1f.
+
+The working day, one run each: beta.41 against the candidate at 4bebcadcd (CI
+run 51546366843, both day legs green, 10 tabs working for two hours, GitHub's
+Windows runner without a graphics card). That candidate holds all of beta.42
+and beta.43 so far, not this piece alone.
+
+| one run each | beta.41 | candidate 4bebcadcd |
+|---|---|---|
+| log lines an hour | 469 | 138 |
+| private memory after start, MB | 1,074 | 690 |
+| private memory after the day, MB | 1,164 | 712 |
+| private memory after 10 minutes at rest, MB | 1,026 | 568 |
+| window's heap after the day, MB | 41 | 23 |
+| main process's heap, MB | 26 | 26 |
+| processes started an hour | 79,478 | 77,080 |
+| file calls an hour | 243,589 | 243,525 |
+
+The line about a turn that reads open again went from 452 an hour to none. What
+is left is mostly the minute line and the helper's health line, 60 an hour each.
 
 For review (ADR-009): one new IPC channel, config:load, which reads a config key
 from the named set that is not read at start (today the drawings) and refuses

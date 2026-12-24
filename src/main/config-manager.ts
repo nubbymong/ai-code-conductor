@@ -229,7 +229,8 @@ const BACKUP_RETENTION_DAYS = 7
 export const APP_META_FILE_NAME: string = CONFIG_FILES.appMeta
 
 /** What the daily copy takes: config-manager's own files, and the others that hold what a person chose or that decide which account a session
- *  runs on (config-dir-files.ts). Left out: only what is fetched or read again. */
+ *  runs on (config-dir-files.ts). Left out: only what is fetched or read again, the side copies the app sets aside, and files no code writes any
+ *  more. */
 const DAILY_COPY_FILES: readonly string[] = [
   ...Object.values(CONFIG_FILES),
   GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE,
