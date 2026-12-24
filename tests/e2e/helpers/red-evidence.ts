@@ -13,6 +13,7 @@
 import fs from 'fs'
 import path from 'path'
 import { localEvidenceScrub, scrubText } from './launch-evidence'
+import { bounded, stripColour } from './launch-stall'
 
 /** As much of each file as is kept: the end of it. */
 const TAIL_BYTES = 64 * 1024
@@ -57,7 +58,7 @@ export async function keepRedEvidence(test: RedTest, from: RedSources): Promise<
     ['freezes.jsonl', dataDir ? tried(() => from.tail(path.join(dataDir, 'debug', 'freezes.jsonl'), TAIL_BYTES)) : null],
     // Playwright writes error-context.md once a test's own fixtures are torn down; after a failed beforeAll there may be none yet.
     ['error-context.md', tried(() => from.tail(test.outputPath('error-context.md'), TAIL_BYTES))
-      ?? test.errors.map((e) => (e.stack ?? e.message ?? e.value ?? '').replace(/\u001b\[[0-9;]*m/g, '')).join('\n\n')],
+      ?? test.errors.map((e) => stripColour(e.stack ?? e.message ?? e.value ?? '')).join('\n\n')],
   ] as const).filter((t): t is readonly [typeof t[0], string] => !!t[1])
   const dir = path.join(from.outDir, 'red', test.title.replace(/[^A-Za-z0-9]+/g, '-').slice(0, 60).replace(/^-|-$/g, ''))
   const write = (name: string, data: string | Buffer): void => {
@@ -73,11 +74,6 @@ export async function keepRedEvidence(test: RedTest, from: RedSources): Promise<
   const scrub = localEvidenceScrub(dataDir || undefined, from.repoRoot)
   for (const [name, text] of texts) write(name, scrubText(text, scrub))
   if (!from.window) return
-  let bound: ReturnType<typeof setTimeout> | undefined
-  const picture = await Promise.race([
-    Promise.resolve().then(() => from.window!.screenshot({ timeout: PICTURE_MS })).catch(() => null),
-    new Promise<null>((resolve) => { bound = setTimeout(() => resolve(null), PICTURE_MS) }),
-  ])
-  clearTimeout(bound)
-  if (picture) write('window.png', picture)
+  const shot = await bounded(() => from.window!.screenshot({ timeout: PICTURE_MS }), PICTURE_MS)
+  if (shot.outcome === 'answered') write('window.png', shot.value)
 }
