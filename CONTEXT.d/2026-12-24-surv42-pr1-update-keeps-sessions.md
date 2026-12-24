@@ -43,28 +43,26 @@ question left open and a Codex tab at work during the update.
   named not proven. The approval and sandbox are compared with the reading taken
   before the update.
 
-**Read on the runner before these changes, 2.1.3-beta.41 updated to 2.1.3-beta.42.**
+**Read on the runner at commit 524737aab, 2.1.3-beta.41 and 2.1.3-beta.39 each
+updated to 2.1.3-beta.42.** Both starting versions read the same.
 
-- codex.exe: all four sessions lived, the same processes, each taken over once
-  before any click. The message sent from the app arrived once in each
-  assistant's conversation, and a question raised and cleared Needs you. The
-  turn at work reached the model once, its answer is on the screen once and its
-  card was marked. The question left open shows no Needs you in
-  2.1.3-beta.42 (the change for that is in 2.1.3-beta.43).
-- npm: the Claude Code session lived. The three Codex sessions ended, and their
-  tabs came back on their conversations ("Conversation interrupted" where a turn
-  was open). The new version's update notice says nothing of them, as approved;
-  the old version's keep-running dialog had counted one kept. The check faulted
-  the silence then and does not now.
-- Both legs, with no click 60 seconds after the window was back: the hidden Codex
-  tabs had their rows, the Claude Code tab's terminal had none until it was
-  shown.
-
-From 2.1.3-beta.39 to 2.1.3-beta.42 both legs read the same. In that run the
-page the new version opens with stayed up (its button reads "Set it up"), so its
-cards and screens were read underneath it, and its update notice reading does
-not count. The judgments above have not been read on a runner when this is
-written.
+- codex.exe, one fault: all four sessions lived, the same processes, one holder
+  record each, each taken over once before any click. The message sent from the
+  app arrived once in each assistant's conversation, with the approval and
+  sandbox of before, and a question raised and cleared Needs you. The turn at
+  work was let go by the old app's end, reached the model once, its answer is on
+  the screen once and its card was marked. The fault: the question left open
+  shows no Needs you after the update (2.1.3-beta.43 is to show it).
+- npm, no fault: the dialog before the update counted one kept and named all
+  four. The Claude Code session lived. The three Codex sessions ended, neither
+  an old program nor an old holder of theirs stayed, and their tabs came back on
+  their conversations with their earlier message; the two the later steps do not
+  send to answered a new one there, and the tab at rest took the app's message.
+  The new version's notice named none.
+- Written down and not judged for 2.1.3-beta.42: 60 seconds after the window was
+  back, with no click, the Claude Code tab's terminal had no rows until it was
+  shown (all four legs), and showing a tab for the first time told most sessions
+  two sizes.
 
 **Not covered.**
 
@@ -72,6 +70,11 @@ written.
 - The update on macOS and Linux is not read.
 - The card and screen reading 60 seconds after the window is back is written
   down and not judged until the version updated to promises it (2.1.3-beta.43).
+- The Restoring cover is often gone before the test reaches the new app's
+  window: seen and gone in one of the four legs, not seen in the other three
+  (not seen is not a fault).
+- The picture paste parts of the two other specs, which take the shared readings
+  now, run on inputs of their own and were not run.
 - Real model providers: none is called.
 
 **Left for a later part.** The leg for another machine.
