@@ -32,7 +32,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, lastOnScreen, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
+import { asksAboutSavedSessions, backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, lastOnScreen, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -198,7 +198,7 @@ function codexSignIn(root: string, realm: string): void {
 /** Each tab's own work folder: a second Codex tab in one folder is asked which of its conversations to resume (run 51496803543). */
 const projectOf = (root: string, t: Tab): string => path.join(root, `project-${t.id}`)
 
-/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its Resume prompt offers. */
+/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its question about saved sessions offers. */
 function seed(root: string, codexPort: number): void {
   fs.mkdirSync(root, { recursive: true })
   seedCleanConfig(root)
@@ -279,7 +279,12 @@ type WindowRead = {
   front: string | null
 }
 
-const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: string[]) => {
+const readWindow = async (app: RunningApp): Promise<WindowRead> => {
+  const read = await readPage(app)
+  return { ...read, resumePrompt: asksAboutSavedSessions(read.dialogs) }
+}
+
+const readPage = (app: RunningApp): Promise<Omit<WindowRead, 'resumePrompt'>> => app.page((ids: string[]) => {
   const visible = (e: HTMLElement) => e.checkVisibility({ visibilityProperty: true })
   const shown = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)].find(visible)?.textContent ?? null
   const dialogs = [...document.querySelectorAll('[role="dialog"]')].map((d) => (d.textContent ?? '').slice(0, 300))
@@ -295,7 +300,6 @@ const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: stri
     })),
     screens: Object.fromEntries(ids.map((id) => [id, [...document.querySelectorAll(`[data-terminal-session="${id}"] .xterm-rows > div`)]
       .map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+$/, ''))])),
-    resumePrompt: dialogs.some((d) => /Resume previous sessions/i.test(d)),
     cover: !!document.querySelector('[data-testid="restoring-overlay"]'),
     notice: document.querySelector('[data-testid="update-handover-notice"]')?.textContent ?? null,
     strip: { model: shown('strip-model'), effort: shown('strip-effort'), mode: shown('strip-mode') },
@@ -570,7 +574,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const oldVersion = await old.main<string>("process.mainModule.require('electron').app.getVersion()")
       record('old-app', oldVersion)
       if (oldVersion !== FROM) fault(`the old app says ${oldVersion}, not ${FROM}: the update read is not the one named`)
-      await until('the Resume prompt of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
+      await until('the question about saved sessions of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
       await until('its Resume button', 20_000, () => click(old, '[role="dialog"] button', 'Resume'))
       for (const t of TABS) {
         // The first tab must be had: without it there is nothing to update

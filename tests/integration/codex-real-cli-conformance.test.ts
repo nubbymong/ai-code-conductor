@@ -121,7 +121,7 @@ import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -1221,6 +1221,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let child: IPty | null = null
   let exited: number | null = null
   let title: string | null = null
+  /** The title as the app reads it for a wait (a spinner frame left standing is no turn): a clock for each start. */
+  let titles = createCodexTitleWatch()
   let base = ''
   let started = false
   let startedOn = ''
@@ -1252,11 +1254,11 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const end = Date.now() + ms
     while (Date.now() < end && exited === null) {
       await settled()
-      const r = readCodexScreen(screen(), null, { title })
+      const r = readCodexScreen(screen(), null, { title: titles.read(title) })
       if (r.screen === 'ready' && r.text === '') {
         await sleep(300)
         await settled()
-        const again = readCodexScreen(screen(), null, { title })
+        const again = readCodexScreen(screen(), null, { title: titles.read(title) })
         if (again.screen === 'ready' && again.text === '') return true
       }
       await sleep(250)
@@ -1340,7 +1342,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     term.onTitleChange((t) => { title = t })
     term.onData((d) => { child?.write(d) })
     child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
-    child.onData((d) => { term?.write(d) })
+    titles = createCodexTitleWatch()
+    child.onData((d) => { term?.write(d); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
     // The screens Codex may show before its composer (probe P11's rules).
@@ -1437,7 +1440,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     const check = (where: string, count: number | null) => {
       const shown = countShown()
       if (shown !== count) problems.push(`${where}: the count is ${shown ?? 'gone'}, expected ${count ?? 'none'}`)
-      const r = readCodexScreen(screen(), footerModels, { title })
+      const r = readCodexScreen(screen(), footerModels, { title: titles.read(title) })
       if (r.screen !== 'ready' || r.text !== '') problems.push(`${where}: the composer reads ${r.screen}`)
       const foot = codexFooterReading(screen(), footerModels)
       if (!foot || !/gpt-5\.5/i.test(foot.model ?? '') || foot.level !== 'medium') problems.push(`${where}: the footer reads ${JSON.stringify(foot)}`)
@@ -1864,7 +1867,9 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     term.onTitleChange((t) => { title = t })
     const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
-    child.onData((d) => { term.write(d) })
+    // The title as the app reads it for a wait (codex-screen.ts): a spinner frame left standing is no turn.
+    const titles = createCodexTitleWatch()
+    child.onData((d) => { term.write(d); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     const tui: Tui = {
       cols,
@@ -1878,11 +1883,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
         const end = Date.now() + ms
         while (Date.now() < end && exited === null) {
           await tui.settled()
-          const r = readCodexScreen(tui.screen(), null, { title })
+          const r = readCodexScreen(tui.screen(), null, { title: titles.read(title) })
           if (r.screen === 'ready' && r.text === '') {
             await sleep(300)
             await tui.settled()
-            const again = readCodexScreen(tui.screen(), null, { title })
+            const again = readCodexScreen(tui.screen(), null, { title: titles.read(title) })
             if (again.screen === 'ready' && again.text === '') return true
           }
           await sleep(250)
@@ -2837,6 +2842,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
   let child: IPty | null = null
   let exited: number | null = null
   let title: string | null = null
+  /** The title as the app reads it for a wait (a spinner frame left standing is no turn): a clock for each start. */
+  let titles = createCodexTitleWatch()
   let base = ''
   let recordFile = ''
   let routed = 0
@@ -2876,7 +2883,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
       await sleep(100)
     }
   }
-  const emptyComposer = () => { const r = readCodexScreen(screen(), null, { title }); return r.screen === 'ready' && r.text === '' }
+  const emptyComposer = () => { const r = readCodexScreen(screen(), null, { title: titles.read(title) }); return r.screen === 'ready' && r.text === '' }
   async function ready(ms: number): Promise<boolean> {
     const end = Date.now() + ms
     while (Date.now() < end && exited === null) {
@@ -2986,7 +2993,8 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
     child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...f6PtyOptions().options })
     // The app's own reading of this run, as its terminal receives it.
     codexFacts.runScreen.open('tools', { cols: F6_COLS, rows: F6_ROWS, write: () => {}, current: () => true, clamp: (d) => d })
-    child.onData((d) => { term?.write(d); codexFacts.runScreen.feed('tools', d); questionScreenOutput('tools') })
+    titles = createCodexTitleWatch()
+    child.onData((d) => { term?.write(d); titles.feed(d); codexFacts.runScreen.feed('tools', d); questionScreenOutput('tools') })
     // Only the running one: an ended one that reports late says nothing of it.
     const own = child
     child.onExit(({ exitCode }) => { if (child === own) exited = exitCode })
@@ -3209,7 +3217,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
 
     it.each([['the main agent', 'approve-slow-1', 1], ['an agent it spawned', 'spawn-slow-1', 2]] as const)('an approved command of %s runs on: the mark goes while it still runs', async (_who, run, n) => {
       expect(started, notReady()).toBe(true)
-      expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
+      expect(await ready(60_000), JSON.stringify([title, rowsShown()])).toBe(true)
       const from = records().length
       const after = since(from)
       await say(run)
@@ -3232,7 +3240,7 @@ describe.skipIf(!LIVE)(`a question Codex asks and a command it keeps running (${
 
     it('two spawned agents ask, one after the other: the mark stands in between and at the second', async () => {
       expect(started, notReady()).toBe(true)
-      expect(await ready(60_000), JSON.stringify(rowsShown())).toBe(true)
+      expect(await ready(60_000), JSON.stringify([title, rowsShown()])).toBe(true)
       const from = records().length
       await say('spawn-two-1')
       const call = await callOf('spawn-two-1')

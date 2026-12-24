@@ -260,8 +260,8 @@ and give `report.cjs` both folders of a build for their spread.
 - The focus hold relies on Chromium keeping focus emulation on while the session that set it stays
   open, whatever other sessions come and go; this has not been watched on the VM yet. The focus
   table says yes only when the page still read focused as the hold was let go.
-- The page reload before Resume has not been watched on the VM yet; if the Resume prompt does not come
-  back, the run records it and stops that N.
+- The page reload before Resume has not been watched on the VM yet; if the Resume sessions window does
+  not come back, the run records it and stops that N.
 
 ## The restore reading (2.1.3-beta.42, WAIT42 PR 7)
 

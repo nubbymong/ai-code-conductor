@@ -21,6 +21,8 @@
 // Not checked here: where main's door and the live check get their clock (tests/unit/main/codex-held-screen.test.ts,
 // tests/unit/scripts/remote-helper-e2e-job.test.ts).
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createCodexTitleWatch, codexTitleStanding, CODEX_TITLE_STALE_MS, CODEX_TITLE_LONE_MS, CODEX_TITLE_TEXT_MAX, codexTitleBusy } from '../../../src/shared/codex-screen'
 
 const ESC = '\x1b'
@@ -908,5 +910,15 @@ describe('property: the clock holds the moment the title was set (random sequenc
     ['a lone frame held for the long limit', noLoneLimit],
   ] as const)('fails for %s', (_name, make) => {
     expect(totals(make).failure, 'the sequences must catch it').toBeDefined()
+  })
+})
+
+// The conformance suites drive a real Codex, so they run on CI only. A wait there that reads the raw title takes a spinner left standing for a
+// turn that runs, and waits out its whole time on a composer that is empty and ready (run 51571125075, Codex 0.153.4 on Windows).
+describe('the conformance suites\' waits for a ready composer', () => {
+  it.each(['codex-real-cli-conformance.test.ts', 'codex-rights-conformance.ts'])('%s reads the title as the app does, by its clock', (suite) => {
+    const src = readFileSync(resolve(__dirname, '../../integration', suite), 'utf8')
+    expect(src.match(/const (?:r|again) = readCodexScreen\([^\n]*\{ title \}\)/g) ?? []).toEqual([])
+    expect(src).toContain('createCodexTitleWatch()')
   })
 })

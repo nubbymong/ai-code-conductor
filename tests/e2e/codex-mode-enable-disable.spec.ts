@@ -7,8 +7,8 @@
  *      says why, and a Restart of the tab reads Not started and starts nothing;
  *   3. turned on again, the config is offered again and the tab's Restart
  *      starts Codex on the same account;
- *   4. with Codex off at the next start, the Resume prompt tags the Codex
- *      tab, the restored tab reads Not started, and turning Codex on and
+ *   4. with Codex off at the next start, the Resume sessions window tags the
+ *      Codex tab, the restored tab reads Not started, and turning Codex on and
  *      restarting the tab starts it.
  *
  * Which Codex the app sees is the spec's fake (helpers/fake-codex.ts), which

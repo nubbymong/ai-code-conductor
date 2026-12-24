@@ -15,15 +15,15 @@
  *
  * - both holders are the same processes, still running, each tab takes its
  *   session over with no new CLI (the fake CLI's log has no second start),
- *   each on its account, and no Resume prompt is shown;
+ *   each on its account, and no Resume sessions window is shown;
  * - the same with the saved file (and its .bak) deleted: the session load
  *   answers both tabs from the records;
  * - one holder ended beside a live one: the live one is taken over, the
- *   prompt offers the other alone.
+ *   window offers the other alone.
  *
  * On macOS and Linux (the dispatched Paste e2e job), the guard, with agent
  * sessions through the helper off and on: two tabs resumed and shown, the
- * app killed with SIGKILL, the next start's Resume prompt offers each tab,
+ * app killed with SIGKILL, the next start's Resume sessions window offers each tab,
  * and each comes back on its own account after Resume. And a terminal closes
  * with the app (2.1.3-beta.38, #791), three soft checks, each recorded before
  * any fails the test: on Linux, the vision browser the app starts at boot
@@ -127,7 +127,7 @@ function kill(pid: number | undefined): void {
 }
 const pidOf = (app: ElectronApplication | undefined): number | undefined => { try { return app?.process().pid } catch { return undefined } }
 
-/** A start at the same data folder (after a crash), with a user data folder of its own as a relaunch has. No key is pressed, so the Resume prompt, if any, stays. */
+/** A start at the same data folder (after a crash), with a user data folder of its own as a relaunch has. No key is pressed, so the Resume sessions window, if any, stays. */
 async function launchAt(dataDir: string, tag: string, env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T09:42:52.553Z",
-  "head": "2cb8134a155a6fa6224e3280066dd7367b1c2549",
-  "tree": "63be95e9bc10884ba3de16cfbe95017a840ba85a",
+  "generatedAt": "2026-12-24T11:49:38.491Z",
+  "head": "9eeb043e4fa80c60c5be354d3c385adeb35739e3",
+  "tree": "d83a458f09cc76a4c320b95a5d33c076cb9df27a",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6441,
-  "excludedFileCount": 1193,
+  "trackedFileCount": 6442,
+  "excludedFileCount": 1194,
   "scannedFileCount": 5248,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -5490,7 +5490,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 475,
+      "lineCount": 481,
       "truncated": true
     },
     {
@@ -5510,7 +5510,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 93
+      "lineCount": 95
     },
     {
       "path": "tests/integration/codex-rights-lib.test.ts",
@@ -11207,7 +11207,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 59
+      "lineCount": 64
     },
     {
       "path": "tests/unit/shared/extra-args.test.ts",
