@@ -3177,6 +3177,7 @@ impl Serve {
             return;
         };
         let sent = conversation::send_from(&mut file, ask.from, ask.max, |piece| {
+            conn.let_terminal_go_first();
             conn.send_frame(&Frame::raw(conversation::CHANNEL, piece.to_vec())).is_ok()
         });
         let size = file.metadata().map_or(len, |md| md.len());
