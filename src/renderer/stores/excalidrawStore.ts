@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { saveConfigDebounced, saveConfigNow } from '../utils/config-saver'
+import { readFailureLockReason, useConfigWriteLockStore } from './configWriteLockStore'
 import { generateId } from '../utils/id'
 
 /**
@@ -13,6 +14,9 @@ import { generateId } from '../utils/id'
  *
  * Persistence: serialised under config key `excalidraw` as
  *   { bySessionId: { [sid]: { drawings, activeDrawingId } } }
+ * It is not part of the start's bulk load (2.1.3-beta.43): it is read when a
+ * canvas is first opened, and until then nothing is written, so the file is
+ * never written over with less than it holds.
  *
  * `isOpen` is intentionally session-scoped so the user can have
  * Excalidraw open in one session and Claude in another without the
@@ -46,10 +50,18 @@ interface State {
    *  click racing the timer cannot double-flip the pane. Volatile — never
    *  persisted. */
   submitReturnBySession: Record<string, boolean>
+  /** Whether the saved drawings have been read. */
+  drawingsRead: 'not-read' | 'reading' | 'read'
+  /** The sessions the last sweep before the read found open: the read sweeps
+   *  the saved ones by them. */
+  liveBeforeRead: string[] | null
 }
 
 interface Actions {
-  hydrate: (data: PersistedShape) => void
+  /** Read the saved drawings once; a later call returns the same read. */
+  readDrawings: () => Promise<void>
+  /** A start over (the stores hydrate again): nothing is read until a canvas is opened. */
+  forgetDrawings: () => void
   togglePane: (sessionId: string) => void
   setOpen: (sessionId: string, open: boolean) => void
   /** Arm the submit hand-off (#478): mark the session in flight and schedule
@@ -80,6 +92,8 @@ const defaultState = (): ExcalidrawSessionState => ({
 })
 
 const persist = (state: Pick<State, 'bySessionId'>, immediate = false) => {
+  // Not read yet: a write now would lose what the file holds.
+  if (useExcalidrawStore.getState().drawingsRead !== 'read') return
   // Strip the volatile `isOpen` flag — pane visibility shouldn't carry
   // across app restarts (we always restore with everything closed).
   const persisted: PersistedShape = { bySessionId: {} }
@@ -92,6 +106,35 @@ const persist = (state: Pick<State, 'bySessionId'>, immediate = false) => {
   if (immediate) saveConfigNow('excalidraw', persisted)
   else saveConfigDebounced('excalidraw', persisted, 400)
 }
+
+/** The saved sessions as the store holds them, every pane closed. */
+const savedSessions = (value: unknown): Record<string, ExcalidrawSessionState> => {
+  const next: Record<string, ExcalidrawSessionState> = {}
+  const by = (value as Partial<PersistedShape> | null)?.bySessionId
+  for (const [sid, s] of Object.entries(by && typeof by === 'object' ? by : {})) {
+    next[sid] = { drawings: s?.drawings ?? [], activeDrawingId: s?.activeDrawingId ?? null, isOpen: false }
+  }
+  return next
+}
+
+/** What was read, with what the store took in while it was not: nothing on either side is lost. */
+const mergeSessions = (
+  saved: Record<string, ExcalidrawSessionState>,
+  held: Record<string, ExcalidrawSessionState>,
+): Record<string, ExcalidrawSessionState> => {
+  const next = { ...saved }
+  for (const [sid, now] of Object.entries(held)) {
+    const was = saved[sid]
+    if (!was) { next[sid] = now; continue }
+    const made = now.drawings.filter((d) => !was.drawings.some((w) => w.id === d.id))
+    next[sid] = { drawings: [...was.drawings, ...made], activeDrawingId: now.activeDrawingId ?? was.activeDrawingId, isOpen: now.isOpen }
+  }
+  return next
+}
+
+/** The read in flight, and which start it belongs to. */
+let reading: Promise<void> | null = null
+let readStart = 0
 
 const nextUntitledName = (drawings: ExcalidrawDrawing[]): string => {
   const used = new Set(drawings.map((d) => d.name))
@@ -113,6 +156,40 @@ export const SUBMIT_RETURN_DELAY_MS = 1200
 export const useExcalidrawStore = create<State & Actions>((set, get) => ({
   bySessionId: {},
   submitReturnBySession: {},
+  drawingsRead: 'not-read',
+  liveBeforeRead: null,
+
+  readDrawings: () => {
+    if (get().drawingsRead === 'read') return Promise.resolve()
+    if (reading) return reading
+    const start = readStart
+    set({ drawingsRead: 'reading' })
+    reading = (async () => {
+      let answer: { value: unknown; failed: boolean }
+      try {
+        answer = await window.electronAPI.config.load('excalidraw')
+      } catch {
+        answer = { value: null, failed: true }
+      }
+      if (start !== readStart) return // started over meanwhile
+      reading = null
+      // As a failed read at the start does: writes are held until the user says otherwise.
+      const lock = useConfigWriteLockStore.getState()
+      if (answer.failed && !lock.lockedReason) lock.lock(readFailureLockReason({ failedKeys: ['excalidraw'] })!)
+      const held = get().bySessionId
+      const live = get().liveBeforeRead
+      set({ bySessionId: mergeSessions(savedSessions(answer.value), held), drawingsRead: 'read', liveBeforeRead: null })
+      if (live) get().reconcile(live)
+      if (Object.values(held).some((s) => s.drawings.length > 0)) persist(get(), true)
+    })()
+    return reading
+  },
+
+  forgetDrawings: () => {
+    readStart++
+    reading = null
+    set({ bySessionId: {}, drawingsRead: 'not-read', liveBeforeRead: null })
+  },
 
   beginSubmitReturn: (sessionId, delayMs = SUBMIT_RETURN_DELAY_MS) => {
     const prior = submitReturnTimers.get(sessionId)
@@ -152,23 +229,12 @@ export const useExcalidrawStore = create<State & Actions>((set, get) => ({
     })
   },
 
-  hydrate: (data) => {
-    const next: Record<string, ExcalidrawSessionState> = {}
-    for (const [sid, s] of Object.entries(data?.bySessionId ?? {})) {
-      next[sid] = {
-        drawings: s.drawings ?? [],
-        activeDrawingId: s.activeDrawingId ?? null,
-        isOpen: false,
-      }
-    }
-    set({ bySessionId: next })
-  },
-
   togglePane: (sessionId) => {
     const cur = get().bySessionId[sessionId] ?? defaultState()
     set((s) => ({
       bySessionId: { ...s.bySessionId, [sessionId]: { ...cur, isOpen: !cur.isOpen } },
     }))
+    if (!cur.isOpen) void get().readDrawings()
   },
 
   setOpen: (sessionId, open) => {
@@ -176,6 +242,7 @@ export const useExcalidrawStore = create<State & Actions>((set, get) => ({
     set((s) => ({
       bySessionId: { ...s.bySessionId, [sessionId]: { ...cur, isOpen: open } },
     }))
+    if (open) void get().readDrawings()
   },
 
   newDrawing: (sessionId, name) => {
@@ -273,13 +340,19 @@ export const useExcalidrawStore = create<State & Actions>((set, get) => ({
 
   reset: (sessionId) => {
     get().cancelSubmitReturn(sessionId)
-    const next = { ...get().bySessionId }
-    delete next[sessionId]
-    set({ bySessionId: next })
-    persist({ bySessionId: next }, true)
+    const drop = () => {
+      const next = { ...get().bySessionId }
+      delete next[sessionId]
+      set({ bySessionId: next })
+      persist({ bySessionId: next }, true)
+    }
+    drop()
+    // Not read yet: dropped again from what is read.
+    if (get().drawingsRead !== 'read') void get().readDrawings().then(drop)
   },
 
   reconcile: (liveSessionIds) => {
+    if (get().drawingsRead !== 'read') set({ liveBeforeRead: [...liveSessionIds] })
     const live = new Set(liveSessionIds)
     const current = get().bySessionId
     const orphanIds = Object.keys(current).filter((sid) => !live.has(sid))

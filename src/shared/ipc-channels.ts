@@ -30,6 +30,7 @@ export const IPC = {
 
   // Config management
   CONFIG_LOAD_ALL: 'config:loadAll',
+  CONFIG_LOAD: 'config:load',
   CONFIG_SAVE: 'config:save',
   CONFIG_MIGRATE: 'config:migrateFromLocalStorage',
 

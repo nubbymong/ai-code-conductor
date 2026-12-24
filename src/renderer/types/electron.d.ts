@@ -180,6 +180,9 @@ export interface ElectronAPI {
   }
   config: {
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
+    /** A key the bulk load leaves out, read when its feature is first opened;
+     *  `failed` means the file could not be read or parsed. */
+    load: (key: string) => Promise<{ value: unknown; failed: boolean }>
     save: (key: string, data: unknown) => Promise<boolean>
     migrateFromLocalStorage: (data: Record<string, unknown>) => Promise<boolean>
   }

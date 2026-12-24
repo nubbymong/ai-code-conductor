@@ -40,7 +40,7 @@ vi.mock('../../src/main/tokenomics/tokenomics-service', () => ({
 
 import {
   loadAllConfig, readConfig, saveConfig, getConfigDir,
-  RENDERER_CONFIG_KEYS, isRendererConfigKey,
+  RENDERER_CONFIG_KEYS, isRendererConfigKey, isLazyConfigKey,
 } from '../../src/main/config-manager'
 import { registerConfigHandlers } from '../../src/main/ipc/config-handlers'
 
@@ -105,7 +105,8 @@ describe('config:loadAll', () => {
 
     // And the same through the IPC handler the renderer actually calls.
     const viaIpc = await h.handlers['config:loadAll']({}) as { data: Record<string, unknown> }
-    expect(Object.keys(viaIpc.data).sort()).toEqual([...RENDERER_CONFIG_KEYS].sort())
+    // Every renderer key but those read on demand (config:load).
+    expect(Object.keys(viaIpc.data).sort()).toEqual(RENDERER_CONFIG_KEYS.filter((k) => !isLazyConfigKey(k)).sort())
   })
 })
 

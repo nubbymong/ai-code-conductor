@@ -100,6 +100,18 @@ export function isRendererConfigKey(key: unknown): key is ConfigKey {
   return typeof key === 'string' && (RENDERER_CONFIG_KEYS as readonly string[]).includes(key)
 }
 
+/**
+ * Keys the bulk load leaves out: each is read when its feature is first opened
+ * (`config:load`). `excalidraw`: the saved drawings, read at a canvas's first
+ * open (2.1.3-beta.43).
+ */
+const LAZY_CONFIG_KEYS: ReadonlySet<ConfigKey> = new Set<ConfigKey>(['excalidraw'])
+
+/** True for a key read on demand. A string from IPC is untrusted: every other value is false. */
+export function isLazyConfigKey(key: unknown): key is ConfigKey {
+  return typeof key === 'string' && (LAZY_CONFIG_KEYS as ReadonlySet<string>).has(key)
+}
+
 function modeFor(key: ConfigKey): number | undefined {
   return SECRET_CONFIG_KEYS.has(key) ? SECRET_FILE_MODE : undefined
 }
@@ -691,6 +703,18 @@ function readConfigDetailed(key: ConfigKey): { value: unknown; failed: boolean }
   return { value: read.value, failed: read.outcome === 'failed' || read.outcome === 'unparseable' }
 }
 
+/** One key read on demand, with the same say as the bulk load on a file that
+ *  could not be read. A CONFIG that cannot be reached is a failed read too. */
+export function loadLazyConfig(key: ConfigKey): { value: unknown; failed: boolean } {
+  try {
+    ensureConfigDir()
+  } catch (err) {
+    logError(`[config-manager] ensureConfigDir failed reading ${key} (${err})`)
+    return { value: null, failed: true }
+  }
+  return readConfigDetailed(key)
+}
+
 export function loadAllConfig(): LoadAllResult {
   try {
     ensureConfigDir()
@@ -713,6 +737,7 @@ export function loadAllConfig(): LoadAllResult {
   const data: Record<string, unknown> = {}
   const failedKeys: ConfigKey[] = []
   for (const key of RENDERER_CONFIG_KEYS) {
+    if (LAZY_CONFIG_KEYS.has(key)) continue
     const r = readConfigDetailed(key)
     data[key] = r.value
     if (r.failed) failedKeys.push(key)
