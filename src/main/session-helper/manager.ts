@@ -158,6 +158,7 @@ import {
   APP_CAP,
   APP_PTY_ID_RE,
   HELPER_FOLDER_RE,
+  HOOK_HTTP_KINDS,
   HOOK_KINDS_OFFERED_WITH,
   HOOK_MODE_ENV,
   SID_RE,
@@ -768,6 +769,10 @@ const ENDING_WAIT_MS = 5_000
 /** 2.1.3-beta.43: how long the reading of the settings a launch's CLI reads
  *  may take before its tool events are left as commands. */
 const TOOL_POST_CHECK_MS = 2_000
+/** 2.1.3-beta.43: the turns a session may end with no tool event heard by http
+ *  before later launches send theirs by command. A chat that used no tool in as
+ *  many is taken for one too: it costs speed, nothing else. */
+const TOOL_POST_LOOK_TURNS = 5
 /** An agent session's earlier holder that did not end when asked is asked
  *  again this often, while the helper still lists it. */
 const AGENT_CLEAR_RETRY_MS = 2_000
@@ -1146,6 +1151,9 @@ export class SessionHelperManager implements MachinesSource {
   /** The launches this run that went to the shell form because the version of Claude Code was not known, and how many of them a line has said. */
   private claudeVersionUnknownLaunches = 0
   private claudeVersionUnknownSaid = 0
+  /** 2.1.3-beta.43: a launch of this run ended turns with no tool event heard by
+   *  http (hookRoute's look): later launches send theirs by command. */
+  private toolPostUnheard = false
   /** Agent sessions go through the helper (the second setting). */
   private agentsOn = false
   private started = false
@@ -2209,6 +2217,18 @@ export class SessionHelperManager implements MachinesSource {
     let post: HelperToolPost | null = null
     /** The version prepare read, for the switch that follows it. */
     let version: string | null | undefined
+    /** 2.1.3-beta.43: the look at a launch whose tool events go by http, for a
+     *  company rule the app cannot read: the turns it ended with none of them
+     *  heard. Null: no look (a take-over starts none). */
+    let unheard: number | null = null
+    const look = (kind: string): void => {
+      if (unheard === null) return
+      if (HOOK_HTTP_KINDS.includes(kind)) { unheard = null; return }
+      if (kind !== 'Stop' || ++unheard < TOOL_POST_LOOK_TURNS) return
+      unheard = null
+      this.toolPostUnheard = true
+      this.deps.log(`[session-helper] ${appId}: ${TOOL_POST_LOOK_TURNS} turns ended with no tool event from it by http, so sessions started later in this run of the app send theirs by command`)
+    }
     const route: HookRoute = {
       ...(kinds ? { kinds } : {}),
       isOn: () => on,
@@ -2255,7 +2275,9 @@ export class SessionHelperManager implements MachinesSource {
         on = true
         deps.began?.(appId)
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
-        if (post) this.deps.log(`[session-helper] ${appId}: its tool events go to its holder by http, with no process started for them`)
+        if (!post) return
+        unheard = 0
+        this.deps.log(`[session-helper] ${appId}: its tool events go to its holder by http, with no process started for them`)
         // Its canvas decisions are attached once the attach that follows is
         // answered (attached, below), not here: the holder takes the inbox
         // frames from the connection attached to the terminal alone.
@@ -2276,6 +2298,7 @@ export class SessionHelperManager implements MachinesSource {
         if (!counting) { counting = true; lastSeq = Math.max(0, e.seq - 1 - (e.lost ?? 0)) }
         feed.taken(e, lastSeq)
         lastSeq = e.seq
+        look(e.kind)
         deps.event(appId, e)
         // 2.1.3-beta.38: an event can follow a fact of its record that
         // changed (a /clear's new conversation): looked at once on this turn,
@@ -2309,6 +2332,7 @@ export class SessionHelperManager implements MachinesSource {
         // Nothing to decide for a launch whose hooks stay where they are: beforeLaunch says why.
         if (!conn.hooks || !this.info?.exe || !deps.taking() || !deps.useHelperHooks) return
         if (!conn.hookHttp) { commands('its holder does not offer the tool events port'); return }
+        if (this.toolPostUnheard) { commands('a session in this run of the app ended turns with no tool event by http'); return }
         try {
           version = this.claudeVersionFor(deps)
           const why = await within(refusal(appId, { cwd: spec.cwd, env: spec.env, version }), TOOL_POST_CHECK_MS, 'the settings it reads could not be read in time')

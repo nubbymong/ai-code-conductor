@@ -3640,9 +3640,11 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       })
     }
 
-    async function launchOne(m: SessionHelperManager, id: string): Promise<{ h: FakeHolder; hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> }> {
-      await startedWith(m, ON_AGENTS)
-      setSessionHelper(m)
+    async function launchOne(m: SessionHelperManager, id: string, running = false): Promise<{ h: FakeHolder; hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> }> {
+      if (!running) {
+        await startedWith(m, ON_AGENTS)
+        setSessionHelper(m)
+      }
       spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
       spawnedSettings(id)
       const sid = heldAgentSessionId(id, 'claude')
@@ -3724,6 +3726,58 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       expect(readFileSync(settingsOf(id), 'utf8')).toBe(text)
       expect(logs.filter((l) => l.includes('are back on the hooks gateway'))).toHaveLength(1)
       for (const l of logs) expect(l).not.toContain(TOKEN)
+    })
+
+    // The look: a launch whose tool events never arrive by http.
+    const LOOK = /turns ended with no tool event/
+    async function turns(h: FakeHolder, n: number): Promise<void> {
+      const before = events.length
+      for (let i = 0; i < n; i++) {
+        h.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit' })
+        h.hookEvent('Stop', { hook_event_name: 'Stop' })
+      }
+      await until(() => events.length >= before + 2 * n, 'the turns')
+    }
+
+    it('five turns with no tool event: one line, and later launches of this run send theirs by command', async () => {
+      const m = postManager()
+      const first = await launchOne(m, 'abcdef0123456789abcdefda')
+      await turns(first.h, 4)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      await turns(first.h, 3)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual(['[session-helper] abcdef0123456789abcdefda: 5 turns ended with no tool event from it by http, so sessions started later in this run of the app send theirs by command'])
+      const id = 'abcdef0123456789abcdefdb'
+      const next = await launchOne(m, id, true)
+      commandOnly(next.hooks)
+      expect(next.h.listenAsked).toBe(0)
+      expect(toolLines()).toContain(`[session-helper] ${id}: its tool events go by command, because a session in this run of the app ended turns with no tool event by http`)
+    })
+
+    it('one tool event ends the look', async () => {
+      const m = postManager()
+      const first = await launchOne(m, 'abcdef0123456789abcdefdc')
+      await turns(first.h, 4)
+      first.h.hookEvent('PostToolUse', { hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+      await turns(first.h, 6)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      expect((await launchOne(m, 'abcdef0123456789abcdefdd', true)).h.listenAsked).toBe(1)
+    })
+
+    it('a session whose tool events go by command starts no look', async () => {
+      why = 'a settings file it reads has the sandbox on'
+      const m = postManager()
+      const first = await launchOne(m, 'abcdef0123456789abcdefde')
+      await turns(first.h, 6)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      why = null
+      expect((await launchOne(m, 'abcdef0123456789abcdefdf', true)).h.listenAsked).toBe(1)
+    })
+
+    it('a take-over asks for no port and starts no look: it launched nothing', async () => {
+      const m = await startedWith(postManager(), ON_AGENTS)
+      const route = (m as unknown as { hookRoute: (ctx: object, sid: string, takenOver: boolean) => { opensPort?: true; prepare?: unknown } }).hookRoute(claudeTab('abcdef0123456789abcdefe0'), 'ag' + '0'.repeat(30), true)
+      expect(route.opensPort).toBeUndefined()
+      expect(route.prepare).toBeUndefined()
     })
 
     it('settings that turn every hook off stay as they are', async () => {
