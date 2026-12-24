@@ -57,6 +57,37 @@ describe('a pane loaded when first opened', () => {
     expect(q('pane-loading')).toBeNull()
   })
 
+  it('shows the pane as soon as its file is in, with no fixed wait on the quiet box', async () => {
+    // Without act: React schedules as it does in the window, where a Suspense fallback is held for 300 ms whatever the load took.
+    ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      let inAt = 0
+      const Pane = latePane('The canvas', () => new Promise<{ default: typeof Body }>((r) => setTimeout(() => { inAt = performance.now(); r({ default: Body }) }, 20)))
+      root.render(<Pane name="quick" />)
+      const until = performance.now() + 5000
+      while (!q('pane-body') && performance.now() < until) await new Promise((r) => setTimeout(r, 5))
+      expect(q('pane-body')?.textContent).toBe('quick')
+      expect(performance.now() - inAt, 'from the file being in to the pane showing, in ms').toBeLessThan(200)
+    } finally {
+      ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+    }
+  })
+
+  it('two tabs waiting on one load both get the pane from it, and a pane loaded once shows at once', async () => {
+    let give!: (m: { default: typeof Body }) => void
+    const load = vi.fn(() => new Promise<{ default: typeof Body }>((r) => { give = r }))
+    const Pane = latePane('The canvas', load)
+    await act(async () => { root.render(<><Pane name="a" /><Pane name="b" /></>) })
+    expect(load).toHaveBeenCalledTimes(1)
+    await act(async () => { give({ default: Body }) })
+    await settle()
+    expect(Array.from(box.querySelectorAll('[data-testid="pane-body"]')).map((e) => e.textContent)).toEqual(['a', 'b'])
+    act(() => { root.render(<></>) })
+    act(() => { root.render(<Pane name="c" />) })
+    expect(q('pane-body')!.textContent).toBe('c')
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
   it('a file that will not load says to restart the app, in the pane, with nothing to press', async () => {
     const load = vi.fn<() => Promise<{ default: typeof Body }>>().mockRejectedValue(new Error('chunk gone'))
     const Pane = latePane('The canvas', load)

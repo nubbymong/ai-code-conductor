@@ -9,7 +9,7 @@
  * One table: start-measure.md in START_MEASURE_OUT, the run's log and the run's summary.
  *
  * Held: the start scripts hold neither the panes that open on a press nor the drawing library; they and the stylesheets are under their
- * ceilings (helpers/start-files.ts); and the first open of the canvas, the median of the starts, is under 500 ms. And, against the built
+ * ceilings (helpers/start-files.ts); and the first open of the canvas, the median of the starts, is under 200 ms. And, against the built
  * files themselves: with the canvas pane's file gone the pane says to restart the app, and the window does not load the file once it is back.
  *
  * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows runner); no pull request or push runs it.
@@ -30,7 +30,7 @@ const SETTLED_MS = 10_000
 /** A first open over this is said in the table. */
 const SLOW_OPEN_MS = 300
 /** The most the first open of the canvas may take (the median of the starts). */
-const OPEN_BOUND_MS = 500
+const OPEN_BOUND_MS = 200
 interface Reading { drawMs: number; fromLaunchMs: number; privateKb: number; workingKb: number; openMs: number }
 
 /** Claude Code's stand-in: answers its version, then sits ready. */
