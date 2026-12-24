@@ -676,6 +676,9 @@ test.describe('The sidebar, beside mockup v8', () => {
       await page().waitForTimeout(500)
       await page().locator('.tab-strip').first().screenshot({ path: path.join(OUT, name), animations: 'disabled' })
     }
+    // What More tabs holds is counted on the row's own measure, a frame after the tabs are in the row (TabBar.tsx), so
+    // the open tab can be marked before the count is there: the reading below waits for it.
+    await expect(page().getByTestId('tab-over')).not.toHaveAttribute('data-off', /.*/)
     const wide = await readPages()
     record('page-tabs', wide)
     expect(wide.pinned).toEqual([true, true, false])
