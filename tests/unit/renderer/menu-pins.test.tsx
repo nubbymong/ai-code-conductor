@@ -951,6 +951,19 @@ const PINS: Pin[] = [
     }],
   },
   {
+    n: 48, menu: 'Saved group header',
+    states: (['a group with configs', 'a group with none'] as const).map((state) => ({
+      state,
+      open: async () => {
+        await sidebar({ configs: state === 'a group with none' ? [] : [sideCfg('a', { groupId: 'g1' })], groups: [GROUPS[0]] })
+        await rightClick(one('[data-testid="group-header-name"]')?.closest('.grp-head'))
+        return menuAround(byTest('head-menu-start-all'))
+      },
+      read: menuLines,
+      lines: state === 'a group with configs' ? ['Start all', 'Rename\u2026', 'Delete \u00b7 red'] : ['Start all \u00b7 off', '(Nothing to start)', 'Rename\u2026', 'Delete \u00b7 red'],
+    })),
+  },
+  {
     n: 6, menu: "The sidebar's own",
     states: (['off', 'on'] as const).map((state) => ({
       state: `Compact view ${state}`,
@@ -1322,10 +1335,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('every live menu of the inventory, 1 to 43 (3, the saved group\'s heading, and 14, the conversation caret, are retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu), is pinned, each once', () => {
+  it('every live menu of the inventory, 1 to 43 and 48 (3, the saved group\'s section menu, and 14, the conversation caret, are retired; 41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu, 43 a page tab\'s menu, 48 a saved group\'s heading), is pinned, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual(Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 3 && n !== 14))
+    expect(ns.sort((a, b) => a - b)).toEqual([...Array.from({ length: 43 }, (_, i) => i + 1).filter((n) => n !== 3 && n !== 14), 48])
   })
 
   for (const pin of PINS) {

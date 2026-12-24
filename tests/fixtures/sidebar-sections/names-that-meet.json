@@ -1,5 +1,5 @@
 {
-  "about": "Only a group whose name another group on the panel would also have takes its section name in front; a group of no section keeps its own.",
+  "about": "Only a group whose name another group on the panel would also have, one with no config too, takes its section name in front; a group of no section keeps its own.",
   "input": {
     "configs": [
       {
@@ -95,7 +95,7 @@
       },
       {
         "id": "g4",
-        "name": "Alone",
+        "name": "Data: Alone",
         "sectionId": "s1"
       },
       {

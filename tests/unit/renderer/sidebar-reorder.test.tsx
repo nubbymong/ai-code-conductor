@@ -807,3 +807,117 @@ describe('while something of a list is dragged its chevrons take no pointer even
     expect(events()).toBe('')
   })
 })
+
+// 2.1.3-beta.44, lane SIDE44: with sections gone, New, Group is the way to make a group, and a name typed with nothing then
+// on the screen reads as a failure. Saved draws a group that holds no config too, and it takes a config dropped on it.
+describe('a group with no config in Saved', () => {
+  let container: HTMLDivElement; let root: Root
+  let brought: Array<string | null> = []
+  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+
+  beforeEach(() => {
+    brought = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) { brought.push(this.getAttribute('data-group-id')) },
+    })
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    saveConfigNow.mockClear()
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    useConfigStore.setState({
+      groups: [{ id: 'a', name: 'Alpha' }, { id: 'e', name: 'Empty' }, { id: 'b', name: 'Beta' }],
+      configs: [cfg('c1', { groupId: 'a' }), cfg('c2', { groupId: 'b' }), cfg('l1')],
+    })
+  })
+  afterEach(() => {
+    act(() => root.unmount()); container.remove()
+    if (real) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', real)
+    else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  const render = (tab: 'saved' | 'running' = 'saved') => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector(`[data-testid="panel-tab-${tab}"]`) as HTMLButtonElement).click() })
+  }
+  const block = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-group-id="${id}"]`)!
+  const inBlock = (id: string, testid: string) => block(id).querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)!
+  const names = (tab: 'saved' | 'running') => Array.from(container.querySelectorAll(`[data-testid="${tab}-tab"] [data-testid="group-header-name"]`)).map((el) => el.textContent)
+  const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click() }) }
+  const settled = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 5)) }) }
+  const typeName = async (field: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const menuItem = (testid: string) => document.querySelector<HTMLElement>(`[role="menu"] [data-testid="${testid}"]`)
+  const newest = () => useConfigStore.getState().groups[useConfigStore.getState().groups.length - 1]
+
+  it('is drawn at its place with its heading, its count 0 and Start all off; the others have neither', () => {
+    render()
+    expect(names('saved')).toEqual(['Alpha', 'Empty', 'Beta'])
+    expect(block('e').querySelector('.q2-count')!.textContent).toBe('0')
+    expect(inBlock('e', 'group-header-start-all').disabled).toBe(true)
+    expect(inBlock('e', 'group-header-delete').disabled).toBe(false)
+    expect(block('a').querySelector('.q2-count')).toBeNull()
+    expect(inBlock('a', 'group-header-start-all').disabled).toBe(false)
+  })
+
+  it('is not drawn in Running', () => {
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: null })
+    render('running')
+    expect(names('running')).toEqual(['Alpha', 'Beta'])
+  })
+
+  it('takes a config dropped on it; a group with configs takes none from another list', () => {
+    render()
+    const row = (id: string) => container.querySelector(`[data-testid="saved-tab"] [data-config-id="${id}"]`)!
+    const head = (id: string) => block(id).querySelector('.grp-head')!
+    fire(row('c1'), 'dragstart')
+    expect(fire(head('b'), 'dragover').defaultPrevented).toBe(false)
+    const over = fire(head('e'), 'dragover')
+    expect(over.defaultPrevented).toBe(true)
+    expect(block('e').querySelector('[data-testid="group-drop-line"]')).not.toBeNull()
+    fire(head('e'), 'drop')
+    expect(useConfigStore.getState().configs.find((c) => c.id === 'c1')!.groupId).toBe('e')
+    expect(block('e').querySelector('[data-config-id="c1"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="group-drop-line"]')).toBeNull()
+    // The row was drawn anew, so its drag end never came: the next drag is a new one all the same.
+    fire(row('c2'), 'dragstart')
+    expect(fire(head('a'), 'dragover').defaultPrevented).toBe(true)
+    fire(head('a'), 'drop')
+    expect(useConfigStore.getState().configs.find((c) => c.id === 'c2')!.groupId).toBe('a')
+  })
+
+  it('its heading has a menu: Start all off, Rename and Delete; Delete leaves the configs', async () => {
+    render()
+    await act(async () => { block('e').querySelector('.grp-head')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
+    await settled()
+    expect(menuItem('head-menu-start-all')!.getAttribute('aria-disabled')).toBe('true')
+    expect(menuItem('head-menu-rename')).not.toBeNull()
+    await press(menuItem('head-menu-delete'))
+    await settled()
+    expect(useConfigStore.getState().groups.map((g) => g.id)).toEqual(['a', 'b'])
+    expect(useConfigStore.getState().configs.map((c) => c.id)).toEqual(['c1', 'c2', 'l1'])
+  })
+
+  it('a group just made is drawn and scrolled into sight, from New and from Move to group', async () => {
+    render()
+    await press(container.querySelector('[data-testid="new-button"]'))
+    await press(menuItem('new-menu-group'))
+    await settled()
+    await typeName(container.querySelector<HTMLInputElement>('[data-testid="new-group-name"]')!, 'Ops')
+    await press(container.querySelector('[data-testid="new-group-ok"]'))
+    await settled()
+    expect(names('saved')).toEqual(['Alpha', 'Empty', 'Beta', 'Ops'])
+    expect(brought).toEqual([newest().id])
+    brought = []
+    await act(async () => { container.querySelector('[data-config-id="l1"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
+    await settled()
+    await press(Array.from(document.querySelectorAll('[role="menu"] [role^="menuitem"]')).find((el) => /new group/i.test(el.textContent ?? ''))!)
+    const field = document.querySelector<HTMLInputElement>('[role="menu"] input')!
+    await typeName(field, 'Data')
+    await press(field.parentElement!.querySelector('button'))
+    await settled()
+    expect(newest().name).toBe('Data')
+    expect(brought).toContain(newest().id)
+  })
+})
