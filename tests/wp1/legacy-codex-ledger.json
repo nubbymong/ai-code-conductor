@@ -7147,6 +7147,16 @@
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
     },
     {
+      "path": "tests/e2e/web-signin-update.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: a real update from the published 2.1.3-beta.42 on a runner with made-up web sign-ins, one of them in a Codex account's browser storage, each read again in the new version; Codex is named only by that storage and its row names, and no provider is compared, run or changed (WP1.68); tests/e2e/web-signin-update.spec.ts",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
       "predicates": [
         "P05",
