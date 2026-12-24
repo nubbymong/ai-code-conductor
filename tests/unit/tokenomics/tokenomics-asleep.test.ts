@@ -515,6 +515,21 @@ describe('Tokenomics asleep (TK1)', () => {
       expect(isTokenomicsAsleep()).toBe(true)
     })
 
+    it('the grace ending while it cannot answer, then a page opened and released before it is back: the new grace stands', async () => {
+      initTokenomics({ emit: () => {} })
+      holdTokenomics()()
+      await flush()
+      forks[0].emitToMain({ type: 'away' })
+      await settle(GRACE)
+      holdTokenomics()()
+      forks[0].emitToMain({ type: 'back' })
+      expect(forks[0].killed).toBe(false)
+      await settle(GRACE - 1000)
+      expect(forks[0].killed).toBe(false)
+      await settle(1000)
+      expect(forks[0].killed).toBe(true)
+    })
+
     it('switched off while it cannot answer, it is stopped at once', async () => {
       initTokenomics({ emit: () => {} })
       holdTokenomics()

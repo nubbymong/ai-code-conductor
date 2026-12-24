@@ -1296,6 +1296,68 @@ describe("a worker that cannot answer for a while (TKST43)", () => {
     expect(ran).toEqual(["asked during the first", "asked between"])
   })
 
+  /** As `quiet`, with each worker forked kept, to be heard from after it is replaced. */
+  function each() {
+    const kids: Array<{ t: FakeTkWorkerTransport; killed: () => void }> = []
+    sup = new TokenomicsSupervisor({ forkChild: (() => {
+      const t = new FakeTkWorkerTransport()
+      const kid = { t, killed: () => {} }
+      t.onWorker((m) => { if (m.type === "open") t.emitToMain({ type: "ready", firstIndexComplete: true, eventsTotal: 1 }) })
+      kids.push(kid)
+      return { transport: t, kill: () => { t.kill(); kid.killed() }, onExit: () => {} }
+    }) as any, ...baseOpts() })
+    sup.start()
+    const ran: string[] = []
+    const waits = (as: string) => sup!.whenBack(() => ran.push(as))
+    const restart = () => expect(sup!.manualRestart("tokenomics")).toEqual({ ok: true })
+    return { kids, ran, waits, restart, sup }
+  }
+
+  it("a replaced worker's late word that it cannot answer does not hold the new one", () => {
+    const w = each()
+    w.restart()
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.waits("now")
+    expect(w.ran).toEqual(["now"])
+  })
+
+  it("a replaced worker's late word that it is back changes nothing for the new one", async () => {
+    const w = each()
+    w.restart()
+    w.kids[1].t.emitToMain({ type: "away" })
+    w.waits("back")
+    let failed = ""
+    w.sup!.query("summary", {}).catch((err: Error) => { failed = err.message })
+    w.kids[0].t.emitToMain({ type: "back" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([w.ran, failed]).toEqual([[], ""])
+  })
+
+  it("a word drained out of a worker as it is replaced is not held against the new one", () => {
+    const w = each()
+    w.kids[0].killed = () => w.kids[0].t.emitToMain({ type: "away" })
+    w.restart()
+    w.waits("now")
+    expect(w.ran).toEqual(["now"])
+  })
+
+  it("what waits for it runs after a restart asked for while it is away", async () => {
+    const w = each()
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.waits("restarted")
+    w.restart()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.ran).toEqual(["restarted"])
+  })
+
+  it("shut down while it is away, no timer is left", () => {
+    const w = each()
+    w.sup!.query("summary", {}).catch(() => {})
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.sup!.shutdown()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("the open says whether the page is on screen, and each change is told once", () => {
     const w = quiet()
     const open = w.t.workerMessages.find((m) => m.type === "open") as { onScreen?: boolean }

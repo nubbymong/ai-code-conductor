@@ -182,11 +182,11 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect((born.raw.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT k) AS d, MIN(LENGTH(k)) AS l FROM tk_turn_keys').get())).toEqual({ n: forms.length, d: forms.length, l: 16 })
   })
 
-  it.each(['old', 'compact'])('a turn with a text missing throws, and nothing of its batch or its place in the file is kept (%s shape)', (which) => {
+  it.each(['old', 'compact'])('a turn with a text or a count missing throws, and nothing of its batch or its place in the file is kept (%s shape)', (which) => {
     const db = tk()
     if (which === 'compact') compactAll(db)
     const cursor = { path: 'F:/a.jsonl', size: 10, mtime: T1, lastOffset: 10, lastIngestedAt: T1, scannedTo: 10 }
-    for (const field of ['dedupKey', 'sessionId', 'provider', 'model', 'priceModel']) {
+    for (const field of ['dedupKey', 'sessionId', 'provider', 'model', 'priceModel', 'inTok']) {
       const bad = { ...turn(2), dedupKey: 'c:bad:1' } as Record<string, unknown>
       delete bad[field]
       expect(() => db.insertEventsWithCursor([turn(1), bad as never], cursor), field).toThrow()
