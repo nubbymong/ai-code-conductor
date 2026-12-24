@@ -1843,30 +1843,30 @@
    "why": "The partner terminal’s home folder is asked for when the shell starts at home on a local session; for a far one it reads the machine’s own home (the first press of D49)."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "restartTabKind(session, viaHelper)",
    "entry": "K9",
    "why": "The restart kind of a tab (local, remote, ssh-tmux) is read once and then drives which restart buttons show; the kind is the one rule for both sides, restartTabKind."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "isFarKind(kind)",
    "entry": "K9",
    "why": "`far` is whether the restart kind is not local: it chooses the wording that says the program runs on a machine."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "kind === 'remote'",
    "nth": 1,
    "entry": "K9",
    "why": "The machine’s own install of the program counts for a remote kind (or a checked machine), the local install for a local one."
   },
   {
-   "file": "src/renderer/components/RestartControl.tsx",
-   "in": "RestartControl",
+   "file": "src/renderer/hooks/useRestartInput.ts",
+   "in": "useRestartInput",
    "asks": "kind === 'remote'",
    "nth": 2,
    "entry": "D28",

@@ -153,7 +153,8 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     // on a press; they are not this step, and the warning claims nothing
     // about them.)
     expect(source('src/renderer/lib/restartRun.ts')).toContain('const run = window.electronAPI?.programUpdate?.run')
-    expect(source('src/renderer/components/RestartControl.tsx')).toContain('void runRestart({')
+    // The run behind the warning's Restart is in the hook every Restart with a warning draws from.
+    expect(source('src/renderer/hooks/useRestartInput.ts')).toContain('void runRestart({')
     expect(source('src/renderer/lib/restartRun.ts')).toContain('action: { label: RESTART_WORDS.retry, run: retry }')
     expect(source('src/renderer/lib/restartControl.ts')).toContain('updateFailed: \'Update failed\'')
     expect(source('src/renderer/lib/restartControl.ts')).toContain('retry: \'Retry\'')
@@ -176,7 +177,8 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
       expect(t, file).not.toContain('openWarning')
     }
     // The status line\'s Restart is the one that opens the warning on every press.
-    expect(source('src/renderer/components/RestartControl.tsx')).toContain('useRestartFlowStore.getState().openWarning(sessionId)')
+    expect(source('src/renderer/components/RestartControl.tsx')).toContain('onClick={open}')
+    expect(source('src/renderer/hooks/useRestartInput.ts')).toContain('useRestartFlowStore.getState().openWarning(sessionId)')
   })
 
   it('says the Claude Code folder is no longer locked at each start, and the files the app writes there still are', () => {
