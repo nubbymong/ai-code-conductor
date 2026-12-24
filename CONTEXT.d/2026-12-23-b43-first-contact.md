@@ -70,6 +70,15 @@ So the guard stays as it is, and the fault is closed as zsh's own; zsh does the
 same with a command typed at its prompt. The reading was made
 once and then removed from the live checks; what it said is above.
 
+Third, what a red run of the remote app check leaves. Run 51451635731 ended
+red once on Windows x64: a click the app's window did not answer just after a
+restart. The cause is not known; the job kept nothing that could say it. Now,
+when a test of tests/e2e/remote-app-machine.spec.ts ends red, and only then,
+the folder the job uploads gets the end of the app's log and of its freeze
+record, the test's error context and one picture of the window (bounded to
+5 s), the texts scrubbed, and nothing of it where a text holds the run's
+password (tests/e2e/helpers/red-evidence.ts). No retry and no longer wait.
+
 Not checked: the app was not run by hand on a developer computer; no Windows
 machine where `/bin/sh` is a path cmd.exe finds; no login shell whose start-up
 file reads its input (there the helper's upload, which has always gone on the
