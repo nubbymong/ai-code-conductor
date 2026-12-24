@@ -16,6 +16,15 @@
   layers of a close moved into a boundary of their own, so the question is asked
   over the crash page. If a close layer itself fails, its own crash page shows
   over the app and a second Close goes through, as before.
+- **The crash page takes the keyboard**, as every surface that covers the window
+  does: the focus is on Try to recover, Tab stays on the page, and it says it is
+  modal, so the terminals' focus and key chords and the app's Escape handlers
+  leave what lies under it alone. A close question over it keeps its own keys
+  and focus. Go to tab, from such a question, closes it and the page tries to
+  recover, so the tab is seen. As a modal surface its colours are now the
+  app's tokens, as every dialog's are.
+- Settings named a button that is not there (Save sessions): both help texts
+  say Keep running.
 - **Selected text could hardly be seen** (1.07 to 1 against the dark terminal,
   1.06 in light). One token, `--terminal-selection`, in each theme: `#386ca9`
   (3.11 to 1 against the terminal, its text 4.81) and `#4f88c5` (3.13 and 4.89).
