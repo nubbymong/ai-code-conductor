@@ -14,7 +14,9 @@
  *
  * A key is read from the file `reg.exe export` writes (readKey), so a folder
  * name comes back as it was saved; what reg.exe prints comes in the console's
- * code page.
+ * code page. One export answers every value of its key for the rest of the run
+ * (readKeys): a write here updates what was read, and only this app writes its
+ * keys while it runs.
  *
  * The startup function `migrateRegistryKeys()` copies ALL values from the
  * old key to the new key (if the old key still exists) and then deletes it,
@@ -246,6 +248,9 @@ function migrateRegistryKeysOnce(): void {
       // May fail if key is already gone. A delete that did not answer is
       // thrown on: migrateRegistryKeys logs it.
       if (err instanceof RegistryTimeoutError) throw err
+    } finally {
+      // Deleted or not known: the key is asked for again.
+      readKeys.delete(OLD_KEY)
     }
   }
 }
@@ -253,8 +258,8 @@ function migrateRegistryKeysOnce(): void {
 /** For tests/live/registry-names.live.ts, which GitHub's Windows machines run:
  *  the app's own reader and writer, on a key the check names and removes. */
 export const _registryKeyForTest = {
-  /** For a unit test that puts an earlier key back between cases. */
-  forgetMissing: (): void => missingKeys.clear(),
+  /** For a unit test that puts an earlier key back, or sets a value, between cases: forgets what this run has read. */
+  forgetMissing: (): void => { missingKeys.clear(); readKeys.clear() },
   read: (key: string, valueName: string): string | null => readRegValue(key, valueName),
   write: (key: string, valueName: string, value: string): boolean => writeRegValue(key, valueName, value),
 }
@@ -397,6 +402,11 @@ function addValue(values: KeyValues, name: string, raw: string, exact = true): v
  *  never makes one. */
 const missingKeys = new Set<string>()
 
+/** The keys read in this run from their export, so one reg.exe answers every value of a key, a value that is not there
+ *  too. Only an export is kept: a key that is not there, what reg.exe printed, and a read that did not answer are asked
+ *  again. A write that was saved updates its key; one that was not, and a delete, drop it. */
+const readKeys = new Map<string, KeyValues>()
+
 /** A key's values, or null when the key is not there. Read from the file
  *  `reg.exe export` writes: UTF-16, so every name comes as it was saved. The
  *  file is in the temp folder, under a name of its own, and is removed on
@@ -406,11 +416,16 @@ const missingKeys = new Set<string>()
  *  RegistryTimeoutError: it is not "not there". */
 function readKey(key: string, limitMs: number = REG_LIMIT_MS): KeyValues | null {
   if (missingKeys.has(key)) return null
+  const kept = readKeys.get(key)
+  if (kept) return kept
   const file = path.join(os.tmpdir(), `aicc-reg-${process.pid}-${randomBytes(8).toString('hex')}.reg`)
   try {
     runReg(['export', `HKCU\\${key}`, file, '/y'], limitMs)
     const values = exportedValues(fs.readFileSync(file), key)
-    if (values) return values
+    if (values) {
+      readKeys.set(key, values)
+      return values
+    }
   } catch (err) {
     if (err instanceof RegistryTimeoutError) throw err
   } finally {
@@ -539,9 +554,16 @@ function writeRegValue(key: string, valueName: string, value: string, limitMs: n
   }
   try {
     runReg(['add', `HKCU\\${key}`, '/v', valueName, '/t', 'REG_SZ', '/d', value, '/f'], limitMs)
-    return true
   } catch (err) {
+    // What the key holds now is not known: the next read asks.
+    readKeys.delete(key)
     if (err instanceof RegistryTimeoutError) throw err
     return false
   }
+  const kept = readKeys.get(key)
+  if (kept) {
+    kept.delete(valueName.toLowerCase())
+    addValue(kept, valueName, value)
+  }
+  return true
 }

@@ -1765,8 +1765,8 @@ if (!gotTheLock) {
     // Dev mode: run the local update server + source watcher for live-reload workflow
     // Production mode: no local polling — updates are checked exclusively against
     //   GitHub releases via the check-for-updates button (see github-update.ts).
-    const projectRoot = getProjectRootPath()
     if (!isPackagedApp()) {
+      const projectRoot = getProjectRootPath()
       logInfo('[main] Dev mode: starting update server and local watcher')
       if (projectRoot) {
         startUpdateServer(projectRoot)

@@ -337,14 +337,17 @@ describe('the data and resources folders: a registry that does not answer is nev
     expect(deletes()).toEqual([])
   })
 
-  it('the resources folder alone: never the data folder\'s resources', async () => {
+  // 2.1.3-beta.43: both folders are values of one key, answered by its one read, so a registry that stops answering
+  // after it changes neither.
+  it('the resources folder alone: its own value from the one read, never the data folder\'s', async () => {
     seed(BRAND, { DataDirectory: REG_DATA, ResourcesDirectory: REG_RES })
-    // The data folder is read first; every read after it does not answer.
+    // The key is read once; every call after it does not answer.
     h.stall = (_args, n) => n >= 2
     const { paths } = await load()
     expect(paths.getDataDirectory()).toBe(REG_DATA)
-    expect(thrown(() => paths.getResourcesDirectory())?.name).toBe('RegistryTimeoutError')
-    expect(paths.dataFoldersUnreadable()).toMatch(/registry/i)
+    expect(paths.getResourcesDirectory()).toBe(REG_RES)
+    expect(paths.dataFoldersUnreadable()).toBeNull()
+    expect(h.calls).toHaveLength(1)
   })
 
   it('a second try that answers: the registry\'s folders, and the start goes on', async () => {

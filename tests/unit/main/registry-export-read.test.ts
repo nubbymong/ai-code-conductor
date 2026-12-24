@@ -357,12 +357,13 @@ describe('the reads cost the fewest reg.exe starts', () => {
   const key = (k: string, values: Array<[string, string]>) => h.exports.set(k, regExportBytes({ key: k, values }))
   const starts = () => h.calls.filter((c) => c[0] === 'export' || c[0] === 'query')
 
-  it('the two folders at start: one export each', async () => {
+  // 2.1.3-beta.43: one export answers every value of its key for the rest of the run.
+  it('the two folders at start: one export of their key', async () => {
     key(BRAND, [['DataDirectory', 'D:\\data'], ['ResourcesDirectory', 'D:\\res']])
     const { readRegistry } = await load()
     readRegistry('DataDirectory')
     readRegistry('ResourcesDirectory')
-    expect(starts()).toHaveLength(2)
+    expect(starts()).toHaveLength(1)
   })
 
   it('the migration on a new install: each earlier key once, 4 starts; a value set nowhere is then 1', async () => {
@@ -376,7 +377,7 @@ describe('the reads cost the fewest reg.exe starts', () => {
     expect(starts()).toHaveLength(1)
   })
 
-  it.each([1, 3, 7])('the migration on an upgraded install whose oldest key is gone, %i values: 4 starts, and a value set nowhere is then 2', async (n) => {
+  it.each([1, 3, 7])('the migration on an upgraded install whose oldest key is gone, %i values: 4 starts, and a value set nowhere is then none', async (n) => {
     const values: Array<[string, string]> = Array.from({ length: n }, (_, i) => [`Value${i}`, `D:\\folder${i}`])
     key(INTERMEDIATE, values)
     key(BRAND, values)
@@ -384,9 +385,10 @@ describe('the reads cost the fewest reg.exe starts', () => {
     migrateRegistryKeys()
     expect(starts()).toHaveLength(4)
 
+    // The migration read the current key, and the earlier keys are known to hold no more.
     h.calls.length = 0
     expect(readRegistry('GitHubRepo')).toBeNull()
-    expect(starts()).toHaveLength(2)
+    expect(starts()).toHaveLength(0)
   })
 
   it('the migration writes the exact value, read once from each key', async () => {
