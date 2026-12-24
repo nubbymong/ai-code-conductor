@@ -17,3 +17,7 @@ minimum CLI on Windows: the composer on screen was empty and ready, and the wait
 read the raw window title, where Codex can leave one spinner frame after a turn's
 end. The waits now read the title by the app's own clock, and the two that
 failed say the raw title if they fail again. Test files only.
+
+A later run then failed one rc job with every case passed, on the typing
+block's 30 s teardown hook, which the log shows was near that limit in passing
+runs too. It has two minutes now and writes what each part of it took.
