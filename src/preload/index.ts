@@ -663,9 +663,10 @@ export interface ElectronAPI {
     /** READ a COMPLETED canvas owned by another session in this project, for
      *  the read-only view. Never transfers ownership and grants no write. */
     getReadonly: (args: { sessionId: string; canvasId: string }) => Promise<CanvasState | null>
-    /** What every named tab's Canvas button shows, in one answer: the canvases it
-     *  owns with what is owed on each, and the ownerless ones it may resume. */
-    totals: (args: { sessionIds: string[] }) => Promise<CanvasTotalsAnswer>
+    /** What the Canvas button of each tab asked about shows, in one answer: the canvases it
+     *  owns with what is owed on each, and the ownerless ones it may resume. The open tabs
+     *  are the ones on screen. */
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. The only destructive canvas
      *  call, and OWNER-GUARDED since M4: `sessionId` says who is asking, and a
      *  canvas a live other session owns — or somebody else's signed-off one —
@@ -1633,7 +1634,7 @@ const electronAPI: ElectronAPI = {
     getReadonly: (args: { sessionId: string; canvasId: string }) => ipcRenderer.invoke(IPC.CANVAS_GET_READONLY, args),
     reclaim: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_RECLAIM, args),
-    totals: (args: { sessionIds: string[] }) => ipcRenderer.invoke(IPC.CANVAS_TOTALS, args),
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => ipcRenderer.invoke(IPC.CANVAS_TOTALS, args),
     deleteCanvas: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_DELETE, args),
     archiveArtifact: (args: { sessionId: string; canvasId: string; versionId: string; archived: boolean; openTileSessionIds?: string[] }) =>

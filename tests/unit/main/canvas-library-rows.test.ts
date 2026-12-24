@@ -76,8 +76,8 @@ registerCanvasHandlers(() => APP_WIN as never)
 const listLibrary = async (args: Record<string, unknown>): Promise<CanvasLibraryResult> =>
   (await handlers.get(IPC.CANVAS_LIBRARY_LIST)!(APP_EVENT as never, args)) as CanvasLibraryResult
 
-const askTotals = async (sessionIds: string[]): Promise<CanvasTotalsAnswer> =>
-  (await handlers.get(IPC.CANVAS_TOTALS)!(APP_EVENT as never, { sessionIds })) as CanvasTotalsAnswer
+const askTotals = async (sessionIds: string[], openTileSessionIds: string[] = sessionIds): Promise<CanvasTotalsAnswer> =>
+  (await handlers.get(IPC.CANVAS_TOTALS)!(APP_EVENT as never, { sessionIds, openTileSessionIds })) as CanvasTotalsAnswer
 
 /** configs.json, as config-manager reads it. Written directly so a RENAME is a
  *  plain file edit — which is exactly the scenario the id-not-label design
@@ -610,7 +610,7 @@ describe('delete is guarded at the seam (M4)', () => {
 
 describe('resume, at the IPC seam', () => {
   const listResumables = async (sessionId: string, tiles: string[]) =>
-    (await askTotals([...new Set([sessionId, ...tiles])])).bySessionId[sessionId].resumables
+    (await askTotals([sessionId], tiles)).bySessionId[sessionId].resumables
 
   function strandOne(): string {
     spawn(OWNER, { configId: CFG_ID, configLabel: 'Checkout' })

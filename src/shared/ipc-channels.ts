@@ -715,7 +715,7 @@ export const IPC = {
   CANVAS_SNAPSHOT_REQUEST: 'canvas:snapshotRequest',   // push: main -> renderer: capture the live frame (id-correlated)
   CANVAS_SNAPSHOT_RESULT: 'canvas:snapshotResult',     // renderer -> main: the reply to one snapshotRequest
   CANVAS_RECLAIM: 'canvas:reclaim',                    // renderer -> main: OPEN HERE — point this session at a canvas IT ALREADY OWNS. Transfers nothing; a foreign canvas is refused (M4: the transfer path is canvas:resume)
-  CANVAS_TOTALS: 'canvas:totals',                      // renderer -> main: { sessionIds } -> CanvasTotalsAnswer (what each named tab's Canvas button shows, in one answer; the listing's own ownership, privacy and resume rules; no path, no note text)
+  CANVAS_TOTALS: 'canvas:totals',                      // renderer -> main: { sessionIds, openTileSessionIds? } -> CanvasTotalsAnswer (what the Canvas button of each tab asked about shows, in one answer; the listing's own ownership, privacy and resume rules; no path, no note text)
   CANVAS_DELETE: 'canvas:delete',                      // renderer -> main: the USER deletes a canvas and its files (refused when a LIVE other session owns it; a completed canvas is its owner's alone)
   CANVAS_ARCHIVE_ARTIFACT: 'canvas:archiveArtifact',   // renderer -> main: { sessionId, canvasId, versionId, archived } -> tuck an artifact into (or out of) the Archived history group (reversible; owner-scoped)
   CANVAS_DELETE_ARTIFACT: 'canvas:deleteArtifact',     // renderer -> main: { sessionId, canvasId, versionId } -> permanently delete an artifact, its versions and their review notes (owner-scoped)

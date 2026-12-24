@@ -152,32 +152,44 @@ function totalsOfSession(answer: CanvasSessionTotals): CanvasTotals {
 let wanted = new Set<string>()
 let flight: Promise<void> | null = null
 
-/** One timer for the pushes, and the sessions it will ask about. */
+/** One timer for the pushes, and the sessions they named. */
 const pending = new Set<string>()
 let timer: ReturnType<typeof setTimeout> | null = null
 
+const openTabIds = (): string[] => useSessionStore.getState().sessions.map((s) => s.id)
+
+/** What the pushes named goes into the call about to be made. A push can name a closed tab's session
+ *  (one of its canvases was deleted): it has no button, so every open tab is asked about instead. */
+function takePushes(): void {
+  if (timer) clearTimeout(timer)
+  timer = null
+  const open = openTabIds()
+  const closed = [...pending].some((id) => !open.includes(id))
+  for (const id of closed ? open : pending) wanted.add(id)
+  pending.clear()
+}
+
 export const useCanvasTotalsStore = create<State & Actions>((set) => {
   const read = async (): Promise<void> => {
-    const asked = wanted
+    // At a start every tab mark's ask is still on the timer: it goes with this call.
+    takePushes()
+    const asked = [...wanted].slice(0, 256)
     wanted = new Set()
     flight = null
-    // Every open tab is answered with what was asked: the ids are also what main takes to be
-    // on screen (it can only hide a canvas from the ones to resume).
-    const ids = [...new Set([...asked, ...useSessionStore.getState().sessions.map((s) => s.id)])].slice(0, 256)
     let answer: CanvasTotalsAnswer | null = null
     try {
-      answer = await window.electronAPI.canvas.totals({ sessionIds: ids })
+      // The open tabs are what main takes to be on screen: a canvas of one of them is not offered to resume.
+      answer = await window.electronAPI.canvas.totals({ sessionIds: asked, openTileSessionIds: openTabIds().slice(0, 256) })
     } catch {
       answer = null
     }
     const told = answer?.bySessionId ?? {}
     set((s) => {
       const bySessionId = { ...s.bySessionId }
-      for (const id of ids) {
+      for (const id of asked) {
         if (told[id]) bySessionId[id] = totalsOfSession(told[id])
-        // Could not be read: keep what was known, never zero it. One asked about is marked
-        // loaded, so its button stops asking.
-        else if (asked.has(id)) bySessionId[id] ??= { ...defaultTotals(), loaded: true }
+        // Could not be read: keep what was known, never zero it. Marked loaded, so its button stops asking.
+        else bySessionId[id] ??= { ...defaultTotals(), loaded: true }
       }
       return { bySessionId }
     })
@@ -198,11 +210,7 @@ export const useCanvasTotalsStore = create<State & Actions>((set) => {
     scheduleRefresh: (sessionId) => {
       pending.add(sessionId)
       timer ??= setTimeout(() => {
-        timer = null
-        // A change can name a closed tab's session (one of its canvases was deleted). It has no
-        // button, and named it would count as on screen: only an open tab is asked for by name.
-        for (const s of useSessionStore.getState().sessions) if (pending.has(s.id)) wanted.add(s.id)
-        pending.clear()
+        takePushes()
         void soon()
       }, 150)
     },

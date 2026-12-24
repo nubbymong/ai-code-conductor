@@ -341,13 +341,14 @@ export function listResumableRows(
 }
 
 /**
- * What every tab's Canvas button shows, for all the window's tabs in one answer. The listing
- * answers for one asker, so it is asked for each tab; each rounds file is read once for the
- * whole call. Ownership, privacy and resume are the listing's own functions. `sessionIds` are
- * the tabs on screen.
+ * What the Canvas buttons of the tabs asked about show, in one answer. The listing answers for
+ * one asker, so it is asked for each of them; each rounds file is read once for the whole call.
+ * Ownership, privacy and resume are the listing's own functions. `openTileSessionIds` are the
+ * tabs on screen: a canvas of one of them is not offered to resume.
  */
 export function canvasTotalsFor(
   sessionIds: readonly string[],
+  openTileSessionIds: readonly string[] = [],
   configNameOf?: (configId: string) => string | undefined,
 ): CanvasTotalsAnswer {
   const counted = new Map<string, CanvasReviewCounts | null>()
@@ -367,7 +368,7 @@ export function canvasTotalsFor(
           ...(counts ? { openReviewCount: counts.openReviewIds.length } : {}),
         }
       })
-    return [sessionId, { entries, resumables: listResumableRows(sessionId, sessionIds, configNameOf, countsOf) }]
+    return [sessionId, { entries, resumables: listResumableRows(sessionId, openTileSessionIds, configNameOf, countsOf) }]
   })
   return { bySessionId: Object.fromEntries(answers) }
 }

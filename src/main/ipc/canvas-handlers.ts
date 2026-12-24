@@ -324,8 +324,10 @@ const openTileSessionIdsSchema = z.array(sessionIdSchema).max(256).optional()
  *  re-checks and realpath-confirms it. */
 const canvasIdSchema = z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/)
 
-/** The sessions of the window's tabs, for the one read their Canvas buttons share. */
-const totalsSchema = z.object({ sessionIds: z.array(sessionIdSchema).max(256) }).strict()
+/** The tabs asked about, and beside them every open tab, for the one read their Canvas buttons share. */
+const totalsSchema = z
+  .object({ sessionIds: z.array(sessionIdSchema).max(256), openTileSessionIds: openTileSessionIdsSchema })
+  .strict()
 
 /**
  * THE LIBRARY QUERY (M4). Everything narrowing is applied in MAIN — the search,
@@ -850,7 +852,7 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     // deliberately NOT read here: the Library's privacy rule reads the
     // PTY-lifecycle oracle alone, and threading a caller-composed hint through
     // would read as though it still gated something. On `canvas:totals` the
-    // window's session ids decide only what to OFFER to resume.
+    // window's open tabs decide only what to OFFER to resume.
     const { sessionId, query, tab, filter } = libraryListSchema.parse(args)
     const configNameOf = configNameResolver()
     // Resolved HERE from main's own spawn record, never accepted from the
@@ -926,11 +928,11 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     return state
   })
 
-  /** What every tab's Canvas button shows, asked once for all of them. Pure read. */
+  /** What the Canvas buttons of the tabs asked about show, in one answer. Pure read. */
   ipcMain.handle(IPC.CANVAS_TOTALS, async (e, args: unknown): Promise<CanvasTotalsAnswer> => {
     if (!trusted(e)) return refused('totals', { bySessionId: {} })
-    const { sessionIds } = totalsSchema.parse(args)
-    return canvasTotalsFor(sessionIds, configNameResolver())
+    const { sessionIds, openTileSessionIds } = totalsSchema.parse(args)
+    return canvasTotalsFor(sessionIds, openTileSessionIds ?? [], configNameResolver())
   })
 
   // The only destructive canvas operation, and it exists because the user

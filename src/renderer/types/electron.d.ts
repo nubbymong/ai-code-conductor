@@ -697,8 +697,8 @@ export interface ElectronAPI {
     /** READ a COMPLETED canvas owned by another session in this project, for
      *  the read-only view. Never transfers ownership and grants no write. */
     getReadonly: (args: { sessionId: string; canvasId: string }) => Promise<CanvasState | null>
-    /** What every named tab's Canvas button shows, in one answer (`canvas:totals`). */
-    totals: (args: { sessionIds: string[] }) => Promise<CanvasTotalsAnswer>
+    /** What the Canvas button of each tab asked about shows, in one answer (`canvas:totals`). */
+    totals: (args: { sessionIds: string[]; openTileSessionIds?: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. OWNER-GUARDED since M4:
      *  `sessionId` says who is asking, and a canvas a live other session owns —
      *  or somebody else's signed-off one — is refused with a reason. */
