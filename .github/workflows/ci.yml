@@ -5455,12 +5455,13 @@ jobs:
       # the runner has them, and a stub login shell for any other kind), run by the real shells
       # as the helper's launch starts them (post-connect-login-shells-real.test.ts, a host
       # quarantine file, run here on CI only).
+      # The Linux legs, which install fish, run the picture folder's PATH step on each real login shell too (picture-bin-real-shell.test.ts).
       - name: Run the machine step's real-shell rows on this runner's sh family (lane CPC39)
         if: ${{ !cancelled() }}
         shell: bash
         env:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
-        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
+        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
 
       - name: Fail the machine step real-shell rows when no test ran, or one did not pass
         if: ${{ !cancelled() }}
