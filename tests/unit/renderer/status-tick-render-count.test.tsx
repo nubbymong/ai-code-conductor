@@ -84,7 +84,7 @@ function stubApi(): any {
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
-const { default: MultiAccountStatusline } = await import('../../../src/renderer/components/MultiAccountStatusline')
+const { default: MultiAccountStatusline, liveIdentityUsage, FOOTER_SESSION_FIELDS } = await import('../../../src/renderer/components/MultiAccountStatusline')
 const { default: UpdateHandoverNotice } = await import('../../../src/renderer/components/UpdateHandoverNotice')
 const { AskAppStatePublisher } = await import('../../../src/renderer/components/AskAppStatePublisher')
 const { useHelperCards } = await import('../../../src/renderer/components/services/useHelperCards')
@@ -221,6 +221,8 @@ describe('a status tick that changes only figures', () => {
   })
 
   it('draws its own account\'s pill in the footer, and no other account\'s', async () => {
+    // The other account has windows of its own to show (and to age).
+    send(report('s4', 0))
     const footer = mount(createElement(MultiAccountStatusline))
     await flush()
     expect(footer.querySelectorAll('[data-testid="multi-account-pill"]')).toHaveLength(2)
@@ -235,5 +237,40 @@ describe('a status tick that changes only figures', () => {
     const again = mount(createElement(MultiAccountStatusline))
     await flush()
     expect(readable(again)).toBe(live)
+
+    // And the clock still reaches every pill: eleven quiet minutes on, the other account's reading says its age.
+    reset()
+    await act(async () => { await vi.advanceTimersByTimeAsync(11 * 60_000) })
+    expect(h.colour.rose ?? 0).toBeGreaterThan(0)
+    const aged = readable(again)
+    expect(aged).toContain('old')
+    unmountAll()
+    const later = mount(createElement(MultiAccountStatusline))
+    await flush()
+    expect(readable(later)).toBe(aged)
+  })
+})
+
+describe('the footer is told of every field it reads of a session', () => {
+  it('reads no field of a session outside FOOTER_SESSION_FIELDS, for either way of counting an account', () => {
+    const read = new Set<string>()
+    const watched = (s: Record<string, unknown>) => new Proxy(s, { get: (t, p) => { read.add(String(p)); return t[String(p)] } }) as any
+    const snapshot: any = {
+      providers: [], externalAccounts: [],
+      identities: [{ id: 'i1', friendlyName: 'Codex one', colourKey: 'plum' }],
+      accounts: [{ id: 'c1', providerId: 'codex', identityId: 'i1', isProviderDefault: true, lifecycle: 'active', label: 'c@example.com' }],
+    }
+    const windows = [{ key: 'weekly', label: '7d', group: 'weekly', percent: 4, resetsAt: WEEK, severity: 'normal' }]
+    const list = [
+      { id: 'a', provider: 'claude', sessionType: 'local', status: 'working', accountEmail: 'a@example.com', usageBuckets: windows, usageReadAt: NOW },
+      { id: 'b', provider: 'claude', sessionType: 'ssh', status: 'working', sshRemoteAccount: 'b@example.com', rateLimitCurrent: 3, rateLimitWeekly: 4 },
+      { id: 'c', provider: 'codex', sessionType: 'local', status: 'idle', allowanceReported: true },
+      { id: 'd', provider: 'codex', sessionType: 'ssh', status: 'idle', providerAccountId: 'c1', usageUnavailable: 'no-reading', usageTimeUnknown: true, rateLimitCurrent: 1 },
+      { id: 'e', status: 'disconnected', provider: 'claude' },
+    ].map(watched)
+    expect(liveIdentityUsage(list, [], {}, {}, snapshot, NOW).length).toBeGreaterThanOrEqual(3)
+    expect([...read].filter((f) => !(FOOTER_SESSION_FIELDS as readonly string[]).includes(f))).toEqual([])
+    // The list is not a longer one than the footer needs either: each field named is read in these cases.
+    expect((FOOTER_SESSION_FIELDS as readonly string[]).filter((f) => f !== 'id' && !read.has(f))).toEqual([])
   })
 })

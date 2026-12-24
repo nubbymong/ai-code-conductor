@@ -85,6 +85,11 @@ function useKept<T>(pick: (sessions: Session[]) => T, same: (a: T, b: T) => bool
 
 const wholeList = (sessions: Session[]): Session[] => sessions
 
+/** The session list, kept as it was while `same` calls the next one the same (sessionsEqualOn(fields), or the figures rule). */
+export function useSessionsKept(same: (a: readonly Session[], b: readonly Session[]) => boolean): Session[] {
+  return useKept(wholeList, same)
+}
+
 /** The session list for a part that shows no figure: it is not told of a tick that changes only figures. */
 export function useSessionsBesidesFigures(): Session[] {
   return useKept(wholeList, sameListBesidesFigures)

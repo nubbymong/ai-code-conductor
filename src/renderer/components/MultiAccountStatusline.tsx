@@ -1,5 +1,7 @@
 import React from 'react'
-import { useSessionStore, type Session } from '../stores/sessionStore'
+import type { Session } from '../stores/sessionStore'
+import { sessionsEqualOn, useSessionsKept } from '../lib/sessionsOn'
+import { sameStatusValue } from '../lib/sameValue'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -26,7 +28,7 @@ import { sessionCountedAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { useRenderEvery } from '../hooks/useRenderEvery'
 import { limitAgeTick, timedWindow } from '../lib/limitWindows'
-import { readingTimeOf, windowShown } from '../../shared/usage-labels'
+import { readingTimeOf, relAgo, windowShown } from '../../shared/usage-labels'
 import { ProviderMark } from './sidebar/Badges'
 import { NoReadingDot, PendingDot, RAG_WORD, UsageDot, ragFor, type RagState } from './usage-dots'
 
@@ -46,6 +48,15 @@ export interface LiveAccount {
   count: number
   isPrimary: boolean
 }
+
+/** What the footer reads of a session (liveIdentityUsage, sessionUsageBuckets): who it is, the account it counts under and its
+ *  allowance. A field the footer reads and this list misses is a change it does not draw (sessions-on.test.ts holds them). */
+export const FOOTER_SESSION_FIELDS = [
+  'id', 'status', 'provider', 'sessionType', 'accountEmail', 'sshRemoteAccount', 'profileId', 'accountColour', 'providerAccountId',
+  'usageUnavailable', 'allowanceReported', 'allowanceCredits', 'usageBuckets',
+  'rateLimitCurrent', 'rateLimitCurrentResets', 'rateLimitWeekly', 'rateLimitWeeklyResets', 'usageReadAt', 'usageTimeUnknown',
+] as const
+const SAME_FOOTER_SESSIONS = sessionsEqualOn(FOOTER_SESSION_FIELDS)
 
 /**
  * The usage buckets a single session contributes: the dynamic `usageBuckets`
@@ -990,6 +1001,28 @@ function IdentityPill({
   )
 }
 
+/** What a pill draws of the clock: each window's standing at `now` (current, its age, not read and since when, or waiting)
+ *  and the day (a reset time of today is said without its date). */
+function pillClock(identity: LiveIdentity, now: number): string {
+  const parts = [new Date(now).toDateString()]
+  for (const g of identity.groups) {
+    for (const b of g.buckets) {
+      const w = windowShown(b, now)
+      parts.push(JSON.stringify(w) + (w.kind === 'not-read' && w.readAt !== null ? relAgo(w.readAt, now) : ''))
+    }
+  }
+  return parts.join('|')
+}
+
+/** A pill is drawn again when what it shows changes: its identity by value (the footer builds a new object each time), the
+ *  other settings it draws by, or what the clock changes in it. One account's tick draws no other account's pill. */
+function samePill(a: Parameters<typeof IdentityPill>[0], b: Parameters<typeof IdentityPill>[0]): boolean {
+  return a.hidden === b.hidden && a.theme === b.theme && a.compact === b.compact && a.showPending === b.showPending
+    && a.minimal === b.minimal && a.snapshot === b.snapshot && a.pillRef === b.pillRef
+    && sameStatusValue(a.identity, b.identity) && pillClock(a.identity, a.now) === pillClock(b.identity, b.now)
+}
+const Pill = React.memo(IdentityPill, samePill)
+
 const OVERFLOW_POPOVER_W = 320
 
 /**
@@ -1176,7 +1209,8 @@ function IdentityOverflow({
  * bar's height.
  */
 export default function MultiAccountStatusline() {
-  const sessions = useSessionStore((s) => s.sessions)
+  // Told of what the pills show and nothing else: a tick of another field draws nothing here.
+  const sessions = useSessionsKept(SAME_FOOTER_SESSIONS)
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const aliases = useSettingsStore((s) => s.settings.accountAliases)
   const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
@@ -1263,7 +1297,7 @@ export default function MultiAccountStatusline() {
           data-testid="multi-account-row"
         >
           {row.map((a) => (
-            <IdentityPill
+            <Pill
               key={a.key}
               identity={a}
               hidden={hidden}
