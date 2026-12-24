@@ -24,7 +24,8 @@ What changed:
 - Helper 0.6.0. Protocol section 15, threat model 3.4, 3.10 and 3.13.
 
 Red first: the helper script tests failed on this PC before `ci.yml` and the
-documents (3 planted lines, then section 15's numbers). CI run 51500585894
+documents (the three tests of the step, red on the tree itself before a line
+is planted, then section 15's numbers). CI run 51500585894
 (head b921d58c0) failed at the No networking step, which saw the new test
 file. CI run 51501121778 (head e2fff8bc3, the step amended) built and then
 failed all 26 tests of `helper/tests/hook_http.rs` on Linux and Windows: no
