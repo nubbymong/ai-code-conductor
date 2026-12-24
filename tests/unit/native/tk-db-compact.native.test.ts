@@ -181,6 +181,26 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect((born.raw.prepare('SELECT COUNT(*) AS n, COUNT(DISTINCT k) AS d, MIN(LENGTH(k)) AS l FROM tk_turn_keys').get())).toEqual({ n: forms.length, d: forms.length, l: 16 })
   })
 
+  it.each(['old', 'compact'])('a turn with a text missing throws, and nothing of its batch or its place in the file is kept (%s shape)', (which) => {
+    const db = tk()
+    if (which === 'compact') compactAll(db)
+    const cursor = { path: 'F:/a.jsonl', size: 10, mtime: T1, lastOffset: 10, lastIngestedAt: T1, scannedTo: 10 }
+    for (const field of ['dedupKey', 'sessionId', 'provider', 'model', 'priceModel']) {
+      const bad = { ...turn(2), dedupKey: 'c:bad:1' } as Record<string, unknown>
+      delete bad[field]
+      expect(() => db.insertEventsWithCursor([turn(1), bad as never], cursor), field).toThrow()
+      expect([db.eventCount(), db.getFileCursor(cursor.path) ?? null], field).toEqual([0, null])
+    }
+    expect(db.insertEventsWithCursor([turn(1)], cursor)).toBe(1)
+  })
+
+  it('a text that is not one is refused in the compact shape, not left out without a word', () => {
+    const db = tk()
+    compactAll(db)
+    for (const sessionId of [7, undefined]) expect(() => db.insertEvents([{ ...turn(1), sessionId: sessionId as never }])).toThrow()
+    expect(db.eventCount()).toBe(0)
+  })
+
   it('a turn stored before its account was known is stamped by its key, once', () => {
     const db = tk()
     db.insertEvents([{ ...turn(3), dedupKey: 'x:cx-1:0', accountKey: '' }])
