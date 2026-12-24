@@ -10,5 +10,7 @@
 - The crash page printed the message twice. The machine bar's Helper row was
   empty when no version was known; both bars now draw it one way.
 - The plan is one PR: nothing is left for a later one. Not changed: the page's
-  layout, the changelog entry, the tips and the guide. The beta.21 line about
-  pictures on a machine says less than today's build does and was left as it is.
+  layout, the changelog entry, the tips and the guide.
+- After the review three lines say what holds today: pictures reach a tab on
+  any machine, the browser's sign-ins line adds "where it has one" for a
+  computer with no key store, and Plan mode takes a prompt when its turn ends.

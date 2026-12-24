@@ -268,7 +268,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       // build with one card for each), and the built-in browser's sign-ins, in
       // the agreed words and no more.
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'One card per machine.', desc: 'In Services, each machine has one card: everything that runs there, with its CPU and memory.' },
-      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Browser sign-ins.', desc: 'The built-in browser keeps its sign-ins encrypted with this computer\'s own key store.' },
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Browser sign-ins.', desc: 'The built-in browser keeps its sign-ins encrypted with this computer\'s own key store, where it has one.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -295,7 +295,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Raspberry Pi and arm64 machines.', desc: 'Remote sessions run on arm64 Linux machines too, a Raspberry Pi included, and their tabs name their account.', needsClaude: true },
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'An SSH Persistent tab stays on its machine, kept by the session helper there, until you end it.', needsClaude: true },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Broadcast.', desc: 'Right-click a prompt button: Broadcast sends one press to all, local or remote sessions, or those you pick.' },
-      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
+      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Remote sessions: a tab takes pictures; on a Linux machine its Codex review runs there too (x86-64 so far).', needsClaude: true },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Search and Compact view.', desc: 'A long sidebar list gets a Search; Compact view draws the sidebar at about half the height.' },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
       // 2.1.3-beta.34: the one Restart, the restore notice and the session name.
@@ -319,7 +319,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.40', upgradeOnly: true, title: 'A list before you close.', desc: 'Closing or updating lists each session still working, with Tell session and Go to tab.' },
       // 2.1.3-beta.42: sessions come back after an update, and a Codex session takes what is sent while it works.
       { since: '2.1.3-beta.42', upgradeOnly: true, title: 'Sessions come back.', desc: 'After an update with Keep running, your sessions reopen by themselves under a Restoring screen.' },
-      { since: '2.1.3-beta.42', upgradeOnly: true, title: 'Send while Codex works.', desc: 'A prompt button or a broadcast now reaches a Codex session while it works.' },
+      { since: '2.1.3-beta.42', upgradeOnly: true, title: 'Send while Codex works.', desc: 'A prompt button or a broadcast reaches a Codex session at work; in Plan mode, when its turn ends.' },
       // 2.1.3-beta.43: the Resume sessions window, the shorter terminal and Persistent in Codex's Effort menu.
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Resume sessions window.', desc: 'After a quit, a window lists your saved sessions with their machines; untick any you do not want.' },
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Lighter long tabs.', desc: 'A terminal keeps 1,000 lines on screen, for far less memory; scroll to the top to read earlier ones.' },
