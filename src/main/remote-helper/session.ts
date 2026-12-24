@@ -3529,7 +3529,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // (a final answer) leaves the machine's own state to say what it needs.
       if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
       this.why = (err as Error).message
-      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
+      this.reached(this.why, (err as { reach?: ReachState }).reach)
       throw err
     }
   }
