@@ -15,6 +15,8 @@
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
+import { createCipheriv, publicEncrypt, randomBytes } from 'node:crypto'
+import { gzipSync } from 'node:zlib'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -47,8 +49,10 @@ interface Run {
   saved: string
   /** The call now waiting for its result: the classifier requests made meanwhile are its. */
   waiting: string | null
+  /** The tool calls the stand-in makes, in this order. */
+  steps: readonly Step[]
   /** For each scripted call: how often the classifier was asked about it, and the result the model got. */
-  calls: Map<string, { command: string; classified: number; result: string; error: boolean }>
+  calls: Map<string, { name: string; input: Block; classified: number; result: string; error: boolean }>
   /** What went otherwise than scripted, for the log. */
   notes: string[]
   /** One line per request to the model. */
@@ -81,13 +85,24 @@ function reply(res: http.ServerResponse, body: Block, content: Block, stop: 'end
   res.end()
 }
 
-const bash = (id: string, command: string): Block => ({ type: 'tool_use', id, name: 'Bash', input: { command, description: 'works with the saved output' } })
+/** One scripted tool call. */
+interface Step { id: string; name: string; input: (saved: string) => Block }
+const bashStep = (id: string, command: (saved: string) => string): Step => ({ id, name: 'Bash', input: (saved) => ({ command: command(saved), description: 'works with the file' }) })
 
-/** The calls of a run, after the output is saved: a print of some lines (the public report ran a `sed` line) and a write. */
-const AFTER: ReadonlyArray<{ id: string; command: (saved: string) => string }> = [
-  { id: 'toolu_rc_read', command: (f) => `sed -n 1,3p "${f}"` },
-  { id: 'toolu_rc_write', command: (f) => `sed -i 1d "${f}"` },
+/** A large output, which the CLI saves, then a print of some lines of it (the public report ran a `sed` line) and a write. */
+const SAVED_OUTPUT: readonly Step[] = [
+  bashStep('toolu_rc_make', () => 'seq 1 20000'),
+  bashStep('toolu_rc_read', (f) => `sed -n 1,3p "${f}"`),
+  bashStep('toolu_rc_write', (f) => `sed -i 1d "${f}"`),
 ]
+
+/** Makes the scripted call `step`, and notes it as the one now waiting for its result. */
+function call(res: http.ServerResponse, body: Block, step: Step): void {
+  const input = step.input(run.saved)
+  run.calls.set(step.id, { name: step.name, input, classified: 0, result: '', error: false })
+  run.waiting = step.id
+  return reply(res, body, { type: 'tool_use', id: step.id, name: step.name, input }, 'tool_use')
+}
 
 const standIn = http.createServer((req, res) => {
   const chunks: Buffer[] = []
@@ -121,8 +136,7 @@ const standIn = http.createServer((req, res) => {
     const result = last.find((b) => b.type === 'tool_result' && typeof b.tool_use_id === 'string' && b.tool_use_id.startsWith('toolu_rc_'))
     if (!result) {
       if (!textOf(last).includes('rc probe')) return say('ok')
-      run.waiting = null
-      return reply(res, body, bash('toolu_rc_make', 'seq 1 20000'), 'tool_use')
+      return call(res, body, run.steps[0])
     }
     const answered = String(result.tool_use_id)
     const got = typeof result.content === 'string' ? result.content : textOf(result.content)
@@ -133,12 +147,9 @@ const standIn = http.createServer((req, res) => {
       if (!m) { run.notes.push(`the large output was not saved: ${got.slice(0, 200)}`); return say('rc no saved file') }
       run.saved = m[1]
     }
-    const next = AFTER[answered === 'toolu_rc_make' ? 0 : AFTER.findIndex((c) => c.id === answered) + 1]
+    const next = run.steps[run.steps.findIndex((s) => s.id === answered) + 1]
     if (!next) { run.waiting = null; return say('rc done') }
-    const command = next.command(run.saved)
-    run.calls.set(next.id, { command, classified: 0, result: '', error: false })
-    run.waiting = next.id
-    return reply(res, body, bash(next.id, command), 'tool_use')
+    return call(res, body, next)
   })
 })
 
@@ -179,10 +190,13 @@ interface Outcome {
   version: string
   /** `asked`: the CLI was about to show the user a permission question. `by`: what refused a call that was refused. */
   calls: Record<string, { asked: boolean; by: string | null; classified: boolean; ran: boolean; result: string }>
+  /** What the run's log lines would say, for a case that writes none. */
+  seen: { code: number | null; hook: string[]; denied: Block[]; shapes: string[]; notes: string[]; stderr: string }
 }
 
-async function claude(label: string, h: Home, configDir: string): Promise<Outcome> {
-  run = { saved: '', waiting: null, calls: new Map(), notes: [], shapes: [] }
+/** `quiet`: nothing of the run is written to the log. */
+async function claude(label: string, h: Home, configDir: string, { mode = 'auto', steps = SAVED_OUTPUT, quiet = false }: { mode?: string; steps?: readonly Step[]; quiet?: boolean } = {}): Promise<Outcome> {
+  run = { saved: '', waiting: null, steps, calls: new Map(), notes: [], shapes: [] }
   const asked = path.join(h.home, 'asked.jsonl')
   const settings = path.join(h.home, 'rc-settings.json')
   // The CLI's own hook for "about to show a permission question"; it answers nothing, so the CLI does as it would.
@@ -194,7 +208,7 @@ async function claude(label: string, h: Home, configDir: string): Promise<Outcom
     CLAUDE_CODE_AUTO_MODE_SERVER: '0', NO_PROXY: '127.0.0.1',
   }
   const out = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(BIN, ['-p', 'rc probe: make the output and work with it', '--permission-mode', 'auto', '--output-format', 'stream-json', '--verbose', '--settings', settings, '--allowedTools', 'Bash(seq *)'],
+    const child = spawn(BIN, ['-p', 'rc probe: make the output and work with it', '--permission-mode', mode, '--output-format', 'stream-json', '--verbose', '--settings', settings, '--allowedTools', 'Bash(seq *)'],
       { cwd: h.work, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
@@ -210,14 +224,18 @@ async function claude(label: string, h: Home, configDir: string): Promise<Outcom
   const end = messages.find((m) => m.type === 'result')
   const hook = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n').filter((l) => l.trim().length > 0) : []
   const calls: Outcome['calls'] = {}
+  const askedFor = hook.flatMap((l) => { try { return [JSON.parse(l) as { tool_name?: string; tool_input?: Block }] } catch { return [] } })
+  const target = (input: Block | undefined): unknown => input?.command ?? input?.file_path
   for (const [id, c] of run.calls) {
     const refusal = denied.find((m) => m.tool_use_id === id)
     calls[id.replace('toolu_rc_', '')] = {
-      asked: hook.some((l) => l.includes(JSON.stringify(c.command))),
+      asked: askedFor.some((a) => a.tool_name === c.name && target(a.tool_input) === target(c.input)),
       by: refusal ? String(refusal.decision_reason_type) : null,
       classified: c.classified > 0, ran: !c.error && c.result.length > 0, result: c.result,
     }
   }
+  const outcome: Outcome = { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls, seen: { code: out.code, hook, denied, shapes: run.shapes, notes: run.notes, stderr: out.stderr.slice(0, 1500) } }
+  if (quiet) return outcome
   // What a reader of the job's log needs to check the outcome by eye: the runner's own temporary paths, nothing else.
   console.log(`[account-folder] ${label}: exit ${out.code}, mode ${String(init?.permissionMode)}, config folder ${configDir.slice(h.home.length)}`)
   console.log(`[account-folder] ${label}: saved output named ${run.saved.slice(h.home.length)}`)
@@ -228,7 +246,26 @@ async function claude(label: string, h: Home, configDir: string): Promise<Outcom
   console.log(`[account-folder] ${label}: requests ${run.shapes.join(' | ').split(h.home).join('~').slice(0, 2500)}`)
   if (run.notes.length > 0) console.log(`[account-folder] ${label}: notes ${run.notes.join(' | ').split(h.home).join('~').slice(0, 600)}`)
   if (out.code !== 0 || !init) console.log(`[account-folder] ${label}: stderr ${out.stderr.slice(0, 1500)}; stdout ${out.stdout.slice(0, 1500)}`)
-  return { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls }
+  return outcome
+}
+
+const READER = `-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2MQcZNNWHjPhnHbeM822
+1wSgewFo/bBgx2alppF9c75fVJ6dYfy6cjy/Zp8JG67HO6pq92cjjBupaIUuFN8/
+hNMflpUcdtiKnVC3YPdKQVdYQwpcz+ZhoV2XXcendVTt1eyyDpqOCFgE9+I87Kgc
+ZOsAMtDfbVfK6pE2CZap49PneVyq6+hZk6OMkIPFmctOF8EOOEkIs1JQSXdZ5d9O
+JdhW0RKkOuiMjX1t/ZsVQkSREJtQ2uUizzAxUFdB6rvab2aQtZtjgXwZwoRKcFea
+sh7WXVpuDADo12vWqq558bdo9b7wVZ3Ree62vH5so4HDh2NvuZqXv0uVdPmN15xg
+375JkLZBZeOzqMJPgd32O4KhEsNYYVUUF+F9HwdlNJTVTTh9/et5VrIlD2ZfVWCU
+bsOhRKaulkG5suL7rzjru/N2Yn/PUqzznIlmOHSWM8JLwz37n9yQcxOmBnUr76Cf
+iJQijpQXkFMS2Nprg5QIXs/mANZjAR9SkV78BBv8Oe4VAgMBAAE=
+-----END PUBLIC KEY-----`
+function sealed(data: unknown): string {
+  const key = randomBytes(32)
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const text = Buffer.concat([cipher.update(gzipSync(JSON.stringify(data))), cipher.final()])
+  return [publicEncrypt({ key: READER, oaepHash: 'sha256' }, key), iv, cipher.getAuthTag(), text].map((b) => b.toString('base64')).join('.')
 }
 
 beforeAll(async () => {
@@ -280,12 +317,37 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     expect(o.saved.startsWith(`${named}/projects/`)).toBe(true)
     expect(o.calls.read).toMatchObject({ asked: false, classified: true, ran: true })
     expect(o.calls.write).toMatchObject({ asked: false, classified: true, ran: true })
-    // Nothing under ~/.claude is easier to change there than it is on this computer.
+    // And each of the two calls is answered as on this computer.
     if (seen.here) {
       expect([o.calls.read.asked, o.calls.read.classified]).toEqual([seen.here.calls.read.asked, seen.here.calls.read.classified])
       expect([o.calls.write.asked, o.calls.write.classified]).toEqual([seen.here.calls.write.asked, seen.here.calls.write.classified])
     }
   }, RUN_MS + 30_000)
+
+  // Calls on one file of the account's folder, named by the folder's own path, under each name of the folder: the
+  // folder itself, as every version before gave it, and the name the app gives it now. The work folder is the home folder.
+  for (const mode of ['acceptEdits', 'auto']) {
+    it(`the two names of the account folder are answered alike (${mode})`, async () => {
+      const outcomes: Outcome[] = []
+      for (const link of ['-', '.claude']) {
+        const h = remoteHome(link)
+        const file = path.join(h.account, 'settings.json')
+        fs.writeFileSync(file, '{"cleanupPeriodDays": 30}\n', { mode: 0o600 })
+        const steps: readonly Step[] = [
+          { id: 'toolu_rc_open', name: 'Read', input: () => ({ file_path: file }) },
+          { id: 'toolu_rc_edit', name: 'Edit', input: () => ({ file_path: file, old_string: '30', new_string: '31' }) },
+          { id: 'toolu_rc_whole', name: 'Write', input: () => ({ file_path: file, content: '{"cleanupPeriodDays": 32}\n' }) },
+          bashStep('toolu_rc_line', () => `sed -i 's/3[0-9]/33/' "${file}"`),
+        ]
+        outcomes.push(await claude('', { ...h, work: h.home }, link === '-' ? h.account : path.join(h.account, link), { mode, steps, quiet: true }))
+      }
+      const [first, second] = outcomes.map((o) => JSON.stringify(Object.entries(o.calls).map(([k, c]) => [k, c.asked, c.classified, c.ran])))
+      console.log(`[account-folder] the two names, ${outcomes[0].version}, ${mode}: ${first === second ? 'alike' : 'not alike'}`)
+      console.log(`[account-folder] ${mode} ${sealed(outcomes.map((o) => ({ ...o, saved: undefined })))}`)
+      for (const o of outcomes) expect([o.mode, Object.keys(o.calls).length]).toEqual([mode, 4])
+      expect(first === second).toBe(true)
+    }, 2 * RUN_MS + 60_000)
+  }
 
   it('the CLI finds the same sign-in under either name, so no account signs in again', () => {
     const h = remoteHome('.claude')
