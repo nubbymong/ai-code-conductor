@@ -194,3 +194,63 @@ describe('what is never written', () => {
     expect(asked.map((w) => w.key)).toEqual(['configs'])
   })
 })
+
+// The way back. What 2.1.2 and the older betas draw from a folder, as the rules they read it by: each section of
+// config-sections.json with the groups that name it and the configs in no group that name it; then the groups that name
+// none of them; then the rest. Their hydration takes the three files as they are.
+describe('an older build reads the same folder', () => {
+  const olderBuild = () => {
+    const sections: Array<{ id: string; name: string }> = read('configSections')
+    const groups: Array<{ id: string; name: string; sectionId?: string }> = read('configGroups')
+    const configs: Array<{ id: string; groupId?: string; sectionId?: string }> = read('configs')
+    const known = new Set(sections.map((x) => x.id))
+    const inGroup = (id: string) => configs.filter((c) => c.groupId === id).map((c) => c.id)
+    const loose = (c: { groupId?: string }) => !c.groupId || !groups.some((g) => g.id === c.groupId)
+    return {
+      sections: sections.map((x) => ({
+        name: x.name,
+        groups: groups.filter((g) => g.sectionId === x.id).map((g) => [g.name, inGroup(g.id)]),
+        loose: configs.filter((c) => !c.groupId && c.sectionId === x.id).map((c) => c.id),
+      })),
+      outside: groups.filter((g) => !g.sectionId || !known.has(g.sectionId)).map((g) => [g.name, inGroup(g.id)]),
+      rest: configs.filter((c) => loose(c) && !(c.sectionId && known.has(c.sectionId))).map((c) => c.id),
+    }
+  }
+  const BEFORE = {
+    sections: [
+      { name: 'Platform', groups: [['Api', ['a']]], loose: ['l1'] },
+      { name: 'Website', groups: [], loose: ['w'] },
+    ],
+    outside: [['Other', ['x']]],
+    rest: ['u'],
+  }
+
+  it('before this build, after its first change, and back again', async () => {
+    expect(olderBuild()).toEqual(BEFORE)
+
+    start()
+    useConfigStore.getState().renameGroup('gx', 'Kept')
+    await settle()
+    // Every group that had a section is still in it; the new groups stand beside them, outside any section, and hold the
+    // configs that were loose in one: nothing is lost.
+    expect(olderBuild()).toEqual({
+      sections: [
+        { name: 'Platform', groups: [['Api', ['a']]], loose: [] },
+        { name: 'Website', groups: [], loose: [] },
+      ],
+      outside: [['Platform', ['l1']], ['Website', ['w']], ['Kept', ['x']]],
+      rest: ['u'],
+    })
+
+    // The older build moves a group and a loose config into a section, and saves as it does.
+    disk.set('configGroups', JSON.stringify(read('configGroups').map((g: any) => (g.id === 'gx' ? { ...g, sectionId: 's2' } : g))))
+    disk.set('configs', JSON.stringify(read('configs').map((c: any) => (c.id === 'u' ? { ...c, sectionId: 's2' } : c))))
+
+    // Back in this build: the mark is there, so the groups are as they were left, and nothing is mapped again.
+    start()
+    expect(panel()).toEqual({
+      groups: [['g1', 'Api', false], ['section-s1', 'Platform', false], ['section-s2', 'Website', true], ['gx', 'Kept', false]],
+      configs: [['l1', 'section-s1'], ['a', 'g1'], ['w', 'section-s2'], ['x', 'gx'], ['u', null]],
+    })
+  })
+})
