@@ -402,6 +402,17 @@ export function accountConfigLink(via: Pick<RemoteAccounts, 'configLink'>, m: Pi
   return m.os === 'Linux' && via.configLink ? via.configLink : null
 }
 
+/** #862: what a start on account `profileId` on machine `m` is given of its
+ *  folder: the folder, and the name its CLI is given it by, where it has one.
+ *  Only for a start the `account` script prepares that folder for first (a
+ *  sign-in's `make`, a launch's `refresh`): a CLI started on a name with no
+ *  link behind it would find an empty folder and ask for a sign-in. */
+export function accountLaunchFolder(via: Pick<RemoteAccounts, 'configLink'>, m: Pick<RemoteMachineRecord, 'home' | 'flavour' | 'os'>, profileId: string): { configDir: string; cliConfigDir?: string } {
+  const configDir = accountFolder(m, profileId)
+  const link = accountConfigLink(via, m)
+  return link ? { configDir, cliConfigDir: `${configDir}/${link}` } : { configDir }
+}
+
 /** 2.1.3-beta.30 (lane L8 part 2, step L8.1): a Windows machine's account
  *  scripts are loaded (C3), so the exec's standard input is the script's own
  *  text (scripts-windows.ts windowsScriptInput), never the caller's; a POSIX

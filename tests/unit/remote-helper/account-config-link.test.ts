@@ -10,7 +10,7 @@ import type { ProviderRemoteLaunch, RemoteAccounts, RemoteSpawnOptions } from '.
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CODEX_REMOTE_ACCOUNTS, codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
-import { accountConfigLink } from '../../../src/main/remote-helper/host-accounts'
+import { accountConfigLink, accountFolder, accountLaunchFolder } from '../../../src/main/remote-helper/host-accounts'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -25,6 +25,7 @@ const LINUX: RemoteMachineRecord = {
 const MAC: RemoteMachineRecord = { ...LINUX, os: 'Darwin', arch: 'arm64', home: '/Users/dev' }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
 const FOLDER = '.aicc/accounts/profile-work'
+const PROFILE = 'profile-work'
 
 interface Package { name: string; via: ProviderRemoteLaunch; accounts: RemoteAccounts; options: RemoteSpawnOptions; link: string | undefined }
 const PACKAGES: readonly Package[] = [
@@ -32,8 +33,9 @@ const PACKAGES: readonly Package[] = [
   { name: 'Codex', via: codexRemoteLaunch, accounts: CODEX_REMOTE_ACCOUNTS, options: { ssh: SSH_TAB, provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }, link: undefined },
 ]
 
-const planOn = (p: Package, m: RemoteMachineRecord, configDir: string, signIn = false) =>
-  remoteLaunchOf(p.via, m, p.options, null, () => true, remoteSessionId('t'), 100, 30, false, false, { configDir, ...(signIn ? { signIn: {} } : {}) })
+/** A start on the account's folder, given what the app's own two call sites give (accountLaunchFolder). */
+const planOn = (p: Package, m: RemoteMachineRecord, signIn = false) =>
+  remoteLaunchOf(p.via, m, p.options, null, () => true, remoteSessionId('t'), 100, 30, false, false, { ...accountLaunchFolder(p.accounts, m, PROFILE), ...(signIn ? { signIn: {} } : {}) })
 
 describe('the folder a CLI is given on a machine (#862): one rule, each package declaring its own name', () => {
   for (const p of PACKAGES) {
@@ -43,7 +45,8 @@ describe('the folder a CLI is given on a machine (#862): one rule, each package 
         const folder = `${m.home}/${FOLDER}`
         const want = named ? `${folder}/${p.link}` : folder
         for (const signIn of [false, true]) {
-          const plan = planOn(p, m, folder, signIn)
+          expect(accountFolder(m, PROFILE)).toBe(folder)
+          const plan = planOn(p, m, signIn)
           expect(plan.spec.env?.[p.accounts.configVar], `${m.os} signIn=${signIn}`).toBe(want)
           // Every read the app makes of the folder stays on the folder: an older helper and a newer one read the same path.
           expect(plan.options.configDir).toBe(folder)
@@ -59,6 +62,15 @@ describe('the folder a CLI is given on a machine (#862): one rule, each package 
     expect(accountConfigLink(CLAUDE_REMOTE_ACCOUNTS, { os: 'Darwin' })).toBeNull()
     expect(accountConfigLink(CLAUDE_REMOTE_ACCOUNTS, { os: 'Windows' })).toBeNull()
     expect(accountConfigLink(CODEX_REMOTE_ACCOUNTS, { os: 'Linux' })).toBeNull()
+  })
+
+  it('a folder handed to a start with no name is given as it is, on Linux too: no name without the link behind it', () => {
+    for (const p of PACKAGES) {
+      const folder = `${LINUX.home}/a-folder-the-account-script-never-saw`
+      const plan = remoteLaunchOf(p.via, LINUX, p.options, null, () => true, remoteSessionId('t'), 100, 30, false, false, { configDir: folder })
+      expect(plan.options.cliConfigDir).toBeUndefined()
+      expect(plan.spec.env?.[p.accounts.configVar]).toBe(folder)
+    }
   })
 
   it('a start on no account folder names none', () => {

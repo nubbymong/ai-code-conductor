@@ -302,7 +302,9 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     const plain = status(h.account)
     const named = status(path.join(h.account, '.claude'))
     expect(plain).toMatchObject({ loggedIn: true, email: 'rc@example.invalid' })
-    expect(named).toEqual(plain)
+    // The same account, plan and method; only the two folders it echoes are by the name it was given.
+    const link = path.join(h.account, '.claude')
+    expect(named).toEqual({ ...plain, configDirectory: link, projectsDirectory: path.join(link, 'projects') })
     // Nothing of a sign-in is written anywhere but the account's folder.
     expect(fs.existsSync(path.join(h.home, '.claude.json'))).toBe(false)
     expect(fs.existsSync(path.join(h.home, '.claude', '.credentials.json'))).toBe(false)

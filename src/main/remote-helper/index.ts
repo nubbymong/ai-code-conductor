@@ -85,7 +85,7 @@ import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-sc
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
-import { accountAliasesOf, accountConfigLink, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, accountSettingsReadOf, userSettingsReadOf, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountFolder, accountLaunchFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, accountSettingsReadOf, userSettingsReadOf, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
@@ -1215,17 +1215,14 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
  * section 3), and the conversation the tab is on, or the user's ask to pick
  * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
-  // #862: on a Linux machine an account's folder is also given the name its CLI takes as its own; the `account`
-  // script made that link before any start on it (a sign-in's `make`, a launch's `refresh`).
-  const accounts = launchAs.configDir ? via.accounts?.() : undefined
-  const link = accounts ? accountConfigLink(accounts, m) : null
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
-    ...(link ? { cliConfigDir: `${launchAs.configDir}/${link}` } : {}),
+    // #862: the name its CLI is given it by, where the caller made one there (accountLaunchFolder).
+    ...(launchAs.cliConfigDir ? { cliConfigDir: launchAs.cliConfigDir } : {}),
     ...(launchAs.signIn ? { signIn: launchAs.signIn } : {}),
     // 2.1.3-beta.25 phase 2: the conversation the tab's hook events named, for its provider's resume.
     ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),
@@ -1602,9 +1599,9 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // launches a tab on an account may run.
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
     const sudo = apart ? undefined : sudoAnswerFor(mm, ssh, ssh.postCommand)
-    const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan =>
+    const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan =>
       remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
-    const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
+    const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;
     // the start's read of the machine picks one, or starts nothing.
@@ -1612,7 +1609,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
-    const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
+    const plan = accounts && profileId ? launchOn(accountLaunchFolder(accounts, m, profileId)) : launchOn()
     // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
     // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
     // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
@@ -2487,7 +2484,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     try { held = d.profileSignIn?.(profileId) ?? {} } catch { held = {} }
     const signIn = { ...(held.email ? { email: held.email } : {}), ...(held.method ? { method: held.method } : {}) }
     // A sign-in starts its CLI's sign-in, never the config's post-connect command.
-    const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { configDir: accountFolder(m, profileId), signIn })
+    const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { ...accountLaunchFolder(via, m, profileId), signIn })
     // On a machine whose logind ends a
     // login's processes, its holder starts from an exec kept open for it, as
     // every other tab's there: the one-shot hold's holder is gone 10 s after
