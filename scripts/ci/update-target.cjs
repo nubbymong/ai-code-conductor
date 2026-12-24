@@ -97,7 +97,7 @@ function main(argv) {
   }
 }
 
-module.exports = { parseTag, compareTags, newestFor, checksumProblem }
+module.exports = { parseTag, compareTags, newestFor, checksumProblem, main }
 
 if (require.main === module) {
   try { main(process.argv.slice(2)) } catch (e) {

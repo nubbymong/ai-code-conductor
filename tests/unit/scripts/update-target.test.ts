@@ -4,14 +4,14 @@
  * will take itself to, and whether a pinned installer's sum is the release's
  * own. Pure: lists and texts in, answers out.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { createRequire } from 'module'
-import { execFileSync } from 'child_process'
 
 type Release = { tag_name: string; draft: boolean; assets: Array<{ name: string }> }
-const { checksumProblem, compareTags, newestFor, parseTag } = createRequire(__filename)('../../../scripts/ci/update-target.cjs') as {
+const { checksumProblem, compareTags, main, newestFor, parseTag } = createRequire(__filename)('../../../scripts/ci/update-target.cjs') as {
+  main: (argv: string[]) => void
   parseTag: (tag: string) => number[] | null
   compareTags: (a: string, b: string) => number
   newestFor: (releases: Release[], from: string) => { version: string }
@@ -32,12 +32,19 @@ describe('which release the installed app takes itself to', () => {
     expect(parseTag('v2.1.3-dev')).toBeNull()
   })
 
-  it('answers the order as one bare number, colours on or off (the spec reads it from the test runner, which turns them on)', () => {
-    const script = resolve(__dirname, '../../../scripts/ci/update-target.cjs')
-    const order = (a: string, b: string): string => execFileSync(process.execPath, [script, 'order', '--a', a, '--b', b], { encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '1' } })
-    expect(order('2.1.3-beta.42', '2.1.3-beta.41')).toBe('1\n')
-    expect(order('2.1.3-beta.42', '2.1.3-beta.43')).toBe('-1\n')
-    expect(order('v2.1.3', '2.1.3')).toBe('0\n')
+  it('answers the order as text, never as a number through the console (the test runner colours those, and the spec reads the answer)', () => {
+    const written = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    const logged = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      main(['order', '--a', '2.1.3-beta.42', '--b', '2.1.3-beta.41'])
+      main(['order', '--a', '2.1.3-beta.42', '--b', '2.1.3-beta.43'])
+      main(['order', '--a', 'v2.1.3', '--b', '2.1.3'])
+      expect(written.mock.calls.map((c) => c[0])).toEqual(['1\n', '-1\n', '0\n'])
+      expect(logged).not.toHaveBeenCalled()
+    } finally {
+      written.mockRestore()
+      logged.mockRestore()
+    }
   })
 
   it('is the newest one above it, never a draft, and says so when nothing is newer', () => {
