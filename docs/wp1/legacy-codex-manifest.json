@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T01:51:24.219Z",
-  "head": "71b167de5135fa30ed7ea8fa91a775a94f8f8fce",
-  "tree": "08926cc85a3b688b985f32176fe538e3f7fd0858",
+  "generatedAt": "2026-12-24T02:55:51.910Z",
+  "head": "7a36bc08e4558511e034209fb796c2e5412428a9",
+  "tree": "061c8695aa8b3a877bf6723bca1f7cfaeaba0dfe",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6379,
+  "trackedFileCount": 6387,
   "excludedFileCount": 1182,
-  "scannedFileCount": 5197,
+  "scannedFileCount": 5205,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1415,
-  "pathDigest": "deb39f43c03317a295a59b182c42a563f0dbe4bdbbef47676bba79803b670d86",
+  "matchedPathCount": 1417,
+  "pathDigest": "52c7fb28eab8d318c684cb26c247d26b8736254c81479f61ccdb83c9d2f6bc11",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 290
+      "lineCount": 306
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -4586,6 +4586,15 @@
         "P13"
       ],
       "lineCount": 259
+    },
+    {
+      "path": "tests/e2e/update-keeps-sessions.spec.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 72
     },
     {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
@@ -10894,6 +10903,13 @@
         "P13"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",

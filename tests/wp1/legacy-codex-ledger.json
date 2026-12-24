@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "deb39f43c03317a295a59b182c42a563f0dbe4bdbbef47676bba79803b670d86",
-  "manifestHead": "71b167de5135fa30ed7ea8fa91a775a94f8f8fce",
+  "manifestPathDigest": "52c7fb28eab8d318c684cb26c247d26b8736254c81479f61ccdb83c9d2f6bc11",
+  "manifestHead": "7a36bc08e4558511e034209fb796c2e5412428a9",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7145,6 +7145,18 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: part two presses Snap, Rectangle and Whole screen, into a real Codex 0.157.1 tab while Codex shows its warning count, on the GitHub Windows runner in the snap-e2e job only; one managed Codex account, the loopback model stand-in, the 9.2 rules (WP1.60, WP1.2); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): GATE C2's path-route group and the launch's test switch deleted with the path route; the clipboard route's C2 and C4 groups unchanged (WP1.2); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/update-keeps-sessions.spec.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): a published build updates itself to the newest published one with a real Codex CLI (codex.cmd and codex.exe legs) and Claude Code open, on hosted runners only, no sign-in, the loopback stand-ins, made-up keys (WP1.60, WP1.2); tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "note": "P04: CODEX_HOME is the account folder in the run's own data dir, set only for the made-up-key sign-in the seed makes (isolation, not a resolver)"
     },
     {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
@@ -16098,6 +16110,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: the snap-e2e job installs Codex 0.157.1 from npm into a prefix of its own with scripts off and hands the spec that prefix (WP1.67); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): the paste gate's timeout is 75 minutes (two groups; the path route's group went with it) (WP1.67); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "reads ci.yml only"
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): the Update keeps sessions job installs a pinned Codex and Claude Code into prefixes of its own and runs only on its dispatch input (WP1.67); tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "note": "reads ci.yml and the spec only"
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",
