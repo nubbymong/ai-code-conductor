@@ -52,7 +52,7 @@ describe.each([
 describe('two records alike besides their figures (2.1.3-beta.43: what every part but the bar and the card reads)', () => {
   const figures: Record<string, unknown> = {
     contextPercent: 77, contextWindowSize: 400_000, inputTokens: 5, autoCompactLevel: 9, autoCompactBounds: { low: 1 },
-    outputTokens: 5, costUsd: 9, totalDurationMs: 9, linesAdded: 9, linesRemoved: 9,
+    costUsd: 9, totalDurationMs: 9, linesAdded: 9, linesRemoved: 9,
     rateLimitCurrent: 9, rateLimitCurrentResets: 'x', rateLimitWeekly: 9, rateLimitWeeklyResets: 'x', rateLimitExtra: { pct: 1 }, rateLimitExtraAt: 9,
     usageBuckets: [{ key: 'weekly', percent: 9 }], usageReadAt: 9, usageTimeUnknown: true,
   }

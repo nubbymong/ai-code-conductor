@@ -49,7 +49,7 @@ export const ENDED_TAB_SESSION_FIELDS = ['id', 'sessionType', 'remoteDid', 'sshC
  */
 export const FIGURE_SESSION_FIELDS = [
   'contextPercent', 'contextWindowSize', 'inputTokens', 'autoCompactLevel', 'autoCompactBounds',
-  'outputTokens', 'costUsd', 'totalDurationMs', 'linesAdded', 'linesRemoved',
+  'costUsd', 'totalDurationMs', 'linesAdded', 'linesRemoved',
   'rateLimitCurrent', 'rateLimitCurrentResets', 'rateLimitWeekly', 'rateLimitWeeklyResets', 'rateLimitExtra', 'rateLimitExtraAt',
   'usageBuckets', 'usageReadAt', 'usageTimeUnknown',
 ] as const satisfies readonly (keyof Session)[]

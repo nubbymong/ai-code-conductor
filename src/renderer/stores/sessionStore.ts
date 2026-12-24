@@ -141,7 +141,6 @@ export interface Session {
    *  (components/terminal/autoCompactLevel.ts). Cleared by a Restart; never
    *  persisted. */
   autoCompactBounds?: AutoCompactBounds
-  outputTokens?: number
   totalDurationMs?: number
   rateLimitCurrent?: number
   rateLimitCurrentResets?: string
@@ -656,7 +655,6 @@ export const NEW_RUN_CLEARED = {
   // here, and the new run may compact at another level).
   autoCompactLevel: undefined,
   autoCompactBounds: undefined,
-  outputTokens: undefined,
   totalDurationMs: undefined,
   rateLimitCurrent: undefined,
   rateLimitCurrentResets: undefined,

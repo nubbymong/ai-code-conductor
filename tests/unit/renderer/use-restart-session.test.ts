@@ -170,7 +170,6 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(stored!.linesAdded).toBeUndefined()
     expect(stored!.linesRemoved).toBeUndefined()
     expect(stored!.inputTokens).toBeUndefined()
-    expect(stored!.outputTokens).toBeUndefined()
     expect(stored!.totalDurationMs).toBeUndefined()
     expect(stored!.rateLimitCurrent).toBeUndefined()
     expect(stored!.rateLimitCurrentResets).toBeUndefined()
