@@ -24,8 +24,11 @@ Before: that test run on the source at 58f2c387a. After: on this branch.
 | open: Machines, Agent tools, Memory and Accounts pages, each | 20 | 0 |
 | open: services panel | 40 | 0 |
 | open: account dialog, announce box, broadcast chooser, each | 20 | 0 |
+| open in Settings: Commands tab, GitHub account panel, status line tab, each | 20 | 0 |
 
-The ticking session's strip and card draw at each tick.
+The ticking session's strip and card draw at each tick, as they show figures:
+the strip the context, tokens, cost, duration, lines changed and allowance
+windows of its session, the card the context share.
 
 - The rule that a value delivered again writes nothing changed no count on its
   own: the figures move at every tick. So the parts read the records without
@@ -43,14 +46,15 @@ The ticking session's strip and card draw at each tick.
   account question. When it printed comes from the store that listens to its
   output already; no listener is added for a tab.
 - The record no longer keeps the output token count: nothing read it.
+- The session row is not memoised: its list no longer changes on a tick, and a
+  memo needs every callback the sidebar passes to stay the same.
 
 No ADR-009 path is touched: the change is in how the window reads its own
 stores; no main, preload, channel, terminal start or credential code.
 
-Left: the session row is not memoised (its list no longer changes on a tick, and
-a memo needs every callback the sidebar passes to stay the same). Settings reads
-the active session's record whole (it shows the usage window labels, a figure),
-and its GitHub accounts panel reads the list whole (it shows no figure). A dialog
-or notice that is up for one question reads its record whole. The measure of the
-merged code is one run, made after the merges of this lane's other parts.
-No changelog line: nothing on screen changes.
+Left, because it reads figures: the AI usage popover, while open, reads the
+session list whole and shows the 5h and 7d allowance shares and their reset
+times.
+
+The measure of the merged code is one run, made after the merges of this lane's
+other parts. No changelog line: nothing on screen changes.
