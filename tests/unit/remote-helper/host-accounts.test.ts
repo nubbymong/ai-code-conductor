@@ -115,7 +115,9 @@ class AccountsHost {
         this.folders.set(id, {})
         this.owner.set(id, install)
       }
-      return { stdout: result(n, adopted ? { adopted } : {}) }
+      // #862: a second name asked for is given, as the script gives it in a folder with nothing in its way.
+      const link = c.values[11] !== '-' && mode !== 'adopt' ? { 'config-link': 'ok' } : {}
+      return { stdout: result(n, { ...(adopted ? { adopted } : {}), ...link }) }
     }
     if (c.script === 'signout') {
       const [, , , kind, id] = c.values
@@ -433,7 +435,11 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
     expect(t).toContain('G=$HOME/$R')
     expect(t).toContain('case "$R" in */*|.|..|"") no bad-home-folder;; esac')
     expect(t).toContain('lk() { t=$G/$1; e=$Q/$1;')
-    expect(t.match(/\bln\b[^;]*/g)).toEqual(['ln -s "$t" "$e" || no cannot-link', 'ln -s . "$K" 2>/dev/null || [ "$(readlink "$K")" = . ] || no cannot-link'])
+    expect(t.match(/\bln\b[^;]*/g)).toEqual(['ln -s "$t" "$e" || no cannot-link', 'ln -s . "$K" 2>/dev/null'])
+    // #862: the folder's second name is only made where nothing stands: that step removes, moves and refuses nothing.
+    const named = t.slice(t.indexOf('if [ "$C" != - ]'), t.indexOf('r config-link $cl'))
+    expect(named).toContain('[ ! -e "$K" ] && [ ! -L "$K" ]')
+    expect(named).not.toMatch(/\brm\b|\brmdir\b|\bmv\b|\bno /)
     expect((t.match(/case "\$n" in \*\/\*\|\.\|\.\.\|""\) no bad-link-name;; esac/g) ?? []).length).toBe(2)
     // A folder made outside the account's own folder is only a shared one in ~/<home config folder>.
     for (const mk of t.match(/mkdir "[^"]*"/g) ?? []) expect(['mkdir "$B"', 'mkdir "$Q"', 'mkdir "$G"', 'mkdir "$G/$n"'], mk).toContain(mk)

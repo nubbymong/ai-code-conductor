@@ -245,6 +245,7 @@ export function forgetHostAccounts(did: string): void {
 export function _resetHostAccountsForTest(): void {
   lastRead.clear()
   lastAnswer.clear()
+  ownNameSaid.clear()
   listener = null
 }
 
@@ -585,14 +586,28 @@ export function settingsInput(settings: string | null | 'keep'): { value: string
   return { value: String(bytes.length), stdin: bytes }
 }
 
+/** #862: the account folders (machine and account) this run of the app has said are given to the CLI by their own name. */
+const ownNameSaid = new Set<string>()
+
+/** #862: the folder did not take its second name, so the CLI is given it by its own: said once for each folder.
+ *  `said`: the script's word for it (`taken`, `failed`), or none. */
+function sayOwnName(ctx: HostAccountsContext, m: RemoteMachineRecord, profileId: string, said: string | undefined): void {
+  const key = `${m.did}/${profileId}`
+  if (ownNameSaid.has(key)) return
+  ownNameSaid.add(key)
+  const why = said === 'taken' ? 'something else stands under the second name the app would give it there, and nothing of that was changed' : 'the second name the app would give it there could not be made'
+  ctx.log(`[remote-helper] ${profileId}: the CLI is given its folder on machine ${m.did.slice(0, 8)} by the folder's own name: ${why}`)
+}
+
 /**
  * Section 3.1.3: the account's folder on machine `m`, made (`make`, at its
  * sign-in) or brought up to date (`refresh`, at a launch on it: it makes
  * nothing, and a folder that is not there answers `gone`): its links into
- * the CLI's own folder (the provider's links) and its settings copy. Never
- * throws.
+ * the CLI's own folder (the provider's links) and its settings copy. #862:
+ * `plainName`, the folder did not take the second name asked for, so a start
+ * gives its CLI the folder by its own. Never throws.
  */
-export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
+export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileId: string, mode: 'make' | 'refresh' | 'adopt', settings: string | null | 'keep', held?: string): Promise<{ ok: true; own: string[]; adopted?: 'old' | 'elsewhere'; settingsChanged?: true; plainName?: true } | { ok: false; why: string; gone?: true; refused?: string; reach?: ReachState; missed?: SignInMissed }> {
   try {
     // The account's settings file is the app's copy where the program's part says so (`whole`, ADR-068): written or
     // removed whatever it holds. Any other is the program's own: written only with text composed from it, over the file
@@ -608,7 +623,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const windows = hostFlavour(m) === 'windows'
     if (windows) values.push(stdin && stdin.length > 0 ? windowsInputValue(stdin) : '-')
     // #862: the sh table's last value, the folder's second name there (`-`: none).
-    else values.push(accountConfigLink(via, m) ?? '-')
+    const link = windows ? null : accountConfigLink(via, m)
+    if (!windows) values.push(link ?? '-')
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)
@@ -627,11 +643,15 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     const adopted = result.values.get('adopted')
     // The settings file there is not the one it was composed from, so nothing was written.
     const changed = result.values.get('settings') === 'changed' ? { settingsChanged: true as const } : {}
+    // #862: a start gives its CLI the second name only when the script says the folder has it. An adopt starts nothing.
+    const linked = result.values.get('config-link')
+    const plain = link !== null && mode !== 'adopt' && linked !== 'ok' ? { plainName: true as const } : {}
+    if (plain.plainName) sayOwnName(ctx, m, profileId, linked)
     if (adopted === 'old' || adopted === 'elsewhere') {
       ctx.log(`[remote-helper] ${profileId}: its folder on ${m.host} is marked as this install's now (it had ${adopted === 'old' ? 'the marker of an earlier build' : "another install's marker"})`)
-      return { ok: true, own, adopted, ...changed }
+      return { ok: true, own, adopted, ...changed, ...plain }
     }
-    return { ok: true, own, ...changed }
+    return { ok: true, own, ...changed, ...plain }
   } catch (err) {
     return { ok: false, why: (err as Error).message }
   }

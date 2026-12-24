@@ -1201,6 +1201,14 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
   return { COLORFGBG: colorFgBgValue(resolveHostColorScheme(theme, theme === 'system' ? systemPrefersDark() : true)) }
 }
 
+/** #862: where a start's launch gives its CLI a second name of the account's folder, the same launch on the folder's
+ *  own name, for a start whose folder does not take it (RemoteTabAccount.plain); nothing otherwise. */
+function ownNameLaunch(folder: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'>, planOn: (folder: Pick<RemoteLaunchOptions, 'configDir'>) => RemoteLaunchPlan): { plain?: { plan: RemoteLaunchPlan; spec: RemoteLaunchPlan['spec'] } } {
+  if (folder.cliConfigDir === undefined) return {}
+  const plan = planOn({ configDir: folder.configDir })
+  return { plain: { plan, spec: plan.spec } }
+}
+
 /**
  * The tab's launch on machine `m`, from its provider's remote launch (`via`):
  * the tab's saved options and the settings this start read, whether the app
@@ -1609,16 +1617,17 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
     namedAccount = profileId
-    const plan = accounts && profileId ? launchOn(accountLaunchFolder(accounts, m, profileId)) : launchOn()
+    const folder = accounts && profileId ? accountLaunchFolder(accounts, m, profileId) : undefined
+    const plan = folder ? launchOn(folder) : launchOn()
     // 2.1.3-beta.42 (PARI42 PR 4, D4): whether this start carries anything to carry on with (an id, or the CLI's own list), by the
     // package's own rule asked with the options the launch itself got (the plan's: its `reconnect` is the ssh option or `resumes`), so the
     // decision cannot drift from the arguments: a start meant to carry on that carries nothing begins a new conversation, never the
     // newest one in the folder, and the tab says so (onRunning below).
     carriesOn = (remote.resumeArgs?.({ conversation: plan.options.conversation, reconnect: plan.options.reconnect, pickConversation: plan.options.pickConversation }) ?? []).length > 0
     let account: RemoteTabAccount | undefined
-    if (accounts && profileId) {
+    if (accounts && profileId && folder) {
       const own = launchOn()
-      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
+      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
     // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
     restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
@@ -2484,12 +2493,14 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     try { held = d.profileSignIn?.(profileId) ?? {} } catch { held = {} }
     const signIn = { ...(held.email ? { email: held.email } : {}), ...(held.method ? { method: held.method } : {}) }
     // A sign-in starts its CLI's sign-in, never the config's post-connect command.
-    const plan = remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { ...accountLaunchFolder(via, m, profileId), signIn })
+    const planOn = (folder: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'>): RemoteLaunchPlan => remoteLaunchOf(remote, m, { ...options, provider: providerId, ssh: { ...ssh, reconnect: false, postCommand: undefined } }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, false, false, { ...folder, signIn })
+    const folder = accountLaunchFolder(via, m, profileId)
+    const plan = planOn(folder)
     // On a machine whose logind ends a
     // login's processes, its holder starts from an exec kept open for it, as
     // every other tab's there: the one-shot hold's holder is gone 10 s after
     // its exec ends (P3), before any sign-in could finish.
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true }, log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec: plan.spec, plan, kind: 'away', ...(route.anchored ? { anchored: true } : {}), account: { profileId, via, signIn: true, ...ownNameLaunch(folder, planOn) }, log: d.log })
   } catch (err) {
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)
   }

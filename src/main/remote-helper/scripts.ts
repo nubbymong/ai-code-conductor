@@ -1373,10 +1373,10 @@ const SPECS = {
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; [ -e "$G/$n" ] || [ -L "$G/$n" ] || mkdir "$G/$n" || no cannot-make-shared-folder; lk "$n"; done',
       'IFS=,; set -- $E; IFS=$o',
       'for n in "$@"; do case "$n" in */*|.|..|"") no bad-link-name;; esac; lk "$n"; done',
-      // #862: the folder's second name, a link to itself. Nothing of the account moves. One that leads elsewhere is
-      // replaced (the link, never what it leads to), an empty folder gives way; anything else is left and stops the
-      // start, as the CLI given that name would find no sign-in.
-      'if [ "$C" != - ]; then K=$Q/$C; if [ -L "$K" ]; then [ "$(readlink "$K")" = . ] || rm -f -- "$K" || no cannot-relink; elif [ -d "$K" ]; then rmdir -- "$K" 2>/dev/null || no config-link-taken; elif [ -e "$K" ]; then no config-link-taken; fi; [ -L "$K" ] || ln -s . "$K" 2>/dev/null || [ "$(readlink "$K")" = . ] || no cannot-link; fi',
+      // #862: the folder's second name, a link to itself. Made only where nothing stands under that name; whatever else
+      // is there is left as it is, and neither that nor a link that cannot be made stops the start: the app is told
+      // (`config-link`), and the CLI is then given the folder by its own name. Nothing of the account moves.
+      'if [ "$C" != - ]; then K=$Q/$C; cl=taken; if [ ! -e "$K" ] && [ ! -L "$K" ]; then ln -s . "$K" 2>/dev/null; cl=failed; fi; if [ -L "$K" ] && [ "$(readlink "$K")" = . ]; then cl=ok; fi; r config-link $cl; fi',
       // `hz <file>`: its hash, in a shell of its own (HASH_OF_P sets `$P`, the account's id here, and the positionals).
       'hz() ( P=$1', ...HASH_OF_P, 'echo "$x" )',
       'was() { [ "$V" = any ] && return 0; [ -L "$1" ] && return 1; [ -e "$1" ] || { [ "$V" = - ]; return; }; [ -f "$1" ] && [ "$(hz "$1")" = "$V" ]; }',
