@@ -289,7 +289,8 @@ function refLaunch(v: any, os: Os): Answer {
     if (typeof value !== 'string') return bad
     if (chars(value) > L.env_value_chars) return big
     if (value.includes('\0')) return bad
-    if (folded.has(name.toUpperCase())) return bad
+    // Windows reads names without case; macOS and Linux do not.
+    if (os === 'windows' && folded.has(name.toUpperCase())) return bad
     folded.add(name.toUpperCase())
   }
   if (!isCells(v.cols) || !isCells(v.rows)) return bad

@@ -194,6 +194,31 @@
         }
       },
       {
+        "name": "launch with two names that differ only in case, which are two variables here",
+        "os": "unix",
+        "json": "{\"t\":\"term.launch\",\"id\":2,\"argv\":[\"/usr/bin/env\"],\"cwd\":\"/home/user/project\",\"env\":{\"http_proxy\":\"a\",\"HTTP_PROXY\":\"b\"},\"cols\":80,\"rows\":24}",
+        "expect": {
+          "type": "term.launch",
+          "id": 2,
+          "argv": [
+            "/usr/bin/env"
+          ],
+          "cwd": "/home/user/project",
+          "env": [
+            [
+              "http_proxy",
+              "a"
+            ],
+            [
+              "HTTP_PROXY",
+              "b"
+            ]
+          ],
+          "cols": 80,
+          "rows": 24
+        }
+      },
+      {
         "name": "launch with an empty environment",
         "os": "unix",
         "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"/usr/bin/env\"],\"cwd\":\"/\",\"env\":{},\"cols\":1,\"rows\":1000}",
@@ -899,8 +924,8 @@
       },
       {
         "name": "launch with two names that differ only in case",
-        "os": "unix",
-        "json": "{\"t\":\"term.launch\",\"id\":2,\"argv\":[\"/usr/bin/env\"],\"cwd\":\"/home/user/project\",\"env\":{\"Path\":\"a\",\"PATH\":\"b\"},\"cols\":80,\"rows\":24}",
+        "os": "windows",
+        "json": "{\"t\":\"term.launch\",\"id\":2,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\",\"env\":{\"Path\":\"a\",\"PATH\":\"b\"},\"cols\":80,\"rows\":24}",
         "error": "bad-field"
       },
       {

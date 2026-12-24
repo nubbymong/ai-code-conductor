@@ -352,9 +352,9 @@ describe('session helper protocol: records, listings and endpoints (section 15)'
     expect(checkLaunch({ ...spec, pathFirst: ['C:\\x'] }, 'windows')?.code).toBe('bad-field')
   })
 
-  it('names that differ only in case are refused on every OS (the app then starts the terminal the usual way)', () => {
+  it('names that differ only in case are one variable on Windows alone: only a launch for Windows is refused for them', () => {
     const spec = { argv: ['/bin/sh'], cwd: '/home/u', env: { http_proxy: 'a', HTTP_PROXY: 'b' }, cols: 80, rows: 24 }
-    expect(checkLaunch(spec, 'unix')?.code).toBe('bad-field')
+    expect(checkLaunch(spec, 'unix')).toBeNull()
     expect(checkLaunch({ ...spec, argv: ['C:\\Windows\\System32\\cmd.exe'], cwd: 'C:\\Users\\u' }, 'windows')?.code).toBe('bad-field')
     expect(checkLaunch({ ...spec, env: { PATH: '/bin' } }, 'unix')).toBeNull()
   })
