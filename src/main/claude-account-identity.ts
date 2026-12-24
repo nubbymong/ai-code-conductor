@@ -156,7 +156,8 @@ export function pushAccountIdentity(sessionId: string): void {
 
 const watched = new Map<string, string | undefined>() // sessionId -> profileId
 const lastReadBySession = new Map<string, string>()   // sessionId -> the reading (IdentityRead.key) it was last compared with
-// identity file -> what was last read of it (identityNow): one read and one parse answer every session on the account.
+// identity file -> what was last read of it (recheckSessionIdentityAsync): one read and one parse answer every session
+// on the account.
 interface IdentityRead { key: string; email: string | null }
 const identityReads = new Map<string, IdentityRead>()
 // profileId -> last seen `.credentials.json` mtime of that PROFILE home (rc.14
@@ -292,33 +293,14 @@ async function defaultCredentialStamp(): Promise<string> {
 }
 
 /**
- * What the identity file of `profileId` says now. A kept reading answers only while a fresh stat (time and size) and
- * the account's sign-in stamp are those it was read at (Claude Code writes .credentials.json and then .claude.json: two
- * writes that one clock tick can leave with an equal stat); else the file is read, off the synchronous path. A read or
- * a parse that failed is not kept, nor is the reading of a file that is gone. `round` holds one poll's answers, so a
- * file is looked at once a poll. The capture at a launch does not come here: it reads the file itself.
- */
-async function identityNow(profileId: string | undefined, round: Map<string, IdentityRead | null>): Promise<IdentityRead | null> {
-  const file = identityFilePath(profileId)
-  const done = round.get(file)
-  if (done !== undefined) return done
-  let now: IdentityRead | null = null
-  try {
-    const st = await fsp.stat(file)
-    // A profile's stamp is the one the rotation follower read just before this, in the same poll.
-    const stamp = isValidProfileId(profileId) ? rotationStampByProfile.get(profileId)?.last ?? '' : await defaultCredentialStamp()
-    const key = `${st.mtimeMs}:${st.size}:${stamp}`
-    const held = identityReads.get(file)
-    now = held?.key === key ? held : { key, email: emailOfIdentity(await fsp.readFile(file, 'utf8')) }
-    identityReads.set(file, now)
-  } catch { identityReads.delete(file) }
-  round.set(file, now)
-  return now
-}
-
-/**
  * Compare a session with its identity file; if the account email is another than the last captured one, update the map
- * and return the NEW email (else null). One poll passes one `round` to all its sessions.
+ * and return the NEW email (else null).
+ *
+ * The file is looked at once a poll (`round` holds the poll's answers) and read once for each change, however many
+ * sessions are on it: a kept reading answers only while a fresh stat (time and size) and the account's sign-in stamp
+ * are those it was read at (Claude Code writes .credentials.json and then .claude.json: two writes that one clock tick
+ * can leave with an equal stat); else the file is read, off the synchronous path. A read or a parse that failed is not
+ * kept, nor is the reading of a file that is gone. The capture at a launch does not come here: it reads the file itself.
  */
 export async function recheckSessionIdentityAsync(
   sessionId: string,
@@ -326,7 +308,21 @@ export async function recheckSessionIdentityAsync(
   round: Map<string, IdentityRead | null> = new Map(),
 ): Promise<string | null> {
   const watching = watched.has(sessionId)
-  const now = await identityNow(profileId, round)
+  const file = identityFilePath(profileId)
+  let now = round.get(file)
+  if (now === undefined) {
+    now = null
+    try {
+      const st = await fsp.stat(file)
+      // A profile's stamp is the one the rotation follower read just before this, in the same poll.
+      const stamp = isValidProfileId(profileId) ? rotationStampByProfile.get(profileId)?.last ?? '' : await defaultCredentialStamp()
+      const key = `${st.mtimeMs}:${st.size}:${stamp}`
+      const held = identityReads.get(file)
+      now = held?.key === key ? held : { key, email: emailOfIdentity(await fsp.readFile(file, 'utf8')) }
+      identityReads.set(file, now)
+    } catch { identityReads.delete(file) }
+    round.set(file, now)
+  }
   // Not read: nothing is kept of it, so the next reading is compared whatever its stat.
   if (!now) { lastReadBySession.delete(sessionId); return null }
   // Its watch ended, or moved to another account (Switch account keeps the session's id), while the file was read.

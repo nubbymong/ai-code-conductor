@@ -186,10 +186,31 @@ describe("main's counted .claude.json reads", () => {
     expect(fsMod.readFileSync('/home/a/.CLAUDE.json', 'utf8')).toHaveLength(100)
     expect(fsMod.readFileSync('C:\\stage\\settings.json', 'utf8')).toHaveLength(100)
     expect(fsMod.readFileSync('C:\\stage\\x.claude.json.bak')).toHaveLength(3)
-    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 2, bytes: 200, ms: 5 })
+    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 2, bytes: 200, ms: 5, offThread: 0 })
     expect(seen.map((s) => s.file)).toEqual(['C:\\stage\\acct\\.claude.json', '/home/a/.CLAUDE.json', 'C:\\stage\\settings.json', 'C:\\stage\\x.claude.json.bak'])
     expect(seen[0].rest).toEqual(['utf8'])
     expect(seen[0].self).toBe(fsMod)
+  })
+
+  // 2.1.3-beta.43: the account identity poll reads with fs.promises.readFile. Counted, or an after figure reads 0
+  // and proves nothing.
+  it('counts an off-thread read of a .claude.json too, with its bytes, and adds no thread time for it', async () => {
+    const { fsMod } = fsStub()
+    const asked: string[] = []
+    fsMod.promises = { readFile: async (file: string) => { asked.push(file); if (file.includes('gone')) throw new Error('ENOENT'); return 'x'.repeat(300) } }
+    const g: Record<string, any> = {}
+    let t = 0
+    P.installMainProbe(fsMod, g, () => (t += 2.5))
+    await expect(fsMod.promises.readFile('C:\\stage\\acct\\.claude.json', 'utf8')).resolves.toHaveLength(300)
+    await expect(fsMod.promises.readFile('C:\\stage\\settings.json')).resolves.toHaveLength(300)
+    await expect(fsMod.promises.readFile('C:\\gone\\.claude.json')).rejects.toThrow('ENOENT')
+    expect(P.readMainProbe(g)!.claudeJson).toEqual({ reads: 1, bytes: 300, ms: 0, offThread: 1 })
+    expect(asked).toHaveLength(3)
+    const snap = (at: number, claudeJson: { reads: number; bytes: number; ms: number; offThread: number }) => ({ t: at, probe: { installedAt: 1, claudeJson } })
+    const r = Q.identityReadRates(snap(0, { reads: 0, bytes: 0, ms: 0, offThread: 0 }), snap(60_000, { reads: 5, bytes: 5 * 1024, ms: 8, offThread: 3 }))!
+    expect(r.reads).toBe(5)
+    expect(r.msPerRead, 'over the two reads that held the thread').toBe(4)
+    expect(Q.identityReadRates(snap(0, { reads: 0, bytes: 0, ms: 0, offThread: 0 }), snap(60_000, { reads: 3, bytes: 0, ms: 0, offThread: 3 }))!.msPerRead).toBeNull()
   })
 
   it('wraps once however often it is installed', () => {
