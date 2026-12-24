@@ -3799,6 +3799,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).not.toContain('renews it with no window')
     expect(a).not.toContain('A renewal that fails')
     expect(body('privacy')).toContain('The app itself never renews a sign-in.')
+    // A machine's own usage question is one of the app's network calls (PRIVACY.md's table, the network tip).
+    expect(body('privacy')).toContain('On a machine you added, Claude Code there asks for its account\'s allowance itself, with the sign-in kept there, which the app never sees')
     expect(body('privacy')).not.toContain('platform.claude.com')
   })
 

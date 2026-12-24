@@ -142,6 +142,7 @@ describe('a tip button says what it does', () => {
 /** Each row of the table, found by words of its Why column, and the line or lines of the tip that say it. */
 const TABLE_ROWS: ReadonlyArray<[why: string, lines: string[]]> = [
   ['your Claude usage allowance', ['Rate limits', 'Idle account check']],
+  ['a machine you added is asked for', ['Usage on your machines']],
   ["Anthropic's public service-status page", ['Service status']],
   ["OpenAI's public service-status page", ['Service status']],
   ['Checks for app updates', ['Update check']],
