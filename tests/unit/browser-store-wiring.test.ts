@@ -138,6 +138,16 @@ describe('the save of the stores, in the app', () => {
     expect(record()).toEqual({ version: 1, done: ['', 'account-a'], complete: true })
   })
 
+  it('leaves a store of another key store unopened, and saves the others', async () => {
+    runOn('linux')
+    state.tag = 'v11'
+    writeFileSync(join(state.data, 'browser-store-key'), JSON.stringify({ version: 1, kinds: { 'account-a': 'kwallet5' } }))
+    await start()
+    expect((state.pages as Page[]).map((p) => p.partition)).toEqual([undefined])
+    expect(state.sessions.has('persist:account-a')).toBe(false)
+    await vi.waitFor(() => expect(record()).toEqual({ version: 1, done: [''], complete: false }))
+  })
+
   it('leaves a store that has a page of its own open, and any store while a sign-in runs', async () => {
     state.others = [{ session: sessionOf('persist:account-a'), isDestroyed: () => false }]
     await start()

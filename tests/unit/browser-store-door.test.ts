@@ -34,7 +34,9 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: (l: string) => { state.lines.push(l) }, logError: (l: string) => { state.lines.push(l) } }))
 
 const CLOSED = "This computer's key store did not answer, so the page stays closed."
-const PARTITION = 'persist:claude-web-profile-abc'
+const OTHER = 'This page was saved with another key store of this computer, so it stays closed.'
+const ONE = 'persist:claude-web-profile-abc'
+const TWO = 'persist:claude-web-profile-xyz'
 const platform = process.platform
 let n = 0
 
@@ -47,6 +49,12 @@ async function run(on: NodeJS.Platform = 'win32') {
 const refuse = (): Promise<Buffer> => Promise.reject(new Error('Encryption is not available'))
 const says = (tag: string) => (): Promise<Buffer> => Promise.resolve(Buffer.from(`${tag}cipher`))
 const settle = () => new Promise((r) => setTimeout(r, 50))
+const folder = (partition: string) => join(state.data, 'Partitions', partition.slice('persist:'.length).toLowerCase())
+/** A store of this partition on the disk. */
+function onDisk(partition: string): void {
+  mkdirSync(join(folder(partition), 'Network'), { recursive: true })
+  writeFileSync(join(folder(partition), 'Network', 'Cookies'), 'x')
+}
 
 beforeEach(() => {
   Object.assign(state, { packaged: true, data: join(dir, `run-${++n}`), asked: 0, answer: says('v10'), backend: 'gnome_libsecret', opened: [], lines: [] })
@@ -60,43 +68,41 @@ afterEach(() => {
 describe('the door to the kept stores', () => {
   it('opens no store before the key store has answered', async () => {
     const door = await run()
-    expect(door.keyDoorOpen(PARTITION)).toBe(false)
-    expect(() => door.keptSession(PARTITION)).toThrow(CLOSED)
-    expect(() => door.keptPartition(PARTITION)).toThrow(CLOSED)
+    expect(door.keyDoorOpen(ONE)).toBe(false)
+    expect(() => door.keptSession(ONE)).toThrow(CLOSED)
+    expect(() => door.keptPartition(ONE)).toThrow(CLOSED)
     expect(state.opened).toEqual([])
     expect(state.asked).toBe(0)
   })
 
   it('asks once for callers at the same time, and a yes holds for the run', async () => {
     const door = await run()
-    expect(await Promise.all([door.openKeyStore(), door.openKeyStore()])).toEqual(['open', 'open'])
-    expect(await door.openKeyStore()).toBe('open')
+    expect(await Promise.all([door.openKeyStore(ONE), door.openKeyStore()])).toEqual(['open', 'open'])
+    expect(await door.openKeyStore(TWO)).toBe('open')
     expect(state.asked).toBe(1)
-    expect(door.keyDoorOpen(PARTITION)).toBe(true)
-    expect(door.keptSession(PARTITION)).toEqual({ of: PARTITION })
-    expect(door.keptPartition(PARTITION)).toEqual({ partition: PARTITION })
-    expect(state.opened).toEqual([PARTITION])
+    expect(door.keyDoorOpen(ONE)).toBe(true)
+    expect(door.keptSession(ONE)).toEqual({ of: ONE })
+    expect(door.keptPartition(ONE)).toEqual({ partition: ONE })
+    expect(state.opened).toEqual([ONE])
     expect(state.lines).toEqual([])
   })
 
   it('a refusal holds for the run; a question still standing is asked again, and a yes given late opens', async () => {
-    mkdirSync(join(state.data, 'Partitions', 'claude-web-profile-abc', 'Network'), { recursive: true })
-    writeFileSync(join(state.data, 'Partitions', 'claude-web-profile-abc', 'Network', 'Cookies'), 'x')
+    onDisk(ONE)
     // Refused: this run gets no other answer.
     let door = await run()
     state.answer = refuse
-    expect(await door.openKeyStore()).toBe('refused')
+    expect(await door.openKeyStore(ONE)).toBe('refused')
     state.answer = says('v10')
-    expect(await door.openKeyStore()).toBe('refused')
+    expect(await door.openKeyStore(ONE)).toBe('refused')
     expect(state.asked).toBe(1)
-    expect(() => door.keptSession(PARTITION)).toThrow(CLOSED)
-    expect(state.opened).toEqual([])
+    expect(() => door.keptSession(ONE)).toThrow(CLOSED)
     await settle()
     expect(state.lines).toHaveLength(1)
     expect(state.lines[0]).toContain('stores left closed: 1')
     expect(state.lines[0]).not.toMatch(/claude-web|profile-abc|aicc-door|Encryption is not/)
 
-    // Nothing came in time: the question stands, and the next call asks it again.
+    // Nothing came in time: the question stands, and the next press asks it again.
     door = await run()
     state.asked = 0
     vi.useFakeTimers()
@@ -104,97 +110,162 @@ describe('the door to the kept stores', () => {
     const question = new Promise<Buffer>((done) => { yes = done })
     state.answer = () => question
     let first: string | undefined
-    void door.openKeyStore().then((s) => { first = s })
+    void door.openKeyStore(ONE).then((s) => { first = s })
     await vi.advanceTimersByTimeAsync(door.KEY_MS - 1)
     expect(first).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1)
     expect(first).toBe('waiting')
-    expect(door.keyDoorOpen(PARTITION)).toBe(false)
+    expect(door.keyDoorOpen(ONE)).toBe(false)
     vi.useRealTimers()
     yes(Buffer.from('v10cipher'))
-    expect(await door.openKeyStore()).toBe('open')
+    expect(await door.openKeyStore(ONE)).toBe('open')
     expect(state.asked).toBe(2)
-    expect(door.keyDoorOpen(PARTITION)).toBe(true)
+    expect(door.keyDoorOpen(ONE)).toBe(true)
   })
 
   it('is open without asking in the development app, whose program does not encrypt', async () => {
     state.packaged = false
     const door = await run()
-    expect(door.keyDoorOpen(PARTITION)).toBe(true)
-    expect(await door.openKeyStore()).toBe('open')
-    door.keptSession(PARTITION)
+    expect(door.keyDoorOpen(ONE)).toBe(true)
+    expect(await door.openKeyStore(ONE)).toBe('open')
+    door.keptSession(ONE)
     expect(state.asked).toBe(0)
   })
 })
 
-describe('Linux: the kind of key store', () => {
-  const answered = async (tag: string, backend = 'gnome_libsecret'): Promise<boolean> => {
+describe('Linux: the kind of key store, kept for each store', () => {
+  /** A new run whose key is `tag` under `backend`, and how `partition` stands in it. */
+  const at = async (tag: string, backend: string, partition = ONE) => {
     state.answer = says(tag)
     state.backend = backend
-    return (await (await run('linux')).openKeyStore()) === 'open'
+    const door = await run('linux')
+    return { door, stands: await door.openKeyStore(partition) }
   }
-  const kept = () => (existsSync(join(state.data, 'browser-store-key')) ? readFileSync(join(state.data, 'browser-store-key'), 'utf8') : null)
+  const record = () => join(state.data, 'browser-store-key')
+  const kept = (): Record<string, string> => (existsSync(record()) ? JSON.parse(readFileSync(record(), 'utf8')).kinds : {})
 
   it("opens with no key store, under the engine's own key, and records no kind", async () => {
-    expect(await answered('v10')).toBe(true)
-    expect(kept()).toBeNull()
+    onDisk(ONE)
+    expect((await at('v10', 'basic_text')).stands).toBe('open')
+    expect(kept()).toEqual({})
   })
 
-  it('records the kind of the key store, and opens under the same kind', async () => {
-    expect(await answered('v11')).toBe(true)
-    expect(kept()).toBe('gnome_libsecret')
-    expect(await answered('v11')).toBe(true)
+  it('takes gnome_libsecret and basic_text for the one Secret Service', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'secret_service' })
+    expect((await at('v11', 'basic_text')).stands).toBe('open')
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
   })
 
-  it('stays closed under another kind, and with the key store gone', async () => {
-    expect(await answered('v11')).toBe(true)
-    expect(await answered('v11', 'kwallet5')).toBe(false)
-    expect(await answered('v10')).toBe(false)
-    expect(kept()).toBe('gnome_libsecret')
+  it('keeps a store of another KWallet closed, and opens a store with no record under the new one', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'kwallet5')).stands).toBe('open')
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet5' })
+    state.lines = []
+    state.opened = []
+    const { door, stands } = await at('v11', 'kwallet6')
+    expect(stands).toBe('other-kind')
+    expect(door.keyDoorOpen(ONE)).toBe(false)
+    expect(() => door.keptSession(ONE)).toThrow(OTHER)
+    expect(() => door.keptPartition(ONE)).toThrow(OTHER)
+    expect(state.opened).toEqual([])
+    expect(await door.openKeyStore(TWO)).toBe('open')
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet5', 'claude-web-profile-xyz': 'kwallet6' })
+    await settle()
+    expect(state.lines).toHaveLength(1)
+    expect(state.lines[0]).toContain('stores left closed: 1')
+    expect(state.lines[0]).not.toMatch(/claude-web|profile-|aicc-door/)
   })
 
-  it("opens when a key store appears where there was none (the engine's own key is still held), and records it", async () => {
-    expect(await answered('v10')).toBe(true)
-    expect(await answered('v11')).toBe(true)
-    expect(kept()).toBe('gnome_libsecret')
-    expect(await answered('v10')).toBe(false)
+  it('Start again on one store opens it, and leaves the others as they are', async () => {
+    onDisk(ONE)
+    onDisk(TWO)
+    const first = await at('v11', 'kwallet5')
+    expect(await first.door.openKeyStore(TWO)).toBe('open')
+    const { door } = await at('v11', 'kwallet6')
+    expect(await door.openKeyStore(TWO)).toBe('other-kind')
+    await door.removeKeptStore(ONE)
+    expect(existsSync(folder(ONE))).toBe(false)
+    expect(await door.openKeyStore(ONE)).toBe('open')
+    expect(await door.openKeyStore(TWO)).toBe('other-kind')
+    expect(existsSync(folder(TWO))).toBe(true)
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet6', 'claude-web-profile-xyz': 'kwallet5' })
   })
 
-  it('stays closed when the kind cannot be read', async () => {
-    mkdirSync(join(state.data, 'browser-store-key'))
-    expect(await answered('v11')).toBe(false)
+  it('takes the kind in use for a store whose folder is gone', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'kwallet5')).stands).toBe('open')
+    rmSync(folder(ONE), { recursive: true, force: true })
+    expect((await at('v11', 'kwallet6')).stands).toBe('open')
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet6' })
+  })
+
+  it('records a store made after the door opened, as it is made', async () => {
+    state.answer = says('v11')
+    state.backend = 'kwallet'
+    const door = await run('linux')
+    expect(await door.openKeyStore()).toBe('open')
+    door.keptSession(ONE)
+    await settle()
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet' })
+  })
+
+  it('opens a store used with no key store once one appears, and then keeps it closed without it', async () => {
+    onDisk(ONE)
+    expect((await at('v10', 'basic_text')).stands).toBe('open')
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
+    expect((await at('v10', 'basic_text')).stands).toBe('other-kind')
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'secret_service' })
+  })
+
+  it('stays closed when the record cannot be read', async () => {
+    mkdirSync(record())
+    const { door, stands } = await at('v11', 'gnome_libsecret')
+    expect(stands).toBe('waiting')
+    expect(door.keyDoorOpen(ONE)).toBe(false)
+  })
+
+  it('reads an older single record as none', async () => {
+    onDisk(ONE)
+    writeFileSync(record(), 'gnome_libsecret')
+    expect((await at('v11', 'kwallet6')).stands).toBe('open')
+    expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet6' })
   })
 
   it('records nothing and compares nothing elsewhere', async () => {
-    writeFileSync(join(state.data, 'browser-store-key'), 'gnome_libsecret')
-    expect(await (await run('darwin')).openKeyStore()).toBe('open')
+    const before = JSON.stringify({ version: 1, kinds: { 'claude-web-profile-abc': 'kwallet5' } })
+    writeFileSync(record(), before)
+    onDisk(ONE)
+    expect(await (await run('darwin')).openKeyStore(ONE)).toBe('open')
+    expect(readFileSync(record(), 'utf8')).toBe(before)
   })
 })
 
 describe('a clear in a run whose door has not opened', () => {
   it("removes the store's folder without opening it", async () => {
     const door = await run()
-    const folder = join(state.data, 'Partitions', 'webview-tab1')
-    mkdirSync(join(folder, 'Network'), { recursive: true })
-    writeFileSync(join(folder, 'Network', 'Cookies'), 'x')
-    await door.removeKeptStore('persist:webview-Tab1')
-    expect(existsSync(folder)).toBe(false)
+    const webview = 'persist:webview-Tab1'
+    onDisk(webview)
+    await door.removeKeptStore(webview)
+    expect(existsSync(folder(webview))).toBe(false)
     await expect(door.removeKeptStore('persist:webview-gone')).resolves.toBeUndefined()
     expect(state.opened).toEqual([])
     expect(state.asked).toBe(0)
   })
 
   it('opens nothing on a store until its removal has ended', async () => {
+    onDisk(ONE)
     const door = await run()
     expect(await door.openKeyStore()).toBe('open')
-    const removal = door.removeKeptStore(PARTITION)
-    expect(door.keyDoorOpen(PARTITION)).toBe(false)
-    expect(() => door.keptSession(PARTITION)).toThrow()
-    expect(() => door.keptPartition(PARTITION)).toThrow()
+    const removal = door.removeKeptStore(ONE)
+    expect(door.keyDoorOpen(ONE)).toBe(false)
+    expect(() => door.keptSession(ONE)).toThrow()
     expect(state.opened).toEqual([])
+    const asked = door.openKeyStore(ONE)
     await removal
-    expect(door.keyDoorOpen(PARTITION)).toBe(true)
-    expect(door.keptSession(PARTITION)).toEqual({ of: PARTITION })
+    expect(await asked).toBe('open')
+    expect(door.keyDoorOpen(ONE)).toBe(true)
   })
 
   it('refuses a name that is not a kept store', async () => {
