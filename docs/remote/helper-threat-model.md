@@ -1027,7 +1027,13 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   can fill the port's places and so make a tool call wait, up to the two
   seconds its hook is given, and by a flood heavy enough to fill the system's
   own queue of waiting connections it can also make a tool's event be lost; it
-  reads nothing and adds nothing. Another program of the same user can read the
+  reads nothing and adds nothing. On Windows that last rests on the system's
+  documentation and not on a test here: the holder binds with no socket option,
+  and the table for a second bind made by another user account, in "Using
+  SO_REUSEADDR and SO_EXCLUSIVEADDRUSE"
+  (<https://learn.microsoft.com/en-us/windows/win32/winsock/using-so-reuseaddr-and-so-exclusiveaddruse>),
+  gives an error for the same address and port, with `SO_REUSEADDR` or
+  without; not tried on a machine. Another program of the same user can read the
   file the app writes the address and token into for the CLI (the session's
   settings file, when the app asks for the port), and so the token: with it
   that program can add events of those two kinds to that one session's list,
@@ -1036,8 +1042,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the port on the endpoint before the app does is given it and the app is
   refused; such a program can already launch and end the session. The holder
   writes neither the token nor the port in its record, its report, a log line
-  or a file (`helper/tests/hook_http.rs`). Owed to the adversarial round before
-  stable (#320).
+  or a file (`helper/tests/hook_http.rs`). Owed to the one adversarial pass over
+  the release candidate (ADR-009).
 - **Tool streams through a holder (capability `mcp`, from 2.1.3-beta.10).**
   The relay (`aicc-helper mcp`, protocol 15, "Tool streams") carries a
   session's tool calls between its CLI and the connection attached to the

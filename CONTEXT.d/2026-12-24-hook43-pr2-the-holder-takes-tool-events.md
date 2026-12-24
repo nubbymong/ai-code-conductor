@@ -93,8 +93,12 @@ assumes a `Content-Length`, a `Host` of `127.0.0.1:<port>`, no `Origin` and no
 proxy in between; the rest is refused. This must be read from the real CLI
 before PR 3 writes an entry.
 
-Adversarial pass (ADR-009): required before this merges, as a new listener.
-The author does not attack it.
+Adversarial pass (ADR-009): owed to the one adversarial pass over the release
+candidate (ADR-009). What it has to look at, as changed here: the loopback
+listener and its token (`helper/src/hook_http.rs`), `hold --hook-port`, the
+`hook.listen` request, the capability `hook-http`, and the changed CI check
+(the "No networking" step, which now allows that one file and its test). The
+author does not attack it.
 
 No changelog line: nothing a user can see yet.
 
