@@ -20,8 +20,8 @@ What changed:
   once, with no address and no token.
 - The same if the holder offers no port or refuses, or if a session of this run
   ended five turns with no tool event by http.
-- The listener takes a request's head as its bytes come (a read that waits 5 ms
-  at most), where it looked for them every 5 ms.
+- The listener takes a request's head as its bytes come (a read with a 5 ms
+  limit), where it looked for them every 5 ms.
 
 Read from the real CLI (2.1.278 and 2.1.358; Windows, Linux, macOS; CI run
 51565353433):
@@ -83,10 +83,19 @@ Before the head read was changed the wall time by http was not better: 5.5 to
 looked for a request's head every 5 ms. The later run read 2.2 to 2.5 ms of
 processor by command and 0.4 ms by http.
 
-Processes started and processor time over an hour, this build against
-2.1.3-beta.42 (the perf job of the same run):
+Programs started and processor use, this build against 2.1.3-beta.42 (the perf
+job of run 51565353433, on a Windows runner):
 
-Read on a Windows runner at 320ec52a3: HOUR-TABLE
+two hours, ten tabs, the stand-in Claude Code with 2 tool events a second in
+each tab, one run each of 2.1.3-beta.42 and this branch at 320ec52a3. Programs
+started in ten minutes, counted from Windows' own trace: beta.42 about 24,000
+(the first forty minutes; after that the recorder no longer kept up with it,
+so its later counts are too low and are not used), this branch about 670, the
+same from start to end. In each tab this branch started one helper about every
+20 seconds, for the events that still run a program. The app's processor use
+in the four readings: beta.42 104, 105, 103 and 2.7 at rest, this branch 98,
+90, 95 and 2.8, in percent of one core; one run each, so a difference of this
+size may be chance.
 
 Adversarial pass (ADR-009): owed to the one pass over the release candidate.
 What it has to look at from this change: the token and port written into the
