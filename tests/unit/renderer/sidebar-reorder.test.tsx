@@ -762,9 +762,11 @@ describe('while something of a list is dragged its chevrons take no pointer even
   })
   afterEach(() => { act(() => root.unmount()); container.remove() })
 
-  /** Draws the sidebar and gives the list `testid` more than its box holds, so its bottom chevron stands. */
-  const overflowing = (testid: string): HTMLElement => {
+  /** Draws the sidebar on `tab` and gives its list more than its box holds, so its bottom chevron stands. */
+  const overflowing = (tab: 'saved' | 'running'): HTMLElement => {
+    const testid = `${tab}-list`
     act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    act(() => { (container.querySelector(`[data-testid="panel-tab-${tab}"]`) as HTMLButtonElement).click() })
     const list = container.querySelector<HTMLElement>(`[data-testid="${testid}"]`)!
     Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 1400 })
     Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 400 })
@@ -775,7 +777,7 @@ describe('while something of a list is dragged its chevrons take no pointer even
 
   it('a card in Running: none while it is dragged, its own again once the drag is over', () => {
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: null })
-    overflowing('running-list')
+    overflowing('running')
     const card = container.querySelector('[data-testid="running-tab"] [data-session-id="s1"]')!
     expect(events()).toBe('')
     fire(card, 'dragstart')
@@ -786,7 +788,7 @@ describe('while something of a list is dragged its chevrons take no pointer even
 
   it('a config and a group in Saved, the same; a drop ends it, and so does the first pointer move after', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null })
-    const list = overflowing('saved-list')
+    const list = overflowing('saved')
     const row = container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]')!
     const head = container.querySelector('[data-testid="saved-tab"] .grp-head')!
     for (const source of [row, head]) {

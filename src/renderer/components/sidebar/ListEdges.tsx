@@ -33,6 +33,8 @@ export function ListEdges({ listRef, onOverflow }: {
   onOverflow?: (overflowing: boolean) => void
 }) {
   const [edges, setEdges] = useState<Edges>({ above: false, below: false })
+  // A row, a card or a group of the list is being dragged: the chevrons then take no pointer events.
+  const [dragged, setDragged] = useState(false)
   const report = useRef(onOverflow)
   report.current = onOverflow
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -73,8 +75,17 @@ export function ListEdges({ listRef, onOverflow }: {
     })
     rows.observe(list, { childList: true })
     read()
+    // While something of the list is dragged the whole edge is the list's: it scrolls, and it takes the drop. A drop can
+    // draw the dragged row anew, so no dragend comes: the drop ends it, and so does the first pointer move (none comes
+    // while a drag is under way).
+    const lifted = () => setDragged(true)
+    const set = () => setDragged(false)
+    list.addEventListener('dragstart', lifted)
+    for (const over of ['dragend', 'drop', 'pointermove']) list.addEventListener(over, set)
     return () => {
       list.removeEventListener('scroll', onScroll)
+      list.removeEventListener('dragstart', lifted)
+      for (const over of ['dragend', 'drop', 'pointermove']) list.removeEventListener(over, set)
       sizes?.disconnect()
       rows.disconnect()
       letGo()
@@ -123,15 +134,17 @@ export function ListEdges({ listRef, onOverflow }: {
     onWheel: (e: React.WheelEvent) => { if (!e.ctrlKey && listRef.current) listRef.current.scrollTop += e.deltaY },
   })
 
+  const style: React.CSSProperties | undefined = dragged ? { pointerEvents: 'none' } : undefined
+
   return (
     <>
       {edges.above && (
-        <button type="button" tabIndex={-1} className="ledge" data-edge="above" data-testid="list-edge-up" aria-label="Scroll up" {...handlers('above')}>
+        <button type="button" tabIndex={-1} className="ledge" data-edge="above" data-testid="list-edge-up" aria-label="Scroll up" style={style} {...handlers('above')}>
           <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 7.5 6 4.5 9 7.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       )}
       {edges.below && (
-        <button type="button" tabIndex={-1} className="ledge" data-edge="below" data-testid="list-edge-down" aria-label="Scroll down" {...handlers('below')}>
+        <button type="button" tabIndex={-1} className="ledge" data-edge="below" data-testid="list-edge-down" aria-label="Scroll down" style={style} {...handlers('below')}>
           <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       )}
