@@ -20,7 +20,7 @@
 
 [package]
 name = "aicc-helper"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
@@ -93,7 +93,9 @@ libc = "=0.2.172"
 # (limits.rs, capability `limits`), the field mode says how Codex is signed
 # in, the holder takes six more hook events (the ones Needs you is read
 # from), and a Codex session's status carries its mode (`rights`) and is read
-# on Windows too (codex_status.rs): no feature is added.
+# on Windows too (codex_status.rs): no feature is added. From helper 0.7.0
+# the conversation read (conversation.rs) reads a file's volume and id
+# (FileSystem, already on): no feature is added.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.59.0", default-features = false, features = [
   "Win32_Foundation",
