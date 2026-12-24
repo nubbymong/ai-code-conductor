@@ -207,4 +207,15 @@ describe("a Codex suite's failure at a session's start says how the terminal sta
     expect(reads).toBeGreaterThan(-1)
     expect(reads).toBeLessThan(start.indexOf('child.kill()'))
   })
+
+  // Run 51579145208 failed with all 126 of its cases passed, on this one hook. The gap in the log that holds it (the block's last reading to the
+  // next block's first) was 28 and 36 s in the two runs before and 45 s in that one, with about 8 s of it the next block's own first start.
+  it('the typing block\'s teardown has the time it takes, and says where it went', () => {
+    const all = suite('codex-real-cli-conformance.test.ts')
+    const from = all.indexOf('await stand?.close()')
+    expect(from).toBeGreaterThan(-1)
+    const teardown = all.slice(from, all.indexOf('\n  /** One Codex for', from))
+    expect(teardown).toContain('}, 120_000)')
+    expect(teardown).toContain('the temp folders were removed in')
+  })
 })
