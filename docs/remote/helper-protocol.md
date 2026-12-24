@@ -2225,7 +2225,7 @@ the hello proves it: the app connects, and the hello must carry the record's
 exit recorded first is never written over, and each write of `attached` says
 what is true at that moment.
 
-The helper never removes the store's lock file, `<store>/.lock`. It is held
+The helper never removes the store's lock file, `<store>/.lock`; it is held
 with the OS's own file lock while a holder checks for a live holder of its session and
 writes its record, while list mode removes a stale record, and while a holder
 removes its own. So of two holders started for one session at the same moment
