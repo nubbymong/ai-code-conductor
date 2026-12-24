@@ -1,6 +1,7 @@
 // The terminal channel as the connection hands it on (2.1.3-beta.43, DRAW43), on an in-memory stream with a stand-in
 // holder. A frame on channel 1 is one read the holder made of its console, and one piece of output a program wrote in one
-// write can come from the console in more than one read (a line, then its line feed). The app drew each on its own.
+// write can come from the console in more than one read (a line, then its line feed). The app handed each on as an
+// output of its own.
 //  - the terminal frames one read of the link brings are one 'output', the bytes unchanged and in order;
 //  - a read's output goes on as that read is taken, before the call returns: nothing is waited for, so a key's echo is
 //    as early as its frame;

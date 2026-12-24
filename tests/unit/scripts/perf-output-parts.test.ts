@@ -12,7 +12,7 @@ const parts = require('../../../scripts/perf/output-parts.cjs') as {
 /**
  * scripts/perf/output-parts.cjs (DRAW43): the probe of how many parts one piece of terminal output
  * reaches the app in. Its figures on made-up readings (the run itself needs a Windows console and, for
- * one route, the built session helper), and the CI step that runs it.
+ * one route, the built session helper), and that no CI job runs it.
  */
 
 type Figures = {

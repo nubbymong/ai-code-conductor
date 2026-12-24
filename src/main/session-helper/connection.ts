@@ -1263,7 +1263,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     }
     // 2.1.3-beta.43 (DRAW43): the terminal channel is one stream of bytes, and a frame of it is one read the holder made
     // of its console, which can cut what a program wrote in one write. The terminal frames this read of the link brought
-    // are handed on as one output, so they are sent to the tab and drawn as one. Nothing is waited for.
+    // are handed on as one output, so they reach the tab as one message. Nothing is waited for.
     let run: Buffer[] = []
     const handOn = () => {
       if (run.length === 0) return
