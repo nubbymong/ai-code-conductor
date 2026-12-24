@@ -74,8 +74,8 @@ const SECRET_FILE_MODE = 0o600
  * not sent to a renderer that drops it) and `config:save` refuses it. It stays
  * in CONFIG_FILES, so main can still read it by name and a CONFIG holding only
  * it is not "empty" (no first-run migration runs over it). The folder move
- * (config-dir-follow.ts) and the daily backup copy every .json in CONFIG, this
- * one included.
+ * (config-dir-follow.ts) copies every .json in CONFIG, this one included, and
+ * the daily backup copies it as one of CONFIG_FILES.
  */
 const RETIRED_CONFIG_KEYS = new Set<ConfigKey>(['cloudAgents'])
 
@@ -200,8 +200,9 @@ export function proveConfigDirOffThread(): Promise<boolean> {
 
 // ── Daily safety-net backups ──
 //
-// CONFIG/_backups/YYYY-MM-DD/ keeps a copy of every top-level *.json in CONFIG.
-// Idempotent per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
+// CONFIG/_backups/YYYY-MM-DD/ keeps a copy of each file the app knows by name
+// (CONFIG_FILES, the secret ones among them), not of every *.json in CONFIG
+// (2.1.3-beta.43). Idempotent per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
 // app startup BEFORE anything writes to CONFIG, so a destructive write on day N
 // still leaves day N-1 intact.
 //
@@ -249,13 +250,10 @@ export function snapshotConfig(): void {
     hardenCredentialDir(todayDir)
 
     let copied = 0
-    for (const name of readdirSync(configDir)) {
-      // Only top-level *.json. Skip the backup dir itself, .tmp/.bak/etc.
-      if (name === CONFIG_BACKUP_DIR_NAME) continue
-      if (!name.endsWith('.json')) continue
+    for (const name of Object.values(CONFIG_FILES)) {
       const src = join(configDir, name)
       try {
-        if (!statSync(src).isFile()) continue
+        if (!statSync(src, { throwIfNoEntry: false })?.isFile()) continue
         const dest = join(todayDir, name)
         copyFileSync(src, dest)
         // copyFileSync preserves the (now 0600) source mode, but re-assert for a

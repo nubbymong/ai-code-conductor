@@ -1,5 +1,5 @@
 // src/main/channel-storage.ts
-import { existsSync, readFileSync, appendFileSync, mkdirSync, renameSync, unlinkSync, readdirSync, statSync } from 'fs'
+import { existsSync, readFileSync, appendFileSync, mkdirSync, renameSync, readdirSync, statSync } from 'fs'
 import { join } from 'path'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { logInfo, logError } from './debug-logger'
@@ -138,11 +138,4 @@ export function appendLine(name: string, line: string): void {
   }
 }
 
-export function listFiles(): string[] {
-  ensureDir()
-  try { return readdirSync(channelsDir()) } catch { return [] }
-}
-export function deleteFile(name: string): void {
-  try { unlinkSync(filePath(name)) } catch { /* ignore */ }
-}
 export { logInfo }
