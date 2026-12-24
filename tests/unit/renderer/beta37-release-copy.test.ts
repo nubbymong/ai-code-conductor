@@ -154,9 +154,9 @@ describe('the tray icon on Windows', () => {
     expect(t.platforms).toEqual(['win32'])
     const body = t.variants.primary.body
     expect(body).toContain('icon sits in the notification area by the clock')
-    expect(body).toContain('**Green**')
-    expect(body).toContain('**Amber**')
-    expect(body).toContain('**Red**')
+    expect(body).toContain('Green means running')
+    expect(body).toContain('amber means')
+    expect(body).toContain('red means')
     // The menu's items, as the helper names them. From 2.1.3-beta.38 the
     // product's name in them is the build's (helper/build.rs reads
     // package.json's build.productName), so the tip names that product.
@@ -166,8 +166,8 @@ describe('the tray icon on Windows', () => {
     expect(tray).toContain('pub const END_ALL_ITEM: &str = "End all sessions";')
     const product = JSON.parse(source('package.json')).build.productName as string
     expect(product).toBe('AI Code Conductor')
-    expect(body).toContain(`**Open ${product}**`)
-    expect(body).toContain('**End all sessions**, which asks first')
+    expect(body).toContain(`**${product}** icon`)
+    expect(body).toContain('to end all sessions, which asks first')
   })
 
   it('is on the Machines card and in the README', () => {

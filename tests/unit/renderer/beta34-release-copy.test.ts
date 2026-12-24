@@ -184,7 +184,8 @@ describe('the tips (beta.34)', () => {
     expect(t).toContain('Dismiss')
     expect(t).toContain('in amber')
     expect(t).not.toContain('Start the rest')
-    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab', 'asked once', 'No answer', 'release notes come after']) expect(t, w).toContain(w)
+    // 2.1.3-beta.43 (the tips): the password question, a machine that does not answer and the release notes are the guide's.
+    for (const w of ['Resume', 'Restoring', 'is kept and starts when you open its tab']) expect(t, w).toContain(w)
   })
 
   it('the session name tip says /rename and the next start', () => {

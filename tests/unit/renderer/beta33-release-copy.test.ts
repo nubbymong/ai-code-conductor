@@ -248,7 +248,7 @@ describe('the tips', () => {
 
   it('says the Memory search as it is: file names, not the text', () => {
     // 2.1.3-beta.34 (lane MB): the Memory page v2's search finds a file by its name only.
-    expect(tipText('tip.memory-visualiser')).toContain('**Search** finds any file by name.')
+    expect(tipText('tip.memory-visualiser')).toContain('Search finds any file by name.')
     expect(tips).not.toContain('Full-text search spans the whole store')
   })
 

@@ -228,8 +228,6 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
     // 2.1.3-beta.43 (the tips): the accounts tip says what holds from here on; the pages below keep the older case.
     const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
-    const updateTip = TIPS_LIBRARY.find((t) => t.id === 'tip.update-keeps-terminals')!
-    expect(updateTip.variants.primary.body).toContain(`however long those pages stay open. ${once}`)
     expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
     expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
     expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
