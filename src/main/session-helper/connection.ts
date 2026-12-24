@@ -51,6 +51,15 @@ import { EventEmitter } from 'events'
 import type { Duplex } from 'stream'
 import {
   CONTROL_CHANNEL,
+  CONVERSATION_CAP,
+  CONVERSATION_CHANNEL,
+  CONVERSATION_LIST,
+  CONVERSATION_READ,
+  conversationAskFits,
+  readConversationChunk,
+  readConversationListing,
+  type ConversationAsk,
+  type ConversationListing,
   FrameReader,
   HELLO_LINE_MAX,
   HELPER_HOOK_KINDS,
@@ -193,6 +202,8 @@ export interface ConnectionOptions {
 
 export const HELLO_TIMEOUT_MS = 10_000
 export const REPLY_TIMEOUT_MS = 10_000
+/** How long a conversation list or read waits: the holder reads a disk for it, a mebibyte at most. */
+export const CONVERSATION_WAIT_MS = 60_000
 /** How long hook.listen waits: a launch goes on without the tool events port. */
 export const HOOK_LISTEN_WAIT_MS = 1_000
 /** How long letGo() waits for its holder's answer: under the update's own
@@ -465,6 +476,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   readonly limits: boolean
   /** ADR-061: true when this connection was asked for the tool events port and the holder offered it. Only then may hookListen() ask. */
   readonly hookHttp: boolean
+  /** 2.1.3-beta.44: true when the holder offered `conversation` (helper 0.7.0): it is acked then, last, on every connection,
+   *  since it allows two reads of the session's own conversation files and nothing else (section 15, "The conversation files").
+   *  Only then may listConversation() and readConversation() ask. */
+  readonly conversation: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -473,6 +488,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   readonly holder: { readonly session: string; readonly started: number }
   /** A picture is being sent on this connection now (one at a time). */
   private putting = false
+  /** The one conversation read open on this connection: its request's number, the bytes it may take and those that came. It is
+   *  kept past the app's own wait, until the holder's answer, so bytes that are late are not taken for bytes nobody asked for. */
+  private reading: { id: number; max: number; got: number; chunks: Buffer[] } | null = null
   private readonly stream: Duplex
   private readonly reader = new FrameReader('helper_to_app')
   private nextId = 2
@@ -528,6 +546,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.usage = hello.caps.includes(HELPER_USAGE_CAP)
     this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
     this.hookHttp = opts.hookHttp === true && hello.caps.includes(HOOK_HTTP_CAP)
+    this.conversation = hello.caps.includes(CONVERSATION_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
@@ -543,8 +562,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (this.usage) ack.caps.push(HELPER_USAGE_CAP)
     // `limits` after that, the same way (helper 0.5.0).
     if (this.limits) ack.caps.push(HELPER_LIMITS_CAP)
-    // `hook-http` last (helper 0.6.0), only where this connection was asked for it.
+    // `hook-http` after them (helper 0.6.0), only where this connection was asked for it.
     if (this.hookHttp) ack.caps.push(HOOK_HTTP_CAP)
+    // `conversation` last (helper 0.7.0), wherever the holder offered it.
+    if (this.conversation) ack.caps.push(CONVERSATION_CAP)
     stream.write(encodeJsonFrame(ack))
     openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
@@ -758,6 +779,55 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     let size = 0
     const reply = await this.request({ t: HELPER_LIMITS_READ, file }, (_m, s) => { size = s })
     return { reply, size }
+  }
+
+  /**
+   * 2.1.3-beta.44 (section 15, "The conversation files"): `conversation.list`, on a connection that acked `conversation`. The
+   * session's own conversation files by number, read strictly. Rejects with nothing sent on a connection that did not ack it, on
+   * the holder's refusal, and on an answer that does not read (one that names a path included).
+   */
+  async listConversation(): Promise<ConversationListing> {
+    if (!this.conversation) throw new HolderError('unknown-type', 'this connection did not ack conversation')
+    let listing = null as ConversationListing | null
+    await this.request({ t: CONVERSATION_LIST }, (m, size) => { listing = readConversationListing(m, size) }, CONVERSATION_WAIT_MS)
+    if (!listing) throw new HolderError('bad-frame', 'the holder answered conversation.list with a reply that does not read')
+    return listing
+  }
+
+  /**
+   * 2.1.3-beta.44: `conversation.read`, at most `max` bytes (1 MiB) from `from` of entry `n` of list generation `gen`, one read at
+   * a time. Resolves the bytes and the file's length. The bytes come on their own channel: more than asked for, or any with no
+   * read open, close the connection. Rejects with nothing sent on a connection that did not ack it, an ask out of bounds
+   * (`bad-field`) and a second read while one is open (`busy`); on the holder's refusal; and on a closing message that does not
+   * match the ask and the bytes.
+   */
+  async readConversation(ask: ConversationAsk): Promise<{ bytes: Buffer; size: number }> {
+    if (!this.conversation) throw new HolderError('unknown-type', 'this connection did not ack conversation')
+    if (!conversationAskFits(ask)) throw new HolderError('bad-field', 'a number of the read is out of bounds')
+    if (this.reading) throw new HolderError('busy', 'a conversation read is already open')
+    if (this.closed) throw new HolderError('io', 'the connection is closed')
+    const { gen, n, from, max } = ask
+    // The number request() takes next, so the holder's answer lets the slot go.
+    const slot = { id: this.nextId, max, got: 0, chunks: [] as Buffer[] }
+    this.reading = slot
+    let done = null as { bytes: Buffer; size: number } | null
+    await this.request({ t: CONVERSATION_READ, gen, n, from, max }, (m) => {
+      const end = readConversationChunk(m, { gen, n, from, max }, slot.got)
+      if (end) done = { bytes: Buffer.concat(slot.chunks), size: end.size }
+    }, CONVERSATION_WAIT_MS)
+    if (!done) throw new HolderError('bad-frame', 'the holder answered conversation.read with a reply that does not read')
+    return done
+  }
+
+  /** A piece of the open read; one with no read open, or past what was asked, ends the connection. */
+  private takeConversation(bytes: Buffer): void {
+    const slot = this.reading
+    if (!slot || slot.got + bytes.length > slot.max) {
+      this.close()
+      return
+    }
+    slot.got += bytes.length
+    slot.chunks.push(bytes)
   }
 
   /**
@@ -1230,6 +1300,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       w.reject(new HolderError('io', 'the connection closed'))
     }
     this.waiting.clear()
+    this.reading = null
     this.mcpStreams.clear()
     this.mcpEnded.clear()
     this.mcpCalls.clear()
@@ -1277,6 +1348,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       }
       if (f.kind === 1) {
         if (f.channel === TERMINAL_CHANNEL) this.emit('output', f.bytes)
+        else if (f.channel === CONVERSATION_CHANNEL && this.conversation) this.takeConversation(f.bytes)
         continue
       }
       // Every control message travels on channel 0 (section 6; a holder sends
@@ -1328,6 +1400,12 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       if (re !== undefined && this.ping && re === this.ping.id) {
         this.onPong()
         continue
+      }
+      // The open read's answer (its bytes are all before it), late or not: the slot is free.
+      if (re !== undefined && this.reading?.id === re) {
+        const late = !this.waiting.has(re)
+        this.reading = null
+        if (late) continue
       }
       if (re !== undefined && this.waiting.has(re)) {
         const w = this.waiting.get(re)!
