@@ -350,87 +350,56 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(depsList).toContain('isClosing')
   })
 
-  it("Don't open keeps the remotes (hydrate, close and add, count, persist) after cancelling the autosave, and clears the prompt", () => {
-    const order: string[] = []
-    const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1, detachedRemotes: [{ sessionId: 'r' }] }
-    const handler = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
-      pendingRestore: saved, setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
-      setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
-      // Walk fix N5: nothing reopens; the tally is the remotes just kept.
-      setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
-      useDetachedRemotesStore: { getState: () => ({ entries: [{ sessionId: 'r' }] }) },
-      useCommandBarStore: { getState: () => ({ reconcile: () => { order.push('reconcile') } }) },
-      useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => { order.push('cancelAutosave') },
-      hydrateDetachedFromSavedState: (s: unknown) => { order.push(`hydrate:${s === saved}`); return 1 },
-      // 2.1.3-beta.38: the tabs open now are saved, not cleared with the
-      // rest (session-persistence.ts persistAfterDontOpen; its cases are in
-      // session-persistence-crash-restore.test.ts), and the tally counts the
-      // live tabs restored before the prompt.
-      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
-      liveBackRef: { current: [] },
-      // Fix round 1: the declined offer's local tabs are closed in main, so a
-      // session main kept for one ends (its cases are in
-      // session-persistence-crash-restore.test.ts).
-      closeDeclinedTabs: (s: unknown) => { order.push(`close:${s === saved}`) },
-    })
-    handler()
-    // 2.1.3-beta.42 (lane WAIT42, PR 1): the saved registry is hydrated, the
-    // declined tabs are closed and their remotes added (closeDeclinedTabs),
-    // then the count and the save. 2.1.3-beta.42 (REACH41 PR 5): no ping: nothing is asked of a host here.
-    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'close:true', 'tally:0:1', 'persist'])
-    order.length = 0
-    const afterLive = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
-      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
-      setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
-      useDetachedRemotesStore: { getState: () => ({ entries: [] }) },
-      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
-      useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0,
-      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
-      liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] },
-      closeDeclinedTabs: () => { order.push('close') },
-    })
-    afterLive()
-    expect(order).toEqual(['close', 'tally:2:0', 'persist'])
-    // 2.1.3-beta.42: the registry the count reads is the one AFTER
-    // the adding. The saved file has no registry (nothing hydrated), and a
-    // declined remote tab its machine keeps is added by closeDeclinedTabs:
-    // the count holds it, before the save.
-    order.length = 0
-    const entries: Array<{ sessionId: string }> = []
-    const afterAdding = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
-      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
-      setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
-      useDetachedRemotesStore: { getState: () => ({ entries }) },
-      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
-      useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => { order.push('hydrate'); return 0 },
-      persistAfterDontOpen: async () => { order.push(`persist:${entries.length}`); return 'saved' },
-      liveBackRef: { current: [] },
-      closeDeclinedTabs: () => { order.push('close'); entries.push({ sessionId: 'kept-remote' }) },
-    })
-    afterAdding()
-    expect(order).toEqual(['hydrate', 'close', 'tally:0:1', 'persist:1'])
-    // With nothing in the registry after the adding, there is nothing to count or keep.
-    order.length = 0
-    entries.length = 0
-    const nothingKept = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
-      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
-      setRestoreTally: () => {},
-      useDetachedRemotesStore: { getState: () => ({ entries }) },
-      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
-      useSessionStore: { getState: () => ({ sessions: [] }) },
-      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0,
-      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
-      liveBackRef: { current: [] },
-      closeDeclinedTabs: () => { order.push('close') },
-    })
-    nothingKept()
-    expect(order).toEqual(['close', 'persist'])
+  // 2.1.3-beta.43 (WAIT42 PR 8): the window's two answers are one, answerResume; Don't open is it with none chosen. The order inside
+  // applyResumeChoice (hydrate the saved registry, then close and add by each left-out session's rule) is held by resume-choice.test.ts.
+  const answering = (order: string[], over: Record<string, unknown> = {}) => run<(o: unknown, chosen: ReadonlySet<string>) => void>(namedArrow(APP, 'answerResume'), {
+    setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
+    setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
+    applyResumeChoice: (_o: unknown, chosen: ReadonlySet<string>) => { order.push(`apply:${chosen.size}`); return null },
+    answeredAs: (_v: unknown, word: string) => new Set(word === 'no-answer' ? ['r'] : []),
+    offerStanding: {},
+    resumeSaved: (saved: unknown, afterUpdate: boolean, report: string, silent: string[]) => { order.push(`resumeSaved:${JSON.stringify(saved)}:${afterUpdate}:${report}:${silent.join()}`) },
+    // Walk fix N5: nothing reopens; the tally is the remotes just kept.
+    setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
+    useDetachedRemotesStore: { getState: () => ({ entries: [] }) },
+    useCommandBarStore: { getState: () => ({ reconcile: () => { order.push('reconcile') } }) },
+    useSessionStore: { getState: () => ({ sessions: [] }) },
+    cancelSessionAutosave: () => { order.push('cancelAutosave') },
+    // 2.1.3-beta.38: the tabs open now are saved, not cleared with the rest (session-persistence.ts persistAfterDontOpen; its cases are in
+    // session-persistence-crash-restore.test.ts), and the tally counts the live tabs restored before the window.
+    persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
+    liveBackRef: { current: [] },
+    Set,
+    ...over,
   })
 
-  it('Resume hands the WHOLE saved set to the restore (none dropped), and clears the prompt first', async () => {
+  it("Don't open lets the offer go first, applies the choice of none, then counts and saves, the pending autosave cancelled before", () => {
+    const order: string[] = []
+    const entries: Array<{ sessionId: string }> = []
+    // 2.1.3-beta.42: the registry the count reads is the one AFTER the adding: a left-out remote its machine keeps is added by the choice, and
+    // the count holds it, before the save.
+    answering(order, {
+      applyResumeChoice: (_o: unknown, chosen: ReadonlySet<string>) => { order.push(`apply:${chosen.size}`); entries.push({ sessionId: 'kept-remote' }); return null },
+      useDetachedRemotesStore: { getState: () => ({ entries }) },
+      persistAfterDontOpen: async () => { order.push(`persist:${entries.length}`); return 'saved' },
+    })({ sessions: [{ id: 'a' }] }, new Set())
+    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'apply:0', 'reconcile', 'cancelAutosave', 'tally:0:1', 'persist:1'])
+    order.length = 0
+    answering(order, { liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] } })({ sessions: [{ id: 'a' }] }, new Set())
+    expect(order.slice(-2)).toEqual(['tally:2:0', 'persist'])
+  })
+
+  it('a choice restores what applyResumeChoice returns, with the machines that did not answer, and saves nothing of its own', () => {
+    const order: string[] = []
+    const chosenState = { sessions: [{ id: 'a' }] }
+    answering(order, { applyResumeChoice: () => chosenState })({ sessions: [{ id: 'a' }, { id: 'b' }] }, new Set(['a']))
+    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', `resumeSaved:${JSON.stringify(chosenState)}:false:none:r`])
+    const mount = APP.slice(APP.indexOf('<ResumeWindow'), APP.indexOf('/>', APP.indexOf('<ResumeWindow')))
+    expect(mount).toContain('onResume={(chosen) => answerResume(pendingRestore, chosen)}')
+    expect(mount).toContain('onDontOpen={() => answerResume(pendingRestore, new Set())}')
+  })
+
+  it('the restore hands the whole set it is given to the restore (none dropped), and clears the offer first', async () => {
     const order: string[] = []
     // 2.1.3-beta.42 (#825): the run is given the answer that its tabs are in the store, not the restore's, which waits for its write.
     const TABS_IN = Promise.resolve(true)
@@ -443,10 +412,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // 2.1.3-beta.42 (REACH41 PR 5): App hands the restore no liveness helper any more (no probe of a restored tab, no ping): the
     // deps are the restore's own words and nothing else.
     let tally: unknown
-    // The prompt's Resume and the restore after an update
+    // The window's Resume (answerResume, above) and the restore after an update
     // are one named restore, resumeSaved(saved, afterUpdate).
     expect(APP.split('onResume={').length, 'one onResume').toBe(2)
-    expect(APP).toContain('onResume={() => resumeSaved(pendingRestore, false)}')
     const handler = run<(s: unknown, afterUpdate: boolean) => void>(namedArrow(APP, 'resumeSaved'), {
       setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
       setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
@@ -537,7 +505,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // prompt's Resume answer makes the same turn, and the prompt itself stays at the resume turn, ahead of the release notes.
     const at = APP.indexOf("{turnGate === 'resume' && pendingRestore && (")
     expect(at, 'the resume gate').toBeGreaterThan(-1)
-    const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
+    const gate = APP.slice(at, APP.indexOf('<ResumeWindow', at))
     expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && ( bootGate === 'resume' && ")
     expect(APP).not.toContain('RestoreAfterUpdate')
     const effectAt = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
@@ -574,47 +542,17 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // 2.1.3-beta.42 (#825): a restore that asks nothing is the restoring turn's, not the prompt's.
     expect(run<boolean>(m![1], { pendingRestore: codexOnly, unaskedRestore: true })).toBe(false)
     // (b) The one thing that sets a saved set is the startup load, which runs
-    // once (hasRestoredRef); everything else clears it or is the Refresh below.
+    // once (hasRestoredRef); everything else clears it or narrows it.
     const setters = APP.match(/setPendingRestore\((?!null\))[^\n]*/g) ?? []
     // 2.1.3-beta.38: and the live restore after a crash, which narrows the
-    // offer to the tabs it did not restore (resumeLive), as the Refresh does.
-    expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore(parts.rest)', 'setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))'])
+    // offer to the tabs it did not restore (resumeLive).
+    expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore(parts.rest)'])
     const init = block(APP, APP.indexOf('async function postConfigInit()')).text
     expect(init).toContain('const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)')
     // Fix round 1: the tabs the load found stopped, for the notice after Resume.
     expect(init).toContain('crashStoppedRef.current = stopped')
     expect(init).toContain('setPendingRestore(offer)')
     expect(APP).toContain('if (!configLoaded || hasRestoredRef.current) return\n    hasRestoredRef.current = true\n\n    async function postConfigInit()')
-    // (c) A Refresh read that lands after the prompt was answered leaves it
-    // answered; while it is still up the fresh list replaces it, and a
-    // transient empty read keeps the current one. P3.5 (the C item "Resume
-    // replaces the tab list"): a tab open now -- launched while the prompt
-    // was up, and autosaved into the file -- is never offered again. The
-    // helper is cut out of session-persistence.ts and run like the handler.
-    const SP = readSrc('src/renderer/session-persistence.ts')
-    const offerAt = SP.indexOf('export function refreshRestoreOffer(')
-    expect(offerAt, 'refreshRestoreOffer').toBeGreaterThan(-1)
-    const refreshRestoreOffer = run<(...a: unknown[]) => unknown>(block(SP, offerAt).text.replace(/^export /, ''), {})
-    const fresh = { sessions: [{ id: 'b' }], activeSessionId: 'b', savedAt: 2 }
-    const refreshWith = async (loaded: unknown, openIds: string[] = []) => {
-      let updater: ((prev: unknown) => unknown) | undefined
-      const refresh = run<() => Promise<void>>(jsxHandler(APP, 'onRefresh'), {
-        setPendingRestore: (u: (prev: unknown) => unknown) => { updater = u },
-        window: { electronAPI: { session: { load: async () => loaded } } },
-        useSessionStore: { getState: () => ({ sessions: openIds.map((id) => ({ id })) }) },
-        refreshRestoreOffer,
-        Set,
-      })
-      await refresh()
-      return updater!
-    }
-    const update = await refreshWith(fresh)
-    expect(update(null), 'answered: stays answered').toBeNull()
-    expect(update(codexOnly), 'still up: the fresh list').toEqual(fresh)
-    expect((await refreshWith({ sessions: [] }))(codexOnly), 'an empty read keeps the list').toBe(codexOnly)
-    expect((await refreshWith(fresh, ['b']))(codexOnly), 'a tab open now is not offered again').toBe(codexOnly)
-    const mixed = { sessions: [{ id: 'b' }, { id: 'c' }], activeSessionId: 'b', savedAt: 3 }
-    expect((await refreshWith(mixed, ['b']))(codexOnly), 'only the saved tabs not open').toEqual({ ...mixed, sessions: [{ id: 'c' }] })
   })
 })
 

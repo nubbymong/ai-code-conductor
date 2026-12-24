@@ -555,7 +555,7 @@ export function saveSessionState(state: SessionState): boolean {
  * Parse session-state JSON text into a SessionState, tolerating the two content
  * defects that used to lose the WHOLE saved set (#397 Group 3):
  *   - a missing/non-array `sessions` (it reached the renderer and threw on
- *     `.length`, silently dropping the Resume prompt);
+ *     `.length`, silently dropping the offer to resume);
  *   - the top-level value not being an object at all.
  * Both are treated as UNPARSEABLE (null), not coerced: the caller then tries
  * the .bak, which either recovers the last-good set or moves the corrupt file

@@ -162,10 +162,10 @@ test('the resume prompt comes first and the notes wait behind it: sessions are d
   // the sessions are back (or declined) by the time the notes are read. Only the pages that decide how a session starts stay ahead of the prompt
   // (none is due in this seed). One surface at a time: with the prompt up the notes are not drawn at all. Don't open ends the prompt here so the
   // notes that follow are the run every test below walks, and no session is started.
-  await expect(page.locator('#resume-sessions-heading')).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('#resume-window-title')).toBeVisible({ timeout: 20000 })
   await expect(page.locator('.ob-root')).toHaveCount(0)
   await page.getByTestId('resume-sessions-dont-open').click()
-  await expect(page.locator('#resume-sessions-heading')).toHaveCount(0, { timeout: 15000 })
+  await expect(page.locator('#resume-window-title')).toHaveCount(0, { timeout: 15000 })
 })
 
 test('an upgrade opens the full-screen page, not the What\'s New modal', async () => {
@@ -207,7 +207,7 @@ test('the resume prompt does not paint over it', async () => {
   // Sentinel is not asserted here on purpose: it renders nothing when there are
   // no findings, so an absence check would pass on a machine with the bug still
   // in it. Its suppression is pinned in the bootGates unit tests instead.
-  await expect(page.locator('#resume-sessions-heading')).toHaveCount(0)
+  await expect(page.locator('#resume-window-title')).toHaveCount(0)
 })
 
 test('paging to the last showcase page, then the Title bar statuses page, ends the run and hands over to the app', async () => {
@@ -236,5 +236,5 @@ test('paging to the last showcase page, then the Title bar statuses page, ends t
   await page.getByTestId('statuses-continue').click()
   await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 10000 })
   // The saved session was decided at the prompt before the notes (Don't open), so nothing is left to ask: the prompt does not come back.
-  await expect(page.locator('#resume-sessions-heading')).toHaveCount(0)
+  await expect(page.locator('#resume-window-title')).toHaveCount(0)
 })

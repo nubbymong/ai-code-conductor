@@ -419,7 +419,7 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       expect(hang?.text).toMatch(/^Not responding \d+ (s|min) from \d\d:\d\d\.$/)
       expect(hang?.fromMs).toBe(gap.atMs)
       // The tab restored and shown: the toast says it once, with Copy report.
-      const prompt = next.page.getByRole('dialog', { name: /Resume previous sessions/i })
+      const prompt = next.page.getByRole('dialog', { name: /Resume sessions/i })
       await expect(prompt).toBeVisible({ timeout: 30_000 })
       // Each click in the relaunched app goes through clickOrRead (SNAP39), its effect asserted.
       await click(dataDir, prompt.getByRole('button', { name: 'Resume' }), 'resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }))

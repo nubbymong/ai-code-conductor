@@ -294,9 +294,11 @@ describe('the covered app declares no drag regions, so the page\'s bar and butto
   it('every region in the renderer goes through the two classes, so the inert rule covers them all', () => {
     const rules = regionRules()
     // In styles.css, only the two classes declare a region; the inert rule
-    // names both and declares none.
+    // names both and declares none. 2.1.3-beta.43 (#825): behind the Resume
+    // sessions window, which has no bar of its own, the two declare again
+    // (resume-window-drag.test.tsx).
     expect(rules.filter((r) => r.value === 'drag' || r.value === 'no-drag').map((r) => r.selector))
-      .toEqual(['.titlebar-drag', '.titlebar-no-drag'])
+      .toEqual(['.titlebar-drag', '.titlebar-no-drag', '[inert][data-drag-stays] .titlebar-drag', '[inert][data-drag-stays] .titlebar-no-drag'])
     for (const cls of ['.titlebar-drag', '.titlebar-no-drag']) {
       const neutral = rules.find((r) => r.selector === `[inert] ${cls}`)
       expect(neutral, `[inert] ${cls}`).toBeDefined()

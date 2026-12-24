@@ -25,7 +25,7 @@
  *
  * 2.1.3-beta.42 (WAIT42 PR 7, #825): a restore is one run behind the Restoring cover, started by the app itself, and the snap-e2e job runs this
  * spec (it ran in no job before) with the same no-retry rule as its neighbours. The update's way is its fourth test: a set saved for an update by an
- * older version reopens with nothing asked.
+ * older version reopens with nothing asked. Its fifth is a choice of some in the Resume sessions window (2.1.3-beta.43, PR 8).
  *
  * Boundaries (NOT covered here, and why):
  *   - The per-field fail-open repair of a restored SPAWN (invalid resume uuid /
@@ -44,9 +44,11 @@ import path from 'path'
 import { launchIsolatedApp, IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { createLocalTerminalConfig } from './helpers/config-editor'
+import { clickOrRead } from './helpers/launch-stall'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 const SESSION_NAME = 'E2E Restore'
+const OTHER_NAME = 'E2E Left out'
 
 let seeded: IsolatedApp
 let dataDir: string
@@ -119,9 +121,9 @@ test('restores a session after a HARD crash (relaunch, same data dir)', async ()
   test.setTimeout(90000)
   const { page } = await launchAppAt('relaunch-1')
 
-  // The restore surfaces as the "Resume previous sessions?" card, listing the saved
+  // The restore surfaces as the "Resume sessions" window, a chip for the saved
   // session by name — proof the crashed session's record was read back on boot.
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 20000 })
   await expect(prompt.getByText(SESSION_NAME, { exact: false })).toBeVisible()
   await shot(page, '01-resume-prompt-after-crash')
@@ -151,9 +153,9 @@ test('fail-open: a CORRUPT session-state.json recovers from the .bak, never wedg
   //    did not wedge startup.
   await expect(page.locator('[data-tour="new-config"]').first()).toBeVisible({ timeout: 20000 })
 
-  // 2) It RECOVERED the last-good set from the .bak: the Resume card lists the
+  // 2) It RECOVERED the last-good set from the .bak: the Resume sessions window lists the
   //    session that was only in the (now-corrupt) primary.
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 20000 })
   await expect(prompt.getByText(SESSION_NAME, { exact: false })).toBeVisible()
   await shot(page, '03-recovered-from-bak')
@@ -186,7 +188,7 @@ test('fail-open: a CORRUPT primary with NO usable .bak boots clean (no wedge, no
   // ...and offered NO resume (nothing recoverable => clean start, not a wedge and
   // not a phantom prompt). Give the async session.load time to have fired first.
   await page.waitForTimeout(3000)
-  await expect(page.getByRole('dialog', { name: /Resume previous sessions/i })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: /Resume sessions/i })).toHaveCount(0)
   await shot(page, '04-clean-start-no-bak')
 
   hardKill(live!.app)
@@ -210,12 +212,47 @@ test('the update\'s way: a set saved for an update by an older version reopens w
   // has gone by the time the row is there to read.
   await page.locator('[data-testid="panel-tab-running"]').click()
   await expect(page.locator('.session-card').filter({ hasText: SESSION_NAME }).first()).toBeVisible({ timeout: 30000 })
-  await expect(page.getByRole('dialog', { name: /Resume previous sessions/i })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: /Resume sessions/i })).toHaveCount(0)
   await expect(page.getByTestId('restoring-overlay')).toHaveCount(0, { timeout: 15000 })
   await shot(page, '05-update-way-restored')
 
   // The start that read the mark used it up: a later start asks as before.
   await expect.poll(() => (readState(stateFile) as Record<string, unknown> | null)?.savedForUpdate, { timeout: 15000, intervals: [250] }).toBeUndefined()
+
+  hardKill(live!.app)
+  live = null
+})
+
+test('a choice of some: only the ticked session comes back, and the one left out is not in the file', async () => {
+  test.setTimeout(90000)
+  const row = (savedState.sessions as Array<Record<string, unknown>>).find((s) => s.label === SESSION_NAME)!
+  const id = String(row.id)
+  const other = { ...row, id: id.slice(0, -1) + (id.endsWith('0') ? '1' : '0'), label: OTHER_NAME }
+  fs.writeFileSync(stateFile, JSON.stringify({ ...savedState, sessions: [row, other], activeSessionId: row.id, savedAt: Date.now() }), 'utf-8')
+  try {
+    if (fs.existsSync(bakFile)) fs.unlinkSync(bakFile)
+  } catch {
+    /* ignore */
+  }
+
+  const { page } = await launchAppAt('relaunch-choice')
+
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
+  await expect(prompt).toBeVisible({ timeout: 20000 })
+  await expect(prompt.getByTestId('resume-chip')).toHaveCount(2)
+  const leftOut = prompt.getByRole('checkbox', { name: new RegExp(OTHER_NAME) })
+  await expect(leftOut).toHaveAttribute('aria-checked', 'true')
+  await clickOrRead(leftOut, 'choice-untick', () => expect(leftOut).toHaveAttribute('aria-checked', 'false'))
+  await shot(page, '06-resume-window-one-left-out')
+  await clickOrRead(prompt.getByRole('button', { name: 'Resume', exact: true }), 'choice-resume', () => expect(prompt).toHaveCount(0, { timeout: 15000 }))
+
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await expect(page.locator('.session-card').filter({ hasText: SESSION_NAME }).first()).toBeVisible({ timeout: 30000 })
+  await expect(page.locator('.session-card').filter({ hasText: OTHER_NAME })).toHaveCount(0)
+  // The file holds the session that came back and not the one left out (it stays in the history).
+  await expect
+    .poll(() => (readState(stateFile)?.sessions ?? []).map((s) => s.label), { timeout: 20000, intervals: [250] })
+    .toEqual([SESSION_NAME])
 
   hardKill(live!.app)
   live = null

@@ -375,6 +375,36 @@ describe('a machine that does not answer is asked once, and its other tabs are k
   })
 })
 
+// 2.1.3-beta.43 (WAIT42 PR 8, #825): the Resume sessions window heard that a machine does not answer before Resume was pressed.
+describe('a machine already known not to answer is not waited for', () => {
+  it('its tabs are kept No answer at once and none is begun; the others come back, and the cover is drawn so the word is read', async () => {
+    const e = env()
+    e.machines.t1 = 'm1'; e.machines.t3 = 'm1'
+    const end = e.runner.run({ ids: ids(3), front: 't2', silent: ['t3'] })
+    expect(e.runner.view()?.drawn).toBe(true)
+    expect(e.runner.view()?.chips.filter((c) => c.state === 'kept').map((c) => [c.id, c.word])).toEqual([['t1', 'No answer'], ['t3', 'No answer']])
+    e.measure()
+    expect(e.starts).toEqual([])
+    e.say('t2', 'ready')
+    expect(await end).toMatchObject({ total: 3, ready: 1, kept: 2, keptIds: ['t1', 't3'] })
+  })
+
+  it('a front tab on it is not the run\'s first ask: the rest start at once', () => {
+    const e = env()
+    e.machines.t1 = 'm1'
+    e.measure()
+    void e.runner.run({ ids: ids(3), front: 't1', silent: ['t1'] })
+    expect(e.starts.map((s) => s.id)).toEqual(['t2', 't3'])
+  })
+
+  it('a silent id of this computer, or of no tab of the run, changes nothing', () => {
+    const e = env()
+    e.measure()
+    void e.runner.run({ ids: ids(2), front: null, silent: ['t1', 'gone'] })
+    expect(e.starts.map((s) => s.id)).toEqual(['t1', 't2'])
+  })
+})
+
 describe('a session whose first click would ask the user is kept, and its start is not begun', () => {
   it('an account to choose, a sign-in to confirm: kept with its word, never started; the others come back', () => {
     const e = env()

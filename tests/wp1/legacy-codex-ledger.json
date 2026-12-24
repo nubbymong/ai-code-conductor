@@ -541,6 +541,16 @@
       "path": "tests/unit/renderer/ConductorServicesPanel.pty.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Services page's PTY integrity block it tested; what the terminal check finds is written to app.log, pinned by tests/unit/services/pty-integrity-monitor.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/app-lifecycle-wiring.test.ts",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 put the Resume sessions window in the place of the resume card, so the cases on its two answers are renamed and one is added; this mapping also covers changes made after the WP1 baseline and before this batch; tests/unit/renderer/app-lifecycle-wiring.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/keyboard-tab-cycle.test.tsx",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 added one case: no shortcut acts under the Resume sessions window; this mapping also covers changes made after the WP1 baseline and before this batch; tests/unit/renderer/keyboard-tab-cycle.test.tsx"
     }
   ],
   "entries": [
@@ -4957,8 +4967,10 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 upgrade walk: the resume prompt restores every saved session as before, names whose conversations stay resumable by provider (Claude, Codex, or both) instead of Claude alone, and wears the launch surfaces' own tag on a session whose provider cannot launch now, which reopens as Not started (WP1.2, WP1.3); tests/unit/renderer/resume-sessions-prompt.test.tsx, tests/unit/renderer/app-lifecycle-wiring.test.ts",
-      "note": "session surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
+      "evidence": "WP2 upgrade walk: the resume prompt restores every saved session as before, names whose conversations stay resumable by provider (Claude, Codex, or both) instead of Claude alone, and wears the launch surfaces' own tag on a session whose provider cannot launch now, which reopens as Not started (WP1.2, WP1.3); tests/unit/renderer/resume-window.test.tsx, tests/unit/renderer/app-lifecycle-wiring.test.ts",
+      "note": "session surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.43 (#825, WP1.3): the corner card is deleted and ResumeWindow.tsx stands in its place; a saved session whose provider cannot launch now wears the launch rule's own tag on its chip and reopens as Not started, with no list of providers in the window; tests/unit/renderer/resume-window.test.tsx"
     },
     {
       "path": "src/renderer/components/SessionDialog.tsx",
@@ -14481,12 +14493,13 @@
     {
       "path": "tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.5 VM finding V1 test (tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx): a launch made while the resume offer is up shows its account choice or its confirm for a sign-in on this computer and goes on; every other boot gate, the Codex question and introduction among them, still holds both back (WP1.34)",
-      "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex"
+      "evidence": "new WP2 PR 3 P3.5 VM finding V1 test (tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx), rewritten in 2.1.3-beta.43 (#825): the Resume sessions window covers the app, so the account choice and the confirm for a sign-in on this computer wait while it stands, as under every other boot gate, the Codex question and introduction among them, and are asked once it is answered (WP1.34)",
+      "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex and the settings it mocks"
     },
     {
       "path": "tests/unit/renderer/left-running-cards.test.tsx",
@@ -14995,6 +15008,18 @@
       "note": "P13: the Codex sign-in page is one of the runs the pins name (its own run, ahead of Restoring); no Codex code path, nothing here starts Codex"
     },
     {
+      "path": "tests/unit/renderer/resume-choice.test.ts",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WAIT42 PR 8 (issue 825): a choice of some in the Resume sessions window, and that nothing is lost on any way out; one kind of saved session is one whose assistant cannot start now; no legacy Codex code path (WP1.68); tests/unit/renderer/resume-choice.test.ts",
+      "note": "P05 P10 P13: the settings and the saved tab of a Codex session as fixtures; nothing here starts Codex"
+    },
+    {
       "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",
       "predicates": [
         "P05",
@@ -15002,8 +15027,21 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP1.58: adapted in place for the WP2 upgrade walk: cases added for the note naming each provider whose conversations stay resumable, and for the tag on a saved session whose provider is off or not set up (it reopens as Not started), live as the switch flips (WP1.2, WP1.3); no existing assertion changed; tests/unit/renderer/resume-sessions-prompt.test.tsx",
-      "note": ""
+      "evidence": "WP1.58: adapted in place for the WP2 upgrade walk: cases added for the note naming each provider whose conversations stay resumable, and for the tag on a saved session whose provider is off or not set up (it reopens as Not started), live as the switch flips (WP1.2, WP1.3); no existing assertion changed; tests/unit/renderer/resume-window.test.tsx",
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.43 (#825, WP1.3): deleted with the card it tested; the launch tag on a saved session whose provider cannot launch is now pinned by tests/unit/renderer/resume-window.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/resume-window.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 lane WAIT42 PR 8 (issue 825): the Resume sessions window, its two groups, ticks, keys and words, with the launch rule's own tag on a session whose provider cannot launch now (WP1.3); no legacy Codex code path (WP1.68); tests/unit/renderer/resume-window.test.tsx",
+      "note": "P05 P13: a Codex session with Codex off as a fixture; nothing here starts Codex"
     },
     {
       "path": "tests/unit/renderer/screen-registry.test.ts",

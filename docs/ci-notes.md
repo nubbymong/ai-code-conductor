@@ -334,7 +334,9 @@ a broadcast one tab missed, bound 60 s: 1 min) makes the checks 209.5, so 255, 2
 makes the checks 211, so 256, 289 and 303 (45 + 211 = 256; 45 + 3.5 + 29 + 211 = 288.5, rounded up; 45 + 46.8 + 211 = 302.8,
 rounded up). The Services spec's two new tests (2.1.3-beta.43, #850: Slow with two added machines, and a note with a
 reason, each bound 60 s: 2 min) make the checks 213, so 258, 291 and 305 (45 + 213 = 258; 45 + 3.5 + 29 + 213 = 290.5,
-rounded up; 45 + 46.8 + 213 = 304.8, rounded up).
+rounded up; 45 + 46.8 + 213 = 304.8, rounded up). The session restore spec's fifth test (2.1.3-beta.43, WAIT42 PR 8: a
+choice of some, bound 90 s: 1.5 min) makes the checks 214.5, so 260, 292 and 307 (45 + 214.5 = 259.5, rounded up;
+45 + 3.5 + 29 + 214.5 = 292; 45 + 46.8 + 214.5 = 306.3, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 

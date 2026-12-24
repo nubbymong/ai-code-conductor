@@ -287,9 +287,9 @@ export interface SavedSession {
    * (session-resume-enrich.ts). At the next start the tab takes its
    * conversation record for this same conversation whatever the save time
    * says, once the transcript is there (session-restore-newest.ts). The
-   * renderer never sets or reads it, but it does send it back: while the
-   * resume prompt is unanswered, every save of the tab list hands back,
-   * untouched, the saved set the prompt offers (session-persistence.ts
+   * renderer never sets or reads it, but it does send it back: while the Resume
+   * sessions window is unanswered, every save of the tab list hands back,
+   * untouched, the saved set the window offers (session-persistence.ts
    * buildSessionState). So session:save must keep it, never strip it.
    */
   pendingResumeUuid?: string
@@ -418,7 +418,7 @@ export interface SessionState {
   conversationRunningTimes?: Array<{ id: string; ms: number; until: number; gaps?: Array<{ from: number; to: number }>; gapMs?: number }>
   /** Written only by Save sessions on the update dialog,
    *  with the version that saved it. A start of a NEWER version reopens such
-   *  a set with no resume prompt and no account question
+   *  a set with no Resume sessions window and no account question
    *  (session-persistence.ts restoreOfferAtStart); the start that reads it
    *  writes the set back without it at once (dropUpdateMarkOnDisk), so a
    *  later start asks as before. Main round-trips it untouched, as it does

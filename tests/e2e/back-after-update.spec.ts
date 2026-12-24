@@ -201,7 +201,7 @@ test('after an update and a start at another width, every tab is back with its s
     expect.soft(atGone.cards[id], `${id}'s card shows its status`).toBe(`${PERCENT[id]}%`)
   }
   expect.soft(new Set(atGone.frontLines), 'the front tab is drawn at its width, before any click').toEqual(new Set([front!.cols - 1]))
-  await expect(shown.getByRole('dialog', { name: /Resume previous sessions/i })).toHaveCount(0)
+  await expect(shown.getByRole('dialog', { name: /Resume sessions/i })).toHaveCount(0)
   expect(test.info().errors, 'every tab as it would be after a click').toHaveLength(0)
 
   // 4. Each tab is shown: its screen is there at its width, and showing it tells no session anything.

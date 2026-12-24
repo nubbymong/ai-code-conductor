@@ -317,7 +317,7 @@ describe('pickBootGate: the one-time replace page for the retired Codex sign-in'
     expect(pickBootGate(makeState({ codexReplaceDue: false, helloCodexOpen: true }))).toBe('helloCodex')
   })
 
-  it('holds the launch confirmations back while it is up, like every gate but the resume offer', async () => {
+  it('holds the launch confirmations back while it is up, like every gate', async () => {
     const { launchDialogsSuppressed } = await import('../../../src/renderer/utils/bootGates')
     expect(launchDialogsSuppressed('codexReplace')).toBe(true)
   })
@@ -405,11 +405,11 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
   })
 })
 
-describe('launchDialogsSuppressed: the new turn holds the launch dialogs, the prompt does not (#825)', () => {
-  it('held while the cover is up, shown after it; the Resume offer still lets them through, as before', async () => {
+describe('launchDialogsSuppressed: the restoring turn and the Resume sessions window hold the launch dialogs (#825)', () => {
+  it('held while the cover is up and while the window stands, shown after them', async () => {
     const { launchDialogsSuppressed } = await import('../../../src/renderer/utils/bootGates')
     expect(launchDialogsSuppressed('restoring' as never)).toBe(true)
-    expect(launchDialogsSuppressed('resume')).toBe(false)
+    expect(launchDialogsSuppressed('resume')).toBe(true)
     expect(launchDialogsSuppressed(null)).toBe(false)
     for (const gate of ['logsWipe', 'onboarding', 'training', 'guidedTour', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)

@@ -26,6 +26,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { DEFAULT_SHORTCUTS } = await import('../../../src/renderer/utils/shortcuts')
+const { markResumeWindowUp } = await import('../../../src/renderer/lib/resume-window-up')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 function makeSession(id: string): Session {
@@ -71,6 +72,22 @@ function press(key: string, mods: { ctrl?: boolean; shift?: boolean } = {}) {
   })
 }
 const activeTab = () => (currentView === 'sessions' ? `session:${useSessionStore.getState().activeSessionId}` : `page:${currentView}`)
+
+// 2.1.3-beta.43 (WAIT42 PR 8, #825): the window covers the shell, so what is under it is left alone.
+describe('under the Resume sessions window', () => {
+  it('no shortcut acts: not a tab switch, not Ctrl+W; with the window gone they act again', () => {
+    requestCloseSession.mockClear()
+    const gone = markResumeWindowUp()
+    press('Tab')
+    press('3')
+    press('w')
+    expect(activeTab()).toBe('session:s1')
+    expect(requestCloseSession).not.toHaveBeenCalled()
+    gone()
+    press('Tab')
+    expect(activeTab()).toBe('session:s2')
+  })
+})
 
 describe('unified tab keyboard cycling', () => {
   it('Ctrl+Tab cycles sessions, then the pinned page, then the page tab, and wraps', () => {

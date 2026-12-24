@@ -551,9 +551,9 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 
   setRestoring: (restoring) => set({ isRestoring: restoring }),
 
-  // P3.5 (the C item "Resume replaces the tab list"): the resume prompt does
-  // not block the app, so tabs launched while it was open are running when
-  // the restore lands. They stay, after the restored ones, and a restored tab
+  // P3.5 (the C item "Resume replaces the tab list"): tabs can be open when the
+  // restore lands (the live tabs brought back after a crash, under the Resume
+  // sessions window). They stay, after the restored ones, and a restored tab
   // whose id is already open is not added again: the live one stays as it is.
   // The restored active tab is focused, else the one focused already.
   // 2.1.3-beta.38 (fix round 1): `order`, the saved order of a restore in two

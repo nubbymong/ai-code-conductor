@@ -245,6 +245,7 @@ export const IPC = {
   SESSION_LOAD: 'session:load',
   SESSION_CLEAR: 'session:clear',
   SESSION_HAS_SAVED: 'session:hasSaved',
+  SESSION_OFFER_STANDING: 'session:offerStanding', // renderer -> main: no argument; whether each saved session its machine keeps is held, ended or unanswered (ids and machines from main's saved file)
   SESSION_GRACEFUL_EXIT: 'session:gracefulExit',
 
   // Insights

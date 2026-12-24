@@ -82,7 +82,7 @@ test.describe('#513 Artifacts button — account-backed session', () => {
     const page: Page = ctx.page
 
     // Resume the seeded session so its pane (and command bar) mount.
-    const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
     if (await prompt.isVisible().catch(() => false)) {
       await prompt.getByRole('button', { name: 'Resume' }).click()
     }

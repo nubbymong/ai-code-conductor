@@ -44,9 +44,10 @@ export function harnessName(h: ChipHarness): string {
  *  a session's or a config's): Local; else the added machine's name, as
  *  every surface names it (machineLabel: its host's own name, or the one the
  *  user gave it); else, for a machine not added, the address its SSH config
- *  reaches. */
-export function tabMachine(t: WhereTab, machines: readonly HostMachineRef[]): string {
-  if (t.sessionType === 'local') return TAB_WHERE_WORDS.local
+ *  reaches. `here`: what this computer is called where a caller says it
+ *  otherwise (a session chip says This computer). */
+export function tabMachine(t: WhereTab, machines: readonly HostMachineRef[], here: string = TAB_WHERE_WORDS.local): string {
+  if (t.sessionType === 'local') return here
   const ssh = t.sshConfig
   const m = ssh?.host ? sessionMachine({ ...(t.remoteDid ? { remoteDid: t.remoteDid } : {}), sshConfig: { host: ssh.host, port: ssh.port ?? 22, username: ssh.username ?? '' } }, machines) : undefined
   return (m ? machineLabel(m) : '') || ssh?.host?.trim() || 'SSH'

@@ -121,7 +121,7 @@ describe('the tray', () => {
       expect.stringContaining('nightly-sync'),
     ])
     expect(rows[1].textContent).toContain('edge-box')
-    expect(rows[0].textContent).toContain('Local')
+    expect(rows[0].textContent).toContain('This computer')
   })
 
   it('a session that is back says so by a tick alone: no coloured or lit row, no word', async () => {

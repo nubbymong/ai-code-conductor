@@ -260,10 +260,10 @@ describe('what is shown of the turn that stands', () => {
     expect(shownGate(null, false)).toBeNull()
   })
 
-  it('the launch dialogs wait behind a splash, as they wait behind a gate (but not behind the resume offer, as before)', () => {
+  it('the launch dialogs wait behind a splash, as they wait behind a gate, the Resume sessions window included', () => {
     expect(launchDialogsHeld(null, true)).toBe(true)
     expect(launchDialogsHeld('onboarding', false)).toBe(true)
-    expect(launchDialogsHeld('resume', false)).toBe(false)
+    expect(launchDialogsHeld('resume', false)).toBe(true)
     expect(launchDialogsHeld(null, false)).toBe(false)
   })
 })
@@ -356,10 +356,10 @@ describe('App wires it (source)', () => {
     expect(APP).toMatch(/takeoverTurn=\{boot\.helloCodexTurn && !splashUp\}/)
   })
 
-  it('a restore with nothing asked starts under the splash (the turn that stands), and the prompt for saved sessions is drawn only at the word (the turn that is drawn)', () => {
+  it('a restore with nothing asked starts under the splash (the turn that stands), and the Resume sessions window is drawn only at the word (the turn that is drawn)', () => {
     // 2.1.3-beta.42 (#825): the restore with nothing asked is the restoring turn, which stands (and is drawn: its cover is the splash's
-    // hand-over) under the splash, and starts once; the prompt is the resume turn, drawn only at the word.
-    expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(\s*\n\s*bootGate === 'resume' && <ResumeSessionsPrompt/)
+    // hand-over) under the splash, and starts once; the window is the resume turn, drawn only at the word.
+    expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(\s*\n\s*bootGate === 'resume' && <ResumeWindow/)
     expect(APP).not.toMatch(/\{bootGate === 'resume' && pendingRestore/)
     expect(APP).toMatch(/if \(turnGate !== 'restoring' \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
     expect(shownGate('restoring', true), 'the Restoring cover is drawn under the splash').toBe('restoring')

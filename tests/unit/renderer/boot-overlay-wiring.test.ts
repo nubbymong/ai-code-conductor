@@ -17,9 +17,8 @@ describe('AccountLaunchGate is suppressed by the boot-gate chain', () => {
 
   it('App passes the live boot gate to the account picker', () => {
     // Without this the per-session account pickers of a restore paint on top of
-    // the Multi Spawn startup page, which by design comes AFTER resume. P3.5 VM
-    // finding V1: not held back by the resume offer itself, so a launch made
-    // while it is up shows its dialog (launchDialogsSuppressed).
+    // the Multi Spawn startup page, which by design comes AFTER resume. Held by
+    // the Resume sessions window too, which covers the app (launchDialogsSuppressed).
     expect(APP).toContain('<AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />')
     expect(APP).toContain('<LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />')
     // 2.1.3-beta.20 section 5: the not-signed-in notice of a helper tab, beside it.

@@ -42,13 +42,13 @@
  *                          waits while it is due.
  *   9. restoring / resume — 2.1.3-beta.42 (#825): the saved sessions come back BEFORE the release notes. `restoring` is the run that
  *                          brings every session back behind one cover (an unasked one after an update or a crash, or one under way
- *                          after the user pressed Resume), `resume` the prompt for the rest. They sit below the pages that decide how
+ *                          after the user pressed Resume), `resume` the Resume sessions window for the rest. They sit below the pages that decide how
  *                          a session starts (the first-run set-up, the Codex sign-in page, a machines page an upgrade still has to
  *                          ask, the Codex question, the indexing notice, the delete of old transcripts) and above the release notes,
  *                          the GitHub page and the one-time pages below them: the `*Due` short-circuit moved under them.
  *                          The notes' run is armed before a restore is offered at all (App arms it before it reads the saved sessions);
  *                          the GitHub page's config is read after them, so App's effect for it waits while a restore is offered or under
- *                          way, or the indexing notice is due: neither the run, the prompt nor the notice is swapped out for it.
+ *                          way, or the indexing notice is due: neither the run, the window nor the notice is swapped out for it.
  *  10. multiSpawnIntro   — the Allow Multi Spawn startup page (phase 5). LAST,
  *                          and both halves of that are deliberate. It must come
  *                          after the release notes, because it is the second
@@ -64,7 +64,7 @@
  *                          on this computer in 2.1.1-beta.2 (O5; see
  *                          onboarding/codex-replace-gate.ts). App arms it from
  *                          the first accounts snapshot of a start, which can
- *                          land after the resume prompt is up: below it, so
+ *                          land after the Resume sessions window is up: below it, so
  *                          it never takes the screen from a page already
  *                          showing. Its launch confirmations (held back while
  *                          it is up, launchDialogsSuppressed) come after it,
@@ -79,12 +79,12 @@
  *
  * `resume` joined the chain on 2026-08-21. It and the Sentinel panel were the
  * two boot surfaces still OUTSIDE it, each with its own render condition — the
- * resume prompt gated only on `bootGate !== 'onboarding'`, Sentinel on nothing
- * at all — which is why a launch could paint release notes, a resume prompt and
+ * resume prompt of the time gated only on `bootGate !== 'onboarding'`, Sentinel on
+ * nothing at all — which is why a launch could paint release notes, that prompt and
  * a findings panel on top of one another. Sentinel is not a gate (it owns no
  * turn in the sequence); it is simply suppressed while any gate is up, as is the
  * new-account prompt, and the pre-spawn account picker (#607) and launch
- * confirm are while any gate but the resume offer is (launchDialogsSuppressed).
+ * confirm are while any gate is (launchDialogsSuppressed).
  *
  * THE INVARIANT (#609): a gate this returns MUST render. Splitting the decision
  * — selecting a gate here while its render site ALSO tests something else — can
@@ -182,12 +182,12 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   if (s.showGitHubOnboarding) return 'githubOnboarding'
   // No tour-due wait (PR 4 VM final): nothing opens the tour by itself since
   // the onboarding page replaced its auto-open (2026-08-21), so waiting on an
-  // unseen tour card held every gate below, the resume prompt included, for
+  // unseen tour card held every gate below, the question about saved sessions included, for
   // good. The tour opens from the Feature Guide only, as the training gate.
   // Ahead of the sessions, as pages that decide how one starts (#825): the Codex question, then the indexing notice.
   if (s.codexReconfirmDue) return 'codexReconfirm'
   if (!s.loggingConsentSeen) return 'loggingConsent'
-  // The sessions come back before the release notes: the run first (its cover), then the prompt for the rest, then the notes' run.
+  // The sessions come back before the release notes: the run first (its cover), then the Resume sessions window for the rest, then the notes' run.
   if (s.restoring) return 'restoring'
   if (s.resumePending) return 'resume'
   // The notes' run. Not before the saved sessions are read: a restore found then comes first, and the notes would be drawn for a moment and taken away.
@@ -223,16 +223,16 @@ export function bootChain(s: BootGateState): { gate: BootGate | null; helloCodex
  * (LaunchAckConfirm) -- are held back by the gate on screen. They own no
  * turn in the chain, so a gate holds them back (their queue waits, nothing
  * is answered) and they surface once it clears: a restore starts its
- * sessions the moment the resume offer is answered, and their dialogs must
- * not paint over the page after it (the Multi Spawn startup page, #607).
- * The resume offer itself does not hold them back (P3.5 VM finding V1): it
- * is not modal, the user can launch a session while it is up, and no
- * restore has started before it is answered, so a dialog then is for a
- * launch the user just made; held back, that launch showed nothing and
- * started nothing until the offer was answered.
+ * sessions the moment the Resume sessions window is answered, and their
+ * dialogs must not paint over the page after it (the Multi Spawn startup
+ * page, #607). The window holds them back too (2.1.3-beta.43, #825): it
+ * covers the whole app, so a dialog drawn then would be drawn under it and a
+ * key would answer what nobody can see. No person can start a session while
+ * it stands; what waits (the confirm of a tab brought back after a crash) is
+ * asked once it is answered.
  */
 export function launchDialogsSuppressed(gate: BootGate | null): boolean {
-  return gate !== null && gate !== 'resume'
+  return gate !== null
 }
 
 /** The Codex introduction as its host (HelloCodexHost) reads it: due, every gate above it has had its turn (bootChain's helloCodexGatesClear),

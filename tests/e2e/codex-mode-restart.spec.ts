@@ -102,11 +102,11 @@ test('after a crash, a relaunch offers the Codex tab back, and the restored tab 
   app = undefined
   ;({ app, page } = await relaunchAt(dataDir, 'relaunch-1', env(dataDir)))
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 20000 })
   await expect(prompt.getByText(LABEL, { exact: false })).toBeVisible()
   // Codex is on: the tab is not tagged as one that will not start.
-  await expect(prompt.getByTestId('resume-session-launch-blocked')).toHaveCount(0)
+  await expect(prompt.getByTestId('resume-chip-state')).toHaveCount(0)
   await prompt.getByRole('button', { name: 'Resume', exact: true }).click()
 
   await openSession(page, LABEL)

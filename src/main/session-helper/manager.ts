@@ -779,7 +779,7 @@ const STORE_LOCK = '.lock'
 const STORE_TOLD = '.told'
 /** How long a start keeps a session an update kept running for its restored
  *  tab to take over (S16 step 5) while no restored tab waits for it unseen:
- *  from the start until Resume restores its tab (the resume prompt left open,
+ *  from the start until Resume restores its tab (the Resume sessions window left open,
  *  or answered Don't open; after an update the user chose Save sessions for,
  *  until the renderer names the tabs coming back at its startup load, before
  *  any page it opens with: tabsComingBack), and from the moment its tab is first

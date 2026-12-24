@@ -82,7 +82,7 @@ function fakeEl(over: Partial<FakeEl> = {}): FakeEl {
   return el
 }
 
-const PAGE = { visibility: 'visible', hasFocus: true, dialogs: ['Resume previous sessions Keeper A Keeper B'] }
+const PAGE = { visibility: 'visible', hasFocus: true, dialogs: ['Resume sessions Keeper A Keeper B'] }
 const FRAMES = { frames: 62, ms: 1000 }
 
 /** A locator that times out its click; its evaluate runs the function it is given on `el`; its page answers the two readings. */
@@ -187,7 +187,7 @@ describe('clickOrRead: a click that does not finish', () => {
     const line = String(log.mock.calls[0][0])
     expect(line).not.toContain('\n')
     expect(line).toBe(clickWords(out.readings))
-    for (const text of ['resume-sessions-dont-open', '10000 ms', 'performing click action', 'renderer answered in 0 ms', 'hasFocus true', 'Resume previous sessions Keeper A Keeper B', 'frames: 62 in 1000 ms', 'CONTEXT.d/2026-12-13-b38-escape-stall.md', '49179581682', '49182963557', '49615652130']) expect(line, text).toContain(text)
+    for (const text of ['resume-sessions-dont-open', '10000 ms', 'performing click action', 'renderer answered in 0 ms', 'hasFocus true', 'Resume sessions Keeper A Keeper B', 'frames: 62 in 1000 ms', 'CONTEXT.d/2026-12-13-b38-escape-stall.md', '49179581682', '49182963557', '49615652130']) expect(line, text).toContain(text)
     // The DOM click ran on the element, bounded, then the effect was asserted.
     expect(el.click).toHaveBeenCalledTimes(1)
     expect(f.evaluates).toEqual([{ arg: undefined, options: { timeout: READING_LIMIT_MS } }])
@@ -555,14 +555,14 @@ describe('clickKept: what a stalled click leaves, scrubbed, in the readings and 
 describe('clickWords: the readings on one line', () => {
   const readings: ClickReadings = {
     label: 'resume-sessions-dont-open', limitMs: 10_000, at: '2026-12-15T10:00:00.000Z', stoppedAt: 'performing click action',
-    renderer: { outcome: 'answered', ms: 14, value: { visibility: 'visible', hasFocus: true, dialogs: ['Resume previous sessions Keeper A'] } },
+    renderer: { outcome: 'answered', ms: 14, value: { visibility: 'visible', hasFocus: true, dialogs: ['Resume sessions Keeper A'] } },
     frames: { outcome: 'answered', ms: 1003, value: { frames: 62, ms: 1000 } },
   }
 
   it('is exactly: label, the limit and where the click stopped, the renderer\'s round trip with its page state and dialog text, the frames, the sightings, the way out', () => {
     expect(clickWords(readings)).toBe(
       '[click-stall] resume-sessions-dont-open: the click did not answer in 10000 ms (stopped at: performing click action); '
-      + 'renderer answered in 14 ms (page visible, hasFocus true, dialog "Resume previous sessions Keeper A"); frames: 62 in 1000 ms; '
+      + 'renderer answered in 14 ms (page visible, hasFocus true, dialog "Resume sessions Keeper A"); frames: 62 in 1000 ms; '
       + 'the same input class as the escape-stall sightings (CONTEXT.d/2026-12-13-b38-escape-stall.md: CI runs 49179581682 and 49182963557, then 49266003946, 49286116892, 49468174757 and 49615652130); '
       + 'clicking through the DOM',
     )
@@ -623,10 +623,10 @@ describe('domClick and readClickPage: run in the page (here against stand-in glo
 
   it('readClickPage answers visibility, document.hasFocus() and the text of each VISIBLE dialog (whitespace joined, cut), nothing else of the page', () => {
     const shown = (text: string, over: { width?: number } = {}) => ({ innerText: text, getBoundingClientRect: () => ({ left: 0, top: 0, width: over.width ?? 300, height: 200 }) })
-    const dialogs = [shown('Resume   previous\nsessions'), shown('hidden one', { width: 0 }), shown('y'.repeat(400))]
+    const dialogs = [shown('Resume   \nsessions'), shown('hidden one', { width: 0 }), shown('y'.repeat(400))]
     vi.stubGlobal('window', { getComputedStyle: () => ({ display: 'block', visibility: 'visible' }) })
     vi.stubGlobal('document', { visibilityState: 'visible', hasFocus: () => false, querySelectorAll: (sel: string) => (/dialog/.test(sel) ? dialogs : []) })
-    expect(readClickPage()).toEqual({ visibility: 'visible', hasFocus: false, dialogs: ['Resume previous sessions', 'y'.repeat(160)] })
+    expect(readClickPage()).toEqual({ visibility: 'visible', hasFocus: false, dialogs: ['Resume sessions', 'y'.repeat(160)] })
   })
 })
 

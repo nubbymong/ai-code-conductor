@@ -123,7 +123,7 @@ export function buildSessionState(): SessionState {
     // reopened session asks again if its account needs one.
     providerAccountId: s.provider === 'codex' ? s.providerAccountId : undefined,
   }))
-  // P3.5 (a C item): while the resume prompt is unanswered, the saved set it
+  // P3.5 (a C item): while the Resume sessions window is unanswered, the saved set it
   // offers stays in the file, before the tabs open now (each tab once, as it
   // is now), so a tab launched meanwhile never overwrites a choice the user
   // has not made yet.
@@ -139,9 +139,9 @@ export function buildSessionState(): SessionState {
   }
 }
 
-/** The saved set the resume prompt offers while it is unanswered (P3.5, a C
+/** The saved set the Resume sessions window offers while it is unanswered (P3.5, a C
  *  item): App keeps it in step with its pendingRestore, and clears it the
- *  moment the prompt is answered. Every write of the session file keeps it
+ *  moment the window is answered. Every write of the session file keeps it
  *  (buildSessionState). */
 let unansweredRestore: SessionState | null = null
 export function setUnansweredRestore(state: SessionState | null): void {
@@ -166,7 +166,7 @@ export async function persistSessionState(): Promise<void> {
 /**
  * rc.14 review F9: the left-running registry must outlive the
  * attached session set. Three exits used to `session.clear()` the whole file --
- * the zero-tab close, "Don't open" on the resume prompt, "Don't save" on the
+ * the zero-tab close, "Don't open" on the Resume sessions window, "Don't save" on the
  * close dialog -- and took the Left running entries with it, although the
  * remote work they point at is still running; the next launch of that config
  * then started NEW work instead of reattaching. With a non-empty registry this
@@ -187,7 +187,7 @@ export async function persistDetachedOnlyOrClear(): Promise<'saved' | 'cleared'>
 /**
  * Hydrate the left-running registry from a saved state on its own, for the boot
  * paths that restore NO attached sessions (nothing saved, or the user declined
- * the resume prompt). Returns how many entries the store holds afterwards, so
+ * the Resume sessions window). Returns how many entries the store holds afterwards, so
  * the caller can tell whether there is a card to save. The cards' own state
  * is main's (it reads them from each save and looks at their machines); the
  * window asks no machine anything. Same sanitising hydrate the restore path
@@ -198,24 +198,6 @@ export function hydrateDetachedFromSavedState(saved: Pick<SessionState, 'detache
   if (!Array.isArray(entries) || entries.length === 0) return 0
   useDetachedRemotesStore.getState().hydrate(entries)
   return useDetachedRemotesStore.getState().entries.length
-}
-
-/**
- * P3.5 (the C item "Resume replaces the tab list"): what the resume prompt's
- * Refresh offers. The re-read file may hold tabs launched while the prompt was
- * open (the autosave rewrites it on every tab added): those are running, so
- * they are never offered again (a Resume would add a second copy). Nothing
- * left to offer, or no file: the list it had. Answered already (`prev` null):
- * nothing comes back.
- */
-export function refreshRestoreOffer(
-  prev: SessionState | null,
-  saved: SessionState | null | undefined,
-  openIds: ReadonlySet<string>,
-): SessionState | null {
-  if (!prev) return null
-  const offered = (saved?.sessions ?? []).filter((s) => !openIds.has(s.id))
-  return saved && offered.length > 0 ? { ...saved, sessions: offered } : prev
 }
 
 /** How long the save step of a close or an update waits for the conversations of all its tabs together (WAIT42 PR 5). */
@@ -357,12 +339,12 @@ export async function persistSessionProviderAccount(sessionId: string, providerA
 /**
  * rc.15 review R7: what boot does with the saved file. The
  * left-running registry is hydrated for BOTH startup shapes -- with attached
- * cards (the restore prompt follows) and without -- BEFORE the restore prompt
+ * cards (the Resume sessions window follows) and without -- BEFORE the Resume sessions window
  * is decided. It used to be hydrated only inside the attached-session restore,
- * so a boot that showed the prompt had an empty live registry until the user
+ * so a boot that showed the window had an empty live registry until the user
  * answered, and a close in that window (see closeWithNoSessions) cleared the
  * file with the remotes in it. Returns the saved state when there are cards to
- * offer (the caller shows the prompt), null otherwise.
+ * offer (the caller shows the window), null otherwise.
  */
 export async function loadSavedStateAtStartup(deps: {
   load: () => Promise<SessionState | null>
@@ -394,7 +376,7 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
  * How this start offers the saved set. `atOnce` when it
  * was saved for an app update (markSavedForUpdate) by a version older than
  * this one (`currentVersion`): the start that follows that update reopens it
- * with no resume prompt, each tab on the account it was on (App's
+ * with no Resume sessions window, each tab on the account it was on (App's
  * restoring turn, restoreSavedSessions' `afterUpdate`). Anything else
  * (a quit's save, a crash's autosave, the same version starting again, an
  * older one, a mark that does not read) is offered as before. `offer` never
@@ -419,7 +401,7 @@ export function restoreOfferAtStart(saved: SessionState, currentVersion: string)
  * once: before any page of the boot chain, and long before the restore saves.
  * A quit then (closeWithNoSessions leaves the file alone while the restore is
  * still to come) or a crash leaves a set the next start asks about with the
- * resume prompt, whatever version starts. Best effort: a write that fails
+ * Resume sessions window, whatever version starts. Best effort: a write that fails
  * leaves the file as it was, and the restore's own save drops the mark.
  */
 export async function dropUpdateMarkOnDisk(saved: SessionState, offer: SessionState): Promise<void> {
@@ -497,9 +479,9 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * turn with nothing asked, each on its own account (App's
  * resumeLive, restoreSavedSessions' `afterUpdate`), and main is told now that
  * they come back (tellMainTabsComingBack), before any page of the boot chain.
- * The resume prompt then offers the rest (splitRestoreOffer). `live` is null
+ * The Resume sessions window then offers the rest (splitRestoreOffer). `live` is null
  * when none is: a start after a normal quit has none kept (main answers
- * nothing), so the prompt offers the whole set as before. After an update the
+ * nothing), so the window offers the whole set as before. After an update the
  * user chose Save sessions for (`atOnce`) the whole set is restored at once as
  * before, and nothing is asked here. Never throws: an answer that does not
  * come or does not read keeps nothing live.
@@ -507,10 +489,10 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * Fix round 1: each local agent tab is asked, an Ask Conductor tab too (its
  * session is held and kept as any agent session's), each named `atStart`, so
  * main answers it kept only after a crash, never right after an update (whose
- * set saved without the Save sessions mark is offered by the prompt, with
+ * set saved without the Save sessions mark is offered by the window, with
  * its 5-minute limit, as before). `stopped`: the tabs main answers stopped
  * (a session the last run held that ended before this start); they stay in
- * the prompt's offer, and once Resume brings them back the restore notice
+ * the window's offer, and once Resume brings them back the restore notice
  * says so (lib/update-handover.ts reportCrashRestore). Null when none is.
  */
 export async function restorePlanAtStart(saved: SessionState, currentVersion: string): Promise<{ offer: SessionState; atOnce: boolean; live: ReadonlySet<string> | null; stopped: ReadonlySet<string> | null }> {
@@ -528,7 +510,7 @@ export async function restorePlanAtStart(saved: SessionState, currentVersion: st
 }
 
 /** 2.1.3-beta.38: the offer as the live tabs restored at once (`live`) and
- *  the rest the resume prompt offers (`rest`; null: none left). */
+ *  the rest the Resume sessions window offers (`rest`; null: none left). */
 export interface RestoreParts {
   live: SessionState
   rest: SessionState | null
@@ -536,6 +518,23 @@ export interface RestoreParts {
 export function splitRestoreOffer(offer: SessionState, live: ReadonlySet<string>): RestoreParts {
   const rest = offer.sessions.filter((s) => !live.has(s.id))
   return { live: { ...offer, sessions: offer.sessions.filter((s) => live.has(s.id)) }, rest: rest.length > 0 ? { ...offer, sessions: rest } : null }
+}
+
+/**
+ * 2.1.3-beta.43 (WAIT42 PR 8, #825): what the Resume sessions window's answer leaves. Each session of the offer that is not chosen goes by its own
+ * rule (closeDeclinedTabs: a tab of this computer is closed in main, one its machine keeps gets a left-running entry); one in `ended`, which its
+ * machine answered it no longer holds, gets no entry. Returns the state to restore, the chosen sessions alone with the left-running list as it now
+ * stands, so the restore keeps the entries made here; null when none is chosen (Don't open). The front tab falls to the first chosen one, unless the
+ * saved front is chosen or open already. The caller clears the offer first (setUnansweredRestore(null)). Nothing here saves.
+ */
+export function applyResumeChoice(offer: SessionState, chosen: ReadonlySet<string>, ended: ReadonlySet<string>, now: number = Date.now()): SessionState | null {
+  hydrateDetachedFromSavedState(offer)
+  const { live: kept, rest } = splitRestoreOffer(offer, chosen)
+  if (rest) closeDeclinedTabs({ ...rest, sessions: rest.sessions.filter((s) => !ended.has(s.id)) }, now)
+  if (kept.sessions.length === 0) return null
+  const front = offer.activeSessionId
+  const stands = front === null || chosen.has(front) || useSessionStore.getState().sessions.some((s) => s.id === front)
+  return { ...kept, activeSessionId: stands ? front : kept.sessions[0].id, detachedRemotes: useDetachedRemotesStore.getState().entries }
 }
 
 /** The saved local agent tabs main answers `kept`, and those it answers
@@ -563,7 +562,7 @@ async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>
 }
 
 /**
- * 2.1.3-beta.38 (fix round 1): the resume prompt's Don't open, for the
+ * 2.1.3-beta.38 (fix round 1): the Resume sessions window's Don't open, for the
  * offer it declined. Each local tab of it that is not open now is closed in
  * main, as a closed tab is (closeTabsNotRestored: pty:kill), so a session
  * main kept for it after a crash ends now rather than waiting with no limit
@@ -618,9 +617,9 @@ function keepDeclinedRemotes(sessions: ReadonlyArray<SavedSession | null | undef
 }
 
 /**
- * The resume prompt's Don't open: the set it offered is dropped. 2.1.3-beta.38
+ * The Resume sessions window's Don't open: the set it offered is dropped. 2.1.3-beta.38
  * (a fix of its own): a tab open now (one restored live at once, or one
- * launched while the prompt was up) is saved, not cleared with the rest, so a
+ * launched while the window was up) is saved, not cleared with the rest, so a
  * crash from here still brings it back; with none open, as before
  * (persistDetachedOnlyOrClear). The caller clears the offer first
  * (setUnansweredRestore(null)), so the save keeps none of it.
@@ -650,7 +649,7 @@ function closeTabsNotRestored(tabs: unknown): void {
 }
 
 /**
- * The zero-session close (no dialog). rc.15 review R7: while the restore prompt
+ * The zero-session close (no dialog). rc.15 review R7: while the Resume sessions window
  * is still unanswered the saved file holds the cards AND the remotes the user
  * has not decided about -- the live session set is empty only because the
  * decision is pending -- so the file is left exactly as it is and the next boot
@@ -675,6 +674,17 @@ export async function closeWithNoSessions(deps: {
     deps.allowClose()
   }
   return outcome
+}
+
+/** What a Close all leaves in the file: the left-running registry, and, while the Resume sessions window is unanswered (a tab can be open under it
+ *  after a crash), the sessions it offers that are not open: the Close all ends none of them, so the next start asks again (2.1.3-beta.43, #825). */
+async function persistAfterDiscard(): Promise<'saved' | 'cleared'> {
+  const offer = unansweredRestore
+  const open = new Set(useSessionStore.getState().sessions.map((s) => s.id))
+  const offered = offer ? offer.sessions.filter((s) => !open.has(s.id)) : []
+  if (!offer || offered.length === 0) return persistDetachedOnlyOrClear()
+  await window.electronAPI?.session?.save({ ...offer, sessions: offered, savedAt: Date.now(), detachedRemotes: useDetachedRemotesStore.getState().entries })
+  return 'saved'
 }
 
 /**
@@ -702,9 +712,10 @@ export async function discardAndClose(deps: {
     // after the clear and rewrite the set the user just chose to discard.
     deps.cancelAutosave()
     // rc.14 review F9: "Don't save" discards the cards, not the remotes left
-    // running on their hosts -- those stay in the file on their own.
-    await persistDetachedOnlyOrClear()
-    console.log('[App] Session state cleared (left-running registry kept if any)')
+    // running on their hosts -- those stay in the file on their own; and what
+    // the Resume sessions window still offers was not answered, so it stays.
+    await persistAfterDiscard()
+    console.log('[App] Open sessions discarded (left-running registry and an unanswered offer kept)')
     if (deps.isUpdate) {
       await deps.installAndRestart()
       return true

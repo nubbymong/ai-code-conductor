@@ -151,7 +151,7 @@ describe('a session that works, or holds background tasks, is a row', () => {
     expect(byTest('keep-running-rows')!.getAttribute('role')).toBe('list')
     expect(rows()[0].getAttribute('role')).toBe('listitem')
     expect(part('a', 'name').textContent).toBe('App Dev')
-    expect(part('a', 'machine').textContent).toBe('Local')
+    expect(part('a', 'machine').textContent).toBe('This computer')
     const chip = part('a', 'state')
     expect(chip.textContent).toBe('working')
     expect(chip.classList.contains('restart-chip')).toBe(true)
@@ -180,10 +180,10 @@ describe('a session that works, or holds background tasks, is a row', () => {
     await open('close', [LONG, B])
     const title = rowOf('a').getAttribute('title')!
     expect(title.startsWith(`${LONG.label}, `), title).toBe(true)
-    expect(title).toMatch(/, Local$/)
+    expect(title).toMatch(/, This computer$/)
     expect(title.split(', ').length, 'name, harness, machine').toBeGreaterThanOrEqual(3)
     // The label is unchanged: it still says the name, the harness, the machine and the state.
-    expect(rowOf('a').getAttribute('aria-label')).toMatch(new RegExp(`^${LONG.label}, .+, Local, working$`))
+    expect(rowOf('a').getAttribute('aria-label')).toMatch(new RegExp(`^${LONG.label}, .+, This computer, working$`))
   })
 
   it('a session with no name has a title of its harness and machine alone, with no stray comma', async () => {
@@ -192,7 +192,7 @@ describe('a session that works, or holds background tasks, is a row', () => {
     await open('close', [NAMELESS, B])
     const title = rowOf('a').getAttribute('title')!
     expect(title.startsWith(','), title).toBe(false)
-    expect(title).toMatch(/, Local$/)
+    expect(title).toMatch(/, This computer$/)
     expect(title.split(', ').length, 'harness, machine').toBe(2)
   })
 
@@ -543,7 +543,7 @@ describe('only sessions the close would end are rows', () => {
   })
 
   // Recheck 2 (NIT 5, ruled yes by the orchestrator). A kept session that became a row at an update lost the drawn kept
-  // mark its chip had (the link, approved in Notices and dialogs v1), so with kept and not-kept sessions both working
+  // mark its chip has (the tick), so with kept and not-kept sessions both working
   // nothing visible said which rows Keep running would leave running. The row draws the chip's mark, at an update only,
   // and no new word.
   it('Update and restart: a row Keep running keeps draws the chip\'s kept mark and no new word; a row it would end, and a close, draw none', async () => {
@@ -558,7 +558,7 @@ describe('only sessions the close would end are rows', () => {
       expect(mark.getAttribute('role')).toBe('img')
       expect(mark.getAttribute('aria-label')).toBe(KEEP_RUNNING_WORDS.kept)
       expect(mark.textContent, 'a drawn mark, no word of its own').toBe('')
-      expect(mark.querySelector('svg'), 'the link').not.toBeNull()
+      expect(mark.querySelector('svg path')?.getAttribute('d'), 'the tick').toBe('M3.2 8.6l3 3 6.4-7.2')
       // After the machine, before the state chip (as the chip draws it after its machine).
       expect(part(id, 'machine').compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(mark.compareDocumentPosition(part(id, 'state')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -647,8 +647,10 @@ describe('only sessions the close would end are rows', () => {
   // Round 2 (the check's MINOR 3): in its widest state (Not told, idle + N background tasks, Tell session, an SSH
   // machine's name, and a scroll bar past 4 rows) a row held its name at 96 px, and the parts that never shrink pushed
   // Go to tab out of the row, which cuts what overflows. The machine gives way first, then the name, well below 96 px.
+  // 2.1.3-beta.43 (#825): the machine gives way whole. A name cut to two letters says nothing, so it is never cut: it
+  // wraps under the name, where the box cuts it off, and the row's title and label hold it.
   // jsdom lays nothing out: this pins the rules; the Snap e2e measures the row in the built app (services-sentinel-v4).
-  it('the row\'s flex rules: the machine gives way first, then the name below 96 px; the chip, marks and buttons never shrink', async () => {
+  it('the row\'s flex rules: the machine is drawn whole or not at all, then the name shrinks below 96 px; the chip, marks and buttons never shrink', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
     calls.submit.mockResolvedValue({ outcome: 'refused' })
     show('a', S.BUSY)
@@ -657,12 +659,46 @@ describe('only sessions the close would end are rows', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     const name = part('a', 'name')
     const machine = part('a', 'machine')
+    // The two stand in one box of one line, which wraps: what does not fit beside the name is cut off under it.
+    const who = name.parentElement!
+    expect(machine.parentElement).toBe(who)
+    expect(who).not.toBe(rowOf('a'))
+    expect([who.style.flexWrap, who.style.overflow, who.style.height]).toEqual(['wrap', 'hidden', '18px'])
+    expect([who.style.minWidth, who.style.flexGrow, who.style.flexShrink, who.style.flexBasis], 'the box gives way below 96 px when nothing else can').toEqual(['0px', '1', '1', '96px'])
     expect(name.style.minWidth, 'the name may shrink to nothing, not held at 96 px').toBe('0px')
     expect([name.style.flexGrow, name.style.flexShrink, name.style.flexBasis], 'it keeps 96 px while the machine can give way').toEqual(['1', '1', '96px'])
-    expect(machine.style.minWidth).toBe('0px')
-    expect(Number(machine.style.flexShrink), 'the machine gives way first').toBeGreaterThanOrEqual(100)
-    expect(machine.style.flexGrow).toBe('0')
+    expect([machine.style.flexGrow, machine.style.flexShrink, machine.style.flexBasis], 'the machine never shrinks: it wraps').toEqual(['0', '0', 'auto'])
+    expect(machine.style.maxWidth, 'nor is it held short of its own width').toBe('')
+    expect(machine.className).toContain('whitespace-nowrap')
+    expect(machine.className).not.toContain('truncate')
+    expect([name.style.lineHeight, machine.style.lineHeight]).toEqual(['18px', '18px'])
+    expect(rowOf('a').title).toContain(machine.textContent!)
+    expect(rowOf('a').getAttribute('aria-label')).toContain(machine.textContent!)
     for (const p of ['state', 'told', 'tell', 'goto']) expect(part('a', p).classList.contains('shrink-0'), p).toBe(true)
+  })
+
+  // 2.1.3-beta.43 (#825): a tick alone says kept. A row has a chip's quiet ground with its session's colour as the thin edge, kept or not:
+  // no wash of that colour, no coloured border, no shadow. It differs from a chip by what it holds.
+  it('a row is not lit, kept or not: a chip\'s ground and the session\'s edge, no gradient of its own, no coloured border and no shadow', async () => {
+    const quiet = (when: string): void => {
+      expect(rows().length, when).toBeGreaterThan(0)
+      for (const r of rows()) {
+        expect(r.className.split(' '), when).toContain('sc-chip')
+        expect(r.getAttribute('style'), when).not.toMatch(/gradient|shadow|border|background/)
+        expect(r.style.getPropertyValue('--own'), when).not.toBe('')
+      }
+    }
+    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    show('a', S.BUSY)
+    show('b', S.BUSY)
+    await open('update', [A, B])
+    expect(all('keep-running-row-kept')).toHaveLength(2)
+    quiet('kept by the update')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await open('close', [A, B])
+    expect(all('keep-running-row-kept')).toHaveLength(0)
+    quiet('ended by the close')
   })
 
   it('more than 4 rows: the list scrolls, nothing is cut', async () => {

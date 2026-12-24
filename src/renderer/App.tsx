@@ -110,7 +110,8 @@ import LogsWipeModal from './components/LogsWipeModal'
 import { bootChain, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
-import ResumeSessionsPrompt from './components/ResumeSessionsPrompt'
+import ResumeWindow from './components/ResumeWindow'
+import { useOfferStanding, answeredAs } from './hooks/useOfferStanding'
 import { RestoringCover } from './components/RestoringCover'
 import { restoreRunner, useRestoreView, hearFirstOutput, stopHearing } from './lib/restore-run-app'
 import { coverHoldMs, type RestoreView } from './lib/restore-run'
@@ -122,7 +123,7 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreForRun, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreForRun, applyResumeChoice, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen } from './session-persistence'
 import { reportCrashRestore, reportUpdateHandover } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { useTellFrontShown, useFrontCovered } from './hooks/useTellFrontShown'
@@ -374,13 +375,12 @@ export default function App() {
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
   const [showTipCard, setShowTipCard] = useState(false)
-  // Saved sessions awaiting the user's Resume / Don't-open choice (startup gate —
+  // Saved sessions awaiting the Resume sessions window's answer (startup gate —
   // previously every boot force-resumed the whole saved set). Boot-only: the
-  // startup load (postConfigInit, once) is the only thing that sets it, the
-  // prompt's Refresh only replaces it while it is still unanswered, and
+  // startup load (postConfigInit, once) is the only thing that sets it, and
   // Resume / Don't open clear it, so once answered the gate never comes back
   // this run. It is the whole saved set: a session whose provider cannot
-  // launch is restored too and reopens as Not started (the prompt tags it).
+  // launch is restored too and reopens as Not started (its chip says so).
   const [pendingRestore, setPendingRestore] = useState<SessionState | null>(null)
   // The saved set came from an app update the user chose
   // Save sessions for, and this is a newer version (restoreOfferAtStart). Set
@@ -391,9 +391,9 @@ export default function App() {
   // the saved tabs whose session main kept live (restorePlanAtStart). Set
   // with pendingRestore at the startup load: at the restoring turn they are
   // restored with nothing asked (resumeLive), each on its
-  // own account, and the prompt then offers the rest alone.
+  // own account, and the Resume sessions window then offers the rest alone.
   const [liveAtOnce, setLiveAtOnce] = useState<ReadonlySet<string> | null>(null)
-  // The live tabs restored before the prompt's answer, for its tally.
+  // The live tabs restored before the window's answer, for its tally.
   const liveBackRef = useRef<SessionState['sessions']>([])
   // 2.1.3-beta.42 (#825): every session back behind one cover. From the moment a restore is decided (Resume, or the turn of one that asks nothing) until
   // the cover has gone: the restoring turn stands, the app under it is inert, the launch dialogs wait, and app:ready says a restore is under way.
@@ -407,10 +407,13 @@ export default function App() {
   // ended before this start), which the restore notice names after Resume.
   const savedOrderRef = useRef<ReadonlyArray<string> | null>(null)
   const crashStoppedRef = useRef<ReadonlySet<string> | null>(null)
-  // P3.5 (a C item): while the prompt is unanswered, every write of the
+  // P3.5 (a C item): while the offer is unanswered, every write of the
   // session file keeps the set it offers (session-persistence), so a tab
   // launched meanwhile never overwrites it on disk.
   useEffect(() => { setUnansweredRestore(pendingRestore) }, [pendingRestore])
+  // 2.1.3-beta.43 (#825): the machines the offered sessions are kept on are asked, under the splash, whether they still hold them; the window never
+  // waits for the answer. An offer restored with nothing asked asks nothing.
+  const offerStanding = useOfferStanding(restoreAtOnce ? null : pendingRestore)
   // What this start brought back, tallied once when the restore is decided
   // (Resume, Don't open, or nothing saved to ask about): the Allow Multi Spawn
   // grandfathering and its startup page count copies from it alone.
@@ -452,8 +455,8 @@ export default function App() {
   // close dialogs; the native panes, which main paints above all HTML, hide
   // while it shows. Its DialogOverlay is `absolute`, which holds no flag.
   useOccludesNativePanes(isClosing)
-  // Its "Start a Codex session", held while the resume prompt is unanswered
-  // (New saved config outranks that prompt, and a launch would autosave over
+  // Its "Start a Codex session", held while the Resume sessions window is unanswered
+  // (New saved config outranks that window, and a launch would autosave over
   // the restore set it is asking about).
   const requestCodexSession = useHeldCodexSessionStart(pendingRestore !== null, startCodexSession)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
@@ -774,7 +777,7 @@ export default function App() {
       // surfaces are dismissed independently, one after the other.
       //
       // The gate only ARMS it; `pickBootGate` holds it behind the release notes
-      // and the resume prompt (bootGates: it is last in the chain).
+      // and the Resume sessions window (bootGates: it is last in the chain).
       const introDecision = decideMultiSpawnIntro({
         lastSeenVersion: appMeta.lastSeenVersion,
         lastRunVersion: lastRunVersionOf(appMeta),
@@ -829,11 +832,11 @@ export default function App() {
       }
 
       // Resume opt-out: LOAD the saved state but do not auto-restore — the
-      // ResumeSessionsPrompt lets the user decline ("Don't open") instead of
+      // Resume sessions window lets the user choose (or decline) instead of
       // being forced to resume every boot.
       try {
         // rc.15 review R7: the left-running registry is
-        // hydrated for BOTH startup shapes, before the restore prompt is decided
+        // hydrated for BOTH startup shapes, before the Resume sessions window is decided
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
           load: () => window.electronAPI.session.load() as Promise<SessionState | null>,
@@ -861,7 +864,7 @@ export default function App() {
         // brought back is the left-running registry just hydrated.
         else setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
         // R7 (Codex finding 4): startup load + registry hydration completed. From
-        // here a zero-session close is a real decision (the prompt, if any, is up
+        // here a zero-session close is a real decision (the window, if any, is up
         // and covered by pendingRestore); the transient-empty window is over.
         restoreUnsettledRef.current = false
       } catch (err) {
@@ -976,7 +979,7 @@ export default function App() {
     // card would never arm this page and hold the boot chain (PR 4 VM final).
     if (shouldShowWhatsNew()) return
     // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
-    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the prompt, the run or the notice.
+    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the window, the run or the notice.
     if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
     const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
     return () => clearTimeout(t)
@@ -1028,7 +1031,7 @@ export default function App() {
         // newer version's start reopens the set with nothing asked. A pending
         // autosave would write the set again without the mark.
         cancelSessionAutosave()
-        // Only with no resume offer pending: while the prompt is unanswered
+        // Only with no offer pending: while the Resume sessions window is unanswered
         // the set written keeps the tabs it offers (buildSessionState, P3.5),
         // which nobody answered and the update dialog did not count. Unmarked,
         // the newer version asks about the set as before.
@@ -1111,7 +1114,7 @@ export default function App() {
       const state = useSessionStore.getState()
       if (state.sessions.length === 0) {
         // No dialog on the zero-session path (#397 round-2, rc.14 review F9), and
-        // rc.15 review R7: while the restore prompt is still unanswered the saved
+        // rc.15 review R7: while the Resume sessions window is still unanswered the saved
         // file is left exactly as it is -- cards and remotes intact for the next
         // boot -- instead of being cleared under an empty live registry.
         void closeWithNoSessions({
@@ -1504,11 +1507,11 @@ export default function App() {
     // here.
   }
 
-  // The restore of the saved set: the resume prompt's Resume, and
+  // The restore of the saved set: the Resume sessions window's Resume, and
   // (`afterUpdate`) the restore after an app update the
   // user chose Save sessions for, which asks nothing and carries each tab on
   // on its own account.
-  const resumeSaved = (saved: SessionState, afterUpdate: boolean, report: 'update' | 'crash' | 'none' = 'none') => {
+  const resumeSaved = (saved: SessionState, afterUpdate: boolean, report: 'update' | 'crash' | 'none' = 'none', silent: ReadonlyArray<string> = []) => {
     // Every saved session, as before: one whose provider cannot
     // launch reopens as Not started and keeps its conversation, so a
     // Restart once the provider is on carries on.
@@ -1518,7 +1521,7 @@ export default function App() {
     // restored before it (2.1.3-beta.38, resumeLive).
     setRestoreTally({ sessions: [...liveBackRef.current, ...saved.sessions], detached: saved.detachedRemotes ?? [] })
     // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
-    // the prompt, so a close before it lands keeps the saved file.
+    // the offer, so a close before it lands keeps the saved file.
     restoreUnsettledRef.current = true
     beginRestoreRun()
     setPendingRestore(null)
@@ -1532,8 +1535,27 @@ export default function App() {
     // restore notice says so (reportCrashRestore).
     hearFirstOutput(saved.sessions.map((s) => s.id))
     const { tabsIn, landed } = restoreForRun(saved, restoreUnsettledRef, { afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
-    runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report)
+    runRestored(tabsIn, saved.sessions.map((s) => s.id), crashStoppedRef.current ? 'crash' : report, silent)
     return landed
+  }
+
+  // 2.1.3-beta.43 (WAIT42 PR 8, #825): the Resume sessions window's answer. The ticked sessions come back behind the cover; each left out goes by its
+  // own rule (applyResumeChoice), and none ticked is Don't open. A machine that did not answer is not waited for.
+  const answerResume = (offer: SessionState, chosen: ReadonlySet<string>) => {
+    setPendingRestore(null)
+    setUnansweredRestore(null)
+    const saved = applyResumeChoice(offer, chosen, answeredAs(offerStanding, 'ended'))
+    if (saved) {
+      void resumeSaved(saved, false, 'none', [...answeredAs(offerStanding, 'no-answer')])
+      return
+    }
+    useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id))
+    // #397 round-2: a pending autosave is cancelled first, so it cannot write the declined set back into the file.
+    cancelSessionAutosave()
+    // Nothing more reopens: what this start brought back is the live tabs restored before it (2.1.3-beta.38) and the left-running remotes.
+    setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
+    // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
+    void persistAfterDontOpen()
   }
 
   /** The restore is decided: the restoring turn stands from now (its cover is the run's), and the tabs the restore puts in the store are not yet there. */
@@ -1545,7 +1567,7 @@ export default function App() {
   /** Once the restored tabs are in the store (not once their set is written: restoreForRun), bring them back behind the cover: the run
    *  (lib/restore-run.ts) starts them, the front tab first, three at a time. What ended is told to the notice after it (reportUpdateHandover), never
    *  before: the tabs have started by then. */
-  const runRestored = (tabsIn: Promise<boolean>, ids: ReadonlyArray<string>, report: 'update' | 'crash' | 'none') => {
+  const runRestored = (tabsIn: Promise<boolean>, ids: ReadonlyArray<string>, report: 'update' | 'crash' | 'none', silent: ReadonlyArray<string> = []) => {
     void tabsIn.then(async (ok) => {
       const saved = new Set(ids)
       const store = useSessionStore.getState()
@@ -1553,7 +1575,7 @@ export default function App() {
       const tabs = ok ? store.sessions.filter((s) => saved.has(s.id) && unavailableAssistantOf(s) === undefined).map((s) => s.id) : []
       if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }
       stopHearing(ids.filter((id) => !tabs.includes(id)))
-      await restoreRunner.run({ ids: tabs, front: store.activeSessionId })
+      await restoreRunner.run({ ids: tabs, front: store.activeSessionId, silent })
       if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)
       else if (report === 'crash') await reportCrashRestore()
     }).catch(() => { stopHearing(ids); setRestoreRunOn(false) })
@@ -1567,7 +1589,7 @@ export default function App() {
   // 2.1.3-beta.38 (crash recovery phase 3): at the restoring turn after a run
   // that did not quit, the live tabs are restored with nothing asked, each
   // on its own account (the restore after an update's, `afterUpdate`), and
-  // the prompt then offers the rest alone. The rest stays offered on disk
+  // the Resume sessions window then offers the rest alone. The rest stays offered on disk
   // meanwhile (the offer is the whole set until this restore's own save).
   // None left: the restore is the whole answer (resumeSaved). Fix round 1:
   // the offer's saved order is kept (savedOrderRef), so the rest's restore
@@ -1648,7 +1670,7 @@ export default function App() {
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
+  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
 
   return (
     <ErrorBoundary>
@@ -1688,7 +1710,7 @@ export default function App() {
               // Hello Codex's "Start a Codex session": New saved config with
               // Codex chosen, after the tour when one was chosen too (the
               // tour outranks the dialog in pickBootGate), and after the
-              // resume prompt when saved sessions are waiting (held).
+              // Resume sessions window when saved sessions are waiting (held).
               if (extra?.startCodexSession) requestCodexSession()
             }}
           />
@@ -1769,59 +1791,17 @@ export default function App() {
             instead: every session back behind one cover (RestoringCover), each
             tab on its own account. */}
         {turnGate === 'resume' && pendingRestore && (
-          bootGate === 'resume' && <ResumeSessionsPrompt
+          bootGate === 'resume' && <ResumeWindow
             sessions={pendingRestore.sessions}
-            onResume={() => resumeSaved(pendingRestore, false)}
-            onDontOpen={() => {
-              const saved = pendingRestore
-              setPendingRestore(null)
-              setUnansweredRestore(null)
-              useCommandBarStore.getState().reconcile(useSessionStore.getState().sessions.map((s) => s.id))
-              // Discard the saved cards so the next boot doesn't re-prompt; the
-              // conversations themselves stay resumable from inside Claude.
-              // #397 round-2: cancel a pending autosave first so it can't rewrite
-              // the discarded set into the file after the clear.
-              cancelSessionAutosave()
-              // rc.14 review F9: declining the CARDS must not forget the remotes
-              // still running on their hosts -- hydrate the registry from the
-              // declined state and persist it on its own.
-              hydrateDetachedFromSavedState(saved)
-              // 2.1.3-beta.38 (fix round 1): a session main kept for a declined
-              // tab (its answer at the load did not come) ends now, as a closed
-              // tab's does, rather than waiting for a tab that never comes.
-              // 2.1.3-beta.42: and each declined remote tab its machine keeps
-              // gets its left-running entry here, after the saved registry is
-              // in and before the count and the save, so the section offers it
-              // and the file keeps it.
-              closeDeclinedTabs(saved)
-              // Nothing more reopens: what this start brought back is the
-              // live tabs restored before it (2.1.3-beta.38) and the
-              // left-running remotes just kept.
-              setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
-              // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
-              void persistAfterDontOpen()
-            }}
-            onRefresh={async () => {
-              // The list is a boot-time snapshot; re-read the saved set so a
-              // session restarted since launch shows up (#130). Keep the current
-              // list on a transient empty read rather than dismissing the prompt.
-              // Boot-only: a read that lands after the prompt was answered
-              // (prev is null by then) never brings it back. P3.5: a tab
-              // launched while the prompt was open is never offered again.
-              try {
-                const saved = await window.electronAPI.session.load() as SessionState | null
-                const open = new Set(useSessionStore.getState().sessions.map((s) => s.id))
-                setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))
-              } catch (err) {
-                console.error('[App] Resume refresh failed:', err)
-              }
-            }}
+            standing={offerStanding}
+            onResume={(chosen) => answerResume(pendingRestore, chosen)}
+            onDontOpen={() => answerResume(pendingRestore, new Set())}
           />
         )}
 
         {/* Last in the boot chain (bootGates): the second page of one upgrade
             story — release notes, then this — and its per-row copy counts read
-            the sessions the resume prompt has just brought back. */}
+            the sessions the Resume sessions window has just brought back. */}
         {bootGate === 'multiSpawnIntro' && (
           <MultiSpawnStartupPage
             autoEnabledIds={multiSpawnAutoEnabled}
@@ -1888,7 +1868,7 @@ export default function App() {
             while one of them shows. display: contents, so the layout is
             exactly what it was; the dialogs above them are siblings, not
             inside it. */}
-        <div className="contents" inert={appCovered} data-testid="app-behind">
+        <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
             <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
@@ -1990,18 +1970,19 @@ export default function App() {
             timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
             restore painted its per-session account pickers over the Multi Spawn
-            startup page, which by design comes AFTER resume. The resume offer
-            itself does not suppress it: a session launched while the offer is
-            up shows its dialog (launchDialogsHeld, P3.5 VM finding V1). */}
+            startup page, which by design comes AFTER resume. The Resume
+            sessions window suppresses it too: it covers the whole app, so a
+            dialog drawn then could not be seen (launchDialogsSuppressed). */}
         <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.20 section 5 (frame 2): a helper tab whose account is
             not signed in on its machine asks how it signs in there. Same
             placement and suppression as the account gate beside it. */}
         <HostSignInNotice suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. 2.1.3-beta.42 (#825): not drawn while the
-            sessions are restored, nor while the splash still covers the window (it can be up after the run has ended): a password field
-            under either could not be seen and would take the keyboard. Not held at the launch turns: the Machines page asks here. */}
-        <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring'} />
+            sessions are restored, nor while the splash still covers the window (it can be up after the run has ended), nor under the Resume sessions
+            window: a password field under any of them could not be seen and would take the keyboard. Not held at the launch turns: the Machines page
+            asks here. */}
+        <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring' || turnGate === 'resume'} />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a

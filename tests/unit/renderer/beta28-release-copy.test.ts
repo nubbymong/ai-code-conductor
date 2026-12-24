@@ -62,7 +62,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
     expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
     // The same words the Feature Guide holds, and the five minutes the session helper keeps.
-    expect(flat(section('machines'))).toContain('(an update made while the resume prompt was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
+    expect(flat(section('machines'))).toContain('(an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
     expect(read('src/main/session-helper/manager.ts')).toContain('const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000')
     // The limit starts again when the tab is first shown, while its launch may
     // wait at its account question (manager.ts tabShown), and the Feature Guide says so.
@@ -269,7 +269,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
     const readme = read('README.md')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no resume prompt, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
+    expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no Resume sessions window, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
     // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage
     // heading; the countdown is a line under the page's contexts.
     // beta31-release-copy.test.ts pins the new sentence.

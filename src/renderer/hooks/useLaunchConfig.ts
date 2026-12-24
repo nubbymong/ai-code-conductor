@@ -95,8 +95,8 @@ export function useLaunchGateSettings(): LaunchGateSettings {
 
 /** What a tab of this config reads when it opens while its provider cannot
  *  launch: main's own refusal (accounts-service launchRefusal), as the tab
- *  words it (refusedTabText). Undefined when it can launch. The resume prompt
- *  shows it on a saved session that will reopen so. */
+ *  words it (refusedTabText). Undefined when it can launch. The Resume sessions
+ *  window says it on a saved session that will reopen so. */
 export function launchBlockedTabText(
   config: LaunchGateConfig,
   settings: LaunchGateSettings = useSettingsStore.getState().settings,

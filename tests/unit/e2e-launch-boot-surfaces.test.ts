@@ -178,8 +178,8 @@ describe('closeStandingSurface, in the page', () => {
     for (const mark of drawn.marks) expect(source, mark).toContain(mark)
   })
 
-  it('presses nothing when none stands: the Resume card and the onboarding pages did not close on Escape', () => {
-    document.body.innerHTML = '<div role="dialog" aria-labelledby="resume-sessions-heading"><button>Resume</button></div><div class="ob-root"><button>Continue</button></div>'
+  it('presses nothing when none stands: the Resume sessions window and the onboarding pages do not close on Escape', () => {
+    document.body.innerHTML = '<div role="dialog" aria-labelledby="resume-window-title"><button>Resume</button></div><div class="ob-root"><button>Continue</button></div>'
     const clicked: string[] = []
     for (const b of Array.from(document.querySelectorAll('button'))) b.addEventListener('click', () => { clicked.push(String(b.textContent)) })
     expect(closeStandingSurface(BOOT_SURFACES)).toBeNull()

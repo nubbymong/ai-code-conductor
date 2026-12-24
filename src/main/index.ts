@@ -25,6 +25,7 @@ import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
 import { registerAppReadyHandlers } from './ipc/app-ready-handlers'
+import { registerOfferStandingHandlers } from './ipc/offer-standing-handlers'
 import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { sayStep, setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
@@ -438,6 +439,9 @@ function registerMainWindowIpc(): void {
   ipcMain.handle('session:hasSaved', async () => {
     return hasSavedSessionState()
   })
+
+  // 2.1.3-beta.43 (WAIT42 PR 8, #825): the Resume sessions window asks whether the saved sessions their machines keep are still there.
+  registerOfferStandingHandlers(() => mainWindow)
 
   // Graceful shutdown - exit all Claude sessions cleanly
   // The window is hidden first, so the up-to-5 s wait for CLIs that do not end is not spent at a window the user closed (close-sessions.ts, issue 801).

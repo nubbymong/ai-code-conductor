@@ -156,12 +156,13 @@ test('with Codex off at the next start, the restored tab reads Not started; turn
   fs.writeFileSync(settingsFile, JSON.stringify({ ...savedSettings(dataDir), codexEnabled: false, codexAnswered: true }, null, 2))
   ;({ app, page } = await relaunchAt(dataDir, 'relaunch-off', env(dataDir)))
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 20000 })
   await expect(prompt.getByText(LABEL, { exact: false })).toBeVisible()
-  const blocked = prompt.getByTestId('resume-session-launch-blocked')
-  await expect(blocked).toHaveText('Codex off')
-  await expect(blocked).toHaveAttribute('title', NOT_STARTED)
+  // Its chip says the launch rule's own word beside the machine, and its hover the whole sentence.
+  const chip = prompt.getByTestId('resume-chip').filter({ hasText: LABEL })
+  await expect(chip.getByTestId('resume-chip-state')).toHaveText('Codex off')
+  await expect(chip).toHaveAttribute('title', new RegExp(NOT_STARTED.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   await prompt.getByRole('button', { name: 'Resume', exact: true }).click()
 
   await openSession(page, LABEL)

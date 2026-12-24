@@ -165,7 +165,7 @@ describe('the Multi Spawn page has the window controls and a drag bar', () => {
     })
 
     it('the page renders outside the inert wrapper', () => {
-      const open = APP.indexOf('<div className="contents" inert={appCovered} data-testid="app-behind">')
+      const open = APP.indexOf('<div className="contents" inert={appCovered} data-drag-stays={bootGate === \'resume\' || undefined} data-testid="app-behind">')
       const pageAt = APP.indexOf('<MultiSpawnStartupPage')
       expect(open).toBeGreaterThan(0)
       expect(pageAt).toBeGreaterThan(0)

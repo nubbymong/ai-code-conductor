@@ -283,13 +283,14 @@ describe('the app behind is inert while a covering surface shows', () => {
 
     it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the Multi Spawn page, the one-time replace page (O5), or Hello Codex on screen', () => {
       // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
+      // 2.1.3-beta.43 (PR 8): and the Resume sessions window before it.
+      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
       expect(APP).toContain('const helloCodexOpen = useHelloCodexStore((s) => s.open)')
     })
 
     it('the title bar, sidebar, sessions and bottom bar sit in one inert wrapper; the close dialogs do not', () => {
-      const open = APP.indexOf('<div className="contents" inert={appCovered} data-testid="app-behind">')
+      const open = APP.indexOf('<div className="contents" inert={appCovered} data-drag-stays={bootGate === \'resume\' || undefined} data-testid="app-behind">')
       expect(open, 'the inert wrapper').toBeGreaterThan(0)
       const title = APP.indexOf('<TitleBar ', open)
       const bottom = APP.indexOf('<BottomBar ', open)

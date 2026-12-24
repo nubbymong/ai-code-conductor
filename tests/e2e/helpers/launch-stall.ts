@@ -613,7 +613,7 @@ export interface ClickOptions {
 const CLICK_DIALOGS_NAMED = 2
 const CLICK_DIALOG_WORDS = 120
 
-/** What the page says of itself (readClickPage) in words: `page visible, hasFocus true, dialog "Resume previous sessions"`; '' for an answer of another shape. */
+/** What the page says of itself (readClickPage) in words: `page visible, hasFocus true, dialog "Resume sessions"`; '' for an answer of another shape. */
 function clickPageWords(value: unknown): string {
   const words = pageWords(value)
   const dialogs = (value as { dialogs?: unknown } | null | undefined)?.dialogs

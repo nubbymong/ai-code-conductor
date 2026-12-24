@@ -19,7 +19,7 @@
  * - a re-attach whose session was gone: the tab's toast, Start new;
  * - the review round (lane L15 review): each chip is the mockup's (harness
  *   logo, the session's name, the machine's own name from its record, never
- *   the config's; a kept one lit in the session's colour with the kept mark,
+ *   the config's; a kept one ticked with the kept mark,
  *   two abreast, 540 px; a Terminal only tab's harness is Terminal), counts
  *   as logos and numbers; a start that re-attaches holds the screen back,
  *   and the app's own Restart of a lost terminal reads Restarting.
@@ -387,7 +387,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(container.querySelector('h2')?.textContent).toBe('Close the app')
     expect(container.querySelector('[data-testid="keep-running-summary"]')?.textContent).toBe('2 running1 kept')
     const chips = [...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))
-    expect(chips).toEqual(['App Dev, Claude Code, Local', 'Voice, Claude Code, rocky-box, kept'])
+    expect(chips).toEqual(['App Dev, Claude Code, This computer', 'Voice, Claude Code, rocky-box, kept'])
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent)
     expect(buttons).toEqual(['Close all', 'Cancel', 'Keep running'])
     // CloseDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
@@ -456,17 +456,17 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(container.querySelector('h2')?.textContent).toBe('Update and restart')
     expect(container.querySelector('[data-testid="keep-running-version"]')?.textContent).toBe('2.1.3-beta.33')
     expect(container.querySelector('[data-testid="keep-running-summary"]')?.textContent).toBe('2 running2 kept')
-    expect([...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))).toEqual(['App Dev, Claude Code, Local, kept', 'Voice, Claude Code, rocky-box, kept'])
+    expect([...container.querySelectorAll('[role="listitem"]')].map((c) => c.getAttribute('aria-label'))).toEqual(['App Dev, Claude Code, This computer, kept', 'Voice, Claude Code, rocky-box, kept'])
     expect(sentenceProblems(textsOf(container))).toEqual([])
     delete (window as any).electronAPI
   })
 
-  it('each chip is the mockup\'s: the harness logo, the session\'s name, the machine\'s own name (never the config\'s), the kept mark; a kept one lit in its own colour; two abreast at 540 px', async () => {
+  it('each chip is the mockup\'s: the harness logo, the session\'s name, the machine\'s own name (never the config\'s), a tick when kept; one look for both, nothing lit; two abreast at 540 px', async () => {
     render('close')
     await act(async () => { await Promise.resolve() })
     const [local, remote] = chipsOf()
     expect(local.querySelector('[data-testid="keep-running-chip-name"]')?.textContent).toBe('App Dev')
-    expect(local.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('Local')
+    expect(local.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('This computer')
     expect(remote.querySelector('[data-testid="keep-running-chip-name"]')?.textContent).toBe('Voice')
     expect(remote.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('rocky-box')
     expect(container.textContent).not.toContain('Voice Harness')
@@ -475,11 +475,22 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(remote.querySelector('[data-harness="claude"] [data-testid="provider-mark-claude"]')).not.toBeNull()
     expect(remote.querySelector('[data-harness="claude"]')?.getAttribute('aria-label')).toBe('Claude Code')
     expect(remote.textContent).not.toContain('Claude Code')
-    // Kept: the mark, lit in the session's own colour; the other is off.
-    expect(remote.querySelector('[data-testid="keep-running-chip-kept"]')).not.toBeNull()
+    // Kept: the tick. Nothing is lit: both chips have the one look, which differs only in the place at its end and in the session's own edge colour.
+    const mark = remote.querySelector('[data-testid="keep-running-chip-kept"]') as HTMLElement
+    expect(mark).not.toBeNull()
+    expect(mark.getAttribute('data-mark')).toBe('tick')
+    expect(mark.querySelector('svg path')?.getAttribute('d')).toBe('M3.2 8.6l3 3 6.4-7.2')
     expect(local.querySelector('[data-testid="keep-running-chip-kept"]')).toBeNull()
-    expect(remote.hasAttribute('data-lit')).toBe(true)
-    expect(local.hasAttribute('data-lit')).toBe(false)
+    expect(remote.hasAttribute('data-lit')).toBe(false)
+    expect(remote.className).toBe('sc-chip')
+    expect(local.className).toBe('sc-chip sc-chip--bare')
+    for (const chip of [local, remote]) {
+      expect(chip.style.border, 'no look of its own').toBe('')
+      expect(chip.style.background).toBe('')
+      expect(chip.style.boxShadow).toBe('')
+      expect((chip.querySelector('[data-testid="keep-running-chip-name"]') as HTMLElement).style.color).toBe('var(--text-primary)')
+      expect((chip.querySelector('[data-testid="keep-running-chip-machine"]') as HTMLElement).style.color).toBe('var(--text-secondary)')
+    }
     expect(remote.style.getPropertyValue('--own')).not.toBe('')
     expect(remote.style.getPropertyValue('--own')).not.toBe(local.style.getPropertyValue('--own'))
     // The kept capsule is the mockup's green.
@@ -487,9 +498,15 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     // Two abreast in a 540 px dialog.
     expect(container.querySelector('[data-testid="keep-running-chips"]')?.className).toMatch(/\bgrid-cols-2\b/)
     expect(container.querySelector('[role="dialog"]')?.className).toMatch(/w-\[540px\]/)
-    // Under Close all every light goes off.
+    // Under Close all the tick fades.
+    expect(mark.style.opacity).toBe('')
     act(() => { (container.querySelector('[data-testid="close-dialog-discard"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(chipsOf().some((c) => c.hasAttribute('data-lit'))).toBe(false)
+    expect((remote.querySelector('[data-testid="keep-running-chip-kept"]') as HTMLElement).style.opacity).toBe('0.28')
+    // The chip's look, and the place's, are the stylesheet's alone: one rule each, with no glow and no light in it.
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const rules = css.slice(css.indexOf('.sc-chip {'), css.indexOf('.rs-tray {'))
+    expect(rules).toContain('.sc-chip--bare { padding-right: 31px; }')
+    expect(rules).not.toMatch(/radial-gradient|box-shadow: 0|data-lit/)
     expect(sentenceProblems(textsOf(container))).toEqual([])
   })
 
@@ -505,7 +522,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(ssh.querySelector('[data-testid="keep-running-chip-machine"]')?.textContent).toBe('lab.example')
     expect(shell.querySelector('[data-harness="terminal"]')?.getAttribute('aria-label')).toBe('Terminal')
     expect(shell.querySelector('[data-testid="harness-mark-terminal"]')).not.toBeNull()
-    expect(shell.getAttribute('aria-label')).toBe('Shell, Terminal, Local')
+    expect(shell.getAttribute('aria-label')).toBe('Shell, Terminal, This computer')
   })
 
   it('many tabs: counts by harness (its logo and a number) and by machine', async () => {
@@ -518,7 +535,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     await act(async () => { await Promise.resolve() })
     expect(chipsOf()).toHaveLength(0)
     const items = [...container.querySelectorAll('[data-testid="keep-running-counts"] > [role="listitem"]')] as HTMLElement[]
-    expect(items.map((c) => c.querySelector('[role="img"]')?.getAttribute('aria-label') ?? c.getAttribute('title'))).toEqual([`Claude Code, ${CHIPS_MAX + 3}`, 'Terminal, 1', `Local, ${CHIPS_MAX + 3}`, 'rocky-box, 1'])
+    expect(items.map((c) => c.querySelector('[role="img"]')?.getAttribute('aria-label') ?? c.getAttribute('title'))).toEqual([`Claude Code, ${CHIPS_MAX + 3}`, 'Terminal, 1', `This computer, ${CHIPS_MAX + 3}`, 'rocky-box, 1'])
     // A harness count is its logo and a number, no word.
     expect(items[0].textContent).toBe(`${CHIPS_MAX + 3}`)
     expect(items[0].querySelector('[data-testid="provider-mark-claude"]')).not.toBeNull()

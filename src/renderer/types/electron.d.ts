@@ -909,6 +909,8 @@ export interface ElectronAPI {
     load: () => Promise<SessionState | null>
     clear: () => Promise<boolean>
     hasSaved: () => Promise<boolean>
+    /** 2.1.3-beta.43 (#825): whether each saved session its machine keeps is still held (shared/offer-standing.ts reads the answer). */
+    offerStanding: () => Promise<unknown>
     gracefulExit: () => Promise<boolean>
   }
   insights: {

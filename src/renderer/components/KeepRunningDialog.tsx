@@ -1,28 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, useDialogEscape, WINDOW_CLOSE_Z } from './ui/Dialog'
-import { ProviderMark } from './sidebar/Badges'
-import { TerminalMark } from './TerminalMark'
 import { useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useActiveStore } from '../stores/activeStore'
-import { useCloseTellStore } from '../stores/closeTellStore'
 import { readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
-import { NO_WATCH, canTell, isWorking, rowChip, stepWatch, type RowWatch, type Signs } from '../lib/closeRows'
-import { CLOSE_TELL_WORDS, RESTART_WORDS } from '../lib/restartControl'
-import { submitTell } from '../lib/submitTell'
-import { waitingName } from '../lib/commandBroadcast'
-import { TOAST_WORDS, waitingFor } from '../lib/tab-toast-words'
+import { NO_WATCH, canTell, isWorking, stepWatch, type RowWatch, type Signs } from '../lib/closeRows'
 import { goToSession } from '../lib/goToSession'
-import { MACHINE_ACTIONS } from '../../shared/machine-reason-words'
-import { tabRunStamp } from './TabToast'
-import { getResolvedTheme } from '../hooks/useThemeController'
 import type { HostMachineRef } from '../utils/hostAccounts'
 import { sshKeepsRunning, updateKeepQuestion } from '../utils/closeDialogText'
 import { NOTHING_KEPT, updateKeepCountsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
-import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
-import { TAB_WHERE_WORDS, harnessName, tabHarness, tabMachine, type ChipHarness, type WhereTab } from '../utils/tabWhere'
+import { TAB_WHERE_WORDS, tabHarness, type WhereTab } from '../utils/tabWhere'
+import { CHIP_WORDS, HarnessPill, SessionChip, SessionTray, ChipGrid, SummaryCapsule, chipMachine, harnessKey, readTheme, useChipMachines } from './SessionChips'
+import { SessionRow } from './CloseSessionRow'
 
 /**
  * 2.1.3-beta.32 (lane L15; the dialog uplift; the
@@ -32,9 +22,9 @@ import { TAB_WHERE_WORDS, harnessName, tabHarness, tabMachine, type ChipHarness,
  * version on its right), one capsule of how many run and how many are kept,
  * the sessions as chips two abreast in a tray (each a card cut down to its
  * harness logo, its session's name and its machine's own name; a kept one
- * lit in the session's own colour, with the kept mark), counts by harness
- * and by machine where there are many, and Close all (apart, on the left),
- * Cancel and Keep running (focused). Under Close all every light goes off.
+ * ticked at its end: components/SessionChips.tsx), counts by harness and by
+ * machine where there are many, and Close all (apart, on the left), Cancel
+ * and Keep running (focused). Under Close all every tick fades.
  *
  * QWARN40 (the owner's decision of 18 Dec 2026: "Users should be ending their
  * own sessions gracefully ... We should detect its running and warn the user
@@ -63,8 +53,9 @@ export type KeepRunningTab = WhereTab
 
 /** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
  *  the approved mockup's .btn, with its hover), so it is a plain button and
- *  not a DialogButton, whose variants write their own colours inline. */
-function KeepRunningButton({ testId, className = '', ...rest }: React.ComponentPropsWithRef<'button'> & { testId: string }) {
+ *  not a DialogButton, whose variants write their own colours inline. The
+ *  Resume sessions window's buttons are these. */
+export function KeepRunningButton({ testId, className = '', ...rest }: React.ComponentPropsWithRef<'button'> & { testId: string }) {
   return <button type="button" className={`kr-btn inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs ${className}`} data-testid={testId} {...rest} />
 }
 
@@ -72,11 +63,11 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
   update: 'Update and restart',
   close: 'Close the app',
   running: 'running',
-  kept: 'kept',
+  kept: CHIP_WORDS.kept,
   closeAll: 'Close all',
   cancel: 'Cancel',
   keepRunning: 'Keep running',
-  local: TAB_WHERE_WORDS.local,
+  local: CHIP_WORDS.thisComputer,
   terminal: TAB_WHERE_WORDS.terminal,
   sessions: 'Sessions',
   version: 'Version',
@@ -84,11 +75,6 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
 
 /** More chips than this: counts by harness and by machine instead. */
 export const CHIPS_MAX = 8
-
-/** A tab's session name: the one the user gave it, else its config's. */
-export function tabName(t: KeepRunningTab): string {
-  return t.customName?.trim() || t.label?.trim() || ''
-}
 
 /** How many of `tabs` an update now keeps running here (main's answer, as
  *  Save sessions read it); a quit keeps none here. Null while asked. */
@@ -176,131 +162,6 @@ function useRowWatch(tabs: ReadonlyArray<KeepRunningTab>, keptByBoth: ReadonlySe
  *  waits for main's answer to which sessions it keeps). Later than that the keyboard is the user's. */
 const OPEN_WINDOW_MS = 1500
 
-export function TickMark(): React.ReactElement {
-  return (
-    <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
-      <path d="M3.2 8.6l3 3 6.4-7.2" />
-    </svg>
-  )
-}
-
-/** A session the close would end that works or holds background tasks: its name and machine, its state chip, and
- *  Tell session and Go to tab. Tell types the closing heads-up into the session and does nothing else. `kept`: Keep
- *  running keeps it (an update's held session, which Close all ends): said in its title and label and drawn as the kept
- *  chip's mark, with no word of its own. `quiet`: Close all is pointed at or has the keyboard, so the mark fades as the
- *  chip's does (0.28 opacity): Close all ends the session. */
-function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, autoFocusTell, onGoTo }: {
-  tab: KeepRunningTab
-  machine: string
-  kept: boolean
-  quiet: boolean
-  sign: SessionSign | undefined
-  theme: 'dark' | 'light'
-  tellRef?: React.Ref<HTMLButtonElement>
-  autoFocusTell: boolean
-  onGoTo: () => void
-}): React.ReactElement {
-  const harness = tabHarness(tab)
-  const name = tabName(tab)
-  const own = ownColour(tab, theme)
-  const chip = rowChip(sign)
-  const stamp = useSessionStore((s) => tabRunStamp(s.sessions.find((x) => x.id === tab.id)))
-  const told = useCloseTellStore((s) => s.told[tab.id] === stamp)
-  /** The row's words after a note that did not go. */
-  const [notTold, setNotTold] = useState<string | null>(null)
-  // #853: the heads-up waits for a turn to end. A dialog that is cancelled or
-  // closes takes it back.
-  const [waiting, setWaiting] = useState<string | null>(null)
-  const takeBack = useRef<(() => void) | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const live = useRef(true)
-  useEffect(() => {
-    live.current = true
-    return () => { live.current = false; if (timer.current) clearTimeout(timer.current); takeBack.current?.(); takeBack.current = null }
-  }, [])
-  const tell = (): void => {
-    // One that waits is not typed again.
-    if (takeBack.current) return
-    const at = stamp
-    void submitTell(tab.id, CLOSE_TELL_WORDS, undefined, (drop) => {
-      if (!live.current) return drop()
-      takeBack.current = drop
-      setNotTold(null)
-      setWaiting(waitingFor(waitingName(useSessionStore.getState().sessions, [tab.id])))
-    }).then((went) => {
-      takeBack.current = null
-      if (live.current) setWaiting(null)
-      if (went === true) {
-        useCloseTellStore.getState().setTold(tab.id, at)
-        if (live.current) setNotTold(null)
-        return
-      }
-      if (!live.current) return
-      setNotTold(went ? TOAST_WORDS.mayBeSent : RESTART_WORDS.notTold)
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => { timer.current = null; if (live.current) setNotTold(null) }, 5000)
-    })
-  }
-  const where = [harnessName(harness), machine, ...(kept ? [KEEP_RUNNING_WORDS.kept] : [])].join(', ')
-  return (
-    <div
-      role="listitem"
-      title={name ? `${name}, ${where}` : where}
-      aria-label={name ? `${name}, ${where}, ${chip.text}` : `${where}, ${chip.text}`}
-      data-testid="keep-running-row"
-      data-session-id={tab.id}
-      className="relative flex items-center min-w-0 overflow-hidden"
-      style={{
-        ['--own' as string]: own,
-        gap: 8,
-        height: 34,
-        padding: '0 5px 0 11px',
-        borderRadius: 7,
-        border: '1px solid color-mix(in srgb, var(--own) 42%, var(--border-strong))',
-        background: 'linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, radial-gradient(ellipse 52% 135% at 0% 50%, color-mix(in srgb, var(--own) 23%, transparent) 0%, color-mix(in srgb, var(--own) 10%, transparent) 46%, transparent 100%) no-repeat, color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised))',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,.04), 0 6px 12px -8px rgba(0,0,0,.6)',
-      }}
-    >
-      <HarnessPill harness={harness} />
-      {/* Round 2 (the check's MINOR 3): the name keeps 96 px while the machine can give way (its shrink weighs 1000
-          times the name's), then shrinks below it; the parts after it never shrink, so Go to tab stays whole in the
-          widest row (Not told, idle + N background tasks, Tell session, an SSH machine's name, a scroll bar, and at an
-          update the kept mark's 16 px and its gap). The row's title (the name first) and label say the name and
-          machine whole. */}
-      <span className="truncate text-xs font-semibold" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
-      <span className="truncate text-[10.5px]" style={{ flexGrow: 0, flexShrink: 1000, flexBasis: 'auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
-      {kept && (
-        <span role="img" aria-label={KEEP_RUNNING_WORDS.kept} className="shrink-0 grid place-items-center rounded-full" style={{ width: 16, height: 16, color: 'var(--status-success)', background: 'color-mix(in srgb, var(--status-success) 15%, transparent)', opacity: quiet ? 0.28 : 1 }} data-testid="keep-running-row-kept">
-          <LinkMark />
-        </span>
-      )}
-      <span className="restart-chip shrink-0" data-kind="state" {...(chip.working ? { 'data-tone': 'working' } : {})} data-testid="keep-running-row-state">{chip.text}</span>
-      {waiting && (
-        <span className="inline-flex items-center shrink-0 text-[10.5px] font-semibold" style={{ color: 'var(--text-secondary)' }} data-testid="keep-running-row-waiting">{waiting}</span>
-      )}
-      {!waiting && (told || notTold) && (
-        <span
-          className="inline-flex items-center shrink-0 text-[10.5px] font-semibold"
-          style={{ gap: 3, color: notTold ? 'var(--status-danger)' : 'var(--brand)' }}
-          {...(notTold ? { 'data-bad': '' } : {})}
-          data-testid="keep-running-row-told"
-        >
-          {!notTold && <TickMark />}
-          {notTold ?? RESTART_WORDS.told}
-        </span>
-      )}
-      {canTell(sign) && (
-        <button ref={tellRef} type="button" autoFocus={autoFocusTell} className="restart-btn shrink-0" style={{ height: 24, padding: '0 9px', fontSize: 11.5 }} onClick={tell} data-testid="keep-running-row-tell">
-          {told ? RESTART_WORDS.tellAgain : RESTART_WORDS.tell}
-        </button>
-      )}
-      <button type="button" className="kr-btn kr-btn--quiet shrink-0 whitespace-nowrap" style={{ height: 24, minWidth: 0, padding: '0 9px', fontSize: 11.5 }} onClick={onGoTo} data-testid="keep-running-row-goto">
-        {MACHINE_ACTIONS.goToTab}
-      </button>
-    </div>
-  )
-}
-
 function counted<T>(items: T[], key: (t: T) => string): Array<[T, number]> {
   const m = new Map<string, [T, number]>()
   for (const t of items) {
@@ -311,92 +172,6 @@ function counted<T>(items: T[], key: (t: T) => string): Array<[T, number]> {
   return [...m.values()]
 }
 
-const harnessKey = (h: ChipHarness): string => (h.kind === 'terminal' ? 'terminal' : h.provider)
-
-/** The session's own colour (its identity key, else its legacy colour), the
- *  light a kept chip is lit in. */
-export function ownColour(t: KeepRunningTab, theme: 'dark' | 'light'): string {
-  return resolveIdentityColor(t.identityColorKey ?? bucketLegacyColorToKey(t.color ?? ''), theme)
-}
-
-export function readTheme(): 'dark' | 'light' {
-  try { return getResolvedTheme() } catch { return 'dark' }
-}
-
-/** The kept mark: the link, the mockup's #i-link. */
-function LinkMark({ size = 9 }: { size?: number }): React.ReactElement {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flexShrink: 0 }}>
-      <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-      </g>
-    </svg>
-  )
-}
-
-/** The flat dark harness pill with its logo in the harness's own colour
- *  (Services R1: no tile, no gradient); `n`: a count beside it. */
-export function HarnessPill({ harness, n, quiet = false }: { harness: ChipHarness; n?: number; quiet?: boolean }): React.ReactElement {
-  const name = harnessName(harness)
-  const label = n === undefined ? name : `${name}, ${n}`
-  const tall = n !== undefined
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className="inline-flex items-center shrink-0 rounded-full [&>span]:!bg-transparent"
-      style={{ height: tall ? 24 : 18, padding: tall ? '0 12px 0 5px' : '0 2px', gap: 2, background: 'var(--v7-pill-dark, color-mix(in srgb, var(--surface-sunken) 86%, var(--surface-panel)))', opacity: quiet ? 0.54 : 1, transition: 'opacity 300ms cubic-bezier(0.2, 0, 0, 1)' }}
-      data-harness={harnessKey(harness)}
-    >
-      {harness.kind === 'terminal' ? <TerminalMark size={tall ? 18 : 16} /> : <ProviderMark providerId={harness.provider} size={tall ? 18 : 16} />}
-      {tall && <b className="text-xs font-bold tabular-nums" style={{ color: 'var(--text-primary)' }}>{n}</b>}
-    </span>
-  )
-}
-
-/** One session: a card cut down to its harness, its name and its machine. */
-function SessionChip({ tab, machine, kept, quiet, theme }: { tab: KeepRunningTab; machine: string; kept: boolean; quiet: boolean; theme: 'dark' | 'light' }): React.ReactElement {
-  const harness = tabHarness(tab)
-  const name = tabName(tab)
-  const lit = kept && !quiet
-  const where = [harnessName(harness), machine, ...(kept ? [KEEP_RUNNING_WORDS.kept] : [])].join(', ')
-  const own = ownColour(tab, theme)
-  return (
-    <span
-      role="listitem"
-      title={where}
-      aria-label={name ? `${name}, ${where}` : where}
-      data-testid="keep-running-chip"
-      data-kept={kept ? '' : undefined}
-      data-lit={lit ? '' : undefined}
-      className="relative flex items-center min-w-0"
-      style={{
-        ['--own' as string]: own,
-        gap: 8,
-        height: 30,
-        padding: kept ? '0 7px 0 11px' : '0 31px 0 11px',
-        borderRadius: 7,
-        border: `1px solid ${lit ? 'color-mix(in srgb, var(--own) 42%, var(--border-strong))' : 'color-mix(in srgb, var(--border-strong) 34%, var(--surface-panel))'}`,
-        background: lit
-          ? 'linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, radial-gradient(ellipse 52% 135% at 0% 50%, color-mix(in srgb, var(--own) 23%, transparent) 0%, color-mix(in srgb, var(--own) 10%, transparent) 46%, transparent 100%) no-repeat, color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised))'
-          : 'linear-gradient(90deg, color-mix(in srgb, var(--own) 34%, transparent) 0, color-mix(in srgb, var(--own) 34%, transparent) 2.5px, transparent 3.5px) no-repeat, color-mix(in srgb, var(--surface-raised) 40%, var(--surface-panel))',
-        boxShadow: lit ? 'inset 0 1px 0 rgba(255,255,255,.04), 0 6px 12px -8px rgba(0,0,0,.6)' : undefined,
-        transition: 'border-color 300ms cubic-bezier(0.2, 0, 0, 1), background 300ms cubic-bezier(0.2, 0, 0, 1)',
-      }}
-    >
-      <HarnessPill harness={harness} quiet={!lit} />
-      <span className="flex-1 min-w-0 truncate text-xs font-semibold" style={{ lineHeight: '18px', color: lit ? 'var(--text-primary)' : 'color-mix(in srgb, var(--text-primary) 48%, var(--text-muted))' }} data-testid="keep-running-chip-name">{name}</span>
-      <span className="shrink-0 truncate text-[10.5px]" style={{ maxWidth: 92, color: lit ? 'var(--text-secondary)' : 'color-mix(in srgb, var(--text-muted) 80%, var(--surface-panel))' }} data-testid="keep-running-chip-machine">{machine}</span>
-      {kept && (
-        <span role="img" aria-label={KEEP_RUNNING_WORDS.kept} className="shrink-0 grid place-items-center rounded-full" style={{ width: 16, height: 16, color: 'var(--status-success)', background: 'color-mix(in srgb, var(--status-success) 15%, transparent)', opacity: lit ? 1 : 0.28 }} data-testid="keep-running-chip-kept">
-          <LinkMark />
-        </span>
-      )}
-    </span>
-  )
-}
 
 interface KeepRunningDialogProps {
   mode: 'close' | 'update'
@@ -417,11 +192,8 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   const here = useKeptHere(mode, open)
   const [version, setVersion] = useState<string | null>(null)
   const [closingAll, setClosingAll] = useState(false)
-  // The machines' own names, as every surface reads them (hostAccountsStore).
-  const machines = useHostAccountsStore((s) => s.machines)
-  useEffect(() => {
-    if (open.some((t) => t.sessionType === 'ssh')) void useHostAccountsStore.getState().load()
-  }, [open])
+  // The machines' own names, as every surface reads them.
+  const machines = useChipMachines(open)
   useEffect(() => {
     if (mode !== 'update') return
     let live = true
@@ -457,7 +229,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
     handledOpening.current = true
     if (Date.now() - openedAt.current <= OPEN_WINDOW_MS && document.activeElement === keepRef.current) firstTell.current?.focus()
   }, [rowTabs.length])
-  const machineOf = (t: KeepRunningTab): string => tabMachine(t, machines as readonly HostMachineRef[])
+  const machineOf = (t: KeepRunningTab): string => chipMachine(t, machines as readonly HostMachineRef[])
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
@@ -471,15 +243,14 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
           ) : undefined}
         />
         <DialogBody className="!pt-0">
-          <div className="inline-flex items-stretch rounded-full overflow-hidden whitespace-nowrap" style={{ height: 18, gap: 1, fontSize: 10, fontWeight: 600, letterSpacing: '.01em', fontVariantNumeric: 'tabular-nums' }} data-testid="keep-running-summary">
-            <span className="inline-flex items-center" style={{ gap: 4, padding: '0 9px', color: 'var(--text-secondary)', background: 'color-mix(in srgb, var(--text-primary) 8%, transparent)' }}><b style={{ color: 'var(--text-primary)', fontWeight: 700 }}>{open.length}</b> {KEEP_RUNNING_WORDS.running}</span>
-            {keptN !== null && keptN > 0 && (
-              <span className="inline-flex items-center" style={{ gap: 4, padding: '0 9px 0 8px', color: 'var(--status-success)', background: 'color-mix(in srgb, var(--status-success) 14%, transparent)' }} data-testid="keep-running-kept">
-                <LinkMark /><b style={{ fontWeight: 700 }}>{keptN}</b> {KEEP_RUNNING_WORDS.kept}
-              </span>
-            )}
-          </div>
-          <div className="mt-[11px] rounded-[10px]" style={{ padding: 4, border: '1px solid color-mix(in srgb, var(--border-strong) 72%, var(--surface-panel))', background: 'color-mix(in srgb, var(--surface-panel) 64%, var(--surface-raised))', boxShadow: 'inset 0 1px 2px rgba(0,0,0,.22)' }} data-testid="keep-running-tray">
+          <SummaryCapsule
+            testId="keep-running-summary"
+            parts={[
+              { count: open.length, word: KEEP_RUNNING_WORDS.running },
+              ...(keptN !== null && keptN > 0 ? [{ count: keptN, word: KEEP_RUNNING_WORDS.kept, kept: true, testId: 'keep-running-kept' }] : []),
+            ]}
+          />
+          <SessionTray testId="keep-running-tray">
             {rowTabs.length > 0 && (
               <div role="list" aria-label={KEEP_RUNNING_WORDS.sessions} className="flex flex-col" style={{ gap: 3, maxHeight: 4 * 34 + 3 * 3, overflowY: 'auto', marginBottom: chipTabs.length > 0 || many ? 3 : 0 }} data-testid="keep-running-rows">
                 {rowTabs.map((t, i) => (
@@ -512,11 +283,11 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
                 ))}
               </div>
             ) : chipTabs.length > 0 && (
-              <div role="list" aria-label={KEEP_RUNNING_WORDS.sessions} className="grid grid-cols-2" style={{ gap: 3 }} data-testid="keep-running-chips">
+              <ChipGrid testId="keep-running-chips" label={KEEP_RUNNING_WORDS.sessions}>
                 {chipTabs.map((t) => <SessionChip key={t.id} tab={t} machine={machineOf(t)} kept={kept.has(t.id)} quiet={closingAll} theme={theme} />)}
-              </div>
+              </ChipGrid>
             )}
-          </div>
+          </SessionTray>
         </DialogBody>
         {/* 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32,
             finding 22; the approved "Notices and dialogs" mockup v1, its .btn

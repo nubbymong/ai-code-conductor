@@ -2753,7 +2753,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(sessions).not.toMatch(/sign-in or install tab/)
     // Fix round 4: an update made with the resume prompt unanswered saves the
     // tabs it offers unmarked, so the next start asks.
-    expect(sessions).toContain('A quit, a crash, or the same version starting again still asks with the resume prompt. So does the start after an update made while the resume prompt was still unanswered: the tabs that prompt offered are saved with the rest, and nobody has said whether to open them.')
+    expect(sessions).toContain('A quit, a crash, or the same version starting again still asks with the Resume sessions window. So does the start after an update made while that window was still unanswered: the sessions it offered are saved with the rest, and nobody has said whether to open them.')
     // Fix round 5: the mark is written by the version updated FROM, and
     // 2.1.3-beta.27 and earlier write none, so the first update onto this
     // build still asks once. Every surface that says an update asks nothing
@@ -2765,9 +2765,9 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(sessions).toContain('each session carries on as it was, on the account it was on.')
     expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
     expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each kept session waits for its tab however long those pages stay open.')
-    expect(body('machines')).toContain('If the new version asks with the resume prompt instead (an update made while the resume prompt was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
+    expect(body('machines')).toContain('If the new version asks with the Resume sessions window instead (an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
-    expect(line).toContain('the new version reopens your tabs with nothing asked (no resume prompt, no account picker)')
+    expect(line).toContain('the new version reopens your tabs with nothing asked (no Resume sessions window, no account picker)')
     // The wording the review replaced is gone from every surface.
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     const surfaces = [

@@ -427,6 +427,16 @@ body {
   -webkit-app-region: initial;
 }
 
+/* The Resume sessions window covers the app too, and has no bar of its own:
+   like the Close dialog, its twin, it leaves the title bar behind it to drag
+   the window by. App marks the app behind it (data-drag-stays). */
+[inert][data-drag-stays] .titlebar-drag {
+  -webkit-app-region: drag;
+}
+[inert][data-drag-stays] .titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
 /* Selection */
 ::selection {
   background: color-mix(in srgb, var(--color-blue) 30%, transparent);
@@ -1921,6 +1931,22 @@ button.grp-tw:hover { color: var(--text-primary); }
 .rs-cover .wt-light { animation-delay: var(--wt-phase, 0ms); }
 .rs-cover .wt.rs-rest .wt-light { animation: none; opacity: 0; }
 .rs-under { grid-row: 3; align-self: start; margin-top: 45px; display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; }
+/* The one chip (#825, components/SessionChips.tsx): the session's own colour as a 2.5 px edge on a quiet ground, on the Close dialog, the restoring cover and
+   the Resume window alike. Nothing is lit in any state: a tick alone says kept, back or chosen. */
+.sc-chip { position: relative; display: flex; align-items: center; min-width: 0; gap: 8px; height: 30px; padding: 0 7px 0 11px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--surface-panel)); background: linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, color-mix(in srgb, var(--surface-raised) 40%, var(--surface-panel)); }
+/* No mark at its end (it closes with the app): the place is kept, so names and machines stay in line. */
+.sc-chip--bare { padding-right: 31px; }
+/* The 16 px place at its end. */
+.sc-mark { display: grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; border-radius: 999px; color: transparent; background: transparent; transition: color 200ms linear, background-color 200ms linear, box-shadow 200ms linear, opacity 300ms cubic-bezier(0.2, 0, 0, 1); }
+.sc-mark[data-mark='tick'] { color: var(--status-success); background: color-mix(in srgb, var(--status-success) 15%, transparent); }
+.sc-mark[data-mark='outline'] { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text-muted) 80%, transparent); }
+/* The Resume sessions window: a chip that is a button, its group's word, and what its machine said beside its name (a word, never a colour on the chip). */
+button.sc-chip { width: 100%; margin: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+button.sc-chip:hover { background: linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, color-mix(in srgb, var(--surface-raised) 78%, var(--surface-panel)); }
+button.sc-chip:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; }
+.sc-group-word { padding: 2px 8px 3px; font-size: 10px; line-height: 14px; font-weight: 600; letter-spacing: .01em; color: var(--text-secondary); }
+.sc-state { flex: none; margin-left: -2px; font-size: 10.5px; line-height: 16px; white-space: nowrap; color: var(--text-muted); }
+.sc-state--warn { font-weight: 600; color: var(--status-warning); }
 .rs-tray { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; }
 .rs-tray[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
 .rs-tray[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -2856,6 +2882,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .kr-btn--quiet { color: var(--text-muted); border-color: var(--card-line); background-color: transparent; box-shadow: none; }
 .kr-btn--quiet:hover { color: var(--text-secondary); background-color: color-mix(in srgb, var(--text-primary) 5%, var(--surface-raised)); }
 .kr-btn[data-danger] { color: var(--status-danger); border-color: color-mix(in srgb, var(--status-danger) 44%, var(--surface-raised)); background-color: color-mix(in srgb, var(--status-danger) 14%, var(--surface-raised)); }
+.kr-btn:disabled { opacity: .4; cursor: not-allowed; }
 .kr-btn[data-danger]:hover { background-color: color-mix(in srgb, var(--status-danger) 23%, var(--surface-raised)); }
 
 /* 2.1.3-beta.34 (lane ND; the approved "Notices and dialogs" mockup v1, its

@@ -18,7 +18,9 @@
  *            is updated (one update serves them all, so they are begun then); when it does not answer
  *            (10 s, or it says it was not reached) that tab and every other tab of it are kept at once, none of the others begun. A tab whose
  *            machine has answered but that has printed nothing yet lets the machine's other tabs go, and says Not ready if its time runs out.
- *            At the cover's end a tab says No answer only when its machine was asked and has answered nothing, and Not ready otherwise.
+ *            At the cover's end a tab says No answer only when its machine was asked and has answered nothing, and Not ready otherwise. A machine
+ *            already known not to answer (`silent`, 2.1.3-beta.43: the Resume sessions window heard it) is not asked: its tabs are kept at once, and the
+ *            cover is drawn so their word is read.
  *   ASKS     a session whose first click would ask the user something (an account to choose, a sign-in to confirm) is kept and its start is not
  *            begun: it starts at the user's click, as today. A dialog a started tab opens is read the same way.
  *   COVER    not drawn for the first 300 ms (a run that ends before is never drawn); late after 5 s with nothing back; held whole 0.5 s after the end
@@ -134,6 +136,8 @@ export interface RunInput {
   ids: readonly string[]
   /** The tab that was in front (the one on screen). It need not be one of `ids`: a tab already back then only gives its size. */
   front: string | null
+  /** Tabs whose machine is already known not to answer. */
+  silent?: readonly string[]
 }
 
 export interface RunEnd {
@@ -263,6 +267,7 @@ class Active {
   private working = false
   /** This run's cover time, from the count it began with. */
   private readonly coverMs: number
+  private readonly silent: ReadonlySet<string>
 
   constructor(private readonly deps: RunDeps, input: RunInput, private readonly hooks: Hooks) {
     const seen = new Set<string>()
@@ -270,15 +275,23 @@ class Active {
     this.front = input.front
     this.recs = ids.map((id) => ({ id, state: 'waiting' as ChipState, word: null, startedAt: null, machine: deps.machineOf(id), answered: false, updating: false }))
     this.coverMs = coverMsFor(this.recs.length)
+    this.silent = new Set(input.silent ?? [])
   }
 
   start(): void {
     const { deps } = this
     this.t0 = deps.now()
     this.lastTick = this.t0
+    for (const r of this.recs) if (this.silent.has(r.id) && r.machine !== null) this.machines.set(r.machine, { state: 'silent', by: r.id })
+    for (const r of this.recs) {
+      if (r.machine === null || this.machines.get(r.machine)?.state !== 'silent') continue
+      r.state = 'kept'
+      r.word = KEPT_WORDS.noAnswer
+      this.drawn = true
+    }
     // The tab in front starts by itself (it is the one on screen): it is under way from the first moment, and the first tab its machine is asked of.
     const front = this.recs.find((r) => r.id === this.front)
-    if (front) {
+    if (front && front.state === 'waiting') {
       front.state = 'starting'
       front.startedAt = this.t0
       if (front.machine !== null) this.machines.set(front.machine, { state: 'asking', by: front.id })

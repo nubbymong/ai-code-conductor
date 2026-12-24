@@ -894,6 +894,7 @@ export interface ElectronAPI {
     load: () => Promise<unknown | null>
     clear: () => Promise<boolean>
     hasSaved: () => Promise<boolean>
+    offerStanding: () => Promise<unknown>
     gracefulExit: () => Promise<boolean>
   }
   notes: {
@@ -1774,6 +1775,7 @@ const electronAPI: ElectronAPI = {
     load: () => ipcRenderer.invoke(IPC.SESSION_LOAD),
     clear: () => ipcRenderer.invoke(IPC.SESSION_CLEAR),
     hasSaved: () => ipcRenderer.invoke(IPC.SESSION_HAS_SAVED),
+    offerStanding: () => ipcRenderer.invoke(IPC.SESSION_OFFER_STANDING),
     gracefulExit: () => ipcRenderer.invoke(IPC.SESSION_GRACEFUL_EXIT)
   },
   insights: {

@@ -14,11 +14,11 @@
 import React, { useState } from 'react'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { WaitCover } from './ui/Waiting'
-import { HarnessPill, TickMark, ownColour, readTheme, tabName } from './KeepRunningDialog'
+import { ChipBody, EndMark, chipMachine, ownColour, readTheme, tabName } from './SessionChips'
 import { useSessionStore } from '../stores/sessionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { tabHarness, tabMachine, harnessName } from '../utils/tabWhere'
+import { tabHarness, harnessName } from '../utils/tabWhere'
 import { RESTORE_LIMITS, type Chip, type RestoreView } from '../lib/restore-run'
 
 export const RESTORING_WORDS = Object.freeze({
@@ -49,7 +49,7 @@ function RestoreChip({ chip, theme }: { chip: Chip; theme: 'dark' | 'light' }): 
   if (!tab) return null
   const harness = tabHarness(tab)
   const name = tabName(tab)
-  const machine = tabMachine(tab, machines)
+  const machine = chipMachine(tab, machines)
   const kept = chip.state === 'kept'
   const back = chip.state === 'ready'
   const state = back ? 'back' : kept ? (chip.word ?? '') : 'on its way'
@@ -61,32 +61,21 @@ function RestoreChip({ chip, theme }: { chip: Chip; theme: 'dark' | 'light' }): 
       data-testid="restoring-chip"
       data-st={chip.state}
       data-tick={back ? '' : undefined}
-      className="relative flex items-center min-w-0"
-      style={{
-        ['--own' as string]: ownColour(tab, theme),
-        gap: 8,
-        height: 30,
-        padding: '0 7px 0 11px',
-        borderRadius: 7,
-        border: '1px solid color-mix(in srgb, var(--border-strong) 34%, var(--surface-panel))',
-        background: 'linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, color-mix(in srgb, var(--surface-raised) 40%, var(--surface-panel))',
-      }}
+      className="sc-chip"
+      style={{ ['--own' as string]: ownColour(tab, theme) }}
     >
-      <HarnessPill harness={harness} />
-      <span className="min-w-0 truncate text-xs font-semibold" style={{ flex: kept ? '0 1 auto' : '1 1 0', lineHeight: '18px', color: 'var(--text-primary)' }}>{name}</span>
-      <span className="truncate text-[10.5px]" style={{ flex: kept ? '1 1 0' : '0 1 auto', minWidth: kept ? 24 : undefined, maxWidth: kept ? undefined : 92, textAlign: kept ? 'right' : undefined, color: 'var(--text-secondary)' }}>{machine}</span>
-      {kept ? (
-        <span className="shrink-0 whitespace-nowrap" style={{ fontSize: 10.5, lineHeight: '16px', fontWeight: 600, color: 'var(--status-warning)' }} data-testid="restoring-chip-why">{chip.word}</span>
-      ) : (
-        // The place at the end: empty until it is back, then the green tick (the Close dialog's kept mark).
-        <span
-          className="shrink-0 grid place-items-center rounded-full"
-          style={{ width: 16, height: 16, color: back ? 'var(--status-success)' : 'transparent', background: back ? 'color-mix(in srgb, var(--status-success) 15%, transparent)' : 'transparent', transition: 'color 200ms linear, background-color 200ms linear' }}
-          aria-hidden="true"
-        >
-          <TickMark />
-        </span>
-      )}
+      <ChipBody
+        tab={tab}
+        machine={machine}
+        part="restoring-chip"
+        wide={kept}
+        end={kept ? (
+          <span className="shrink-0 whitespace-nowrap" style={{ fontSize: 10.5, lineHeight: '16px', fontWeight: 600, color: 'var(--status-warning)' }} data-testid="restoring-chip-why">{chip.word}</span>
+        ) : (
+          // The place at the end: empty until it is back, then the green tick (the Close dialog's kept mark).
+          <EndMark state={back ? 'tick' : 'empty'} aria-hidden="true" />
+        )}
+      />
     </span>
   )
 }
