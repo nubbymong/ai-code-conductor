@@ -36,12 +36,15 @@ export function ListEdges({ listRef, onOverflow }: {
   const report = useRef(onOverflow)
   report.current = onOverflow
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  // A press by pointer has moved the list at its start, so the click the browser makes of it moves nothing more.
-  const pressed = useRef(false)
+  // The chevron a pointer pressed: the press has moved the list at its start, so the click the browser makes of it moves
+  // nothing more.
+  const pressed = useRef<Way | null>(null)
   const down = useRef(false)
 
   const read = useCallback((): Edges => {
     const next = listEdges(listRef.current)
+    // A chevron that goes takes its press with it: no release and no click will reach it.
+    if (pressed.current && !next[pressed.current]) pressed.current = null
     setEdges((was) => (was.above === next.above && was.below === next.below ? was : next))
     report.current?.(next.above || next.below)
     return next
@@ -102,18 +105,18 @@ export function ListEdges({ listRef, onOverflow }: {
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return
       down.current = true
-      pressed.current = true
+      pressed.current = way
       press(way)
     },
     onPointerUp: () => { down.current = false; letGo() },
-    onPointerCancel: () => { down.current = false; pressed.current = false; letGo() },
+    onPointerCancel: () => { down.current = false; pressed.current = null; letGo() },
     onPointerLeave: () => {
       // Dragged off while held: no click follows. A touch leaves after its release, and its click still comes.
-      if (down.current) { down.current = false; pressed.current = false }
+      if (down.current) { down.current = false; pressed.current = null }
       letGo()
     },
     // With no press before it (a screen reader, a key) a click moves once.
-    onClick: () => { if (!pressed.current) move(way); pressed.current = false },
+    onClick: () => { if (!pressed.current) move(way); pressed.current = null },
   })
 
   return (
