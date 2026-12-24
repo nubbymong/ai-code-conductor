@@ -12,7 +12,8 @@ machine and sign-in folder, two machines at once, 15 minutes between runs, then
 15, 30 and 60 minutes after a run that renewed nothing, none in a session's first
 30 seconds, while the machine's answer names no account,
 while this computer's usage reads are paused, or before the session's status says
-a version from 2.1.278 on. One run at a time is the rule of one app and of one
+a version from 2.1.278 on. A tab whose connection is closed runs none: another tab
+of the same machine and sign-in folder takes its turn. One run at a time is the rule of one app and of one
 holder, not of the machine. Success is read from the copy's age, not the exit code.
 Whether a run is offered is asked of the provider package; no name is tested.
 

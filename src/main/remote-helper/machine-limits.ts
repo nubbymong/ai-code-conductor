@@ -64,6 +64,8 @@ export interface LimitsReading {
   paused?(): Promise<boolean>
   /** What the session has said of itself, read at each look. */
   facts(): LimitsSessionFacts
+  /** False once the tab's connection is closed: it runs none then, and another tab of the key does. */
+  open(): boolean
   /** One run on the tab's own connection; rejects with the holder's code (`busy`, `not-found`). */
   run(): Promise<unknown>
 }
@@ -215,10 +217,10 @@ function dueFor(st: KeyState, set: ReadonlySet<LimitsTab>, now: number): { at: n
   return due
 }
 
-/** Whether this tab's session could run one now: it has started and its status says a version that answers. (Signed out is what the
- *  machine's own answer says: no account in its limits report.) */
+/** Whether this tab's session could run one now: its connection is open, it has started and its status says a version that
+ *  answers. (Signed out is what the machine's own answer says: no account in its limits report.) */
 function canRun(t: LimitsTab): t is LimitsTab & { reading: LimitsReading } {
-  if (!t.reading || unable.has(t)) return false
+  if (!t.reading || unable.has(t) || !t.reading.open()) return false
   const f = t.reading.facts()
   return f.since !== null && f.version !== undefined && compareVersions(f.version, t.reading.minimumVersion) >= 0
 }
@@ -338,15 +340,17 @@ export function limitsTabUp(tab: LimitsTab): LimitsAsker {
 /** The asker of one tab's connection, or none: a holder that did not offer `limits`, or a provider that names no file. It reads
  *  on the machine too where the holder offered `reading` and the provider has a run for it. */
 export function limitsTabOf(o: {
-  conn: Pick<HolderConnection, 'limits' | 'readLimits'> & Partial<Pick<HolderConnection, 'reading' | 'readingRun'>>
+  conn: Pick<HolderConnection, 'limits' | 'readLimits' | 'isClosed'> & Partial<Pick<HolderConnection, 'reading' | 'readingRun'>>
   did: string
   file: string | null
   take(report: HelperLimitsReport, receivedAt: number): void
-  reading?: Omit<LimitsReading, 'machine' | 'run'>
+  reading?: Omit<LimitsReading, 'machine' | 'open' | 'run'>
 }): LimitsTab | null {
   const { conn, file } = o
   if (!conn.limits || !file) return null
-  const run = o.reading && conn.reading && conn.readingRun ? { ...o.reading, machine: o.did, run: () => conn.readingRun!() } : undefined
+  const run = o.reading && conn.reading && conn.readingRun
+    ? { ...o.reading, machine: o.did, open: () => !conn.isClosed, run: () => conn.readingRun!() }
+    : undefined
   return {
     ...(run ? { reading: run } : {}),
     key: `${o.did}|${file}`,
