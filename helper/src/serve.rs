@@ -2223,9 +2223,12 @@ impl Serve {
         // process goes, so the turn the system frees at its end is never
         // freed under a writer that could still write (`picture.rs`).
         self.turn.end_writers(Duration::from_secs(2));
-        // The limits reading, with what it started (`reading.rs`).
+        // The limits reading, with what it started (`reading.rs`): told to end
+        // before the session's program and waited for after it, so a run that
+        // takes its time to go holds the session's end no longer than that.
         self.reading.close();
         let code = self.holder().and_then(|h| h.end());
+        self.reading.wait_over();
         // The output the program gave up before its end goes out first. A
         // connection too slow for that loses the rest of it.
         let deadline = Instant::now() + transport::WRITE_TIMEOUT + Duration::from_secs(1);

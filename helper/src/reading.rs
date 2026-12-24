@@ -5,7 +5,9 @@
 //! null device, so the program renews its own saved copy of its limits. One at
 //! a time; ended at `LIMIT`, when the session or its program is over and at the
 //! holder's end, with everything it started (`run.rs`'s process bounds).
-//! Nothing of it is read, kept or sent but its exit code.
+//! Nothing of it is read, kept or sent but its exit code. At the session's end
+//! it is told to end first and waited for after the session's own program
+//! (`close`, then `wait_over`), so the two ends run side by side.
 
 use crate::frame;
 use crate::request::{self, ReadingLine};
@@ -24,7 +26,7 @@ pub const LIMIT_RELEASE: Duration = Duration::from_secs(60);
 /// And in a build with debug assertions, the one `cargo test` runs.
 pub const LIMIT_TEST: Duration = Duration::from_secs(10);
 pub const LIMIT: Duration = if cfg!(debug_assertions) { LIMIT_TEST } else { LIMIT_RELEASE };
-/// How long the holder's end waits for the run it ends: the hangup's grace and
+/// How long the holder's end waits for the run it ended: the hangup's grace and
 /// the kill's wait are within it.
 const END_WAIT: Duration = Duration::from_secs(8);
 
@@ -138,13 +140,18 @@ impl Reading {
     }
 
     /// The session is ending: no run starts again, and the one under way is
-    /// ended and waited for.
+    /// told to end. It is not waited for here (`wait_over`).
     pub fn close(&self) {
         let mut st = lock(&self.state);
         st.closed = true;
         if let Some(tx) = &st.running {
             let _ = tx.send(Event::Stop);
         }
+    }
+
+    /// Wait until no run is under way, at most `END_WAIT`.
+    pub fn wait_over(&self) {
+        let st = lock(&self.state);
         let _ = self.idle.wait_timeout_while(st, END_WAIT, |st| st.running.is_some());
     }
 }
