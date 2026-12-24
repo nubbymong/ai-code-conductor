@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "deb39f43c03317a295a59b182c42a563f0dbe4bdbbef47676bba79803b670d86",
-  "manifestHead": "71b167de5135fa30ed7ea8fa91a775a94f8f8fce",
+  "manifestPathDigest": "3b566fed03da650cd9a77341d42e521744ae8fb24d3ae22c68da2753ee9509f1",
+  "manifestHead": "205212b2d3738f088a648a017acf86bc6fb1c6c4",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -12869,6 +12869,18 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted the old SSH start path, and the one case on that branch's guard went with it; the three cases on a local PTY are kept; that nothing a closed remote tab's holder sends reaches a tab is held by tests/unit/remote-helper/pty-manager-route.test.ts (\"a close (or a Restart): output its holder sends after it never reaches the tab\"); tests/unit/pty-stale-data-generation-r9.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/account-config-link.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.43 (#862): one core rule gives a CLI its account folder on a machine by the name its package declares, held for both packages; no legacy Codex code path (WP1.68); tests/unit/remote-helper/account-config-link.test.ts",
       "note": ""
     },
     {
