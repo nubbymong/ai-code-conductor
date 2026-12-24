@@ -1598,7 +1598,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Retry by itself after a usage limit',
         title: 'Carry on after a usage limit',
-        body: 'Turn on **Session Watchdog** in Settings, General and the app waits for the limit to reset, then types a retry. It never types while a question or your own unsent text is on screen. It works for Claude Code, on a machine you added too, and for Codex on this computer or on a Linux machine.',
+        body: 'Turn on **Session Watchdog** in Settings, General and the app waits for the limit to reset, then types a retry. It never types while a question or your own unsent text is on screen. It works for Claude Code and Codex, on a machine you added too.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
