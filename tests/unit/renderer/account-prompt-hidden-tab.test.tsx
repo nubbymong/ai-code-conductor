@@ -202,6 +202,7 @@ const {
   accountPromptHiddenPollMs,
 } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { HIDDEN_OUTPUT_FLUSH_MS } = await import('../../../src/renderer/components/terminal/hiddenOutputQueue')
+const { HELD_OUTPUT_MS } = await import('../../../src/shared/held-output')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
@@ -355,9 +356,9 @@ describe('the read period of a hidden tab has a floor (L5r)', () => {
   // hidden period is the found-within bound less that interval: with no floor,
   // a flush interval of 3000 or more gives a setInterval period of 0 or less,
   // and every hidden Claude Code tab is read almost continuously.
-  it('is 2 s today: the 3 s bound less the 1 s a hidden screen can lag', () => {
-    expect(accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, HIDDEN_OUTPUT_FLUSH_MS)).toBe(2000)
-    expect(ACCOUNT_PROMPT_POLL_HIDDEN_MS).toBe(2000)
+  it('is 1.75 s today: the 3 s bound less the 1 s a hidden screen can lag and the quarter second main can hold', () => {
+    expect(accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, HIDDEN_OUTPUT_FLUSH_MS + HELD_OUTPUT_MS)).toBe(1750)
+    expect(ACCOUNT_PROMPT_POLL_HIDDEN_MS).toBe(1750)
   })
 
   it.each([2000, 2500, 3000, 3500, 10000])('stays at the period of the front tab when the flush interval is %i ms', (flush) => {
@@ -370,10 +371,10 @@ describe('the read period of a hidden tab has a floor (L5r)', () => {
     }
   })
 
-  it('the pair keeps the 3 s found-within bound: a flush interval raised past 2000 ms fails here, to be reconsidered', () => {
+  it('the pair keeps the 3 s found-within bound: a lag raised past 2000 ms fails here, to be reconsidered', () => {
     expect(ACCOUNT_PROMPT_FOUND_HIDDEN_MS).toBe(FOUND_HIDDEN_BEFORE_MS)
     expect(
-      ACCOUNT_PROMPT_POLL_HIDDEN_MS + HIDDEN_OUTPUT_FLUSH_MS,
+      ACCOUNT_PROMPT_POLL_HIDDEN_MS + HIDDEN_OUTPUT_FLUSH_MS + HELD_OUTPUT_MS,
       'the prompt on a hidden tab is no longer found within the bound: the read period is at its floor, and the screen lags by the flush interval',
     ).toBeLessThanOrEqual(ACCOUNT_PROMPT_FOUND_HIDDEN_MS)
   })
