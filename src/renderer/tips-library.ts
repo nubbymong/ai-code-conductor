@@ -704,7 +704,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Where your transcripts come from',
         title: 'Transcript indexing',
-        body: "The Transcripts page keeps a list on this computer of the conversations Claude Code and Codex already write, never uploaded. Turn off **Indexing** in Settings, General, Transcripts to stop it at once; turning it on applies to sessions started after. Delete all there removes the app's list and leaves your conversations.",
+        body: "The Transcripts page keeps a searchable copy of the text of your Claude Code and Codex conversations on this computer, never uploaded. Turn off **Indexing** in Settings, General, Transcripts to stop it at once; turning it on applies to sessions started after. Delete all there removes the app's copy, apart from what a running session has written since its tab or the app started, and leaves your conversations.",
       },
     },
   },
