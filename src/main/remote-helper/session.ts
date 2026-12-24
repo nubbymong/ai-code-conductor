@@ -250,8 +250,9 @@ const BIN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
 /** Lane MACP41 (stage 2, issue 813; the design's section 5): why a tab whose launch asks for pictures has none, when its
  *  holder offers none of `picture`, `clipboard` and `wayland`: a holder kept from before the update (a new launch always
- *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast
- *  reads "start this tab again" as "restart tab". It names no system and no mechanism: a new system needs no new words.
+ *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast's
+ *  "restart tab" comes from the row `old-holder` (shared/picture-words.ts), never from this sentence. It names no system
+ *  and no mechanism: a new system needs no new words.
  *  Stage 4: a Windows holder from before beta.30 is told the same; the words of its own branch are gone. */
 export const PICTURE_OLD_HOLDER = 'the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it'
 
@@ -2329,6 +2330,8 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
    *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
   pictureWhy: string | undefined
+  /** That reason is a holder kept from before the update: the toast's row `old-holder`. */
+  oldHolder = false
   /** The start prepare() made, for HelperPty's hold to take (once). */
   private prepared: { record: HolderRecord } | { error: Error } | undefined
   /** This tab's holder runs until it is ended, its own or one it attached to. */
@@ -2891,6 +2894,7 @@ export class RemoteDriver implements HelperPtyDriver {
       this.pictureReady = false
       this.pngOnly = false
       this.pictureWhy = undefined
+      this.oldHolder = false
       return
     }
     const clipboard = conn.hello.caps.includes(CLIPBOARD_CAP)
@@ -2903,6 +2907,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const noAsk = conn.picture && plan.first.pictures === 'clipboard' && namesHolderVariable('clipboard', plan.spec.env)
     if (noAsk) this.pictureReady = false
     this.pictureWhy = this.pictureReady ? undefined : noAsk ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER
+    this.oldHolder = !this.pictureReady && !noAsk
     if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
   }
 
@@ -4141,7 +4146,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  before, made for it, which serves a PNG only; no JPEG is sent there. */
   get pasteByPngOnly(): boolean { return this.driver.pngOnly }
   /** The holder is from before the update and takes no picture: a new start of the tab gives it one. */
-  get pasteOldHolder(): boolean { return !this.driver.pictureReady && this.driver.pictureWhy === PICTURE_OLD_HOLDER }
+  get pasteOldHolder(): boolean { return this.driver.oldHolder }
   /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
    *  otherwise. */
   get pasteNotAvailable(): string | undefined {
