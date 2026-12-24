@@ -141,3 +141,15 @@ describe('a machine that does not answer is asked again while the window stands'
     expect(offerStanding).toHaveBeenCalledTimes(2)
   })
 })
+
+// Recheck of PR 8 (NIT): the fast asking has an end, and nothing held it.
+describe('the fast asking ends', () => {
+  it('a question never done is put 120 times and no more', async () => {
+    offerStanding.mockResolvedValue({ answers: {}, done: false })
+    await draw(offer([kept]))
+    await tick(400 * OFFER_POLL_MS)
+    expect(offerStanding).toHaveBeenCalledTimes(120)
+    await tick(5 * 61_000)
+    expect(offerStanding).toHaveBeenCalledTimes(120)
+  })
+})
