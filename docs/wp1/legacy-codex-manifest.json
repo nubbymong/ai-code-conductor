@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T22:09:56.464Z",
-  "head": "6f65ca2277ceef1b14e3815f94590227f36d786b",
-  "tree": "969391d31c91e81d068adb340d77422eae345467",
+  "generatedAt": "2026-12-24T22:49:52.275Z",
+  "head": "a07b1661ff7365b4d3b0acd938984bc79990ad37",
+  "tree": "6d37cecadf696ab8c27606c294b003dc5ba792f7",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -7641,7 +7641,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 31
+      "lineCount": 32
     },
     {
       "path": "tests/unit/main/session-input-third-provider.test.ts",
@@ -11221,7 +11221,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 827,
+      "lineCount": 828,
       "truncated": true
     },
     {
