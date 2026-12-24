@@ -30,7 +30,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, noClickFaults, noticeFaults, processFaults, type DialogRead, type Release } from './helpers/update-judges'
+import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -407,10 +407,11 @@ function rollouts(realm: string): string[] {
   return out
 }
 
-/** Per rollout: the last turn's approval, sandbox, model and effort, and each user message's run name. */
-function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: string[]; said: string[] }> {
+/** Per rollout: the last turn's approval, sandbox, model and effort, how many turns, and each user message and its run name. */
+function codexWrote(realm: string): Array<Rollout & { mode: { approval?: unknown; sandbox?: unknown; model?: unknown; effort?: unknown } | null; said: string[] }> {
   return rollouts(realm).map((file) => {
-    let mode: unknown = null
+    let mode: { approval?: unknown; sandbox?: unknown; model?: unknown; effort?: unknown } | null = null
+    let turns = 0
     const runs: string[] = []
     const texts: string[] = []
     let text = ''
@@ -419,6 +420,7 @@ function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: s
       let row: { type?: string; payload?: Record<string, unknown> }
       try { row = JSON.parse(line) } catch { continue }
       const p = row.payload ?? {}
+      if (row.type === 'turn_context') turns++
       if (row.type === 'turn_context') mode = { approval: p.approval_policy, sandbox: (p.sandbox_policy as { type?: string; mode?: string } | undefined)?.type ?? (p.sandbox_policy as { mode?: string } | undefined)?.mode, model: p.model, effort: p.effort ?? p.reasoning_effort }
       // The user's words, in either of the two histories Codex writes (codex-rollout-normalizer.ts).
       const item = p.item as { type?: string; content?: Array<{ text?: string }> } | undefined
@@ -429,7 +431,7 @@ function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: s
       const run = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})/.exec(said)?.[1]
       if (run) runs.push(run)
     }
-    return { file: path.basename(file), mode, runs, said: texts }
+    return { file: path.basename(file), mode, turns, runs, said: texts }
   })
 }
 
@@ -857,7 +859,8 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
 
       /* R3, R4, R5, R6: in the tabs that were at rest. */
       const rest = CODEX_REST
-      const restBefore = codexWrote(realm).find((r) => r.runs.includes('say-before-1'))
+      // The baseline is the reading taken before the update, not one read now.
+      const restBefore = (readings.before as { codex: ReturnType<typeof codexWrote> }).codex.find((r) => r.runs.includes('say-before-1'))
       await step('R3 the conversation on the screen', next, async () => {
         await show(next, rest.id)
         // A tab the update ended is started again, and a new start can ask its first questions.
@@ -875,8 +878,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         const wrote = codexWrote(realm).find((r) => r.runs.includes('say-before-1'))
         record('R4', { pressed: takes, inConversation: sent, requests: events.filter((e) => e.run === 'say-after-1'), strip: w.strip, rows: tail(w.screens[rest.id] ?? []), mode: wrote?.mode, modeBefore: restBefore?.mode })
         if (sent !== 1) fault(`R4: the message sent from the app is in the conversation ${sent} times`)
-        const kept = (m: unknown) => { const x = (m ?? {}) as { approval?: unknown; sandbox?: unknown }; return JSON.stringify([x.approval, x.sandbox]) }
-        if (kept(wrote?.mode) !== kept(restBefore?.mode)) fault(`R6: the turn after the update has another approval or sandbox (${kept(restBefore?.mode)} then, ${kept(wrote?.mode)} now)`)
+        for (const why of restFaults(restBefore, codexWrote(realm), 'say-after-1')) fault(why)
         const stripBefore = (readings.before as { strip: WindowRead['strip'] }).strip
         if (w.strip.model !== stripBefore.model || w.strip.effort !== stripBefore.effort) fault(`R6: the model or effort shown changed (${stripBefore.model} ${stripBefore.effort} then, ${w.strip.model} ${w.strip.effort} now)`)
         if (w.strip.mode !== null && /As started|Not known/i.test(w.strip.mode)) fault(`R6: after a turn the mode still reads "${w.strip.mode}"`)

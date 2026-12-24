@@ -126,6 +126,15 @@ export function heldTurnFaults(released: Release | null, gaveUp: boolean): strin
 
 export interface Rollout { file: string; mode: { approval?: unknown; sandbox?: unknown } | null; runs: readonly string[]; turns: number }
 
-export function restFaults(_before: Rollout | undefined, _after: readonly Rollout[], _later: string): string[] {
-  return []
+/** The turn sent after the update runs with the approval and sandbox of the conversation's turn before it: the
+ *  reading taken before the update, and a later turn of the same conversation. A reading missing is not proven. */
+export function restFaults(before: Rollout | undefined, after: readonly Rollout[], later: string): string[] {
+  const read = (r: Rollout | undefined) => (r?.mode?.approval && r.mode.sandbox ? JSON.stringify([r.mode.approval, r.mode.sandbox]) : null)
+  const then = read(before)
+  if (!before || !then) return ['R6: not proven, the approval and sandbox before the update were not read']
+  const same = after.find((r) => r.file === before.file)
+  if (!same?.runs.includes(later)) return ['R6: the message sent after the update is not in the conversation it was before']
+  const now = same.turns > before.turns ? read(same) : null
+  if (!now) return ['R6: not proven, the turn after the update wrote no approval and sandbox of its own']
+  return now === then ? [] : [`R6: the turn after the update has another approval or sandbox (${then} then, ${now} now)`]
 }
