@@ -1189,3 +1189,186 @@ describe('usage index: watching on demand (TK1)', () => {
     expect((h.sup.getDiagnosticsSnapshot().services[0] as { onDemand?: boolean }).onDemand).toBe(true)
   })
 })
+
+// TKST43: a long step of making the store smaller (the switch, the VACUUM)
+// answers nothing while it runs. The worker says so before it starts, and again
+// when it is back.
+describe("a worker that cannot answer for a while (TKST43)", () => {
+  let sup: TokenomicsSupervisor | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => { sup?.shutdown(); sup = undefined; vi.useRealTimers() })
+
+  /** A ready worker that answers only when the test says so. */
+  function quiet(watching = false) {
+    const t = new FakeTkWorkerTransport()
+    let exit: () => void = () => {}
+    t.onWorker((m) => { if (m.type === "open") t.emitToMain({ type: "ready", firstIndexComplete: true, eventsTotal: 1 }) })
+    sup = new TokenomicsSupervisor({ forkChild: (() => ({ transport: t, kill: () => t.kill(), onExit: (cb: () => void) => { exit = cb } })) as any, ...baseOpts(), watching })
+    sup.start()
+    const asked = () => t.workerMessages.flatMap((m) => (m.type === "query" ? [m.id] : []))
+    const answer = () => { for (const id of asked()) t.emitToMain({ type: "query-result", id, rows: [{ id }] }) }
+    /** What a question came to, as it stands. */
+    const ask = () => {
+      const state: { rows?: unknown[]; error?: string } = {}
+      sup!.query("summary", {}).then((rows) => { state.rows = rows }, (err: Error) => { state.error = err.message })
+      return state
+    }
+    return { t, ask, answer, sup, exit: () => exit() }
+  }
+
+  it("questions asked before it said so and while it is away are answered when it is back, with no error", async () => {
+    const w = quiet()
+    const before = w.ask()
+    w.t.emitToMain({ type: "away" })
+    const during = w.ask()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect([before, during]).toEqual([{}, {}])
+    w.t.emitToMain({ type: "back" })
+    w.answer()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([before.error, during.error]).toEqual([undefined, undefined])
+    expect([before.rows, during.rows]).toEqual([[{ id: 1 }], [{ id: 2 }]])
+  })
+
+  it("once it is back the clocks run again, the whole of the usual time", async () => {
+    const w = quiet()
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(14_000)
+    w.t.emitToMain({ type: "away" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    w.t.emitToMain({ type: "back" })
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(q).toEqual({})
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(q.error).toMatch(/timed out after 15000ms/)
+  })
+
+  it("the clocks are held ten minutes at most, then the usual error stands", async () => {
+    const w = quiet()
+    w.t.emitToMain({ type: "away" })
+    const q = w.ask()
+    await vi.advanceTimersByTimeAsync(10 * 60_000 + 14_000)
+    expect(q).toEqual({})
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(q.error).toMatch(/timed out/)
+    // One asked after the hold ran out has its clock, though no word of "back" came.
+    const later = w.ask()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(later.error).toMatch(/timed out/)
+  })
+
+  it("what waits for it runs at once when it is not away, and otherwise once it is back or gone", async () => {
+    const w = quiet()
+    const ran: string[] = []
+    w.sup!.whenBack(() => ran.push("now"))
+    expect(ran).toEqual(["now"])
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("back"))
+    vi.advanceTimersByTime(11 * 60_000)
+    // The cap frees the questions only: the worker is still in its step.
+    expect(ran).toEqual(["now"])
+    w.t.emitToMain({ type: "back" })
+    expect(ran).toEqual(["now", "back"])
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("gone"))
+    w.exit()
+    // Not in the middle of the exit: what waited may shut the service down.
+    expect(ran).toEqual(["now", "back"])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ran).toEqual(["now", "back", "gone"])
+  })
+
+  it("a back that says another long step follows: the clocks run between the two, and what waits for the worker waits for both", async () => {
+    const w = quiet()
+    const ran: string[] = []
+    const q = w.ask()
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("asked during the first"))
+    await vi.advanceTimersByTimeAsync(60_000)
+    w.t.emitToMain({ type: "back", again: true })
+    w.sup!.whenBack(() => ran.push("asked between"))
+    expect(ran).toEqual([])
+    // Between the two it answers, so a question's clock runs.
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(q.error).toMatch(/timed out/)
+    w.t.emitToMain({ type: "away" })
+    w.t.emitToMain({ type: "back" })
+    expect(ran).toEqual(["asked during the first", "asked between"])
+  })
+
+  /** As `quiet`, with each worker forked kept, to be heard from after it is replaced. */
+  function each() {
+    const kids: Array<{ t: FakeTkWorkerTransport; killed: () => void }> = []
+    sup = new TokenomicsSupervisor({ forkChild: (() => {
+      const t = new FakeTkWorkerTransport()
+      const kid = { t, killed: () => {} }
+      t.onWorker((m) => { if (m.type === "open") t.emitToMain({ type: "ready", firstIndexComplete: true, eventsTotal: 1 }) })
+      kids.push(kid)
+      return { transport: t, kill: () => { t.kill(); kid.killed() }, onExit: () => {} }
+    }) as any, ...baseOpts() })
+    sup.start()
+    const ran: string[] = []
+    const waits = (as: string) => sup!.whenBack(() => ran.push(as))
+    const restart = () => expect(sup!.manualRestart("tokenomics")).toEqual({ ok: true })
+    return { kids, ran, waits, restart, sup }
+  }
+
+  it("a replaced worker's late word that it cannot answer does not hold the new one", () => {
+    const w = each()
+    w.restart()
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.waits("now")
+    expect(w.ran).toEqual(["now"])
+  })
+
+  it("a replaced worker's late word that it is back changes nothing for the new one", async () => {
+    const w = each()
+    w.restart()
+    w.kids[1].t.emitToMain({ type: "away" })
+    w.waits("back")
+    let failed = ""
+    w.sup!.query("summary", {}).catch((err: Error) => { failed = err.message })
+    w.kids[0].t.emitToMain({ type: "back" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([w.ran, failed]).toEqual([[], ""])
+  })
+
+  it("a word drained out of a worker as it is replaced is not held against the new one", () => {
+    const w = each()
+    w.kids[0].killed = () => w.kids[0].t.emitToMain({ type: "away" })
+    w.restart()
+    w.waits("now")
+    expect(w.ran).toEqual(["now"])
+  })
+
+  it("what waits for it runs after a restart asked for while it is away", async () => {
+    const w = each()
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.waits("restarted")
+    w.restart()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.ran).toEqual(["restarted"])
+  })
+
+  it("shut down while it is away, no timer is left", () => {
+    const w = each()
+    w.sup!.query("summary", {}).catch(() => {})
+    w.kids[0].t.emitToMain({ type: "away" })
+    w.sup!.shutdown()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("the open says whether the page is on screen, and each change is told once", () => {
+    const w = quiet()
+    const open = w.t.workerMessages.find((m) => m.type === "open") as { onScreen?: boolean }
+    expect(open.onScreen).toBe(false)
+    const told = () => w.t.workerMessages.filter((m) => m.type === "page")
+    w.sup!.setOnScreen(true)
+    w.sup!.setOnScreen(true)
+    w.sup!.setOnScreen(false)
+    expect(told()).toEqual([{ type: "page", onScreen: true }, { type: "page", onScreen: false }])
+    sup!.shutdown()
+    const held = quiet(true)
+    expect((held.t.workerMessages.find((m) => m.type === "open") as { onScreen?: boolean }).onScreen).toBe(true)
+  })
+})

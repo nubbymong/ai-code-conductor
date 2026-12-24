@@ -572,7 +572,8 @@ describe('tokenomics worker: the event count is not counted after every pass', (
     const realPrepare = Database.prototype.prepare
     vi.spyOn(Database.prototype, 'prepare').mockImplementation(function (this: unknown, sql: string) {
       const stmt = realPrepare.call(this, sql) as { get: (...a: unknown[]) => unknown }
-      if (/SELECT COUNT\(\*\) AS n FROM tk_events\b/.test(sql)) {
+      // Either shape's count: the old table's, or the compact one's.
+      if (/SELECT COUNT\(\*\) AS n FROM tk_(events|turns)\b/.test(sql)) {
         const get = stmt.get.bind(stmt)
         stmt.get = (...a: unknown[]) => { countRuns.n++; return get(...a) }
       }
@@ -586,7 +587,7 @@ describe('tokenomics worker: the event count is not counted after every pass', (
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
-  it('100 passes with nothing new run the COUNT statement once', async () => {
+  it.each([['old', { compact: false }], ['compact', {}]])('100 passes with nothing new run the COUNT statement once (%s shape)', async (which, deps) => {
     const claudeDir = path.join(tmp, 'claude')
     writeClaudeFile(claudeDir, 'F--proj', 's1.jsonl', [
       { type: 'user', cwd: 'F:\\proj', sessionId: 's1' },
@@ -596,7 +597,10 @@ describe('tokenomics worker: the event count is not counted after every pass', (
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
-    worker = createTokenomicsWorker(fake.asWorkerSide(), {})
+    worker = createTokenomicsWorker(fake.asWorkerSide(), deps)
+    let store: Database.Database | null = null
+    const exec = Database.prototype.exec
+    vi.spyOn(Database.prototype, 'exec').mockImplementation(function (this: Database.Database, sql: string) { store = this; return exec.call(this, sql) })
     const completes = () => msgs.filter((m) => m.type === 'index-complete').length
     const until = async (pred: () => boolean, what: string) => {
       for (let i = 0; i < 400 && !pred(); i++) await new Promise((r) => setTimeout(r, 10))
@@ -612,6 +616,9 @@ describe('tokenomics worker: the event count is not counted after every pass', (
     const totals = msgs.filter((m) => m.type === 'index-complete').map((m) => (m as { eventsTotal: number }).eventsTotal)
     expect(totals.length).toBeGreaterThanOrEqual(101)
     expect(new Set(totals)).toEqual(new Set([1]))
+    // The one count is made before an empty store takes the compact shape, and
+    // carried over the change.
     expect(countRuns.n).toBe(1)
+    expect((store!.prepare("SELECT type FROM sqlite_master WHERE name = 'tk_events'").get() as { type: string }).type).toBe(which === 'compact' ? 'view' : 'table')
   }, 30_000)
 })

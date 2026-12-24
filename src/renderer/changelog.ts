@@ -88,6 +88,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.' },
       { type: 'improvement', description: 'The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.' },
       { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
+      { type: 'improvement', description: 'The usage history behind Tokenomics now takes about a fifth of the disk it did, and nothing of it is lost. A history you already have is made smaller once you have opened Tokenomics and left it again; after that, 2.1.3-beta.42 or earlier cannot show it.' },
     ],
   },
   {
