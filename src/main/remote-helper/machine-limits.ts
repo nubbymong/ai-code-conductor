@@ -14,11 +14,14 @@
  * windows is past its reset (then once, also when idle). One run at a time for a key; two machines at once; not within 15 minutes of
  * the last; 15, 30 and then 60 minutes after one that did not renew it; none while this computer's usage reads are paused, in a
  * session's first 30 seconds, before its status says a version that answers, or when the machine is signed out. What a run did is
- * read from the copy afterwards, never from its exit code. One timer, armed for the earliest time a run may be due.
+ * read from the copy afterwards, never from its exit code. One timer, armed for the earliest time a run may be due, and for at most a
+ * minute at a time, as the owner of trying a machine arms its own (reach.ts): Node turns a wait over 2^31 ms into 1 ms, and a wait
+ * armed across a sleep of this computer comes late.
  */
 import type { HolderConnection } from '../session-helper/connection'
 import { readLimitsReport, type HelperLimitsCopy, type HelperLimitsReport } from '../../shared/helper-limits'
 import { compareVersions } from '../../shared/version-order'
+import { REACH_TIMER_MAX_MS } from './reach'
 
 /** At most one ask of a key this often. */
 export const LIMITS_ASK_EVERY_MS = 60_000
@@ -256,12 +259,13 @@ function look(): void {
     const at = consider(key, set, now)
     if (at !== null && (next === null || at < next)) next = at
   }
-  if (timer !== null && next === timerAt) return
+  const at = next === null ? null : Math.min(next, now + REACH_TIMER_MAX_MS)
+  if (timer !== null && at === timerAt) return
   if (timer !== null) clearTimeout(timer)
   timer = null
-  if (next === null) return
-  timerAt = next
-  timer = setTimeout(() => { timer = null; look() }, Math.max(0, next - now))
+  if (at === null) return
+  timerAt = at
+  timer = setTimeout(() => { timer = null; look() }, Math.max(0, at - now))
   timer.unref?.()
 }
 
