@@ -84,7 +84,7 @@ async function toCanvasButton({ app, page }: IsolatedApp): Promise<void> {
   const win = await app.browserWindow(page)
   const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
   await page.locator('[data-testid="panel-tab-running"]').click()

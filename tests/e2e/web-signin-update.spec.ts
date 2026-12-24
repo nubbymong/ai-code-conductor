@@ -232,7 +232,7 @@ async function openTabPage(app: ElectronApplication, url: string): Promise<Page>
   const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
   const window = await app.browserWindow(page)
   await window.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
-  await page.getByRole('dialog', { name: /Resume previous sessions/i }).getByRole('button', { name: 'Resume' }).click({ timeout: 60_000 })
+  await page.getByRole('dialog', { name: /Resume sessions/i }).getByRole('button', { name: 'Resume' }).click({ timeout: 60_000 })
   await page.locator('[data-testid="panel-tab-running"]').click()
   await page.locator(`[data-session-id="${TAB}"]`).click()
   await page.getByTestId('browser-toggle').click()
