@@ -74,3 +74,16 @@ export function noClickFaults(tabs: readonly NoClickTab[], promised: boolean): s
 export function firstShowFaults(label: string, sizesTold: number, promised: boolean): string[] {
   return promised && sizesTold > 0 ? [`update: showing ${label} for the first time told its session a size (${sizesTold} sizes), so its screen was drawn anew`] : []
 }
+
+export interface DialogRead { summary: string; sessions: Array<{ name: string; kept: boolean }> }
+export interface Ending { label: string; ends: boolean }
+
+export function dialogFaults(_dialog: DialogRead | null, _tabs: readonly Ending[]): string[] {
+  return []
+}
+export function noticeFaults(_notices: readonly string[], _tabs: readonly Ending[]): string[] {
+  return []
+}
+export function backFaults(_label: string, _conversations: ReadonlyArray<{ id: string; said: readonly string[] }>, _first: string, _back: string): string[] {
+  return []
+}

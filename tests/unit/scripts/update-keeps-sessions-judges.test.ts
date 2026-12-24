@@ -105,3 +105,39 @@ describe('what the window shows with no click, and what a first showing tells a 
     expect(J.firstShowFaults('Codex rest', 2, true)).toEqual(['update: showing Codex rest for the first time told its session a size (2 sizes), so its screen was drawn anew'])
   })
 })
+
+describe('what the old version said before the update, what the new one says after it, and what comes back', () => {
+  const TABS = [{ label: 'Codex rest', ends: true }, { label: 'Claude rest', ends: false }]
+  const chips = (restKept: boolean, claudeKept: boolean, summary: string): J.DialogRead => ({ summary, sessions: [{ name: 'Codex rest', kept: restKept }, { name: 'Claude rest', kept: claudeKept }] })
+
+  it('passes a dialog that counts them, names each once and marks none that will end', () => {
+    expect(J.dialogFaults(chips(false, false, '2 running1 kept'), TABS), 'a kind with one that ends lights none of its chips').toEqual([])
+    expect(J.dialogFaults(chips(false, true, '2 running1 kept'), TABS)).toEqual([])
+    expect(J.dialogFaults(chips(true, true, '2 running2 kept'), TABS.map((t) => ({ ...t, ends: false })))).toEqual([])
+    expect(J.dialogFaults(chips(false, false, '2 running'), TABS.map((t) => ({ ...t, ends: true })))).toEqual([])
+  })
+
+  it('faults a wrong count, a missing or doubled name, a mark on a session that ends and none on one that lives', () => {
+    expect(J.dialogFaults(chips(false, false, '3 running2 kept'), TABS)).toEqual(['R5a: the dialog counts 3 running of 2 sessions', 'R5a: the dialog says 2 kept, and 1 of the sessions will not end with the update'])
+    expect(J.dialogFaults(chips(true, false, '2 running1 kept'), TABS)).toEqual(['R5a: the dialog marks Codex rest kept, and it ends with the update'])
+    expect(J.dialogFaults({ summary: '2 running1 kept', sessions: [{ name: 'Claude rest', kept: false }, { name: 'Claude rest', kept: false }] }, TABS)).toEqual(['R5a: the dialog names Codex rest 0 times', 'R5a: the dialog names Claude rest 2 times'])
+    expect(J.dialogFaults(chips(false, true, '2 running2 kept'), TABS.map((t) => ({ ...t, ends: false })))).toEqual(['R5a: the dialog does not mark Codex rest kept, and it lives through the update'])
+    expect(J.dialogFaults(null, TABS)).toEqual(['R5a: the Keep running dialog was not read (not proven)'])
+  })
+
+  it('faults a notice after the update that names a session, ended or kept', () => {
+    expect(J.noticeFaults([], TABS)).toEqual([])
+    expect(J.noticeFaults(['The update is installed.', ''], TABS)).toEqual([])
+    expect(J.noticeFaults(['Could not be kept: Codex rest', 'Could not be kept: Codex rest'], TABS)).toEqual(['R5c: the notice after the update names Codex rest, which the update ended: the notice says nothing of a session that could not be kept'])
+    expect(J.noticeFaults(['Lost: Claude rest'], TABS)).toEqual(['R5c: the notice after the update names Claude rest, which lived through it'])
+  })
+
+  it('wants an ended session back on its one conversation, the new message in it once', () => {
+    const c = (id: string, said: string[]) => ({ id, said })
+    const judge = (all: Array<{ id: string; said: string[] }>) => J.backFaults('Codex rest', all, 'p11 probe say-before-1', 'p11 probe back-1')
+    expect(judge([c('a', ['p11 probe say-before-1', 'p11 probe back-1'])])).toEqual([])
+    expect(judge([c('a', ['p11 probe say-before-1']), c('b', ['p11 probe back-1'])])).toEqual(['R5b: the message sent to Codex rest after the update is in its earlier conversation 0 times'])
+    expect(judge([c('a', ['p11 probe say-before-1', 'p11 probe back-1', 'p11 probe back-1'])])).toEqual(['R5b: the message sent to Codex rest after the update is in its earlier conversation 2 times'])
+    expect(judge([c('a', ['p11 probe say-before-1', 'p11 probe back-1']), c('b', ['p11 probe say-before-1'])])).toEqual(['R5b: the first message of Codex rest is in 2 conversations'])
+  })
+})
