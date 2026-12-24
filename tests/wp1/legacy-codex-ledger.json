@@ -12011,6 +12011,17 @@
       "note": "created by the PR 4 owner answers review fix pass (FA, a831b860 and b8192838)"
     },
     {
+      "path": "tests/unit/providers/claude-tool-post.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/providers/claude-tool-post.test.ts): when a Claude Code launch on this computer may send its two tool events by http to its holder, from the version it will run and the settings files it reads; the Claude package declares it and the Codex package does not (WP1.2)",
+      "note": "created by lane HOOK43 PR 3 (ADR-061); real files in the test worker's temp folder, nothing is started"
+    },
+    {
       "path": "tests/unit/providers/claude/auth-operations.test.ts",
       "predicates": [
         "P13"

@@ -468,10 +468,10 @@ start (its own bookkeeping) is in no figure, and the real-CLI check of the progr
   count (the sampler's per-process I/O operations cover the whole process). A function taken from
   `fs` before the probe was put in (a destructured import at start-up) is not seen.
 - The day is one run: its figures have no spread. The probes' processor cells have two.
-- Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, 2.1.3-beta.39
-  and the candidate, which hold a session through the session helper, as one start of the helper's hook
-  command each. The same 20 events a second at 10 tabs should reach both, but the second route costs a process
-  start for each, and no probes or day processor cell holds that cost (above): the probes send no hook events, and the day
+- Hook events are sent as the build's own settings file says: 2.1.2 gets them as http POSTs, and a build
+  that holds a session through the session helper as one start of the helper's hook command each, except that
+  from 2.1.3-beta.43 a Claude Code session's two tool events are POSTed to its holder on 127.0.0.1. The same
+  20 events a second at 10 tabs should reach both, but the command route costs a process start for each, and no probes or day processor cell holds that cost (above): the probes send no hook events, and the day
   reads the app's processor only through the sampler's 5 s readings. The hooks off/on pairs (above) are the reading
   that does hold it, for the whole machine. What is counted is the number of
   processes started and the commonest names ("Processes started an hour under the app", and the commonest

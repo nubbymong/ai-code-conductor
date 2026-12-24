@@ -2842,8 +2842,13 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
 ADR-061).** A held session's CLI can post its two tool events to the session's
 holder over HTTP on this computer, so that a tool call starts no process of the
 helper's. It is for a holder on the app's own computer only: a holder on
-another machine is never started with `--hook-port`, and opens no port. The
-app does not ask for it yet. Fixtures: the `hook_listen` part of
+another machine is never started with `--hook-port`, and opens no port. From
+2.1.3-beta.43 the app asks for it for a Claude Code session on its own computer,
+and writes `http://127.0.0.1:<port>/event` with the header
+`X-CCC-Hook-Token` as the two tool events' hooks in the session's settings file;
+every other kind stays the helper's command. A session whose CLI would not post
+there, or whose holder gives no port, is given the command for all of them, and
+the app log says why. Fixtures: the `hook_listen` part of
 `helper/fixtures/local.json`, and `hook_http` in
 `helper/fixtures/limits.json`.
 

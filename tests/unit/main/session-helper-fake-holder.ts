@@ -245,6 +245,8 @@ export class FakeConn {
   }
 }
 
+export type ListenAnswer = { port: number; token: string } | { code: string; text: string } | 'silent'
+
 export class FakeHolder {
   readonly nonce = hex(16)
   readonly endpoint: string
@@ -304,6 +306,10 @@ export class FakeHolder {
   pongDelayMs = 0
   /** Runs when a launch arrives, before its answer. */
   onLaunch: (() => void) | null = null
+  /** 2.1.3-beta.43 (ADR-061): what a hook.listen is answered with: the made-up
+   *  address, an error frame, or nothing at all; and how often it was asked. */
+  listenAnswer: ListenAnswer = { port: 50123, token: 'cd'.repeat(32) }
+  listenAsked = 0
   /** 2.1.3-beta.26: each launch is refused
    *  with the next of these first, as a holder whose program could not start
    *  answers one (`io`, and a later launch may try again, section 15). */
@@ -602,6 +608,15 @@ export class FakeHolder {
         const pong = () => { conn.log.push({ pong: true }); conn.sendJson({ t: 'pong', re }) }
         if (this.pongDelayMs > 0) setTimeout(pong, this.pongDelayMs)
         else pong()
+        return
+      }
+      case 'hook.listen': {
+        this.listenAsked++
+        if (!conn.ackedCaps.includes('hook-http')) return err('unknown-type', 'hook.listen')
+        const a = this.listenAnswer
+        if (a === 'silent') return
+        if ('code' in a) return err(a.code, a.text)
+        conn.sendJson({ t: 'hook.listening', re, port: a.port, token: a.token })
         return
       }
       case 'term.launch': {
@@ -904,6 +919,8 @@ export class FakeHelper {
   onTyped: ((h: FakeHolder, bytes: Buffer) => void) | null = null
   /** 2.1.3-beta.34: runs when any holder `hold` starts takes a launch, before its answer (the moment its program starts). */
   onLaunch: ((h: FakeHolder) => void) | null = null
+  /** What each holder it starts answers a hook.listen with (FakeHolder.listenAnswer). */
+  listenAnswer: ListenAnswer | null = null
   /** B1f: the holders `hold` starts from now on are on Windows named pipes (FakeHolder.noHalfClose). */
   noHalfClose = false
 
@@ -938,6 +955,7 @@ export class FakeHelper {
       h.noHalfClose = this.noHalfClose
       h.onTyped = (b) => this.onTyped?.(h, b)
       h.onLaunch = () => this.onLaunch?.(h)
+      if (this.listenAnswer) h.listenAnswer = this.listenAnswer
       h.writeRecord()
       this.holders.set(sid, h)
       this.made.push(h)

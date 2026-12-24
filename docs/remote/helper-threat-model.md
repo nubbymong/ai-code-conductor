@@ -1008,9 +1008,10 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   ADR-061; protocol 15).** A holder on the app's own computer, started with
   `hold --hook-port`, opens one port on 127.0.0.1 when the app asks, before the
   launch, and the session's CLI posts its `PreToolUse` and `PostToolUse`
-  events there. A holder on another machine is never started with the flag. The
-  app does not ask for it yet. A loopback port, unlike the pipe or socket, can
-  be reached by every account of the computer, so a request must show a token
+  events there. A holder on another machine is never started with the flag. From
+  2.1.3-beta.43 the app asks for the port for a Claude Code session on its own
+  computer. A loopback port, unlike the pipe or socket, can be reached by every
+  account of the computer, so a request must show a token
   of 32 random bytes, checked from the head, before any of the event is looked
   at or waited for (bytes of it that came in the same read as the head of a
   refused request are thrown away), and compared in constant time. The port
@@ -1024,8 +1025,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   go while the CLI might still ask it.
 
   What is left, written down on purpose. Another account of the same computer
-  can fill the port's places and so make a tool call wait, up to the two
-  seconds its hook is given, and by a flood heavy enough to fill the system's
+  can fill the port's places and so make a tool call wait: the app gives each
+  of a tool call's two events 5 s, so about 10 s for a tool call if whoever
+  holds the port never answers. By a flood heavy enough to fill the system's
   own queue of waiting connections it can also make a tool's event be lost; it
   reads nothing and adds nothing. On Windows that last rests on the system's
   documentation and not on a test here: the holder binds with no socket option,

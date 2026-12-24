@@ -22,6 +22,26 @@ export const LOCAL_CAPS: readonly string[] = ['core', 'local']
 /** Hook events through the holder (section 15, from 2.1.3-beta.8): acked only
  *  by a connection that wants them, and only when the holder offers it. */
 export const HOOKS_CAP = 'hooks'
+/** The tool events port (section 15, from 2.1.3-beta.43, helper 0.6.0; ADR-061): the holder of a session on this computer takes the CLI's two tool
+ *  events as local http requests. Acked only by a connection asked for it, when the holder offers it: last, after `limits`. */
+export const HOOK_HTTP_CAP = 'hook-http'
+export const HOOK_LISTEN = 'hook.listen'
+export const HOOK_LISTENING = 'hook.listening'
+/** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
+export const HOOK_HTTP_PATH = '/event'
+/** The kinds a holder takes from that port (helper/src/hook_http.rs). */
+export const HOOK_HTTP_KINDS: readonly string[] = Object.freeze(['PreToolUse', 'PostToolUse'])
+export const HOOK_HTTP_TOKEN_HEADER = 'X-CCC-Hook-Token'
+const HOOK_HTTP_TOKEN_RE = /^[0-9a-f]{64}$/
+
+/** A `hook.listening` reply, read strictly: the port and the token the holder made, or null for any other shape. */
+export function readHookListening(m: Record<string, unknown>): { port: number; token: string } | null {
+  const { port, token } = m
+  if (Object.keys(m).length !== 4 || m.t !== HOOK_LISTENING) return null
+  if (!Number.isInteger(port) || (port as number) < 1 || (port as number) > 65535) return null
+  if (typeof token !== 'string' || !HOOK_HTTP_TOKEN_RE.test(token)) return null
+  return { port: port as number, token }
+}
 /** Tool streams through the holder (section 15, from 2.1.3-beta.10): acked
  *  only by a connection that carries a session's tools, and only when the
  *  holder offers it. From 2.1.3-beta.11 a held agent session's connections
@@ -570,7 +590,9 @@ export interface HookEventFrame {
    *  readEventFrame takes them only for such a connection (its `counts`),
    *  and refuses an event that carries any of them on any other. `spent`:
    *  the milliseconds its hook mode had used when it sent the event, its
-   *  tries at the holder's door included. */
+   *  tries at the holder's door included; for an event posted to the holder's
+   *  tool events port (helper 0.6.0), the milliseconds from when its
+   *  connection was taken. */
   spent?: number
   /** With `spent`: the milliseconds the event waited in the holder's queue. */
   held?: number

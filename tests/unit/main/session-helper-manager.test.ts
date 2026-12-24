@@ -3608,6 +3608,200 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
       expect(readFileSync(settingsOf(id), 'utf8')).not.toContain('"args"')
     })
   })
+
+  // 2.1.3-beta.43 (ADR-061): the two tool events by http to the session's holder,
+  // and each way back to the command form, with one line that says why.
+  describe('the tool events by http to the holder\'s port', () => {
+    const TOKEN = 'cd'.repeat(32)
+    const asked: Array<[string, { cwd: string; env: Readonly<Record<string, string>>; version: string | null }]> = []
+    let why: string | null = null
+    beforeEach(() => {
+      asked.length = 0
+      why = null
+      helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'hook-http']
+    })
+
+    function postManager(version = '2.1.278', switched?: () => 'not-written'): SessionHelperManager {
+      return makeManager({
+        log: (m) => logs.push(m),
+        hooks: {
+          claude: {
+            taking: () => taking,
+            claudeVersion: () => version,
+            toolPostRefusal: async (id, launch) => { asked.push([id, launch]); return why },
+            useHelperHooks: (id, target, onSwitched, v) => {
+              targets.push([id, target])
+              return switched ? switched() : switchHooksToHelper({ settingsPath: settingsOf(id), sessionId: id, target: onThisHost(target), onSwitched, claudeVersion: v })
+            },
+            event: (id, e) => { events.push([id, e as unknown as Record<string, unknown>]) },
+            ended: (id) => { ended.push(id) },
+          },
+        },
+      })
+    }
+
+    async function launchOne(m: SessionHelperManager, id: string, running = false): Promise<{ h: FakeHolder; hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> }> {
+      if (!running) {
+        await startedWith(m, ON_AGENTS)
+        setSessionHelper(m)
+      }
+      spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
+      spawnedSettings(id)
+      const sid = heldAgentSessionId(id, 'claude')
+      await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
+      return { h: helper.holders.get(sid)!, hooks: JSON.parse(readFileSync(settingsOf(id), 'utf8')).hooks }
+    }
+
+    const toolLines = (): string[] => logs.filter((l) => l.includes('its tool events'))
+    const commandOnly = (hooks: Record<string, unknown>): void => {
+      for (const [kind, entries] of Object.entries(hooks)) expect(JSON.stringify(entries), kind).not.toContain('"type":"http"')
+    }
+
+    it('PreToolUse and PostToolUse are posted to the port its holder opened, the rest run the command, and one line says so', async () => {
+      const id = 'abcdef0123456789abcdefd1'
+      const { h, hooks } = await launchOne(postManager(), id)
+      expect(h.listenAsked).toBe(1)
+      expect(asked).toEqual([[id, { cwd: CWD, env: expect.objectContaining(AGENT_ENV), version: '2.1.278' }]])
+      for (const kind of ['PreToolUse', 'PostToolUse']) {
+        expect(hooks[kind], kind).toHaveLength(1)
+        expect(hooks[kind][0].hooks, kind).toEqual([{ type: 'http', url: 'http://127.0.0.1:50123/event', headers: { 'X-CCC-Hook-Token': TOKEN }, timeout: 5 }])
+      }
+      expect(hooks.Stop[0].hooks[0]).toMatchObject({ type: 'command' })
+      expect(toolLines()).toEqual([`[session-helper] ${id}: its tool events go to its holder by http, with no process started for them`])
+      for (const l of logs) { expect(l).not.toContain(TOKEN); expect(l).not.toContain('50123') }
+      // The order: the port is asked before the launch.
+      const sent = h.conns.size ? [...h.conns].flatMap((c) => c.log.map((x) => ('t' in x ? x.t : ''))) : []
+      expect(sent.indexOf('hook.listen')).toBeGreaterThanOrEqual(0)
+      expect(sent.indexOf('hook.listen')).toBeLessThan(sent.indexOf('term.launch'))
+    })
+
+    const ways: Array<{ name: string; setup: () => void; line: string; asks: number; refusalAsked: boolean; id: string }> = [
+      { id: 'abcdef0123456789abcdefd2', name: 'a holder that does not offer the port', setup: () => { helper.holderCaps = ['core', 'local', 'hooks', 'mcp'] }, line: 'its holder does not offer the tool events port', asks: 0, refusalAsked: false },
+      { id: 'abcdef0123456789abcdefd3', name: 'a launch the package refuses (a setting the CLI reads, or its version)', setup: () => { why = 'a settings file it reads has the sandbox on' }, line: 'a settings file it reads has the sandbox on', asks: 0, refusalAsked: true },
+      { id: 'abcdef0123456789abcdefd4', name: 'a port that could not be opened', setup: () => { helper.listenAnswer = { code: 'io', text: 'could not open a port on this computer' } }, line: 'its holder did not open the port (io)', asks: 1, refusalAsked: true },
+      { id: 'abcdef0123456789abcdefd5', name: 'an answer that takes over 1 s', setup: () => { helper.listenAnswer = 'silent' }, line: 'its holder did not open the port (timeout)', asks: 1, refusalAsked: true },
+    ]
+    for (const w of ways) {
+      it(`${w.name}: every hook is a command, one line says why, and the launch goes on`, async () => {
+        w.setup()
+        const { h, hooks } = await launchOne(postManager(), w.id)
+        commandOnly(hooks)
+        expect(hooks.PreToolUse[0].hooks[0]).toMatchObject({ type: 'command' })
+        expect(h.listenAsked).toBe(w.asks)
+        expect(asked.length > 0).toBe(w.refusalAsked)
+        expect(toolLines()).toEqual([`[session-helper] ${w.id}: its tool events go by command, because ${w.line}`])
+        expect(logs).toContain(`[session-helper] ${w.id}: its hook events go through its holder, PreToolUse included`)
+      })
+    }
+
+    it('the gateway off: its hooks stay on the gateway as before, and no port is asked for', async () => {
+      taking = false
+      const id = 'abcdef0123456789abcdefd6'
+      const { h } = await launchOne(postManager(), id)
+      expect(h.listenAsked).toBe(0)
+      expect(asked).toEqual([])
+      expect(toolLines()).toEqual([])
+      expect(logs.filter((l) => l.includes('its hooks stay on the hooks gateway'))).toHaveLength(1)
+      expect(readFileSync(settingsOf(id), 'utf8')).toContain('/hook/')
+    })
+
+    it('a file that cannot be written: the hooks stay on the gateway, and neither the token nor the port is said or written', async () => {
+      const id = 'abcdef0123456789abcdefd7'
+      await launchOne(postManager('2.1.278', () => 'not-written'), id)
+      expect(toolLines()).toEqual([])
+      expect(logs.filter((l) => l.includes('its hooks stay on the hooks gateway'))).toHaveLength(1)
+      expect(readFileSync(settingsOf(id), 'utf8')).not.toContain(TOKEN)
+      for (const l of logs) expect(l).not.toContain(TOKEN)
+    })
+
+    it('a launch the holder refuses: the gateway hooks are back, with no token or port in the file', async () => {
+      const id = 'abcdef0123456789abcdefd8'
+      const m = await startedWith(postManager(), ON_AGENTS)
+      setSessionHelper(m)
+      ptySpawn.mockImplementation(() => fakeDirect())
+      helper.holdBusy = true
+      spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
+      const text = spawnedSettings(id)
+      await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+      expect(readFileSync(settingsOf(id), 'utf8')).toBe(text)
+      expect(logs.filter((l) => l.includes('are back on the hooks gateway'))).toHaveLength(1)
+      for (const l of logs) expect(l).not.toContain(TOKEN)
+    })
+
+    // The look: a launch whose tool events never arrive by http.
+    const LOOK = /turns ended with no tool event/
+    async function turns(h: FakeHolder, n: number): Promise<void> {
+      const before = events.length
+      for (let i = 0; i < n; i++) {
+        h.hookEvent('UserPromptSubmit', { hook_event_name: 'UserPromptSubmit' })
+        h.hookEvent('Stop', { hook_event_name: 'Stop' })
+      }
+      await until(() => events.length >= before + 2 * n, 'the turns')
+    }
+
+    it('five turns with no tool event: one line, and later launches of this run send theirs by command', async () => {
+      const m = postManager()
+      const first = await launchOne(m, 'abcdef0123456789abcdefda')
+      await turns(first.h, 4)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      await turns(first.h, 3)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual(['[session-helper] abcdef0123456789abcdefda: 5 turns ended with no tool event from it by http, so sessions started later in this run of the app send theirs by command'])
+      const id = 'abcdef0123456789abcdefdb'
+      const next = await launchOne(m, id, true)
+      commandOnly(next.hooks)
+      expect(next.h.listenAsked).toBe(0)
+      expect(toolLines()).toContain(`[session-helper] ${id}: its tool events go by command, because a session in this run of the app ended turns with no tool event by http`)
+    })
+
+    it('one tool event ends the look', async () => {
+      const m = postManager()
+      const first = await launchOne(m, 'abcdef0123456789abcdefdc')
+      await turns(first.h, 4)
+      first.h.hookEvent('PostToolUse', { hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+      await turns(first.h, 6)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      expect((await launchOne(m, 'abcdef0123456789abcdefdd', true)).h.listenAsked).toBe(1)
+    })
+
+    it('a session whose tool events go by command starts no look', async () => {
+      why = 'a settings file it reads has the sandbox on'
+      const m = postManager()
+      const first = await launchOne(m, 'abcdef0123456789abcdefde')
+      await turns(first.h, 6)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      why = null
+      expect((await launchOne(m, 'abcdef0123456789abcdefdf', true)).h.listenAsked).toBe(1)
+    })
+
+    it('a take-over asks for no port and starts no look: it launched nothing', async () => {
+      const id = 'abcdef0123456789abcdefe0'
+      const m = await startedWith(postManager(), ON_AGENTS)
+      setSessionHelper(m)
+      const route = (m as unknown as { hookRoute: (ctx: object, sid: string, takenOver: boolean) => { opensPort?: true; prepare?: unknown; event: (e: object) => void } }).hookRoute(claudeTab(id), 'ag' + '0'.repeat(30), true)
+      expect(route.opensPort).toBeUndefined()
+      expect(route.prepare).toBeUndefined()
+      // More turns than the look counts, none with a tool event.
+      for (let seq = 1; seq <= 12; seq++) {
+        const kind = seq % 2 ? 'UserPromptSubmit' : 'Stop'
+        route.event({ t: 'event', seq, kind, payload: { hook_event_name: kind } })
+      }
+      expect(events.filter(([of]) => of === id)).toHaveLength(12)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      expect((await launchOne(m, 'abcdef0123456789abcdefe1', true)).h.listenAsked).toBe(1)
+    })
+
+    it('settings that turn every hook off stay as they are', async () => {
+      const id = 'abcdef0123456789abcdefd9'
+      await startedWith(postManager(), ON_AGENTS)
+      const m = managers[managers.length - 1]
+      setSessionHelper(m)
+      spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
+      writeFileSync(settingsOf(id), JSON.stringify({ disableAllHooks: true, hooks: buildHooksBlock(id, PORT, SECRET) }))
+      const sid = heldAgentSessionId(id, 'claude')
+      await until(() => !!helper.holders.get(sid)?.attached, 'the session to attach')
+      expect(JSON.parse(readFileSync(settingsOf(id), 'utf8')).disableAllHooks).toBe(true)
+    })
+  })
 })
 
 // 2.1.3-beta.31 (plan section 3.4, fact F12): the hook feed's
@@ -3647,14 +3841,14 @@ describe('the hook feed log (HookFeedLog)', () => {
     f.taken(ev(2), 1)
     expect(lines).toEqual([])
     f.taken(ev(3, { spent: 120, held: 4, refused: 1 }), 2)
-    expect(lines).toEqual(['[session-helper] tab1: hook feed, largest spent 120 ms, largest held 4 ms, 1 refused at its holder\'s door'])
+    expect(lines).toEqual(['[session-helper] tab1: hook feed, largest spent 120 ms, largest held 4 ms, 1 refused by its holder, at its pipe\'s door or its port\'s'])
     t = 30_000
     f.taken(ev(4, { spent: 1900, held: 40, refused: 2 }), 3)
     f.taken(ev(5, { spent: 10, held: 1, refused: 0 }), 4)
     expect(lines).toHaveLength(1)
     t = 60_000
     f.taken(ev(6, { spent: 5 }), 5)
-    expect(lines[1]).toBe('[session-helper] tab1: hook feed, largest spent 1900 ms, largest held 40 ms, 2 refused at its holder\'s door')
+    expect(lines[1]).toBe('[session-helper] tab1: hook feed, largest spent 1900 ms, largest held 40 ms, 2 refused by its holder, at its pipe\'s door or its port\'s')
   })
 })
 
@@ -4935,5 +5129,48 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
       expect(h).not.toContain('1800')
       if (/--away|'away'/.test(h)) expect(h).toContain('REMOTE_AWAY_SECS')
     }
+  })
+})
+
+// 2.1.3-beta.43 (ADR-061): only the holder of a session whose two tool events
+// may go by http is started with --hook-port, and only one on this computer.
+describe('the holder that may open the tool events port', () => {
+  const holdArgs = (label: string): string[] | undefined => helper.calls.find((c) => c.args[0] === 'hold' && c.args[c.args.indexOf('--label') + 1] === label)?.args
+  const route = { taking: () => true, useHelperHooks: () => 'switched' as const, event: () => {}, ended: () => {} }
+  const hooked = (): SessionHelperManager => makeManager({ hooks: { claude: { ...route, toolPostRefusal: async () => null }, codex: { ...route, byLaunch: true } } })
+
+  it('a Claude Code tab: its hold names --hook-port, before --detach', async () => {
+    const m = await startedWith(hooked(), ON_AGENTS)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefc1'
+    spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())
+    await until(() => !!holdArgs(tab), 'the hold')
+    expect(holdArgs(tab)!.slice(-4)).toEqual(['--away', '1800', '--hook-port', '--detach'])
+  })
+
+  it('a Codex tab, a plain terminal and a run of the app\'s own: no --hook-port', async () => {
+    const m = await startedWith(hooked(), ON_BOTH)
+    setSessionHelper(m)
+    const codex = 'abcdef0123456789abcdefc2'
+    const plain = 'abcdef0123456789abcdefc3'
+    spawnAgentPty(codexTab(codex), SHELL, [], agentOpts())
+    spawnPlainPty({ plain: true, sessionId: plain }, SHELL, [], opts())
+    spawnRunPty({ runId: 'insights-work', kind: 'claude' }, 'C:\\\\Users\\\\someone\\\\.local\\\\bin\\\\claude.exe', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\\\Windows' } })
+    await until(() => !!holdArgs(codex) && !!holdArgs(plain) && !!holdArgs('insights-work'), 'the holds')
+    for (const label of [codex, plain, 'insights-work']) expect(holdArgs(label), label).not.toContain('--hook-port')
+  })
+
+  it('a Claude Code tab whose package declares no http form: no --hook-port', async () => {
+    const m = await startedWith(makeManager({ hooks: { claude: route } }), ON_AGENTS)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefc4'
+    spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())
+    await until(() => !!holdArgs(tab), 'the hold')
+    expect(holdArgs(tab)).not.toContain('--hook-port')
+  })
+
+  it('no holder on another machine is started with it', () => {
+    const dirOf = join(__dirname, '../../../src/main/remote-helper')
+    for (const n of readdirSync(dirOf).filter((x) => x.endsWith('.ts'))) expect(readFileSync(join(dirOf, n), 'utf8'), n).not.toContain('hook-port')
   })
 })

@@ -157,6 +157,12 @@ export interface HelperPtyDriver {
    *  reaches the app, so what it must find switched is switched here, not in
    *  `launched`. */
   beforeLaunch?(conn: HolderConnection): void
+  /** 2.1.3-beta.43 (ADR-061): the one awaited step before a launch, after the
+   *  connection and before launchArgs: a session whose tool events may go by
+   *  http asks its holder for the address of its port. It changes only what
+   *  the switches that follow write: the launch goes on however it ends, and
+   *  a tab closed meanwhile ends as at any other moment of a launch. */
+  prepareHooks?(conn: HolderConnection): Promise<void>
   /** The launch beforeLaunch was called for was not taken (the holder refused
    *  it, or its answer never came): what beforeLaunch switched is put back,
    *  before the usual start runs. A launch the holder did take for a tab that
@@ -867,6 +873,15 @@ export class HelperPty implements IPty {
     }
     this.useConnection(conn)
     if (this.ending) { void this.endHolder(null); return }
+    if (this.driver.prepareHooks) {
+      try {
+        await this.driver.prepareHooks(conn)
+      } catch (err) {
+        this.driver.log(`[session-helper] ${this.sid}: before the launch: ${(err as Error).message}`)
+      }
+      if (this.exited) return
+      if (this.ending) { void this.endHolder(null); return }
+    }
     const sent = { ...this.size }
     let start: Pick<LaunchSpec, 'argv' | 'line'> = this.spec
     try {

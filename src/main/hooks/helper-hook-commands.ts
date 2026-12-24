@@ -7,7 +7,7 @@
  * (tests/live/remote-helper-device.live.ts), can build a remote session's
  * settings with them.
  */
-import { SID_RE } from '../session-helper/protocol'
+import { HOOK_HTTP_KINDS, HOOK_HTTP_PATH, HOOK_HTTP_TOKEN_HEADER, SID_RE } from '../session-helper/protocol'
 import { compareVersions } from '../../shared/version-order'
 
 /**
@@ -47,6 +47,16 @@ export interface HelperHookTarget {
   /** The holder's session id. */
   sid: string
   launcher: HookLauncher
+  /** 2.1.3-beta.43 (ADR-061): the address of its holder's tool events port,
+   *  for a session on this computer whose two tool events go by http; absent,
+   *  every kind is a command. */
+  post?: HelperToolPost
+}
+
+/** The address of a holder's tool events port, as hook.listen answered it. */
+export interface HelperToolPost {
+  port: number
+  token: string
 }
 
 /** A control character anywhere. */
@@ -257,10 +267,11 @@ export function claudeStartsHookWithArgs(version: unknown): boolean {
 
 /**
  * The hook entry (the object inside a `hooks` array's `hooks`) that runs the
- * helper's hook mode for a session held by it, for every kind of event: the
- * program and its arguments for a Claude Code that starts a hook with no shell
- * (claudeStartsHookWithArgs: the path, the store and the session id go in as
- * they are, nothing is quoted: no shell reads them), the command string for
+ * helper's hook mode for a session held by it, for every kind of event that is
+ * not posted to the holder (helperToolPostEntry): the program and its arguments
+ * for a Claude Code that starts a hook with no shell (claudeStartsHookWithArgs:
+ * the path, the store and the session id go in as they are, nothing is quoted:
+ * no shell reads them), the command string for
  * the launcher (helperHookCommand) otherwise. `claudeVersion` is the version
  * the tab will run: null or absent when it is not known. Null when a path
  * cannot be given to the launcher safely or the session id breaks the helper's
@@ -276,13 +287,29 @@ export function helperHookEntry(target: HelperHookTarget, claudeVersion?: string
   return command === null ? null : { type: 'command', command, timeout: HELPER_HOOK_TIMEOUT_SECS }
 }
 
-/** The `hooks` block that runs the helper's hook mode for each of `kinds`
- *  (session-hooks-writer.ts buildHelperHooksBlock gives it MVP_EVENTS), each
- *  with helperHookEntry; null when the entry cannot be given safely. */
+/** How long Claude Code may wait for the holder's answer to a tool event, in
+ *  seconds. The holder answers within 2 s of taking the connection (an event
+ *  that found no room is answered as its 2 s end, so a limit of 2 would give
+ *  up first); this leaves room, far under the CLI's own 600. */
+export const HELPER_HOOK_POST_TIMEOUT_SECS = 5
+
+/** 2.1.3-beta.43 (ADR-061): the entry that posts a tool event to the session's
+ *  holder on this computer, at the address its hook.listen answered: by number,
+ *  never by a name, so it is never looked up, and on a path no build takes for
+ *  the hooks gateway's. */
+export function helperToolPostEntry(post: HelperToolPost): Record<string, unknown> {
+  return { type: 'http', url: `http://127.0.0.1:${post.port}${HOOK_HTTP_PATH}`, headers: { [HOOK_HTTP_TOKEN_HEADER]: post.token }, timeout: HELPER_HOOK_POST_TIMEOUT_SECS }
+}
+
+/** The `hooks` block for `kinds` (session-hooks-writer.ts
+ *  buildHelperHooksBlock gives it MVP_EVENTS): each runs the helper's hook mode
+ *  (helperHookEntry), except that, where the target carries `post`, the two tool
+ *  events are posted to the holder (helperToolPostEntry); null when an entry
+ *  cannot be given safely. */
 export function helperHooksBlockFor(target: HelperHookTarget, kinds: readonly string[], claudeVersion?: string | null): Record<string, unknown[]> | null {
   const hooks: Record<string, unknown[]> = {}
   for (const kind of kinds) {
-    const entry = helperHookEntry(target, claudeVersion)
+    const entry = target.post && HOOK_HTTP_KINDS.includes(kind) ? helperToolPostEntry(target.post) : helperHookEntry(target, claudeVersion)
     if (entry === null) return null
     hooks[kind] = [{ matcher: '', hooks: [entry] }]
   }

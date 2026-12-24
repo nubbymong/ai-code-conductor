@@ -48,7 +48,8 @@ pub const DEADLINE: Duration = Duration::from_secs(2);
 /// A connection this old that has not shown the token gives up its place when
 /// none is free. A caller with the token sends it at once.
 const GRACE: Duration = Duration::from_millis(100);
-/// How often a head, or a free place, is looked for.
+/// How often a free place is looked for, and the longest a read of a head
+/// waits before its connection's place and time are looked at again.
 const LOOK: Duration = Duration::from_millis(5);
 /// How long what a caller still sends is read and thrown away after its
 /// answer: closing with it unread can lose the answer.
@@ -221,9 +222,6 @@ impl Server {
         };
         // From here the token was right and the head was this port's: the
         // answer is the empty 200, and a body that is not kept is counted.
-        if stream.set_nonblocking(false).is_err() {
-            return self.not_kept(stream);
-        }
         let mut chunk = vec![0u8; 64 * 1024];
         if length > BODY_MAX {
             // Read and thrown away, so the answer reaches the caller.
@@ -335,7 +333,9 @@ fn same_token(given: &[u8], token: &[u8]) -> bool {
 /// it; `Err` for a head over `HEAD_MAX`; None where it did not come in time,
 /// the caller went or its place was given away.
 fn read_head(stream: &TcpStream, until: Instant, place: &Place) -> Option<Result<(Vec<u8>, Vec<u8>), u16>> {
-    stream.set_nonblocking(true).ok()?;
+    // A read waits `LOOK` at most: what comes is taken as it comes, and a
+    // place given away or a time that is up is still seen.
+    stream.set_read_timeout(Some(LOOK)).ok()?;
     let mut got = Vec::new();
     let mut chunk = [0u8; 2048];
     loop {
@@ -353,10 +353,13 @@ fn read_head(stream: &TcpStream, until: Instant, place: &Place) -> Option<Result
         if place.dropped.load(Ordering::SeqCst) || Instant::now() >= until {
             return None;
         }
-        match (&*stream).read(&mut chunk) {
+        // The wait is a look, which takes nothing: where a system gives a read
+        // up at its limit as bytes come, none of them goes with it.
+        match stream.peek(&mut chunk).and_then(|_| (&*stream).read(&mut chunk)) {
             Ok(0) => return None,
             Ok(n) => got.extend_from_slice(&chunk[..n]),
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => thread::sleep(LOOK),
+            // At its limit a read says one or the other, by the system.
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
             Err(_) => return None,
         }
     }
@@ -393,7 +396,7 @@ fn answer(stream: &TcpStream, status: u16) {
         411 => "Length Required",
         _ => "Request Header Fields Too Large",
     };
-    if stream.set_nonblocking(false).is_err() || stream.set_write_timeout(Some(DEADLINE)).is_err() {
+    if stream.set_write_timeout(Some(DEADLINE)).is_err() {
         return;
     }
     let mut out = stream;

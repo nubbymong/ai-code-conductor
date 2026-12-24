@@ -258,6 +258,27 @@ describe('the start-up sweep knows the program form of the hook mode too', () =>
       expect(read(f)).toEqual(body)
     })
   })
+
+  // 2.1.3-beta.43 (ADR-061): a held session whose tool events are posted to
+  // its holder's port has http entries beside the command ones.
+  describe('a file whose two tool events are posted to the holder\'s port', () => {
+    const posted = (holderOf: string): Record<string, unknown[]> => buildHelperHooksBlock(
+      { helperPath: HELPER, store: STORE, sid: heldAgentSessionId(holderOf, 'claude'), launcher: 'git-bash', post: { port: 50123, token: 'ab'.repeat(32) } }, FROM)!
+
+    it('is this install\'s by its command entries, and goes', () => {
+      expect(JSON.stringify(posted(SID).PreToolUse)).toContain('"type":"http"')
+      const f = put(SID, { hooks: posted(SID) })
+      expect(cleanupStaleHookEntries(new Set())).toBe(1)
+      expect(fs.existsSync(f)).toBe(false)
+    })
+
+    it('is not this install\'s when the command entries are another session\'s: the file stays as it is', () => {
+      const body = { hooks: posted(OTHER) }
+      const f = put(SID, body)
+      expect(cleanupStaleHookEntries(new Set())).toBe(0)
+      expect(read(f)).toEqual(body)
+    })
+  })
 })
 
 describe('the start-up sweep keeps every other settings file', () => {

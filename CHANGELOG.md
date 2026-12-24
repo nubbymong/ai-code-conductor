@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PTY integrity, Session Watchdog, the event log and Show log are gone from Services. Open logs folder, at the top, opens the app log, where their findings now go.
 - A terminal keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less memory. Scroll to the top to read earlier lines again (kept in memory only), or open the tab's Transcripts for the rest.
 - The window has less to read before it draws at start: the Agent Canvas, its drawing library and the browser pane now load the first time you open them, and saved drawings are read then too. The code read at start is about a fifth smaller, 9.8 MB down to 7.7 MB.
+- A new Claude Code session on this computer now tells the app about a tool call that runs through without starting a program for it.
 - The app log says more: a line says which session, machine and account it is about (by name, never an address), and one line a minute shows memory and processor use. The Verbose switch is gone, and Settings, General, App log has one button, Open logs folder.
 - After an update that keeps your sessions running, the Restoring screen stays until each tab is drawn at its own size. A tab that takes too long is marked Not ready.
 - Settings, Terminal: each switch now says when it does not reach one of the assistants you use, and what that assistant does instead.
