@@ -3,9 +3,10 @@
  * after its first pass over the transcripts, a step at a time: queries are
  * answered between the steps with the same figures; stopped part way (the page
  * closed), the next worker goes on; with no free room it leaves the store as it
- * is and says so; and a store with no turns is compact from the start. The one
- * long step (the VACUUM) waits until the page has gone, and a question asked
- * while it runs is answered after it.
+ * is and says so; and a store with no turns is compact from the start. The two
+ * long steps (the switch to the compact shape, which drops the old table, and
+ * the VACUUM) wait until the page has gone, a question asked while either runs
+ * is answered after it, and turns that arrive while the switch waits are copied.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
@@ -23,6 +24,8 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 /** More than two steps' worth of turns. */
 const TURNS = 12_000
+const SESSION = '0b6f3c2e-9d41-4f8a-a1c2-3e4d5f607182'
+const ACCOUNT = 'claude:acct-' + 'a'.repeat(32)
 
 describe('the usage worker makes its store smaller (TKST43)', () => {
   let tmp: string
@@ -52,15 +55,41 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     try { return (raw.prepare("SELECT type FROM sqlite_master WHERE name = 'tk_events'").get() as { type: string }).type } finally { raw.close() }
   }
 
-  const state = (): string | undefined => {
+  const meta = (key: string): string | undefined => {
     const raw = new Database(dbPath, { readonly: true })
-    try { return (raw.prepare("SELECT value FROM tk_meta WHERE key = 'compactState'").get() as { value?: string } | undefined)?.value } finally { raw.close() }
+    try { return (raw.prepare('SELECT value FROM tk_meta WHERE key = ?').get(key) as { value?: string } | undefined)?.value } finally { raw.close() }
+  }
+  const state = (): string | undefined => meta('compactState')
+  /** Every turn copied and the key table built (or switched already). */
+  const copied = (): boolean => meta('compactBucket') === '64' || shape() === 'view'
+
+  /** The stored turns as the change holds them, while it runs and after. */
+  const held = (): { rows: number; turns: number; keys: number; changed: number } => {
+    const raw = new Database(dbPath, { readonly: true })
+    const count = (sql: string): number => (raw.prepare(sql).get() as { n: number }).n
+    try {
+      const old = (raw.prepare("SELECT type FROM sqlite_master WHERE name = 'tk_events'").get() as { type: string }).type === 'table'
+      return {
+        rows: count('SELECT COUNT(*) AS n FROM tk_events'),
+        turns: count('SELECT COUNT(*) AS n FROM tk_turns'),
+        keys: count('SELECT COUNT(DISTINCT k) AS n FROM tk_turn_keys'),
+        changed: old ? count('SELECT COUNT(*) AS n FROM tk_turns_changed') : 0,
+      }
+    } finally { raw.close() }
   }
 
-  function start(deps: TkWorkerDeps = {}, open: { onScreen?: boolean } = {}) {
+  /** A line of a transcript: one turn of this session. */
+  const line = (n: number): string => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: SESSION, requestId: `r${n}`, cwd: 'F:\\proj', message: { id: `m${n}`, model: 'claude-opus-4-8', usage: { input_tokens: 1, output_tokens: 1 } } }) + '\n'
+  const transcript = (): string => {
+    const dir = path.join(tmp, 'claude', 'F--proj')
+    fs.mkdirSync(dir, { recursive: true })
+    return path.join(dir, `${SESSION}.jsonl`)
+  }
+
+  function start(deps: TkWorkerDeps = {}, open: { onScreen?: boolean } = {}, heard: (m: FromTkWorker) => void = () => {}) {
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
-    fake.onMessage((m) => msgs.push(m))
+    fake.onMessage((m) => { msgs.push(m); heard(m) })
     const w = createTokenomicsWorker(fake.asWorkerSide(), deps)
     workers.push(w)
     fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [], ...open })
@@ -144,25 +173,66 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     expect(a.words()).toEqual([])
   })
 
-  it('with the page on screen the space is not given back; once the page has gone it says it cannot answer, gives it back and says it is back', async () => {
+  it('with the page on screen it neither switches nor gives the space back; the page gone, it does both, saying before each that it cannot answer and after it that it is back', async () => {
     seed()
     const a = start({}, { onScreen: true })
-    await until(() => shape() === 'view')
+    await until(copied)
     for (let i = 0; i < 50; i++) await new Promise<void>((r) => setImmediate(r))
-    expect(state()).toBe('vacuum')
+    expect([shape(), state()]).toEqual(['table', 'copy'])
     expect(a.words()).toEqual([])
     a.send({ type: 'page', onScreen: false })
     await until(() => state() === 'done')
-    expect(a.words()).toEqual(['away', 'made smaller', 'back'])
+    expect(a.words()).toEqual(['away', 'back', 'away', 'made smaller', 'back'])
     expect(a.ask('index-status').eventsTotal).toBe(TURNS)
+  })
+
+  it('the page back while it switches, the space is given back only once the page has gone again', async () => {
+    seed()
+    let back = true
+    let send: (m: ToTkWorker) => void = () => {}
+    const a = start({}, { onScreen: true }, (m) => { if (back && m.type === 'back') { back = false; send({ type: 'page', onScreen: true }) } })
+    send = a.send
+    await until(copied)
+    a.send({ type: 'page', onScreen: false })
+    await until(() => shape() === 'view')
+    for (let i = 0; i < 50; i++) await new Promise<void>((r) => setImmediate(r))
+    expect(state()).toBe('vacuum')
+    expect(a.words()).toEqual(['away', 'back'])
+    a.send({ type: 'page', onScreen: false })
+    await until(() => state() === 'done')
+    expect(a.words()).toEqual(['away', 'back', 'away', 'made smaller', 'back'])
+  })
+
+  it('turns that arrive with the page on screen, after the copy is complete, are copied, and the switch takes each one once', async () => {
+    seed()
+    const file = transcript()
+    fs.writeFileSync(file, line(1))
+    const a = start({}, { onScreen: true })
+    await until(copied)
+    // The switch waits. Two more turns are read, and the one already copied
+    // takes its session's account: rows past the copy, and a row behind it.
+    fs.appendFileSync(file, line(2) + line(3))
+    a.send({ type: 'set-session-account', sessionId: SESSION, accountKey: ACCOUNT })
+    a.send({ type: 'reindex' })
+    const total = TURNS + 3
+    await until(() => { const h = held(); return h.rows === total && h.turns === total && h.changed === 0 })
+    for (let i = 0; i < 50; i++) await new Promise<void>((r) => setImmediate(r))
+    expect(shape()).toBe('table')
+    expect(a.words()).toEqual([])
+    a.send({ type: 'page', onScreen: false })
+    await until(() => state() === 'done')
+    expect(shape()).toBe('view')
+    expect(held()).toEqual({ rows: total, turns: total, keys: total, changed: 0 })
+    expect(a.ask('index-status').eventsTotal).toBe(total)
+    const raw = new Database(dbPath, { readonly: true })
+    try {
+      expect(raw.prepare('SELECT accountKey, COUNT(*) AS n FROM tk_events WHERE sessionId = ? GROUP BY accountKey').all(SESSION)).toEqual([{ accountKey: ACCOUNT, n: 3 }])
+    } finally { raw.close() }
   })
 
   it('the page gone while only a reported transcript is read, the space is still given back then', async () => {
     seed()
-    const dir = path.join(tmp, 'claude', 'F--proj')
-    fs.mkdirSync(dir, { recursive: true })
-    const file = path.join(dir, 's.jsonl')
-    const line = (n: number): string => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's', requestId: `r${n}`, cwd: 'F:\\proj', message: { id: `m${n}`, model: 'claude-opus-4-8', usage: { input_tokens: 1, output_tokens: 1 } } }) + '\n'
+    const file = transcript()
     fs.writeFileSync(file, line(1))
     // The watcher's report is made by the test; the read of it is where the page goes.
     let report: ((event: string, name: string) => void) | undefined
@@ -170,39 +240,48 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     const hooked = {
       ...fs,
       watch: (_dir: string, _o: unknown, cb: (event: string, name: string) => void) => { report ??= cb; return { on: () => {}, close: () => {} } },
-      statSync: ((p: string, o?: never) => { if (p.endsWith('s.jsonl')) { const f = duringRead; duringRead = undefined; f?.() } return fs.statSync(p, o) }) as unknown,
+      statSync: ((p: string, o?: never) => { if (p.endsWith('.jsonl')) { const f = duringRead; duringRead = undefined; f?.() } return fs.statSync(p, o) }) as unknown,
     } as unknown as typeof fs
     const a = start({ fs: hooked, watchDebounceMs: 1 }, { onScreen: true })
     const wait = async (done: () => boolean): Promise<void> => {
       for (let i = 0; i < 300 && !done(); i++) await new Promise((r) => setTimeout(r, 10))
       expect(done()).toBe(true)
     }
-    await wait(() => state() === 'vacuum')
+    await wait(copied)
     fs.appendFileSync(file, line(2))
     let read = false
     duringRead = () => { read = true; a.send({ type: 'page', onScreen: false }) }
-    report!('change', path.join('F--proj', 's.jsonl'))
+    report!('change', path.join('F--proj', `${SESSION}.jsonl`))
     await wait(() => read)
     await wait(() => state() === 'done')
     expect(a.ask('index-status').eventsTotal).toBe(TURNS + 2)
   })
 
-  it('a question asked while the space is given back is answered after it, with no error', async () => {
+  it('a question asked while it switches, and one while it gives the space back, are answered after it, with no error', async () => {
     seed()
     const toWorker: ToTkWorker[] = []
     let toMain: (m: FromTkWorker) => void = () => {}
     let handle: (m: ToTkWorker) => void = () => {}
-    let during: Promise<unknown[]> | undefined
-    let slowStep: (() => void) | undefined
-    // The room check comes just before the VACUUM: the slow step is stood for there.
-    const slow = { ...fs, statfsSync: (dir: string) => { const b = slowStep; slowStep = undefined; b?.(); return fs.statfsSync(dir) } } as unknown as typeof fs
+    const during: Array<Promise<unknown[]>> = []
     // As two processes: what main posts waits until the worker is free, and
     // main's own clocks run while the worker is in its step (fake clocks, so
     // that they can be run from inside it).
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const sup = new TokenomicsSupervisor({
+    const sup: TokenomicsSupervisor = new TokenomicsSupervisor({
       forkChild: () => {
-        workers.push(createTokenomicsWorker({ post: (m) => toMain(m), onMessage: (h) => { handle = h } }, { fs: slow }))
+        workers.push(createTokenomicsWorker({
+          post: (m) => {
+            toMain(m)
+            if (m.type !== 'away') return
+            // The step starts now: a question is asked, and three times the
+            // time it is given passes before the worker is free.
+            const q = sup.query('summary', {})
+            q.catch(() => {})
+            during.push(q)
+            vi.advanceTimersByTime(1500)
+          },
+          onMessage: (h) => { handle = h },
+        }))
         return { transport: { post: (m: ToTkWorker) => { toWorker.push(m) }, onMessage: (h: (m: FromTkWorker) => void) => { toMain = h }, kill: () => {} }, kill: () => {}, onExit: () => {} }
       },
       dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [],
@@ -212,18 +291,12 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     const turn = (): void => { vi.advanceTimersByTime(1); deliver() }
     try {
       sup.start()
-      await until(() => shape() === 'view', turn)
-      slowStep = () => {
-        during = sup.query('summary', {})
-        during.catch(() => {})
-        // Three times the time a question is given.
-        vi.advanceTimersByTime(1500)
-      }
+      await until(copied, turn)
       sup.setOnScreen(false)
-      await until(() => during !== undefined, turn)
+      await until(() => state() === 'done', turn)
       deliver()
-      await expect(during).resolves.toHaveLength(1)
-      expect(state()).toBe('done')
+      expect(during).toHaveLength(2)
+      await expect(Promise.all(during)).resolves.toHaveLength(2)
     } finally {
       sup.shutdown()
       vi.useRealTimers()

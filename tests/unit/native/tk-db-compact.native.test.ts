@@ -460,6 +460,41 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect(sums(db)).toEqual(before)
   })
 
+  it('says so before each of the two long steps, the switch and the VACUUM, and before no other', () => {
+    const db = tk()
+    seed(db)
+    const long: string[] = []
+    for (let done = false; !done;) {
+      const told = db.compactSwitchOrVacuumNext()
+      const from = shape(db)
+      done = db.compactStep(ROOM, 7).finished
+      const did = from === 'table' && shape(db) === 'view' ? 'switch' : done ? 'vacuum' : 'copy'
+      if (told) long.push(did)
+      else expect(did).toBe('copy')
+    }
+    expect(long).toEqual(['switch', 'vacuum'])
+    expect(db.compactSwitchOrVacuumNext()).toBe(false)
+  })
+
+  it('the switch is not next while a turn waits to be copied: one past the copy, or one changed behind it', () => {
+    const db = tk()
+    seed(db)
+    for (let i = 0; i < 1000 && !db.compactSwitchOrVacuumNext(); i++) db.compactStep(ROOM, 7)
+    expect([db.compactSwitchOrVacuumNext(), shape(db)]).toEqual([true, 'table'])
+    // One more turn, past the last one copied.
+    db.insertEvents([turn(500)])
+    expect(db.compactSwitchOrVacuumNext()).toBe(false)
+    db.compactStep(ROOM, 7)
+    expect([db.compactSwitchOrVacuumNext(), shape(db)]).toEqual([true, 'table'])
+    // One already copied, changed.
+    db.raw.prepare('UPDATE tk_events SET inTok = inTok + 1 WHERE rowid = 5').run()
+    expect(db.compactSwitchOrVacuumNext()).toBe(false)
+    db.compactStep(ROOM, 7)
+    expect([db.compactSwitchOrVacuumNext(), shape(db)]).toEqual([true, 'table'])
+    db.compactStep(ROOM, 7)
+    expect(shape(db)).toBe('view')
+  })
+
   it('the totals kept for builds from before MP9 are left as they are on a compact store, which none of them can open', () => {
     const db = tk()
     seed(db)
