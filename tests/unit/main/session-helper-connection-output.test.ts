@@ -91,10 +91,14 @@ describe('the terminal frames one read of the link brings are one output', () =>
     const c = await connected()
     let going: Promise<boolean> | undefined
     c.conn.on('output', () => { going = c.conn.letGo() })
-    c.read(raw('the last words'), encodeJsonFrame({ t: 'term.exit', id: 1, code: 0 }))
+    // The holder's answer to that letting go is in the same read; it is the connection's first request, so its id is 2.
+    c.read(
+      raw('the last words'),
+      encodeJsonFrame({ t: 'term.exit', id: 1, code: 0 }),
+      encodeJsonFrame({ t: 'term.detached', re: 2 }),
+    )
     expect(c.got).toEqual(['the last words'])
-    c.conn.close()
-    expect(await going).toBe(false)
+    expect(await going).toBe(true)
   })
 
   it('a raw frame on another channel is not mixed in', async () => {
