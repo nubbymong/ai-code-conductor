@@ -1592,6 +1592,13 @@ export class SessionHelperManager implements MachinesSource {
     if (this.state !== 'failed' || this.info || this.installRetryAt === null || this.quitting) return
     if (this.deps.now() < this.installRetryAt) return
     this.deps.log('[session-helper] trying the helper copy again')
+    void this.setUpAgain()
+  }
+
+  /** Set the helper up once more, from the version check on: a later
+   *  terminal's for a copy that could not be put in place, and a person's
+   *  Start (runSelfTest) for any set-up that failed. */
+  private setUpAgain(): Promise<void> {
     this.installRetryAt = null
     this.installing = null
     this.state = 'starting'
@@ -1599,7 +1606,7 @@ export class SessionHelperManager implements MachinesSource {
     this.detailCode = undefined
     this.detailData = undefined
     this.changed()
-    void this.bringUp(this.afterCrash)
+    return this.bringUp(this.afterCrash)
   }
 
   /**
@@ -4064,6 +4071,14 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   async runSelfTest(): Promise<SelfTestResult> {
+    // 2.1.3-beta.44: a helper that could not be set up at all (its version
+    // check among the reasons) is set up again first; that runs a self-test of
+    // its own, which is this one's answer.
+    if (this.state === 'failed' && !this.info && !this.quitting) {
+      this.deps.log('[session-helper] setting the helper up again')
+      await this.setUpAgain()
+      if (this.info && this.selfTest) return this.selfTest
+    }
     let exe: string
     try {
       exe = await this.checkedExe()
