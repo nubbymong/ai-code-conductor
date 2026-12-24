@@ -44,6 +44,16 @@ describe('removing left files', () => {
     expect(names(dir)).toEqual(['left-1.tmp'])
   })
 
+  // A file can be made now and carry an old time of writing (a copy that keeps its times): the newer of the two is its age.
+  // Not on macOS, which moves the time of creation back with the time of writing, so the case cannot be made there.
+  it.skipIf(process.platform === 'darwin')('a file made now whose time of writing is forty days back stays', async () => {
+    const dir = folder()
+    const long = new Date(Date.now() - 40 * DAY)
+    utimesSync(put(dir, 'left-1.tmp'), long, long)
+    expect(await removeLeftoverFiles(dir, [RULE], Date.now())).toEqual({ removed: 0, failed: 0 })
+    expect(names(dir)).toEqual(['left-1.tmp'])
+  })
+
   it('every other name stays: only the whole name counts', async () => {
     const dir = folder()
     const others = ['left-1.tmp.bak', 'xleft-1.tmp', 'left-.tmp', 'LEFT-1.TMP', 'notes.txt'].sort()

@@ -64,11 +64,17 @@ describe('account homes', () => {
 
   // The program can leave the only copy of its new settings there after a write that failed, so it is kept as long as a copy the app
   // sets aside.
-  it('one 29 days old stays', async () => {
+  // The age is what keeps the removal away from the file of a session that is running, so it is read from both sides.
+  it('a minute short of thirty days it stays, and a minute past them it goes', async () => {
     put('account-profiles', 'p1', TEMP)
-    await sweepLeftovers(Date.now() + 29 * DAY)
+    put('account-homes', 's1', TEMP)
+    await sweepLeftovers(Date.now() + 30 * DAY - 60_000)
     expect(names('account-profiles', 'p1')).toEqual([TEMP])
+    expect(names('account-homes', 's1')).toEqual([TEMP])
     expect(h.logged).toEqual([])
+    await sweepLeftovers(Date.now() + 30 * DAY + 60_000)
+    expect(names('account-profiles', 'p1')).toEqual([])
+    expect(names('account-homes', 's1')).toEqual([])
   })
 })
 
