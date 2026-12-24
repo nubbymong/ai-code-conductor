@@ -174,6 +174,11 @@ describe('a fetched file is held to a strict shape', () => {
     reasonOf(file((f) => { f.models.unshift({ ...NEW_MODEL, id }) }))
   })
 
+  it('a model id of 64 characters is taken: a list types nothing into a session', () => {
+    const r = validateModelData(file((f) => { f.models.unshift({ ...NEW_MODEL, id: 'c'.repeat(64) }) }), bundled)
+    expect(r.ok ? 'ok' : r.reason).toBe('ok')
+  })
+
   it('a model id that is not text, or is listed twice, is refused', () => {
     reasonOf(file((f) => { f.models.unshift({ ...NEW_MODEL, id: 7 }) }))
     expect(reasonOf(file((f) => { f.models.unshift({ ...f.models[0] }) }))).toMatch(/more than once/)

@@ -497,3 +497,28 @@ describe('the shared control and the member\'s types name no harness and no mode
     })
   }
 })
+
+// 2.1.3-beta.43: Claude Code takes an Enter as a key only in a read under 64 characters, so a line typed into a live
+// session is held under that with its Enter; a pick saved for the next start types nothing and keeps the value's own cap.
+describe('how long a picked value may be', () => {
+  const registry = registryJson as never
+  const value = (n: number) => 'x'.repeat(n)
+
+  it('a pick for the next start takes 64 characters', async () => {
+    const { claudeModelControl } = await import('../../../src/renderer/providers/claude/model-control')
+    const draft = claude({ neverStarted: true }) as never
+    expect(claudeModelControl.applyModel(registry, draft, value(64))).toEqual({ kind: 'nextStart', save: { model: value(64) } })
+    expect(claudeModelControl.applyModel(registry, draft, value(65))).toMatchObject({ kind: 'refused' })
+  })
+
+  it.each([
+    ['applyModel', '/model ', 55],
+    ['applyLevel', '/effort ', 54],
+  ] as const)('a live pick (%s) is typed up to the longest its line with the Enter takes, and refused past it', async (pick, command, longest) => {
+    const { claudeModelControl } = await import('../../../src/renderer/providers/claude/model-control')
+    const live = claude() as never
+    expect(`${command}${value(longest)}\r`.length).toBe(63)
+    expect(claudeModelControl[pick](registry, live, value(longest))).toMatchObject({ kind: 'line', line: `${command}${value(longest)}` })
+    expect(claudeModelControl[pick](registry, live, value(longest + 1))).toEqual({ kind: 'refused', why: NOT_OFFERED })
+  })
+})

@@ -381,12 +381,10 @@ describe('isWritablePickerValue — the charset the PTY boundary enforces (#404)
     expect(isWritablePickerValue(42)).toBe(false)
   })
 
-  // Claude Code takes an Enter as a key only in a read under 64 characters, and a line typed for it is one read.
-  it('takes no value whose /model or /effort line, with its Enter, would reach 64 characters', () => {
-    const longest = 'x'.repeat(54)
-    expect(isWritablePickerValue(longest)).toBe(true)
-    for (const command of ['/model ', '/effort ']) expect(`${command}${longest}\r`.length).toBeLessThan(64)
-    expect(isWritablePickerValue('x'.repeat(55))).toBe(false)
+  // 2.1.3-beta.43: the value's own cap, for every reader that types nothing; a live line has its own (model-effort-controls.test.tsx).
+  it('takes a value of up to 64 characters', () => {
+    expect(isWritablePickerValue('x'.repeat(64))).toBe(true)
+    expect(isWritablePickerValue('x'.repeat(65))).toBe(false)
   })
 
   it('an overlay-injected id reaches the picker but is not writable', () => {
