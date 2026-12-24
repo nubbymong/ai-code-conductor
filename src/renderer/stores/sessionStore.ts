@@ -540,8 +540,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         }
       }
       if (!changed) return state
+      // A tick carries values that changed beside ones that did not: a value equal to the record's keeps the record's own
+      // object (a rights or a codexFooter delivered again), so a reader that holds one is not told that it changed.
+      const next = { ...current, ...updates } as unknown as Record<string, unknown>
+      for (const k in updates) {
+        const was = (current as unknown as Record<string, unknown>)[k]
+        if (sameStatusValue(was, next[k])) next[k] = was
+      }
       const sessions = state.sessions.slice()
-      sessions[idx] = { ...current, ...updates }
+      sessions[idx] = next as unknown as Session
       return { sessions }
     }),
 
