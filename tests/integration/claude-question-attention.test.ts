@@ -6,8 +6,10 @@
 // and an approved command that runs on (of the main agent and of a background
 // one): the mark goes with the question, not with the command; and a call a hook
 // of the user's own turns down with no question shown, whose mark goes once a
-// letter is typed and deleted (the way round the guide gives). And a level
-// picked in the status line, typed by the app's own function: it runs. The CLI's hooks,
+// letter is typed and deleted (the way round the guide gives). And a model and
+// levels picked in the status line (one while a turn runs), typed by the app's
+// own function, and a long line sent as a prompt button and an Ask Conductor
+// question are: each runs. The CLI's hooks,
 // as the app writes them, go to the app's own gateway, and each event to the
 // app's own rule, which reads this terminal's screen as it does a held run's. It runs
 // in CI's `claude-conformance` job, on its Windows legs (the job sets
@@ -38,7 +40,10 @@ const { routeAttentionEvent } = await import('../../src/main/attention-source')
 const { questionScreenKey, questionScreenOutput, forgetQuestionWatch } = await import('../../src/main/question-watch')
 const { readXtermScreen } = await import('../../src/shared/codex-screen')
 const { ClaudeProvider } = await import('../../src/main/providers/claude')
-const { typeAtClaudePrompt } = await import('../../src/renderer/lib/claudePrompt')
+const { typeAtClaudePrompt, answerClaudeMarkerAsk } = await import('../../src/renderer/lib/claudePrompt')
+const { readClaudeForTyping } = await import('../../src/shared/claude-screen')
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../src/main/canvas/claude-marker-typing')
+const { PROMPT_ENTER_DELAY_MS } = await import('../../src/main/session-input/enter-delay')
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0 && process.platform === 'win32'
@@ -96,6 +101,10 @@ interface Run {
   submit(line: string): Promise<void>
   /** A line as the status line's controls type it (typeAtClaudePrompt), over this terminal. */
   pick(line: string): { typed: boolean; reason?: string }
+  /** A line as a prompt button's Send and a running Ask tab's question go (the run screen's prompt member), over this terminal. */
+  send(text: string): Promise<{ outcome: string }>
+  /** What stands typed at the prompt, as the app reads it. */
+  atPrompt(): string
   until(pred: () => boolean, label: string, ms?: number): Promise<void>
   end(): Promise<void>
 }
@@ -171,6 +180,18 @@ async function start(name: string, o: { turnDown?: boolean } = {}): Promise<Run>
     type,
     submit: async (line) => { await type(line); await sleep(300); await type('\r') },
     pick: (line) => typeAtClaudePrompt(sid, line, { readScreen: () => readXtermScreen(pane), write: (_id, data) => { term.write(data) }, setTimeout: (fn, ms) => setTimeout(fn, ms) }),
+    send: (text) => {
+      // Main asks the window for a reading of the prompt first: here this pane answers, as the window does.
+      setClaudeMarkerSender((ask) => {
+        const answer = answerClaudeMarkerAsk(ask, { readScreen: () => readXtermScreen(pane), write: () => {}, setTimeout: (fn, ms) => setTimeout(fn, ms) })
+        if (answer) resolveClaudeMarkerAnswer(answer)
+        return true
+      })
+      return claude.runScreen!.prompt!(sid, text, { readyWaitMs: 5_000, maxCodePoints: 10_000, enterDelayMs: PROMPT_ENTER_DELAY_MS }, {
+        leave: '', wholeWrites: false, live: () => !exited, write: (data) => { term.write(data) }, settled: (_data, ms) => sleep(ms),
+      })
+    },
+    atPrompt: () => readClaudeForTyping(readXtermScreen(pane)).text,
     until,
     end: async () => {
       console.log(`QUESTION-ATTENTION ${name}: Claude Code ${version} ${seen()}`)
@@ -211,15 +232,38 @@ describe.skipIf(!LIVE)('Needs you from the real Claude Code\'s own hooks (Window
     await new Promise<void>((r) => standIn.close(() => r()))
   }, 30_000)
 
-  it('a level picked in the status line runs: it does not stay in the composer', async () => {
+  it('a model and levels picked in the status line, one during a turn, and a long line sent: each runs, none stays in the composer', async () => {
     const run = await start('pick')
     try {
+      // Before any turn, so that Claude Code asks nothing about the conversation.
+      expect(run.pick('/model sonnet'), 'typed at the empty prompt').toEqual({ typed: true })
+      await run.until(() => /(?:Set model to|Kept model as) sonnet/i.test(run.screen()), 'Claude Code\'s answer to the model', 15_000)
+      await sleep(1_500)
       for (const level of ['low', 'high']) {
         expect(run.pick(`/effort ${level}`), 'typed at the empty prompt').toEqual({ typed: true })
         await run.until(() => new RegExp(`Set effort level to ${level}`, 'i').test(run.screen()), `Claude Code's answer to ${level}`, 15_000)
         await sleep(1_500)
       }
-    } finally { await run.end() }
+      // A turn that runs: the stand-in's command, approved, writes its file only after SLOW_MS.
+      await run.submit('qa main slow-p1')
+      await run.until(() => QUESTION.test(run.screen()), 'the question')
+      await run.type('\r')
+      await run.until(() => !QUESTION.test(run.screen()) && BUSY.test(run.screen()), 'the approved command running', 15_000)
+      expect(run.pick('/effort medium'), 'typed while the turn runs').toEqual({ typed: true })
+      // Claude Code takes it during the turn or at its end.
+      await run.until(() => /Set effort level to medium/i.test(run.screen()), 'Claude Code\'s answer to the level picked during the turn', 60_000)
+      await run.until(() => run.wrote('slow-p1') && !BUSY.test(run.screen()), 'the turn over', 60_000)
+      await sleep(1_500)
+      expect(run.atPrompt(), 'nothing left in the composer').toBe('')
+      // Over 100 characters: text and Enter in one write would stay typed (a key only in a read under 64).
+      const long = `qa say long-line ${'and a good many more words than one short read takes, '.repeat(2)}`.trim()
+      expect(long.length).toBeGreaterThan(100)
+      expect(await run.send(long)).toEqual({ outcome: 'sent' })
+      await run.until(() => /qa said long-line/.test(run.screen()), 'the answer to the long line', 30_000)
+    } finally {
+      setClaudeMarkerSender(null)
+      await run.end()
+    }
   }, CASE_MS)
 
   it('a permission question of the main agent: Needs you while it shows, gone once it is answered', async () => {
