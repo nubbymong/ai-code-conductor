@@ -101,6 +101,13 @@ function fault(text: string): void {
   save()
 }
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** The app's own words in a terminal it could not start a program in: no wait will change them. */
+class NotStarted extends Error {}
+function notStarted(screen: string): void {
+  const said = screen.split('\n').find((l) => l.startsWith('Not started:'))
+  if (said) throw new NotStarted(`the app did not start the session: ${said.trim()}`)
+}
+
 async function until<T>(what: string, ms: number, get: () => T | null | undefined | false | Promise<T | null | undefined | false>, every = 500): Promise<T> {
   const end = Date.now() + ms
   let last = ''
@@ -108,7 +115,10 @@ async function until<T>(what: string, ms: number, get: () => T | null | undefine
     try {
       const v = await get()
       if (v) return v
-    } catch (e) { last = (e as Error).message.slice(0, 300) }
+    } catch (e) {
+      if (e instanceof NotStarted) throw e
+      last = (e as Error).message.slice(0, 300)
+    }
     if (Date.now() > end) throw new Error(`waited ${Math.round(ms / 1000)} s for ${what}${last ? ` (last: ${last})` : ''}`)
     await sleep(every)
   }
@@ -167,6 +177,12 @@ function seed(root: string, codexPort: number): { project: string } {
   const { agentSessionsThroughHelper: _route, agentHelperDefaultOnMigrated: _moved, ...settings } = readJson(settingsFile) ?? {}
   fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2))
   seedCodexAccount(root, { fake: false, domTerminal: true, method: 'apiKey' })
+  // The OLD app reads this file first, and takes a schema newer than its own as
+  // damage (recovery: no account, no start). Schema 4 is what 2.1.3-beta.39 and
+  // beta.41 write; it is today's without the optional settings choices, and every
+  // later version reads it.
+  const registry = path.join(root, 'resources', 'providers', 'registry.json')
+  fs.writeFileSync(registry, JSON.stringify({ ...readJson(registry), schemaVersion: 4 }, null, 2))
   const project = path.join(root, 'project')
   fs.mkdirSync(project, { recursive: true })
   const realm = realmDirOf(root)
@@ -299,6 +315,7 @@ async function codexReady(app: RunningApp, id: string, when = 'old'): Promise<vo
   await until('Codex ready for a message', 150_000, async () => {
     const rows = (await readWindow(app)).screens[id] ?? []
     const text = rows.join('\n')
+    notStarted(text)
     if (/Hooks need review/.test(text) && !codexAtRest(rows)) {
       if (text === hooks) return false
       hooks = text
@@ -336,6 +353,7 @@ async function claudeReady(app: RunningApp, id: string): Promise<void> {
   const answered: string[] = []
   await until('Claude Code ready for a message', 150_000, async () => {
     const text = ((await readWindow(app)).screens[id] ?? []).join('\n')
+    notStarted(text)
     if (claudePromptBox(text)) return claudeScreenAtRest(text)
     const first = CLAUDE_FIRST.find((s) => s.re.test(text) && answered.filter((a) => a === s.re.source).length < 2)
     if (first) {
@@ -513,15 +531,24 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       await until('the Resume prompt of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
       await until('its Resume button', 20_000, () => click(old, '[role="dialog"] button', 'Resume'))
       for (const t of TABS) {
-        await show(old, t.id)
-        await ready(old, t, 'old')
-        await submit(old, t.id, t.first.prompt)
-        const first = t.first
-        if (first.leave === 'done') await until(`the answer of ${t.label} on its screen`, TURN_MS, async () => screenText(await readWindow(old), t.id).includes(first.answer))
-        else if (first.leave === 'asked') await until(`Needs you on the card of ${t.label}`, TURN_MS, async () => (await readWindow(old)).cards[t.id]?.needGlow)
-        else {
-          await until(`the turn of ${t.label} at the model`, TURN_MS, () => events.some((e) => e.run === first.run))
-          holdTimer = setTimeout(release, HOLD_MS)
+        // The first tab must be had: without it there is nothing to update
+        // over. A later one that cannot be set up is a fault of its own, and
+        // the update is still read.
+        try {
+          await show(old, t.id)
+          await ready(old, t, 'old')
+          await submit(old, t.id, t.first.prompt)
+          const first = t.first
+          if (first.leave === 'done') await until(`the answer of ${t.label} on its screen`, TURN_MS, async () => screenText(await readWindow(old), t.id).includes(first.answer))
+          else if (first.leave === 'asked') await until(`Needs you on the card of ${t.label}`, TURN_MS, async () => (await readWindow(old)).cards[t.id]?.needGlow)
+          else {
+            await until(`the turn of ${t.label} at the model`, TURN_MS, () => events.some((e) => e.run === first.run))
+            holdTimer = setTimeout(release, HOLD_MS)
+          }
+        } catch (e) {
+          if (t === TABS[0]) throw e
+          fault(`before the update, ${t.label}: ${(e as Error).message}`)
+          record(`old-screen-${t.id}`, tail((await readWindow(old)).screens[t.id] ?? []))
         }
       }
       await show(old, TABS[0].id)
