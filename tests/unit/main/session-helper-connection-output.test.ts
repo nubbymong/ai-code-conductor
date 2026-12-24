@@ -77,6 +77,25 @@ describe('the terminal frames one read of the link brings are one output', () =>
     expect(c.got).toEqual(['the last words', 'exit 0', 'after'])
   })
 
+  // The output's own reader may close the connection, or let it go (a tab closed, an update): what came behind it in
+  // the same read is then not taken as if the connection were still open.
+  it('a listener that closes the connection on an output leaves the control message behind it unread', async () => {
+    const c = await connected()
+    c.conn.on('output', () => { c.conn.close() })
+    c.read(raw('the last words'), encodeJsonFrame({ t: 'term.exit', id: 1, code: 0 }))
+    expect(c.got).toEqual(['the last words'])
+  })
+
+  it('a listener that lets the connection go on an output has the rest of the read taken as a letting go', async () => {
+    const c = await connected()
+    let going: Promise<boolean> | undefined
+    c.conn.on('output', () => { going = c.conn.letGo() })
+    c.read(raw('the last words'), encodeJsonFrame({ t: 'term.exit', id: 1, code: 0 }))
+    expect(c.got).toEqual(['the last words'])
+    c.conn.close()
+    expect(await going).toBe(false)
+  })
+
   it('a raw frame on another channel is not mixed in', async () => {
     const c = await connected()
     c.read(raw('a'), raw('x', 2), raw('b'))
