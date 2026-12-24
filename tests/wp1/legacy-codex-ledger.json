@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "641ca897e7be89acf7e66e46aeeac08f8763bc77853ffe809adc824e1b01f1dc",
-  "manifestHead": "8f18c109d200df314ad255aaefea2425d680e063",
+  "manifestPathDigest": "f52f0082e208a8a6e02d44573669da12f89d88c90566958dba2775b63e6a635c",
+  "manifestHead": "44662ef2027a908c30467e735d537b5699474785",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13183,6 +13183,19 @@
       "note": "P04: the probe fixture names a Codex under ~/.npm-global (no CODEX_HOME is read)"
     },
     {
+      "path": "tests/unit/remote-helper/new-conversation-kept-session.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 test (tests/unit/remote-helper/new-conversation-kept-session.test.ts): a config with New conversation each time, on another machine: a kept session that is only attached to keeps its conversation, a new one lets go of it, for Claude Code and Codex (WP1.2)",
+      "note": "the Codex rows give the start its Codex options; no legacy Codex code path"
+    },
+    {
       "path": "tests/unit/remote-helper/no-electron-import.test.ts",
       "predicates": [
         "P13"
@@ -13674,6 +13687,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.15 (row 70) test (tests/unit/renderer/alt-v-image-route.test.tsx): the Alt+V shortcut sends a Claude session the line it always got, sends a Codex session's line through the Codex typing rule with its note shown in the paste hint, treats a plain terminal of either provider as before, and keeps the no-image hint (WP1.34); WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.34): the test waits for the Alt+V handler to act instead of counting microtasks; tests/unit/renderer/alt-v-image-route.test.tsx; WP2 PR 3 P3.16a main track round 1 (WP1.68): the partner view of a Codex, a Claude and an SSH tab (N9); tests/unit/renderer/alt-v-image-route.test.tsx; WP2 PR 3 PR-level ADR-009 round 1 (WP1.68): off Windows the saved image's word on the plain terminal's shell goes to the typing rule, and a path it does not type shows where the image was saved, for a plain terminal and a partner shell (A1); tests/unit/renderer/alt-v-image-route.test.tsx; 2.1.3-beta.17 section C6: a Codex session is handed to sendImageToCodexSession with the Codex line's words (WP1.68); tests/unit/renderer/alt-v-image-route.test.tsx; 2.1.3-beta.22 (ADR-032): the path-route case (which handed a Codex session to sendImageToCodexSession) deleted with the route (WP1.68); tests/unit/renderer/alt-v-image-route.test.tsx",
       "note": "created by WP2 PR 3 P3.15; jsdom, the senders mocked"
+    },
+    {
+      "path": "tests/unit/renderer/always-new-conversation.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 test (tests/unit/renderer/always-new-conversation.test.ts): a config with New conversation each time: a start, a Restart and a tab that comes back begin a new conversation, a Switch account and a resume on purpose keep it (WP1.2)",
+      "note": "names Codex to show the rule holds for it too; no legacy Codex code path"
     },
     {
       "path": "tests/unit/renderer/app-lifecycle-wiring.test.ts",
@@ -15384,6 +15407,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/session-menu-restart.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 test (tests/unit/renderer/session-menu-restart.test.tsx): Restart in a session card's menu, for Claude Code, Codex, a plain terminal and a session on another machine (WP1.2)",
+      "note": "names Codex as one of the kinds of card; no legacy Codex code path"
+    },
+    {
       "path": "tests/unit/renderer/session-persistence-codex-review.test.ts",
       "predicates": [
         "P01",
@@ -15731,6 +15764,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25: the status strip's Switch account picker left open behind a page tab takes no key; the test names Codex only to stand in for the strip's review-count hook, with no legacy Codex code path (WP1.68); tests/unit/renderer/switch-account-picker-hidden-tab.test.tsx",
       "note": "menus over the browser and artifacts panes; key listeners in hidden tabs"
+    },
+    {
+      "path": "tests/unit/renderer/switch-account-running-work.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.44 test (tests/unit/renderer/switch-account-running-work.test.tsx): the question before a switch of account ends running work, and the wait, for Claude Code and Codex, here and on another machine (WP1.2)",
+      "note": "the provider comparisons only build each kind of tab; no legacy Codex code path"
     },
     {
       "path": "tests/unit/renderer/tab-on-screen.test.tsx",
