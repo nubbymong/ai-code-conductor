@@ -1694,7 +1694,7 @@ async function conversationOn(r: Round): Promise<void> {
   let conn: HolderConnection | undefined
   try {
     conn = await HolderConnection.open({ record: record!, os: 'windows', checkEndpointFolder: () => null, openStream: async () => opened.stream, helloTimeoutMs: 20_000, replyTimeoutMs: 60_000 })
-    await conn.request({ t: 'term.launch', argv: [fakeCli], cwd: folder, env: { SystemRoot: process.env.SystemRoot! }, cols: 80, rows: 24, conversation: { named: ['transcript_path'] } })
+    await conn.request({ t: 'term.launch', argv: [fakeCli], cwd: folder, env: { SystemRoot: SYSTEM_ROOT }, cols: 80, rows: 24, conversation: { named: ['transcript_path'] } })
     const event = JSON.stringify({ hook_event_name: 'SessionStart', session_id: id, cwd: folder, transcript_path: `${folder}\\main.jsonl` })
     const sent = onHost(r.a, TOOLS.runWith(own.helperPath, ['hook', '--store', own.store, '--session', sid], event, 30_000))
     expect([sent.status, TOOLS.readRunWith(sent.out).code], sent.err).toEqual([0, 0])
