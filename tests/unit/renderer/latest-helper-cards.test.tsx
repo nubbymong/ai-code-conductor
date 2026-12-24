@@ -8,6 +8,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useHelperCards } from '../../../src/renderer/components/services/useHelperCards'
 import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import type { HelperCardModel } from '../../../src/renderer/components/services/servicesModel'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -54,5 +55,24 @@ describe('latestHelperCards', () => {
     await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
     expect(useLatestHelperCards.getState().last?.has('box-1')).toBe(false)
     act(() => { root.unmount() })
+  })
+
+  // 2.1.3-beta.43 (#850): the title bar keeps reports by the page's rule. A machine here again, with no link and nothing
+  // there, keeps none; one that needs the user keeps it, and so does one where a tab is still open, ended or not.
+  it('keeps nothing of a machine that is here again with nothing there', async () => {
+    const report = (id: string) => ({ id, holders: 1, answered: 1 }) as never
+    useLatestHelperCards.setState({ cards: null, last: new Map(['this-computer', 'box-idle', 'box-down', 'box-tab'].map((id) => [id, { report: report(id) }])) })
+    const view = (did: string, over: object = {}) => ({ did, hostName: did, label: did, name: did, kind: 'linux', os: 'Linux', arch: 'x86-64', reachable: true, checked: true, inUse: 0, lastSeen: 1, target: `dev@${did}:22`, ...over })
+    useSessionStore.setState({ sessions: [{ id: 'tab-done', label: 'Done', sessionType: 'ssh', ptyExited: true, remoteDid: 'box-tab', sshConfig: { host: 'box-tab', port: 22, username: 'dev' } }] as never })
+    ;(globalThis as any).window.electronAPI = {
+      serviceHealth: { helpers: async () => ({ capturedAt: 5, since: 1, machines: [] }) },
+      machines: { status: async () => ({ helper: { state: 'ready' }, sessions: [] }), remote: { state: async () => ({ machines: [view('box-idle'), view('box-down', { reachable: false }), view('box-tab')] }) } },
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(<Cap open />) })
+    await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
+    expect([...useLatestHelperCards.getState().last.keys()].sort()).toEqual(['box-down', 'box-tab'])
+    act(() => { root.unmount() })
+    useSessionStore.setState({ sessions: [] })
   })
 })

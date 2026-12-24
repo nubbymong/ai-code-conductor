@@ -229,6 +229,66 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
   })
 })
 
+/** The page shut: the title bar unmounts the panel once it has faded. */
+async function shutPage(): Promise<void> {
+  await act(async () => { root!.unmount() })
+  container!.remove()
+}
+
+/** The user closes every tab the usual way, two hours on: nothing is held, nothing is linked, the app's own figures are new. */
+const LATER = NOW + 7_200_000
+function closeEveryTab(api: Mock): void {
+  vi.setSystemTime(LATER)
+  useSessionStore.setState({ sessions: [] })
+  api.helpers.mockResolvedValue({ capturedAt: LATER, since: NOW - 86_400_000, machines: [machine({ id: 'this-computer', linkedAt: NOW }), machine({ id: BOX, linkedAt: NOW })] })
+  api.appUsage.mockResolvedValue({ ...APP, at: LATER })
+  const w = window as any
+  w.electronAPI.machines.status.mockResolvedValue({ ...STATUS(), sessions: [] })
+  w.electronAPI.machines.remote.state.mockResolvedValue({ machines: [view({ inUse: 0, lastSeen: LATER })] })
+}
+
+/** A card with nothing there: a dash in each figure, no session line, no curve. */
+function expectNothingThere(c: HTMLElement, did: string, slug: string): void {
+  expect(lines(block(c, 'helper', slug))).toEqual([['Helper', '-', '-']])
+  expect(lines(block(c, 'sessions', slug))).toEqual([['Sessions', '-', '-']])
+  expect(q(card(c, did), '[data-testid="services-spark-cpu"]')).toBeNull()
+}
+
+describe.each(VIEWS)('a machine that is here again with nothing there (%s)', (v) => {
+  it('an added machine: read once, the page shut, its tabs closed, opened again: dashes, no curve and no old time; nothing comes back when it is lost later', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    closeEveryTab(api)
+    let c = await render(v)
+    expect([text(q(card(c), '.svc-st')), stats(c)]).toEqual(['healthy', ['0 sessions', 'reachable']])
+    expectNothingThere(c, BOX, 'build-box')
+    expect(text(block(c, 'time'))).toBe('-')
+    await shutPage()
+    ;(window as any).electronAPI.machines.remote.state.mockResolvedValue({ machines: [view({ inUse: 0, reachable: false, lastCheck: { at: LATER, ok: false } })] })
+    c = await render(v)
+    expect(text(q(card(c), '.svc-st'))).toBe('unreachable')
+    expectNothingThere(c, BOX, 'build-box')
+  })
+
+  it('this computer: read once, the page shut, its tabs closed, opened again: dashes, no curve, and the app\'s own read time; nothing comes back when its helper fails later', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    closeEveryTab(api)
+    let c = await render(v)
+    expectNothingThere(c, 'this-computer', 'this-computer')
+    expect(stats(c, 'this-computer')).toEqual(['0 sessions', '3.0% CPU', '300 MB'])
+    const at = new Date(LATER)
+    expect(text(block(c, 'time', 'this-computer'))).toBe([at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':'))
+    await shutPage()
+    ;(window as any).electronAPI.serviceHealth.get.mockResolvedValue({ capturedAt: LATER, services: [SERVICE('logging', 'Transcripts'), { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'crashed' } as ServiceHealth] })
+    c = await render(v)
+    expect(text(q(card(c, 'this-computer'), '.svc-st'))).toBe('failed')
+    expectNothingThere(c, 'this-computer', 'this-computer')
+  })
+})
+
 describe.each(VIEWS)('this computer\'s helper stops while the page is open (%s)', (v) => {
   it('its card checked again keeps the helper\'s and sessions\' last figures, under their time', async () => {
     const api = mockApi()

@@ -581,6 +581,10 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'off', { timeout: 25_000 })
     await expect(card.locator('[data-testid="services-card-action-this-computer"]')).toHaveCount(0)
     await expect(card.locator('[data-testid="svc-helper-this-computer-usage-app-total"] [data-cell="mem"]')).toHaveText(/\d/, { timeout: 15_000 })
+    // Nothing is held and nothing is linked: the earlier figures are not this machine's now. Dashes, and no session line.
+    const cardBlock = (part: string) => card.locator(`[data-testid="svc-helper-this-computer-usage-${part}"]`)
+    for (const part of ['helper', 'sessions']) await expect(cardBlock(part).locator('[data-cell]')).toHaveText(['-', '-'])
+    await expect(cardBlock('sessions').locator('[data-session]')).toHaveCount(0)
     await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-helper-off.png') })
