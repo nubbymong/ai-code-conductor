@@ -39,7 +39,7 @@ const { default: ErrorBoundary } = await import('../../../src/renderer/component
 const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
 const { default: SshEndNoticeDialog } = await import('../../../src/renderer/components/SshEndNoticeDialog')
-const { DialogOverlay, WINDOW_CLOSE_Z } = await import('../../../src/renderer/components/ui/Dialog')
+const { DialogOverlay, DialogPanel, WINDOW_CLOSE_Z } = await import('../../../src/renderer/components/ui/Dialog')
 const { ClosingCover } = await import('../../../src/renderer/components/ClosingCover')
 const { WINDOW_DRAG_STRIP_CLEARANCE } = await import('../../../src/renderer/components/WindowControls')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -215,15 +215,18 @@ describe('the layers of a close stand beside the app, in a boundary of their own
 
 describe('the crash page has the keyboard, as every surface that covers the window does', () => {
   it('over a live app, after a layer of a close fails: the focus is on Try to recover, Tab stays on the page, and nothing behind takes the keys', async () => {
-    const app = h(ErrorBoundary, null, h('textarea', { 'data-testid': 'a-field' }))
+    // The live app holds an open dialog too: the page is on the layer above it, so it keeps Tab all the same.
+    const left = h(DialogOverlay, null, h(DialogPanel, { ariaLabel: 'Left open', children: h('input', { 'data-testid': 'a-dialog-field' }) }))
+    const app = h(ErrorBoundary, null, h('textarea', { 'data-testid': 'a-field' }), left)
     await render(h(React.Fragment, null, app, await closeLayers({ closeDialog: null })))
     byTest('a-field')!.focus()
     expect(focused()).toBe(byTest('a-field'))
     await render(h(React.Fragment, null, app, await closeLayers({ closeDialog: 'close', dialog: Boom })))
     const page = crashPages()[0]
     expect(focused()).toBe(recoverButton())
-    // What the terminals, the paste chord and the app's own Escape handlers ask before they take a key or the focus.
-    expect(document.querySelector('[role="dialog"][aria-modal="true"]')).toBe(page)
+    // What the terminals, the paste chord and the browser pane's Escape handlers ask before they take a key or the focus.
+    expect(Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'))).toContain(page)
+    expect(byTest('a-dialog-field'), 'the dialog the app left open is still there').not.toBeNull()
     // From the last stop round to the first, and back: never out into the app.
     const on = await tab()
     expect(on.defaultPrevented).toBe(true)
