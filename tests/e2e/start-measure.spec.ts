@@ -1,16 +1,15 @@
 /**
  * 2.1.3-beta.43: what a start of the built app costs, and what the first open of the Agent Canvas costs.
  *
- * Read for this build and, when START_BASE_DIR names a built checkout of an earlier commit, for that build too, launches taken in turn so
- * the two meet the same runner:
+ * Read for the build of this checkout:
  *  - the scripts and stylesheets the built window loads at its start (helpers/start-files.ts);
  *  - the window's memory ten seconds after its first draw;
  *  - the time to that first draw, from the page's own start and from the launch call;
  *  - the time from a press on the canvas button to the pane's first frame, the first open of a run.
  * One table: start-measure.md in START_MEASURE_OUT, the run's log and the run's summary.
  *
- * Held: the built start file of this build holds neither the panes that open on a press nor the drawing library; it is smaller than the
- * earlier build's by 1,500 KB or more; and the first open of the canvas, the median of the starts, is under 500 ms.
+ * Held: the start scripts hold neither the panes that open on a press nor the drawing library; they and the stylesheets are under their
+ * ceilings (helpers/start-files.ts); and the first open of the canvas, the median of the starts, is under 500 ms.
  *
  * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows runner); no pull request or push runs it.
  */
@@ -18,13 +17,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
-import { readStartFiles, type StartFiles } from './helpers/start-files'
+import { readStartFiles, startFileProblems, type StartFiles } from './helpers/start-files'
 
 const OUT = process.env.START_MEASURE_OUT ?? path.resolve(__dirname, '../../test-results/start-measure')
-const HEAD_DIR = path.resolve(__dirname, '../..')
-const BASE_DIR = process.env.START_BASE_DIR
+const BUILD_DIR = path.resolve(__dirname, '../..')
 const TAB = 'start-measure-1'
-/** Launches read per build, after one of each that is thrown away. */
+/** Launches read, after one that is thrown away. */
 const ROUNDS = 5
 /** How long after the first draw the window's memory is read. */
 const SETTLED_MS = 10_000
@@ -32,10 +30,6 @@ const SETTLED_MS = 10_000
 const SLOW_OPEN_MS = 300
 /** The most the first open of the canvas may take (the median of the starts). */
 const OPEN_BOUND_MS = 500
-/** The least the start scripts must be smaller than the earlier build's. */
-const SMALLER_BY = 1500 * 1024
-
-interface Build { name: 'before' | 'after'; dir: string }
 interface Reading { drawMs: number; fromLaunchMs: number; privateKb: number; workingKb: number; openMs: number }
 
 /** Claude Code's stand-in: answers its version, then sits ready. */
@@ -75,12 +69,11 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB, savedAt: Date.now() }, null, 2))
 }
 
-async function readOneStart(build: Build): Promise<Reading> {
+async function readOneStart(): Promise<Reading> {
   let ctx: IsolatedApp | undefined
   let launchedAt = 0
   try {
     ctx = await launchIsolatedApp({
-      appPath: path.join(build.dir, 'out', 'main', 'index.js'),
       probe: { step: (name, at) => { if (name === 'launch') launchedAt = at } },
       seedExtra: seed,
       env: (dataDir) => ({ PATH: [installStandIn(path.join(dataDir, 'stand-in')), process.env.PATH ?? ''].join(path.delimiter) }),
@@ -147,53 +140,43 @@ function spread(values: number[], per: number): string {
   return `${shown(median(values))} (${shown(Math.min(...values))} to ${shown(Math.max(...values))})`
 }
 
-function table(builds: Build[], files: StartFiles[], readings: Reading[][]): string {
-  const cells = (cell: (i: number) => string): string => builds.map((_, i) => cell(i)).join(' | ')
-  const read = (key: keyof Reading, per = 1): string => cells((i) => spread(readings[i].map((r) => r[key]), per))
+function table(files: StartFiles, readings: Reading[]): string {
+  const read = (key: keyof Reading, per = 1): string => spread(readings.map((r) => r[key]), per)
   const lines = [
-    `| median of ${ROUNDS} starts (least to most) | ${builds.map((b) => b.name).join(' | ')} |`,
-    `|---|${builds.map(() => '---|').join('')}`,
-    `| start scripts, KB | ${cells((i) => Math.round(files[i].scriptBytes / 1024).toLocaleString('en-US'))} |`,
-    `| start stylesheets, KB | ${cells((i) => Math.round(files[i].styleBytes / 1024).toLocaleString('en-US'))} |`,
-    `| loaded at start that could load later | ${cells((i) => files[i].holds.join(', ') || 'none')} |`,
+    `| median of ${ROUNDS} starts (least to most) | this build |`,
+    '|---|---|',
+    `| start scripts, KB | ${Math.round(files.scriptBytes / 1024).toLocaleString('en-US')} |`,
+    `| start stylesheets, KB | ${Math.round(files.styleBytes / 1024).toLocaleString('en-US')} |`,
+    `| loaded at start that could load later | ${files.holds.join(', ') || 'none'} |`,
     `| window memory 10 s after first draw, private MB | ${read('privateKb', 1024)} |`,
     `| window memory 10 s after first draw, working set MB | ${read('workingKb', 1024)} |`,
     `| first draw, ms from the page's start | ${read('drawMs')} |`,
     `| first draw, ms from the launch call | ${read('fromLaunchMs')} |`,
     `| first open of the canvas, press to first frame, ms | ${read('openMs')} |`,
   ]
-  builds.forEach((b, i) => {
-    const open = median(readings[i].map((r) => r.openMs))
-    if (open > SLOW_OPEN_MS) lines.push('', `The first open of the canvas took over ${SLOW_OPEN_MS} ms on this runner (${b.name}: ${Math.round(open)} ms).`)
-  })
+  const open = median(readings.map((r) => r.openMs))
+  if (open > SLOW_OPEN_MS) lines.push('', `The first open of the canvas took over ${SLOW_OPEN_MS} ms on this runner (${Math.round(open)} ms).`)
   return lines.join('\n') + '\n'
 }
 
 test('a start: its files, its memory after ten seconds, its first draw, and the first open of the canvas', async () => {
   test.setTimeout(600_000)
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
-  const builds: Build[] = [...(BASE_DIR ? [{ name: 'before' as const, dir: BASE_DIR }] : []), { name: 'after' as const, dir: HEAD_DIR }]
-  const files = builds.map((b) => readStartFiles(path.join(b.dir, 'out', 'renderer')))
-  const readings: Reading[][] = builds.map(() => [])
+  const files = readStartFiles(path.join(BUILD_DIR, 'out', 'renderer'))
+  const readings: Reading[] = []
   for (let round = 0; round <= ROUNDS; round++) {
-    for (const [i, build] of builds.entries()) {
-      const reading = await readOneStart(build)
-      console.log(`[start-measure] round ${round} ${build.name} ${JSON.stringify(reading)}`)
-      if (round > 0) readings[i].push(reading)
-    }
+    const reading = await readOneStart()
+    console.log(`[start-measure] round ${round} ${JSON.stringify(reading)}`)
+    if (round > 0) readings.push(reading)
   }
-  const report = table(builds, files, readings)
+  const report = table(files, readings)
   fs.mkdirSync(OUT, { recursive: true })
   fs.writeFileSync(path.join(OUT, 'start-measure.md'), report)
-  fs.writeFileSync(path.join(OUT, 'start-measure.json'), JSON.stringify({ builds: builds.map((b, i) => ({ name: b.name, files: files[i], readings: readings[i] })) }, null, 2))
+  fs.writeFileSync(path.join(OUT, 'start-measure.json'), JSON.stringify({ files, readings }, null, 2))
   console.log(report)
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### A start of the built app\n\n${report}`)
 
-  for (const [i, build] of builds.entries()) {
-    expect(readings[i].every((r) => r.privateKb > 0 && r.drawMs > 0 && r.fromLaunchMs > 0 && r.openMs > 0), `${build.name}: every figure was read`).toBe(true)
-  }
-  const after = builds.length - 1
-  expect(files[after].holds, 'what the start scripts hold that loads when first opened').toEqual([])
-  if (BASE_DIR) expect(files[0].scriptBytes - files[after].scriptBytes, 'the start scripts are smaller than the earlier build\'s').toBeGreaterThanOrEqual(SMALLER_BY)
-  expect(median(readings[after].map((r) => r.openMs)), 'the first open of the canvas').toBeLessThan(OPEN_BOUND_MS)
+  expect(readings.every((r) => r.privateKb > 0 && r.drawMs > 0 && r.fromLaunchMs > 0 && r.openMs > 0), 'every figure was read').toBe(true)
+  expect(startFileProblems(files), 'what the start loads').toEqual([])
+  expect(median(readings.map((r) => r.openMs)), 'the first open of the canvas').toBeLessThan(OPEN_BOUND_MS)
 })

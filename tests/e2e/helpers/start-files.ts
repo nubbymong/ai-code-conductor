@@ -21,6 +21,24 @@ export interface StartFiles {
   holds: string[]
 }
 
+/** The most the start scripts and the start stylesheets of a build may be, in KB of 1,024 bytes. */
+export const START_SCRIPT_CEILING_KB = 8000
+export const START_STYLE_CEILING_KB = 450
+
+/** What is wrong with what a build loads at its start, each with what to do; empty when nothing is. */
+export function startFileProblems(files: StartFiles): string[] {
+  const problems: string[] = []
+  if (files.holds.length > 0) problems.push(`the start scripts hold ${files.holds.join(', ')}: load it when it is first opened (components/latePanes.tsx), not with the window.`)
+  const over = (what: string, bytes: number, ceilingKb: number, name: string): void => {
+    if (bytes <= ceilingKb * 1024) return
+    const kb = (v: number): string => v.toLocaleString('en-US')
+    problems.push(`the start ${what} are ${kb(Math.ceil(bytes / 1024))} KB, over the ceiling of ${kb(ceilingKb)} KB. Load what a press opens when it is first opened (components/latePanes.tsx); if what is new must be read before the first draw, raise ${name} in tests/e2e/helpers/start-files.ts and say why in the change.`)
+  }
+  over('scripts', files.scriptBytes, START_SCRIPT_CEILING_KB, 'START_SCRIPT_CEILING_KB')
+  over('stylesheets', files.styleBytes, START_STYLE_CEILING_KB, 'START_STYLE_CEILING_KB')
+  return problems
+}
+
 /** `from"./x.js"`, `import"./x.js"` (spaces or none); never `import("./x.js")`. */
 const STATIC_IMPORT = /\b(?:from|import)\s*["'](\.{1,2}\/[^"']+\.js)["']/g
 

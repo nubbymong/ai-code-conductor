@@ -398,7 +398,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: rightPress.hooks, tests: rightPress.tests, own: rightPress.own }, 'the Codex right press spec: both hooks and its two tests, each with a bound of its own').toEqual({ hooks: 2, tests: 2, own: [150_000, 60_000, 90_000, 90_000] })
     expect(rightPress.ms / MIN).toBe(6.5)
 
-    // 2.1.3-beta.43: the start measure, one test with a bound of its own (600 s: twelve starts of the app, two builds in turn) and no hooks.
+    // 2.1.3-beta.43: the start measure, one test with a bound of its own (600 s) and no hooks.
     const startMeasure = slots('tests/e2e/start-measure.spec.ts')
     expect({ hooks: startMeasure.hooks, tests: startMeasure.tests, own: startMeasure.own }, 'the start measure spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [600_000] })
     expect(startMeasure.ms / MIN).toBe(10)

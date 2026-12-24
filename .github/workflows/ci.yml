@@ -2346,8 +2346,8 @@ jobs:
   # makes the checks 211, so 256, 289 and 303 (45 + 211 = 256; 45 + 3.5 + 29 + 211 = 288.5, rounded up; 45 + 46.8 + 211 = 302.8,
   # rounded up). The Services spec's two new tests (2.1.3-beta.43, #850: Slow with two added machines, and a note with a
   # reason, each bound 60 s: 2 min) make the checks 213, so 258, 291 and 305 (45 + 213 = 258; 45 + 3.5 + 29 + 213 = 290.5,
-  # rounded up; 45 + 46.8 + 213 = 304.8, rounded up). The start measure (2.1.3-beta.43: one test bound 600 s, twelve starts of
-  # the app: 10 min) makes the checks 223, so 268, 301 and 315 (45 + 223 = 268; 45 + 3.5 + 29 + 223 = 300.5, rounded up; 45 +
+  # rounded up; 45 + 46.8 + 213 = 304.8, rounded up). The start measure (2.1.3-beta.43: one test bound 600 s, 10 min)
+  # makes the checks 223, so 268, 301 and 315 (45 + 223 = 268; 45 + 3.5 + 29 + 223 = 300.5, rounded up; 45 +
   # 46.8 + 223 = 314.8, rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
@@ -2999,28 +2999,13 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/codex-right-press-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # 2.1.3-beta.43: what a start of the app costs and what the first open of the canvas costs, this build beside the commit
-      # before the panes loaded late, both built here and started in turn on this runner (tests/e2e/start-measure.spec.ts). The
-      # table is in the run's summary. Both steps run whatever the checks above said, so a red one of them never loses it.
-      - name: Build the earlier commit the start is measured against
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          BASE_SHA: 1fb6f53f7f91b24b7451206960e2d83e60581fa8
-          BASE_DIR: ${{ runner.temp }}/start-base
-        run: |
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          git worktree add --detach "$BASE_DIR" "$BASE_SHA"
-          node -e "require('fs').symlinkSync(require('path').resolve('node_modules'), require('path').join(process.env.BASE_DIR, 'node_modules'), 'junction')"
-          cd "$BASE_DIR"
-          npx electron-vite build
-
-      - name: Measure the start and the first open of the canvas, before and after
+      # 2.1.3-beta.43: what a start of this build costs and what the first open of the canvas costs (tests/e2e/start-measure.spec.ts);
+      # the table is in the run's summary. Both steps run whatever the checks above said, so a red one of them never loses it.
+      - name: Measure the start and the first open of the canvas
         if: ${{ !cancelled() }}
         shell: bash
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/start-measure-report.json
-          START_BASE_DIR: ${{ runner.temp }}/start-base
           START_MEASURE_OUT: ${{ runner.temp }}/snap-e2e/start-measure
           START_RESULTS: ${{ runner.temp }}/snap-e2e/start-measure-results
         run: npx playwright test tests/e2e/start-measure.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$START_RESULTS"
