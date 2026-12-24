@@ -654,6 +654,93 @@ fn a_head_sent_a_byte_at_a_time_is_cut_at_two_seconds() {
 }
 
 #[test]
+fn a_head_that_comes_in_pieces_is_taken_as_each_one_comes() {
+    let _one = one_at_a_time();
+    let mut s = served("pieces");
+    let body = tool_event("PreToolUse", "");
+    let whole = request(&head(s.port, &s.token, body.len()), body.as_bytes());
+    let end = whole.windows(4).position(|w| w == b"\r\n\r\n").expect("a blank line") + 4;
+    // Cut in the first line, and inside the blank line that ends the head.
+    let (first, last) = (10, end - 2);
+    let mut after_the_last = Vec::new();
+    for round in 0..40u64 {
+        let mut stream = TcpStream::connect(("127.0.0.1", s.port)).expect("connect");
+        stream.set_read_timeout(Some(WAIT)).expect("a read timeout");
+        stream.set_nodelay(true).expect("each piece sent as written");
+        stream.write_all(&whole[..first]).expect("the first piece");
+        std::thread::sleep(Duration::from_millis(10));
+        stream.write_all(&whole[first..last]).expect("the second piece");
+        // Another wait each round, so a holder that only looked for bytes
+        // now and then would be found at every point between two looks.
+        std::thread::sleep(Duration::from_micros(10_000 + 250 * (round % 20)));
+        let written = Instant::now();
+        stream.write_all(&whole[last..]).expect("the last piece");
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        assert_eq!(answer, TAKEN, "{round}: {:?}", String::from_utf8_lossy(&answer));
+        after_the_last.push(written.elapsed());
+    }
+    after_the_last.sort();
+    let middle = after_the_last[after_the_last.len() / 2];
+    assert!(middle < Duration::from_millis(2), "the middle answer of 40 came {middle:?} after the last piece");
+    assert_eq!(next_seq(&mut s.app), 41);
+}
+
+/// With no place free, the oldest connection that has not shown the token
+/// gives its own up while its head is waited for, and ends then, not when its
+/// own time is up.
+#[test]
+fn a_place_given_away_while_a_head_is_waited_for_ends_that_connection_then() {
+    let _one = one_at_a_time();
+    let s = served("given");
+    let open = || {
+        let stream = TcpStream::connect(("127.0.0.1", s.port)).expect("connect");
+        stream.set_read_timeout(Some(WAIT)).expect("a read timeout");
+        stream
+    };
+    let opened = Instant::now();
+    let mut oldest = open();
+    oldest.write_all(b"POST /event HTTP/1.1\r\n").expect("part of a head");
+    std::thread::sleep(Duration::from_millis(50));
+    let mut others: Vec<TcpStream> = (0..hook_http::CONNECTIONS_MAX - 1).map(|_| open()).collect();
+    // Past the time a connection that has not shown the token keeps its place
+    // against a new one.
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(send(s.port, &s.token, tool_event("PreToolUse", "").as_bytes()), TAKEN);
+    let mut byte = [0u8; 1];
+    match oldest.read(&mut byte) {
+        Ok(0) => {}
+        Err(e) if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+        other => panic!("the oldest was not closed: {other:?}"),
+    }
+    assert!(opened.elapsed() < Duration::from_millis(1500), "closed {:?} after it was opened, by its own time", opened.elapsed());
+    // The next oldest keeps its place.
+    others[0].set_read_timeout(Some(Duration::from_millis(50))).expect("a read timeout");
+    match others[0].read(&mut byte) {
+        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+        other => panic!("another connection was ended too: {other:?}"),
+    }
+}
+
+#[test]
+fn a_head_that_never_ends_is_cut_at_two_seconds() {
+    let _one = one_at_a_time();
+    let s = served("unended");
+    let whole = request(&head(s.port, &s.token, 2), b"{}");
+    let end = whole.windows(4).position(|w| w == b"\r\n\r\n").expect("a blank line");
+    let mut stream = TcpStream::connect(("127.0.0.1", s.port)).expect("connect");
+    stream.set_read_timeout(Some(WAIT)).expect("a read timeout");
+    let started = Instant::now();
+    // Every line of the head, the token among them, and never the blank one.
+    stream.write_all(&whole[..end]).expect("part of a head");
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    let took = started.elapsed();
+    assert!(answer.is_empty(), "{:?}", String::from_utf8_lossy(&answer));
+    assert!(took >= Duration::from_millis(1800) && took < Duration::from_secs(5), "closed after {took:?}");
+}
+
+#[test]
 fn one_request_a_connection() {
     let _one = one_at_a_time();
     let mut s = served("two");
