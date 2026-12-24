@@ -349,8 +349,11 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     const next = await claude('the folder itself, the next session with that kept', h, h.account, { permissions: kept })
     const all = [path.join(h.account, 'projects'), path.join(h.home, '.claude', 'projects')]
     const wide = await claude('the folder itself, every folder of the saved results allowed', h, h.account, { permissions: { additionalDirectories: all, allow: all.map((f) => `Edit(/${f}/**)`) } })
-    expect(next.calls.write).toBeDefined()
-    expect(wide.calls.write).toBeDefined()
+    // Neither spares the next session its question, so the known issue offers no such way round.
+    if (atLeast(next.version, ASKS_FROM)) {
+      expect(next.calls.write).toMatchObject({ asked: true, by: 'safetyCheck' })
+      expect(wide.calls.write).toMatchObject({ asked: true, by: 'safetyCheck' })
+    }
   }, 3 * RUN_MS + 30_000)
 
   it('the CLI finds the same sign-in under either name, so no account signs in again', () => {

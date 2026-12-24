@@ -78,7 +78,9 @@ describe('the known issues of this release', () => {
 
   it('saved tool results on another machine (#862): a Mac or Windows machine with the way round, a Linux one mended', () => {
     expect(issues).toContain('On a Mac or a Windows machine, in a Claude Code tab on an account you added, Claude Code may ask before an agent works with its own saved tool results')
-    expect(issues).toContain('Yes, and always allow access')
+    // Allowing the folder, as the question offers, does not spare a later session (the real-CLI test), so no such way round is told.
+    expect(issues).toContain('saved tool results, in auto mode too. Workaround: answer Yes when it asks. On a Linux machine')
+    expect(issues).not.toContain('always allow access')
     expect(issues).toContain('On a Linux machine the app gives that account\'s folder a name Claude Code takes as its own')
   })
 
