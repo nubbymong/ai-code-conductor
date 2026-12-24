@@ -41,6 +41,9 @@ integration tip. Only the first pull request of the lane is here.
   New, Group look as if it had failed. An empty group shows its count 0, Start
   all is off, and it takes a config dropped on it; a group just made is scrolled
   into sight. Running and the search draw no empty group.
+- The small arrow beside a heading turned the wrong way (right while open, up
+  when folded). It points down while the list is open and right when it is
+  folded, for groups, Ungrouped, Quick Start and Left running.
 
 Rare cases of the mapping, named plainly:
 
@@ -69,7 +72,7 @@ Kept on purpose: the sections of the command bar (a different thing: groups of
 command buttons); the main process's name for `config-sections.json` and the
 old move from local storage; `utils/reorderLoose.ts` (its test is pinned).
 
-Product code in `src`: 630 lines in, 845 out.
+Product code in `src`: 632 lines in, 848 out.
 
 ### ADR-009 note
 
@@ -86,6 +89,8 @@ config that names a group no file has. Names are drawn as text.
   the same order."
 - What is new: "A group stays in Saved until you delete it, also when it is
   empty."
+- What is new: "The small arrow beside a group's name now points down while its
+  list is open, and right when it is folded."
 - app-knowledge, tips, README and USER_GUIDE lines that this made untrue are
   changed in this branch. No new tip.
 - README pictures still show sections and a scrollbar: take them again when the
