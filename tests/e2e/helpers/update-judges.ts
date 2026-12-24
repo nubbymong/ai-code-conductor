@@ -117,6 +117,9 @@ export function backFaults(label: string, conversations: ReadonlyArray<{ id: str
 
 export interface Release { at: number; by: string }
 
-export function heldTurnFaults(_released: Release | null, _gaveUp: boolean): string[] {
-  return []
+/** The turn at the model spanned the update only where the old app's end let it go, and Codex still waited for it. */
+export function heldTurnFaults(released: Release | null, gaveUp: boolean): string[] {
+  if (!released) return ['R10: not proven, the held turn was never let go']
+  if (released.by !== 'the old app ended') return [`R10: not proven, the turn ended before the old app did (${released.by} let it go at ${released.at} s)`]
+  return gaveUp ? ['R10: not proven, Codex gave the held turn up by itself before the model answered'] : []
 }

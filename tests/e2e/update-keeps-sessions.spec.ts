@@ -30,7 +30,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { backFaults, coverFaults, dialogFaults, firstShowFaults, noClickFaults, noticeFaults, processFaults, type DialogRead } from './helpers/update-judges'
+import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, noClickFaults, noticeFaults, processFaults, type DialogRead, type Release } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -522,8 +522,11 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
     test.setTimeout(35 * 60_000)
     const root = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'uks', LEG || 'leg')
     const events: Array<ToolStandInEvent & { at: number }> = []
-    let release = (): void => undefined
-    const held1 = new Promise<void>((r) => { release = r })
+    let letGo = (): void => undefined
+    const held1 = new Promise<void>((r) => { letGo = r })
+    // Who let the held turn go, and when, written once: inside the release itself.
+    let released: Release | null = null
+    const release = (by: string): void => { released ??= { at: at(), by }; letGo() }
     let holdTimer: NodeJS.Timeout | undefined
     const codexStandIn = createToolStandIn(script(held1), (e) => { events.push({ ...e, at: at() }) })
     const claudeStandIn = createMessagesStandIn({ slowMs: 20_000 })
@@ -534,7 +537,6 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
     let app: RunningApp | null = null
     let newPid = 0
     let before: Held[] = []
-    let releasedAt: number | null = null
     try {
       for (const [name, value] of Object.entries({ UKS_EXPECT: EXPECT, UKS_OLD_EXE: OLD_EXE, UKS_LEG: LEG, UKS_CODEX_DIR: CODEX_DIR, UKS_CLAUDE_DIR: CLAUDE_DIR })) {
         if (!value) throw new Error(`${name} is not set`)
@@ -574,7 +576,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
           }
           else {
             await until(`the turn of ${t.label} at the model`, TURN_MS, () => events.some((e) => e.run === first.run))
-            holdTimer = setTimeout(release, HOLD_MS)
+            holdTimer = setTimeout(() => release('the timer'), HOLD_MS)
           }
         } catch (e) {
           if (t === TABS[0]) throw e
@@ -639,9 +641,8 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       await until('the old app to end', 600_000, () => !alive(oldPid), 1_000)
       record('old-app-ended', { seconds: at() - keptClick, kept: keptRecords().map(withoutSecrets), update: updateLines(root) })
       // The turn held at the model ends while no app runs.
-      releasedAt = at()
-      release()
-      record('held-turn-released', { at: releasedAt })
+      release('the old app ended')
+      record('held-turn-released', released)
 
       const code = await pressed
       const setupEnded = at()
@@ -836,15 +837,18 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         if (launched[CODEX_WORK.id].throughCmd) { record('R10', 'not read: the update ended this session'); return }
         await show(next, CODEX_WORK.id)
         const first = (await readWindow(next)).screens[CODEX_WORK.id] ?? []
-        if (first.some((l) => /stream disconnected|stream error|timed out/i.test(l))) {
-          record('R10', { notProven: 'Codex gave the held turn up by itself before the model answered', releasedAt, rows: tail(first) })
+        const gaveUp = first.some((l) => /stream disconnected|stream error|timed out/i.test(l))
+        const notProven = heldTurnFaults(released, gaveUp)
+        for (const why of notProven) fault(why)
+        if (gaveUp) {
+          record('R10', { released, rows: tail(first) })
           return
         }
         await until('the held answer on the screen', 90_000, async () => screenText(await readWindow(next), CODEX_WORK.id).includes('uks held answer'))
         const rows = (await readWindow(next)).screens[CODEX_WORK.id] ?? []
         const requests = events.filter((e) => e.run === 'hold-turn-1').length
         const sent = codexWrote(realm).flatMap((r) => r.runs).filter((r) => r === 'hold-turn-1').length
-        record('R10', { releasedAt, requests, inConversation: sent, answerRows: rows.filter((l) => l.includes('uks held answer')).length, marked: workMarked, rows: tail(rows) })
+        record('R10', { released, requests, inConversation: sent, answerRows: rows.filter((l) => l.includes('uks held answer')).length, marked: workMarked, rows: tail(rows) })
         if (requests !== 1) fault(`R10: the turn at work reached the model ${requests} times`)
         if (sent !== 1) fault(`R10: the message of the turn at work is in the conversation ${sent} times`)
         if (rows.filter((l) => l.includes('uks held answer')).length !== 1) fault('R10: the answer of the turn at work is not on the screen once')
@@ -939,7 +943,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const holders = storeRecords().map((r) => Number(r.pid)).filter((p) => p > 0)
       for (const pid of [oldProc?.pid ?? 0, newPid, presser?.exitCode === null ? presser.pid ?? 0 : 0, ...holders]) if (pid && alive(pid)) endTree(pid)
       if (holdTimer) clearTimeout(holdTimer)
-      release()
+      release('the end of the run')
       await codexStandIn.close().catch(() => undefined)
       claudeStandIn.server.closeAllConnections()
       await new Promise<void>((r) => claudeStandIn.server.close(() => r()))
