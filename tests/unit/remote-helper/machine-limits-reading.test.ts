@@ -13,6 +13,7 @@ import {
 import type { HelperLimitsReport } from '../../../src/shared/helper-limits'
 
 const MIN = 60_000
+const DAY = 24 * 60 * MIN
 const START = Date.UTC(2026, 11, 24, 12, 0, 0)
 /** Unless a test says otherwise, the machine's clock is five hours behind this computer's. */
 const SKEW = -5 * 60 * MIN
@@ -214,6 +215,35 @@ describe('the clocks, one table', () => {
     await after(29_999)
     expect(m.runs).toBe(0)
     await after(1)
+    expect(m.runs).toBe(1)
+  })
+})
+
+// Node turns a wait over 2^31 ms into 1 ms, so a long wait would look again without end; and a single long wait that is armed across
+// a sleep of this computer comes late.
+describe('the one timer never waits long at a time', () => {
+  it.each([
+    ['a reset 30 days off', { resetAt: START + 30 * DAY }, 30 * DAY],
+    ['a reset years off', { resetAt: START + 4 * 365 * DAY }, null],
+    ['a reset in two hours on a machine whose clock is 40 days behind', { resetAt: START + 2 * 60 * MIN, skew: -40 * DAY }, 2 * 60 * MIN],
+  ] as const)('%s: no wait over a minute, one look a minute, and the run when its time comes', async (_name, far, runAfter) => {
+    const m = machine({ takenAt: START - MIN, ...far })
+    const t = tab(m, session({ workedAt: null }))
+    const facts = t.reading!.facts
+    let reads = 0
+    t.reading!.facts = () => { reads++; return facts() }
+    const armed = vi.spyOn(globalThis, 'setTimeout')
+    limitsTabUp(t)
+    await after(2_000)
+    expect(Math.max(...armed.mock.calls.map((c) => Number(c[1])))).toBeLessThanOrEqual(MIN)
+    expect(reads).toBeLessThan(20)
+    reads = 0
+    await after(60 * MIN)
+    // One look a minute, each of which reads the session's facts a few times.
+    expect(reads).toBeLessThan(5 * 60)
+    armed.mockRestore()
+    if (runAfter === null) { expect(m.runs).toBe(0); return }
+    await after(runAfter)
     expect(m.runs).toBe(1)
   })
 })
