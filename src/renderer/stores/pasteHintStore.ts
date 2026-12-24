@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { noteMs, TOAST_LEAVE_MS, type ToastHintPart, type ToastTone } from '../lib/tab-toast-words'
+import { TOAST_LEAVE_MS, TOAST_MS, type ToastHintPart, type ToastTone } from '../lib/tab-toast-words'
 
 // A tab's short notices (Unit 5 W2: Alt+V is a global shortcut with no button
 // to flash, so a miss writes a short note here). The bar puts its own notes
@@ -78,8 +78,7 @@ export interface TabNotice {
 export type TabNoticeInput = Omit<TabNotice, 'key'>
 
 interface PasteHintState {
-  /** Each tab's notice on show, by its text (what a caller that checks its
-   *  note is still up reads: utils/imagePaste.ts clearHintWhenPromptSent). */
+  /** Each tab's notice on show, by its text. */
   hints: Record<string, string>
   /** Each tab's notice on show. */
   notices: Record<string, TabNotice>
@@ -88,8 +87,7 @@ interface PasteHintState {
   /** Each tab's start notes that wait for the one on show to go (`queue`). */
   queued: Record<string, TabNotice[]>
   /** A note in a sentence, as before. `ms` is how long it stays up: by
-   *  default the approved mockup's 5 s (it was 3 s), and 7 s for "May
-   *  already be sent" (lib/tab-toast-words.ts noteMs). */
+   *  default the approved mockup's 5 s (it was 3 s). */
   show: (sessionId: string, text: string, ms?: number) => void
   /** A notice in the toast's own words. */
   notify: (sessionId: string, notice: TabNoticeInput) => void
@@ -166,7 +164,7 @@ export const usePasteHintStore = create<PasteHintState>((set, get) => {
     held: {},
     queued: {},
     show: (sessionId, text, ms) => {
-      get().notify(sessionId, { text, tone: 'info', ms: ms ?? noteMs(text), raw: true })
+      get().notify(sessionId, { text, tone: 'info', ms: ms ?? TOAST_MS.paste, raw: true })
     },
     notify: (sessionId, input) => {
       lastKey += 1

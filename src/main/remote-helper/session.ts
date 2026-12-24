@@ -250,8 +250,9 @@ const BIN_UNSAFE_RE = /[:'\\\u0000-\u001f\u007f]/
 
 /** Lane MACP41 (stage 2, issue 813; the design's section 5): why a tab whose launch asks for pictures has none, when its
  *  holder offers none of `picture`, `clipboard` and `wayland`: a holder kept from before the update (a new launch always
- *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast
- *  reads "start this tab again" as "restart tab". It names no system and no mechanism: a new system needs no new words.
+ *  gets the current helper). In the paste hint's words, after "Image paste is not available in this tab: "; the toast's
+ *  "restart tab" comes from the row `old-holder` (shared/picture-words.ts), never from this sentence. It names no system
+ *  and no mechanism: a new system needs no new words.
  *  Stage 4: a Windows holder from before beta.30 is told the same; the words of its own branch are gone. */
 export const PICTURE_OLD_HOLDER = 'the session helper holding this tab is from an earlier version of the app: start this tab again to paste pictures into it'
 
@@ -2326,9 +2327,10 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Lane MACP41 (stage 6): the tab's launch reads the clipboard itself (Codex) and its holder does not offer `picture`
    *  (a Linux holder kept from before): its socket serves a PNG only, so the paste route sends no JPEG there. */
   pngOnly = false
-  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
-   *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
-  pictureWhy: string | undefined
+  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland`: it was kept from before the
+   *  update (`old-holder`, the toast's row of that name), or the launch could not ask for the reader (`no-ask`);
+   *  undefined otherwise. By capability alone, never by system. */
+  pictureWhy: 'old-holder' | 'no-ask' | undefined
   /** The start prepare() made, for HelperPty's hold to take (once). */
   private prepared: { record: HolderRecord } | { error: Error } | undefined
   /** This tab's holder runs until it is ended, its own or one it attached to. */
@@ -2902,7 +2904,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // A launch that could not ask for the reader (its environment names a variable the holder sets) starts, with no picture.
     const noAsk = conn.picture && plan.first.pictures === 'clipboard' && namesHolderVariable('clipboard', plan.spec.env)
     if (noAsk) this.pictureReady = false
-    this.pictureWhy = this.pictureReady ? undefined : noAsk ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER
+    this.pictureWhy = this.pictureReady ? undefined : noAsk ? 'no-ask' : 'old-holder'
     if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
   }
 
@@ -3065,7 +3067,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsMissed = profiles !== null ? read.missed : undefined
     this.accountsAnswered = accounts.ok
     // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed))
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed), this.accountsUnreached !== undefined && this.waitsOnOwner)
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
@@ -3529,7 +3531,7 @@ export class RemoteDriver implements HelperPtyDriver {
       // (a final answer) leaves the machine's own state to say what it needs.
       if (kept) this.stand(err instanceof GoneError ? 'ended' : null)
       this.why = (err as Error).message
-      this.reached(this.why, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
+      this.reached(this.why, (err as { reach?: ReachState }).reach)
       throw err
     }
   }
@@ -4140,12 +4142,14 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   /** Lane MACP41 (stage 6): the tab's CLI reads the clipboard itself (Codex) through a socket its holder, kept from
    *  before, made for it, which serves a PNG only; no JPEG is sent there. */
   get pasteByPngOnly(): boolean { return this.driver.pngOnly }
+  /** The holder is from before the update and takes no picture: a new start of the tab gives it one. */
+  get pasteOldHolder(): boolean { return this.driver.pictureWhy === 'old-holder' }
   /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
    *  otherwise. */
   get pasteNotAvailable(): string | undefined {
     // Lane MACP41: by what the holder offers (an old one: start the tab again), never by the system it runs on.
     const why = this.driver.pictureReady ? undefined : this.driver.pictureWhy
-    return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
+    return why === undefined ? undefined : `Image paste is not available in this tab: ${why === 'no-ask' ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined

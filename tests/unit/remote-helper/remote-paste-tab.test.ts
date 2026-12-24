@@ -328,7 +328,7 @@ describe('an attach to a session kept for the tab', () => {
     // One line for the launch and one for the attach (each start reads its holder's hello again).
     expect(logs.filter((l) => l.includes('offers no way to paste a picture'))).toHaveLength(2)
     const { answer, typed } = await press(id)
-    expect(answer).toEqual({ ...notPasted('not-available'), note: remoteTabPaste(id)!.notAvailable })
+    expect(answer).toEqual({ ...notPasted('old-holder'), note: remoteTabPaste(id)!.notAvailable })
     expect(holder.pictures).toEqual([])
     expect(typed).toEqual([])
     second.kill()

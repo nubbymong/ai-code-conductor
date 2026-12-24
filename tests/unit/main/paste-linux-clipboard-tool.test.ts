@@ -80,7 +80,8 @@ const paste = await import('../../../src/main/paste')
 const claude = await import('../../../src/main/providers/claude/clipboard-paste')
 const tools = await import('../../../src/main/providers/claude/linux-clipboard-tools')
 const { CODEX_CLIPBOARD_PASTE } = await import('../../../src/main/providers/codex/clipboard-paste')
-const { PASTE_NOTES, SNAP_RECTANGLE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { SNAP_RECTANGLE_SENTENCE } = await import('../../../src/shared/clipboard-paste')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 const { LOGIN_SHELL_PATH_COMMAND, LOGIN_SHELL_PATH_TIMEOUT_MS, LOGIN_SHELL_MAX_OUTPUT, execInOwnSession } = await import('../../../src/main/login-shell')
 const childProcess = await import('child_process')
 import type { NativeImage } from 'electron'
@@ -647,7 +648,7 @@ describe('the paste module, a Claude Code session on Linux', () => {
     } as never)
   })
 
-  const NOTE = { outcome: 'not-pasted', reason: 'no-clipboard-tool', note: PASTE_NOTES['no-clipboard-tool'] }
+  const NOTE = { outcome: 'not-pasted', reason: 'no-clipboard-tool', note: PICTURE_ROWS['no-clipboard-tool'].note }
 
   it('the tool missing: Alt+V in and out of the terminal, and Ctrl+V with a picture, send no key and name the programs', async () => {
     expect(await paste.pasteImageKey({ sessionId: 's1', chord: 'image', focused: false })).toEqual(NOTE)
@@ -669,7 +670,7 @@ describe('the paste module, a Claude Code session on Linux', () => {
   })
 
   it('the hint names xclip and wl-paste, and no path or em dash', () => {
-    const line = PASTE_NOTES['no-clipboard-tool']
+    const line = PICTURE_ROWS['no-clipboard-tool'].note
     expect(line).toMatch(/\bxclip\b/)
     expect(line).toMatch(/\bwl-paste\b/)
     expect(line).not.toMatch(/[\\/]/)

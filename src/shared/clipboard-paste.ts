@@ -42,6 +42,8 @@ export type PasteNotPastedReason =
   | 'no-picture'
   /** A copied image file over the cap. */
   | 'too-large'
+  /** A picture over the most that is sent to a tab on another machine. */
+  | 'too-large-to-send'
   /** The CLI showed no placeholder within the wait. */
   | 'no-placeholder'
   /** The sentence after the placeholder was not sent (the picture is at the prompt). */
@@ -63,6 +65,10 @@ export type PasteNotPastedReason =
   | 'not-written'
   /** The route for this kind of session is not in this beta. */
   | 'not-available'
+  /** The tab's link to its machine was down, or changed before the key. */
+  | 'not-connected'
+  /** The tab's holder is from before the update: a new start of the tab gives it pictures. */
+  | 'old-holder'
   /** The session has no terminal, or its run ended. */
   | 'session-gone'
   /** Lane MACP41: nobody is signed in at the machine's own screen (a picture needs the account's pasteboard). */
@@ -102,31 +108,6 @@ export const PASTE_SENTENCE = 'I just pasted an image, please view it.'
 export const SNAP_RECTANGLE_SENTENCE = 'I just snapped a region of my screen, please view it.'
 export const SNAP_WINDOW_SENTENCE = 'I just captured a window from my screen, please view it.'
 
-/** The most a copied image file may be, in bytes (a format-preserving copy skips the bitmap path's clamp): 10 MB,
- *  for a paste into any tab. A picture into a tab on another machine may be 20 MB (session-helper/protocol.ts
- *  PASTE_PICTURE_MAX), whichever it is: the "too large" row's hint reads its limit from the sentence, and each
- *  sentence reads its limit from its own constant. */
-export const PASTE_COPIED_IMAGE_MAX_BYTES = 10 * 1024 * 1024
-
-/** The paste hint's lines (ADR-032 decision 6: what a CLI does not take is
- *  reported, never typed; no path), as Windows and Linux name the image paste
- *  key (Alt+V); noteForPlatform gives a Mac's spelling. */
-export const PASTE_NOTES: Readonly<Record<PasteNotPastedReason, string>> = {
-  'no-picture': 'No image in clipboard: copy an image or an image file, then press Alt+V.',
-  'too-large': `Image too large to paste (max ${PASTE_COPIED_IMAGE_MAX_BYTES / (1024 * 1024)} MB).`,
-  'no-placeholder': 'The picture is on the clipboard, but the session did not show it. Press Alt+V in the session to paste it.',
-  'sentence-not-sent': 'The picture is at the prompt and was not sent. Press Enter in the session to send it.',
-  'prompt-on-screen': 'The session is asking a question, so the picture was not sent. Answer the question in the session first; the picture may still be at its prompt.',
-  busy: 'The session was busy, so nothing was pasted. The picture is on the clipboard: press Alt+V in the session.',
-  'no-key': 'The picture is on the clipboard. Press Claude Code\'s image paste key in the session to paste it.',
-  'no-clipboard-tool': 'The picture is on the clipboard, but Claude Code cannot read it here: on Linux it reads the clipboard with xclip (X11) or wl-paste (Wayland), and the one this desktop needs is not installed. Install xclip (on Wayland, wl-clipboard), then press Alt+V in the session.',
-  'not-written': 'The picture could not be put on the clipboard, so nothing was pasted.',
-  'not-available': 'Image paste into this session is not available yet.',
-  'session-gone': 'This session is not running, so nothing was pasted.',
-  'signed-out': PICTURE_ROWS['signed-out'].note,
-  'machine-busy': PICTURE_ROWS['machine-busy'].note,
-}
-
 /** The image paste key as the paste hint names it on `platform`: Option+V on
  *  a Mac (plan 2.1.3-beta.21 phase 3: Option is its Alt, as the changelog and
  *  the Feature Guide say), Alt+V everywhere else. */
@@ -135,8 +116,7 @@ export function imagePasteKeyName(platform: string | undefined): 'Option+V' | 'A
 }
 
 /** A paste hint line as `platform` names the image paste key (2.1.3-beta.21
- *  final read, F-4). The lines are written with Alt+V: PASTE_NOTES and the
- *  helper route's own. */
+ *  final read, F-4). The lines are written with Alt+V (shared/picture-words.ts). */
 export function noteForPlatform(note: string, platform: string | undefined): string {
   return note.replace(/\bAlt\+V\b/g, imagePasteKeyName(platform))
 }
@@ -164,8 +144,9 @@ export function pasteKeyTakenWhy(why: string | undefined): boolean {
   return why !== undefined && KEY_TAKEN_WHYS.has(why)
 }
 
-/** A result that pasted nothing, with its hint line; for a picture not
+/** A result that pasted nothing, with its hint line (`there`: a tab on another machine's); for a picture not
  *  shown, why, when the door said (withNotSeenWhy). */
-export function notPasted(reason: PasteNotPastedReason, why?: string): PasteKeyResult {
-  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? withNotSeenWhy(PASTE_NOTES[reason], why) : PASTE_NOTES[reason] }
+export function notPasted(reason: PasteNotPastedReason, why?: string, there = false): PasteKeyResult {
+  const note = (there && PICTURE_ROWS[reason].noteThere) || PICTURE_ROWS[reason].note
+  return { outcome: 'not-pasted', reason, note: reason === 'no-placeholder' ? withNotSeenWhy(note, why) : note }
 }

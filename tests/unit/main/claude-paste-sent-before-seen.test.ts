@@ -90,6 +90,7 @@ const { hookEvent } = await import('../../../src/main/session-signals/hooks')
 const clip = await import('../../../src/shared/clipboard-paste')
 const { readClaudeScreenWhy } = await import('../../../src/shared/claude-screen')
 const route = await import('../../../src/main/paste/helper-route')
+const { PICTURE_ROWS } = await import('../../../src/shared/picture-words')
 
 /** The real timer, for waiting on the paste's own start (taken before any test fakes it). */
 const realSetTimeout = globalThis.setTimeout
@@ -564,8 +565,8 @@ describe('the hint\'s words for a picture the app knows did not arrive', () => {
     const press = { sessionId: 'rt1', chord: 'image' as const, focused: true }
     expect(await r.paste('rt1', { press })).toEqual({ outcome: 'pasted' })
     answer = { outcome: 'no-placeholder', why: 'blocking-words' }
-    expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: `${route.HELPER_NO_PLACEHOLDER_NOTE} The app could not see it because the session was asking a question.` })
+    expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: `${PICTURE_ROWS['no-placeholder'].noteThere} The app could not see it because the session was asking a question.` })
     answer = { outcome: 'no-placeholder' }
-    expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: route.HELPER_NO_PLACEHOLDER_NOTE })
+    expect(await r.paste('rt1', { press })).toEqual({ outcome: 'not-pasted', reason: 'no-placeholder', note: PICTURE_ROWS['no-placeholder'].noteThere })
   })
 })

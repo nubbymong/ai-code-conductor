@@ -4163,11 +4163,13 @@ describe('ci.yml: the tmux re-attach step\'s real-shell rows on every Linux and 
 describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac entry (lane CPC39)', () => {
   // 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds a post-connect command on a login shell outside the sh family (post-connect-login-shells-real.test.ts).
   const RUN = 'npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"'
-  const rows: Array<[string, () => Job, () => Entry[]]> = [
-    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
-    ['macOS', () => mac, () => macLegs()],
+  // Lane MACP43: the Linux legs, which install fish, run the picture folder's PATH step on the real shells in the same step.
+  const LINUX_RUN = RUN.replace('post-connect-login-shells-real.test.ts ', 'post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts ')
+  const rows: Array<[string, () => Job, () => Entry[], string]> = [
+    ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')], LINUX_RUN],
+    ['macOS', () => mac, () => macLegs(), RUN],
   ]
-  for (const [name, j, legs] of rows) {
+  for (const [name, j, legs, run] of rows) {
     it(`runs on every ${name} entry right after the tmux re-attach step's verdict, whenever the job was not cancelled, with retries off and a report of its own, then its verdict, and its row is in the summary`, () => {
       const steps = j().steps
       const ids = steps.map(stepId)
@@ -4181,7 +4183,7 @@ describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac ent
         expect([s.if, s.shell], stepId(s)).toEqual(['${{ !cancelled() }}', 'bash'])
         for (const m of legs()) expect(evalIf(s.if, { matrix: m }), `${stepId(s)} on ${m.leg}`).toBe(true)
       }
-      expect(String(runStep.run).trim()).toBe(RUN)
+      expect(String(runStep.run).trim()).toBe(run)
       expect(runStep.env).toEqual({ REMOTE_HELPER_OUT: '${{ runner.temp }}/remote-helper-e2e' })
       expect(verdict.env).toEqual({ REPORT: '${{ runner.temp }}/remote-helper-e2e/vitest-machine-step-real-shell.json' })
       expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')

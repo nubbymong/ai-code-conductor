@@ -5,7 +5,8 @@ import { describe, it, expect } from 'vitest'
 import { MACHINE_REFUSAL_PLACES } from '../../../src/shared/machine-reason-words'
 import { PICTURE_MENDED_BY, SETUP_TABLE, refusalPlaceOf } from '../../../src/shared/machine-setup-rows'
 import { REACH_STATES, type ReachState } from '../../../src/shared/machine-reach'
-import { PASTE_NOTES, type PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import type { PasteNotPastedReason } from '../../../src/shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 
 const LOGIN = 'Check Remote Login: System Settings, General, Sharing, Remote Login'
 const FIREWALL = 'Check the firewall: System Settings, Network, Firewall'
@@ -80,6 +81,6 @@ describe('which outcomes of a picture a row on a machine\'s page can mend', () =
   it('is nobody signed in alone: its row is Image paste', () => {
     expect(PICTURE_MENDED_BY).toEqual({ 'signed-out': 'mac.image-paste' })
     expect(Object.isFrozen(PICTURE_MENDED_BY)).toBe(true)
-    for (const reason of Object.keys(PASTE_NOTES) as PasteNotPastedReason[]) expect(reason in PICTURE_MENDED_BY, reason).toBe(reason === 'signed-out')
+    for (const reason of Object.keys(PICTURE_ROWS) as PasteNotPastedReason[]) expect(reason in PICTURE_MENDED_BY, reason).toBe(reason === 'signed-out')
   })
 })

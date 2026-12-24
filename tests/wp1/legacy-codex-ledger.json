@@ -15002,6 +15002,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/picture-words-today.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane MACP43 (issues 813 and 814): the words of a picture that was not pasted, here and on another machine, as they read before they moved into one table, the note of a session a PNG alone is served to among them; no legacy Codex code path (WP1.68); tests/unit/renderer/picture-words-today.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/provider-accounts-store.test.ts",
       "predicates": [
         "P04",

@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.
 
 ### Fixed
+- After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app's key, the bar of that machine on the Machines page now names the setting to look at there and where it is, as a tab that did not start already did.
 - Selected text in a terminal is much easier to see, in both themes.
 - The Something went wrong page has minimize, maximize and close buttons on Windows and Linux, and closing from it asks about your running sessions as usual.
 - The Update and restart question ticks exactly the sessions it will keep running.

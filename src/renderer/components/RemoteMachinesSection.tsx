@@ -10,7 +10,8 @@
 // Connection section, and why it needs a Check. The page's reads and actions
 // are machines/useRemoteMachines.ts; its parts are under machines/.
 import React, { useState } from 'react'
-import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
+import { lastCheckLine, MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, type MachineReasonCode } from '../../shared/machine-reason-words'
+import { refusalPlaceOf } from '../../shared/machine-setup-rows'
 import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
 import { REACH_FINAL_WORDS } from '../../shared/machine-reach'
@@ -55,15 +56,23 @@ export function connectionRowsOf(m: Pick<RemoteMachineView, 'persistentCode' | '
  *  reason), or did not answer (when it last answered: "Last seen 08:15",
  *  the time as the page formats it; never seen: its last Check's reason).
  *  None while it is reachable. */
-export function needsCheckOf(m: Pick<RemoteMachineView, 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null, owner?: OwnerReading): Reason | null {
-  if (state === 'down' && seen) return { seen }
+export function needsCheckOf(m: Pick<RemoteMachineView, 'kind' | 'signIn' | 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null, owner?: OwnerReading): Reason | null {
+  // Lane MACP43: a Check a machine refused names the setting to look at and where it is, the words a tab's note gives, first.
+  // The owner's word decides over the record: where it says the machine is out as something else, no setting is named. Its Ping only is
+  // a Check's silent: the machine answered the owner's one ping, which a Check does not send.
+  const how = owner?.how === 'ping' ? 'silent' : owner?.how
+  const reach = how === undefined || how === m.lastCheck?.reach?.how ? m.lastCheck?.reach : undefined
+  const place = reach ? refusalPlaceOf(m, reach.how, reach.missed) : ''
+  const wrap = place ? true : undefined
+  const named = (rest: string): string => (place ? `${place}. ${rest}` : rest)
+  if (state === 'down' && seen) return place ? { data: named(lastCheckLine(seen)), wrap } : { seen }
   if (state !== 'check' && state !== 'down') return null
   // 2.1.3-beta.42 (REACH41 PR 7): a machine the owner stopped at Needs Check says the owner's own word for what it stopped at, not the
   // record's last Check's reason; an owner reading with no word of its own leaves the record's.
   const ownerWord = state === 'check' && owner?.state === 'needs-check' && owner.how !== undefined ? REACH_FINAL_WORDS[owner.how] : undefined
-  if (ownerWord) return { text: ownerWord }
+  if (ownerWord) return { text: named(ownerWord), wrap }
   if (m.lastCheckCode) return { code: m.lastCheckCode, ...(m.lastCheckData ? { data: m.lastCheckData } : {}) }
-  return m.lastCheck?.detail ? { data: m.lastCheck.detail } : { code: state === 'down' ? 'no-answer' : 'other-helper' }
+  return m.lastCheck?.detail ? { data: named(m.lastCheck.detail), wrap } : { code: state === 'down' ? 'no-answer' : 'other-helper' }
 }
 
 /** One other machine as its card draws it. */

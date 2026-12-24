@@ -5,6 +5,7 @@
  */
 import type { ContainerEntryView } from './container-entries'
 import type { MachineKind } from './machine-kinds'
+import type { CheckReach } from './machine-reach'
 import type { MachineReasonCode } from './machine-reason-words'
 import type { MachineSetupView } from './machine-setup-rows'
 import type { MachineToolsReading } from './machine-tools'
@@ -337,8 +338,8 @@ export interface RemoteMachineView {
    *  through the helper there (one holding another reads false, with
    *  REMOTE_OTHER_HELPER as its detail). */
   checked: boolean
-  /** When it was last checked (ms since the epoch), and what that said. */
-  lastCheck: { at: number; ok: boolean; detail?: string }
+  /** When it was last checked (ms since the epoch), and what that said; `reach`: how far a failed one got. */
+  lastCheck: { at: number; ok: boolean; detail?: string; reach?: CheckReach }
   /** 2.1.3-beta.32 (plan D57): the short code beside `lastCheck.detail`, whose
    *  line the page draws (machine-reason-words.ts); absent where the reason
    *  has none (the page then draws the detail as data). */

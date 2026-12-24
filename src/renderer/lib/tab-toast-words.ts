@@ -8,15 +8,13 @@
  * sentence, no full stop, nothing over 60 characters
  * (tests/unit/renderer/tab-toast-words.test.ts holds that).
  *
- * A note handed to the paste hint store as a sentence (main's paste answers,
- * the Snap and terminal notes) is read here by its words (NOTE_RULES): a
- * state and at most three words, the sentence itself only on the toast's
- * title. The two the mockup draws take the mockup's words: "Image paste not
- * available here" and "May already be sent" with its hint. A sentence no
+ * A note handed to the paste hint store as a sentence (the Snap, terminal and
+ * start notes) is read here by its words (NOTE_RULES): a state and at most
+ * three words, the sentence itself only on the toast's title. A sentence no
  * rule knows is shown as it was given (tab-toast-words.test.ts lists every
- * sentence the app gives, so a new one is caught there).
+ * sentence the app gives, so a new one is caught there). A picture's answer is
+ * read by its code instead (shared/picture-words.ts), never by its sentence.
  */
-import { PASTE_NOTES } from '../../shared/clipboard-paste'
 import { LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 import { markerRefOf } from '../../shared/canvas-marker-line'
@@ -29,7 +27,6 @@ export type ToastHintPart = string | { code: string } | { kbd: string }
 
 /** The toast's own words. */
 export const TOAST_WORDS = {
-  pasteNotAvailable: 'Image paste not available here',
   mayBeSent: 'May already be sent',
   disconnected: 'Disconnected',
   reconnect: 'Reconnect',
@@ -114,7 +111,7 @@ export const LINK_WORDS = {
  *  needs an answer (tone needs) and Disconnected have no time: they stay
  *  until they are answered or resolved. */
 export const TOAST_MS = {
-  /** "Image paste not available here", and every note given no time. */
+  /** A picture's notice, and every note given no time. */
   paste: 5000,
   /** "May already be sent". */
   mayBeSent: 7000,
@@ -217,48 +214,13 @@ export interface ToastWords {
   title?: string
 }
 
-/** The image paste key a note names: Option+V on a Mac's notes, Alt+V on
- *  every other (shared/clipboard-paste.ts noteForPlatform). */
-function pasteKeyIn(note: string): 'Option+V' | 'Alt+V' {
-  return /\bOption\+V\b/.test(note) ? 'Option+V' : 'Alt+V'
-}
-
-/** The words a sentence's "Image paste is not available in this tab: <why>."
- *  begins with (src/main/remote-helper/session.ts pasteNotAvailable). */
-const NOT_AVAILABLE_IN_TAB = 'Image paste is not available in this tab'
-
-/** "press Alt+V": the key a note names, as a key. */
-const pressKey = (note: string): ToastHintPart[] => ['press ', { kbd: pasteKeyIn(note) }]
-
 /**
  * Review MAJOR (fix round 1): every sentence the paste hint store is handed
- * (main's paste answers, this computer's and the session helper's; Snap's;
- * the terminal's) as a state and at most three words. The first rule that
- * matches gives the words; the sentence goes on the title. Matched by the
- * sentence's start or its own words, so a why the paste module adds after
- * it (shared/clipboard-paste.ts withNotSeenWhy) and a Mac's Option+V keep
- * their words.
+ * (Snap's; the terminal's; a start's) as a state and at most three words. The
+ * first rule that matches gives the words; the sentence goes on the title.
+ * Matched by the sentence's start or its own words.
  */
 const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note: string) => Omit<ToastWords, 'title'> }> = [
-  { test: (n) => n === PASTE_NOTES['not-available'], words: () => ({ text: TOAST_WORDS.pasteNotAvailable }) },
-  {
-    test: (n) => n.startsWith(NOT_AVAILABLE_IN_TAB),
-    words: (n) => ({
-      text: TOAST_WORDS.pasteNotAvailable,
-      ...(/Press Check on the Machines page/.test(n) ? { hint: ['update helper'] } : /start this tab again/.test(n) ? { hint: ['restart tab'] } : {}),
-    }),
-  },
-  { test: (n) => n.startsWith('No image in clipboard'), words: () => ({ text: 'No image in clipboard', hint: ['copy an image'] }) },
-  { test: (n) => n.startsWith('Image too large'), words: (n) => { const max = /\(max (\d+) MB\)/.exec(n); return { text: 'Image too large', ...(max ? { hint: [`max ${max[1]} MB`] } : {}) } } },
-  { test: (n) => /did not show it/.test(n), words: (n) => ({ text: 'Image not shown', hint: pressKey(n) }) },
-  { test: (n) => n.startsWith('The picture is at the prompt and was not sent'), words: () => ({ text: 'Image not sent', hint: ['press ', { kbd: 'Enter' }] }) },
-  { test: (n) => n.startsWith('The session is asking a question'), words: () => ({ text: 'Image not sent', hint: ['question on screen'] }) },
-  { test: (n) => n.startsWith('The session was busy, so nothing was pasted'), words: (n) => ({ text: 'Not pasted: session busy', hint: pressKey(n) }) },
-  { test: (n) => /image paste key in the session/.test(n), words: () => ({ text: 'Image ready', hint: ['press paste key'] }) },
-  { test: (n) => /reads the clipboard with xclip/.test(n), words: () => ({ text: 'Clipboard tool missing', hint: ['install ', { code: 'xclip' }, ' / ', { code: 'wl-clipboard' }] }) },
-  { test: (n) => n.startsWith('This tab is not connected to its machine'), words: () => ({ text: 'Not pasted: not connected', hint: ['retry once back'] }) },
-  { test: (n) => /^The picture could not be/.test(n), words: () => ({ text: 'Image not pasted', hint: ['try again'] }) },
-  { test: (n) => n.startsWith('This session is not running'), words: () => ({ text: 'Not pasted: session not running' }) },
   { test: (n) => n.startsWith('This terminal is not running'), words: () => ({ text: 'Terminal not running' }) },
   { test: (n) => n.startsWith('Snap could not capture: there is no desktop'), words: () => ({ text: 'Snap: no desktop' }) },
   { test: (n) => n.startsWith('Nothing to paste') && n !== 'Nothing to paste', words: () => ({ text: 'Nothing to paste', hint: ['no text copied'] }) },
@@ -299,11 +261,6 @@ export function wordsOfNote(note: string): ToastWords {
     }
   }
   return { text: note }
-}
-
-/** How long a note given as a sentence stays, when its giver set no time. */
-export function noteMs(note: string): number {
-  return TOAST_MS.paste
 }
 
 /** The plain text of a hint, for its title and the line Copy takes. */

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { usePasteHintStore, type TabNoticeInput } from '../../../src/renderer/stores/pasteHintStore'
-import { PASTE_NOTES } from '../../../src/shared/clipboard-paste'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 
 // Unit 5 W2: per-session transient paste feedback. Since 2.1.3-beta.32
 // (lane L19) each tab's notice is drawn as its toast
@@ -26,8 +26,8 @@ describe('pasteHintStore', () => {
   })
 
   it('a note handed over as a sentence is kept as given, marked to be read by its words', () => {
-    st().show('s1', PASTE_NOTES['not-available'])
-    expect(st().notices.s1).toMatchObject({ text: PASTE_NOTES['not-available'], tone: 'info', ms: 5000, raw: true })
+    st().show('s1', PICTURE_ROWS['not-available'].note)
+    expect(st().notices.s1).toMatchObject({ text: PICTURE_ROWS['not-available'].note, tone: 'info', ms: 5000, raw: true })
   })
 
   it('a newer hint resets the dismiss window (the old timer does not clear it)', () => {

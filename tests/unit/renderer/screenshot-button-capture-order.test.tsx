@@ -129,7 +129,7 @@ describe('Snap, Rectangle: the menu closes before the capture is asked', () => {
     // The paste has not answered yet, and the button is usable again.
     expect(snapButton().disabled).toBe(false)
     await act(async () => { answerPaste({ outcome: 'not-pasted', reason: 'no-placeholder', note: 'The picture is on the clipboard.' }) })
-    expect(usePasteHintStore.getState().hints.s1).toBe('The picture is on the clipboard.')
+    expect(usePasteHintStore.getState().notices.s1).toMatchObject({ text: 'Image not shown', title: 'The picture is on the clipboard.' })
     expect(sendImageToSession).not.toHaveBeenCalled()
     usePasteHintStore.getState().clear('s1')
   })

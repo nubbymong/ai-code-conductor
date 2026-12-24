@@ -688,6 +688,7 @@ export interface RemoteTabPaste {
   readonly key: PasteKey | undefined
   readonly pngOnly?: boolean
   readonly notAvailable?: string
+  readonly oldHolder?: boolean
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
 }
 
@@ -701,6 +702,7 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
     standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
     ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
+    ...(pty.pasteOldHolder ? { oldHolder: true } : {}),
   }
 }
 
