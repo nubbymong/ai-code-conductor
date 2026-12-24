@@ -218,20 +218,23 @@ export function recordAt(file: string): RewriteDeps['record'] {
 /**
  * The listener for the window's word on a restore (app:ready: true while the
  * sessions are coming back). `run` starts once, `settleMs` after the word was
- * last false.
+ * last false. The window says the word only while a splash is up, so a start
+ * with none says nothing: `run` then starts `silentMs` after this is made.
  */
-export function afterRestore(run: () => void, settleMs: number): (restoring: boolean) => void {
-  let timer: ReturnType<typeof setTimeout> | null = null
+export function afterRestore(run: () => void, settleMs: number, silentMs: number): (restoring: boolean) => void {
+  let timer: ReturnType<typeof setTimeout>
   let started = false
-  return (restoring) => {
-    if (started) return
-    if (timer) clearTimeout(timer)
-    timer = null
-    if (restoring) return
+  const arm = (ms: number): void => {
     timer = setTimeout(() => {
       started = true
       run()
-    }, settleMs)
+    }, ms)
     timer.unref?.()
+  }
+  arm(silentMs)
+  return (restoring) => {
+    if (started) return
+    clearTimeout(timer)
+    if (!restoring) arm(settleMs)
   }
 }

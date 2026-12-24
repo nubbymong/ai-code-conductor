@@ -322,7 +322,7 @@ describe('when it starts', () => {
     vi.useFakeTimers()
     try {
       const run = vi.fn()
-      const word = afterRestore(run, 1000)
+      const word = afterRestore(run, 1000, 3000)
       word(true)
       await vi.advanceTimersByTimeAsync(5000)
       expect(run).not.toHaveBeenCalled()
@@ -337,6 +337,20 @@ describe('when it starts', () => {
       word(true)
       word(false)
       await vi.advanceTimersByTimeAsync(5000)
+      expect(run).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starts on its own when the window says no word at all, as a start with no splash does', async () => {
+    vi.useFakeTimers()
+    try {
+      const run = vi.fn()
+      afterRestore(run, 1000, 3000)
+      await vi.advanceTimersByTimeAsync(2999)
+      expect(run).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
       expect(run).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()

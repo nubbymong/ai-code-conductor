@@ -136,3 +136,26 @@ describe('CI reads each packaged program back', () => {
     expect(step.if).toContain("github.event_name == 'workflow_dispatch'")
   })
 })
+
+/** The published 2.1.3-beta.42 the update proof starts from, by the sums of its release's CHECKSUMS.txt. */
+const BETA42 = {
+  windows: { file: 'AI-Code-Conductor-2.1.3-beta.42.exe', sha256: '42b604c7b15dd0c376286b7c9bf219cc7e7d40bdbf27352f787addb40cedafb9' },
+  mac: { file: 'AICodeConductor-2.1.3-beta.42-macos13.dmg', sha256: '7cba38485e024fc653001fff4fb4ee6347ce611f2c7c30dd3899049188cb06ca' },
+}
+
+describe('CI shows the web sign-ins kept over a real update', () => {
+  const proofSteps = (job: string) => ci.jobs[job].steps.filter((s) => String(s.run ?? '').includes('tests/e2e/web-signin-update.spec.ts'))
+
+  it.each([['web-signin-update', BETA42.windows], ['test', BETA42.mac]] as const)('%s runs it once, from the published program by its sum, with no retry', (job, from) => {
+    const [step, ...more] = proofSteps(job)
+    expect(more).toEqual([])
+    expect(step.run).toContain(`/releases/download/v2.1.3-beta.42/${from.file}`)
+    expect(step.run).toContain(from.sha256)
+    expect(step.run).toContain('--retries=0')
+  })
+
+  it('installs this run\'s own build over it', () => {
+    expect(proofSteps('web-signin-update')[0].run).toContain('$env:WSU_NEW_INSTALLER = $new[0].FullName')
+    expect(proofSteps('test')[0].run).toContain('WSU_NEW_APP="$PWD/dist/mac-arm64/AI Code Conductor.app"')
+  })
+})

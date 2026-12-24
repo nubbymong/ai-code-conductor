@@ -17,6 +17,8 @@ import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, t
 
 /** How long after the sessions are back it starts. */
 export const SETTLE_MS = 15_000
+/** When it starts in a run whose window said no word (no splash). */
+export const SILENT_MS = 90_000
 /** How long the key store may take to answer: a Mac may be asking the user. */
 const KEY_MS = 120_000
 
@@ -90,5 +92,5 @@ export function startBrowserStoreRewrite(): (restoring: boolean) => void {
       log: logInfo,
     }
     rewriteStores(deps).catch((err) => logError(`[account-web] browser sign-ins: the stores could not be saved again (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`))
-  }, SETTLE_MS)
+  }, SETTLE_MS, SILENT_MS)
 }

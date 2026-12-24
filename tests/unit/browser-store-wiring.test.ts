@@ -65,7 +65,7 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: (l: string) => { state.lines.push(l) }, logError: (l: string) => { state.lines.push(l) } }))
 vi.mock('../../src/main/account-web/sign-in-flight', () => ({ signInInFlight: () => state.signingIn }))
 
-const { startBrowserStoreRewrite, SETTLE_MS } = await import('../../src/main/browser-store/wiring')
+const { startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring')
 
 let n = 0
 function seed(): void {
@@ -144,6 +144,15 @@ describe('the save of the stores, in the app', () => {
     vi.useRealTimers()
     await new Promise((r) => setTimeout(r, 50))
     expect(state.pages).toEqual([])
+  })
+
+  it('starts in a run whose window says no word', async () => {
+    startBrowserStoreRewrite()
+    await vi.advanceTimersByTimeAsync(SILENT_MS - 1)
+    expect(state.pages).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    await vi.waitFor(() => expect(record().complete).toBe(true))
   })
 
   it('is started by the app, on the same word that ends the splash', () => {
