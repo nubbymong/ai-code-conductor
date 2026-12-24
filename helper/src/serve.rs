@@ -4445,7 +4445,7 @@ mod tests {
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"limits\"]}"), Ok((none, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"limits\",\"limits\"]}"), Err(request::CODE_BAD_FIELD));
         let read = crate::json::parse(b"{\"t\":\"limits.read\",\"id\":2,\"file\":\".claude.json\"}").unwrap();
-        for allowed in [local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
+        for allowed in [none, local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
             assert_eq!(request::parse_allowed(&read, allowed).unwrap_err().code, request::CODE_UNKNOWN_TYPE);
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
@@ -4469,7 +4469,7 @@ mod tests {
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hook-http\",\"hook-http\"]}"), Err(request::CODE_BAD_FIELD));
         let ask = crate::json::parse(b"{\"t\":\"hook.listen\",\"id\":2}").unwrap();
-        for allowed in [local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
+        for allowed in [none, local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
             assert_eq!(request::parse_allowed(&ask, allowed).unwrap_err().code, request::CODE_UNKNOWN_TYPE);
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
