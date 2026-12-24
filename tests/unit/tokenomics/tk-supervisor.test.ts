@@ -1256,7 +1256,7 @@ describe("a worker that cannot answer for a while (TKST43)", () => {
     expect(later.error).toMatch(/timed out/)
   })
 
-  it("what waits for it runs at once when it is not away, and otherwise once it is back or gone", () => {
+  it("what waits for it runs at once when it is not away, and otherwise once it is back or gone", async () => {
     const w = quiet()
     const ran: string[] = []
     w.sup!.whenBack(() => ran.push("now"))
@@ -1271,6 +1271,9 @@ describe("a worker that cannot answer for a while (TKST43)", () => {
     w.t.emitToMain({ type: "away" })
     w.sup!.whenBack(() => ran.push("gone"))
     w.exit()
+    // Not in the middle of the exit: what waited may shut the service down.
+    expect(ran).toEqual(["now", "back"])
+    await vi.advanceTimersByTimeAsync(0)
     expect(ran).toEqual(["now", "back", "gone"])
   })
 

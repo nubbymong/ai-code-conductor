@@ -401,9 +401,15 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   let watching = false
   /** The stored account of a session, asked when its account changes (TK1). */
   let storedAccountStmt: { get(sessionId: string): unknown } | null = null
-  /** TKST43: the store's folder, and whether this run has begun to make it smaller. */
+  /** TKST43: the store's folder; while the steps that make it smaller run, and
+   *  once none does anything more in this run; and whether the page is on screen
+   *  (the one step that takes long waits until it has gone), and whether that
+   *  step is waiting for it. */
   let dbDir = ''
-  let compactStarted = false
+  let compactRunning = false
+  let compactOver = false
+  let pageOnScreen = false
+  let compactHeld = false
 
   const post = (m: FromTkWorker): void => host.post(m)
   const logw = (level: 'info' | 'warn' | 'error', message: string): void => post({ type: 'log', entry: { level, message } })
@@ -1178,28 +1184,52 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
 
   /** TKST43: one step of making the stored usage smaller (tk-compact.ts), with
-   *  room asked for beside the store and in the temp folder. False when no
-   *  further step does anything in this run. */
-  function compactStep(): boolean {
+   *  room asked for beside the store and in the temp folder. 'over' when no
+   *  further step does anything in this run. The VACUUM is the one step that
+   *  takes long, and nothing is answered during it: with `aside`, it is 'held'
+   *  while the page is on screen, and otherwise the app is told before it
+   *  starts (`away`) and when it has ended (`back`). */
+  function compactStep(aside: boolean): 'more' | 'held' | 'over' {
+    let away = false
     try {
+      if (aside && db!.compactVacuumNext()) {
+        if (pageOnScreen) return 'held'
+        post({ type: 'away' })
+        away = true
+      }
       const step = db!.compactStep((need) => hasDiskRoom(fs.statfsSync && ((dir) => fs.statfsSync(dir)), [dbDir, tmpdir()], need))
-      if (!step.finished) return true
+      if (!step.finished) return 'more'
       if (step.bytesAfter !== undefined && db!.eventCount() > 0) logw('info', `stored usage made smaller: ${step.bytesBefore} bytes to ${step.bytesAfter}`)
       else if (step.state === 'no-room') logw('warn', 'stored usage left as it is: not enough free disk space to make it smaller')
-    } catch (err) { logw('warn', `stored usage not made smaller this time: ${String(err)}`) }
-    return false
+    } catch (err) {
+      logw('warn', `stored usage not made smaller this time: ${String(err)}`)
+    } finally {
+      if (away) post({ type: 'back' })
+    }
+    return 'over'
   }
 
-  /** TKST43: after a pass that leaves nothing to follow it, once per run: the
-   *  store is made smaller a step at a time, queries answered and new turns
-   *  stored between the steps. Stopped with the page, it goes on at the next
-   *  visit. */
+  /** TKST43: after a pass that leaves nothing to follow it: the store is made
+   *  smaller a step at a time, queries answered and new turns stored between
+   *  the steps. Stopped with the page, it goes on at the next visit; the long
+   *  step waits for the page to go (`page`). */
   async function compactStore(): Promise<void> {
-    if (!db || compactStarted || deps.compact === false) return
-    compactStarted = true
-    while (compactStep()) {
-      await new Promise<void>((r) => setImmediate(r))
-      if (!db) return
+    if (!db || compactRunning || compactOver || deps.compact === false) return
+    compactRunning = true
+    compactHeld = false
+    try {
+      for (;;) {
+        const next = compactStep(true)
+        if (next !== 'more') {
+          compactHeld = next === 'held'
+          compactOver = next === 'over'
+          return
+        }
+        await new Promise<void>((r) => setImmediate(r))
+        if (!db) return
+      }
+    } finally {
+      compactRunning = false
     }
   }
 
@@ -1620,9 +1650,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   function open(msg: Extract<ToTkWorker, { type: 'open' }>): void {
     db = openTkDb(msg.dbPath, { log: (m) => logw('warn', m) })
     dbDir = path.dirname(msg.dbPath)
+    pageOnScreen = msg.onScreen === true
     // TKST43: a store with no turns takes the compact shape at once, so a
-    // first index is written straight into it.
-    if (deps.compact !== false && db.eventCount() === 0) while (compactStep()) { /* nothing to copy: a few steps */ }
+    // first index is written straight into it. Its VACUUM holds no turns and
+    // is not waited with.
+    if (deps.compact !== false && db.eventCount() === 0) while (compactStep(false) === 'more') { /* nothing to copy: a few steps */ }
     setPricing(msg.pricing)
     configs = msg.configs
     if (configs.length) db.upsertConfigs(configs)
@@ -1681,6 +1713,12 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         return
       case 'set-session-account': setSessionAccount(msg); return
       case 'watch': watchOn(); return
+      case 'page':
+        pageOnScreen = msg.onScreen
+        // The step held while it was on screen. A pass running now comes to it
+        // itself as it ends.
+        if (!pageOnScreen && compactHeld && !sweeping) void compactStore()
+        return
       case 'reindex': subagentFolders = new Map(); fullSweepDue = true; void ingestAll('incremental'); return
       case 'rescan':
         // The page's Rescan (2.1.3-beta.4): every file starts again from its

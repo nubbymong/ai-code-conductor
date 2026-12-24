@@ -8,8 +8,12 @@ export type ToTkWorker =
    *  (MP9 round 1, Q-4): whether the app has named those folders yet.
    *  `watch` (TK1): false opens the database, says `ready` and does nothing
    *  else (no pass, no folder watcher, no timer) until `watch` is sent.
-   *  Absent means true, as `open` always was. */
-  | { type: 'open'; dbPath: string; pricing: Record<string, TkPricing>; configs: TkConfigDim[]; claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: TkSessionsRoot[]; codexRealmDirsKnown?: boolean; watch?: boolean }
+   *  Absent means true, as `open` always was. `onScreen` (TKST43): the page
+   *  is on screen, as `page` says later. Absent means false. */
+  | { type: 'open'; dbPath: string; pricing: Record<string, TkPricing>; configs: TkConfigDim[]; claudeProjectsDir: string; codexSessionsDir: string; codexRealmSessionsDirs?: TkSessionsRoot[]; codexRealmDirsKnown?: boolean; watch?: boolean; onScreen?: boolean }
+  /** TKST43: the page came on screen, or went. A step during which the worker
+   *  cannot answer waits until it has gone. */
+  | { type: 'page'; onScreen: boolean }
   /** TK1: start watching, once (asked again it changes nothing): one pass
    *  from each file's saved place, then the folder watchers and the 5 s
    *  check. There is no turning it off: the process is stopped instead. */
@@ -39,6 +43,10 @@ export type FromTkWorker =
    *  "Indexing" until a whole sweep finished - or forever, if it did not. */
   | { type: 'ready'; firstIndexComplete: boolean; eventsTotal: number }
   | { type: 'health'; eventsTotal: number; filesTracked: number; dbBytes: number }
+  /** TKST43: the worker cannot answer for a while (`away`, said before it
+   *  starts), and can again (`back`). */
+  | { type: 'away' }
+  | { type: 'back' }
   /** `accountReread` (MP9): the one-off account attribution, while it runs. */
   | { type: 'index-progress'; filesDone: number; filesTotal: number; eventsIngested: number; phase: 'initial' | 'incremental'; accountReread?: TkAccountReread | null }
   /** `drained` = every file this sweep visited that COULD be read was read to

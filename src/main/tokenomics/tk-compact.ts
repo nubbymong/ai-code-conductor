@@ -32,8 +32,10 @@
  * them bucket by bucket, in key order. When nothing is left, the counts are
  * compared and the old table is replaced by the view, in one transaction. The
  * file's space is then given back by one VACUUM, as the transcript store does
- * it (auto_vacuum incremental). It asks for room before it starts and before
- * the VACUUM, and leaves the store as it is when there is none. A copy that
+ * it (auto_vacuum incremental). That is the one step that takes long, and the
+ * worker answers nothing during it: it waits until the usage page has gone
+ * (tokenomics-worker.ts). It asks for room before it starts and before the
+ * VACUUM, and leaves the store as it is when there is none. A copy that
  * differs is thrown away, and this version does not try that store again.
  *
  * AN OLDER BUILD. Nothing reads the store's schemaVersion: an older build runs
@@ -177,6 +179,8 @@ export interface TkCompactStep {
 
 export interface TkCompactor {
   step(hasRoom: (needBytes: number) => boolean, maxRows?: number): TkCompactStep
+  /** True when the next step is the VACUUM: the one that takes long. */
+  vacuumNext(): boolean
 }
 
 class CopyDiffers extends Error {}
@@ -323,6 +327,7 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
   }
 
   return {
+    vacuumNext: () => tkIsCompact(sqlite) && meta('compactState') === 'vacuum',
     step: (hasRoom, maxRows = TK_COMPACT_PAGE) => {
       const state = meta('compactState')
       if (tkIsCompact(sqlite)) return state === 'vacuum' ? reclaim(hasRoom) : { state: 'done', finished: true }

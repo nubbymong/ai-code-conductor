@@ -164,9 +164,12 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     let handle: (m: ToTkWorker) => void = () => {}
     let during: Promise<unknown[]> | undefined
     let slowStep: (() => void) | undefined
-    // The room check comes just before the VACUUM: the slow disk is stood for there.
+    // The room check comes just before the VACUUM: the slow step is stood for there.
     const slow = { ...fs, statfsSync: (dir: string) => { const b = slowStep; slowStep = undefined; b?.(); return fs.statfsSync(dir) } } as unknown as typeof fs
-    // As a real process: what main posts waits until the worker is free.
+    // As two processes: what main posts waits until the worker is free, and
+    // main's own clocks run while the worker is in its step (fake clocks, so
+    // that they can be run from inside it).
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const sup = new TokenomicsSupervisor({
       forkChild: () => {
         workers.push(createTokenomicsWorker({ post: (m) => toMain(m), onMessage: (h) => { handle = h } }, { fs: slow }))
@@ -175,28 +178,25 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
       dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [],
       watching: true, queryTimeoutMs: 500, emit: () => {},
     })
-    const deliver = async (): Promise<void> => {
-      while (toWorker.length) {
-        handle(toWorker.shift()!)
-        await new Promise((r) => setTimeout(r, 0))
-      }
-    }
+    const deliver = (): void => { while (toWorker.length) handle(toWorker.shift()!) }
+    const turn = (): void => { vi.advanceTimersByTime(1); deliver() }
     try {
       sup.start()
-      await deliver()
-      await until(() => shape() === 'view')
+      await until(() => shape() === 'view', turn)
       slowStep = () => {
         during = sup.query('summary', {})
         during.catch(() => {})
         // Three times the time a question is given.
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+        vi.advanceTimersByTime(1500)
       }
       sup.setOnScreen(false)
-      await deliver()
+      await until(() => during !== undefined, turn)
+      deliver()
       await expect(during).resolves.toHaveLength(1)
       expect(state()).toBe('done')
     } finally {
       sup.shutdown()
+      vi.useRealTimers()
     }
   })
 })
