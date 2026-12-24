@@ -179,6 +179,7 @@ export function watchLock(power: { on(event: 'lock-screen' | 'unlock-screen', li
 /** Why a start that threw started nothing, in the app's own words. */
 export type StartFailure =
   | 'invalid parameters' | 'its connection does not match a saved config' | 'refused for a session on another machine'
+  | 'its assistant is not in this version'
   | `its account was refused (${string})` | 'a step before the start failed' | 'the start failed'
 
 /** An error's code as a line may carry it. Never its message, which may hold a path or a text of the user. */

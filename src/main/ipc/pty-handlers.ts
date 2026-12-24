@@ -1913,7 +1913,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     try {
       // 2.1.3-beta.43: an assistant this version does not have starts nothing, and says so before anything is started.
       const missing = unavailableAssistantOf(options)
-      if (missing !== undefined) throw new Error(unavailableAssistantMessage(missing))
+      if (missing !== undefined) { claim.why = 'its assistant is not in this version'; throw new Error(unavailableAssistantMessage(missing)) }
       // A Terminal only entry that names one is a terminal: nothing of that assistant goes with its start.
       if (unknownAssistantOf(options?.provider) !== undefined) options = { ...options, provider: undefined, providerAccountId: undefined, profileId: undefined }
       // S34: only a spawn pty-manager took says
