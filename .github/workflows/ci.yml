@@ -3791,6 +3791,28 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
         run: npx vitest run tests/integration/claude-account-folder.test.ts
 
+      # ADR-061: how the real CLI sends an http hook, and whether a session's program
+      # ends when its holder is killed hard. docs/ci-notes.md, "claude-conformance: real-CLI conformance for Claude Code".
+      - name: Install the pinned Rust toolchain
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        shell: bash
+        working-directory: helper
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Build the helper and the stand-in CLI
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli
+
+      - name: An http hook as the CLI sends it, and a program ending with its holder
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_HOLDER_BIN: ${{ github.workspace }}/helper/target/release/aicc-helper${{ matrix.os == 'windows-2025' && '.exe' || '' }}
+          CCC_FAKE_CLI_BIN: ${{ github.workspace }}/helper/target/release/aicc-fake-cli${{ matrix.os == 'windows-2025' && '.exe' || '' }}
+        run: npx vitest run tests/integration/claude-cli-http-hooks.test.ts
+
   # QWARN40: the quit types no answer to Claude Code's own question about
   # background work, against the real CLI. With a background shell, a Monitor, a
   # background agent or a scheduled task running, `/exit` does not end Claude Code:
