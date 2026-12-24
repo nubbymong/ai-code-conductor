@@ -341,7 +341,7 @@ interface Started { holder: ChildProcess; conn: HolderConnection; record: Holder
 
 /** `posted`: the holder is started so that it may open its tool events port, asked before the launch as the app asks it, and the address
  *  is handed to `posted` (which writes the settings file the launch names). */
-async function hold(f: Folders, argv: string[], env: Record<string, string>, posted?: (at: { port: number; token: string }, sid: string, store: string) => void): Promise<Started> {
+async function hold(f: Folders, argv: string[], env: Record<string, string>, posted?: (at: { port: number; token: string }, sid: string, store: string) => void, filed?: (sid: string, store: string) => void): Promise<Started> {
   const sid = `agk${randomBytes(10).toString('hex')}`
   const store = path.join(f.root, 'store')
   // In the foreground: the holder is this test's own child, so it is ended through its handle.
@@ -355,10 +355,11 @@ async function hold(f: Folders, argv: string[], env: Record<string, string>, pos
       try { record = readRecord(JSON.parse(fs.readFileSync(path.join(store, `${sid}.json`), 'utf8')), helperOs()) } catch { record = null }
     }
     if (!record) throw new Error(`the holder wrote no record: ${errors.slice(0, 400)}`)
-    const conn = await HolderConnection.open({ record, os: helperOs(), checkEndpointFolder: () => null, helloTimeoutMs: 20_000, replyTimeoutMs: 30_000, ...(posted ? { hooks: true, hookHttp: true } : {}) })
+    const conn = await HolderConnection.open({ record, os: helperOs(), checkEndpointFolder: () => null, helloTimeoutMs: 20_000, replyTimeoutMs: 30_000, ...(posted || filed ? { hooks: true } : {}), ...(posted ? { hookHttp: true } : {}) })
     const events: HookEventFrame[] = []
     conn.on('event', (e) => { events.push(e) })
     if (posted) posted(await conn.hookListen(), sid, store)
+    filed?.(sid, store)
     let screen = ''
     conn.on('output', (b: Buffer) => {
       const text = b.toString('utf8')
@@ -467,6 +468,15 @@ describe.skipIf(!HOLD)('a session\'s program ends when its holder is killed hard
 })
 
 // -- the app's own shape, through a real holder ---------------------------------------------------------------------------------
+/** One event posted to a holder's port, as the CLI posts it; the answer's status. */
+function postEvent(at: { port: number; token: string }, body: string): Promise<number | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: at.port, method: 'POST', path: '/event', agent: false, headers: { 'X-CCC-Hook-Token': at.token, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
 /** A model stand-in for one conversation with a tool call of its own and one of a subagent's: it reads the file, then starts an agent that
  *  reads it too, then says it is done. */
 function toolAndAgentModel(file: string): http.Server {
@@ -531,12 +541,7 @@ describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real ho
     let s: Started | null = null
     let next: HolderConnection | null = null
     let at: { port: number; token: string } | null = null
-    const post = (kind: string, n: number): Promise<number | undefined> => new Promise((resolve, reject) => {
-      const body = JSON.stringify({ hook_event_name: kind, session_id: 'hk', tool_name: 'Read', tool_use_id: `toolu_hk_${n}` })
-      const req = http.request({ host: '127.0.0.1', port: (at as { port: number }).port, method: 'POST', path: '/event', agent: false, headers: { 'X-CCC-Hook-Token': (at as { token: string }).token, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
-      req.on('error', reject)
-      req.end(body)
-    })
+    const post = (kind: string, n: number): Promise<number | undefined> => postEvent(at as unknown as { port: number; token: string }, JSON.stringify({ hook_event_name: kind, session_id: 'hk', tool_name: 'Read', tool_use_id: `toolu_hk_${n}` }))
     try {
       s = await hold(f, [FAKE], cliEnv(f, await deadPort()), (p) => { at = p })
       const started = s
@@ -564,43 +569,115 @@ describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real ho
     }
   }, 3 * RUN_MS)
 
-  it('one tool call and one subagent\'s: the events reach the app, the CLI notes no failed hook, and it is given no command for them', async () => {
+  // The settings file the app writes (helper-hook-commands.ts), once with a command for every kind and once with the two tool events posted
+  // to the port: the same conversation, so what the CLI starts differs by what it posts. The starts are counted by a script that stands in
+  // front of the helper, where the system runs one as a program (Linux and macOS).
+  async function conversation(posted: boolean): Promise<{ events: HookEventFrame[]; starts: number | null; notes: string[]; screen: string; over: boolean; written: Record<string, Array<{ hooks: Array<{ type?: string }> }>> }> {
     const f = folders()
     const model = toolAndAgentModel(f.file)
     await new Promise<void>((r) => model.listen(0, '127.0.0.1', () => r()))
     let s: Started | null = null
     try {
       const settings = path.join(f.root, 'settings.json')
+      const log = path.join(f.root, 'starts')
+      let helperPath = HELPER
+      if (!WIN) {
+        helperPath = path.join(f.root, 'aicc-helper')
+        fs.writeFileSync(helperPath, `#!/bin/sh\necho start >> "${log}"\nexec "${HELPER}" "$@"\n`, { mode: 0o755 })
+      }
       let written: Record<string, Array<{ hooks: Array<{ type?: string }> }>> = {}
-      // Print mode: no dialog stands between the start and the turn. The agent runs in the turn, not behind it.
-      const argv = [BIN, '-p', 'hk main', '--settings', settings, '--allowedTools', 'Read']
-      s = await hold(f, argv, cliEnv(f, (model.address() as net.AddressInfo).port, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }), (post, sid, store) => {
-        // The block the app writes (helper-hook-commands.ts): the two tool events posted to the port, the other kinds its hook mode.
-        const hooks = helperHooksBlockFor({ helperPath: HELPER, store, sid, launcher: WIN ? 'git-bash' : 'sh', post }, claudeHookKinds(HELPER_HOOK_KINDS, version), version)
+      const block = (sid: string, store: string, post?: { port: number; token: string }) => {
+        const hooks = helperHooksBlockFor({ helperPath, store, sid, launcher: WIN ? 'git-bash' : 'sh', ...(post ? { post } : {}) }, claudeHookKinds(HELPER_HOOK_KINDS, version), version)
         expect(hooks).not.toBeNull()
         written = hooks as typeof written
         fs.writeFileSync(settings, JSON.stringify({ hooks }))
-      })
+      }
+      // Print mode: no dialog stands between the start and the turn. The agent runs in the turn, not behind it.
+      const argv = [BIN, '-p', 'hk main', '--settings', settings, '--allowedTools', 'Read']
+      const env = cliEnv(f, (model.address() as net.AddressInfo).port, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' })
+      if (posted) {
+        s = await hold(f, argv, env, (post, sid, store) => block(sid, store, post))
+      } else {
+        // By command the holder needs no port: the file is written for its session before the launch all the same.
+        s = await hold(f, argv, env, undefined, block)
+      }
       const started = s
-      const kinds = () => started.events.map((e) => `${e.kind}${e.payload.tool_name ? ` ${String(e.payload.tool_name)}` : ''}${e.payload.agent_id ? ' (agent)' : ''}`)
       const over = await until(() => started.events.some((e) => e.kind === 'Stop'), RUN_MS)
       await sleep(2_000)
-      const notes = hookNotes(f.claude)
-      say(`${version} ${process.platform} a real holder: events in order: ${kinds().join(', ')}; notes ${JSON.stringify(notes)}`)
-      expect(over, `no Stop came; the screen: ${words(started.screen()).slice(-600)}`).toBe(true)
-      const agentTool = kinds().find((k) => /^PreToolUse (Agent|Task)$/.test(k))?.split(' ')[1]
-      expect(agentTool, kinds().join(', ')).toBeDefined()
-      for (const want of ['PreToolUse Read', 'PostToolUse Read', `PreToolUse ${agentTool}`, `PostToolUse ${agentTool}`, 'PreToolUse Read (agent)', 'PostToolUse Read (agent)']) {
-        expect(kinds().filter((k) => k === want), want).toHaveLength(1)
-      }
-      for (const want of ['SubagentStart', 'SubagentStop', 'Stop']) expect(started.events.some((e) => e.kind === want), want).toBe(true)
-      // No command of the file's runs for a tool call: what arrived of them came by http.
-      for (const kind of ['PreToolUse', 'PostToolUse']) expect(written[kind].flatMap((x) => x.hooks.map((h) => h.type)), kind).toEqual(['http'])
-      expect(notes.filter((n) => /error|cancel|blocking/i.test(n))).toEqual([])
+      const starts = WIN ? null : fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0
+      return { events: started.events, starts, notes: hookNotes(f.claude), screen: words(started.screen()).slice(-600), over, written }
     } finally {
       s?.conn.close()
       if (s && s.holder.exitCode === null && s.holder.signalCode === null) await endSpawned(s.holder, 5_000)
       await new Promise<void>((r) => { model.closeAllConnections(); model.close(() => r()) })
+      drop(f.root)
+    }
+  }
+  const kindsOf = (events: HookEventFrame[]): string[] => events.map((e) => `${e.kind}${e.payload.tool_name ? ` ${String(e.payload.tool_name)}` : ''}${e.payload.agent_id ? ' (agent)' : ''}`)
+
+  it('one tool call and one subagent\'s: the events reach the app, the CLI notes no failed hook, and starts no process for them', async () => {
+    const byHttp = await conversation(true)
+    const byCommand = await conversation(false)
+    const kinds = kindsOf(byHttp.events)
+    say(`${version} ${process.platform} a real holder, posted: events in order: ${kinds.join(', ')}; notes ${JSON.stringify(byHttp.notes)}`)
+    say(`${version} ${process.platform} a real holder: helper processes the CLI started for the same conversation (3 tool calls): ${byCommand.starts ?? 'not counted here'} with a command for every kind, ${byHttp.starts ?? 'not counted here'} with the tool events posted`)
+    expect(byHttp.over, `no Stop came; the screen: ${byHttp.screen}`).toBe(true)
+    expect(byCommand.over, `no Stop came by command; the screen: ${byCommand.screen}`).toBe(true)
+    const agentTool = kinds.find((k) => /^PreToolUse (Agent|Task)$/.test(k))?.split(' ')[1]
+    expect(agentTool, kinds.join(', ')).toBeDefined()
+    const tool = ['PreToolUse Read', 'PostToolUse Read', `PreToolUse ${agentTool}`, `PostToolUse ${agentTool}`, 'PreToolUse Read (agent)', 'PostToolUse Read (agent)']
+    for (const want of tool) expect(kinds.filter((k) => k === want), want).toHaveLength(1)
+    for (const want of ['SubagentStart', 'SubagentStop', 'Stop']) expect(byHttp.events.some((e) => e.kind === want), want).toBe(true)
+    // The same events came by command, and the file posted only the two tool kinds.
+    expect(kindsOf(byCommand.events).filter((k) => /ToolUse/.test(k)).sort()).toEqual([...tool].sort())
+    for (const kind of ['PreToolUse', 'PostToolUse']) {
+      expect(byHttp.written[kind].flatMap((x) => x.hooks.map((h) => h.type)), kind).toEqual(['http'])
+      expect(byCommand.written[kind].flatMap((x) => x.hooks.map((h) => h.type)), kind).toEqual(['command'])
+    }
+    if (byHttp.starts !== null && byCommand.starts !== null) expect(byCommand.starts - byHttp.starts).toBe(tool.length)
+    expect(byHttp.notes.filter((n) => /error|cancel|blocking/i.test(n))).toEqual([])
+  }, 3 * RUN_MS)
+
+  // What one tool event costs the helper's side, by command and by http: the processor time of the processes started for it and of the
+  // holder. Linux only, where both are read from /proc. The CLI's own cost (starting a process, or sending a request) is not in either.
+  it.skipIf(process.platform !== 'linux')('a posted tool event costs the helper less processor time than a started hook command', async () => {
+    const N = 400
+    const f = folders()
+    let s: Started | null = null
+    let at: { port: number; token: string } | null = null
+    /** Clock ticks of a process: its own, and those of the children it has waited for. */
+    const ticks = (pid: number): { own: number; children: number } => {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8')
+      const v = stat.slice(stat.lastIndexOf(')') + 2).split(' ').map(Number)
+      return { own: v[11] + v[12], children: v[13] + v[14] }
+    }
+    const hz = Number(spawnSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).stdout) || 100
+    const body = JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'hk', tool_name: 'Read', tool_use_id: 'toolu_hk_cost', tool_input: { file_path: 'x'.repeat(6000) } })
+    try {
+      let command: { command: string; args: string[] } | null = null
+      s = await hold(f, [FAKE], cliEnv(f, await deadPort()), (p) => { at = p }, (sid, store) => {
+        const hooks = helperHooksBlockFor({ helperPath: HELPER, store, sid, launcher: 'sh' }, ['PreToolUse'], version) as { PreToolUse: Array<{ hooks: Array<{ command: string; args: string[] }> }> }
+        command = hooks.PreToolUse[0].hooks[0]
+      })
+      const holder = s.holder.pid as number
+      const run = command as unknown as { command: string; args: string[] }
+      const before = { self: ticks(process.pid), holder: ticks(holder) }
+      let t0 = Date.now()
+      for (let i = 0; i < N; i++) expect(spawnSync(run.command, run.args, { input: body, timeout: 10_000 }).status).toBe(0)
+      const commandWall = (Date.now() - t0) / N
+      const between = { self: ticks(process.pid), holder: ticks(holder) }
+      const to = at as unknown as { port: number; token: string }
+      t0 = Date.now()
+      for (let i = 0; i < N; i++) expect(await postEvent(to, body)).toBe(200)
+      const httpWall = (Date.now() - t0) / N
+      const after = { holder: ticks(holder) }
+      const commandMs = ((between.self.children - before.self.children + between.holder.own - before.holder.own) * 1000) / hz / N
+      const httpMs = ((after.holder.own - between.holder.own) * 1000) / hz / N
+      say(`${process.platform} one tool event of ${body.length} bytes, ${N} each way: by command 1 process started, ${commandMs.toFixed(2)} ms of processor (the process and the holder), ${commandWall.toFixed(1)} ms of wall time; by http 0 processes, ${httpMs.toFixed(2)} ms of processor (the holder), ${httpWall.toFixed(1)} ms of wall time`)
+      expect(httpMs).toBeLessThan(commandMs)
+    } finally {
+      s?.conn.close()
+      if (s && s.holder.exitCode === null && s.holder.signalCode === null) await endSpawned(s.holder, 5_000)
       drop(f.root)
     }
   }, 3 * RUN_MS)
