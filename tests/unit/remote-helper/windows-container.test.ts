@@ -287,7 +287,7 @@ describe('a container exec run from a Windows machine', () => {
     const own: Record<string, string[]> = {
       container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
       accounts: [N, D, I, FOLDER, SHA, '.claude.json', '.claude/.credentials.json', '.claude.json', '.credentials.json', 'oauthAccount.emailAddress', 'a.b,c.d'],
-      account: [N, D, I, 'work-1', 'make', '.claude', 'projects,todos', 'history.jsonl', 'settings.json', 'keep', 'any'],
+      account: [N, D, I, 'work-1', 'make', '.claude', 'projects,todos', 'history.jsonl', 'settings.json', 'keep', 'any', '-'],
       signout: [N, D, I, 'folder', 'work-1', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
       journals: [N, D, I, '.claude', '-home-dev-work', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
       reviewread: [N, D, I],

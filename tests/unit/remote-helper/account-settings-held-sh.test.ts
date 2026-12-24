@@ -51,7 +51,7 @@ describe.skipIf(!POSIX || !BASE)('the account script writes only over the settin
       home: h, account, settings,
       /** One `account refresh`: `text` to write (null: remove), over a file that must still be `held`. */
       run(held: string, text: string | null = NEW) {
-        const r = spawnSync('/bin/sh', ['-c', scriptText('account'), 'aicc', N, D, I, P, 'refresh', '.third', 'sessions', 'AGENTS.md', 'config.toml', String(text === null ? 0 : Buffer.byteLength(text)), held],
+        const r = spawnSync('/bin/sh', ['-c', scriptText('account'), 'aicc', N, D, I, P, 'refresh', '.third', 'sessions', 'AGENTS.md', 'config.toml', String(text === null ? 0 : Buffer.byteLength(text)), held, '-'],
           { env: { HOME: h, PATH: tools ? `${tools}:/usr/bin:/bin` : '/usr/bin:/bin' }, input: text ?? '', encoding: 'utf8', timeout: 20_000 })
         const lines = (r.stdout ?? '').split('\n').filter((l) => l.startsWith(`AICC-RESULT ${N} `)).map((l) => l.slice(`AICC-RESULT ${N} `.length))
         return { code: r.status, lines, err: r.stderr ?? '' }

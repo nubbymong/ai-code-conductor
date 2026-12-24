@@ -2002,6 +2002,9 @@ export interface RemoteTabAccount {
   via: RemoteAccounts
   signIn: boolean
   own?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
+  /** #862: the same launch with the account's folder under its own name, present where `plan` gives the CLI a second
+   *  name of it (a link the `account` script makes there): taken when the script did not give the folder that name. */
+  plain?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
   /** The tab started nothing for its account: where the renderer is told. */
   notice?: (n: HostAccountNotice) => void
   /** Final review round 2 (F2-1): the app's account aliases (host-accounts.ts
@@ -2718,10 +2721,15 @@ export class RemoteDriver implements HelperPtyDriver {
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     const plan = this.current.plan
     const read = plan ? await this.launchWithReads(plan, sid) : undefined
-    const launch = read?.launch
+    let launch = read?.launch
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // Its own folder's links and settings copy, before any holder starts.
-    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder' && !this.attachOnly) await this.refreshAccountFolder(this.o.account, read.files)
+    if (read && this.o.account && !this.o.account.signIn && this.boundTo === 'folder' && !this.attachOnly) {
+      const { plainName } = await this.refreshAccountFolder(this.o.account, read.files)
+      // #862: the launch on the folder's own name then, asked with the same reads.
+      const byOwn = plainName ? this.byOwnName(this.o.account) : undefined
+      if (byOwn) launch = this.launchFromReads(byOwn, read.files)
+    }
     const held = await this.startHolder(sid, label, abandoned)
     if (held.attach) {
       this.adopted = true
@@ -2939,6 +2947,12 @@ export class RemoteDriver implements HelperPtyDriver {
       this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
     const { files, signInMethod } = reads
+    return { launch: this.launchFromReads(plan, files), files, ...(signInMethod ? { signInMethod } : {}) }
+  }
+
+  /** The launch `plan` makes with the files a start read on the host, held to the program, arguments and variables its
+   *  spec was built from. Throws, saying why. */
+  private launchFromReads(plan: RemoteLaunchPlan, files: RemoteHostFile[]): RemoteLaunch {
     let launch: RemoteLaunch
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
@@ -2952,7 +2966,15 @@ export class RemoteDriver implements HelperPtyDriver {
     if (launch.pictures !== plan.first.pictures) this.failWith('its provider\'s launch changed how its CLI reads a picture with what was read on the host', false, true)
     // 2.1.3-beta.25 phase 2: the holder takes the first launch's hook kinds (launchHooks).
     if (JSON.stringify(launch.hookKinds ?? null) !== JSON.stringify(plan.first.hookKinds ?? null)) this.failWith('its provider\'s launch changed the hook kinds of its CLI with what was read on the host', false, true)
-    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
+    return launch
+  }
+
+  /** #862: the account's folder did not take its second name on the machine, so this start is the launch on the folder's
+   *  own name (`RemoteTabAccount.plain`); its plan, or undefined where the start had no second name to give up. */
+  private byOwnName(a: RemoteTabAccount): RemoteLaunchPlan | undefined {
+    if (!a.plain) return undefined
+    this.current = { plan: a.plain.plan, spec: a.plain.spec }
+    return a.plain.plan
   }
 
   /**
@@ -3020,6 +3042,8 @@ export class RemoteDriver implements HelperPtyDriver {
         this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
       if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
+      // #862: the sign-in runs under the folder's own name where the folder did not take the second.
+      if (made.plainName) this.byOwnName(a)
       this.boundTo = 'folder'
       return null
     }
@@ -3097,7 +3121,7 @@ export class RemoteDriver implements HelperPtyDriver {
    *  program's own file, composed with it and written only over what was
    *  read. A folder that went since the read, or one that does not take the
    *  refresh, fails the start. */
-  private async refreshAccountFolder(a: RemoteTabAccount, files: readonly RemoteHostFile[]): Promise<void> {
+  private async refreshAccountFolder(a: RemoteTabAccount, files: readonly RemoteHostFile[]): Promise<{ plainName: boolean }> {
     const m = this.o.machine
     const part = a.via.settings
     const own = part && !part.whole && this.settingsLeftOut ? accountSettingsMergeOf(a.via, m, a.profileId, files, this.settingsLeftOut) : null
@@ -3115,6 +3139,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // The folder is gone, or the machine's script refused: the machine answered. No route and no answer did not.
     if (!done.ok) this.failWith(done.gone ? `its account's folder on ${m.host} is not there any more; sign it in there again from the Machines page` : done.why, false, done.gone === true || done.refused !== undefined, done.reach, done.missed)
     else if (part && own) this.noteOwnSettings(a, part.file, own.merge, done.settingsChanged === true)
+    return { plainName: done.ok && done.plainName === true }
   }
 
   /** What a start did with the account's own settings file on the machine: one log line by names, and the account's line
@@ -3852,8 +3877,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.driver.onFirstAttach = () => this.running.fire()
     this.driver.onNote = (text) => this.data.fire(text)
     this.driver.onAnchorLost = (why) => this.anchorLost(why)
-    // Both launches a tab on an account may run are checked before anything starts.
-    for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : [])]) {
+    // Every launch a tab on an account may run is checked before anything starts.
+    for (const spec of [o.spec, ...(o.account?.own ? [o.account.own.spec] : []), ...(o.account?.plain ? [o.account.plain.spec] : [])]) {
       const problem = checkLaunch(spec, hostHelperOs(o.machine))
       if (problem) throw new Error(`the launch cannot go through the session helper: ${problem.why}`)
     }

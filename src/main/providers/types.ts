@@ -240,6 +240,11 @@ export interface RemoteLaunchOptions {
    *  CLI runs on the host's own sign-in (a config with no account, or one
    *  the host's own sign-in is). */
   readonly configDir?: string
+  /** #862: the same folder under the name the CLI is given as its config
+   *  folder, where that is not `configDir` (a link inside it, on a Linux
+   *  machine: RemoteAccounts.configLink). A package puts it in its config
+   *  variable; every read of the folder the app makes stays on `configDir`. */
+  readonly cliConfigDir?: string
   /** 2.1.3-beta.20 section 3.1.4: a sign-in tab. The launch runs the CLI's
    *  own sign-in in `configDir` instead of a session, for the account of
    *  `email` when this computer knows it, by the account's own sign-in
@@ -441,6 +446,13 @@ export interface RemoteAccounts {
   /** The variable that names the CLI's config folder: the sign-out sets it
    *  to the account's folder. */
   readonly configVar: string
+  /** #862: on a Linux machine, the name of a link the `account` script makes
+   *  inside an account's folder, to the folder itself, and the CLI is given
+   *  the folder by (host-accounts.ts accountConfigLink). Claude Code takes
+   *  what is under a `.claude` folder as its own; a path with none that leads
+   *  through a link into `~/.claude` makes it ask the user before it writes.
+   *  Absent: the CLI is given the folder itself. */
+  readonly configLink?: string
   /** The CLI's own sign-out (section 3.1.8): a program name and its words. */
   readonly signOut: { readonly program: string; readonly args: readonly string[] }
   /** The package's settings part (ADR-068), the same object, where an added account takes the user's own settings on a

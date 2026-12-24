@@ -80,6 +80,7 @@
 import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
+import { remoteConfigDir } from '../remote-config-dir'
 import { codexOverSshEnv } from './over-ssh-env'
 import { CODEX_PLAN_COMMAND } from './permissions'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
@@ -230,7 +231,7 @@ export function codexRemoteLaunchFile(o: Pick<RemoteLaunchOptions, 'tools'>, hel
  *  path or a session id that breaks the helper's pattern. 2.1.3-beta.30
  *  (plan step L6.3, lane L7 part 2b's third fix round): on a Windows machine
  *  (its helper's drive path: hostHookLauncher) the store is a drive path. */
-export function codexRemoteEnv(helper: RemoteHelperCommands, o: Pick<RemoteLaunchOptions, 'configDir'> = {}): Record<string, string> {
+export function codexRemoteEnv(helper: RemoteHelperCommands, o: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): Record<string, string> {
   const absolute = hostHookLauncher(helper.helperPath) === 'git-bash' ? /^[A-Za-z]:\\/.test(helper.store) : helper.store.startsWith('/')
   if (!absolute || CONTROL_RE.test(helper.store) || !SID_RE.test(helper.sid)) {
     throw new Error('the session helper\'s store or session on the host cannot be named to Codex\'s hooks safely')
@@ -245,11 +246,13 @@ export const CODEX_HOME_VAR = 'CODEX_HOME'
  *  on the host (`configDir`, which core makes: absolute, under the host
  *  user's home); nothing for one on the machine's own sign-in. Throws for a
  *  folder that is not an absolute path of plain characters. */
-export function codexHomeEnv(o: Pick<RemoteLaunchOptions, 'configDir'>): Record<string, string> {
-  if (o.configDir === undefined) return {}
+export function codexHomeEnv(o: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'>): Record<string, string> {
+  // #862: the one rule for every package; core gives Codex no other name, as it declares none.
+  const dir = remoteConfigDir(o)
+  if (dir === undefined) return {}
   // 2.1.3-beta.30 (lane L8 part 2): or a Windows machine's, a drive path.
-  if (!(o.configDir.startsWith('/') || /^[A-Za-z]:\\/.test(o.configDir)) || CONTROL_RE.test(o.configDir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
-  return { [CODEX_HOME_VAR]: o.configDir }
+  if (!(dir.startsWith('/') || /^[A-Za-z]:\\/.test(dir)) || CONTROL_RE.test(dir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
+  return { [CODEX_HOME_VAR]: dir }
 }
 
 /** Codex's own device sign-in (the words cli-runner.ts runs as its

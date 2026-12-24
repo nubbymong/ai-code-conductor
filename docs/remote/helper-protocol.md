@@ -107,7 +107,19 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   `.claude.json`) are its own, the shared folders (projects, memory, agents,
   skills, commands, plugins) and `CLAUDE.md` are links into `~/.claude`
   only, and `settings.json` is the app's sanitised copy of
-  `~/.claude/settings.json`. Three fixed scripts: `account` makes the
+  `~/.claude/settings.json`. From 2.1.3-beta.43 (#862), on a Linux machine
+  the folder also holds `.claude`, a link to itself, which `account` makes
+  (its last value; `-` for none), and Claude Code is given
+  `<folder>/.claude` as `CLAUDE_CONFIG_DIR`: what is under it is then a path
+  Claude Code takes as its own, so it does not ask before writing to its saved
+  results through the `projects` link. Nothing is moved; the app's reads and
+  `signout` use the folder's own path, and the helper is told nothing of the
+  name, so a helper of any version serves it. The link is made only where
+  nothing stands under the name, and `account` answers `config-link ok`,
+  `taken` (something else is there, left as it is) or `failed` (no link could
+  be made). Neither of the last two stops a start: the CLI is then given the
+  folder's own name, and the app's log says so, once for each account folder
+  and run of the app. Three fixed scripts: `account` makes the
   folder at a sign-in (`make`) or brings its links and settings copy up to
   date at a launch on it (`refresh`, which makes nothing and answers `gone`
   for a folder that is not there). From 2.1.3-beta.42 a program whose settings

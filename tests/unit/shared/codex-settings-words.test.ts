@@ -76,9 +76,15 @@ describe('the known issues of this release', () => {
     expect(issues).not.toMatch(/AGENTS\.md does not reach/)
   })
 
-  it('saved tool results on another machine (#862), with the way round', () => {
-    expect(issues).toContain('Claude Code may ask before an agent works with its own saved tool results')
-    expect(issues).toContain('Yes, and always allow access')
+  it('saved tool results on another machine (#862): a Mac or Windows machine with the way round, a Linux one mended', () => {
+    expect(issues).toContain('On a Mac or a Windows machine, in a Claude Code tab on an account you added, Claude Code may ask before an agent works with its own saved tool results')
+    // Allowing the folder, as the question offers, does not spare a later session (the real-CLI test), so no such way round is told.
+    expect(issues).toContain('saved tool results, in auto mode too. Workaround: answer Yes when it asks. On a Linux machine')
+    expect(issues).not.toContain('always allow access')
+    expect(issues).toContain('On a Linux machine the app gives that account\'s folder a name Claude Code takes as its own')
+    // It can still ask there, and the issue says where: a name that is taken already, and a session kept from before.
+    expect(issues).toContain('so it does not ask for this there (unless that account\'s folder there already holds something else named .claude)')
+    expect(issues).toContain('a session kept there from before can ask until it is restarted')
   })
 
   it('a tab kept through the update: its mode reads Not known, and no issue says a question open then is not raised again (#871)', () => {
