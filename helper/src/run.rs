@@ -318,7 +318,9 @@ fn parse_request_on(line: &[u8], windows: bool, cmd_exe: Option<&str>) -> Result
         if value.chars().count() > MAX_ENV_VALUE_CHARS || value.contains('\0') {
             return Err(format!("an environment value is over {MAX_ENV_VALUE_CHARS} characters or holds a NUL character"));
         }
-        // As term.launch: names that differ only in case are refused.
+        // Names that differ only in case are refused here on every OS: the
+        // app builds a run's environment from a list of its own. (term.launch,
+        // which carries a person's own, refuses them on Windows alone.)
         let key = name.to_uppercase();
         if folded.contains(&key) {
             return Err("an environment name is given twice (case ignored)".to_string());
