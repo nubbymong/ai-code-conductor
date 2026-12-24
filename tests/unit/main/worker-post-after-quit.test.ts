@@ -3,9 +3,10 @@
 // 2.1.3-beta.43 (FLT43 PR 6): a utility process's post to a parent that has
 // gone. While the app quits, the main process may be gone before a worker's
 // last word; a post to it then threw, on whatever path was posting (a timer, a
-// pass over the files), with nothing left to catch it. Both workers that post
-// to the main process are loaded here as Electron runs them, with
-// `process.parentPort` there when the module loads.
+// pass over the files), with nothing left to catch it. Every utility process of
+// the app that posts to the main process (the two workers and the Hooks
+// Gateway's) is loaded here as Electron runs it, with `process.parentPort`
+// there when the module loads.
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 type Port = { postMessage: (msg: unknown) => void }
@@ -57,5 +58,16 @@ describe('a post to a main process that has gone', () => {
     made.ports.length = 0
     const port = await loadAsAUtilityProcess(() => import('../../../src/main/tokenomics/tokenomics-worker'))
     expect(made.ports).toEqual([port])
+  })
+
+  it('the Hooks Gateway\'s process posts to its parent that way', async () => {
+    made.ports.length = 0
+    vi.useFakeTimers() // the host's own one-second beat starts as it loads
+    try {
+      const port = await loadAsAUtilityProcess(() => import('../../../src/main/services/hooks-host'))
+      expect(made.ports).toEqual([port])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
