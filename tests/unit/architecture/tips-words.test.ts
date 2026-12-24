@@ -57,7 +57,7 @@ const sentences = (body: string): number =>
   body.replace(/`[^`]*`/g, 'x').split(/[.?](?=\s|$)/).filter((s) => s.trim() !== '').length
 
 /** The words of a title that keep their capital after its first word: names of pages, products and controls. */
-const NAMES = new Set(['AI', 'Ask', 'Claude', 'Code', 'Codex', 'Conductor', 'GitHub', 'Guide', 'MEMORY.md', 'Mac', 'Machines', 'Plan', 'PowerShell', 'Snap', 'Statuses', 'Watchdog', 'Windows'])
+const NAMES = new Set(['AI', 'Ask', 'Claude', 'Code', 'Codex', 'Conductor', 'GitHub', 'Guide', 'MEMORY.md', 'Mac', 'Machines', 'Plan', 'PowerShell', 'Snap', 'Statuses', 'Tokenomics', 'Watchdog', 'Windows'])
 
 describe('every tip says one thing, shortly', () => {
   it('the walk sees the whole library', () => {
