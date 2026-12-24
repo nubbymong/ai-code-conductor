@@ -1,7 +1,7 @@
 import * as os from 'os'
 import { z } from 'zod'
 import { commandSecretEnvName } from '../../../shared/command-secret'
-import { AGENTS_ENV, askPromptEnvValue } from '../../terminal-launch-line'
+import { AGENTS_ENV, LEFT_OUT_ENV, askPromptEnvValue } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV } from '../../session-name-launch'
 import { findOnWindowsPath, windowsEnvValue, withFullyQualifiedProgramLookup } from '../../windows-programs'
 import { CLAUDE_LOOKUP_UNDER_WAY, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, CLAUDE_WINDOWS_NAMES, claudeFromPowerShellProfileForLaunch, claudeInLoginShellPathForLaunch, claudeOnWindowsPathAnswered, claudeOnWindowsPathUnanswered, claudeOnWindowsPathWalkedRecently, recentClaudeInLoginShellPath, recentClaudeOnWindows, recordClaudeOnWindows } from '../../claude-cli-probe'
@@ -317,6 +317,9 @@ export function buildClaudeLocalSpawn(
   // (askPrompt, below): a value inherited from the app's environment, in any
   // spelling, reaches no session.
   for (const k of Object.keys(env)) if (k.toUpperCase() === 'CCC_ASK_PROMPT') delete env[k]
+  // The names a launch line clears are the app's own too, set only for a session on an added account and for a
+  // sign-in tab (terminal-launch-line.ts leftOutValue): an inherited value, in any spelling, reaches no session.
+  for (const k of Object.keys(env)) if (k.toUpperCase() === LEFT_OUT_ENV) delete env[k]
 
   // Tell Claude Code (and any TUI) the host terminal's light/dark scheme via
   // COLORFGBG, which Claude reads FIRST when auto-detecting its theme. Without

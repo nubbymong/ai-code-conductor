@@ -347,4 +347,10 @@ describe('the key store is asked before a sign-in window opens', () => {
     expect(await call(IPC.ACCOUNT_WEB_SIGN_IN, APP)).toEqual({ ok: false, error: 'unknown account' })
     expect(acted.runSignIn).not.toHaveBeenCalled()
   })
+
+  it('looks at the account again after the wait: one removed while the question stood gets no artifacts window', async () => {
+    door.during = () => { acted.listProfiles.mockReturnValueOnce([]) }
+    expect(await call(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, APP)).toEqual({ ok: false, error: 'unknown account' })
+    expect(acted.openArtifacts).not.toHaveBeenCalled()
+  })
 })

@@ -712,7 +712,8 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   disk (the picture is on that machine's clipboard until something else is copied there).
 - **Claude Code on Windows.** A Claude Code tab starts without PowerShell
   when Claude Code is the native install, and opens faster. What your
-  PowerShell profile sets in the environment still applies; for anything
+  PowerShell profile sets in the environment still applies (on an account you
+  added, not what decides which account signs in: see Accounts); for anything
   else it sets up, turn on **Settings, General, Terminal, Start in
   PowerShell** and restart the tab.
 
@@ -891,17 +892,24 @@ and its details ask for a better one.
 
 **What that isolation is, exactly.** It keeps the *logins* apart. Each account
 has its own home folder, and a session launched as that account runs in it: its
-own stored login, its own settings copy, its own Anthropic profile store. Three
-things make sure that is the account the session actually signs in as:
+own stored login, its own settings copy, its own Anthropic profile store. On an
+account you added, three things make sure the session actually signs in as that
+account:
 
 - the settings copy CCC writes into each account leaves out anything that
   decides *which* account signs in — a key or token, a command that fetches
   one, a login pin, a provider switch, an endpoint that sends the credential
   somewhere else. Your own shared `settings.json` keeps all of it; only the
-  per-account copy is trimmed;
+  per-account copy is trimmed. A session on an account you added starts from
+  that copy, on this computer as on another machine; on this computer the first
+  account, the one this computer itself is signed in to, also takes your own
+  settings file as it stands, as Claude Code does outside the app;
 - those same variables are dropped from the environment CCC starts the session
-  with, so a stale `ANTHROPIC_API_KEY` in your shell does not win over the
-  account's login. Your own shell is untouched;
+  with, so a stale `ANTHROPIC_API_KEY` that CCC itself was started with does not
+  win over the account's login. On an account you added, one your shell or
+  PowerShell profile sets on this computer does not win either; on the first
+  account your profile applies, as it does outside the app. Your own shell is
+  untouched;
 - a project's own settings files (`.claude/settings.json` and
   `settings.local.json` in the folder the session starts in) are checked
   before the session starts, and **if they carry one of those settings the

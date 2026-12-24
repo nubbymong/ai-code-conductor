@@ -1,7 +1,7 @@
 {
   "src/main/account-auth-info.ts": 3,
   "src/main/account-identity.ts": 2,
-  "src/main/account-profiles.ts": 130,
+  "src/main/account-profiles.ts": 131,
   "src/main/account-settings.ts": 5,
   "src/main/account-web/claude-cli-auth.ts": 4,
   "src/main/account-web/orphan-partitions.ts": 2,

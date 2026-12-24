@@ -4214,7 +4214,8 @@
           "allowCanvasTools": false,
           "disableWorkflows": false,
           "resourcesDir": "<root>/resources",
-          "sid": "<sid>"
+          "sid": "<sid>",
+          "userPart": "as the account copy takes it"
         }
       ],
       [
@@ -4641,6 +4642,7 @@
           "env": {
             "CCC_CONFIG_DIR": "<root>/resources",
             "CCC_GATED_DIRS": "[\"<root>//Zoë O'Neil [proj] (1)\"]",
+            "CCC_LEFT_OUT": "<the names the line clears>",
             "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1",
             "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
             "CLAUDE_CODE_DISABLE_MOUSE": "1",
@@ -4659,7 +4661,7 @@
       ],
       [
         "write",
-        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; & '<root>/bin/claude.exe'; exit\r"
+        "Microsoft.PowerShell.Management/Set-Location -LiteralPath '<root>/Zoë O''Neil [proj] (1)'; foreach ($n in -split $env:CCC_LEFT_OUT) { if ($n) { Microsoft.PowerShell.Management/Remove-Item -LiteralPath \"env:$n\" -ErrorAction 0 } }; & '<root>/bin/claude.exe'; exit\r"
       ],
       [
         "review registration",

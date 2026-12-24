@@ -149,6 +149,21 @@ describe('applying it to a direct start', () => {
     expect(Object.keys(out).some((k) => k.toUpperCase() === 'HTTPS_PROXY')).toBe(false)
   })
 
+  it('the names the caller leaves out are never taken from the profile, neither set nor removed, in any spelling; the rest applies', () => {
+    const launch = { ...source, ACCOUNT_DIR: 'C:\\profiles\\acct', Signs_In: 'the-app' }
+    const r = reading([ch('Sign_In_Key', SECRET), ch('SIGNS_IN', 'profile'), ch('ACCOUNT_DIR', null), ch('HTTPS_PROXY', 'http://proxy'), ch('NEWVAR', 'kept')])
+    const out = withProfileDifference(launch, { ...launch }, r, ['SIGN_IN_KEY', 'SIGNS_IN', 'ACCOUNT_DIR'])
+    expect(Object.keys(out).some((k) => k.toUpperCase() === 'SIGN_IN_KEY')).toBe(false)
+    expect(out.Signs_In).toBe('the-app')
+    expect(out.ACCOUNT_DIR).toBe('C:\\profiles\\acct')
+    expect(out.HTTPS_PROXY).toBe('http://proxy')
+    expect(out.NEWVAR).toBe('kept')
+    // With none left out, the profile's values apply as through PowerShell.
+    const all = withProfileDifference(launch, { ...launch }, r)
+    expect(all.Sign_In_Key).toBe(SECRET)
+    expect(all.SIGNS_IN).toBe('profile')
+  })
+
   it('PATH: what the profile put in front and after goes around the start\'s own PATH; a PATH written anew is the profile\'s', () => {
     const launch = { ...source, Path: 'C:\\Users\\someone\\.local\\bin;C:\\Windows' }
     const around = withProfileDifference(launch, source, reading([ch('PATH', 'D:\\tools;C:\\Windows;E:\\after')]))

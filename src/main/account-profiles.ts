@@ -41,6 +41,7 @@ import { isAccountActive, defaultAccountName, isCalendarDay, ACCOUNT_NAME_MAX } 
 import { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage } from './launch-refusal'
 import type { ProjectGateResult } from '../shared/providers'
 import { logNamesChanged } from './log-facts'
+import { errorKind } from './log-marks'
 
 // Shared-directory names junctioned from a profile back to the shared root.
 // Identity files (.credentials.json, .claude.json, statsig, telemetry, caches)
@@ -3511,6 +3512,21 @@ function linkSharedDirs(claudeDir: string): void {
   }
 }
 
+/** The standard folders of a Windows profile folder: programs expect them. */
+const WINDOWS_PROFILE_FOLDERS = ['AppData/Roaming', 'AppData/Local'] as const
+
+/** Make the ones an account home is missing (Windows only): real folders, with
+ *  nothing copied or linked into them and no rights changed. An error never
+ *  stops a start: one line with its code. */
+export function makeStandardProfileFolders(home: string, platform: NodeJS.Platform = process.platform): void {
+  if (platform !== 'win32') return
+  let failed: string | null = null
+  for (const folder of WINDOWS_PROFILE_FOLDERS) {
+    try { fs.mkdirSync(path.join(home, folder), { recursive: true }) } catch (e) { failed ??= errorKind(e) }
+  }
+  if (failed !== null) logWarn(`[profiles] a standard folder of an account home could not be made (${failed})`)
+}
+
 function buildHomeLinks(home: string): void {
   // This build's verdict starts empty. Anything that throws between here and
   // the settings block then reports `'not-evaluated'` -- the truth -- instead of
@@ -3544,6 +3560,8 @@ function buildHomeLinks(home: string): void {
 
   // #170: user-scope CLAUDE.md, generated beside the settings copy.
   writeUserScopeClaudeMd(claudeDir, shared)
+
+  makeStandardProfileFolders(home)
 
   // Seamless tool state: mirror the real home's dot-entries (git/ssh/npm/...).
   mirrorRealHome(home)
@@ -3589,7 +3607,10 @@ export function setupProfileLinks(id: string): void {
 export function repairSharedProjectJunctions(): void {
   for (const p of listProfiles()) {
     if (!isValidProfileId(p.id)) continue
-    const claudeDir = path.join(getProfileConfigDir(p.id), '.claude')
+    const home = getProfileConfigDir(p.id)
+    // A home that is there also gets the standard folders it is missing; a missing one is not made here.
+    if (realFolderId(home) !== null) makeStandardProfileFolders(home)
+    const claudeDir = path.join(home, '.claude')
     for (const name of SHARED_DIR_NAMES) {
       const link = path.join(claudeDir, name)
       const target = path.join(sharedRoot(), name)

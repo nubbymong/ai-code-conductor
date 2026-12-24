@@ -185,6 +185,13 @@ export type StartFailure =
 /** An error's code as a line may carry it. Never its message, which may hold a path or a text of the user. */
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{1,39}$/
 
+/** What a line may say of an error: its code, or its kind (its class name), and never its message. */
+export function errorKind(err: unknown): string {
+  const { code, name } = (err ?? {}) as { code?: unknown; name?: unknown }
+  if (typeof code === 'string' && ERROR_CODE.test(code)) return code
+  return typeof name === 'string' && /^[A-Za-z]{1,40}$/.test(name) ? name : 'unknown'
+}
+
 /** pty:spawn answered that it started nothing: its one line, with the refusal's code. */
 export function noteStartRefused(tab: string, code: string): void {
   logWarn(`[spawn] ${tab}: the session did not start: refused (${code})`)

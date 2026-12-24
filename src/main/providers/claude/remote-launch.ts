@@ -56,7 +56,7 @@
 // from that table, never raw bytes. A configDir outside the home folder is not
 // read: Ctrl+V, as when there is no file.
 import { claudeHookKinds, concatHookMaps, helperHooksBlockFor, helperStatusCommand, hostHookLauncher, type HookLauncher } from '../../hooks/helper-hook-commands'
-import { CANVAS_TOOL_PERMISSIONS, sessionSettings } from '../../hooks/session-settings'
+import { CANVAS_TOOL_PERMISSIONS, accountUserSettings, sessionSettings, settingsObjectOf } from '../../hooks/session-settings'
 import { pluginFlatFiles } from '../../canvas/canvas-plugin-text'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
@@ -348,24 +348,11 @@ const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   tabStatus: async (tabId: string) => { (await import('../../usage/account-usage')).noteHelperTabStatus(tabId) },
 })
 
-/** One settings file's text as an object; null for a file not read, not
- *  JSON, or of another shape. Data only: nothing in it is run here. */
-function settingsOfText(text: string | null): Record<string, unknown> | null {
-  if (text === null) return null
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return null
-  }
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null
-}
-
 /** The `hooks` of one settings file's text, keeping only array-valued events;
  *  nothing for a file not read, not JSON, or of another shape. Data only:
  *  nothing in it is run here. */
 export function hooksOfSettingsText(text: string | null): Record<string, unknown[]> {
-  const hooks = settingsOfText(text)?.hooks
+  const hooks = settingsObjectOf(text).hooks
   const out: Record<string, unknown[]> = {}
   if (hooks && typeof hooks === 'object' && !Array.isArray(hooks)) {
     for (const [event, arr] of Object.entries(hooks as Record<string, unknown>)) {
@@ -414,8 +401,7 @@ export function claudeRemoteSettings(helper: RemoteHelperCommands, reads: readon
   const hooks = concatHookMaps(...settingsReads.map((r) => hooksOfSettingsText(r.content)), own)
   const home = CLAUDE_HOST_READS[0]
   const userRead = reads.find((r) => r.from === home.from && r.path === home.path)?.content ?? null
-  const userText = account ? CLAUDE_SETTINGS.compose(userRead, null).text : userRead
-  const user = { ...settingsOfText(userText) }
+  const user = { ...(account ? accountUserSettings(CLAUDE_SETTINGS, userRead) : settingsObjectOf(userRead)) }
   delete user.mcpServers
   const sesCfg = sessionSettings(user, {
     workflowsOff: app.workflowsOff === true,

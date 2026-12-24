@@ -4,8 +4,12 @@
 // added to the first was missed by the second. What differs between the two goes in as a value: the status line's command (the
 // bridge here, the session helper's status mode there) and the tools allowed (Ask Conductor's extra entry is a local session's).
 //
+// What the user's part is made of goes through here too: where a session takes an account's copy (on this computer an added
+// account, on another machine any account), what the provider's settings part composes for it (accountUserSettings), for both.
+//
 // Pure, with no import that reaches Electron: the remote launch loads this file under plain Node too
 // (tests/live/remote-helper-device.live.ts, tests/unit/remote-helper/no-electron-import.test.ts).
+import type { ProviderSettingsPart } from '../providers/core'
 
 /**
  * Canvas tools that may skip the approval prompt.
@@ -36,6 +40,31 @@ export const CANVAS_TOOL_PERMISSIONS: readonly string[] = ['mcp__conductor__canv
 // argument and changes nothing; every other session's file stays as it was.
 // An Ask Conductor session runs on this computer only: no remote launch asks for it.
 export const ASK_TOOL_PERMISSIONS: readonly string[] = ['mcp__conductor__app_state']
+
+/** The text of a settings file as an object: empty for no text, for text that is not JSON and for anything but an object. */
+export function settingsObjectOf(text: string | null): Record<string, unknown> {
+  if (text === null) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return {}
+  }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+}
+
+/**
+ * The user's part of the settings of a session that takes an account's copy: what the provider's settings part composes
+ * from the user's own file for an account (ProviderSettingsPart.compose, which the account's copy is written with), on
+ * this computer as on another machine. Nothing where the part takes none of it.
+ */
+export function accountUserSettings(part: Pick<ProviderSettingsPart, 'compose'>, userText: string | null): Record<string, unknown> {
+  try {
+    return settingsObjectOf(part.compose(userText, null).text)
+  } catch {
+    return {}
+  }
+}
 
 /** What differs between the two launches, as values. */
 export interface SessionSettingsParts {

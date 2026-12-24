@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.
 - A Claude Code session on another machine keeps its usage figure up to date by itself: the Claude Code there asks for it, and the app never sees its sign-in. A session kept running from before this update does so after a Restart.
 - Tips are shorter and name things as the screens do, and each was checked against what the app does.
+- A session on an account you added starts from that account's own copy of your settings on this computer too, as it does on another machine. On this computer your first account keeps your settings as they are.
 - The page after an update lists the newest changes first in each section.
 
 ### Fixed

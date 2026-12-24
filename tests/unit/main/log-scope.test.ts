@@ -299,8 +299,8 @@ describe('a start', () => {
     h.refresh = null
     h.spawnThrows = true
     release()
-    await vi.waitFor(() => { expect(about(`Spawn for ${id}`).length + about('the program would not start').length).toBeGreaterThan(0) }, { interval: 1 })
-    for (const line of [...about(`Spawn for ${id}`), ...about('the program would not start')]) expect(line).toEqual(fieldsOf(id, '1', 'Work'))
+    await vi.waitFor(() => { expect(about(`Spawn for ${id}`).length + about('the spawn after the wait failed').length).toBeGreaterThan(0) }, { interval: 1 })
+    for (const line of [...about(`Spawn for ${id}`), ...about('the spawn after the wait failed')]) expect(line).toEqual(fieldsOf(id, '1', 'Work'))
   })
 
   it('of a tab whose last is still waiting is its second: the first says 1 until then, the second says 2', async () => {
@@ -414,6 +414,38 @@ describe('a start that did not start says so at the door', () => {
     release()
     await vi.waitFor(() => { expect(about('the spawn after the wait failed')).toHaveLength(1) }, { interval: 1 })
     expect(said()).toEqual([])
+  })
+
+  /** The one printed line that says `what`. */
+  const lineSaying = async (what: string): Promise<string> => {
+    await vi.waitFor(() => { expect(printed.filter((l) => l.includes(what))).toHaveLength(1) }, { interval: 1 })
+    return printed.find((l) => l.includes(what))!
+  }
+
+  it('the line of a start that fails after its wait carries the error\'s code, and never its message', async () => {
+    const id = newTab()
+    let release: () => void = () => {}
+    h.refresh = new Promise<void>((resolve) => { release = resolve })
+    await spawnDoor(id, shell(PROFILE_A))
+    h.refresh = null
+    h.spawnThrows = true
+    h.spawnCode = 'EPERM'
+    release()
+    const line = await lineSaying('the spawn after the wait failed')
+    expect(line).toContain('the spawn after the wait failed (EPERM)')
+    expect(line).not.toContain('would not start')
+  })
+
+  it('the line of a wait that fails carries the error\'s kind, and never its message', async () => {
+    const id = newTab()
+    let fail: (err: Error) => void = () => {}
+    h.refresh = new Promise<void>((_resolve, reject) => { fail = reject })
+    await spawnDoor(id, shell(PROFILE_A))
+    h.refresh = null
+    fail(new TypeError('words of the error, with a folder in them'))
+    const line = await lineSaying('the wait before the spawn failed')
+    expect(line).toContain('the wait before the spawn failed (TypeError)')
+    expect(line).not.toContain('words of the error')
   })
 })
 

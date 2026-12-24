@@ -40,8 +40,7 @@ import {
 } from '../account-web/codex-web-session'
 import { codexWebStoreIsNewer, codexWebViewFor, NEWER_STORE_REASON, saveCodexWebSession } from '../account-web/codex-web-store'
 import { flushPartitionCookies } from '../account-web/flush-cookies'
-import { openKeyStore } from '../browser-store/door'
-import { closedSentence } from '../../shared/browser-store'
+import { keyStoreThenAccount } from '../account-web/key-store-wait'
 import { openCodexAccountPane } from '../account-web/account-pane'
 import { closeWebview } from '../webview-manager'
 
@@ -130,12 +129,9 @@ export function registerCodexWebHandlers(getWindow: () => BrowserWindow | null, 
       // A record store written by a newer build cannot take this sign-in's
       // record: refused up front, with the reason, before any window opens.
       if (codexWebStoreIsNewer()) return { ok: false, error: NEWER_STORE_REASON }
-      // No window opens on the account's store until the key store has answered.
-      const stands = await openKeyStore(webPartitionForCodexAccount(el.id))
-      if (stands !== 'open') return { ok: false, error: closedSentence(stands) }
-      // That question can stand a long while: the account is looked at again.
-      const since = codexWebAccountRefusal(el.id)
-      if (since !== null) return { ok: false, error: since }
+      // No window opens on the account's store until the key store has answered, and the account may still use it.
+      const refusal = await keyStoreThenAccount(webPartitionForCodexAccount(el.id), () => codexWebAccountRefusal(el.id))
+      if (refusal !== null) return { ok: false, error: refusal }
       const state = await runCodexWebSignIn({ accountId: el.id })
       if (state.phase === 'done' && state.session) {
         // RE-CHECKED after the human-paced run: an archive (or removal) that

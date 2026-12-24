@@ -200,7 +200,8 @@ describe('a sign-in tab starts the Claude Code a Claude tab would start, so the 
     expect(h.spawned).toBe(0)
     await until(() => h.writes.length > 0, 'the sign-in tab to type its line')
     const claudeBin = WIN ? path.join(h.bin, 'claude.cmd') : 'claude'
-    const line = buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin })
+    // A sign-in tab is on an account: its line clears, after the shell's own files ran, what decides who signs in.
+    const line = buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin, leftOutFromEnv: true })
     // Mutation to prove this can fail: drop the sign-in branch of the
     // shell-only launch write; the tab then types only its cd line.
     expect(h.writes).toEqual([`${line}\r`])
@@ -391,7 +392,7 @@ describe('a sign-in tab on an inactive account starts nothing, and says to make 
     spawn(signIn(id))
     await until(() => h.writes.length > 0, 'the sign-in tab to type its line')
     const claudeBin = WIN ? path.join(h.bin, 'claude.cmd') : 'claude'
-    expect(h.writes).toEqual([`${buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin })}\r`])
+    expect(h.writes).toEqual([`${buildClaudeSignInLine({ platform: WIN ? 'win32' : 'posix', cwd: folder, claudeBin, leftOutFromEnv: true })}\r`])
     expect(h.homes).toEqual([path.join(h.root, 'profiles', id)])
   })
 

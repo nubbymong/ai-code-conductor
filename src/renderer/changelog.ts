@@ -72,6 +72,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.' },
       { type: 'improvement', description: 'A Claude Code session on another machine keeps its usage figure up to date by itself: the Claude Code there asks for it, and the app never sees its sign-in. A session kept running from before this update does so after a Restart.' },
       { type: 'improvement', description: 'Tips are shorter and name things as the screens do, and each was checked against what the app does.' },
+      { type: 'improvement', description: 'A session on an account you added starts from that account\'s own copy of your settings on this computer too, as it does on another machine. On this computer your first account keeps your settings as they are.' },
       { type: 'improvement', description: 'The page after an update lists the newest changes first in each section.' },
       { type: 'fix', description: 'After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app\'s key, the bar of that machine on the Machines page now names the setting to look at there and where it is, as a tab that did not start already did.' },
       { type: 'fix', description: 'Selected text in a terminal is much easier to see, in both themes.' },

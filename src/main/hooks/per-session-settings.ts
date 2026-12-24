@@ -8,7 +8,9 @@ import { SID_RE } from '../session-helper/protocol'
 import { localSessionFilesDir } from './local-session-files-dir'
 import { writeSessionTokenFile, isTokenFileNotReady, TOKEN_FILE_NOT_READY } from './session-token-files'
 import { isAskConductorSession } from '../ask-conductor/ask-sessions'
-import { ASK_TOOL_PERMISSIONS, CANVAS_TOOL_PERMISSIONS, sessionSettings } from './session-settings'
+import { ASK_TOOL_PERMISSIONS, CANVAS_TOOL_PERMISSIONS, accountUserSettings, sessionSettings } from './session-settings'
+import { readUserSettingsText } from '../account-settings'
+import type { ProviderSettingsPart } from '../providers/core'
 
 /**
  * Path to the local-session settings file. Mirrors the SSH remote layout
@@ -49,7 +51,8 @@ export function getLocalSessionStatusUrlPath(sessionId: string): string {
 
 /**
  * Seed a local-session settings file as a full clone of the user's
- * ~/.claude/settings.json. Used for hooks/statusLine overrides only --
+ * ~/.claude/settings.json, or, for a session on an added account, of what that
+ * account's copy takes of it. Used for hooks/statusLine overrides only --
  * NOT for mcpServers (claude.exe ignores mcpServers in --settings files).
  *
  * Claude Code's `--settings` flag may either REPLACE user settings entirely
@@ -78,6 +81,10 @@ export interface WriteSessionSettingsOptions {
    *  prompts. Additive only — the user's deny/ask lists are never touched and
    *  a deny still wins under Claude's permission semantics. */
   allowCanvasTools?: boolean
+  /** Set for a session on an added account: the provider's settings part, which the account's copy is written with. The
+   *  user's part is then what that part composes from the user's file, as on another machine (session-settings.ts
+   *  accountUserSettings); without it, the file whole, as this computer's own account and a session on no account have it. */
+  accountSettings?: Pick<ProviderSettingsPart, 'compose'>
 }
 
 /**
@@ -146,15 +153,19 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // junction. The settings.json read below fails closed if the dir is absent.
 
   let shared: Record<string, unknown> = {}
-  try {
-    const sharedPath = path.join(claudeDir, 'settings.json')
-    const raw = fs.readFileSync(sharedPath, 'utf-8')
-    const parsed = JSON.parse(raw) as unknown
-    if (parsed && typeof parsed === 'object') {
-      shared = parsed as Record<string, unknown>
+  const sharedPath = path.join(claudeDir, 'settings.json')
+  if (opts.accountSettings) {
+    shared = accountUserSettings(opts.accountSettings, readUserSettingsText(sharedPath))
+  } else {
+    try {
+      const raw = fs.readFileSync(sharedPath, 'utf-8')
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed && typeof parsed === 'object') {
+        shared = parsed as Record<string, unknown>
+      }
+    } catch {
+      /* shared settings may not exist yet (fresh install) -- start empty */
     }
-  } catch {
-    /* shared settings may not exist yet (fresh install) -- start empty */
   }
 
   // The app's status line, delivered PER-SESSION rather than via a global ~/.claude/settings.json write

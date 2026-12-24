@@ -15,7 +15,7 @@ import { resumableTarget } from '../../restart-resume-target'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 import { ensureCompanionDir, nodeFsCompanionDeps } from '../../logging/companion-dir'
 import { claudeProjectDirName } from '../../logging/transcript-discovery'
-import { AGENTS_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningText, startsAsExe } from '../../terminal-launch-line'
+import { AGENTS_ENV, LEFT_OUT_ENV, agentsEnvValue, agentsRef, askPromptEnvValue, fitOpeningText, leftOutValue, startsAsExe } from '../../terminal-launch-line'
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue } from '../../session-name-launch'
 import { isHomeOrAncestor } from '../../path-utils'
 import { describePathForLog } from '../../../shared/safe-text'
@@ -24,6 +24,8 @@ import { OPENING_TEXT_NOT_SENT_NOTE } from '../../../shared/opening-text-note'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
 import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from '../../claude-direct-launch'
+import { CLAUDE_SETTINGS, claudeAuthorityEnvVariables } from './managed-launch'
+import { getPrimaryProfileId } from '../../account-profiles'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
 const OWN_ID = 'claude'
@@ -254,6 +256,15 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // An opening text on a line cmd.exe reads (Claude Code is not an .exe; a resume and the resume list carry none) is cut to
   // the room the rest of that line leaves, which is known once the options are built; the shell holds the text from its start.
   const fitsText = os.platform() === 'win32' && !startWay.direct && !startsAsExe(cmd) && !listAsked && !resumeUuid && finalSpawnEnv.CCC_ASK_PROMPT !== undefined
+  // The one account fact of this start, asked here once for the three places below that differ by account: whether it
+  // runs on an account the person added. This computer's own account (the primary, named by the tab or taken because it
+  // names none) keeps the person's own settings file and shell files as they stand, as Claude Code has them outside the
+  // app. Where the account list does not read there is no primary to name, so every account is an added one.
+  const addedAccount = resolvedProfileId !== undefined && resolvedProfileId !== getPrimaryProfileId()
+  // On an added account, a shell's own files run after this environment is made, so the typed line clears what decides
+  // who signs in (leftOutValue); a direct start leaves the profile's such names out instead (claudeDirectStart).
+  const leftOut = addedAccount && !startWay.direct ? leftOutValue(claudeAuthorityEnvVariables(), Object.keys(finalSpawnEnv), os.platform()) : null
+  if (leftOut !== null) finalSpawnEnv[LEFT_OUT_ENV] = leftOut
   // The shell now, its line typed below, as before; a direct start (#556) and a start whose text is cut once its options are built.
   const shellPty = startWay.direct || fitsText ? null : startClaudePty(spawnCmd, spawnArgs, finalSpawnEnv)
 
@@ -323,6 +334,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
       // transcript lost 11 minutes to one). Additive allow only — a user
       // deny still wins under Claude's permission semantics.
       allowCanvasTools: conductorOn,
+      // An added account: the user's part is what that account's copy takes (session-settings.ts).
+      accountSettings: addedAccount ? CLAUDE_SETTINGS : undefined,
     }), () => releaseRunFiles(sessionId))
     // injectHooks rewrites the per-session settings file to point Claude's
     // hook events at our local gateway, which drives the session attention
@@ -435,6 +448,8 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         way: startWay, env: finalSpawnEnv, claudeBin: cmd, extraFlags, userArgs, agents: agentTemplates, name: sessionName, sessionId,
         useResumePicker: listAsked, pickerScript, pickerAnswer: listAnswer, resumeUuid,
         askGit: askCeiling ? (env) => askGitEnvironment(env, askCeiling, os.platform()) : null,
+        // On an added account, the profile does not set what decides who signs in.
+        leftOut: addedAccount ? claudeAuthorityEnvVariables() : [],
       })
       ptyProcess = startClaudePty(direct.file, direct.args, direct.env)
     } else {

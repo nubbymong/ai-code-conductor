@@ -4479,12 +4479,41 @@ describe('image paste and the Accounts entry after the lanes merged after L11', 
 
   it('the Accounts entry: the email is the account, and settings are shared less what picks the account', () => {
     const a = body('accounts')
-    expect(a).toContain('Logins never mix between accounts, while memory, projects, history and your settings are shared (less anything that could change which account a session signs in as; see Which settings apply where), so switching never loses your place.')
+    expect(a).toContain('Logins never mix between accounts, while memory, projects, history and your settings are shared (less, on an account you added, anything that could change which account a session signs in as; see Which settings apply where), so switching never loses your place.')
+    expect(a).toContain('Your existing login becomes the primary account. It is the one this computer itself is signed in to, and a session on it on this computer also takes your own settings file and shell profile as they stand, as Claude Code does outside the app.')
     expect(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'settings-scope')!.title).toBe('Which settings apply where')
     expect(a).toContain('For a Claude Code account, the email is the account; its name is only a label you can change.')
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
     expect(all).not.toContain('What account isolation changed')
     expect(all).not.toContain('under the account\'s line, when a session was refused')
+  })
+})
+
+// 2.1.3-beta.43: which account starts from its copy of the settings, and which keeps the person's own, is said the same
+// way on the Feature Guide (and Ask Conductor) and in the user guide.
+describe('which account takes which settings (2.1.3-beta.43)', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+  const guide = fs.readFileSync(path.join(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+
+  it('an added account starts from its copy; the first account also takes your own settings file and shell profile', () => {
+    const rule = 'A session on an account you added starts from that copy, on this computer as on another machine'
+    // Said of this computer: on another machine an account signed in to its own folder there starts from its copy.
+    const first = 'on this computer the first account, the one this computer itself is signed in to, also takes your own settings file as it stands, as Claude Code does outside the app'
+    for (const text of [all, guide]) {
+      expect(text).toContain(rule)
+      expect(text).toContain(first)
+    }
+    expect(all).toContain('On this computer the first account, the one this computer itself is signed in to, also takes your own settings file and shell profile as they stand, as Claude Code does outside the app.')
+    expect(all).toContain('On an account you added, one your shell or PowerShell profile sets on this computer is left out too; on the first account your profile applies, as it does outside the app.')
+    expect(guide).toContain('On an account you added, one your shell or PowerShell profile sets on this computer does not win either; on the first account your profile applies, as it does outside the app.')
+  })
+
+  it('no sentence says the rule of an added account of every account', () => {
+    for (const text of [all, guide]) {
+      expect(text).not.toMatch(/\((?:in a session )?on an account, not what decides/)
+      expect(text).not.toMatch(/a session on an account starts from/)
+      expect(text).not.toContain('a session launched as one account runs in that account\'s own home and signs in from')
+    }
   })
 })
 

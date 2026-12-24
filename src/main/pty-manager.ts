@@ -6,6 +6,7 @@ import type { AccountLease } from './providers/core'
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import { sayStartFailure } from './pty-start-failure'
+import { errorKind } from './log-marks'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
 import { exitAllCounted, type QuitProgress } from './sessions/quit-count'
@@ -1196,7 +1197,7 @@ function deferSpawnUntil<T>(
       const reentry = carriedResume && !nextOptions.resume ? { ...nextOptions, resume: carriedResume } : nextOptions
       spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry), failed)
     } catch (err) {
-      logError(`[profiles] session ${sessionId}: the spawn after the wait failed: ${(err as Error)?.message ?? err}`)
+      logError(`[profiles] session ${sessionId}: the spawn after the wait failed (${errorKind(err)})`)
       dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
       failWithoutPty(wait, err)
     } finally {
@@ -1213,7 +1214,7 @@ function deferSpawnUntil<T>(
     if (cancelled) return
     const wait = pendingStart(sessionId)
     clearPendingStart(sessionId)
-    logError(`[profiles] session ${sessionId}: the wait before the spawn failed: ${(err as Error)?.message ?? err}`)
+    logError(`[profiles] session ${sessionId}: the wait before the spawn failed (${errorKind(err)})`)
     try {
       if (win.isDestroyed()) { if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd) }
       else failWithoutPty(wait, err)
@@ -1840,9 +1841,8 @@ function spawnPtyResolved(
       // A sign-in tab's line (signInTab above), built BEFORE the shell starts
       // and only under the account's own home (local-sign-in-tab.ts
       // localSignInLine), so a line that cannot be built starts nothing.
-      const signInLine = signInTab
-        ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd })
-        : null
+      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
+      const signInLine = signIn?.line ?? null
       signInPtyProvider = signInLine !== null ? signInProvider : null
 
       ptyProcess = spawnPlainPty({ sessionId, elevated: (options?.elevated ?? options?.terminalOptions?.elevated) === true, plain: options?.plainTerminal === true }, spawnCmd, spawnArgs, {
@@ -1850,7 +1850,7 @@ function spawnPtyResolved(
         cols,
         rows,
         cwd: resolvedCwd,
-        env: finalSpawnEnv,
+        env: { ...finalSpawnEnv, ...signIn?.env },
         useConpty: true
       })
       localStarted = ptyProcess

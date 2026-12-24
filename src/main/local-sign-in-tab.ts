@@ -25,7 +25,8 @@
 // built only under the account's own home (localSignInLine). And, like a
 // Claude tab, never on an account that is inactive (Make inactive in
 // Settings, Accounts): pty-manager asks assertSignInTabAccountActive.
-import { tryGetProvider } from './providers'
+import { ambientAuthVariablesForProvider, tryGetProvider } from './providers'
+import { LEFT_OUT_ENV, leftOutValue } from './terminal-launch-line'
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
 import { buildClaudeSignInLine } from './spawn-claude-command'
 import { inactiveAccountWords } from './account-profiles'
@@ -154,10 +155,18 @@ export function assertSignInTabAccountActive(profileId: string, sessionId: strin
  * computer's own sign-in. Claude Code is looked up (`claudeBin`) only once
  * the home is known.
  */
-export function localSignInLine(opts: { sessionId: string; home: string | null; platform: NodeJS.Platform; cwd: string; claudeBin: () => string }): string {
+export function localSignInLine(opts: { sessionId: string; home: string | null; platform: NodeJS.Platform; cwd: string; claudeBin: () => string
+  /** The names the environment of the tab's shell has. */
+  held: readonly string[]
+  /** The tab's assistant (localSignInProvider). */
+  provider: ProviderId }): { line: string; env: Record<string, string> } {
   if (!opts.home) {
     logWarn(`[profiles] session ${opts.sessionId}: a sign-in tab has no account home; Claude Code is not started`)
     throw new Error(SIGN_IN_NO_ACCOUNT_REFUSAL)
   }
-  return buildClaudeSignInLine({ platform: opts.platform === 'win32' ? 'win32' : 'posix', cwd: opts.cwd, claudeBin: opts.claudeBin() })
+  // A sign-in tab only signs its account in, so on every account, this computer's own included, the line clears, after the
+  // shell's own files ran, what its assistant says decides who signs in. `env` is what the shell's environment also gets.
+  const leftOut = leftOutValue(ambientAuthVariablesForProvider(opts.provider), opts.held, opts.platform)
+  const line = buildClaudeSignInLine({ platform: opts.platform === 'win32' ? 'win32' : 'posix', cwd: opts.cwd, claudeBin: opts.claudeBin(), leftOutFromEnv: leftOut !== null })
+  return { line, env: leftOut === null ? {} : { [LEFT_OUT_ENV]: leftOut } }
 }

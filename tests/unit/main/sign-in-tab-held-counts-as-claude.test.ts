@@ -76,7 +76,7 @@ vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: 
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {}, disposeCodexReviewUsage: () => {} }))
 // The Claude Code provider says its accounts sign in in a tab the app starts
 // it in (SessionProvider.localSignInTab), which local-sign-in-tab.ts asks.
-vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ providerCapability: () => ({ enabled: true }), getProvider: (id: string) => ({ buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), resolveBinary: () => ({ cmd: 'claude', args: [] }), prepareSessionHooks: () => null, ingestSessionTelemetry: () => ({ stop: () => {} }), ...(id === 'claude' ? { localSignInTab: true } : {}) }) }))()))
+vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ providerCapability: () => ({ enabled: true }), ambientAuthVariablesForProvider: () => ['SIGN_IN_KEY'], getProvider: (id: string) => ({ buildSpawnCommand: () => ({ cmd: 'pwsh', args: [], env: {} }), resolveBinary: () => ({ cmd: 'claude', args: [] }), prepareSessionHooks: () => null, ingestSessionTelemetry: () => ({ stop: () => {} }), ...(id === 'claude' ? { localSignInTab: true } : {}) }) }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
@@ -250,7 +250,7 @@ describe('a sign-in tab counts as Claude Code in use for as long as its PTY is o
     // Claude Code's line, so Claude Code runs in it from here on.
     await new Promise((r) => setTimeout(r, 450))
     expect(h.ptys).toBe(1)
-    const signInLine = buildClaudeSignInLine({ platform: process.platform === 'win32' ? 'win32' : 'posix', cwd: resolveCwd(h.resDir), claudeBin: 'claude' }) + '\r'
+    const signInLine = buildClaudeSignInLine({ platform: process.platform === 'win32' ? 'win32' : 'posix', cwd: resolveCwd(h.resDir), claudeBin: 'claude', leftOutFromEnv: signIn }) + '\r'
     expect(h.writes.includes(signInLine), 'the Claude Code line was typed').toBe(signIn)
     expect(isSessionLiveOrStarting(S)).toBe(true)
     expect(countUnleasedAgentSessions('claude'), 'while it runs').toBe(claude)
