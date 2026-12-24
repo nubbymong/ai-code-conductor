@@ -524,9 +524,9 @@ export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<st
         if (!(await fs.promises.lstat(dir)).isDirectory()) continue
         // Looked at just before the folder goes: a pane can open while the folders before it are removed.
         if (paneOpen(id)) continue
-        await fs.promises.rm(dir, { recursive: true, force: true })
+        // Through the door, which opens nothing on a store while it is removed, and drops its record.
+        await removeKeptStore(webviewPartition(id))
         removed++
-        forgetKeptKind(webviewPartition(id)).catch(() => { /* the record is read again against the folder */ })
       } catch (err) {
         logError(`[webview] a leftover browser profile could not be removed (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`)
       }
