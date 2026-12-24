@@ -5,14 +5,15 @@
  * A working session's status line arrives one to three times a second and changes its figures (context, cost, time, tokens,
  * lines, the allowance windows and their times, the account's credits). Each one replaces the session list in the store, so a
  * part that reads the list whole is drawn again for figures it does not show: the sidebar and every row in it, the tab strip,
- * the footer's other accounts, the update notice, Ask Conductor's state publisher, the keeper of a saved config's chip, and
- * the pages and panes that are open.
+ * the footer's other accounts, the update notice, Ask Conductor's state publisher, the keeper of a saved config's chip and,
+ * while they are open, the Transcripts pane, the Machines, Agent tools, Memory and Accounts pages, the services panel, the
+ * account dialog, the announce box and the broadcast chooser.
  *
  * The statuses here go through the app's own bridge handler (useStatuslineSubscription on the session router), so what a
  * tick writes is what the app writes. What is counted, and how: the sidebar's draws by the type setting it reads once per
  * draw; the draws of each row, the tab strip, the ticking session's status strip, the update notice, the helper cards, Ask
- * Conductor's publisher, the keeper and each open page or pane by the React Profiler; each account's pill in the footer by
- * the times its identity colour is resolved. The ticking session's own strip and card must show each new figure, and after
+ * Conductor's publisher, the keeper and each of those pages, panes and boxes by the React Profiler; each account's pill in the
+ * footer by the times its identity colour is resolved. The ticking session's own strip and card must show each new figure, and after
  * the ticks the parts that did not draw must read exactly as a fresh mount of the same record reads (so nothing is stale).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'

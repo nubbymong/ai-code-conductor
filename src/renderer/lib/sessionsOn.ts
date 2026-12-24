@@ -44,11 +44,11 @@ export const ENDED_TAB_SESSION_FIELDS = ['id', 'sessionType', 'remoteDid', 'sshC
 /**
  * 2.1.3-beta.43: the figures of the moment a status line brings: the context reading, the tokens, the cost, the time, the lines,
  * the allowance windows with their times and the account's credits. A session's own bar shows them and reads its record whole;
- * its card shows the context share and the footer its meters, each reading the fields it shows. Every other part of the window
- * reads the records without them (useSessionsBesidesFigures, useSessionBesidesFigures), so a tick that changes only figures
- * draws nothing else. A field not named here is compared, so a new field reaches every reader until it is named a figure. A
- * reader that takes a record this way must not show or decide anything from a figure: what it holds of one is as old as the last
- * change of anything else.
+ * its card shows the context share and the footer its meters, each reading the fields it shows. A part that reads the records
+ * without them (useSessionsBesidesFigures, useSessionBesidesFigures) is not drawn by a tick that changes only figures
+ * (status-tick-render-count.test.tsx counts such parts). A field not named here is compared, so a new field reaches every reader
+ * until it is named a figure. A reader that takes a record this way must not show or decide anything from a figure: what it
+ * holds of one is as old as the last change of anything else.
  */
 export const FIGURE_SESSION_FIELDS = [
   'contextPercent', 'contextWindowSize', 'inputTokens', 'autoCompactLevel', 'autoCompactBounds',
