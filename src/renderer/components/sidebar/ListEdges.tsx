@@ -1,8 +1,8 @@
 // The edges of a list with no scrollbar (2.1.3-beta.44, lane SIDE44). The left panel's lists draw no bar; a chevron lies
 // over the bottom edge while there is more below, one over the top edge while there is more above. A press moves the list by
 // a page less a card, and holding it goes on. It reads the list's own three numbers on scroll and on a size change of the
-// list or of what is in it, and listens to its own list only. The wheel, the trackpad and the keys move a list as they did:
-// the chevrons are for the hand that wants to press, so they are out of the tab order and take no focus.
+// list or of what is in it, and listens to its own list only. The wheel, the trackpad and the keys move a list as they did,
+// with the pointer on a chevron too: the chevrons are for the hand that wants to press, so they are out of the tab order.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 /** A press waits this long before it goes on, and then moves again at every step. */
@@ -117,6 +117,8 @@ export function ListEdges({ listRef, onOverflow }: {
     },
     // With no press before it (a screen reader, a key) a click moves once.
     onClick: () => { if (!pressed.current) move(way); pressed.current = null },
+    // The chevron lies over the list, not inside it: its wheel is handed to the list, as over a card. Ctrl zooms.
+    onWheel: (e: React.WheelEvent) => { if (!e.ctrlKey && listRef.current) listRef.current.scrollTop += e.deltaY },
   })
 
   return (

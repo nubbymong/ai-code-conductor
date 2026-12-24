@@ -193,7 +193,11 @@ describe('the two chevrons of a list (ListEdges)', () => {
   // The chevron lies over the list, not inside it, so the browser finds nothing to scroll under a wheel on it.
   it('a wheel on a chevron moves the list by the same distance as over a card, up and down', () => {
     draw(1400)
-    const wheel = (el: Element, deltaY: number, extra: WheelEventInit = {}) => act(() => { el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, ...extra })) })
+    // The wheel, then the list's report of the scroll, which a browser fires and jsdom does not.
+    const wheel = (el: Element, deltaY: number, extra: WheelEventInit = {}) => act(() => {
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, ...extra }))
+      list().dispatchEvent(new Event('scroll'))
+    })
     wheel(down()!, 200)
     expect(list().scrollTop).toBe(200)
     wheel(down()!, 200)
