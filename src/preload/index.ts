@@ -363,7 +363,7 @@ export interface ElectronAPI {
        *  account (ADR-041 decision 8). Main honours it only while that
        *  account is the provider default in its own registry. */
       accountFromDefault?: boolean
-    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean } | void>
+    }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset?: import('../shared/types').CodexPermissionsPreset; cliVersion?: string }; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean; notHeld?: string } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
      *  pane; main types it by one rule and reads the Send or Type it only

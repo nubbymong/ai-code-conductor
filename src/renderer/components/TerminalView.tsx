@@ -1816,8 +1816,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // turn behind the first.
                 const leftOut = !nothingStarted && result && typeof result === 'object' && 'extraArgsLeftOut' in result && typeof result.extraArgsLeftOut === 'string'
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
+                // 2.1.3-beta.44: a start the session helper did not take
+                // says so here too: written into the terminal it would be
+                // erased by the new terminal's first screen.
+                const notHeld = !nothingStarted && result && typeof result === 'object' && 'notHeld' in result && typeof result.notHeld === 'string'
+                  ? terminalNoteLine(result.notHeld) : ''
                 if (startNote) sayStartNote(sessionId, startNote)
                 if (leftOut) sayStartNote(sessionId, leftOut)
+                if (notHeld) sayStartNote(sessionId, notHeld)
                 // 2.1.3-beta.35: a start main
                 // could not give its token files (the batch of owner-only
                 // files failed) went without the app's hooks and tools: the

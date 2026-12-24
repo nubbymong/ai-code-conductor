@@ -288,9 +288,32 @@ export interface HelperPtyOptions {
  * more); anything else is left to the log (2.1.3-beta.19 fix round 5).
  */
 export function notHeldLine(why: string): string {
+  return `\r\n[${notHeldSentence(why)}]\r\n`
+}
+
+/** The line's words alone, for a start's note (keepNotHeldNote). */
+function notHeldSentence(why: string): string {
   const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: /)[0], 160).trim().replace(/[\s.]+$/, '')
   const reason = /^[A-Za-z][A-Za-z ,']*$/.test(head) && head.split(/\s+/).length >= 4 ? head : ''
-  return `\r\n[Not held by the session helper${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.]\r\n`
+  return `Not held by the session helper${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.`
+}
+
+/**
+ * 2.1.3-beta.44: the tabs whose start just now the helper could not take, by
+ * terminal id, with the words their start's answer carries (ipc/pty-handlers.ts)
+ * for the tab to show. Said this way, not written into the terminal: a new
+ * terminal's first screen on Windows erases what was written before it, and a
+ * shell tab's first command on macOS and Linux clears the screen.
+ */
+const notHeldNotes = new Map<string, string>()
+export function keepNotHeldNote(appPtyId: string, why: string): void {
+  notHeldNotes.set(appPtyId, notHeldSentence(why))
+}
+/** The note of `appPtyId`'s start, once. */
+export function takeNotHeldNote(appPtyId: string): string | undefined {
+  const note = notHeldNotes.get(appPtyId)
+  notHeldNotes.delete(appPtyId)
+  return note
 }
 
 /** An exit code for a terminal whose holder could no longer be reached. */

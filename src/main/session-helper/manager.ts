@@ -153,7 +153,7 @@ import { spawnEndingConsoleHost } from '../console-host-end'
 import { watchPtyStart, type PtyStartAbout } from '../pty-start-failure'
 import { processGone } from '../process-alive'
 import { HolderConnection, HolderError, type ConnectionOptions } from './connection'
-import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay } from './helper-pty'
+import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay, keepNotHeldNote, takeNotHeldNote } from './helper-pty'
 import {
   APP_CAP,
   APP_PTY_ID_RE,
@@ -1792,6 +1792,24 @@ export class SessionHelperManager implements MachinesSource {
     return heldSessionId(`${seed}/after/${randomId()}`)
   }
 
+  /** Why a terminal starting now cannot go through the helper; null when it
+   *  can (starting counts: its holder waits for the helper). A copy that could
+   *  not be put in place is tried again here. */
+  private cannotHold(): string | null {
+    this.retryInstallIfDue()
+    return this.state === 'starting' || this.state === 'ready' ? null : this.detail ?? HELPER_SENTENCES.notInstalled
+  }
+
+  /** A tab's terminal the helper does not take: started the usual way, and its
+   *  tab says so (keepNotHeldNote). A usual start that throws throws as ever
+   *  and says nothing. */
+  private unheld(label: string, why: string, direct: () => IPty): IPty {
+    const usual = direct()
+    this.deps.log(`[session-helper] ${label}: started the usual way, and its tab says it is not held, because ${why}`)
+    keepNotHeldNote(label, why)
+    return usual
+  }
+
   /**
    * A plain or partner terminal: through a holder when the plain terminals'
    * setting is on and the helper can carry it, else node-pty's spawn with
@@ -1801,12 +1819,13 @@ export class SessionHelperManager implements MachinesSource {
    */
   spawn(ctx: PlainSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
     const direct = () => this.deps.spawnDirect(file, args, opts)
-    if (ctx.plain !== true || typeof args === 'string' || !APP_PTY_ID_RE.test(ctx.sessionId)) return direct()
+    takeNotHeldNote(ctx.sessionId)
+    if (ctx.plain !== true || !APP_PTY_ID_RE.test(ctx.sessionId)) return direct()
     const sid = this.sidFor(ctx.sessionId)
     // While an update goes on nothing is taken over either: the kill that
     // follows would end it, and the next version shows it again.
-    const adopt = this.quitting || this.updating || this.live.has(sid) ? undefined : this.adoptable.get(sid)
-    if (adopt) {
+    const adopt = typeof args === 'string' || this.quitting || this.updating || this.live.has(sid) ? undefined : this.adoptable.get(sid)
+    if (adopt && Array.isArray(args)) {
       this.adoptable.delete(sid)
       this.reclaimed.delete(sid)
       // 2.1.3-beta.34 (lane UH): taken over after the update kept it running.
@@ -1817,18 +1836,16 @@ export class SessionHelperManager implements MachinesSource {
       return this.track(new HelperPty({ sid, label: ctx.sessionId, spec: held, adopt, driver: { ...this.plainDriver(direct, false), restartsWhenLost: true }, redraw: this.redrawFor(held) }), ctx.sessionId)
     }
     if (!this.routesPlain()) return direct()
-    this.retryInstallIfDue()
-    if (this.state !== 'starting' && this.state !== 'ready') return direct()
+    if (typeof args === 'string') return this.unheld(ctx.sessionId, 'its command is given as one line', direct)
     // An elevated tab runs its shell under gsudo or sudo, which ask for a
     // password at their own console: left the usual way, also when only the
     // program says so.
-    if (ctx.elevated || /^g?sudo(\.exe)?$/i.test(file.split(/[\\/]/).pop() ?? '')) return direct()
+    if (ctx.elevated || /^g?sudo(\.exe)?$/i.test(file.split(/[\\/]/).pop() ?? '')) return this.unheld(ctx.sessionId, 'it asks for administrator rights', direct)
+    const cannot = this.cannotHold()
+    if (cannot) return this.unheld(ctx.sessionId, cannot, direct)
     const spec = this.launchSpec(file, args, opts)
     const refused = checkLaunch(spec, this.os)
-    if (refused) {
-      this.deps.log(`[session-helper] ${ctx.sessionId}: started the usual way, because the helper would refuse ${refused.why}`)
-      return direct()
-    }
+    if (refused) return this.unheld(ctx.sessionId, `the helper would refuse ${refused.why}`, direct)
     this.pinOwnId(ctx.sessionId, sid)
     // A tab: one that starts the usual way after all says so (notHeldNote),
     // and one whose holder is gone starts again (restartsWhenLost).
@@ -1876,6 +1893,7 @@ export class SessionHelperManager implements MachinesSource {
    * be confirmed, it starts nothing, and the tab says why.
    */
   spawnAgent(ctx: AgentSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
+    takeNotHeldNote(ctx.sessionId)
     if (!APP_PTY_ID_RE.test(ctx.sessionId)) return this.deps.spawnDirect(file, args, opts)
     const sid = heldAgentSessionId(ctx.sessionId, ctx.kind)
     // Its tab started again while an update keeps its session running (S16
@@ -1909,10 +1927,13 @@ export class SessionHelperManager implements MachinesSource {
       notCleared = true
       throw new NothingStartedError(`the holder ${whose} had before is still running and could not be ended`)
     }
-    const usualWay = (why: string, said: boolean): IPty => {
+    // `said`: the log says why (a run's). `tabSays`: what a tab says of it (unheld); null, nothing.
+    const usualWay = (why: string, said: boolean, tabSays: string | null): IPty => {
       if (!this.endingFor(ctx)) {
+        const start = (): IPty => this.deps.spawnDirect(file, args, opts)
+        if (tabSays !== null && !ctx.run) return this.unheld(ctx.sessionId, tabSays, start)
         if (said) this.deps.log(`[session-helper] ${ctx.sessionId}: started the usual way, because ${why}`)
-        return this.deps.spawnDirect(file, args, opts)
+        return start()
       }
       // Not through the helper, but only once that holder is gone: a terminal
       // whose hold waits for it and then hands over to the usual start (none
@@ -1920,6 +1941,7 @@ export class SessionHelperManager implements MachinesSource {
       const driver: HelperPtyDriver = {
         ...this.driver(direct, false, false),
         ...own,
+        ...(ctx.run === true || tabSays === null ? {} : { notHeldNote: true as const }),
         hold: async (_sid, _label, abandoned) => {
           await cleared()
           if (abandoned()) throw new NothingStartedError('it was ended before it started')
@@ -1928,12 +1950,11 @@ export class SessionHelperManager implements MachinesSource {
       }
       return new HelperPty({ sid, label: ctx.sessionId, spec, driver, redraw: this.redrawFor(spec) })
     }
-    if (!this.routesAgents()) return usualWay('agent sessions do not go through the session helper now', false)
-    this.retryInstallIfDue()
-    // A run says so in the log; a tab's session does not (as before).
-    if (this.state !== 'starting' && this.state !== 'ready') return usualWay(`the session helper is ${this.state}`, ctx.run === true)
+    if (!this.routesAgents()) return usualWay('agent sessions do not go through the session helper now', false, null)
+    const cannot = this.cannotHold()
+    if (cannot) return usualWay(`the session helper is ${this.state}`, ctx.run === true, cannot)
     const refused = checkLaunch(spec, this.os)
-    if (refused) return usualWay(`the helper would refuse ${refused.why}`, true)
+    if (refused) return usualWay(`the helper would refuse ${refused.why}`, true, `the helper would refuse ${refused.why}`)
     const hooks = this.hookRoute(ctx, sid, false, false, undefined, spec)
     const tools = this.toolRoute(ctx, sid, { file, args, opts })
     // B2: a provider whose composer rule reads its held session's screen from

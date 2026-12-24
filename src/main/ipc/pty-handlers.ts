@@ -39,7 +39,7 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, type HandReconnect } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, takeNotHeldNote, type HandReconnect } from '../session-helper/helper-pty'
 import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -843,6 +843,18 @@ export function withExtraArgsLeftOut<R>(result: R, note: string | undefined): R 
   if (!note) return result
   if (result === undefined || result === null) return { started: true as const, extraArgsLeftOut: note }
   if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), extraArgsLeftOut: note } as R
+  return result
+}
+
+/**
+ * 2.1.3-beta.44: a tab's start the session helper did not take says so in its
+ * answer, in the words of the line, for the tab to show. Only an answer that
+ * started something carries it.
+ */
+export function withNotHeld<R>(result: R, note: string | undefined): R | { started: true; notHeld: string } {
+  if (!note) return result
+  if (result === undefined || result === null) return { started: true as const, notHeld: note }
+  if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), notHeld: note } as R
   return result
 }
 
@@ -1923,7 +1935,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // #849: a start on another account than the tab's last one is a mark, with a line of its own. Only one that
       // was made: a refused or superseded start leaves the tab's last one as it was.
       if ((result as { started?: boolean } | undefined)?.started !== false) noteTabStarted(sessionId)
-      return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
+      const answer = withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
+      return withNotHeld(answer, claim.spawnCalled ? takeNotHeldNote(sessionId) : undefined)
     } catch (err) {
       noteStartFailed(inLog, claim.why ?? (claim.spawnCalled ? 'the start failed' : 'a step before the start failed'), err)
       throw err
