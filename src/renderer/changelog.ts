@@ -86,7 +86,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.' },
       { type: 'improvement', description: 'The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.' },
       { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
-      { type: 'improvement', description: 'Claude Code sessions on this computer tell the app about each tool call without starting a process.' },
+      { type: 'improvement', description: 'A new Claude Code session on this computer now tells the app about a tool call that runs through without starting a program for it.' },
     ],
   },
   {
