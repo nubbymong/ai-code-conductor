@@ -13,9 +13,11 @@ TIPS43, pull request 1 (2.1.3-beta.43). Words only: no behaviour, no setting.
 - Four tips are exempt from the shape rule, each with its reason in that test:
   the two that list what the app keeps on disk and sends (a shorter text would
   say less than the code does), and the two session-helper tips.
-- Ids did not change. A deleted id is named nowhere else.
-- Tips that now describe both assistants lost their assistant mark, so they
-  also show with only Codex on. The remote attention tip keeps its mark.
+- Ids did not change. A deleted id is named nowhere in the source, the tests or
+  the docs.
+- Tips that now describe both assistants lost their assistant mark, so the card
+  no longer shows one; which tips are offered did not change. The remote
+  attention tip keeps its mark.
 - Detail that left a tip is in the Feature Guide, so several tests that pinned
   long tip texts now pin the short ones.
 
