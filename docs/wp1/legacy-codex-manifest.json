@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T12:18:00.523Z",
-  "head": "41341ee975fb5df698b67b80ce561762cbe2c8d0",
-  "tree": "8c2dc9e4539d5d7963fb89adcbdbe6fc0c383c61",
+  "generatedAt": "2026-12-24T13:13:25.068Z",
+  "head": "adf51903fa2af7a5e9c465047e786131b48db06f",
+  "tree": "882d415cf70ba7de1126ec4d92c5ef010abf4753",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -10493,7 +10493,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 18
     },
     {
       "path": "tests/unit/renderer/statusline-banner-codex.test.ts",
