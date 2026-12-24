@@ -101,7 +101,7 @@ vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: (
 vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => true }))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => h.files.settings, removeLocalSessionSettings: () => {},
+  writeLocalSessionSettings: () => h.files.settings, sessionLaunchedWithoutAppStatusLine: () => true, removeLocalSessionSettings: () => {},
   writeLocalSessionMcpConfig: () => h.files.mcp, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({

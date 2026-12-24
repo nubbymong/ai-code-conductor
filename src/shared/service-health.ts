@@ -368,14 +368,14 @@ export interface HelperHealthSnapshot {
   machines: HelperHealthMachine[]
 }
 
-// -- usage, read only when it is opened (2.1.3-beta.36, lane SVB) -------------
+// -- usage, read once as the page opens (2.1.3-beta.36, lane SVB) -------------
 
 /**
  * The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577):
- * in the Services overlay's Advanced view, the App head's chevron opens the
- * app's own usage, and a machine card's chevron opens that machine's: its
- * helper and the sessions it holds. Each open is one read, made then and
- * never again until it is opened again: the read polls nothing. Typed figures only:
+ * in the Services overlay, each card's usage is read once as the page opens, in
+ * both views: the app's own, and a machine's, which is its helper and the
+ * sessions it holds. A card is read again on Check now, and when its machine
+ * gets its link back while the page is open. The read polls nothing. Typed figures only:
  * no name, path or command line of any process.
  *
  * A CPU figure is hundredths of a percent of one core (100 is 1 %), worked
@@ -406,6 +406,9 @@ export interface AppUsage {
   main: UsageFigure
   window: UsageFigure
   gpu: UsageFigure
+  /** When the app's main process started, by this computer's clock (ms);
+   *  null where it was not read (2.1.3-beta.43, #850: Up and Started). */
+  started: number | null
 }
 
 /** One session a machine's helper holds. */
@@ -425,9 +428,7 @@ export interface MachineUsage {
   at: number
   helper: UsageFigure
   /** Every holder of the machine the app has a link to, oldest link first:
-   *  null figures where it gave none. */
+   *  null figures where it gave none (a helper before 0.4.0, or one that did
+   *  not answer both readings in time). */
   sessions: MachineUsageSession[]
-  /** Of them, those that gave no figures: a helper before 0.4.0, or one
-   *  that did not answer both readings in time. */
-  unread: number
 }

@@ -97,6 +97,7 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => null,
   getTranscriptBinder: () =>
     h.bindTranscript ? {
+      registerRun() {}, notifyTranscriptPath() {}, endRun() {},
       getLatestTranscriptPath: () => '/transcripts/11111111-2222-3333-4444-555555555555.jsonl',
       // #480: restart resume now reads the EXACT bind; mirror the path so this
       // exercises the same resume the test intends.

@@ -7,6 +7,7 @@ import { findConfigForCwd, isJunkCwd } from './tk-config-match'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
 import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
 import type { ToTkWorker, FromTkWorker, TkWorkerHostTransport } from './tk-worker-transport'
+import { quietPost } from '../utility-post'
 
 export interface TkWorkerDeps { fs?: typeof nodeFs; watchDebounceMs?: number; configs?: TkConfigDim[]; maxTickBytes?: number }
 export interface TokenomicsWorker { tickNow(): void; healthNow(): void; stop(): void }
@@ -1691,7 +1692,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 const parentPort = (process as unknown as { parentPort?: { on(ev: 'message', h: (e: { data: unknown }) => void): void; postMessage(m: FromTkWorker): void } }).parentPort
 if (parentPort) {
   const host: TkWorkerHostTransport = {
-    post: (m) => parentPort.postMessage(m),
+    post: quietPost<FromTkWorker>(parentPort),
     onMessage: (h) => parentPort.on('message', (e) => h(e.data as ToTkWorker)),
   }
   createTokenomicsWorker(host)

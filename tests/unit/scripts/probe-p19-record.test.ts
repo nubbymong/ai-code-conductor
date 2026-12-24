@@ -47,6 +47,7 @@ const P = req('./p19-record.cjs') as {
   CONSOLE_HOST_TIMES: number[]
   modeVerdicts: (prog: { verdict: boolean }, readings: Reading[], runs: number) => Array<{ mode: string; verdict: string; alreadyEqualBeforeAnyResize: string[] }> | null
   turnVerdict: (readings: Reading[]) => string
+  extraEnv: (ctx: unknown, prog: unknown, launch: unknown) => Record<string, string | undefined>
 }
 
 describe('P19 recorder: the clean-up stops only processes the probe started', () => {
@@ -329,5 +330,48 @@ describe('P19 recorder, second run: the verdicts', () => {
     expect(P.turnVerdict([ok])).toBe('RUNS A TURN (1 of 1 runs)')
     const failed = { id: 'b', requests: [], states: [{ state: 'ready', reached: false, why: 'the ready composer was not shown within 60000 ms', screen: 'Error: the background server\n\nis refused', steps: [] }], exit: { code: 1 } }
     expect(P.turnVerdict([ok, failed])).toBe('FAILS - the ready composer was not shown within 60000 ms; the screen: Error: the background server | is refused; exit code 1')
+  })
+})
+
+describe('P19 sent messages: how a limit notice stands right under a sent message', () => {
+  type Step = { do: string; keys?: string | string[]; state?: string }
+  type Program = { id: string; cli?: string; env?: Record<string, string>; launches: Array<{ id: string; steps: Step[] }> }
+  const programs = (JSON.parse(readFileSync(join(PROBES, 'p19-scenarios.json'), 'utf8')) as { programs: Program[] }).programs
+  const sentPrograms = programs.filter((p) => p.id.startsWith('claude-sent'))
+  /** The messages a launch types: its key steps that are more than the Enter. */
+  const messages = (steps: Step[]) => steps.filter((s) => s.do === 'keys').map((s) => [s.keys ?? ''].flat().join('')).filter((k) => k !== '\r')
+
+  // Claude Code carries a message that got no answer into its next request, and the
+  // stand-in refuses by what a request says: a 429 asked for after an unanswered 529
+  // is answered as the 529 again.
+  it('every program of sent messages asks for the 429 in a launch that types nothing else', () => {
+    expect(sentPrograms.map((p) => p.id)).toEqual(['claude-sent', 'claude-sent-ax', 'claude-sent-sub'])
+    for (const p of sentPrograms) {
+      const asking = p.launches.filter((l) => messages(l.steps).some((m) => m.includes('p19 error 429')))
+      expect({ program: p.id, launches: asking.length }).toEqual({ program: p.id, launches: 1 })
+      expect({ program: p.id, typed: messages(asking[0]!.steps).length }).toEqual({ program: p.id, typed: 1 })
+      expect(asking[0]!.steps.filter((s) => s.do === 'mark').map((s) => s.state)).toContain('sent-then-limit')
+    }
+  })
+
+  // Claude Code may put messages of its own after the typed one (seen on a first turn), so the stand-in reads every
+  // message since the model's last answer to find what a turn asks of it.
+  it('the stand-in reads the whole of the new turn, and nothing before the last answer', () => {
+    const { newTurn } = req('./p19-model-stand-in.cjs') as { newTurn: (messages: unknown) => string }
+    const user = (text: string) => ({ role: 'user', content: [{ type: 'text', text }] })
+    const answer = { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }
+    expect(newTurn([user('p19 error 429 say anything'), user('a note of the CLI\'s own')])).toContain('p19 error 429')
+    expect(newTurn([user('p19 error 529 say anything'), answer, user('go on')])).not.toContain('p19 error')
+    expect(newTurn(undefined)).toBe('[]')
+  })
+
+  it('a run signed in with a token is given no API key, and keeps every request on this machine but the model\'s own', () => {
+    const sub = programs.find((p) => p.id === 'claude-sent-sub')!
+    const ctx = { port: 4000, scenario: { apiKey: 'made-up-key' } }
+    const env = P.extraEnv(ctx, sub, { seed: 'claude' })
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeTruthy()
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:9')
+    expect(P.extraEnv(ctx, { id: 'claude' }, { seed: 'claude' }).ANTHROPIC_API_KEY).toBe('made-up-key')
   })
 })

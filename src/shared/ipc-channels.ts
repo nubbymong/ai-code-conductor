@@ -303,8 +303,8 @@ export const IPC = {
   // 2.1.3-beta.32 (lane L17 step L17.2): the helpers' reports
   // for the Services overlay; true while it is open -> HelperHealthSnapshot.
   HELPER_HEALTH_GET: 'serviceHealth:helpers',
-  // 2.1.3-beta.36 (lane SVB): usage, read once each time the overlay's
-  // Advanced view opens it. The app's own -> AppUsage; one machine's, by its
+  // 2.1.3-beta.36 (lane SVB): usage, read once for each card as the overlay
+  // opens, in both views. The app's own -> AppUsage; one machine's, by its
   // key (a length-capped string) -> MachineUsage.
   APP_USAGE_GET: 'serviceHealth:appUsage',
   MACHINE_USAGE_GET: 'serviceHealth:machineUsage',

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
- * ConductorServicesPanel: the App section (Conductor D1b, Task 10; rebuilt in
- * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2).
- * The helpers' cards, the two views against v3 and the
+ * ConductorServicesPanel: the app's services (Conductor D1b, Task 10; rebuilt in
+ * 2.1.3-beta.32 from the approved Services v3, plan v3.3 lane L17 step L17.2;
+ * on this computer's card since 2.1.3-beta.43, the approved Services v2, where
+ * every row stands in Advanced). The machines' cards, the two views and the
  * no-sentence check are in services-overlay.test.tsx.
  *
  * Verifies, on the rebuilt panel:
@@ -17,18 +18,19 @@
  *     (2.1.3-beta.38) are Port, Up and Restarts, and its menu has Start
  *     browser and Stop browser; the Session helper row is This computer's
  *     card, not a row;
+ *   - nothing opens at a press: a row's counters stand open in Advanced;
  *   - a row's counters (its fold) are only what its row keeps, so none reads
  *     as a real zero, then its measured cost when it has one;
- *   - a click on a row opens it;
  *   - the panel scrolls inside the window; outside mousedown and Escape close it.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { DiagnosticsSnapshot, ServiceState, ServiceHost } from '../../../src/shared/service-health'
 import { createInitialHealth } from '../../../src/shared/service-health'
 import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -100,12 +102,19 @@ function counterValue(container: HTMLElement, id: string, label: string): string
 }
 const stateWord = (container: HTMLElement, id: string) => row(container, id).querySelector('.svc-st')?.textContent
 
-describe('ConductorServicesPanel: the App section', () => {
+/** The view the panel opens in: every row stands in Advanced; Simple shows only a service that needs the user. */
+function opensIn(view: 'simple' | 'advanced'): void {
+  useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, servicesView: view }, updateSettings: vi.fn(async () => {}) as never })
+}
+
+describe('ConductorServicesPanel: the services of this computer', () => {
   let unmount: () => void
 
+  beforeEach(() => { opensIn('advanced') })
   afterEach(() => {
     unmount?.()
     vi.clearAllMocks()
+    opensIn('simple')
   })
 
   it('a row is the service\'s name, its port and its state in one word', async () => {
@@ -236,12 +245,11 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(stateWord(r.container, 'mcp')).toBe('running')
     expect(counterLabels(r.container, 'mcp')).toEqual(['Port', 'Up', 'Restarts', 'Jank'])
     expect(['Port', 'Up', 'Restarts'].map((k) => counterValue(r.container, 'mcp', k))).toEqual(['19433', '2m', '1'])
-    // Folded in Simple, open in Advanced.
+    // Open in Advanced, shut in Simple.
     const more = () => row(r.container, 'mcp').querySelector('[data-fold="more"]')?.getAttribute('data-open')
-    expect(more()).toBe('false')
-    await click(r.container.querySelector('[data-testid="services-view-advanced"]') as HTMLElement)
     expect(more()).toBe('true')
     await click(r.container.querySelector('[data-testid="services-view-simple"]') as HTMLElement)
+    expect(more()).toBe('false')
   })
 
   it('the MCP server down: Port and Up are dashes, never a zero; Restarts is the count main keeps', async () => {
@@ -253,14 +261,13 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(row(r.container, 'mcp').querySelector('[data-counters]')?.textContent).not.toMatch(/NaN|undefined|\b0s\b/)
   })
 
-  it('the Session helper row is This computer\'s card, not a row of the App section', async () => {
+  it('the Session helper row is This computer\'s card, not a row of its services', async () => {
     const helper = { ...createInitialHealth('helper', 'Session helper', 'helper'), state: 'listening' as ServiceState, heldSessions: 2 }
     mockApi({ capturedAt: 1, services: [helper, { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' as ServiceState }] })
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     expect(row(r.container, 'helper')).toBeNull()
-    const app = r.container.querySelector('section[aria-label="App"]') as HTMLElement
-    expect(app.querySelector('.svc-label-n')?.textContent).toBe('1')
+    expect(r.container.querySelectorAll('[data-testid="services-rows"] .svc-row')).toHaveLength(1)
     const local = r.container.querySelector('[data-helper="this-computer"]') as HTMLElement
     expect(local.querySelector('.svc-st')?.textContent).toBe('healthy')
   })
@@ -368,19 +375,17 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(row(r.container, 'logging').textContent).toContain('Transcripts')
   })
 
-  it('a click on a row opens it, its light on and its counters out; a second click closes it; Enter does the same', async () => {
+  it('a press or Enter on a row opens nothing: it is no button, and it shows nothing it did not', async () => {
     mockApi(mkSnap('listening'))
     const r = await renderPanel({ onClose: () => {} })
     unmount = r.unmount
     const hooks = row(r.container, 'hooks')
-    const more = () => hooks.querySelector('[data-fold="more"]')?.getAttribute('data-open')
-    expect([hooks.getAttribute('aria-current'), hooks.getAttribute('aria-expanded'), more()]).toEqual([null, 'false', 'false'])
+    const shut = () => [hooks.getAttribute('aria-current'), hooks.getAttribute('aria-expanded'), hooks.getAttribute('role'), hooks.getAttribute('tabindex'), hooks.querySelector('[data-fold="more"]')?.getAttribute('data-open')]
+    expect(shut()).toEqual([null, null, 'group', null, 'true'])
     await click(hooks)
-    expect([hooks.getAttribute('aria-current'), hooks.getAttribute('aria-expanded'), more()]).toEqual(['true', 'true', 'true'])
-    await click(hooks)
-    expect(hooks.getAttribute('aria-current')).toBeNull()
     await act(async () => { hooks.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-    expect(hooks.getAttribute('aria-current')).toBe('true')
+    expect(shut()).toEqual([null, null, 'group', null, 'true'])
+    expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 
   it('scrolls inside the window rather than running off it as rows are added', async () => {
@@ -722,14 +727,13 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     vi.clearAllMocks()
   })
 
-  it('the panel stands 8px under its anchor, its sections scroll within 160 to 866, a card\'s chevron focus ring is 1px out and the App head\'s 3px in', () => {
+  it('the panel stands 8px under its anchor, its cards scroll within 160 to 866, and a chevron\'s focus ring (Sentinel\'s) is 1px out', () => {
     const panel = /\.svc-panel \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
     expect(panel).toMatch(/top: calc\(100% \+ 8px\)/)
     expect(panel).toMatch(/--svc-room: max\(160px, min\(866px, calc\(100vh - 103px\)\)\)/)
     // The panel's own height and its room differ by the 54 the head, border and padding take (49 + 54 = 103): they move together.
     expect(Number(/max-height: calc\(100vh - (\d+)px\)/.exec(panel)?.[1]) + 54).toBe(Number(/calc\(100vh - (\d+)px\)\)\)/.exec(panel)?.[1]))
     expect(SERVICES_CSS).toMatch(/\.svc-panel button\.svc-exp:focus-visible \{[^}]*outline-offset: 1px;/)
-    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-label > \.svc-exp:focus-visible \{ outline-offset: -3px; \}/)
   })
 
   it('a state pill wraps its dot and word in .svc-st-in, the word in its own .svc-st-w', async () => {
@@ -820,15 +824,9 @@ describe('the v4 page\'s pixels on the v3 overlay (2.1.3-beta.36)', () => {
     for (const scroller of ['.svc-panel \\{[^}]*overflow: hidden auto', '\\.svc-scroll \\{[^}]*overflow: hidden auto']) expect(SERVICES_CSS).toMatch(new RegExp(scroller))
   })
 
-  it('the app\'s read is a card of its section: the tray\'s own surface and line, radius 9 and highlight, its head at the top', () => {
-    expect(SERVICES_CSS).toMatch(/\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-head \{ margin-top: 0; \}/)
-    const card = /\.svc-panel \.svc-sec > \.svc-fold\[data-fold="usage"\] \.svc-use-g \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
-    expect(card).toMatch(/padding: 3px calc\(var\(--use-in\) - 1px\) 5px;/)
-    expect(card).toMatch(/border-radius: 9px;/)
-    expect(card).toMatch(/border-color: var\(--card-line\);/)
-    expect(card).toMatch(/background: var\(--card-surface\);/)
-    expect(card).toMatch(/box-shadow: inset 0 1px 0 rgba\(255,255,255,\.025\);/)
-    // The tray it sits beside is drawn from the same two.
+  it('a card\'s blocks and its services\' tray are drawn from the same two mixtures, inside the card\'s own surface', () => {
+    const mixes = /color-mix\(in srgb, var\(--text-primary\) 9%, var\(--card-line\)\)[^}]*color-mix\(in srgb, var\(--text-primary\) 4%, var\(--card-surface\)\)/
+    for (const sel of [/\.svc-panel \.svc-use-g \{([^}]*)\}/, /\.svc-panel \.svc-card \.svc-tray \{([^}]*)\}/]) expect(sel.exec(SERVICES_CSS)?.[1] ?? '').toMatch(mixes)
     const tray = /\.svc-panel \.svc-tray \{([^}]*)\}/.exec(SERVICES_CSS)?.[1] ?? ''
     expect(tray).toMatch(/border: 1px solid var\(--card-line\); background-color: var\(--card-surface\)/)
   })

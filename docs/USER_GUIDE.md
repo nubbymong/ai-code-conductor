@@ -519,13 +519,25 @@ Hidden, whatever you chose before.
 
 ### The Services overlay
 
-Click the **Services** pill in the title bar. **Simple** gives each of the
-app's services one row (its state, and **Restart** where it can restart on
-its own) and the session helper on each machine a card: This computer, then
-every machine you added, with its sessions and the CPU and memory its helper
-reports. **Advanced** opens them all, with each helper's last half hour, and
-ends with one line, *This week* (see **Freezes** below). The overlay opens in
-the view you chose last.
+Click the **Services** pill in the title bar. There is one card for each
+machine, with everything that runs there: **This computer** first, then every
+machine you added. **Simple** shows each card's head: its state and, in one
+line, its sessions and the CPU and memory in use there. A service or a machine
+that needs you shows why, and the button that mends it. **Advanced** opens every card:
+on This computer, the **AICC app** (its total, then main, window and GPU), its
+**Helper**, your **Sessions**, and the app's services beside them; on another
+machine, its **Helper** and its **Sessions**. The figures are read once, as the
+page opens (a machine whose link comes back while it is open is read then, and
+**Check now** reads a card again), never in the background; the app's own
+figures are also noted once a minute, in the `[minute]` line. CPU is a share of
+one core, over up to the last minute for the app and 0.4 s for a machine; a
+dash is a figure that could not be read
+(a session on a helper older than 0.4.0 shows a line of dashes until its tab
+restarts, and one with no tab open in this window until you open its tab).
+Sessions stand in the sidebar's order, each with its colour, and a partner
+terminal follows its tab. This computer's card ends with one line, *This week*
+(see **Freezes** below). The overlay opens in the view you chose last. In a
+short window the cards scroll under its head.
 
 What the services do (starts, failures with their reason, restarts, a helper's
 reports gone or back) is written to `app.log`. Each line says what it is about,
@@ -548,30 +560,18 @@ read `since:` on the lines where it steps. Each machine's session helper gets
 one line a minute too, and after a time without a link one line with what the
 helper measured meanwhile.
 
-In **Advanced**, a card's line of figures starts with **Helper**: those are
-its session helper's own. The chevron after **App**, or after a machine's
-name, reads where the CPU and memory go, once, when you press it; the app's
-own are also noted once a minute, in the `[minute]` line. The app's read gives the **AICC app**'s total,
-then main (the main process and its services), window and GPU. A machine's
-gives its **Helper**, then **Sessions**: their total and one line per session,
-named and coloured as in the sidebar. CPU is a share of one core, over up to
-the last minute for the app and 0.4 s for a machine; a dash is a figure that could not be read (a session on a
-helper older than 0.4.0 shows a line of dashes until its tab restarts, and one
-with no tab open in this window until you open its tab). Press
-the chevron again to close it; opening it again reads again. When the window
-is short, the sections scroll under the overlay's head.
-
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine
   that needs you has **Reconnect**. While a tab is open on it, the title bar
   also shows the machine (**Reconnecting**, **Unreachable**, **Disconnected** on This computer, or **Not
   reporting**) and the session, with **Reconnect** when it is unreachable (it
   leaves a tab whose link is up alone); with more than one machine lost, one part says how many (*2 machines*);
-  with no tab open, only its card says so. Services in the title bar says
+  with no tab open, only its card says so. A machine that cannot be reached
+  keeps the figures it last read, under the time they were read. Services in the title bar says
   **Down**, **Degraded** or **Fallback** only after 10 seconds. A session
   helper that keeps tabs for you after the app closes says **Kept** and their
-  names on This computer's card (a count, with the names in its fold, beyond
-  three).
+  names on This computer's card (a count beyond three, with the names listed
+  under Sessions in Advanced).
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page. It also has **Copy report**.
 - **A server that could not start** says why (for example *Port 19333 is in
@@ -600,7 +600,8 @@ is short, the sections scroll under the overlay's head.
   record. When the app was ended during one, the next start says **Not
   responding** with how long and from when (for example *Not responding 9 min
   from 01:54. F: did not answer.*) on the tab you are in, with **Copy
-  report**. On every build, Advanced ends with one line, *This week*: **Times**,
+  report**. On every build, This computer's card in Advanced ends with one
+  line, *This week*: **Times**,
   the freezes of the last seven days, and **Length**, how long they held the
   app, in amber when there was any (both are empty while the files are read,
   and a dash if they could not be). Its **Copy** gives the week by cause (what

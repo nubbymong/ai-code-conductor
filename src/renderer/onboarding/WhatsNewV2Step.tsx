@@ -246,8 +246,9 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Memory, as one tree.', desc: 'The Memory page shows Claude Code\'s memory and rules in one tree: this computer and each machine you added.', needsClaude: true },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged and counted in Services, Advanced; a slow one makes Services say Slow.' },
       // 2.1.3-beta.36 (the release sweep before the cut): the Services usage
-      // read and Sentinel beside Services, worded from the changelog.
-      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage on a press.', desc: 'In Services, Advanced, a chevron reads the app\'s or a machine\'s CPU and memory once, when you press it.' },
+      // read and Sentinel beside Services, worded from the changelog. The usage
+      // line says how beta.43 draws it (#850: one card for each machine).
+      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage by machine.', desc: 'In Services, each machine\'s card shows the CPU and memory in use there, read once as the page opens.' },
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.' },
       // 2.1.3-beta.37 (the release sweep before the cut): the session
       // helper's icon in the notification area, worded from the changelog.

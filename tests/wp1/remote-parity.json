@@ -1719,13 +1719,6 @@
    "why": "The services panel asks the helper which tabs on other machines are held, so only remote tabs and their partner ids are asked."
   },
   {
-   "file": "src/renderer/components/ConductorServicesPanel.tsx",
-   "in": "usageNames",
-   "asks": "s.sessionType !== 'ssh'",
-   "entry": "K12",
-   "why": "The usage names of a machine’s account list only tabs on other machines that are still alive and on that machine."
-  },
-  {
    "file": "src/renderer/components/KeepRunningDialog.tsx",
    "in": "sshKeptIds",
    "asks": "t.sessionType === 'ssh'",
@@ -2186,10 +2179,10 @@
   },
   {
    "file": "src/renderer/components/services/servicesModel.ts",
-   "in": "endedTabsByMachine",
-   "asks": "s.sessionType !== 'ssh'",
+   "in": "startedSshTab",
+   "asks": "s.sessionType === 'ssh'",
    "entry": "K13",
-   "why": "The services model counts ended remote tabs under their machine, since only a tab on a machine belongs to one."
+   "why": "Only a tab on another machine belongs to one: the Services page counts a machine’s ended tabs under it, asks which tabs are open there to keep its last figures while it is away, and names them in its sessions block. This computer’s come from the helper’s own status."
   },
   {
    "file": "src/renderer/components/session/SessionGitHubConfig.tsx",

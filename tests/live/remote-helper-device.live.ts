@@ -742,8 +742,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // helper's own figures and this session's, at helper 0.4.0 or later.
       const usage = await createMachineUsageReader({ links: openHolderLinks }).read(m.did)
       note('session-1-usage', usage)
-      console.log(`SVB machine usage over a real link (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify({ helper: usage.helper, sessions: usage.sessions.map((x) => ({ cpu: x.cpu, mem: x.mem })), unread: usage.unread })}`)
-      expect(usage.unread, 'the helper built for this run gave no usage').toBe(0)
+      console.log(`SVB machine usage over a real link (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify({ helper: usage.helper, sessions: usage.sessions.map((x) => ({ cpu: x.cpu, mem: x.mem })) })}`)
+      // A holder that gave no usage is listed with neither figure.
+      expect(usage.sessions.filter((x) => x.cpu === null && x.mem === null), 'the helper built for this run gave no usage').toEqual([])
       const own = usage.sessions.find((x) => x.session === plan.helper.sid)
       expect(own, 'this session is not in its machine\'s usage').toBeDefined()
       expect(own!.mem, 'no memory read for this session').toBeGreaterThan(0)

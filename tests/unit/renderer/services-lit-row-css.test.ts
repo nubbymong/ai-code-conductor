@@ -40,7 +40,7 @@ describe('the open row is lit', () => {
   it('the lit layer is painted from the frame\'s own lamp colour: the bar, the glow and the outline', () => {
     const bare = stripComments(SERVICES_CSS)
     expect(bare).toMatch(/--svc-lamp:\s*var\(--text-secondary\)/)
-    const layer = bare.match(/:is\(\.svc-row, \.svc-card\)::before \{[\s\S]*?\n\}/)
+    const layer = bare.match(/\.svc-panel \.svc-row::before \{[\s\S]*?\n\}/)
     expect(layer).not.toBeNull()
     const lamp = layer![0].match(/var\(--svc-lamp\)/g) ?? []
     // The 2.5 px bar (twice in its gradient), the glow (twice), the lit outline (twice).

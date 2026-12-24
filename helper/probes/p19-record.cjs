@@ -567,9 +567,13 @@ const cliOf = (prog) => prog.cli || prog.id;
 function extraEnv(ctx, prog, launch) {
   const cli = cliOf(prog);
   if (cli === 'claude') {
+    // A program that signs in with a token (its env) is given no API key, which
+    // Claude Code would use instead.
+    const withKey = launch.seed === 'claude' && !(prog.env || {}).CLAUDE_CODE_OAUTH_TOKEN;
     return {
+      ...(prog.env || {}),
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${ctx.port}`, DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(launch.seed === 'claude' ? { ANTHROPIC_API_KEY: ctx.scenario.apiKey } : {}),
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(withKey ? { ANTHROPIC_API_KEY: ctx.scenario.apiKey } : {}),
     };
   }
   if (cli === 'codex') return { P19_PROBE_KEY: 'p19-probe-placeholder-not-a-key' };
@@ -1221,5 +1225,5 @@ if (require.main === module) {
 // without running it.
 module.exports = {
   ownedProcesses, verdictFor, codeDigests, recordingHeader,
-  compareModes, modesOf, measure, consoleHostCounts, consoleHostVerdict, CONSOLE_HOST_TIMES, modeVerdicts, turnVerdict,
+  compareModes, modesOf, measure, consoleHostCounts, consoleHostVerdict, CONSOLE_HOST_TIMES, modeVerdicts, turnVerdict, extraEnv,
 };

@@ -16,7 +16,9 @@ import {
   navForwardWebview,
   goHomeWebview,
   navigateWebview,
+  sweepLeftoverWebviewProfiles,
 } from '../webview-manager'
+import { readSavedTabIds } from '../session-state'
 import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
 import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
 
@@ -49,6 +51,8 @@ const boundsSchema = z.object({
 })
 
 export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): void {
+  // 2.1.3-beta.43 (FLT43 PR 6): the profiles of tabs that are gone, once, not waited on. It never throws.
+  void sweepLeftoverWebviewProfiles(() => readSavedTabIds())
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {
       urlSchema.parse(url)
