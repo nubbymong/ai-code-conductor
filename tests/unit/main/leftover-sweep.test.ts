@@ -59,7 +59,7 @@ describe('account homes', () => {
     expect(existsSync(join(h.root, 'account-profiles', 'p1', '.claude', TEMP))).toBe(true)
     expect(existsSync(join(h.root, 'account-profiles', 'p1', '.claude', 'projects', 'conversation.jsonl'))).toBe(true)
     expect(existsSync(join(h.root, 'account-profiles', TEMP))).toBe(true)
-    expect(h.logged).toEqual(['[leftovers] removed 3 files and 0 empty folders'])
+    expect(h.logged).toEqual(['[leftovers] removed 3 files'])
   })
 
   // The program can leave the only copy of its new settings there after a write that failed, so it is kept as long as a copy the app
@@ -127,7 +127,7 @@ describe('the skills folder of the resources folder', () => {
     mkdirSync(join(h.root, 'skills'))
     await sweepLeftovers()
     expect(names()).toEqual([])
-    expect(h.logged).toEqual(['[leftovers] removed 0 files and 1 empty folders'])
+    expect(h.logged).toEqual(['[leftovers] removed 0 files and the empty skills folder'])
 
     put('skills', 'mine', 'SKILL.md')
     await sweepLeftovers()
