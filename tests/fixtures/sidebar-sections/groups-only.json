@@ -1,0 +1,79 @@
+{
+  "about": "A section that holds groups only: its groups stay, in its place (before the groups of no section), with their names.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g2"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "gx",
+        "name": "Other"
+      },
+      {
+        "id": "g1",
+        "name": "Api",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Web",
+        "sectionId": "s1"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Platform"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g2"
+      },
+      {
+        "id": "x",
+        "label": "Config x",
+        "groupId": "gx"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Api",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2",
+        "name": "Web",
+        "sectionId": "s1"
+      },
+      {
+        "id": "gx",
+        "name": "Other"
+      }
+    ]
+  }
+}

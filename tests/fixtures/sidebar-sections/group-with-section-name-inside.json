@@ -1,0 +1,81 @@
+{
+  "about": "A group with the section name already in the section: the loose configs join it, after its own.",
+  "input": {
+    "configs": [
+      {
+        "id": "l1",
+        "label": "Config l1",
+        "sectionId": "s1"
+      },
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "l2",
+        "label": "Config l2",
+        "sectionId": "s1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g1"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Data",
+        "sectionId": "s1"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Data"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g1"
+      },
+      {
+        "id": "l1",
+        "label": "Config l1",
+        "sectionId": "s1",
+        "groupId": "g1"
+      },
+      {
+        "id": "l2",
+        "label": "Config l2",
+        "sectionId": "s1",
+        "groupId": "g1"
+      },
+      {
+        "id": "u",
+        "label": "Config u"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Data",
+        "sectionId": "s1"
+      }
+    ]
+  }
+}
