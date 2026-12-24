@@ -435,13 +435,8 @@ describe('Tokenomics asleep (TK1)', () => {
       expect(realmNaming(forks[1]).every((m) => (m as unknown as { dirs: unknown[] }).dirs.length === 0)).toBe(true)
     })
   })
-  // The Services panel reads the worker's row from the supervisor, which is
-  // gone once it sleeps: it is told after the worker is gone (the merge
-  // rebuilds the whole snapshot, so the payload carries nothing), or it would
-  // keep saying "running". The supervisor's own push at its shutdown comes
-  // while it is still the service's, so it does not count here.
-  // TKST43: the one long step of making the store smaller runs once the page
-  // has gone, and answers nothing while it runs.
+  // TKST43: the long steps of making the store smaller (the switch, the VACUUM)
+  // run once the page has gone, and answer nothing while they run.
   describe('the page told to the worker, and a worker that cannot answer', () => {
     const pages = (fork: FakeTkWorkerTransport) => fork.workerMessages.filter((m) => m.type === 'page')
 
@@ -541,6 +536,11 @@ describe('Tokenomics asleep (TK1)', () => {
     })
   })
 
+  // The Services panel reads the worker's row from the supervisor, which is
+  // gone once it sleeps: it is told after the worker is gone (the merge
+  // rebuilds the whole snapshot, so the payload carries nothing), or it would
+  // keep saying "running". The supervisor's own push at its shutdown comes
+  // while it is still the service's, so it does not count here.
   describe('Services is told when the worker lets go', () => {
     /** The service-health pushes made while no worker is held, however many. */
     function watchPushes(): { count: () => number; emit: (channel: string, payload: unknown) => void } {
