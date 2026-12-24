@@ -59,10 +59,8 @@ never asked about.
 
 ### Left
 
-PR 8 is the main session's. Two sentences in Settings still say "Save sessions"
-where the button is "Keep running" (they are pinned by tests and were not part
-of this PR). `closeDialogText.ts` keeps its name though it now holds only the
-rules.
+PR 8 is the main session's. `closeDialogText.ts` keeps its name though it now
+holds only the rules.
 
 ### Surface lines
 
