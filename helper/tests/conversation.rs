@@ -1,11 +1,12 @@
 //! The conversation files of a session (capability `conversation`, helper
 //! 0.7.0; protocol section 15, "The conversation files"), against a real
-//! holder: it is started with `hold --detach --hook-port`, a test connection
-//! stands in for the app and asks `conversation.list` and
-//! `conversation.read`, and the events that name the files come both ways
-//! there are: the hook mode (a started program) and the holder's loopback
-//! port. No answer may hold a path. On every OS the Helper jobs run. The last
-//! test prints what a list and a 1 MiB read take on the runner.
+//! holder: it is started with `hold --detach`, a test connection stands in
+//! for the app and asks `conversation.list` and `conversation.read`, and the
+//! events that name the files come by the hook mode (a started program). The
+//! other way, the holder's loopback port, is proved in `tests/hook_http.rs`,
+//! the one test file that may open a connection. No answer may hold a path. On
+//! every OS the Helper jobs run. The last test prints what a list and a 1 MiB
+//! read take on the runner.
 
 use aicc_helper::client::Client;
 use aicc_helper::frame::{Body, Frame};
@@ -16,8 +17,7 @@ use aicc_helper::pids;
 use aicc_helper::serve::HOLDER_CAPS;
 use aicc_helper::store::Record;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
 const FAKE: &str = env!("CARGO_BIN_EXE_aicc-fake-cli");
 const WAIT: Duration = Duration::from_secs(20);
-/// What an app acks here: the port and the hook events beside the read.
-const APP: [&str; 6] = ["core", "local", "hooks", "inbox", "hook-http", "conversation"];
+/// What an app acks here: the hook events beside the read.
+const APP: [&str; 5] = ["core", "local", "hooks", "inbox", "conversation"];
 /// In the name of every folder these tests make: no answer may hold it.
 const MARK: &str = "aicc-conv-test";
 const MIB: usize = 1024 * 1024;
@@ -303,12 +303,12 @@ fn word_first_line() -> Value {
     Value::obj(vec![("named", Value::strs(&["transcript_path"])), ("firstLine", first)])
 }
 
-/// Start a detached holder with `more` arguments; its record.
+/// Start a detached holder; its record.
 fn hold(store_dir: &Folder, sid: &str) -> Record {
     let base = std::env::temp_dir().join(format!("aicc-conv-detach-{sid}-{}", std::process::id()));
     let (out_path, err_path) = (base.with_extension("out"), base.with_extension("err"));
     let status = Command::new(HELPER)
-        .args(["hold", "--detach", "--store", &store_dir.arg(), "--session", sid, "--away", "60", "--hook-port"])
+        .args(["hold", "--detach", "--store", &store_dir.arg(), "--session", sid, "--away", "60"])
         .stdin(Stdio::null())
         .stdout(fs::File::create(&out_path).expect("a file for stdout"))
         .stderr(fs::File::create(&err_path).expect("a file for stderr"))
@@ -342,12 +342,10 @@ impl Drop for Held {
     }
 }
 
-/// A launched holder, its port asked for before the launch. Dropped in this
-/// order: the connection, the holder, its folders.
+/// A launched holder. Dropped in this order: the connection, the holder, its
+/// folders.
 struct Served {
     app: App,
-    port: u16,
-    token: String,
     sid: String,
     held: Held,
     store: Folder,
@@ -360,15 +358,10 @@ fn served(name: &str, word: Option<Value>) -> Served {
     let sid = format!("conv-{name}-01");
     let held = Held(hold(&store, &sid));
     let mut app = App::connect(&held.0, &APP);
-    let id = app.id();
-    let m = app.call(msg("hook.listen", id, vec![]));
-    assert_eq!(t_of(&m), "hook.listening", "{}", m.to_json());
-    let port = u16::try_from(num(&m, "port").expect("a port")).expect("a port number");
-    let token = m.get("token").and_then(Value::as_str).expect("a token").to_string();
     let request = launch_message(&mut app, &work, word);
     let launched = app.call(request);
     assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());
-    Served { app, port, token, sid, held, store, work }
+    Served { app, sid, held, store, work }
 }
 
 /// A hook event as the CLI writes one.
@@ -393,29 +386,13 @@ fn by_hook(s: &Served, input: &str) {
     assert_eq!(child.wait().expect("wait for the hook mode").code(), Some(0));
 }
 
-/// The event by the holder's loopback port, as the CLI's http hook sends it.
-fn by_port(s: &Served, body: &str) {
-    let mut stream = TcpStream::connect(("127.0.0.1", s.port)).expect("connect to the holder's port");
-    stream.set_read_timeout(Some(WAIT)).expect("a read timeout");
-    let head = format!(
-        "POST /event HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\nX-CCC-Hook-Token: {}\r\nContent-Length: {}\r\n\r\n",
-        s.port,
-        s.token,
-        body.len()
-    );
-    stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body.as_bytes())).expect("send the event");
-    let mut answer = Vec::new();
-    let _ = stream.read_to_end(&mut answer);
-    assert!(String::from_utf8_lossy(&answer).starts_with("HTTP/1.1 200"), "the port did not take it");
-}
-
 /// `count` bytes that differ along the file.
 fn bytes(count: usize, seed: u8) -> Vec<u8> {
     (0..count).map(|i| (i % 251) as u8 ^ seed).collect()
 }
 
 #[test]
-fn the_files_an_event_named_are_listed_and_read_by_both_ways() {
+fn the_files_an_event_named_are_listed_and_read() {
     let _serial = one_at_a_time();
     let mut s = served("named", Some(word_named()));
     assert_eq!(s.app.client.hello.caps.last().map(String::as_str), Some("conversation"), "offered last");
@@ -428,7 +405,7 @@ fn the_files_an_event_named_are_listed_and_read_by_both_ways() {
     let empty = s.app.list();
     assert_eq!((empty.entries.len(), empty.cut), (0, false), "nothing is named before an event");
 
-    by_port(&s, &event("PreToolUse", S, &[("transcript_path", &main)]));
+    by_hook(&s, &event("PreToolUse", S, &[("transcript_path", &main)]));
     let one = s.app.list_of(1);
     assert_eq!(one.shape(), vec![("conversation", 10, Some(S))]);
     assert!(one.gen > empty.gen);
@@ -497,7 +474,7 @@ fn the_folder_of_the_first_line_word() {
         // An agent's own tool event names its own file: an agent's, not the
         // conversation's.
         let own = s.work.put(&format!("{day}/rollout-h-{A}.jsonl"), b"{}\n");
-        by_port(&s, &event("PostToolUse", S, &[("transcript_path", &own), ("agent_id", A)]));
+        by_hook(&s, &event("PostToolUse", S, &[("transcript_path", &own), ("agent_id", A)]));
         let listing = s.app.list_of(if subs { 3 } else { 2 });
         assert!(listing.entries.iter().any(|e| e.size == 3 && e.kind == "agent"), "{:?}", listing.entries);
         assert_eq!(listing.entries.iter().filter(|e| e.kind == "conversation").count(), 1);
@@ -533,6 +510,9 @@ fn a_link_a_pipe_a_device_and_anothers_file_are_never_listed() {
         std::os::unix::fs::symlink(&outside.0, s.work.path("c/main/folder")).expect("a link to a folder");
         std::os::unix::fs::symlink("/dev/null", s.work.path("c/main/null.jsonl")).expect("a link to a device");
         std::os::unix::fs::symlink(&secret, s.work.path("c/named-link.jsonl")).expect("a named link");
+        // The folder beside a named file is a link: it is not walked.
+        std::os::unix::fs::symlink(&outside.0, s.work.path("c/linked")).expect("a link beside");
+        named.push(text(&s.work.path("c/linked.jsonl")));
         named.push(text(&fifo));
         named.push(text(&s.work.path("c/named-link.jsonl")));
         named.push("/dev/null".to_string());
@@ -554,7 +534,9 @@ fn a_link_a_pipe_a_device_and_anothers_file_are_never_listed() {
     #[cfg(windows)]
     {
         junction(&s.work.path("c/main/folder"), &outside.0);
-        junction(&s.work.path("c/named-folder"), &outside.0);
+        // The folder beside a named file is a junction: it is not walked.
+        junction(&s.work.path("c/linked"), &outside.0);
+        named.push(text(&s.work.path("c/linked.jsonl")));
         if std::os::windows::fs::symlink_file(&secret, s.work.path("c/main/link.jsonl")).is_ok() {
             named.push(text(&s.work.path("c/main/link.jsonl")));
         }
@@ -702,7 +684,7 @@ fn without_the_word_nothing_is_noted_and_a_word_that_breaks_a_rule_refuses_the_l
     let mut s = served("noword", None);
     let main = s.work.put("c/main.jsonl", b"m\n");
     by_hook(&s, &event("SessionStart", S, &[("transcript_path", &main)]));
-    by_port(&s, &event("PreToolUse", S, &[("transcript_path", &main)]));
+    by_hook(&s, &event("PreToolUse", S, &[("transcript_path", &main)]));
     assert_eq!(s.app.list().entries.len(), 0);
 
     let store = Folder::new("store-badword");
@@ -790,6 +772,8 @@ fn a_list_and_a_read_of_a_mib_leave_no_thread_behind() {
     let listing = s.app.list_of(201);
     let n = listing.entries[0].n;
     assert_eq!(s.app.read(listing.gen, n, 0, 1).map(|(b, _)| b.len()), Ok(1));
+    // The threads of the reads before are gone by now.
+    std::thread::sleep(Duration::from_millis(500));
     let before = threads(s.held.0.pid);
 
     let started = Instant::now();

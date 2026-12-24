@@ -474,9 +474,9 @@ fn by_first_line(all: &mut Collected, first: &FirstLine, named: &[Named], lines:
     let mut folders: Vec<(&Path, HashSet<&str>)> = Vec::new();
     for n in named {
         let (Some(folder), Some(id)) = (n.path.parent(), n.id.as_deref()) else { continue };
-        match folders.iter_mut().find(|(f, _)| *f == folder) {
-            Some((_, ids)) => {
-                ids.insert(id);
+        match folders.iter().position(|(f, _)| *f == folder) {
+            Some(at) => {
+                folders[at].1.insert(id);
             }
             None => folders.push((folder, HashSet::from([id]))),
         }

@@ -1176,3 +1176,46 @@ fn nothing_the_holder_writes_names_the_token_or_the_address() {
         assert!(!text.contains("127.0.0.1"), "{what} names the address: {text}");
     }
 }
+
+/// What an event on the port names is noted where the holder keeps an event, as
+/// the hook mode's is (capability `conversation`, helper 0.7.0;
+/// `tests/conversation.rs` has the rest).
+#[test]
+fn a_file_an_event_on_the_port_names_is_listed_and_read() {
+    let _one = one_at_a_time();
+    let store = Folder::new("store-named");
+    let work = Folder::new("work-named");
+    let held = Held(hold(&store, "http-named-01", &["--hook-port"], &[]));
+    let mut app = App::connect(&held.0, &["core", "local", "hooks", "inbox", "hook-http", "conversation"]);
+    let (port, token) = listen(&mut app);
+    let word = Value::obj(vec![("named", Value::strs(&["transcript_path"]))]);
+    launch(&mut app, &work, vec![("conversation", word)]);
+
+    let named = work.0.join("named.jsonl");
+    fs::write(&named, b"{}\n").expect("a file");
+    let path = Value::str(&named.to_string_lossy()).to_json();
+    let body = tool_event("PreToolUse", &format!(",\"transcript_path\":{path}"));
+    // The port answers once the event is kept.
+    assert_eq!(send(port, &token, body.as_bytes()), TAKEN);
+
+    let id = app.id();
+    let listing = app.call(msg("conversation.list", id, vec![]));
+    let entry = listing.get("entries").and_then(Value::as_array).and_then(|all| all.first()).unwrap_or_else(|| panic!("no entry: {}", listing.to_json()));
+    assert_eq!((entry.get("kind").and_then(Value::as_str), num(entry, "size")), (Some("conversation"), Some(3)), "{}", listing.to_json());
+    let (gen, n) = (num(&listing, "gen").expect("gen"), num(entry, "n").expect("n"));
+    let id = app.id();
+    let ask = vec![("gen", Value::uint(gen)), ("n", Value::uint(n)), ("from", Value::uint(0)), ("max", Value::uint(100))];
+    app.client.send(msg("conversation.read", id, ask)).expect("ask for the read");
+    let mut got = Vec::new();
+    loop {
+        match app.client.recv(WAIT).expect("a frame").expect("the holder is there") {
+            Frame { channel: 3, body: Body::Raw(bytes) } => got.extend_from_slice(&bytes),
+            Frame { channel: 0, body: Body::Json(v) } if num(&v, "re") == Some(id) => {
+                assert_eq!(t_of(&v), "conversation.chunk", "{}", v.to_json());
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(got, b"{}\n".to_vec());
+}
