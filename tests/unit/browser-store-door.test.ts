@@ -193,6 +193,16 @@ describe('Linux: the kind of key store, kept for each store', () => {
     expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet6', 'claude-web-profile-xyz': 'kwallet5' })
   })
 
+  it('removes a store even where the record cannot be written', async () => {
+    onDisk(ONE)
+    const { door, stands } = await at('v11', 'kwallet5')
+    expect(stands).toBe('open')
+    rmSync(record())
+    mkdirSync(record())
+    await expect(door.removeKeptStore(ONE)).resolves.toBeUndefined()
+    expect(existsSync(folder(ONE))).toBe(false)
+  })
+
   it('takes the kind in use for a store whose folder is gone', async () => {
     onDisk(ONE)
     expect((await at('v11', 'kwallet5')).stands).toBe('open')
