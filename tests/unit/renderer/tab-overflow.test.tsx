@@ -38,6 +38,10 @@ const ROW_W = 400
 
 // ── A laid-out strip ────────────────────────────────────────────────────────
 const scrolled = new WeakMap<Element, number>()
+/** A tab made wider than the rest (its words or a mark grew). */
+const grown = new WeakMap<Element, number>()
+const widthOf = (el: Element) => TAB_W + (grown.get(el) ?? 0)
+const leftOf = (el: Element) => Array.from(el.parentElement?.children ?? []).slice(0, indexOf(el)).reduce((n, t) => n + widthOf(t), 0)
 const saved: Record<string, PropertyDescriptor | undefined> = {}
 const isRow = (el: Element) => el.classList?.contains('tab-row')
 const isTab = (el: Element) => (el as HTMLElement).dataset?.tabKey !== undefined
@@ -46,18 +50,18 @@ const indexOf = (el: Element) => Array.from(el.parentElement?.children ?? []).in
 beforeAll(() => {
   for (const k of ['scrollWidth', 'clientWidth', 'scrollLeft', 'offsetLeft', 'offsetWidth']) saved[k] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, k) ?? Object.getOwnPropertyDescriptor(Element.prototype, k)
   saved.rect = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect')
-  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return isRow(this) ? this.children.length * TAB_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get() { return isRow(this) ? Array.from(this.children).reduce((n: number, t) => n + widthOf(t as Element), 0) : 0 } })
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return isRow(this) ? ROW_W : 0 } })
   Object.defineProperty(HTMLElement.prototype, 'scrollLeft', { configurable: true, get() { return scrolled.get(this) ?? 0 }, set(v: number) { scrolled.set(this, Math.max(0, Math.min(v, (this as HTMLElement).scrollWidth - (this as HTMLElement).clientWidth))) } })
-  Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get() { return isTab(this) ? indexOf(this) * TAB_W : 0 } })
-  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return isTab(this) ? TAB_W : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get() { return isTab(this) ? leftOf(this) : 0 } })
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return isTab(this) ? widthOf(this) : 0 } })
   Object.defineProperty(Element.prototype, 'getBoundingClientRect', {
     configurable: true,
     value(this: Element) {
       if (isRow(this)) return { left: 0, right: ROW_W, top: 0, bottom: 38, width: ROW_W, height: 38, x: 0, y: 0, toJSON() {} }
       if (isTab(this) && this.parentElement) {
-        const left = indexOf(this) * TAB_W - (scrolled.get(this.parentElement) ?? 0)
-        return { left, right: left + TAB_W, top: 7, bottom: 38, width: TAB_W, height: 31, x: left, y: 7, toJSON() {} }
+        const left = leftOf(this) - (scrolled.get(this.parentElement) ?? 0)
+        return { left, right: left + widthOf(this), top: 7, bottom: 38, width: widthOf(this), height: 31, x: left, y: 7, toJSON() {} }
       }
       return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} }
     },
@@ -229,5 +233,52 @@ describe('the tabs that do not fit (mockup v7 .over; review finding 1)', () => {
     expect(CSS).toContain('.tab-over[data-off] { opacity: 0; visibility: hidden; pointer-events: none;')
     expect(CSS).toContain('.tab-over[data-attention="true"] .tab-over-n { color: var(--need-ink); background-color: var(--need-fill); }')
     expect(CSS).toContain('.tab-over:is([data-alert="error"], [data-alert="gaveup"], [data-alert="disconnected"]) .tab-over-n { color: var(--surface-panel); background-color: var(--status-danger); }')
+  })
+})
+
+// 2.1.3-beta.43: a status tick no longer draws the strip, so a tab that grows with the strip not drawn again (its words, or a
+// mark that draws itself) is measured by watching each tab, not only the strip.
+describe('a tab that grows while the strip is not drawn again is measured', () => {
+  const watched = new Map<Element, () => void>()
+  let before: unknown
+  beforeEach(() => {
+    watched.clear()
+    before = (globalThis as any).ResizeObserver
+    ;(globalThis as any).ResizeObserver = class {
+      constructor(private cb: () => void) {}
+      observe(el: Element) { watched.set(el, this.cb) }
+      unobserve(el: Element) { watched.delete(el) }
+      disconnect() { for (const [el, cb] of watched) if (cb === this.cb) watched.delete(el) }
+    }
+  })
+  afterEach(() => { (globalThis as any).ResizeObserver = before })
+
+  const tabEls = () => Array.from(row().children) as HTMLElement[]
+  const nextFrame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))) })
+  /** The tab's size changed: its observer is told, as the browser tells it. */
+  async function grow(el: HTMLElement, by: number): Promise<void> {
+    grown.set(el, by)
+    watched.get(el)?.()
+    await nextFrame()
+  }
+
+  it('counts the tab its growth pushes out of sight', async () => {
+    render(six().slice(0, 2))
+    expect(over().hasAttribute('data-off')).toBe(true)
+    await grow(tabEls()[0], 200)
+    expect(over().hasAttribute('data-off')).toBe(false)
+    expect(container.querySelector('[data-testid="tab-over-count"]')!.textContent).toBe('1')
+  })
+
+  it('watches a tab opened after the strip was mounted, and stops watching one that closed', async () => {
+    render(six().slice(0, 2))
+    render(six().slice(0, 3))
+    await nextFrame()
+    expect(tabEls()).toHaveLength(3)
+    expect(tabEls().every((t) => watched.has(t))).toBe(true)
+    const gone = tabEls()[2]
+    render(six().slice(0, 2))
+    await nextFrame()
+    expect(watched.has(gone)).toBe(false)
   })
 })
