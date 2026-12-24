@@ -160,7 +160,7 @@ export const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice: a right-click on its backdrop is an inert dismiss" },
   'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a config row hands its right-click to its entry row (2)" },
   'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a config row opens its menu at the pointer (2)" },
-  'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a group heading hands its right-click to its menu (5, 48), and its name's to renaming" },
+  'src/renderer/components/sidebar/GroupHead.tsx': { count: 1, what: "a group heading hands its right-click, its name's too, to its menu (5, 48)" },
   'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a Saved group heading hands its right-click to its menu (48)" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { count: 2, what: "the Quick Start heading (4) and its rows (2) open their menu at the pointer" },
   'src/renderer/components/sidebar/LeftRunningSection.tsx': { count: 1, what: "a left-running card opens its menu at the pointer (8)" },

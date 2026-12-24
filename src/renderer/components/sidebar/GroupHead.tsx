@@ -94,7 +94,6 @@ interface GroupHeadProps {
   /** In place of the name while it is renamed. */
   renaming?: React.ReactNode
   onNameDoubleClick?: () => void
-  onNameContextMenu?: (e: React.MouseEvent) => void
   nameTitle?: string
   onContextMenu?: (e: React.MouseEvent) => void
   testId?: string
@@ -123,7 +122,7 @@ function moveStep(e: React.KeyboardEvent): -1 | 1 | null {
 
 export default function GroupHead({
   name, collapsed, onToggle, foldLabel, plain, actions, after, renaming,
-  onNameDoubleClick, onNameContextMenu, nameTitle, onContextMenu, testId, nameTestId, toggleTestId,
+  onNameDoubleClick, nameTitle, onContextMenu, testId, nameTestId, toggleTestId,
   draggable, onDragStart, onDragEnd, onMove,
 }: GroupHeadProps) {
   const acts = plain ? [] : actions ?? []
@@ -165,7 +164,6 @@ export default function GroupHead({
           className="grp-name"
           data-testid={nameTestId}
           onDoubleClick={onNameDoubleClick}
-          onContextMenu={onNameContextMenu}
           title={nameTitle}
         >
           {name}

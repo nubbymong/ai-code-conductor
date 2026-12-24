@@ -37,7 +37,6 @@ export default function GroupHeader({ group, isRenaming, renameValue, renameRef,
       onContextMenu={onContextMenu}
       after={empty ? <span className="q2-count">0</span> : undefined}
       onNameDoubleClick={onStartRename}
-      onNameContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onStartRename() }}
       renaming={isRenaming ? (
         <GroupRenameInput value={renameValue} inputRef={renameRef} onChange={onRenameChange} onFinish={onRenameFinish} onCancel={onRenameCancel} />
       ) : undefined}
