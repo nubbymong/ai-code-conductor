@@ -2,14 +2,15 @@
 // workflow so that no expression is ever spliced into a shell line.
 //
 //   node scripts/ci/update-target.cjs expect --from <version> --releases <file>
-//     The version the installed <version> will take itself to: the newest
-//     published release above it, ordered as the app's own update check orders
-//     them (src/main/github-update.ts: a final release above rc above beta; a
-//     final build is offered only final releases; a draft is never offered; a
-//     release with no Windows installer is skipped). <file> holds the releases
-//     list as `gh api repos/<owner>/<repo>/releases?per_page=100` answers it.
-//     Writes `expect=` and `asset=` to GITHUB_OUTPUT. Fails, saying so, when
-//     nothing newer is published: the app would not update at all.
+//     The version the installed <version> will take itself to, chosen as the
+//     app's own update check chooses it (src/main/github-update.ts): the newest
+//     published release above it that its channel offers (a final release above
+//     rc above beta; a final build is offered only final releases; a draft is
+//     never offered), and then that release's Windows installer. Where it has
+//     none, the app offers nothing, not the release below. <file> holds the
+//     releases list as `gh api repos/<owner>/<repo>/releases?per_page=100`
+//     answers it. Writes `expect=` to GITHUB_OUTPUT. Fails, saying why, when
+//     the app would not update at all.
 //   node scripts/ci/update-target.cjs checksums --version <version> --file <CHECKSUMS.txt>
 //     The pin of <version> in scripts/perf/builds.json against the release's own
 //     CHECKSUMS.txt. Fails on a missing line or another sum.
@@ -20,6 +21,7 @@ const { join, resolve } = require('node:path')
 
 const ROOT = resolve(__dirname, '..', '..')
 const TAG = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)(?:\.(\d+))?)?$/
+const WINDOWS_INSTALLER = /^AI-Code-Conductor-[0-9A-Za-z.-]+\.exe$/
 
 /** A tag as the numbers it is ordered by, or null for a shape the app does not offer. */
 function parseTag(tag) {
@@ -37,7 +39,7 @@ function compareTags(a, b) {
   return 0
 }
 
-/** The release the installed `from` would offer itself: { version, asset }, or null. */
+/** The release the installed `from` would offer itself: { version }. Throws the sentence saying why it would offer none. */
 function newestFor(releases, from) {
   const running = parseTag(from)
   if (!running) throw new Error(`not a version: ${JSON.stringify(from)}`)
@@ -47,11 +49,14 @@ function newestFor(releases, from) {
     if (r?.draft) continue
     const at = parseTag(r?.tag_name)
     if (!at || (finalOnly && at[3] !== Infinity) || compareTags(r.tag_name, from) <= 0) continue
-    const asset = (r.assets ?? []).map((a) => a?.name).find((n) => typeof n === 'string' && /^AI-Code-Conductor-[0-9A-Za-z.-]+\.exe$/.test(n))
-    if (!asset) continue
-    if (!best || compareTags(r.tag_name, best.tag) > 0) best = { tag: r.tag_name, version: r.tag_name.replace(/^v/, ''), asset }
+    if (!best || compareTags(r.tag_name, best.tag_name) > 0) best = r
   }
-  return best ? { version: best.version, asset: best.asset } : null
+  if (!best) throw new Error(`no published release is newer than ${from}: the installed app would not update, so this job cannot start from it`)
+  const version = best.tag_name.replace(/^v/, '')
+  if (!(best.assets ?? []).some((a) => WINDOWS_INSTALLER.test(String(a?.name ?? '')))) {
+    throw new Error(`the newest release, ${version}, has no Windows installer yet, so the app offers nothing`)
+  }
+  return { version }
 }
 
 /** Why `manifest` (a release's CHECKSUMS.txt) does not give `pin` its sum, or null. */
@@ -83,9 +88,7 @@ function main(argv) {
     const from = argOf(argv, '--from')
     const releases = JSON.parse(readFileSync(argOf(argv, '--releases'), 'utf8'))
     if (!Array.isArray(releases)) throw new Error('the releases file does not hold a list')
-    const next = newestFor(releases, from)
-    if (!next) throw new Error(`no published release is newer than ${from}: the installed app would not update, so this job cannot start from it`)
-    output({ expect: next.version, asset: next.asset })
+    output({ expect: newestFor(releases, from).version })
   } else if (what === 'checksums') {
     const version = argOf(argv, '--version')
     const pins = JSON.parse(readFileSync(join(ROOT, 'scripts', 'perf', 'builds.json'), 'utf8')).builds
