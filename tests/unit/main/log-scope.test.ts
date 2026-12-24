@@ -397,6 +397,13 @@ describe('a start that did not start says so at the door', () => {
     saidOnce(id, 'its account was refused (sign-in-needed)')
   })
 
+  it('one of an assistant this version does not have: said so, with no word of the assistant', async () => {
+    const id = newTab()
+    await expect(spawnDoor(id, { cwd: project, configLabel: 'Shop site', provider: 'gemini' })).rejects.toThrow(/does not have gemini/)
+    saidOnce(id, 'its assistant is not in this version')
+    expect(said()[0]).not.toContain('gemini')
+  })
+
   it('one whose failure comes after its wait is said by the wait, and not a second time', async () => {
     const id = newTab()
     let release: () => void = () => {}
