@@ -158,7 +158,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   useEffect(() => {
     alive.current = true
     const api = window.electronAPI
-    api.serviceHealth.get().then((s) => { if (alive.current) setSnap(s) }).catch(() => { /* the snapshot stays as it was */ })
     const unsub = api.serviceHealth.onUpdate((s) => { if (alive.current) setSnap(s) })
     return () => {
       alive.current = false
