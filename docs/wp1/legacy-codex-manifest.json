@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T03:46:16.951Z",
-  "head": "42ed4ffd9380d1165eab79f1fbefb37023ac7f54",
-  "tree": "e1d7133fbafbeb7f12eb91694f9a9956a85064a8",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-24T05:41:34.373Z",
+  "head": "aec7ba4cf357bb0108d669a12fb56db67045e430",
+  "tree": "f6f4ff994257c4a1d97ca14fbb4155701c66b6a0",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6397,
-  "excludedFileCount": 1185,
-  "scannedFileCount": 5212,
+  "trackedFileCount": 6407,
+  "excludedFileCount": 1186,
+  "scannedFileCount": 5221,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1418,
-  "pathDigest": "8194eb32cf8c6c76244ee4a4af4ae69cac17744d7786e854b125ff798e36396d",
+  "pathDigest": "00414f517db557ffef7a3622ce1024cf2438443294d33107cd1db23d72b48c0f",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3169,14 +3169,6 @@
         "P11"
       ],
       "lineCount": 1
-    },
-    {
-      "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "lineCount": 6
     },
     {
       "path": "src/renderer/components/SessionHeader.tsx",
@@ -9150,7 +9142,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/ask-conductor-codex-handoff.test.ts",
@@ -10139,12 +10131,21 @@
       "lineCount": 3
     },
     {
-      "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",
+      "path": "tests/unit/renderer/resume-choice.test.ts",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/renderer/resume-window.test.tsx",
       "predicates": [
         "P05",
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 8
     },
     {
       "path": "tests/unit/renderer/screen-registry.test.ts",
