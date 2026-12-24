@@ -2225,10 +2225,8 @@ the hello proves it: the app connects, and the hello must carry the record's
 exit recorded first is never written over, and each write of `attached` says
 what is true at that moment.
 
-The helper never removes the store's lock file, `<store>/.lock`; from
-2.1.3-beta.19 the app removes it, with the store, at a start with both helper
-settings off when the store holds nothing else (below). It is held with the
-OS's own file lock while a holder checks for a live holder of its session and
+The helper never removes the store's lock file, `<store>/.lock`. It is held
+with the OS's own file lock while a holder checks for a live holder of its session and
 writes its record, while list mode removes a stale record, and while a holder
 removes its own. So of two holders started for one session at the same moment
 one finds the other's record and live endpoint and exits, and list mode never
@@ -2270,16 +2268,9 @@ rule either: a crashed holder's socket there is refused or missing, and both
 are stale. A missing store lists nothing and is not made. An until-ended
 holder's record is listed with its `lifetime`.
 The app uses list mode at start-up, to attach every held terminal again, and
-for the Machines page. From 2.1.3-beta.15 it also runs it once at a start with
-both helper settings off, no running mark and no agent record, when the
-helper's per-user folder holds a version or staging folder: from the install
-folder (a one-shot run, so no copy is made), and every version folder no
-listed record's `helper` names goes, with the staging folders; a listing that
-fails or does not read removes nothing. From 2.1.3-beta.19 that start also runs
-when the per-user folder holds an empty kept folder or a store holding no more
-than its lock, and, when the listing names no holder and no running mark is
-there, it removes those two and then the per-user folder if it is then empty;
-a record, a link or any other entry in either keeps both.
+for the Machines page. From 2.1.3-beta.44 the helper is always on: every
+start copies it, and once it is up removes every other version folder whose
+version no listed or held record's `helper` names.
 
 **Reading one field (from 2.1.3-beta.19).** `aicc-helper field --file <path
 under home> --key <dotted key>` (macOS and Linux; on Windows it prints
@@ -2661,7 +2652,8 @@ of section 8 (R7) is a separate capability that also carries
 holder instead of the hooks gateway. A holder from 2.1.3-beta.8 offers `hooks`
 in its hello. The app acks `["core","local","hooks"]` only on the connections
 of a Claude Code session, or (from 2.1.3-beta.18) a Codex session, it started
-through the holder (the agent sessions' setting, off by default), and only
+through the holder (on this computer, every such session it holds, from
+2.1.3-beta.44), and only
 when the hello offers `hooks`; every other connection acks `["core","local"]`
 and is never sent a hook event. For such a Claude Code session, while the
 hooks gateway is on and listening, the app switches the session's settings
@@ -3009,8 +3001,7 @@ through its holder to the app, so the Conductor tools no longer depend on a
 port of one app run. These are the three messages section 8 names for R8, on
 a holder's own endpoint. A holder from 2.1.3-beta.10 offers `mcp` in its
 hello. From 2.1.3-beta.11 the app acks it and names the relay to a held
-session's CLI, behind the agent sessions' setting ("What the app wires",
-below). The holder only numbers a stream
+session's CLI ("What the app wires", below). The holder only numbers a stream
 and passes its messages on: it reads no message, and runs, opens and writes
 nothing for one. Fixtures: the `mcp` part of `helper/fixtures/local.json`, and
 for kept streams (capability `away`, from 2.1.3-beta.12, the tool half of
@@ -3101,8 +3092,9 @@ protocol change 9) its `away` part.
   acked `away`, which is kept (below); it is not told itself, and no tool
   message follows its last word, as no hook event does. A holder that ends
   tells no one: each relay reads the end of its connection.
-- **What the app wires (2.1.3-beta.11).** With the agent sessions' setting
-  on (it is off by default), each connection of a held agent session acks
+- **What the app wires (2.1.3-beta.11).** Each connection of a held agent
+  session (on this computer, from 2.1.3-beta.44, every one the helper can
+  hold) acks
   `mcp`, and the session's CLI is given the relay as its `conductor` tool
   server: the helper copy's path, then `mcp --store <folder> --session
   <sid>`. A Claude Code session's per-session MCP config file is switched to

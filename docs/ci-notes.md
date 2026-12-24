@@ -739,8 +739,8 @@ loss can be read against what the runner's own chain was.
 
 The Rust session helper (helper/; ADR-029, ADR-030). The installers carry
 its release build (release.yml builds it, and so do the release/* packaging
-steps above), and the app runs plain terminals through it only when the
-setting is on. This job is NOT a required check and nothing waits on it.
+steps above), and the app runs every terminal on this computer through it
+(from 2.1.3-beta.44; it is no longer a setting). This job is NOT a required check and nothing waits on it.
 It builds and tests the helper on the three OSes it runs on, and uploads
 the Windows build. On Windows it also fails if the release build imports a
 C runtime DLL (scripts/check-pe-imports.mjs). From 2.1.3-beta.30 (plan
