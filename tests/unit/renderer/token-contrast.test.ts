@@ -1202,3 +1202,17 @@ describe('contrast, P3.16a (U4): an attention card and tab stay readable under t
     expect(Math.min(worst('dark'), worst('light'))).toBeLessThan(MIN)
   })
 })
+
+// 2.1.3-beta.43 (FLT43 PR 7): a selection must be told apart from the terminal (3:1, a shape) and its text read on it (4.5:1).
+describe('contrast — selected text in a terminal', () => {
+  const COLOURS = [['dark', 0, '#386ca9'], ['light', 1, '#4f88c5']] as const
+
+  it.each(COLOURS)('%s: --terminal-selection stands 3:1 from the terminal and its text reads 4.5:1 on it', (_theme, at, colour) => {
+    const selection = token('terminal-selection', at)
+    expect(selection.toLowerCase()).toBe(colour)
+    const shape = contrast(selection, token('surface-stage', at))
+    expect(shape, `${selection} against the terminal = ${shape.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
+    const text = contrast(token('terminal-foreground', at), selection)
+    expect(text, `text on ${selection} = ${text.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+  })
+})
