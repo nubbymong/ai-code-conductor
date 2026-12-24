@@ -322,7 +322,7 @@ On a Mac or a Windows machine, in a Claude Code tab on an account you added, Cla
 
 Going back to an earlier version: 2.1.3-beta.42 keeps the list of your accounts in a newer form. Once it has saved that list, an earlier version says The account list is not available right now, and starts no session on your Codex accounts; your Claude Code accounts still work. Nothing is lost: update the app again and they are back.
 
-When your shell file has Node.js, Claude Code or Codex only as a function (a lazy nvm loader) or an alias, it is still not found on a Mac or Linux. Workaround: load nvm fully, or put the program's folder on your PATH. Without Node.js the app still starts sessions, but without the resume list or a Claude Code session's status line (see Node.js under Troubleshooting basics).
+When your shell file has Node.js, Claude Code or Codex only as a function (a lazy nvm loader) or an alias, it is still not found on a Mac or Linux, except that a Claude Code session's resume list does find a function named node. Workaround: load nvm fully, or put the program's folder on your PATH. Without Node.js the app still starts sessions, but without the resume list or a Claude Code session's status line (see Node.js under Troubleshooting basics).
 
 On a Mac or Linux, pressing Ctrl+C in an install tab can leave that tab at a shell prompt, so the app does not check again by itself. Workaround: press Check again, or type exit in the tab. On the first setup screen, Stop it and continue does the same once Claude Code is found.
 
