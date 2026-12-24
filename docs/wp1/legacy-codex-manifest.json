@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T11:49:38.491Z",
-  "head": "9eeb043e4fa80c60c5be354d3c385adeb35739e3",
-  "tree": "d83a458f09cc76a4c320b95a5d33c076cb9df27a",
+  "generatedAt": "2026-12-24T12:17:57.827Z",
+  "head": "f20511e4b6dd2e89998d737eea67f5b32758036d",
+  "tree": "ee03b80bc02f964b979ee50adb1ecea27a036daa",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6442,
-  "excludedFileCount": 1194,
-  "scannedFileCount": 5248,
+  "trackedFileCount": 6448,
+  "excludedFileCount": 1195,
+  "scannedFileCount": 5253,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1428,
-  "pathDigest": "857c1e3731a4b3ac62d71b497d6bf06b0e8fef97fcae9a5b1573a0e0f91d8105",
+  "matchedPathCount": 1429,
+  "pathDigest": "062a3a92e10971f3f24f9c7f6c97dbcad2274278c7d30aa3ac32a34893127ccc",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -7491,7 +7491,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 54
+      "lineCount": 56
     },
     {
       "path": "tests/unit/main/session-helper-codex-hooks.test.ts",
@@ -7528,7 +7528,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 110
+      "lineCount": 116
     },
     {
       "path": "tests/unit/main/session-helper-not-held-line.test.ts",
@@ -7974,6 +7974,14 @@
     {
       "path": "tests/unit/providers/claude-cli-auth-runner.test.ts",
       "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/providers/claude-tool-post.test.ts",
+      "predicates": [
+        "P07",
         "P13"
       ],
       "lineCount": 4
