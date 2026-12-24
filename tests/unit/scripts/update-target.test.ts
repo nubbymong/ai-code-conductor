@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { createRequire } from 'module'
+import { execFileSync } from 'child_process'
 
 type Release = { tag_name: string; draft: boolean; assets: Array<{ name: string }> }
 const { checksumProblem, compareTags, newestFor, parseTag } = createRequire(__filename)('../../../scripts/ci/update-target.cjs') as {
@@ -29,6 +30,14 @@ describe('which release the installed app takes itself to', () => {
     for (let i = 1; i < order.length; i++) expect(compareTags(order[i], order[i - 1]), `${order[i]} above ${order[i - 1]}`).toBe(1)
     expect(compareTags('v2.1.3', 'v2.1.3')).toBe(0)
     expect(parseTag('v2.1.3-dev')).toBeNull()
+  })
+
+  it('answers the order as one bare number, colours on or off (the spec reads it from the test runner, which turns them on)', () => {
+    const script = resolve(__dirname, '../../../scripts/ci/update-target.cjs')
+    const order = (a: string, b: string): string => execFileSync(process.execPath, [script, 'order', '--a', a, '--b', b], { encoding: 'utf8', env: { ...process.env, FORCE_COLOR: '1' } })
+    expect(order('2.1.3-beta.42', '2.1.3-beta.41')).toBe('1\n')
+    expect(order('2.1.3-beta.42', '2.1.3-beta.43')).toBe('-1\n')
+    expect(order('v2.1.3', '2.1.3')).toBe('0\n')
   })
 
   it('is the newest one above it, never a draft, and says so when nothing is newer', () => {
