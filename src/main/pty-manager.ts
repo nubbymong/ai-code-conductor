@@ -1505,9 +1505,7 @@ function spawnPtyResolved(
   // deterministic resume-bind at the registerRun site below can see it). Null
   // unless the Claude branch resolved an exact-resume launch.
   let resumeUuidForBind: string | null = null
-  // Whether anything the run was given can report a move to another conversation (the run's own answer, from what
-  // was written for it): the resume-bind below is all main ever hears of a run that cannot.
-  let reportsMoves = false
+  let reportsMoves = false // the run's own answer: can anything it was given report a move? (transcript-binder.ts)
   let resolvedProfileId: string | undefined = undefined
   // A sign-in tab on this computer whose Claude Code line was built (the
   // shell-only branch below): the provider it
@@ -2040,7 +2038,6 @@ function spawnPtyResolved(
       // FIX 4: the effective launch cwd (the resume override when active), the
       // folder the conversation runs in.
       const binder = getTranscriptBinder()
-      // A run with nothing to report a move keeps no conversation it was only started on (transcript-binder.ts).
       takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, logSup ? effectiveLaunchCwd : null, Date.now(), reportsMoves), () => endBinderRun(sessionId))
       // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
       // know the conversation's uuid + the real launch cwd, so we can bind that
