@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T12:46:27.019Z",
-  "head": "4443a86d94eddc3fcfd5571492696a9937270f37",
-  "tree": "a29eb109ab553b987325d9e1959e6dd1a3686928",
+  "generatedAt": "2026-12-24T14:00:53.282Z",
+  "head": "e6d7a418c25dfbea249d1e64bc9c3ff3c1b24ce4",
+  "tree": "10c01c6b705c6b74e7c3d79243215b7423d0b111",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -5511,7 +5511,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 481,
+      "lineCount": 483,
       "truncated": true
     },
     {
@@ -7387,7 +7387,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 15
     },
     {
       "path": "tests/unit/main/pty-transcripts-off-restore.test.ts",
