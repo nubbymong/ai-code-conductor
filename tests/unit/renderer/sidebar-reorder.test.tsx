@@ -889,11 +889,13 @@ describe('a group with no config in Saved', () => {
 
   it('its heading has a menu: Start all off, Rename and Delete; Delete leaves the configs', async () => {
     render()
+    // On the name, which fills most of the heading: the right-click is the menu's there too, never a rename of its own.
     const openMenu = async () => {
-      await act(async () => { block('e').querySelector('.grp-head')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
+      await act(async () => { inBlock('e', 'group-header-name').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
       await settled()
     }
     await openMenu()
+    expect(block('e').querySelector('.grp-edit')).toBeNull()
     expect(menuItem('head-menu-start-all')!.getAttribute('aria-disabled')).toBe('true')
     await press(menuItem('head-menu-rename'))
     await settled()

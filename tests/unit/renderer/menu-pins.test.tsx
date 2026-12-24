@@ -956,7 +956,7 @@ const PINS: Pin[] = [
       state,
       open: async () => {
         await sidebar({ configs: state === 'a group with none' ? [] : [sideCfg('a', { groupId: 'g1' })], groups: [GROUPS[0]] })
-        await rightClick(one('[data-testid="group-header-name"]')?.closest('.grp-head'))
+        await rightClick(one('[data-testid="group-header-name"]'))
         return menuAround(byTest('head-menu-start-all'))
       },
       read: menuLines,
