@@ -9,6 +9,9 @@
 //     never offered), and then that release's Windows installer, under any name
 //     the app takes (INSTALLER_PREFIXES, read from its updater), the newest name
 //     first. Where it has none, the app offers nothing, not the release below.
+//     The names are this tree's, not those of the installed <version>: 2.1.2
+//     does not take the AI-Dev-Conductor- name, so for a release that has only
+//     that one this script names an installer 2.1.2 would not offer itself.
 //     <file> holds the releases list as `gh api
 //     repos/<owner>/<repo>/releases?per_page=100` answers it. Writes `expect=`
 //     and `installer=` (that file's name) to GITHUB_OUTPUT. Fails, saying why,
