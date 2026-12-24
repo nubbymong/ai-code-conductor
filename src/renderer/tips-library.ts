@@ -1170,6 +1170,23 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.new-conversation-each-time',
+    map: 'sidebar.lists',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 24,
+    requires: ['sessions.create-config'],
+    variants: {
+      primary: {
+        shortText: 'Start a config on a new conversation each time',
+        title: 'New conversation each time',
+        body: 'For work that should not carry on from last time, turn on **New conversation each time** in the config\'s **Session behaviour** group. Every start of its sessions then begins a new conversation: a start, a **Restart**, and a session brought back when the app opens, for Claude Code and Codex alike.\n\nThe earlier conversations are not deleted. A **Switch account** keeps the one you are on, **Pick a conversation** in the Restart warning still lists them where it is offered, and you can resume one from the **Transcripts** page. A session the app only attaches to again goes on as it was.',
+        focusHint: 'Edit config -- More, Session behaviour, New conversation each time',
+      },
+    },
+  },
+
+  {
     id: 'tip.select-launch',
     category: 'sessions',
     complexity: 'simple',
@@ -1359,7 +1376,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick up an earlier Codex conversation',
         title: 'Restart a Codex Session',
-        body: '**Restart** in a Codex session\'s status line carries on with the same conversation, or starts a new one if the session had none yet. Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one.\n\nOn another machine (a preview), **Pick a conversation** opens Codex\'s own list there instead, whether or not its machine keeps the session: Restart ends the one kept there first. A Claude Code session on a machine has the same choice.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
+        body: '**Restart** in a Codex session\'s status line, or in its card\'s right-click menu, carries on with the same conversation. It starts a new one if the session had none yet, or if its config has **New conversation each time**. Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one.\n\nOn another machine (a preview), **Pick a conversation** opens Codex\'s own list there instead, whether or not its machine keeps the session: Restart ends the one kept there first. A Claude Code session on a machine has the same choice.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
         focusHint: 'Codex session status line -- Restart, then Pick a conversation in its warning',
       },
     },
@@ -1952,7 +1969,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Apply a CLI update, here or on another machine',
         title: 'Restart to Update',
-        body: '**Restart**, at the right of every session\'s status line, ends Claude Code or Codex where it runs and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept. When an update is waiting it says so beside it, and installs it first, where the session runs: on this computer, or on its machine through the session helper (a preview).\n\nEvery press opens a short warning first. **Tell session** asks a busy session to wrap up; nothing restarts until you press **Restart**.\n\nA tab whose machine keeps its session also has **Reconnect**, which attaches to that session again, as it runs. If the link to that machine drops, the app goes on trying it by itself and the tab says where it waits (**Reconnecting**, **Unreachable** or **Needs Check**): **Reconnect** attaches it again and never starts a program, and Restart is for a session that ended (the tab says **Ended**).',
+        body: '**Restart**, at the right of every session\'s status line, ends Claude Code or Codex where it runs and starts it again on the same conversation (a new one if its config has **New conversation each time**), with the tab\'s account, folder and partner terminal kept. A session card\'s right-click menu has the same **Restart**. When an update is waiting it says so beside it, and installs it first, where the session runs: on this computer, or on its machine through the session helper (a preview).\n\nEvery press opens a short warning first. **Tell session** asks a busy session to wrap up; nothing restarts until you press **Restart**.\n\nA tab whose machine keeps its session also has **Reconnect**, which attaches to that session again, as it runs. If the link to that machine drops, the app goes on trying it by itself and the tab says where it waits (**Reconnecting**, **Unreachable** or **Needs Check**): **Reconnect** attaches it again and never starts a program, and Restart is for a session that ended (the tab says **Ended**).',
         focusHint: 'Any session -- Restart, at the right of its status line',
       },
     },
