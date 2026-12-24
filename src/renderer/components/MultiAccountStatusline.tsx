@@ -1014,11 +1014,12 @@ function pillClock(identity: LiveIdentity, now: number): string {
   return parts.join('|')
 }
 
-/** A pill is drawn again when what it shows changes: its identity by value (the footer builds a new object each time), the
- *  other settings it draws by, or what the clock changes in it. One account's tick draws no other account's pill. */
+/** A pill is drawn again when what it shows changes. Every prop is compared as it is, so a new one is covered without being
+ *  named, but two: `identity`, which the footer builds anew each time, is compared by value, and `now` by what it changes in
+ *  the pill. One account's tick draws no other account's pill. */
 export function samePill(a: Parameters<typeof IdentityPill>[0], b: Parameters<typeof IdentityPill>[0]): boolean {
-  return a.hidden === b.hidden && a.theme === b.theme && a.compact === b.compact && a.showPending === b.showPending
-    && a.minimal === b.minimal && a.snapshot === b.snapshot && a.pillRef === b.pillRef
+  const props = Object.keys({ ...a, ...b }) as (keyof typeof a)[]
+  return props.every((k) => k === 'identity' || k === 'now' || a[k] === b[k])
     && sameStatusValue(a.identity, b.identity) && pillClock(a.identity, a.now) === pillClock(b.identity, b.now)
 }
 const Pill = React.memo(IdentityPill, samePill)
