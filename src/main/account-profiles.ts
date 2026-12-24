@@ -119,9 +119,9 @@ const CRED_DIR_MODE = 0o700
  * write into it. Every writer that goes through here gets that; the error
  * goes on to the caller unchanged.
  */
-export function atomicWriteSecure(file: string, data: string | Uint8Array, mode?: number): void {
+export function atomicWriteSecure(file: string, data: string | Uint8Array, mode?: number, stillWanted?: () => boolean): boolean {
   try {
-    atomicWriteFileSync(file, data, mode != null ? { mode } : undefined)
+    return atomicWriteFileSync(file, data, { ...(mode != null ? { mode } : {}), ...(stillWanted ? { stillWanted } : {}) })
   } catch (e) {
     forgetHardenedDir(path.dirname(file))
     throw e
@@ -2060,10 +2060,25 @@ function writeCredentialFile(file: string, data: string, opts?: { holdsNoCredent
 /** A profile home's `.claude.json` (the CLI's identity file, which can carry a
  *  token), owner-only on POSIX and, on Windows, only into a home checked
  *  owner-only in this run (as writeCredentialFile). */
-function writeProfileHomeIdentity(home: string, data: string | Uint8Array): void {
+function writeProfileHomeIdentity(home: string, data: string | Uint8Array, stillWanted?: () => boolean): boolean {
   mkdirSecure(home)
   guardCredentialFolder(home)
-  atomicWriteSecure(path.join(home, '.claude.json'), data, IS_POSIX ? CRED_FILE_MODE : undefined)
+  return atomicWriteSecure(path.join(home, '.claude.json'), data, IS_POSIX ? CRED_FILE_MODE : undefined, stillWanted)
+}
+
+/** An account's own settings file here (`<home>/.claude.json`), as text; null when it has none. Throws when it cannot be read. */
+export function readProfileSettingsText(id: string): string | null {
+  try {
+    return fs.readFileSync(path.join(getProfileConfigDir(id), '.claude.json'), 'utf8')
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw e
+  }
+}
+
+/** Writes that file as this module writes it (owner only, whole, then renamed), and only while it still holds `was`. False: it changed, and nothing was written. */
+export function writeProfileSettingsText(id: string, text: string, was: string | null): boolean {
+  return writeProfileHomeIdentity(getProfileConfigDir(id), text, () => readProfileSettingsText(id) === was)
 }
 
 // ── Owner-only sign-in folders (Windows) ────────────────────────────────────

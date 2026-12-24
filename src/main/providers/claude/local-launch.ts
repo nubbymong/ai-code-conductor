@@ -25,6 +25,7 @@ import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, Loca
 import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
 import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from '../../claude-direct-launch'
 import { CLAUDE_SETTINGS, claudeAuthorityEnvVariables } from './managed-launch'
+import { carryServersAtStart } from './carried-servers'
 import { getPrimaryProfileId } from '../../account-profiles'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
@@ -234,6 +235,9 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // The opening text, written for the Claude Code this launch starts: the shell's environment was built before it was looked up.
   const openingText = options?.isAsk === true || options?.startFrom === true ? options.askPrompt : undefined
   if (openingText && finalSpawnEnv.CCC_ASK_PROMPT !== undefined) finalSpawnEnv.CCC_ASK_PROMPT = askPromptEnvValue(openingText, os.platform() === 'win32', cmd)
+
+  // Switch account: the MCP servers the new account does not have go with it, before its Claude Code reads them (carried-servers.ts).
+  if (resolvedProfileId) carryServersAtStart(sessionId, provider.id, resolvedProfileId, claudeCwd, logInfo)
 
   const startClaudePty = (file: string, args: string | string[], env: Record<string, string>): pty.IPty => {
     claudeLaunchedAt = Date.now()
