@@ -18,7 +18,7 @@ Transcripts off:
 | ipc/logs2-handlers.ts, Rename | which transcript takes the name file | a Transcripts write: asks the log service, so none is written |
 | providers/claude/local-launch.ts `discoveryOn` | are Transcripts on | removed: a target main captured itself came from the binder |
 | pty-manager.ts `managedLaunchGateDirs` | the same | removed |
-| pty-manager.ts, the run's registration | records the run | every local run of a recorded conversation; the search for a transcript stays for an indexed run |
+| pty-manager.ts, the run's registration | records the run | every local run of a recorded conversation, with whether anything the run was given can report a move; the search for a transcript stays for an indexed run |
 
 ### A restored tab with Transcripts off
 
@@ -37,12 +37,25 @@ Transcripts off.
 
 With Transcripts off, a Restart or Switch account now carries the conversation
 main knows, one conversation stays with one tab, and the resume list labels it.
-With the Hooks Gateway off, a tab started on a conversation comes back on it, as
-it does with Transcripts on.
 
-**Still so, with Transcripts on or off.** With the Hooks Gateway off, a tab that
-moved with /clear or /resume and was closed before its status line reported the
-move can come back on the conversation it was on before.
+**A conversation a tab was only started on.** It is saved as the tab's only
+while something that can report a move is on for that run: the Hooks Gateway's
+hooks or the app's status line, read from what was written for the run (a
+session an update kept running: its holder's hooks while the gateway is on, or
+the status line it was launched with). With neither, the tab is saved with no
+conversation and its next start, or a Restart, shows the resume list; a report
+that does come counts. The same with Transcripts on and off. So with the Hooks
+Gateway off and the status line on, a tab started on a conversation comes back
+on it. Renaming such a tab still writes its name beside that conversation.
+
+**Still so, with Transcripts on or off.**
+- Hooks Gateway off, status line on: a tab moved with /clear or /resume and
+  closed before its next status line comes back on the conversation it was on
+  before.
+- Hooks Gateway off and status line off: a tab comes back on the resume list,
+  not on its conversation.
+- A Hooks Gateway switched off while a session with no status line runs is not
+  counted until that tab's next start.
 
 ### The Watchdog and your own words
 
@@ -73,10 +86,11 @@ is now that message's own text; the rows got the result marker the real one has.
 **Codex** reads only its own error cells at column 0, so a message of yours is
 not read there. Nothing changed for it.
 
-**Not covered.** With a screen reader, a notice quoted in a sent message can
-still be read: those rows are flush left with nothing to mark where the message
-ends. The screen reader's screen was recorded from Claude Code's own screen reader
-mode, not under a running screen reader.
+**Not covered.** With a screen reader, a notice quoted in a sent message, or in
+the draft on the input row, can still be read: those rows are flush left with
+nothing to mark where your words end. While a draft is there the send gate holds
+the typing. The screen reader's screen was recorded from Claude Code's own screen
+reader mode, not under a running screen reader.
 
 ### Two left-overs
 
@@ -91,12 +105,20 @@ with 50 folders of 32 files of 16 KiB: the call returns in under 1 ms (the
 window does not wait), 1.3 to 2.8 ms with nothing to remove, 720 to 845 ms in
 the background to remove all 50.
 
+The browser folders belong to the install, the saved list to the resources
+folder: after that folder is changed, the next start removes the folders of the
+tabs saved in the old one, and going back to it finds those tabs signed out in
+their browser pane. The app keeps no record of the folder of the last start.
+
 A terminal-only tab that the session helper still holds but that is not in the
 saved list (after "Don't open") comes back without its browser pane's cookies if
 attached again.
 
-**A worker's post after quit.** The transcript and tokenomics workers posted to
-a main process that might have gone, and threw. Both post through `quietPost`.
+**A post after quit.** The transcript and tokenomics workers and the Hooks
+Gateway's process posted to a main process that might have gone, and threw. All
+three post through `quietPost`; they are the app's only utility processes (its
+worker threads end with the main process, and a post on a closed thread port
+does nothing).
 
 ### ADR-009 and what is left
 
@@ -113,12 +135,16 @@ colour and the written surfaces.
   come back to the resume picker..."), reword to: "With the HTTP Hooks Gateway
   switched off, a Claude Code tab that moved to another conversation with /clear
   or /resume, and was closed before its status line reported the move, can come
-  back on the conversation it was on before. Pick the conversation with
-  /resume."
+  back on the conversation it was on before. With the status line switched off
+  too, a tab opens on the resume list instead of its conversation. Pick the
+  conversation with /resume."
 - `app-knowledge.ts`, reopening after a crash: drop "This needs Indexing on,
   which is the default; with it off a tab reopens as before."
 - Changelog: "With Transcripts off, a restored tab now comes back on its own
   conversation."
+- Changelog: "With the Hooks Gateway and the status line both off, a restored
+  Claude Code tab opens the resume list rather than a conversation you may have
+  left."
 - Changelog: "The Watchdog no longer takes an error or a limit notice in your
   own message or draft for the real thing."
 - Changelog: "Browser data left behind by closed tabs is removed when the app
