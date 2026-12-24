@@ -11,7 +11,7 @@
  * Where a chevron stands, a still fade lies under it over that edge, and takes no pointer events.
  *
  * Pictures of the left panel at the top, the middle and the end of Running, and at the top and in the middle of Saved, in
- * dark and light,
+ * dark and light, one of Saved with a group just made and nothing in it,
  * and list-edges-readings.json go to LIST_EDGES_OUT (default test-results/list-edges). ci.yml keeps them as an artifact of
  * the run, on Windows, macOS and Linux.
  */
@@ -269,5 +269,23 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
       }
     }
     await page().evaluate((t) => { document.documentElement.dataset.theme = t }, was)
+  })
+
+  // With sections gone this is the way to make a group: it is on the screen as soon as it has a name, with nothing in it.
+  test('New, Group: the group is drawn with nothing in it, its count 0 and Start all off, whole and under no chevron', async () => {
+    await page().getByTestId('new-button').click()
+    await page().getByTestId('new-menu-group').click()
+    await page().getByTestId('new-group-name').fill('Later')
+    await page().getByTestId('new-group-ok').click()
+    const block = saved().locator('[data-group-id]')
+    await expect(block).toHaveCount(1)
+    await expect(block.locator('.q2-count')).toHaveText('0')
+    await expect(block.getByTestId('group-header-start-all')).toBeDisabled()
+    await expect.poll(async () => {
+      const p = await place(saved(), '[data-group-id]')
+      return { cut: p.cut, under: p.under }
+    }).toEqual({ cut: false, under: false })
+    await page().mouse.move(900, 400)
+    await side().screenshot({ path: path.join(OUT, 'saved-empty-group.png'), animations: 'disabled' })
   })
 })
