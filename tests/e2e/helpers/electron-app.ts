@@ -328,8 +328,6 @@ export async function launchIsolatedApp(opts?: {
    *  for the study of the press that is not answered
    *  (escape-stall-stress.spec.ts) alone. No other start presses a key (#840). */
   pressEscape?: boolean
-  /** The built main script to start, when it is not this checkout's own (start-measure.spec.ts starts an earlier build too). */
-  appPath?: string
 }): Promise<IsolatedApp> {
   sweepStaleTempDirs()
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-'))
@@ -348,7 +346,7 @@ export async function launchIsolatedApp(opts?: {
   try {
     reach('launch')
     app = await electron.launch({
-      args: [...(opts?.electronArgs ?? []), opts?.appPath ?? APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
+      args: [...(opts?.electronArgs ?? []), APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
       // P3.16 (M7): a home of its own inside dataDir, so a session's files under
       // the home never land in the runner's real one (isolated-env.ts). Written
       // in the call itself, where tests/unit/e2e-isolated-env.test.ts reads it.
