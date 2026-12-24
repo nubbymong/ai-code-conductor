@@ -3,25 +3,47 @@
 // shell answered (the hook command there is `node '<script>'`, hooks.ts
 // codexHookCommand). The session's launch is built on codexOperationBaseEnv
 // (auth-operations prepareLaunch, deps.baseEnv).
-// No login shell is started here: child_process is replaced.
+// The PATH comes from the login shell every assistant asks (login-shell.ts
+// loginShellPathFor). No login shell is started here: child_process is replaced.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 
-const OPEN = '__CCC_CODEX_PATH_BEGIN__'
-const CLOSE = '__CCC_CODEX_PATH_END__'
+const OPEN = '__CCC_LOGIN_PATH_BEGIN__'
+const CLOSE = '__CCC_LOGIN_PATH_END__'
 let shellAnswer: { err: Error | null; stdout: string } = { err: new Error('no login shell'), stdout: '' }
+/** What an interactive question prints, when it differs from the plain one. */
+let interactiveAnswer: string | null = null
+/** What a sh-family login shell prints for the question about codex. */
+const marked = (found: string, pathValue: string): string => `${OPEN}${found}__CCC_LOGIN_PATH_NEXT__${pathValue}${CLOSE}`
 const started: string[] = []
-vi.mock('node:child_process', () => ({
-  execFile: (file: string, _args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
+const asked: string[][] = []
+const childProcess = () => ({
+  execFile: (file: string, args: string[], _opts: unknown, cb: (err: Error | null, stdout: string) => void) => {
     started.push(file)
+    asked.push(args)
     cb(shellAnswer.err, shellAnswer.stdout)
   },
-}))
+  // An interactive question, in a session of its own.
+  spawn: (file: string, args: string[]) => {
+    started.push(file)
+    asked.push(args)
+    const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+    const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+    const printed = interactiveAnswer ?? shellAnswer.stdout
+    queueMicrotask(() => { if (printed) stdout.emit('data', printed); child.emit('exit'); child.emit('close') })
+    return child
+  },
+})
+vi.mock('child_process', () => childProcess())
+vi.mock('node:child_process', () => childProcess())
 
 const { codexOperationBaseEnv } = await import('../../../../src/main/providers/codex/process-env')
 
 beforeEach(() => {
   started.length = 0
+  asked.length = 0
   shellAnswer = { err: new Error('no login shell'), stdout: '' }
+  interactiveAnswer = null
 })
 
 describe('the launch environment\'s PATH on macOS and Linux (P3.10 round 3b)', () => {
@@ -34,15 +56,41 @@ describe('the launch environment\'s PATH on macOS and Linux (P3.10 round 3b)', (
     expect(started).toEqual(['/bin/zsh', '/bin/zsh'])
   })
 
+  // Mutation to prove this can fail: ask `-l -c` of every shell, as this
+  // package once did itself.
+  it('a fish user\'s PATH is the one an interactive fish builds', async () => {
+    shellAnswer = { err: null, stdout: `${OPEN}/home/u/.local/share/nvm/v20.11.0/bin:/usr/bin${CLOSE}` }
+    const env = await codexOperationBaseEnv({ PATH: '/usr/bin', HOME: '/home/u', SHELL: '/usr/bin/fish' }, 'linux')
+    expect(env.PATH).toBe('/home/u/.local/share/nvm/v20.11.0/bin:/usr/bin')
+    expect(asked.map((a) => a.slice(0, -1))).toEqual([['-l', '-i', '-c']])
+  })
+
   it('an inherited PATH with no absolute entry is dropped, not kept', async () => {
     const env = await codexOperationBaseEnv({ PATH: '.:bin::', HOME: '/home/u', SHELL: '/bin/bash' }, 'linux')
     expect('PATH' in env).toBe(false)
   })
 
   it('the login shell\'s PATH, when it answers, keeps only its absolute entries (as before)', async () => {
-    shellAnswer = { err: null, stdout: `banner\n${OPEN}/opt/homebrew/bin:.::/usr/bin${CLOSE}` }
+    shellAnswer = { err: null, stdout: `banner\n${marked('/opt/homebrew/bin/codex', '/opt/homebrew/bin:.::/usr/bin')}` }
     const env = await codexOperationBaseEnv({ PATH: '.:/inherited', HOME: '/Users/u', SHELL: '/bin/zsh' }, 'darwin')
     expect(env.PATH).toBe('/opt/homebrew/bin:/usr/bin')
+    expect(asked.map((a) => a.slice(0, -1))).toEqual([['-l', '-c']])
+  })
+
+  // An npm codex needs the node beside it: a codex set up only in .zshrc is
+  // no use with the plain login PATH.
+  it('a zsh user whose codex is set up only in .zshrc gets the interactive shell\'s PATH', async () => {
+    const { promises } = await import('fs')
+    const stat = vi.spyOn(promises, 'stat').mockImplementation((async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) }) as never)
+    try {
+      shellAnswer = { err: Object.assign(new Error('exit 1'), { code: 1 }), stdout: marked('', '/usr/bin') }
+      interactiveAnswer = marked('/ccc-none/nvm/bin/codex', '/ccc-none/nvm/bin:/usr/bin')
+      const env = await codexOperationBaseEnv({ PATH: '/usr/bin', HOME: '/home/u', SHELL: '/bin/zsh' }, 'linux')
+      expect(env.PATH).toBe('/ccc-none/nvm/bin:/usr/bin')
+      expect(asked.map((a) => a.slice(0, -1))).toEqual([['-l', '-c'], ['-l', '-i', '-c']])
+    } finally {
+      stat.mockRestore()
+    }
   })
 
   it('Windows: a PATH of fully qualified folders is kept as it is, and no shell is asked', async () => {

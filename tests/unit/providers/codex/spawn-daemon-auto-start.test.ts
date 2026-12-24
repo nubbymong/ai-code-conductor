@@ -34,7 +34,7 @@ vi.mock('../../../../src/main/ipc/setup-handlers', () => ({
 // The picker's node lookup on macOS and Linux, answered without starting anything.
 vi.mock('child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('child_process')>()
-  return { ...actual, execFile: vi.fn((_f: unknown, _a: unknown, _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, '/usr/local/bin/node\n', ''); return { stdin: { end: () => {} } } }) }
+  return { ...actual, execFile: vi.fn((_f: unknown, a: string[], _o: unknown, cb: (err: Error | null, stdout: string, stderr: string) => void) => { cb(null, String(a[2]).startsWith('which ') ? '/usr/local/bin/node\n' : '__CCC_LOGIN_PATH_BEGIN__/usr/local/bin/node__CCC_LOGIN_PATH_NEXT__/usr/local/bin__CCC_LOGIN_PATH_END__', ''); return { stdin: { end: () => {} } } }), spawn: vi.fn(() => { throw new Error('no real process in this test') }) }
 })
 // The picker's node lookup on Windows: one fixed node.exe answers as a file.
 vi.mock('fs', async (importOriginal) => {
@@ -535,7 +535,6 @@ for (const at of [ROUTES.legacyFrom.first, ROUTES.legacyFrom.lastWithout]) {
 const NOT_SUBJECT = [
   { what: 'a -c the user types into a config\'s extra arguments', why: 'the user\'s own words; shared/extra-args.ts codexExtraArgsProblem refuses -c, --config, --enable, --disable and -p/--profile there before the launch, so none reaches a line' },
   { what: 'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)', why: 'an option of git, not of Codex' },
-  { what: 'the shell\'s -c in src/main/providers/codex/process-env.ts', why: 'an option of the login shell that reads PATH, not of Codex' },
 ]
 const READ_ROLES = ['override-flag', 'profile-flag', 'profile-name', 'layer-order', 'user-file-writes', 'hook-trust-key', 'user-config-ignored']
 const LEGACY_ROLES = ['legacy-fields', 'embedded-exclusion', 'embedded-warning', 'hook-trust-write', 'settings-write-target', 'no-daemon-flag']
@@ -791,10 +790,9 @@ describe('the read: the route of each -c key the app sets, at four Codex version
 // launch gives any more each fail here. The list only shrinks: a key that
 // moves leaves it in the same commit. Not its subject (the read's
 // notSubject): the user's own words, which stay last and untouched; git's
-// -c (scripts/lib/codex-resume-picker-lib.js); the shell's -c
-// (process-env.ts). A second, small check fails a new quoted '-c' or
-// '--config' anywhere else in the provider's source, and holds each file's
-// count of them exactly as recorded.
+// -c (scripts/lib/codex-resume-picker-lib.js). A second, small check fails a
+// new quoted '-c' or '--config' anywhere else in the provider's source, and
+// holds each file's count of them exactly as recorded.
 // ---------------------------------------------------------------------------
 const { codexRemoteArgs } = await import('../../../../src/main/providers/codex/remote-launch')
 const { codexCommandLine, codexReviewArgs, codexReviewCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
@@ -1006,25 +1004,22 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     }
   })
 
-  it('names what is not its subject: the user\'s words, git\'s -c and the shell\'s -c', () => {
+  it('names what is not its subject: the user\'s words and git\'s -c', () => {
     expect(NOT_SUBJECT.map((n) => n.what)).toEqual([
       'a -c the user types into a config\'s extra arguments',
       'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)',
-      'the shell\'s -c in src/main/providers/codex/process-env.ts',
     ])
     expect(fs.readFileSync(path.resolve(__dirname, '../../../../scripts/lib/codex-resume-picker-lib.js'), 'utf8')).toMatch(/GIT_WORKTREE_ARGS = Object\.freeze\(\['--no-pager', '-c', 'core\.fsmonitor=false'/)
-    expect(fs.readFileSync(path.resolve(__dirname, '../../../../src/main/providers/codex/process-env.ts'), 'utf8')).toMatch(/execFile\(shell, \['-l', '-c', /)
   })
 
   it('no new quoted \'-c\' or \'--config\' in the provider\'s source outside the files the list names, and each file\'s count is as recorded', () => {
-    // The files that build or read the app's -c entries, and the shell's -c
-    // (process-env.ts, not the scan's subject). Each count is exact: a drop
-    // shrinks this list in the same commit, so a count cannot fall and later
-    // grow back unseen.
+    // The files that build or read the app's -c entries. Each count is exact:
+    // a drop shrinks this list in the same commit, so a count cannot fall and
+    // later grow back unseen.
     const ALLOWED: Record<string, number> = {
       // cli-runner.ts: one of them reads its own constants' -c to give Codex's flag instead (codexExecFlags).
       'agent-run.ts': 1, 'cli-runner.ts': 18, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 16, 'spawn.ts': 2,
+      'session-flags.ts': 16, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}

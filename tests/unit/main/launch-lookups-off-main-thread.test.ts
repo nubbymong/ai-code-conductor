@@ -22,6 +22,7 @@
 // child_process is a stand-in: no process is started. PATH and the platform
 // are put back after each case.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 
 const h = vi.hoisted(() => ({
   platform: 'win32' as NodeJS.Platform,
@@ -49,6 +50,14 @@ vi.mock('child_process', async (importOriginal) => ({
     h.shellAsks.push({ file, args })
     h.shellHeld.push(cb)
     return { stdin: { end: () => {} } }
+  }),
+  // An interactive question (fish) is started by spawn, in a session of its own.
+  spawn: vi.fn((file: string, args: readonly string[]) => {
+    h.shellAsks.push({ file, args })
+    const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+    const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+    h.shellHeld.push((_err, out) => { if (out) stdout.emit('data', out); child.emit('exit'); child.emit('close') })
+    return child
   }),
   execFileSync: vi.fn(() => { h.shellInPlace++; throw new Error('a login shell must not be started in place') }),
   execSync: vi.fn(() => { h.shellInPlace++; throw new Error('a login shell must not be started in place') }),
@@ -279,8 +288,11 @@ describe('the login shell asked for its PATH (macOS and Linux, a user whose shel
   const FISH = { PATH: '/usr/bin:/bin', SHELL: '/usr/bin/fish', HOME: '/home/someone' }
   const REPORTED = '__CCC_LOGIN_PATH_BEGIN__/opt/tools/bin:/usr/bin__CCC_LOGIN_PATH_END__'
   const answerShell = async (stdout = REPORTED): Promise<void> => {
-    for (const cb of h.shellHeld.splice(0)) cb(null, stdout)
-    await flush()
+    // fish asked again (its first answer had no PATH) is answered the same way.
+    while (h.shellHeld.length) {
+      for (const cb of h.shellHeld.splice(0)) cb(null, stdout)
+      await flush()
+    }
     // The look for claude in the answered PATH stats real folders (real I/O the
     // fake timers do not drive), so wait for the answer to be kept rather than
     // for a fixed number of ticks, which a loaded machine outruns.
@@ -295,7 +307,7 @@ describe('the login shell asked for its PATH (macOS and Linux, a user whose shel
     expect(h.shellInPlace).toBe(0)
     expect(h.shellAsks).toHaveLength(1)
     expect(h.shellAsks[0].file).toBe('/usr/bin/fish')
-    expect(h.shellAsks[0].args.slice(0, 2)).toEqual(['-l', '-c'])
+    expect(h.shellAsks[0].args.slice(0, 3)).toEqual(['-l', '-i', '-c'])
     // A launch while the shell is still working joins the question.
     expect(probe.claudeInLoginShellPathForLaunch(FISH, 'linux')).toBeNull()
     expect(h.shellAsks).toHaveLength(1)
@@ -313,7 +325,8 @@ describe('the login shell asked for its PATH (macOS and Linux, a user whose shel
     await answerShell('nothing the app can read')
     expect(probe.recentClaudeInLoginShellPath(FISH, 'linux')).toBeNull()
     expect(probe.claudeInLoginShellPathForLaunch(FISH, 'linux')).toBeNull()
-    expect(h.shellAsks).toHaveLength(1)
+    // One question: fish asked as an interactive shell, then as a login shell.
+    expect(h.shellAsks.map((a) => a.args.slice(0, -1))).toEqual([['-l', '-i', '-c'], ['-l', '-c']])
   })
 
   it('a user of an sh-family login shell is never asked', () => {

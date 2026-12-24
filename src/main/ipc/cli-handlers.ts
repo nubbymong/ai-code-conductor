@@ -4,15 +4,13 @@
  * registerMainWindowIpc() block, never per window.
  */
 import { ipcMain, app } from 'electron'
-import { execFile } from 'child_process'
-import { promisify } from 'util'
 import { resolveClaudeForPty } from '../pty-manager'
 import { spawnClaudeHeadless } from '../claude-headless'
 import { parseClaudeVersion } from '../sentinel/sentinel-version'
 import { ensureHelpWorkspace, prepareHelpWorkspaceAhead } from '../help-workspace'
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { getResourcesDirectory } from './setup-handlers'
-import { loginShellWithOwnPath, shFamilyLoginShell } from '../login-shell'
+import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellWithOwnPath, shFamilyLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../login-shell'
 import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claude-cli-probe'
 import { warmPickerNodeOnWindows } from '../spawn-claude-command'
 import { awaitClaudeLaunchWalk } from '../claude-launch-walk'
@@ -26,6 +24,7 @@ import { providerProbeRefusal } from '../provider-launch-gate'
 let startWaitBoundLogged = false
 
 export function registerCliHandlers(): void {
+  let interactiveMissAt = -Infinity
   // Off Windows, a login shell outside the sh family is asked once at start
   // for the PATH it builds, off the event loop, so the first Claude session
   // finds the answer ready (claudeInLoginShellPathForLaunch); the check below
@@ -34,7 +33,8 @@ export function registerCliHandlers(): void {
   // Windows: claude.exe, claude.cmd, claude.bat (claude-cli-probe.ts
   // CLAUDE_WINDOWS_NAMES), found in-process in PATH's folders
   // macOS/Linux: what a Claude session's launcher will run (claude-cli-probe.ts
-  // claudeInLoginShellPathAsync, else `which` in the launcher's login shell)
+  // claudeInLoginShellPathAsync, else login-shell.ts findInLoginShell in the
+  // launcher's login shell)
   ipcMain.handle(IPC.CLI_CHECK, async (): Promise<boolean | null> => {
     // Async (not sync): this runs every 30s for the app's lifetime from
     // BottomBar, so a synchronous probe would stall PTY data delivery to
@@ -44,11 +44,10 @@ export function registerCliHandlers(): void {
     // gave no answer, until the retry of that question has failed too (then
     // false: nothing is left to ask); elsewhere a login shell that gave none
     // (it was stopped at its limit, or did not start: the user's own shell
-    // outside the sh family, or the sh-family shell's `which`), or any
-    // failure that is not a status the shell answered with. The bar keeps what
-    // its dot shows on a null and asks again at the next poll.
-    const execFileAsync = promisify(execFile)
-    let ownShellSilent = false
+    // outside the sh family, or the sh-family shell; or that one ended with
+    // status 0 and no marked answer), or any failure that is not a status the
+    // shell answered with. The bar keeps what its dot shows
+    // on a null and asks again at the next poll.
     try {
       if (process.platform === 'win32') {
         // First, at start: the bar asks as soon as it mounts, before this
@@ -90,25 +89,42 @@ export function registerCliHandlers(): void {
         // is not there, the launcher's own sh-family login shell, to pick up
         // Homebrew/nvm PATH entries. The platform is passed explicitly and is
         // the same source as the gate above.
+        let ownShellSilent = false
         if (loginShellWithOwnPath(process.env, process.platform)) {
           const own = await claudeInLoginShellPathAsync(process.env, process.platform)
           if (own?.claude) return true
           // The user's own shell gave no answer (null: stopped at its limit, or
           // did not start), as against one that answered with a PATH that has no
-          // Claude Code or with no PATH at all: a `which` below that misses is
-          // then no answer to go by either, not a not-found.
+          // Claude Code or with no PATH at all: a plain "not found" below is
+          // then no answer to go by either.
           ownShellSilent = own === null
         }
         const shell = shFamilyLoginShell(process.env, process.platform)
-        await execFileAsync(shell, ['-l', '-c', 'which claude'], { encoding: 'utf-8', timeout: 5000 })
-        return true
+        // Claude Code in a folder an earlier answer gave (an interactive shell
+        // may be the only one that has it): a plain "not found" then asks no
+        // interactive shell again.
+        const kept = (await findOnPosixPathAsync('claude', keptLoginShellPath() ?? '')) !== null
+        const asked = await findInLoginShell(shell, process.env, ['claude'], {
+          own: !loginShellWithOwnPath(process.env, process.platform),
+          timeoutMs: 5000,
+          names: loginShellNamesProgram,
+          // Not again soon after a miss: the check repeats, and an interactive
+          // shell runs the user's .bashrc or .zshrc whole.
+          interactive: !kept && Date.now() - interactiveMissAt >= LOGIN_SHELL_MISS_KEPT_MS,
+        })
+        // An interactive shell's answer is taken only for a file.
+        if (asked.interactive || loginShellNamesProgram(asked)) return true
+        if (asked.askedInteractive) interactiveMissAt = Date.now()
+        // No answer: stopped at the limit, killed, or it did not start.
+        if (asked.status === 'silent') return null
+        if (kept) return true
+        // Status 0 with no marked answer is no answer to go by either.
+        return ownShellSilent || (asked.status === 'ok' && !asked.said) ? null : false
       }
     } catch (err) {
-      // `which` exiting with a status is the shell's answer: not there, unless
-      // the user's own shell had given none. A shell stopped at the limit (killed,
-      // no status) or one that did not start (a code that is a name, ENOENT) gave none.
+      // A walk that failed with a status is an answer; anything else is not.
       const e = err as { code?: unknown; killed?: unknown } | null
-      return typeof e?.code === 'number' && e.killed !== true && !ownShellSilent ? false : null
+      return typeof e?.code === 'number' && e.killed !== true ? false : null
     }
   })
 

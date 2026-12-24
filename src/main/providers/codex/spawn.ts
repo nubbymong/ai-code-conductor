@@ -2,7 +2,6 @@ import * as os from 'os'
 import { z } from 'zod'
 import * as fs from 'fs'
 import * as path from 'path'
-import { execFile } from 'child_process'
 import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handlers'
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
@@ -28,7 +27,7 @@ export { codexWindowsSandboxChoice, codexWindowsSandboxArgs } from './session-fl
 import { logInfo, logWarn } from '../../debug-logger'
 import { isPlainScriptFile, isRealScriptFolder, deployFailedThisRun } from '../../script-deploy'
 import { checkDeployedScript, scriptFolderRefusal } from '../../script-folders'
-import { defaultLoginShell, findOnPosixPath, loginShellRun } from '../../login-shell'
+import { defaultLoginShell, findOnPosixPath, findProgramForLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../../login-shell'
 import { oneFileCannotBeRead, pathWalkDeadline, sharedFileLook, type PathWalkDeadline } from '../../windows-programs'
 
 /** The two forms a Codex install puts on PATH on Windows: `listed`, the ones
@@ -92,8 +91,8 @@ function posixCodexKey(run: { file: string; env: NodeJS.ProcessEnv }): string {
 
 /** The kept answer for this lookup's login shell and PATH, or null. */
 function keptPosixCodexAnswer(lookup: CodexBinaryLookup): { cmd: string; args: string[] } | null {
-  const run = codexLoginShellQuestion(lookup)
-  return keptPosixCodex && keptPosixCodex.key === posixCodexKey(run) ? keptPosixCodex.found : null
+  const asked = codexLookupShell(lookup)
+  return keptPosixCodex && keptPosixCodex.key === posixCodexKey(asked) ? keptPosixCodex.found : null
 }
 
 /** What one look at a candidate found: a regular file, nothing there, or a
@@ -174,22 +173,12 @@ export function resolveCodexBinary(lookup: CodexBinaryLookup = {}): { cmd: strin
   return null
 }
 
-/** How the login shell is asked where the program is, on macOS and Linux:
- *  the user's login shell (login-shell.ts defaultLoginShell, read from the
- *  lookup's environment), started itself with an argument list, in the home
- *  folder, with that environment (login-shell.ts loginShellRun). One form
- *  for the lookup made in place and the one made off the main thread. */
-function codexLoginShellQuestion(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> }): ReturnType<typeof loginShellRun> {
+/** The login shell a lookup asks on macOS and Linux, and the environment it
+ *  is started with: the user's own (login-shell.ts defaultLoginShell, read
+ *  from the lookup's environment). Also what an answer is kept under. */
+function codexLookupShell(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> }): { file: string; env: NodeJS.ProcessEnv } {
   const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
-  return loginShellRun(defaultLoginShell(env, lookup.platform ?? os.platform()), 'which codex', env)
-}
-
-/** What the login shell's answer to `which codex` names: the last line that
- *  is an absolute path, or null. One reading for the lookup made in place
- *  and the one made off the main thread. */
-function codexFromLoginShell(out: string): { cmd: string; args: string[] } | null {
-  const resolved = out.trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop()
-  return resolved ? { cmd: resolved, args: [] } : null
+  return { file: defaultLoginShell(env, lookup.platform ?? os.platform()), env }
 }
 
 export interface CodexBinaryLookupAsync {
@@ -225,21 +214,16 @@ export interface CodexBinaryLookupAsync {
  */
 export async function resolveCodexBinaryAsync(lookup: CodexBinaryLookupAsync = {}): Promise<{ cmd: string; args: string[] } | null> {
   if ((lookup.platform ?? os.platform()) !== 'win32') {
-    return new Promise((resolve) => {
-      try {
-        const run = codexLoginShellQuestion(lookup)
-        const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
-          let found: { cmd: string; args: string[] } | null = null
-          try { found = err ? null : codexFromLoginShell(String(stdout ?? '')) } catch { /* no answer */ }
-          // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
-          keptPosixCodex = { key: posixCodexKey(run), found }
-          resolve(found)
-        })
-        try { child?.stdin?.end() } catch { /* already closed */ }
-      } catch {
-        resolve(null)
-      }
-    })
+    try {
+      const asked = codexLookupShell(lookup)
+      const { file } = await findProgramForLoginShell(asked.file, asked.env, 'codex')
+      const found = file ? { cmd: file, args: [] } : null
+      // Kept for resolveCodexBinary (2.1.3-beta.5), which asks no process.
+      keptPosixCodex = { key: posixCodexKey(asked), found }
+      return found
+    } catch {
+      return null
+    }
   }
   const env = lookup.env ?? process.env
   const deadline = lookup.statFile ? null : pathWalkDeadline()
@@ -409,30 +393,24 @@ export function sweepStaleCodexPickFolders(tmp: string = os.tmpdir(), now: numbe
 
 /** macOS and Linux (2.1.3-beta.5): ask the login shell where node is, off the
  *  main thread, and keep the answer for resolveNodeExe. One question at a
- *  time; nothing at all once an answer is kept, and nothing on Windows. A
- *  shell that named no node, or did not answer, leaves resolveNodeExe the
- *  bare name, as before. Never rejects. */
+ *  time; nothing at all once an answer is kept, nor for
+ *  LOGIN_SHELL_MISS_KEPT_MS after the shell answered with no node, and nothing
+ *  on Windows. When the shell names no node, or does not answer, a node on a
+ *  PATH a login shell gave earlier is taken (findProgramForLoginShell); with
+ *  none there resolveNodeExe answers the bare name. Never rejects. */
 let nodeWarming: Promise<void> | null = null
+let nodeMissAt = -Infinity
 export function warmNodeExeOnPosix(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> } = {}): Promise<void> {
   const platform = lookup.platform ?? os.platform()
-  if (platform === 'win32' || cachedNodeExe) return Promise.resolve()
+  if (platform === 'win32' || cachedNodeExe || Date.now() - nodeMissAt < LOGIN_SHELL_MISS_KEPT_MS) return Promise.resolve()
   if (nodeWarming) return nodeWarming
-  const warming: Promise<void> = new Promise<void>((resolve) => {
-    try {
-      const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
-      const run = loginShellRun(defaultLoginShell(env, platform), 'which node', env)
-      const child = execFile(run.file, run.args, { cwd: run.cwd, env: run.env, encoding: 'utf-8', timeout: 8000, windowsHide: true }, (err, stdout) => {
-        try {
-          const resolved = err ? undefined : String(stdout ?? '').trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('/')).pop()
-          if (resolved) cachedNodeExe = resolved
-        } catch { /* no answer */ }
-        resolve()
-      })
-      try { child?.stdin?.end() } catch { /* already closed */ }
-    } catch {
-      resolve()
-    }
-  }).finally(() => { if (nodeWarming === warming) nodeWarming = null })
+  const warming: Promise<void> = (async () => {
+    const env = (lookup.env ?? process.env) as NodeJS.ProcessEnv
+    // The same question as for codex (login-shell.ts findProgramForLoginShell).
+    const { file, answered } = await findProgramForLoginShell(defaultLoginShell(env, platform), env, 'node')
+    if (file) cachedNodeExe = file
+    else if (answered) nodeMissAt = Date.now()
+  })().catch(() => { /* no answer */ }).finally(() => { if (nodeWarming === warming) nodeWarming = null })
   nodeWarming = warming
   return warming
 }
@@ -442,6 +420,7 @@ export function __resetNodeExeCache(): void {
   cachedNodeExe = null
   cachedWindowsNodeExe = null
   nodeWarming = null
+  nodeMissAt = -Infinity
   keptPosixCodex = null
 }
 

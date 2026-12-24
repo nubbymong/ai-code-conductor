@@ -1,8 +1,8 @@
 import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
-import { isAbsolute, posix } from 'path'
+import { posix } from 'path'
 import { logInfo } from './debug-logger'
-import { findOnPosixPathAsync, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
+import { findInLoginShell, findOnPosixPathAsync, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, shFamilyLoginShell } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
@@ -38,10 +38,13 @@ import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRe
  *     absolute folders (claudeInLoginShellPathAsync), as the launch names it.
  *     Otherwise, when it reports no PATH, or when Claude Code is not in it,
  *     the launcher's own sh-family LOGIN shell answers
- *     (`<shell> -lc 'command -v claude'`), so PATH picks up Homebrew, nvm, asdf
- *     and friends. A plain `which` from Electron's own environment would
- *     report "missing" for a CLI the login shell can see perfectly well.
- *     `which` is only the fallback if the login shell probe cannot run.
+ *     (login-shell.ts findInLoginShell: `command -v claude` and the PATH it
+ *     looked in, between markers, so a line a profile prints is never the
+ *     answer; asked once more as an interactive shell when that names none,
+ *     for a PATH set up only in .bashrc or .zshrc), so PATH picks up
+ *     Homebrew, nvm, asdf and friends. A plain `which` from Electron's own
+ *     environment would report "missing" for a CLI the login shell can see
+ *     perfectly well. `which` is only the fallback after that.
  *
  * ASYNC, and that is a security property rather than a style choice
  * (adversarial review, 2026-09-01 — DoS). This used to be `execFileSync`: up to
@@ -69,84 +72,45 @@ function firstLine(out: string | Buffer): string | null {
   return line || null
 }
 
-/** One probe candidate's answer: its first output line, or null; `miss` true
- *  only for a plain "not found" (it ran to its end and exited non-zero, the
- *  `command -v`/`which` miss), false when there is no answer to go by. */
-interface ProbeStep { line: string | null; miss: boolean }
-
-/** An execFile error that is a plain miss: the process ended on its own with
- *  a non-zero exit code. Not one ended by the timeout or a signal (`killed`,
- *  `signal`), nor one that could not start (its code is a name such as
- *  ENOENT). */
-function isPlainMiss(err: unknown): boolean {
-  const e = err as { code?: unknown; killed?: unknown; signal?: unknown } | null
-  return !!e && typeof e.code === 'number' && e.code !== 0 && !e.killed && !e.signal
-}
-
-/** The folder the login-shell probe runs in: the home folder, as the login
- *  shell's own PATH question runs (login-shell.ts loginShellPathRun), never
- *  the app's working folder. A login shell in POSIX mode answers `command -v`
- *  for a relative PATH entry (`node_modules/.bin`, `.`) with an absolute path
- *  under the folder it runs in, so a probe started in a terminal's project
- *  folder could name a claude in that project, and every later headless run,
- *  in any folder, would put that folder first on PATH. `/` when there is no
- *  absolute home folder to name. */
-function probeCwd(): string {
-  try {
-    const home = os.homedir()
-    if (home && isAbsolute(home)) return home
-  } catch { /* no home folder */ }
-  return '/'
-}
-
 /**
- * Run one probe candidate and resolve its first output line, or null, and
- * whether a null is a plain miss (ProbeStep).
+ * `which`, the fallback after the login shell: resolve its first output line
+ * when it exits zero, else null (a miss, a missing binary, a timeout kill or a
+ * synchronous spawn throw). Never rejects. stderr is captured by execFile
+ * rather than inherited, so a miss cannot leak into whatever terminal launched
+ * the app.
  *
- * Never rejects: a non-zero exit (the `where`/`command -v` miss), a missing
- * binary, a timeout kill and a synchronous spawn throw are all the same answer
- * to the question "did it find claude" — "no". Only the first is a plain
- * "not found"; the rest give no answer to go by. stderr is captured by
- * execFile rather than inherited, so a probe miss cannot leak "INFO: Could not
- * find files..." into whatever terminal launched the app (the job the old
- * `stdio` option did). `cwd`, when given, is the folder it runs in (else the
- * app's own).
- *
- * It always SETTLES, by its timeout plus PROBE_STEP_GRACE_MS at the latest.
+ * It always SETTLES, by its timeout plus PROBE_STEP_GRACE_MS at the latest:
  * execFile's timeout only sends SIGTERM, and execFile answers only once the
- * process has exited and its output is closed: a login shell that ignores
- * SIGTERM, or a process it started that holds the output open, would
- * otherwise keep the probe (and so `inFlight`) unsettled for the life of the
- * app, and every later headless run with no Claude Code known would wait out
- * its full bound for it. Settled that way it gives no answer to go by, so a
- * good kept path stays (keepFoundPath), and the process is ended with
- * SIGKILL (abandonProbeStep).
+ * process has exited and its output is closed, which would otherwise keep the
+ * probe (and so `inFlight`) unsettled for the life of the app. Settled that
+ * way it answers null, and the process is ended with SIGKILL
+ * (abandonProbeStep).
  */
-function probeOnce(bin: string, args: string[], cwd?: string): Promise<ProbeStep> {
+function probeOnce(bin: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined
-    const settle = (step: ProbeStep): void => {
+    const settle = (line: string | null): void => {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
-      resolve(step)
+      resolve(line)
     }
     let child: ChildProcess | undefined
     try {
       child = execFile(
         bin,
         args,
-        { encoding: 'utf-8', timeout: probeStepTimeoutMs, windowsHide: true, ...(cwd ? { cwd } : {}) },
-        (err, stdout) => settle(err ? { line: null, miss: isPlainMiss(err) } : { line: firstLine(stdout ?? ''), miss: false }),
+        { encoding: 'utf-8', timeout: probeStepTimeoutMs, windowsHide: true },
+        (err, stdout) => settle(err ? null : firstLine(stdout ?? '')),
       )
     } catch {
-      settle({ line: null, miss: false })
+      settle(null)
       return
     }
     if (settled) return
     timer = setTimeout(() => {
-      settle({ line: null, miss: false })
+      settle(null)
       abandonProbeStep(child)
     }, probeStepTimeoutMs + PROBE_STEP_GRACE_MS)
     timer.unref?.()
@@ -646,19 +610,29 @@ async function runProbe(): Promise<ClaudeCliProbe> {
     return withLoginShellAnswer({ installed: true, path: own.claude, probe: 'login shell PATH' }, { found: own.claude })
   }
   const shell = shFamilyLoginShell(process.env, os.platform())
-  const viaLoginShell = await probeOnce(shell, ['-lc', 'command -v claude'], probeCwd())
-  if (viaLoginShell.line) {
-    logInfo(`[setup] Claude CLI found: ${viaLoginShell.line} (${shell} -lc "command -v claude")`)
-    return withLoginShellAnswer({ installed: true, path: viaLoginShell.line, probe: `${shell} -lc 'command -v claude'` }, { found: viaLoginShell.line })
+  // Only the text between the markers is read. The PATHs it gave are kept:
+  // the launcher's shell of a fish or PowerShell user is not their own.
+  const asked = await findInLoginShell(shell, process.env, ['claude'], {
+    own: !loginShellWithOwnPath(process.env, os.platform()),
+    timeoutMs: probeStepTimeoutMs,
+    names: loginShellNamesProgram,
+  })
+  // Found: it named a program between the markers (the interactive shell's
+  // answer is taken only for a file).
+  let line = asked.interactive ? asked.files[0] : asked.said ? firstLine(asked.said.found) : null
+  if (line) {
+    const how = asked.interactive ? '-lic' : '-lc'
+    logInfo(`[setup] Claude CLI found: ${line} (${shell} ${how} "command -v claude")`)
+    return withLoginShellAnswer({ installed: true, path: line, probe: `${shell} ${how} 'command -v claude'` }, { found: line })
   }
   // The login shell named none: its plain "not found", or no answer to go by.
   // `which` below never changes that for a headless run (loginShellAnswers).
-  const loginShell: LoginShellAnswer = viaLoginShell.miss ? 'miss' : 'none'
+  const loginShell: LoginShellAnswer = asked.status === 'miss' ? 'miss' : 'none'
 
-  const viaWhich = await probeOnce('which', ['claude'])
-  if (viaWhich.line) {
-    logInfo(`[setup] Claude CLI found: ${viaWhich.line} (which claude)`)
-    return withLoginShellAnswer({ installed: true, path: viaWhich.line, probe: 'which claude' }, loginShell)
+  line = await probeOnce('which', ['claude'])
+  if (line) {
+    logInfo(`[setup] Claude CLI found: ${line} (which claude)`)
+    return withLoginShellAnswer({ installed: true, path: line, probe: 'which claude' }, loginShell)
   }
 
   logInfo('[setup] Claude CLI NOT found (login shell and `which` both missed)')
@@ -668,8 +642,8 @@ async function runProbe(): Promise<ClaudeCliProbe> {
 /** What the login shell said, for a headless run's PATH (keepFoundPath):
  *  the Claude Code it named (`found`), `miss` for its plain "not found"
  *  (its `command -v` exited non-zero), `none` for no answer to go by (ended
- *  by its timeout or a signal, could not start, printed nothing). Never what
- *  `which` said: `which` searches the app's own PATH from the app's working
+ *  by its timeout or a signal, could not start, printed no answer). Never
+ *  what `which` said: `which` searches the app's own PATH from the app's working
  *  folder, so an absolute folder it names is on the run's PATH already, and
  *  GNU which answers a relative PATH entry with a full path under that
  *  working folder, which can be another project's claude. Recorded off
@@ -688,10 +662,8 @@ function withLoginShellAnswer(result: ClaudeCliProbe, answer: LoginShellAnswer):
  *  or null when it may not, which is also the only kind of path kept for a
  *  run (keepFoundPath). Null for no path, a path that is not absolute
  *  (`command -v` names an alias or a function by its name), a last part
- *  that is not exactly `claude` (a line a login profile printed before
- *  `command -v` answered: its folder would decide which `claude` runs), and
- *  a folder with a `:` (no PATH entry can name it) or a control character
- *  in it: C0, DEL, C1, or a Unicode line or paragraph separator. A NUL makes
+ *  that is not exactly `claude`, and a folder with a `:` (no PATH entry can
+ *  name it) or a control character in it: C0, DEL, C1, or a Unicode line or paragraph separator. A NUL makes
  *  the start throw; none of them has a place in a folder Claude Code is
  *  installed in, and the folder goes into the debug log. */
 export function claudeFolderForPath(claudePath: string | null): string | null {
@@ -739,18 +711,17 @@ export function probeClaudeCli(): Promise<ClaudeCliProbe> {
 /** lastFound after a probe's answer, from what its login shell said
  *  (loginShellAnswers). A Claude Code it named that a run may put on PATH
  *  (claudeFolderForPath): that path. Its plain "not found": null. Anything
- *  else (no answer to go by, or a line that is no such path, such as a
- *  profile's stray output) keeps the path set before, while a file is still
- *  there. That check runs after the probe has settled and holds nothing (a
- *  stat that hangs leaves the path as it is); an error other than "no such
- *  file" keeps it. A fish or PowerShell user whose login shell gives no
- *  PATH in time, and whose sh-family login shell then says "not found",
- *  loses the kept path: that answer is the one taken. Not checked: who owns
- *  the file or its folder. A kept folder that was deleted and made again by
- *  another user, under a shared parent anyone may write to (a sticky one
- *  such as /tmp), is still used while a file named claude is there. On
- *  Windows (nothing recorded) it is the path found or null, as before, and
- *  nothing on Windows reads it. Never throws. */
+ *  else (no answer to go by, or a name that is no such path, such as an
+ *  alias) keeps the path set before, while a file is still there. That check
+ *  runs after the probe has settled and holds nothing (a stat that hangs
+ *  leaves the path as it is); an error other than "no such file" keeps it. A
+ *  fish or PowerShell user whose login shell gives no PATH in time, and whose
+ *  sh-family login shell then says "not found", loses the kept path: that
+ *  answer is the one taken. Not checked: who owns the file or its folder. A
+ *  kept folder that was deleted and made again by another user, under a shared
+ *  parent anyone may write to (a sticky one such as /tmp), is still used while
+ *  a file named claude is there. On Windows (nothing recorded) it is the path
+ *  found or null, as before, and nothing on Windows reads it. Never throws. */
 function keepFoundPath(result: ClaudeCliProbe): void {
   const said = loginShellAnswers.get(result)
   if (said === undefined) { lastFound = result.installed && result.path ? result.path : null; return }

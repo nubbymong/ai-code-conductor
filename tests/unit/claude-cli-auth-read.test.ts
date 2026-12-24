@@ -34,6 +34,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
+import { withKeptFolders } from '../helpers/kept-login-path'
 
 let root: string
 
@@ -369,6 +370,20 @@ describe('readClaudeCliAuth -- through a runner, and on macOS [host]', () => {
     // The gate read the folder the CLI runs in.
     expect(peekGateVerdict(r1.cwd)).toEqual({ status: 'clean' })
     expect(hasTransientProfileConsumer(ID)).toBe(false)
+  })
+
+  it('off Windows both ways of asking give the CLI the folders the login shell gave, behind its own', async () => {
+    fs.mkdirSync(join(root, ID), { recursive: true })
+    let seen: Record<string, string> | undefined
+    execFileImpl = (_c, _a, o, cb) => { seen = (o as { env: Record<string, string> }).env; cb(null, { stdout: JSON.stringify({ loggedIn: true }), stderr: '' }) }
+    const r = runner({ exitCode: 0, stdout: JSON.stringify({ loggedIn: true }), timedOut: false })
+    await withKeptFolders(async () => {
+      await readClaudeCliAuth(ID, r)
+      await readClaudeCliAuth(ID)
+    })
+    // The profile's own additions stay ahead; the host's path rules shape them.
+    expect(r.calls[0].env.PATH).toContain(':/opt/ccc-nodes/bin')
+    expect(seen?.PATH).toContain(':/opt/ccc-nodes/bin')
   })
 
   it('a runner that could not start the CLI falls back to the credential file, which says where its answer came from', async () => {

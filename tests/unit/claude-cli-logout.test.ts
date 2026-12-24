@@ -34,6 +34,7 @@ import * as os from 'node:os'
 import { join } from 'node:path'
 import { composeProviders } from '../../src/main/providers/compose'
 import type { ClaudeCliAuthRun, ClaudeCliAuthRunner } from '../../src/main/account-web/claude-cli-auth'
+import { withKeptFolders } from '../helpers/kept-login-path'
 
 type ExecCb = (err: Error | null, res?: { stdout: string; stderr: string }) => void
 const execCalls: string[][] = []
@@ -185,6 +186,13 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     }
     // The sign-out and its status read went through the runner, not by name through a shell.
     expect(authShellRuns()).toEqual([])
+  })
+
+  it('off Windows the sign-out and its status read get the folders the login shell gave, behind their own', async () => {
+    const runner = fakeRunner()
+    await withKeptFolders(() => logoutClaudeCli(ID, { runner }))
+    expect(runner.calls).toHaveLength(2)
+    for (const c of runner.calls) expect(c.env.PATH).toContain(':/opt/ccc-nodes/bin')
   })
 
   it('without an executable discovery proved, or with one the runner cannot start, nothing runs (cli-unavailable)', async () => {

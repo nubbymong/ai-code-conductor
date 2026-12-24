@@ -21,17 +21,31 @@ import * as path from 'node:path'
 /** One recorded spawn, with its completion under the test's control. */
 interface Call { bin: string; args: string[]; done: (err: unknown, stdout: string) => void }
 
-const exec = vi.hoisted(() => ({ calls: [] as Array<{ bin: string; args: string[]; done: (err: unknown, stdout: string) => void }> }))
+const exec = vi.hoisted(() => ({ calls: [] as Array<{ bin: string; args: string[]; done: (err: unknown, stdout: string) => void }>, kills: [] as string[] }))
 const platform = vi.hoisted(() => ({ value: 'win32' as NodeJS.Platform }))
 
-// ASYNC execFile only. If the module reaches for a *Sync spawn this mock does
-// not provide one and the import fails loudly — which is the point.
-vi.mock('child_process', () => ({
-  execFile: (bin: string, args: string[], _opts: unknown, cb: (err: unknown, stdout: string) => void) => {
-    exec.calls.push({ bin, args, done: cb })
-    return { unref() {} }
-  },
-}))
+/** The interactive question (spawn, a session of its own): what it prints, or
+ *  nothing; it ends at once. */
+const rc = vi.hoisted(() => ({ calls: [] as Array<{ bin: string; args: string[] }>, answer: '' }))
+
+// No *Sync call: if the module reaches for one this mock does not provide it
+// and the import fails loudly, which is the point.
+vi.mock('child_process', async () => {
+  const { EventEmitter } = await import('node:events')
+  return {
+    execFile: (bin: string, args: string[], _opts: unknown, cb: (err: unknown, stdout: string) => void) => {
+      exec.calls.push({ bin, args, done: cb })
+      return { unref() {}, kill: (signal: string) => { exec.kills.push(signal); return true } }
+    },
+    spawn: (bin: string, args: string[]) => {
+      rc.calls.push({ bin, args })
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+      queueMicrotask(() => { if (rc.answer) stdout.emit('data', rc.answer); child.emit('exit'); child.emit('close') })
+      return child
+    },
+  }
+})
 vi.mock('os', () => ({ platform: () => platform.value }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
 // Windows: the in-process PATH walk (windows-programs.ts), answered by the test.
@@ -65,7 +79,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 const {
   probeClaudeCli, _resetClaudeCliProbeForTest, findClaudeOnWindowsAsync, recentClaudeOnWindows, _resetClaudeWindowsLookupForTest, CLAUDE_LOOKUP_REUSE_MS,
   CLAUDE_WINDOWS_NAMES, CLAUDE_PROFILE_PROBE, setClaudeProfileLookupAllowed, keptClaudeFromPowerShellProfile, startClaudeProfileLookup, claudeFromPowerShellProfile,
-  claudeFromPowerShellProfileForLaunch, PROFILE_RETRY_AFTER_FAILURE_MS,
+  claudeFromPowerShellProfileForLaunch, PROFILE_RETRY_AFTER_FAILURE_MS, claudeFoundByLastProbe,
 } = await import('../../../src/main/claude-cli-probe')
 const { noteWindowsPathRefresh } = await import('../../../src/main/windows-programs')
 
@@ -79,6 +93,12 @@ function answer(index: number, stdout: string | null): void {
   else call.done(null, stdout)
 }
 
+/** What a sh-family login shell prints for the probe's question: the program
+ *  `command -v` found and its PATH, between the markers. */
+const marked = (found: string, pathValue = ''): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT__${pathValue}__CCC_LOGIN_PATH_END__`
+/** The login shell's answer to the Nth spawn: it found `found`. */
+const shellSays = (index: number, found: string): void => answer(index, marked(found))
+
 /** Let the awaited microtasks between two sequential probes run. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 
@@ -86,6 +106,7 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 const savedShell = process.env.SHELL
 beforeEach(() => {
   exec.calls.length = 0
+  exec.kills.length = 0
   walk.calls.length = 0
   walk.answer = null
   profile.calls.length = 0
@@ -93,6 +114,8 @@ beforeEach(() => {
   profile.fail = false
   profile.hold = false
   profile.release.length = 0
+  rc.calls.length = 0
+  rc.answer = ''
   _resetClaudeCliProbeForTest()
   _resetClaudeWindowsLookupForTest()
 })
@@ -110,6 +133,7 @@ describe('probeClaudeCli on Windows: the probe finds Claude Code only in PATH\'s
     await settle()
     expect(calls(), 'no process (no `where`) is started').toHaveLength(0)
     const result = await p
+    expect(rc.calls, 'no login shell is asked on Windows').toEqual([])
     expect(result.installed).toBe(true)
     expect(result.path).toBe('C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd')
     // claude.exe in any folder first, then claude.cmd, then claude.bat
@@ -393,12 +417,12 @@ describe('probeClaudeCli on POSIX', () => {
 
   it('asks the LOGIN shell first, so a Homebrew/nvm install is seen', async () => {
     const p = probeClaudeCli()
-    answer(0, '/opt/homebrew/bin/claude\n')
+    shellSays(0, '/opt/homebrew/bin/claude')
     const result = await p
     expect(result.installed).toBe(true)
     expect(result.path).toBe('/opt/homebrew/bin/claude')
     expect(calls()[0].bin).toBe('/bin/zsh')
-    expect(calls()[0].args).toEqual(['-lc', 'command -v claude'])
+    expect(calls()[0].args).toEqual(['-l', '-c', expect.stringContaining('command -v claude')])
   })
 
   it('falls back to `which` when the login shell probe cannot run', async () => {
@@ -449,7 +473,7 @@ describe('probeClaudeCli does not block the main process', () => {
     expect(calls()).toHaveLength(1)
     await settle()
     expect(settled).toBe(false)
-    answer(0, '/usr/local/bin/claude')
+    shellSays(0, '/usr/local/bin/claude')
     await settle()
     expect(settled).toBe(true)
   })
@@ -462,7 +486,7 @@ describe('overlapping probes coalesce onto ONE probe', () => {
   it('twenty concurrent callers spawn one process and share one answer', async () => {
     const promises = Array.from({ length: 20 }, () => probeClaudeCli())
     expect(calls()).toHaveLength(1)
-    answer(0, '/usr/local/bin/claude')
+    shellSays(0, '/usr/local/bin/claude')
     const results = await Promise.all(promises)
     expect(calls()).toHaveLength(1)
     for (const r of results) expect(r).toEqual(results[0])
@@ -470,12 +494,12 @@ describe('overlapping probes coalesce onto ONE probe', () => {
 
   it('the guard COALESCES rather than caches — the next call after it settles re-probes', async () => {
     const first = probeClaudeCli()
-    answer(0, '/usr/local/bin/claude')
+    shellSays(0, '/usr/local/bin/claude')
     expect((await first).installed).toBe(true)
 
     const second = probeClaudeCli()
     expect(calls()).toHaveLength(2)
-    answer(1, '/opt/elsewhere/claude')
+    shellSays(1, '/opt/elsewhere/claude')
     expect((await second).path).toBe('/opt/elsewhere/claude')
   })
 
@@ -485,5 +509,151 @@ describe('overlapping probes coalesce onto ONE probe', () => {
     const results = await Promise.all(Array.from({ length: 20 }, () => probeClaudeCli()))
     expect(walk.calls).toHaveLength(1)
     for (const r of results) expect(r).toEqual(results[0])
+  })
+})
+
+// The one marked question (lane FLT43): the answer is read between the markers
+// only, and the PATH the shell gave is kept for the app's own starts.
+describe('a login shell whose profile prints (POSIX)', () => {
+  const miss = (stdout: string): void => calls()[calls().length - 1].done(Object.assign(new Error('exit 1'), { code: 1 }), stdout)
+  beforeEach(async () => {
+    platform.value = 'darwin'
+    process.env.SHELL = '/bin/zsh'
+    const login = await import('../../../src/main/login-shell')
+    login._resetKeptLoginShellPathForTest()
+  })
+  const kept = async (): Promise<string | null> => (await import('../../../src/main/login-shell')).keptLoginShellPath()
+
+  it.each([
+    ['a line of its own before the answer', 'welcome to this machine\n'],
+    ['a line shaped like the answer', '/usr/local/bin/brew\n'],
+  ])('%s is not read: only the text between the markers is', async (_label, noise) => {
+    const p = probeClaudeCli()
+    answer(0, `${noise}${marked('/opt/homebrew/bin/claude', '/opt/homebrew/bin:/usr/bin')}`)
+    expect(await p).toMatchObject({ installed: true, path: '/opt/homebrew/bin/claude' })
+    expect(await kept()).toBe('/opt/homebrew/bin:/usr/bin')
+  })
+
+  it('the question asks command -v and prints the shell\'s PATH, and ends with command -v\'s status', async () => {
+    const p = probeClaudeCli()
+    answer(0, marked('/opt/homebrew/bin/claude', '/usr/bin'))
+    await p
+    const command = calls()[0].args[2]
+    expect(calls()[0].args.slice(0, 2)).toEqual(['-l', '-c'])
+    expect(command).toContain('command -v claude')
+    expect(command).toContain('"$PATH" __CCC_LOGIN_PATH_END__')
+    expect(command.endsWith('(exit $s)')).toBe(true)
+  })
+
+  it('reads only what the markers hold: a program named there is found, whatever the exit status', async () => {
+    const p = probeClaudeCli()
+    miss(marked('/opt/homebrew/bin/claude', '/usr/bin'))
+    expect(await p).toMatchObject({ installed: true, path: '/opt/homebrew/bin/claude' })
+  })
+
+  // nvm's own usual place is .zshrc or .bashrc, which `-l -c` does not read.
+  it('a Claude Code only the interactive shell knows is found, its PATH kept and handed to headless runs', async () => {
+    rc.answer = marked('/ccc-none/nvm/bin/claude', '/ccc-none/nvm/bin:/usr/bin')
+    const p = probeClaudeCli()
+    miss(marked('', '/usr/bin'))
+    expect(await p).toEqual({ installed: true, path: '/ccc-none/nvm/bin/claude', probe: "/bin/zsh -lic 'command -v claude'" })
+    expect(rc.calls.map((c) => [c.bin, c.args.slice(0, 3)])).toEqual([['/bin/zsh', ['-l', '-i', '-c']]])
+    expect(calls(), 'no `which` after it').toHaveLength(1)
+    expect(await kept()).toBe('/ccc-none/nvm/bin:/usr/bin')
+    expect(claudeFoundByLastProbe()).toBe('/ccc-none/nvm/bin/claude')
+  })
+
+  it('a plain not found stays one when the interactive shell finds none either: `which` is asked then', async () => {
+    rc.answer = marked('', '/usr/bin')
+    const p = probeClaudeCli()
+    miss(marked('', '/usr/bin'))
+    await vi.waitFor(() => expect(calls()).toHaveLength(2))
+    expect(calls()[1].bin).toBe('which')
+    answer(1, null)
+    expect(await p).toMatchObject({ installed: false })
+    expect(rc.calls).toHaveLength(1)
+    expect(claudeFoundByLastProbe()).toBeNull()
+  })
+
+  // The launcher's shell of a fish user is not their own: what it gives never
+  // replaces what fish gave.
+  it('a fish user\'s kept PATH stays fish\'s when the launcher\'s own shell answers with another', async () => {
+    process.env.SHELL = '/usr/bin/fish'
+    // fish is asked as an interactive login shell: its PATH holds no claude.
+    rc.answer = '__CCC_LOGIN_PATH_BEGIN__/ccc-none/fish/bin__CCC_LOGIN_PATH_END__'
+    const p = probeClaudeCli()
+    await vi.waitFor(() => expect(calls()).toHaveLength(1))
+    expect(calls()[0].bin).toBe('/bin/zsh')
+    answer(0, marked('/a/claude', '/ccc-none/launcher/bin'))
+    expect(await p).toMatchObject({ installed: true, path: '/a/claude' })
+    expect(await kept()).toBe('/ccc-none/fish/bin')
+  })
+
+  it('a plain not found stays one, whatever the profile printed, and the PATH it gave is kept', async () => {
+    const p = probeClaudeCli()
+    miss(`welcome\n${marked('', '/opt/tools:rel:/usr/bin')}`)
+    await vi.waitFor(() => expect(calls()).toHaveLength(2))
+    answer(1, null)
+    expect(await p).toMatchObject({ installed: false })
+    expect(await kept()).toBe('/opt/tools:/usr/bin')
+  })
+
+  it('no answer keeps the PATH given before: a shell ended at its limit, or a line with no markers', async () => {
+    const first = probeClaudeCli()
+    answer(0, marked('/a/claude', '/a'))
+    await first
+    const second = probeClaudeCli()
+    calls()[1].done(Object.assign(new Error('ended'), { code: null, killed: true, signal: 'SIGTERM' }), marked('', '/b'))
+    await vi.waitFor(() => expect(calls()).toHaveLength(3))
+    answer(2, null)
+    await second
+    expect(await kept()).toBe('/a')
+    expect(rc.calls, 'found, or no answer at all: no interactive question').toEqual([])
+    const third = probeClaudeCli()
+    answer(3, 'only a line the profile printed\n')
+    await vi.waitFor(() => expect(calls()).toHaveLength(5))
+    answer(4, null)
+    expect(await third).toMatchObject({ installed: false })
+    // Status 0 with no marked answer is no answer to go by: the interactive question follows it.
+    expect(rc.calls).toHaveLength(1)
+    expect(await kept()).toBe('/a')
+  })
+
+  // One rule with the CLI check: found means the marked answer names something, so a program that is only an alias or
+  // a function starts no interactive shell.
+  it('a program the shell names by its name alone (an alias or a function) is found, and no interactive shell is asked', async () => {
+    const p = probeClaudeCli()
+    answer(0, marked('claude', '/ccc-none/usr'))
+    expect(await p).toEqual({ installed: true, path: 'claude', probe: "/bin/zsh -lc 'command -v claude'" })
+    expect(rc.calls).toEqual([])
+    expect(calls()).toHaveLength(1)
+  })
+
+  it('a `which` that ends with a status names nothing, whatever it printed', async () => {
+    const p = probeClaudeCli()
+    miss(marked('', ''))
+    await vi.waitFor(() => expect(calls()).toHaveLength(2))
+    expect(calls()[1].bin).toBe('which')
+    calls()[1].done(Object.assign(new Error('exit 1'), { code: 1 }), '/a/line/it/printed/claude\n')
+    expect(await p).toMatchObject({ installed: false })
+  })
+
+  it('a `which` that never answers is given up one second past its 8 s, and its process killed with SIGKILL', async () => {
+    vi.useFakeTimers()
+    try {
+      let settled: unknown = 'still waiting'
+      void probeClaudeCli().then((r) => { settled = r })
+      miss(marked('', ''))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls()[1]?.bin).toBe('which')
+      await vi.advanceTimersByTimeAsync(8_999)
+      expect(settled).toBe('still waiting')
+      expect(exec.kills).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toMatchObject({ installed: false })
+      expect(exec.kills).toEqual(['SIGKILL'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -92,7 +92,7 @@ export type { CodexAgentSandbox } from './agent-run'
 // WP2 PR 4, P4.7 (row 68): an Insights report's model run.
 export { createCodexInsightsOperations, CODEX_INSIGHTS_TIMEOUT_MS } from './insights-exec'
 export type { CodexDiscovery, CodexDiscoveryDeps, CodexExecutableIdentity, CodexExecutableCheck, CodexFileStat } from './discovery'
-export { codexLoginShellPath, codexOperationBaseEnv, extractMarkedPath, absolutePathEntries } from './process-env'
+export { codexOperationBaseEnv } from './process-env'
 export {
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION,
   parseCodexVersion, classifyCodexVersion, parseCodexLoginStatus,

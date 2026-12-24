@@ -1,7 +1,7 @@
 // A headless Claude Code run when macOS opens the app from the Dock or Finder:
 // the app's PATH is launchd's (/usr/bin:/bin:/usr/sbin:/sbin), and Claude Code
 // is in a folder only the login shell names (Homebrew, ~/.local/bin). The CLI
-// probe finds it (`<login shell> -lc 'command -v claude'`), but the run started
+// probe finds it (`<login shell> -l -c` with `command -v claude`), but the run started
 // `sh -c claude` with the app's own PATH and exited 127. The run must start the
 // Claude Code the probe found, with its folder first on PATH, and an npm claude
 // (a `#!/usr/bin/env node` script) must find the node beside it.
@@ -10,18 +10,20 @@
 // PATH. Their environment is built from nothing (env -i style): withProfileHome
 // is replaced by one that returns only a bare PATH and a fake HOME, so a run
 // never sees this process's HOME, PATH or credentials. The probe's processes
-// are never started: execFile, the probe's only process, answers
-// `/bin/zsh -lc 'command -v claude'` itself (found, a plain miss, ended by its
+// are never started: execFile answers
+// `/bin/zsh -l -c` with `command -v claude` between the markers itself (found, a plain miss, ended by its
 // timeout, or never, as a child that ignores every signal but records it) and
 // `which claude` (a plain miss, or h.whichAnswer), and records the options it
-// was handed. spawn, the run's, is the real one, wrapped only to record what
-// each start was handed. No real Claude Code starts. A case that leaves a
+// was handed. spawn answers the interactive question (`-l -i -c`) itself,
+// with no answer, and is else the real one, the run's, wrapped only to record
+// what each start was handed. No real Claude Code starts. A case that leaves a
 // probe hanging shortens the probe's own timeout and waits for it to settle,
 // so no probe settles during a later case.
 //
 // The real runs are POSIX only (skipped on Windows, where a run starts Claude
 // Code by the full path found in PATH's folders, with no shell). The cases
-// that run on every OS start nothing: one proves a Windows run is untouched by
+// that run on every OS start nothing: one reads the PATH a POSIX run would be
+// started with (its spawn answers itself), one proves a Windows run is untouched by
 // the fix (it forces win32, the Windows lookup names a fake claude.exe, and the
 // Windows start command only records what it was handed and refuses), one
 // reads the options the probe hands its login shell, and the rest call
@@ -53,6 +55,8 @@ const h = vi.hoisted(() => ({
   spawned: [] as Array<{ file: string; PATH: string | undefined }>,
   /** os.platform() while set (the Windows case's probe asks as on macOS). */
   osPlatform: null as NodeJS.Platform | null,
+  /** While set, a run's start is recorded and ends at once: nothing starts. */
+  noSpawn: false,
   winBin: 'C:\\Users\\A\\.local\\bin\\claude.exe',
   winRefused: 'test: the Windows start is recorded here, never run',
   /** What each Windows start command was handed. */
@@ -95,27 +99,42 @@ vi.mock('../../src/main/login-shell', async (importOriginal) => ({
   loginShellWithOwnPath: () => null,
   shFamilyLoginShell: () => '/bin/zsh',
 }))
-// execFile is only the probe's (claude-cli-probe.ts probeOnce): it answers
+// execFile is only the probe's (claude-cli-probe.ts runProbe): it answers
 // `command -v claude` with h.answer and `which claude` with h.whichAnswer
 // (none: a plain miss, a non-zero exit as execFile reports one), after
 // h.delayMs, and starts no process. h.noAnswer makes the login shell give no
 // answer instead. spawn, the run's, is the real one, recorded.
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
+  // What the login shell prints: the program command -v found and no PATH, between the markers.
+  const marked = (found: string): string => `__CCC_LOGIN_PATH_BEGIN__${found}__CCC_LOGIN_PATH_NEXT____CCC_LOGIN_PATH_END__`
   const execFile = (file: string, args: string[], opts: Record<string, unknown>, cb: (err: Error | null, stdout: string) => void): object => {
-    h.asked.push([file, ...args].join(' '))
+    const login = file === '/bin/zsh' && args[0] === '-l' && args[1] === '-c' && args[2].includes('command -v claude')
+    h.asked.push(login ? `${file} -lc command -v claude` : [file, ...args].join(' '))
     h.execOpts.push(opts)
-    const login = file === '/bin/zsh' && args[0] === '-lc' && args[1] === 'command -v claude'
     if (login && h.noAnswer === 'hang') return { kill: (signal: string) => { h.killed.push(signal); return true } }
     const answer = login ? h.answer : file === 'which' ? h.whichAnswer : null
     setTimeout(() => {
       if (login && h.noAnswer === 'timeout') return cb(Object.assign(new Error('Command failed (ended by its timeout)'), { code: null, killed: true, signal: 'SIGTERM' }), '')
-      return answer ? cb(null, answer + '\n') : cb(Object.assign(new Error('Command failed'), { code: 1, killed: false, signal: null }), '')
+      const out = login ? marked(answer ?? '') : answer ? answer + '\n' : ''
+      return answer ? cb(null, out) : cb(Object.assign(new Error('Command failed'), { code: 1, killed: false, signal: null }), out)
     }, h.delayMs)
     return {}
   }
+  const { EventEmitter } = await import('node:events')
   const spawn = (file: string, args: readonly string[], opts: { env?: Record<string, string> }): unknown => {
+    // The interactive question: no shell is started; it prints nothing and ends.
+    if (file === '/bin/zsh' && args[1] === '-i') {
+      const stdout = Object.assign(new EventEmitter(), { setEncoding: () => {}, destroy: () => {} })
+      const child = Object.assign(new EventEmitter(), { stdout, pid: undefined, kill: () => true })
+      queueMicrotask(() => { child.emit('exit'); child.emit('close') })
+      return child
+    }
     h.spawned.push({ file, PATH: opts?.env?.PATH })
+    if (h.noSpawn) {
+      const child = { pid: 1, stdin: null, stdout: null, stderr: null, kill: () => true, on: (event: string, done: (code: number) => void) => { if (event === 'close') queueMicrotask(() => done(0)); return child } }
+      return child
+    }
     return (real.spawn as (...a: unknown[]) => unknown)(file, args, opts)
   }
   return { ...real, execFile, spawn }
@@ -123,6 +142,7 @@ vi.mock('child_process', async (importOriginal) => {
 
 const { spawnClaudeHeadless, withClaudeFolderOnPath, _setProbeWaitForTest } = await import('../../src/main/claude-headless')
 const { probeClaudeCli, claudeFoundByLastProbe, claudeProbeInFlight, _resetClaudeCliProbeForTest, _setProbeStepTimeoutForTest } = await import('../../src/main/claude-cli-probe')
+const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../src/main/login-shell')
 
 const IS_WIN = process.platform === 'win32'
 const PREFIX = 'ccc-headless-posix-path-'
@@ -170,6 +190,8 @@ afterAll(() => {
 })
 beforeEach(() => {
   _resetClaudeCliProbeForTest()
+  _resetKeptLoginShellPathForTest()
+  h.noSpawn = false
   _setProbeWaitForTest(null)
   _setProbeStepTimeoutForTest(null)
   h.env = { PATH: BARE, HOME: home }
@@ -239,6 +261,22 @@ describe.skipIf(IS_WIN)('a headless run under the bare PATH launchd gives starts
     expect(res.code).toBe(127)
     expect(fs.existsSync(path.join(nativeBin, 'path.txt'))).toBe(false)
     expect(h.asked).toEqual(['/bin/zsh -lc command -v claude', 'which claude'])
+  }, 60_000)
+})
+
+describe.skipIf(IS_WIN)('Claude Code in one folder and its node in another (POSIX only)', () => {
+  it('the run finds that node through the PATH the login shell gave', async () => {
+    const alone = path.join(dir, 'alone', 'bin')
+    const nodes = path.join(dir, 'nodes', 'bin')
+    for (const d of [alone, nodes]) fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(alone, 'claude'), sh(['#!/usr/bin/env ccc-stand-in-node', '// never run by a node']), { mode: 0o755 })
+    fs.writeFileSync(path.join(nodes, 'ccc-stand-in-node'), sh(['#!/bin/sh', 'echo "ran-by=$(dirname "$0")"']), { mode: 0o755 })
+    h.answer = path.join(alone, 'claude')
+    await probeClaudeCli()
+    keepLoginShellPath(`${alone}:${nodes}:/usr/bin`)
+    const res = await spawnClaudeHeadless(['--version'], 30_000)
+    expect(res.code, res.stderr).toBe(0)
+    expect(res.stdout).toContain(`ran-by=${nodes}`)
   }, 60_000)
 })
 
@@ -389,7 +427,7 @@ describe.skipIf(IS_WIN)('a probe with no answer to go by keeps the path found be
 
 describe.skipIf(IS_WIN)('only a path a run may put on PATH is kept for a run (POSIX only)', () => {
   it.each([
-    ['a stray line a login profile printed', '/usr/local/bin/brew'],
+    ['a program of another name', '/usr/local/bin/brew'],
     ['a path with a C1 control character in its folder', '/opt/a\x85b/claude'],
     ['a name, not a path', 'claude'],
   ])('%s keeps the good path found before it, and a run still starts that Claude Code', async (_label, stray) => {
@@ -406,13 +444,12 @@ describe.skipIf(IS_WIN)('only a path a run may put on PATH is kept for a run (PO
     expect(read(path.join(nativeBin, 'path.txt'))).toBe(`${nativeBin}:${BARE}`)
   }, 60_000)
 
-  it('a line a login profile printed first puts nothing on PATH, so a claude beside it never runs', async (ctx) => {
+  it('an answer that is no claude puts nothing on PATH, so a claude beside it never runs', async (ctx) => {
     if (bareHasClaude()) ctx.skip()
     const shared = path.join(dir, 'shared')
     fs.mkdirSync(shared, { recursive: true })
     fs.writeFileSync(path.join(shared, 'claude'), sh(['#!/bin/sh', 'echo planted']), { mode: 0o755 })
-    // The login profile printed one absolute path before `command -v` answered.
-    h.answer = path.join(shared, 'some-profile-line')
+    h.answer = path.join(shared, 'some-other-program')
     expect((await probeClaudeCli()).path).toBe(h.answer)
     const res = await spawnClaudeHeadless(['--version'], 30_000)
     expect(res.code).toBe(127)
@@ -535,5 +572,32 @@ describe('withClaudeFolderOnPath (the PATH a POSIX run starts with)', () => {
     const before = { ...env }
     expect(withClaudeFolderOnPath(env, claudePath)).toBe(env)
     expect(env).toEqual(before)
+  })
+})
+
+// Every OS: the platform is forced to linux and nothing is started (the run's
+// spawn answers itself).
+describe('the PATH a POSIX run is started with (every OS; nothing starts)', () => {
+  const hostPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+    h.osPlatform = 'linux'
+    h.noSpawn = true
+    h.env = { PATH: BARE }
+  })
+  afterEach(() => { Object.defineProperty(process, 'platform', hostPlatform) })
+
+  it('Claude Code\'s own folder first, then what the run had, then what the login shell gave that it lacks', async () => {
+    h.answer = '/opt/claude/bin/claude'
+    await probeClaudeCli()
+    keepLoginShellPath('/opt/claude/bin:/usr/bin:/opt/node/bin')
+    expect((await spawnClaudeHeadless(['--version'], 30_000)).code).toBe(0)
+    expect(h.spawned).toEqual([{ file: 'claude', PATH: `/opt/claude/bin:${BARE}:/opt/node/bin` }])
+  })
+
+  it('with no Claude Code known, the folders the login shell gave still go behind the run\'s own', async () => {
+    keepLoginShellPath('/opt/node/bin')
+    expect((await spawnClaudeHeadless(['--version'], 30_000)).code).toBe(0)
+    expect(h.spawned).toEqual([{ file: 'claude', PATH: `${BARE}:/opt/node/bin` }])
   })
 })

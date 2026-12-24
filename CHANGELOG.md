@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a Mac, a canvas note sent while Codex was replying could be taken back and reported as not sent. It now waits and is sent once the reply ends.
 - On macOS and Linux, programs that a Codex run in the background (a review, an analysis, a Cloud Agent or an Insights run) left running are now ended when the run is over.
 - Sentinel's model check reads the page where Anthropic lists every model with its state. When it cannot read it, the check says so, and the notice about an old model list is gone.
+- On a Mac or Linux, Claude Code, Codex and Node.js are now found when only your .zshrc, .bashrc or nvm.fish sets them up, and reviews and the sign-in check use the same folders. A line your shell profile prints is no longer mistaken for a program's location.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

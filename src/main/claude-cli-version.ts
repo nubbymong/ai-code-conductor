@@ -32,6 +32,7 @@ import { pathWalkDeadline, sharedFileLook } from './windows-programs'
 import { claudeVersionRunEnv } from './providers/review-support'
 import { warmFirstStart } from './first-start-warmup'
 import { timedStart } from './main-thread-ops'
+import { withLoginShellFolders } from './login-shell'
 
 /** The version on Claude Code's own line of `claude --version`: "2.1.278
  *  (Claude Code)", whole, alone on its line. A version on any other line is
@@ -78,7 +79,9 @@ export function claudeCliProbeAllowed(): boolean {
  *  headless run (claude-cli-probe.ts claudeFoundByLastProbe) is never an
  *  answer to it. Without a floor, a user with no resolvable CLI would
  *  start a fresh resolution chain on every managed spawn -- and on POSIX that
- *  chain spawns a LOGIN SHELL (`$SHELL -lc 'command -v claude'`, 8s timeout).
+ *  chain spawns a LOGIN SHELL asked `command -v claude`, and on a miss an
+ *  interactive one too (8s between them, login-shell.ts findInLoginShell),
+ *  then `which`.
  *  It is bounded by user-initiated spawns and never blocks a launch, so this is
  *  a floor on wasted work rather than a fix for a hang. */
 const FAILED_PROBE_BACKOFF_MS = 60_000
@@ -298,6 +301,17 @@ function runVersionProbe(): Promise<string | null | undefined> {
   })
 }
 
+/** The variables a version run is given beyond the app's own, or none to
+ *  change: the shim run's own (Windows), else off Windows the folders the
+ *  login shell gave behind the app's PATH, so an npm Claude Code finds its
+ *  node in an app opened from the Dock. */
+function versionRunEnv(extra: Record<string, string> | undefined): { env?: NodeJS.ProcessEnv } {
+  if (extra) return { env: { ...process.env, ...extra } }
+  const own = process.env as Record<string, string>
+  const added = withLoginShellFolders(own)
+  return added === own ? {} : { env: added }
+}
+
 /** One `--version` run of the resolved CLI; settles exactly once. */
 function startVersionProbe(
   probePath: string,
@@ -325,7 +339,7 @@ function startVersionProbe(
           windowsHide: true,
           windowsVerbatimArguments: command.verbatim,
           ...(command.cwd ? { cwd: command.cwd } : {}),
-          ...(command.env ? { env: { ...process.env, ...command.env } } : {}),
+          ...versionRunEnv(command.env),
         },
         (err, stdout) => {
           if (settled) return

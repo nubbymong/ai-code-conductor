@@ -8470,6 +8470,17 @@
       "note": "never part of the unit suite: it is run by node from ci.yml"
     },
     {
+      "path": "tests/live/posix-launch-path.live.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 live file (tests/live/posix-launch-path.live.ts): what a login shell says on macOS and Linux, run by the Test jobs; it names Codex where a stand-in codex, set up only in an rc file, is found by the Codex package's own lookup. No legacy Codex surface (WP1.68); tests/live/posix-launch-path.live.ts",
+      "note": "never part of the unit suite: the default vitest config takes no live file"
+    },
+    {
       "path": "tests/live/remote-helper-device.live.ts",
       "predicates": [
         "P04",
@@ -9018,6 +9029,16 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a Codex rollout end to end through the real DB (native, CI); tests/unit/logging/transcripts-worker.native.test.ts",
       "note": "newly names Codex in WP2 PR 3 P3.12"
+    },
+    {
+      "path": "tests/unit/main-spawn-console-audit.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "retain",
+      "evidence": "comment-level mention only, no Codex code path: the header names the tests of the login shell question's callers, the Codex lookup's among them; no case changed (WP1.33); tests/unit/main-spawn-console-audit.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/main/account-folders-links-real.test.ts",
