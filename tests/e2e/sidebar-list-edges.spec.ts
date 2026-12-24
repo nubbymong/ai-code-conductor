@@ -153,8 +153,9 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
     await reaches(pressed - 200, 'right after a press')
   })
 
-  test('a press moves a page less a card, both ways; holding goes on to the end', async () => {
+  test('a press moves a page less a card, both ways; holding goes on to the end; the list keeps the focus', async () => {
     await scrollTo(running(), 0)
+    await running().focus()
     const card = await running().locator('.session-card').first().evaluate((el) => (el as HTMLElement).offsetHeight)
     const { client, scroll } = await at(running())
     const step = Math.min(Math.max(client - card, Math.ceil(client / 2)), scroll - client)
@@ -164,6 +165,8 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
     await up(running()).click()
     await expect.poll(async () => (await at(running())).top).toBe(0)
     await expect(up(running())).toHaveCount(0)
+    // That press took its chevron away: the keys still reach the list.
+    await expect(running()).toBeFocused()
     await down(running()).hover()
     const held = await down(running()).boundingBox()
     await page().mouse.down()
@@ -175,6 +178,7 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
     await page().mouse.up()
     const end = await at(running())
     expect(Math.abs(end.top - (end.scroll - end.client)), JSON.stringify(end)).toBeLessThanOrEqual(1)
+    await expect(running()).toBeFocused()
   })
 
   test('Down to the last of the thirty and Up back: the ringed card is whole and under no chevron', async () => {

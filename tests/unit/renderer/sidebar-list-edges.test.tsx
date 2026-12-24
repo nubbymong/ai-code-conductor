@@ -256,7 +256,15 @@ describe('the two chevrons of a list (ListEdges)', () => {
     expect(list().scrollTop).toBe(354)
   })
 
-  it('the chevrons are out of the tab order and leave the focus where it is', () => {
+  // A press that takes the chevron away removes the button before its mousedown comes, so the pointerdown keeps the focus.
+  it('a press of the main button cancels its pointerdown, the one of a press that takes the chevron away too', () => {
+    draw(700)
+    expect(pointer(down()!, 'pointerdown', { button: 2 }).defaultPrevented).toBe(false)
+    expect(pointer(down()!, 'pointerdown').defaultPrevented).toBe(true)
+    expect(down()).toBeNull()
+  })
+
+  it('the chevrons are out of the tab order, and a mousedown on one is cancelled', () => {
     draw(1400)
     scrollTo(300)
     for (const b of [up()!, down()!]) {
