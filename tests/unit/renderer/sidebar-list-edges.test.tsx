@@ -70,6 +70,21 @@ describe('the look of an edge (styles.css)', () => {
   })
 })
 
+// The browser's own frame round a list the keys are on is thick and takes the system's colour.
+describe('the frame of a list the keys are on (styles.css)', () => {
+  it('is the app\'s focus colour, thin, inside the box', () => {
+    const frame = rule('.slist:focus-visible, .lr-cards:focus-visible')
+    expect(frame).toContain('outline: 1px solid var(--accent)')
+    expect(frame).toContain('outline-offset: -1px')
+  })
+
+  it('stays in sight at the two edges, the fades inset by it', () => {
+    expect(rule('.slist:focus-visible ~ .ledge-fade')).toContain('left: 1px; right: 1px')
+    expect(rule('.slist:focus-visible ~ .ledge-fade[data-edge="above"]')).toContain('top: 1px')
+    expect(rule('.slist:focus-visible ~ .ledge-fade[data-edge="below"]')).toContain('bottom: 1px')
+  })
+})
+
 describe('the two chevrons of a list (ListEdges)', () => {
   let container: HTMLDivElement
   let root: Root
