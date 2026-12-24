@@ -6,6 +6,7 @@ import { join } from 'path'
 import { homedir } from 'os'
 import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
+import { setTerminalsOffScreen } from './session-output'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
@@ -549,6 +550,9 @@ function createWindow(): void {
 
   // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
   mainWindow.webContents.on('did-finish-load', () => noteAppPageLoaded())
+
+  // 2.1.3-beta.43: a window that loads again has said nothing yet, so every terminal is on screen until it does.
+  mainWindow.webContents.on('did-start-loading', () => setTerminalsOffScreen([]))
 
   mainWindow.on('close', (e) => {
     if (mainWindow) saveWindowStateFor(mainWindow, windowHome?.awayHome())

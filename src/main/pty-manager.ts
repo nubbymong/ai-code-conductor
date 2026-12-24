@@ -66,7 +66,7 @@ import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessio
 import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
-import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
+import { emitRunOutput, emitSessionOutput, MAIN_LINE, sendAfterOutput, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
@@ -746,7 +746,7 @@ export function emitDeferredSpawnFailure(
 ): void {
   if (win.isDestroyed()) return
   writeDeferredSpawnFailureReason(win, sessionId, err)
-  win.webContents.send(`pty:exit:${sessionId}`, -1)
+  sendAfterOutput(win, sessionId, `pty:exit:${sessionId}`, -1)
 }
 
 /**
@@ -2301,7 +2301,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
       logInfo(`[pty] Window already destroyed, skipping exit notification for ${id}`)
       return
     }
-    run.window.webContents.send(`pty:exit:${id}`, exitCode)
+    sendAfterOutput(run.window, id, `pty:exit:${id}`, exitCode)
   },
 }
 
@@ -2365,7 +2365,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
       // Emit a synthetic exit so it always resolves. Not reached on the supersede
       // path (the entry is deleted before killPty) or the destroyed-window path.
       logInfo(`[pty] Session ${sessionId}: parked spawn cancelled with no PTY -- notifying the renderer the start ended`)
-      waiting.window.webContents.send(`pty:exit:${sessionId}`, -1)
+      sendAfterOutput(waiting.window, sessionId, `pty:exit:${sessionId}`, -1)
     }
   }
   // #849: a run's end is that run's work, often inside a newer start's.

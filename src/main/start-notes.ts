@@ -9,6 +9,7 @@
  * and no text of main's reaches the screen.
  */
 import { ptyUsualPathNoteChannel } from '../shared/ipc-channels'
+import { sendAfterOutput } from './session-output'
 
 /** What a start note needs of a window: whether it is gone, and the send. */
 export interface StartNoteWindow {
@@ -19,6 +20,6 @@ export interface StartNoteWindow {
 /** Tell tab `sessionId` the word `note`. Nothing to a window that is gone, and nothing thrown out of one that is going. */
 export function sendStartNote(win: StartNoteWindow, sessionId: string, note: string): void {
   try {
-    if (!win.isDestroyed()) win.webContents.send(ptyUsualPathNoteChannel(sessionId), note)
+    if (!win.isDestroyed()) sendAfterOutput(win, sessionId, ptyUsualPathNoteChannel(sessionId), note)
   } catch { /* the window is going */ }
 }

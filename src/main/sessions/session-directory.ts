@@ -398,6 +398,16 @@ export interface TabAccount {
   readonly id: string | null
 }
 
+/** 2.1.3-beta.43: what main holds back of the output of a terminal nobody sees (session-output.ts, which alone writes
+ *  it): a quarter second of it at most, then sent to the window it was held for. */
+export interface HeldOutput {
+  readonly window: { isDestroyed(): boolean; webContents: { send(channel: string, ...args: unknown[]): void } }
+  parts: string[]
+  /** The characters in `parts`. */
+  length: number
+  timer: ReturnType<typeof setTimeout> | null
+}
+
 /** One tab's record. */
 export interface SessionRecord {
   readonly id: string
@@ -467,6 +477,8 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   /** #848: the copy of what the window was sent for this tab (session-copy.ts), opaque here; it keeps the record
    *  (settle), so it outlives the program's exit and goes at the tab's close (release table row earlierOutput). */
   earlier: object | null
+  /** 2.1.3-beta.43: output held back for this tab while nobody sees it, and it keeps the record (settle). */
+  held: HeldOutput | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -480,7 +492,7 @@ let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, accountAt: 0, closed: false, transport: null, earlier: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, keysOpen: false, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, accountAt: 0, closed: false, transport: null, earlier: null, held: null }
     records.set(id, r)
   }
   return r
@@ -492,7 +504,7 @@ function slots(id: string): Slots {
  *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
-  if (r.spawnPart || r.transport || r.earlier || (r.tab?.size ?? 0) > 0) return
+  if (r.spawnPart || r.transport || r.earlier || r.held || (r.tab?.size ?? 0) > 0) return
   if (r.indexed || r.notIndexed || r.account) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
@@ -502,6 +514,24 @@ function settle(r: Slots): void {
 // ---------------------------------------------------------------------------
 
 export function session(id: string): SessionRecord | undefined { return records.get(id) }
+
+/** 2.1.3-beta.43: the terminals the window last said nobody sees. The window's, not a tab's: each word replaces the
+ *  whole list, and a terminal not in it is on screen. */
+let offScreen: ReadonlySet<string> = new Set()
+export function setOffScreen(ids: readonly string[]): void { offScreen = new Set(ids) }
+export function isOffScreen(id: string): boolean { return offScreen.has(id) }
+
+export function heldOutputOf(id: string): HeldOutput | null { return records.get(id)?.held ?? null }
+/** The held output of a tab that has its record; false for one that has none, which holds nothing. */
+export function setHeldOutput(id: string, held: HeldOutput | null): boolean {
+  const r = records.get(id)
+  if (!r) return false
+  r.held = held
+  // A record whose keys are open is a spawn's or a live session's: its own end lets it go.
+  if (!held && !r.keysOpen) settle(r)
+  return true
+}
+export function heldOutputIds(): string[] { return [...records.values()].filter((r) => r.held).map((r) => r.id) }
 
 /** The process that is the session's now. */
 export function currentRun(id: string): Run | null { return records.get(id)?.run ?? null }

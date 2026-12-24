@@ -78,6 +78,7 @@ export const IPC = {
   PTY_RESIZE: 'pty:resize',
   PTY_EARLIER: 'pty:earlier',   // renderer -> main: a tab id. main -> renderer, suffixed with :sessionId at runtime: EarlierMessage (shared/earlier-output.ts), the tab's earlier lines in parts, then the end (#848)
   PTY_KILL: 'pty:kill',
+  PTY_OFF_SCREEN: 'pty:offScreen', // renderer -> main: the ids of the terminals nobody sees, the whole list each time; main holds their output up to a quarter second (session-output.ts, 2.1.3-beta.43)
   PTY_DATA: 'pty:data',   // Suffixed with :sessionId at runtime
   PTY_EXIT: 'pty:exit',   // Suffixed with :sessionId at runtime
   PTY_REPLAY_AT_HOLDER_SIZE: 'pty:replayAtHolderSize',   // main -> renderer, suffixed with :sessionId at runtime: ReplayAtHolderSize, just before that replay on pty:data, and ReplayOver once it is over

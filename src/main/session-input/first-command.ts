@@ -7,6 +7,7 @@
 // PURE: the door, the run's facts, the window and the log are handed in, so the session helper's side loads no
 // Electron for it.
 import { ptyPlanModeNoteChannel } from '../../shared/ipc-channels'
+import { sendAfterOutput } from '../session-output'
 import type { PlanModeWhy, SubmitTextResult } from '../../shared/types'
 
 export const FIRST_COMMAND_WAIT_MS = 120_000
@@ -40,7 +41,7 @@ export function typeLaunchFirstCommand(ask: LaunchFirstCommand): void {
   const sent = (): boolean => ask.promptSent?.() === true
   const tell = (why: PlanModeWhy): void => {
     if (!current() || window.isDestroyed()) return
-    try { window.webContents.send(ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
+    try { sendAfterOutput(window, sessionId, ptyPlanModeNoteChannel(sessionId), why) } catch { /* the window is going */ }
   }
   let typed: Promise<SubmitTextResult>
   try {

@@ -382,6 +382,8 @@ export interface ElectronAPI {
     /** P3.16a round 2 (Q5): `'restart'` when a Restart ends the process (its
      *  next one follows), so its exit is not the session's end. */
     kill: (sessionId: string, reason?: 'restart' | 'stop') => void
+    /** 2.1.3-beta.43: the terminals nobody sees (the whole list), so main may join their output. */
+    setOffScreen: (ids: string[]) => void
     /** The tabs Resume restored, and a tab shown and
      *  starting now: a session an update kept for a restored tab not on
      *  screen waits for that tab until it is shown (B1d: each restored tab
@@ -1444,6 +1446,7 @@ const electronAPI: ElectronAPI = {
     earlier: (sessionId, all) => ipcRenderer.send(IPC.PTY_EARLIER, sessionId, ...(all === true ? [true] : [])),
     onEarlier: (sessionId, callback) => onChannel(ptyEarlierChannel(sessionId), callback),
     kill: (sessionId, reason) => (reason === 'restart' || reason === 'stop' ? ipcRenderer.send(IPC.PTY_KILL, sessionId, reason) : ipcRenderer.send(IPC.PTY_KILL, sessionId)),
+    setOffScreen: (ids) => ipcRenderer.send(IPC.PTY_OFF_SCREEN, ids),
     tabsRestored: (tabs) => ipcRenderer.send(IPC.PTY_TABS_RESTORED, tabs),
     tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),

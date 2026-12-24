@@ -18,8 +18,9 @@
 //  - the shared constant, IPC.PTY_DATA.
 // Only src/main/session-output.ts may, and it sends the channel exactly once.
 //
-// WHAT THE PIPELINE LOADS: only the shared channel names and the integrity
-// monitor (which loads nothing). The remote helper's modules send through it
+// WHAT THE PIPELINE LOADS: only the shared channel names, the held output's two
+// figures, the integrity monitor and the session directory (none of the last
+// three loads anything). The remote helper's modules send through it
 // and must load neither Electron nor the PTY manager, so the Watchdog's feed
 // (its module loads both, through the config manager) is registered by the
 // PTY manager as it loads, once, and the pipeline loads no Watchdog.
@@ -104,12 +105,14 @@ describe('a session\'s terminal output is sent to the window in one place', () =
     expect(text.match(/webContents\.send\(ptyDataChannel\(sessionId\), data\)/g)).toHaveLength(1)
   })
 
-  it('the pipeline loads only the channel names and the integrity monitor; the PTY manager registers the Watchdog\'s feed as it loads, once', () => {
+  it('the pipeline loads only modules that load nothing; the PTY manager registers the Watchdog\'s feed as it loads, once', () => {
     const pipeline = readFileSync(join(ROOT, THE_PIPELINE), 'utf8')
     const loads = [...pipeline.matchAll(/^import\s+(?!type\b)[^\n]*?from\s+'([^']+)'/gm)].map((m) => m[1])
-    expect(loads).toEqual(['../shared/ipc-channels', './services/pty-integrity-monitor'])
-    const monitor = readFileSync(join(MAIN, 'services', 'pty-integrity-monitor.ts'), 'utf8')
-    expect([...monitor.matchAll(/^import\s+(?!type\b)/gm)]).toEqual([])
+    expect(loads).toEqual(['../shared/ipc-channels', '../shared/held-output', './services/pty-integrity-monitor', './sessions/session-directory'])
+    for (const leaf of [['src', 'shared', 'held-output.ts'], ['src', 'main', 'services', 'pty-integrity-monitor.ts'], ['src', 'main', 'sessions', 'session-directory.ts']]) {
+      const text = readFileSync(join(ROOT, ...leaf), 'utf8')
+      expect([...text.matchAll(/^import\s+(?!type\b)/gm)], leaf.join('/')).toEqual([])
+    }
     const ptyManager = readFileSync(join(MAIN, 'pty-manager.ts'), 'utf8')
     expect(ptyManager.match(/\bsetSessionOutputWatchdog\(/g), 'one registration').toHaveLength(1)
     expect(ptyManager.match(/^setSessionOutputWatchdog\(\(sessionId, data\) => \{ getWatchdogManager\(\)\?\.feedData\(sessionId, data\) \}\)\r?$/gm), 'at load, the Watchdog manager\'s feed').toHaveLength(1)
