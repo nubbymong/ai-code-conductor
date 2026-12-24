@@ -25,8 +25,8 @@ const put = (...at: string[]): string => {
 const names = (...at: string[]): string[] => readdirSync(join(h.root, ...at)).sort()
 /** A name of a copy set aside `days` ago, as the app writes it. */
 const aside = (file: string, days: number, suffix = ''): string => `${file}.corrupt-${Date.now() - days * DAY}${suffix}`
-/** Two days from now: every file this test writes is then old enough where age is read from the file. */
-const later = (): number => Date.now() + 2 * DAY
+/** Past the thirty days: every file this test writes is then old enough where age is read from the file. */
+const later = (): number => Date.now() + 31 * DAY
 
 const TEMP = '.claude.json.tmp.4242.0123456789ab'
 const TEMP_OLDER_FORM = '.claude.json.tmp.4242.1766500000000'
@@ -42,7 +42,7 @@ beforeEach(() => {
 afterAll(() => { for (const d of made) rmSync(d, { recursive: true, force: true }) })
 
 describe('account homes', () => {
-  it('unfinished writes a day old go, from added accounts and session homes; the account\'s own files stay', async () => {
+  it('unfinished writes thirty days old go, from added accounts and session homes; the account\'s own files stay', async () => {
     const stays = ['.claude.json', '.claude.json.backup', '.credentials.json', 'notes.txt']
     for (const n of [...stays, TEMP, TEMP_OLDER_FORM]) put('account-profiles', 'p1', n)
     put('account-homes', 's1', TEMP)
@@ -62,9 +62,11 @@ describe('account homes', () => {
     expect(h.logged).toEqual(['[leftovers] removed 3 files and 0 empty folders'])
   })
 
-  it('one written today stays', async () => {
+  // The program can leave the only copy of its new settings there after a write that failed, so it is kept as long as a copy the app
+  // sets aside.
+  it('one 29 days old stays', async () => {
     put('account-profiles', 'p1', TEMP)
-    await sweepLeftovers(Date.now())
+    await sweepLeftovers(Date.now() + 29 * DAY)
     expect(names('account-profiles', 'p1')).toEqual([TEMP])
     expect(h.logged).toEqual([])
   })
