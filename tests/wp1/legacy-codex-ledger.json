@@ -651,7 +651,7 @@
       "predicates": [
         "P12"
       ],
-      "category": "DOCS",
+      "category": "OTHER",
       "disposition": "added",
       "evidence": "2.1.3-beta.43 integration (WP1.71): the longest comment blocks of .github/workflows/ci.yml, moved word for word so that GitHub can still start the workflow (its limit is 512,000 bytes); they name the Codex CI legs the workflow runs. Documentation only, no Codex code path; tests/unit/scripts/ci-workflow-size.test.ts, tests/unit/scripts/perf-measure-job.test.ts",
       "note": "P12: the words Codex in comment text about CI jobs; no account, history or launch claim"
