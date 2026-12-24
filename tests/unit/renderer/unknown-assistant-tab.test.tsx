@@ -97,6 +97,13 @@ describe('a saved tab of an assistant this version does not have', () => {
     expect(shouldUseResumePicker(LOCAL)).toBe(false)
   })
 
+  it('is asked no resume question when it names no conversation either; a Claude Code tab in the same state is', async () => {
+    const { resumeUuid: _uuid, resumeCwd: _cwd, ...bare } = localTab()
+    await restore({ ...bare, id: 'abcdef0123456789abcdef75' }, { ...claudeTab(), id: 'abcdef0123456789abcdef76' })
+    expect(shouldUseResumePicker('abcdef0123456789abcdef75')).toBe(false)
+    expect(shouldUseResumePicker('abcdef0123456789abcdef76')).toBe(true)
+  })
+
   it('is written back as it was read, field by field, also fields this version does not know', async () => {
     await restore(localTab(), remoteTab(), claudeTab())
     expect(written(LOCAL)).toEqual(localTab())
