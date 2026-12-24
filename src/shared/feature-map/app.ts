@@ -19,18 +19,4 @@ export const APP_FEATURES = [
       },
     ],
   },
-  {
-    id: 'app.late-panes',
-    name: 'Panes loaded when opened',
-    files: [R + 'components/latePanes.tsx'],
-    knowledge: [],
-    guide: [],
-    tour: [],
-    elements: [
-      {
-        id: 'app.late-panes.retry', name: 'Retry', anchor: { testid: 'pane-load-retry' }, kinds: ['action'],
-        does: 'Loads the Agent Canvas or the browser pane again after it could not be loaded',
-      },
-    ],
-  },
 ] as const satisfies readonly MapFeature[]
