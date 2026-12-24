@@ -7,7 +7,7 @@
 //   B. Whether a session's program ends when its holder is killed hard: the helper's stand-in program and the CLI itself, started directly and
 //      from a shell it is typed into (as the app starts it), at its prompt and while it waits for a hook's answer; and in what time.
 // Every answer is printed on a "[claude-http-hooks]" line. It fails only for what the app stands on: a request the holder's listener would
-// refuse (helper/src/hook_http.rs), a tool call that did not run, a program that outlives its holder.
+// refuse (helper/src/hook_http.rs), a tool call that did not run, a loopback hook sent through a proxy, a program that outlives its holder.
 // Nothing is signed in: a made-up key, a model stand-in on the loopback, folders of each run's own.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeAll, vi } from 'vitest'
@@ -160,7 +160,8 @@ function httpHooks(port: number, timeout: number): Record<string, unknown> {
 /** The run's environment: no variable of the runner's that names a proxy, a key or a Claude folder reaches it. */
 function cliEnv(f: Folders, modelPort: number, extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const k of ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL']) {
+  // One spelling of each name: on Windows a name is one variable whatever its case, and a holder refuses a launch that gives it twice.
+  for (const k of ['PATH', 'PATHEXT', 'SystemRoot', 'windir', 'ComSpec', 'SystemDrive', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL']) {
     if (process.env[k] !== undefined) env[k] = process.env[k] as string
   }
   const gitBash = WIN ? ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe'].find((p) => fs.existsSync(p)) : undefined
@@ -262,7 +263,7 @@ describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
     }
   }, 6 * RUN_MS)
 
-  it('says which environments send the loopback hook through a proxy', async () => {
+  it('sends no hook to the loopback through a proxy, whatever the environment or the settings file names', async () => {
     const ways: Array<{ name: string; env?: (p: string) => Record<string, string>; settings?: (p: string) => Record<string, string> }> = [
       { name: 'HTTP_PROXY', env: (p) => ({ HTTP_PROXY: p }) },
       { name: 'http_proxy', env: (p) => ({ http_proxy: p }) },
@@ -290,6 +291,9 @@ describe.skipIf(!LIVE)('how the real Claude Code sends an http hook', () => {
         const model = px.asked.filter((a) => a.includes('/v1/')).length
         say(`${version} ${process.platform} ${way.name}: ${hooks} of the hook requests and ${model} of the model's went through the proxy (${px.asked.filter((a) => a.startsWith('CONNECT')).length} CONNECT); ${l.seen.length} hook requests reached the listener; tool ran ${r.ran}, held ${r.held} ms`)
         expect(r.ran, `${way.name}: ${r.printed}`).toBe(true)
+        // What the app stands on: it writes an http hook whatever proxy the session names, so the token and the tool's input never leave this computer.
+        expect(hooks, `${way.name}: the hook requests sent through the proxy`).toBe(0)
+        expect(l.seen.length, `${way.name}: the hook requests the listener read`).toBe(2)
       } finally {
         await l.close()
         await px.close()
