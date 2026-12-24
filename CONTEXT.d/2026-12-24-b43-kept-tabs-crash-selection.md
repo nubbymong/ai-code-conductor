@@ -18,8 +18,8 @@
   over the app and a second Close goes through, as before.
 - **The crash page takes the keyboard**, as every surface that covers the window
   does: the focus is on Try to recover, Tab stays on the page, and it says it is
-  modal, so the terminals' focus and key chords and the app's Escape handlers
-  leave what lies under it alone. A close question over it keeps its own keys
+  modal, so the terminals' focus and key chords and the browser pane's Escape
+  leave what may still run under it alone. A close question over it keeps its own keys
   and focus. Go to tab, from such a question, closes it and the page tries to
   recover, so the tab is seen. As a modal surface its colours are now the
   app's tokens, as every dialog's are.

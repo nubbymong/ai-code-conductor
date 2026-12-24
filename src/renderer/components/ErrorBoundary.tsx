@@ -11,7 +11,7 @@ import { GO_TO_SESSION_EVENT } from '../lib/goToSession'
  *  paints above all HTML, step aside for it as they do for a dialog.
  *
  *  It has the keyboard, as every surface that covers the window does: the focus is on Try to recover, Tab stays on the
- *  page, and saying it is modal keeps the terminals' focus and key chords and the app's Escape handlers off what may
+ *  page, and saying it is modal keeps the terminals' focus and key chords and the browser pane's Escape off what may
  *  still run under it. A close question over it (later in the document) keeps its own keys and its focus. */
 function CrashPage({ error, onRecover }: { error: Error | null; onRecover: () => void }) {
   useOccludesNativePanes()
