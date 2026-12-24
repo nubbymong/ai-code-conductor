@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "ff40c2b54bc361694bdabc9f1efc116a285198ddfb5f1dcdcf981497f3a2ef10",
-  "manifestHead": "ce8f38aa9d4767d0755041cc1a8652632471ffed",
+  "manifestPathDigest": "a2a9ddfd58d01e7399ef88bd207674957f325d872a37b4240285d517faf02b26",
+  "manifestHead": "e0b60f492c26518c9163f4d4db6c2704cf93628d",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8673,6 +8673,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 (WAIT42 PR 3): the list of exceptions of the net under the one waiting part names the two onboarding pages whose buttons keep their own busy word (the Codex setup and reconfirm pages); the guard reads source and draws nothing, with no legacy Codex code path (WP1.68); tests/unit/architecture/waiting-part.test.ts",
       "note": "created with the net under the one waiting part"
+    },
+    {
+      "path": "tests/unit/browser-store-closed-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: in a run whose key store gives no key, a clear of a kept web sign-in store, one account's Codex store among them, removes its folder unopened, and a status read asks nothing; Codex is named only by that store and the call that clears it, and no provider is compared (WP1.68); tests/unit/browser-store-closed-run.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",
