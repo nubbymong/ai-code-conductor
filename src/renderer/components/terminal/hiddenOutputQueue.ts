@@ -52,6 +52,10 @@ export const HIDDEN_OUTPUT_FLUSH_MS = 1000
  *  a late timer and the hand-over take. */
 const HELD_MAY_BE_MS = HELD_OUTPUT_MS + 100
 
+/** How long a size of a hidden terminal waits for what main was just asked for (#848: output made for one width is
+ *  parsed at that width). */
+export const HELD_HANDOVER_MS = 50
+
 /** How long after a screen read a hidden terminal writes each chunk at once. */
 export const SCREEN_READ_LIVE_MS = 3000
 
@@ -176,6 +180,8 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   /** The waiter writes a replay: all that is queued follows it. */
   let holding = false
   let waitTimer: ReturnType<typeof setTimeout> | null = null
+  /** A size that waits for what main was asked for (HELD_HANDOVER_MS). */
+  let handover: ReturnType<typeof setTimeout> | null = null
   /** A size that did not wait out its parse has been logged. */
   let warnedSettle = false
 
@@ -271,6 +277,16 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   }
   const settle = (then: () => void, replay = false): void => {
     if (disposed) return
+    if (handover !== null) { clearTimeout(handover); handover = null }
+    // 2.1.3-beta.43: main may hold the last of a hidden terminal's output; a size waits for it.
+    if (!replay && !opts.isVisible() && performance.now() - arrivedAt < HELD_MAY_BE_MS && opts.wake?.() === true) {
+      handover = setTimeout(() => { handover = null; take(then, false) }, HELD_HANDOVER_MS)
+      return
+    }
+    take(then, replay)
+  }
+  const take = (then: () => void, replay: boolean): void => {
+    if (disposed) return
     // A replay still waiting is not replaced: it goes now, in its place.
     if (holding) release()
     flush()
@@ -325,6 +341,7 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
     },
     dispose() {
       if (timer !== null) { clearTimeout(timer); timer = null }
+      if (handover !== null) { clearTimeout(handover); handover = null }
       stopWaiting()
       waiter = null
       holding = false

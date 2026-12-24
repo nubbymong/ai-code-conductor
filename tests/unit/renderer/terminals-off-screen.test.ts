@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { forgetTerminalOnScreen, sayTerminalOnScreen, wakeTerminalOutput } from '../../../src/renderer/components/terminal/offScreenTerminals'
-import { SCREEN_READ_LIVE_MS, createHiddenOutputQueue, quietScreenRead } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
+import { HELD_HANDOVER_MS, SCREEN_READ_LIVE_MS, createHiddenOutputQueue, quietScreenRead } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
 import { HELD_OUTPUT_MS } from '../../../src/shared/held-output'
 
 const said: string[][] = []
@@ -89,6 +89,25 @@ describe('the terminal\'s own queue', () => {
     expect(asked, 'it is still asked for each piece at once').toBe(2)
     q.dispose()
     clock.mockRestore()
+  })
+
+  it('has what main holds written before a hidden terminal takes a size', () => {
+    const done: string[] = []
+    const q = createHiddenOutputQueue({ write: (c, parsed) => { if (c) done.push(c); parsed?.() }, isVisible: () => false, wake: () => true })
+    q.push('old width')
+    q.settle(() => done.push('size'))
+    expect(done, 'the size waits for what main was asked for').toEqual([])
+    q.push(', the rest of it')
+    vi.advanceTimersByTime(HELD_HANDOVER_MS)
+    expect(done).toEqual(['old width, the rest of it', 'size'])
+    // A quiet terminal takes it at once.
+    vi.advanceTimersByTime(2000)
+    q.dispose()
+    const quiet = createHiddenOutputQueue({ write: (_c, parsed) => parsed?.(), isVisible: () => false, wake: () => true })
+    let taken = false
+    quiet.settle(() => { taken = true })
+    expect(taken).toBe(true)
+    quiet.dispose()
   })
 
   it('asks nothing for a quiet read or a visible terminal', () => {
