@@ -28,7 +28,8 @@ export function readLogging(snap: DiagnosticsSnapshot | null | undefined): Loggi
   }
 }
 
-/** Transcripts as it stands now: a part re-renders only when this changes (the store's snapshot moves only when main sends a picture). */
+/** Transcripts as it stands now: a part re-renders only when this changes (the store's snapshot moves only when main sends a picture, after
+ *  the one first read of the title bar). */
 export function useLoggingNow(): LoggingNow {
   return useTitleStatusStore((s) => readLogging(s.snap))
 }
