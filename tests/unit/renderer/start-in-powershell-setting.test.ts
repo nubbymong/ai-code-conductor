@@ -32,9 +32,9 @@ describe('the Start in PowerShell switch', () => {
     // Gated on Windows, right before the label opens.
     const before = page.slice(page.lastIndexOf('\n', page.lastIndexOf('<label', at) - 1) - 80, at)
     expect(before).toContain("{window.electronPlatform === 'win32' && (")
-    // Among the Terminal section's switches: after background tasks, before the helper's.
+    // Among the Terminal section's switches: after background tasks, before the section's note.
     expect(at).toBeGreaterThan(page.indexOf('Disable background tasks'))
-    expect(at).toBeLessThan(page.indexOf('data-testid="setting-plain-terminals-helper"'))
+    expect(at).toBeLessThan(page.indexOf('Terminal settings apply to new terminals.'))
   })
 
   it('main reads the same name at each local Claude Code spawn', () => {

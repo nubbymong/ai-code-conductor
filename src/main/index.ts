@@ -1692,7 +1692,7 @@ if (!gotTheLock) {
     // hooks-disabled branch no supervisor was set, so the hooks row reads stopped.
     registerServiceHealthHandlers(serviceRegistry)
     // Machines page (2.1.3-beta.6, section C). The default source says the session
-    // helper is off and holds nothing; the helper work plugs the real one in with
+    // helper is starting and holds nothing; the helper work plugs the real one in with
     // setMachinesSource (./ipc/machines-handlers). Read per call, so a swap shows at once.
     registerMachinesHandlers(getMachinesSource, getWindow)
     // 2.1.3-beta.17 (plan section A2): Linux machines for remote sessions

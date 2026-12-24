@@ -74,7 +74,7 @@ export interface McpServerState {
 
 /** What the session helper says of itself (src/main/session-helper/manager.ts). */
 export interface SessionHelperRowState {
-  state: 'off' | 'not-installed' | 'starting' | 'ready' | 'failed'
+  state: 'not-installed' | 'starting' | 'ready' | 'failed'
   /** The terminals it holds now. */
   held: number
   lastError: { message: string; ts: number } | null
@@ -94,7 +94,7 @@ export interface ServiceRegistrySources {
    *  while it is down (services/mcp-relaunch.ts). Absent: the row has no
    *  restart. */
   mcpRelaunch?: () => ServiceRestartResult
-  /** The session helper; null (or absent) while it was never switched on. */
+  /** The session helper; null (or absent) until the app makes it at start-up. */
   helper?: () => SessionHelperRowState | null
   /** Today's freezes (2.1.3-beta.34 freeze tracking): every build from
    *  2.1.3-beta.40; the snapshot has no list while there are none. */
@@ -181,7 +181,7 @@ export function mcpServerRow(m: McpServerState): ServiceHealth {
  *  one holder per terminal, and has no restart: the app starts it. */
 export function sessionHelperRow(h: SessionHelperRowState): ServiceHealth {
   const row = createInitialHealth(SERVICE_ID.helper, SERVICE_LABEL.helper, 'helper')
-  row.state = h.state === 'ready' ? 'listening' : h.state === 'starting' ? 'starting' : h.state === 'off' ? 'stopped' : 'crashed'
+  row.state = h.state === 'ready' ? 'listening' : h.state === 'starting' ? 'starting' : 'crashed'
   row.heldSessions = h.held
   // A last error shows on a row that is not working; a working one is clean.
   if (row.state === 'crashed' && h.lastError) row.lastError = { message: h.lastError.message, ts: h.lastError.ts }
@@ -340,7 +340,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       ...(sources.mcpRelaunch ? { restart: sources.mcpRelaunch } : {}),
     },
     {
-      // The session helper (2.1.3-beta.6). Off in Settings: stopped.
+      // The session helper (2.1.3-beta.6).
       id: SERVICE_ID.helper,
       label: SERVICE_LABEL.helper,
       host: 'helper',

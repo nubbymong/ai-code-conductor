@@ -16,7 +16,7 @@ import { isMachineReasonCode, MACHINE_REASON_DATA_MAX, MACHINE_REASON_WORDS, rea
 import { MACHINE_TEXT, MACHINE_TEXT_CODES, RemoteMachines, machineTextCode, type MachineStore } from '../../../src/main/remote-helper/machines'
 import { machineSessions } from '../../../src/main/remote-helper/kept'
 import { CHANGED_HOST_HELPER, NO_HOST_HELPER, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
-import { MACHINES_NOT_APP, MACHINES_OFF_SELF_TEST, MACHINES_SENTENCE_CODES } from '../../../src/main/ipc/machines-handlers'
+import { MACHINES_NOT_APP, MACHINES_NOT_READY_SELF_TEST, MACHINES_SENTENCE_CODES } from '../../../src/main/ipc/machines-handlers'
 import { REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD, codedConnect, codedConsent, codedRemote, remoteTextCode } from '../../../src/main/ipc/remote-machines-handlers'
 import { InstallError } from '../../../src/main/session-helper/install'
 import { MACHINES_NO_ANSWER } from '../../../src/shared/machines'
@@ -66,7 +66,7 @@ describe('every sentence main sends has its code', () => {
   it('the Machines doors\' own sentences: each one coded', () => {
     const text = source('src/main/ipc/machines-handlers.ts')
     const names = sentenceConstants(text)
-    expect(names.length).toBeGreaterThanOrEqual(5)
+    expect(names.length).toBeGreaterThanOrEqual(3)
     const keys = new Set(tableKeys(text, 'MACHINES_SENTENCE_CODES'))
     for (const n of names) expect(keys.has(n), n).toBe(true)
     for (const code of Object.values(MACHINES_SENTENCE_CODES)) expect(isMachineReasonCode(code)).toBe(true)
@@ -133,7 +133,7 @@ describe('the session helper codes, as main sends them', () => {
     expect(helperSentenceCode(HELPER_SENTENCES.updating)).toBe('app-updating')
     // The self-test while off is its Software row's Not available (section 3.4), on both doors.
     expect(helperSentenceCode(HELPER_SENTENCES.selfTestUnavailable)).toBe('self-test-not-available')
-    expect(MACHINES_SENTENCE_CODES[MACHINES_OFF_SELF_TEST]).toBe('self-test-not-available')
+    expect(MACHINES_SENTENCE_CODES[MACHINES_NOT_READY_SELF_TEST]).toBe('self-test-not-available')
     expect(helperSentenceCode(HELPER_SENTENCES.runLost)).toBeNull()
     expect(helperSentenceCode('Something else.')).toBeNull()
     expect(helperSentenceCode(undefined)).toBeNull()

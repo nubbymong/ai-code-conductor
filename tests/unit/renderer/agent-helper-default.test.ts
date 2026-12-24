@@ -4,84 +4,44 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const saved = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(async (_key: string, value: Record<string, unknown>) => { saved.push(value); return true }) }))
 
-import { DEFAULT_SETTINGS, migrateAgentHelperDefaultOn, useSettingsStore, type AppSettings } from '../../../src/renderer/stores/settingsStore'
+import { DEFAULT_SETTINGS, useSettingsStore, type AppSettings } from '../../../src/renderer/stores/settingsStore'
 
 /**
- * 2.1.3-beta.38 (RECP3 PR 3; crash recovery phase 7, moved into beta.38): the
- * window's side of the local default. The agent sessions' switch (Settings,
- * General) is ON by default, for new installs and upgraders. A
- * saved false cannot be told from the old baked default (the hydrate merge
- * persisted DEFAULT_SETTINGS' false on every save), so it is moved to on
- * exactly once, guarded by agentHelperDefaultOnMigrated, as GPU rendering's
- * flip did (#374); an off chosen after that stays, through every later start
- * and update. Behavioural: the real hydrate() runs, and what it saves is read.
+ * 2.1.3-beta.44: every terminal on this computer is held by the session
+ * helper, and the two settings earlier builds saved (plain terminals, and
+ * since beta.38 agent sessions, with its one-time guard) are neither read nor
+ * written. What is in the file stays in the file, so an earlier build opened
+ * afterwards finds its own choice again. The real hydrate() and
+ * updateSettings() run, and what they save is read.
  */
-const hydrate = (s: Partial<AppSettings>) => useSettingsStore.getState().hydrate(s as AppSettings)
-const now = () => useSettingsStore.getState().settings
+const hydrate = (s: Record<string, unknown>) => useSettingsStore.getState().hydrate(s as unknown as AppSettings)
 const lastSaved = () => saved[saved.length - 1]
+const KEYS = ['plainTerminalsThroughHelper', 'agentSessionsThroughHelper', 'agentHelperDefaultOnMigrated'] as const
+/** The three keys of `from`, as the bytes a settings file would hold. */
+const bytes = (from: object) => JSON.stringify(KEYS.map((k) => (Object.hasOwn(from, k) ? [k, (from as Record<string, unknown>)[k]] : [k])))
 
 beforeEach(() => {
   saved.length = 0
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false })
 })
 
-describe('agent sessions through the session helper are on by default', () => {
-  it('the default is on', () => {
-    expect(DEFAULT_SETTINGS.agentSessionsThroughHelper).toBe(true)
-  })
-
-  it('nothing saved (a new install): on, and the guard is saved with it, so a later off stays', () => {
+describe('the two helper settings of earlier builds', () => {
+  it('have no default, so a new install saves none', () => {
+    for (const key of KEYS) expect(Object.hasOwn(DEFAULT_SETTINGS, key), key).toBe(false)
     hydrate({})
-    expect(now().agentSessionsThroughHelper).toBe(true)
-    expect(now().agentHelperDefaultOnMigrated).toBe(true)
-    expect(lastSaved()).toMatchObject({ agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true })
+    void useSettingsStore.getState().updateSettings({ theme: 'light' })
+    for (const key of KEYS) expect(Object.hasOwn(lastSaved(), key), key).toBe(false)
   })
 
-  it('a saved false without the guard (the old baked default, or an off under the preview) moves to on once, and the guard is saved', () => {
-    hydrate({ agentSessionsThroughHelper: false })
-    expect(now().agentSessionsThroughHelper).toBe(true)
-    expect(lastSaved()).toMatchObject({ agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true })
-  })
-
-  it('a saved true without the guard stays on, and the guard is saved', () => {
-    hydrate({ agentSessionsThroughHelper: true })
-    expect(now().agentSessionsThroughHelper).toBe(true)
-    expect(now().agentHelperDefaultOnMigrated).toBe(true)
-  })
-
-  it('the same false with the guard stays off, and this move saves nothing', () => {
-    hydrate({ agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true, fontMigratedV2: true, gpuDefaultOnMigrated: true } as Partial<AppSettings>)
-    expect(now().agentSessionsThroughHelper).toBe(false)
-    // Whatever another migration saved, it kept the off.
-    for (const s of saved) expect(s.agentSessionsThroughHelper).toBe(false)
-  })
-
-  it('a user\'s off survives the next update: the off chosen after the move, saved, reads off at the next start and the one after', () => {
-    hydrate({})
-    void useSettingsStore.getState().updateSettings({ agentSessionsThroughHelper: false })
-    const afterOff = { ...lastSaved() }
-    expect(afterOff).toMatchObject({ agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true })
-    // The next start (an update) hydrates what was saved, twice over.
-    for (let start = 0; start < 2; start++) {
-      useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: false })
-      hydrate(afterOff as Partial<AppSettings>)
-      expect(now().agentSessionsThroughHelper).toBe(false)
-    }
-  })
-
-  it('the move itself: once, by its guard', () => {
-    const first = migrateAgentHelperDefaultOn({ ...DEFAULT_SETTINGS, agentSessionsThroughHelper: false })
-    expect(first.changed).toBe(true)
-    expect(first.settings).toMatchObject({ agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true })
-    const off = { ...first.settings, agentSessionsThroughHelper: false }
-    const again = migrateAgentHelperDefaultOn(off)
-    expect(again.changed).toBe(false)
-    expect(again.settings.agentSessionsThroughHelper).toBe(false)
-  })
-
-  it('the plain terminals\' setting keeps its own default (off)', () => {
-    hydrate({})
-    expect(DEFAULT_SETTINGS.plainTerminalsThroughHelper).toBe(false)
-    expect(now().plainTerminalsThroughHelper).toBe(false)
+  it.each([
+    ['both saved off', { plainTerminalsThroughHelper: false, agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }],
+    ['both saved on', { plainTerminalsThroughHelper: true, agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true }],
+    ['an off from before the one-time move', { agentSessionsThroughHelper: false }],
+  ])('%s: the file keeps the same bytes for those keys through a start and a later save', (_what, file) => {
+    hydrate({ ...file })
+    // Whatever a one-time migration saved at this start kept them.
+    for (const s of saved) expect(bytes(s)).toBe(bytes(file))
+    void useSettingsStore.getState().updateSettings({ theme: 'light' })
+    expect(bytes(lastSaved())).toBe(bytes(file))
   })
 })

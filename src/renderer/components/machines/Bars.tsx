@@ -41,13 +41,11 @@ function HelperVersion({ version, testId }: { version?: string; testId?: string 
     : <span style={{ color: 'var(--text-muted)' }} data-reason="code" data-testid={testId}>{MACHINE_WORDS.notRead}</span>
 }
 
-export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empty, busy, headingRef, tools, toolsFailed, accounts, helperVersion, selfTest, selfTestRunning, selfTestJustPassed, canSelfTest, onRunSelfTest, outlivesApp, clock }: {
+export function ThisComputerBar({ problem, onRefresh, rows, empty, busy, headingRef, tools, toolsFailed, accounts, helperVersion, selfTest, selfTestRunning, selfTestJustPassed, canSelfTest, onRunSelfTest, outlivesApp, clock }: {
   /** The helper's reason when it is not Ready (Failed), or the read's (Not read). */
   problem: Reason | null
   /** The read failed: Refresh beside its line. */
   onRefresh?: () => void
-  /** The helper is off: Open Settings, and no line. */
-  onOpenSettings?: () => void
   rows: readonly BarSession[]
   empty: string
   busy: boolean
@@ -68,12 +66,11 @@ export function ThisComputerBar({ problem, onRefresh, onOpenSettings, rows, empt
   const stTone: DotTone = selfTestRunning || !selfTest ? 'none' : selfTest.ok ? 'green' : 'red'
   return (
     <div data-testid="machines-bar-this">
-      {(problem || onOpenSettings) && (
+      {problem && (
         <RightBarSection testId="machines-bar-problem">
           <div className="flex items-center gap-2 min-w-0 min-h-7">
-            {problem && <ReasonLine code={problem.code} data={problem.data} fallback={problem.text} tone="secondary" testId="machines-bar-problem-line" />}
+            <ReasonLine code={problem.code} data={problem.data} fallback={problem.text} tone="secondary" testId="machines-bar-problem-line" />
             {onRefresh && <span className="ml-auto"><LineButton onClick={onRefresh} disabled={busy} testId="machines-bar-refresh">{MACHINE_ACTIONS.refresh}</LineButton></span>}
-            {onOpenSettings && <span className="ml-auto"><LineButton onClick={onOpenSettings} testId="machines-bar-open-settings">{MACHINE_ACTIONS.openSettings}</LineButton></span>}
           </div>
         </RightBarSection>
       )}

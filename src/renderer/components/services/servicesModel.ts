@@ -385,9 +385,10 @@ function liveHelperState(row: ServiceHealth | undefined, status: MachineStatus |
   if (!row) return status?.helper.state ?? null
   switch (row.state) {
     case 'listening': return 'ready'
+    // Stopped: the app has not made its helper yet.
+    case 'stopped':
     case 'starting':
     case 'restarting': return 'starting'
-    case 'stopped': return 'off'
     default: return status?.helper.state === 'not-installed' ? 'not-installed' : 'failed'
   }
 }
@@ -548,7 +549,6 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     case 'starting': localState = { tone: 'busy', word: 'starting' }; break
     case 'failed': localState = { tone: 'needs', word: 'failed' }; break
     case 'not-installed': localState = { tone: 'needs', word: 'not installed' }; break
-    case 'off': localState = { tone: 'off', word: 'off' }; break
     default: localState = { tone: 'busy', word: 'reading' }
   }
   // Its helper is up but none of its holders answers any more: its figures are

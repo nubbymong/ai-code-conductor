@@ -83,7 +83,6 @@ export type AssistantTerminalSetting = (typeof ASSISTANT_TERMINAL_SETTINGS)[numb
  *  still saved beside it). */
 export const EVERY_TERMINAL_SETTINGS = [
   'cursorStyle', 'cursorBlink', 'gpuRendering', 'fontFamily', 'fontSize', 'lineHeight', 'terminalFontSize',
-  'plainTerminalsThroughHelper', 'agentSessionsThroughHelper',
 ] as const
 /** true: the switch reaches the assistant's sessions. Else what it does
  *  instead, in a few words that follow its name. */

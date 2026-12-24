@@ -72,7 +72,6 @@ describe('This computer\'s card', () => {
   it('each helper state in its one word, with its reason line in the bar when it is not Ready', async () => {
     const cases: Array<[Partial<MachineStatus['helper']>, string, string | null]> = [
       [{ state: 'ready' }, 'Ready', null],
-      [{ state: 'off', detailCode: 'helper-off' }, 'Off', 'Open Settings'],
       [{ state: 'not-installed', detailCode: 'helper-not-installed' }, 'Not installed', null],
       [{ state: 'starting' }, 'Starting', null],
       [{ state: 'failed', detailCode: 'helper-not-set-up', detailData: 'access denied' }, 'Failed', 'Not set up access denied'],
@@ -181,13 +180,13 @@ describe('the self-test', () => {
     expect(toastText()).toBe('Self-test: No answer')
   })
 
-  it('held back while the helper is off; a passed one this page ran is dropped once the helper stops', async () => {
+  it('held back while the helper is not running; a passed one this page ran is dropped once it stops', async () => {
     const f = install()
     await mount(page())
     await openThisBar()
     await click($('machines-run-self-test'))
     expect(visible($('machines-self-test-result'))).toBe('Passed now')
-    f.machines.status.mockImplementation(async () => thisStatus({ state: 'off' }))
+    f.machines.status.mockImplementation(async () => thisStatus({ state: 'not-installed' }))
     await click($('machines-refresh'))
     expect(visible($('machines-self-test-result'))).toBe('Not available')
     expect($('machines-run-self-test')).toBeNull()
@@ -326,9 +325,9 @@ describe('End and Re-attach of a held terminal', () => {
     showTab.mockImplementation(() => false)
     await click(await pick($('machines-bar-running-menu'), 'reattach'))
     expect(toastText()).toBe('Already in a tab')
-    f.machines.reattach.mockImplementation(async () => ({ ok: false, messageCode: 'helper-off' }))
+    f.machines.reattach.mockImplementation(async () => ({ ok: false, messageCode: 'not-held' }))
     await click(await pick($('machines-bar-running-menu'), 'reattach'))
-    expect(toastText()).toBe('Helper is off')
+    expect(toastText()).toBe('No longer held')
   })
 })
 

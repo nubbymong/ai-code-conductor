@@ -200,7 +200,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/settings/CustomCommandsTab.tsx': 9,
     'src/renderer/components/settings/LogsSettings.tsx': 5,
     'src/renderer/components/settings/TokenomicsSettings.tsx': 2,
-    'src/renderer/components/SettingsPage.tsx': 42,
+    'src/renderer/components/SettingsPage.tsx': 40,
     'src/renderer/components/SettingsRange.tsx': 1,
     'src/renderer/components/SetupDialog.tsx': 3,
     'src/renderer/components/sidebar/AskConductorDock.tsx': 15,

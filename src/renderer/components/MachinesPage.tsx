@@ -263,15 +263,14 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   // its system (before its first answer, or a read that failed): its platform's.
   const kind: MachineKind = thisComputerKind(system, window.electronPlatform)
   const systemName = system?.name ?? (kind === 'unknown' ? '' : MARK_LABELS[kind])
-  // Section 3.4: Failed has one reason line; Off has Open Settings and no
-  // line; Not installed and Starting say it in their word; a read that
-  // failed reads No answer, with Refresh.
+  // Section 3.4: Failed has one reason line; Not installed and Starting say
+  // it in their word; a read that failed reads No answer, with Refresh.
   const thisProblem = local.readFailed
     ? { code: 'no-answer' as const }
     : helper && helperState === 'failed' && (helper.detailCode || helper.detail)
       ? { ...(helper.detailCode ? { code: helper.detailCode } : {}), ...(helper.detailData ? { data: helper.detailData } : !helper.detailCode && helper.detail ? { text: helper.detail } : {}) }
       : null
-  const listKnown = helperState === 'ready' || helperState === 'off' || helperState === 'not-installed'
+  const listKnown = helperState === 'ready' || helperState === 'not-installed'
 
   // ---- Other machines -------------------------------------------------------
   const state = remote.state
@@ -492,7 +491,6 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         <ThisComputerBar
           problem={thisProblem}
           {...(local.readFailed ? { onRefresh: () => { void local.refresh() } } : {})}
-          {...(!local.readFailed && helperState === 'off' ? { onOpenSettings: () => window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab: 'general' } })) } : {})}
           rows={thisRows}
           empty={listKnown ? MACHINE_WORDS.noSessions : MACHINE_WORDS.notAvailable}
           busy={working}

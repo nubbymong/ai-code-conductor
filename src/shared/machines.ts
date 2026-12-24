@@ -5,7 +5,7 @@
  * doing and which sessions it holds, for This computer. The Linux machines
  * added for remote sessions (2.1.3-beta.17) have types of their own
  * (remote-machines.ts) and doors of their own. Main owns the source: the default one (src/main/ipc/machines-handlers.ts)
- * says the helper is off and holds nothing, and the helper work swaps in the
+ * says the helper is starting and holds nothing, and the helper work swaps in the
  * real one with setMachinesSource. The renderer only ever sees these types over
  * the typed bridge, so nothing here may name a path, a pipe or a process id.
  */
@@ -54,7 +54,7 @@ export interface HeldSession {
 }
 
 /** What the session helper is doing on a machine. */
-export type HelperState = 'off' | 'not-installed' | 'starting' | 'ready' | 'failed'
+export type HelperState = 'not-installed' | 'starting' | 'ready' | 'failed'
 
 /** The answer of one helper self-test. */
 export interface SelfTestResult {
@@ -92,10 +92,6 @@ export interface MachineStatus {
      *  the app here (Windows keeps it inside the app's own job), which today
      *  is a sentence joined into `detail`. Absent where it can. */
     outlivesApp?: boolean
-    /** 2.1.3-beta.32 (plan section 3.4): while the helper is off and still
-     *  holds terminals, how many, and how many of them are reports of the
-     *  app's own (`run`), which today is a sentence joined into `detail`. */
-    stillHolds?: { terminals: number; runs: number }
   }
   sessions: HeldSession[]
   /** 2.1.3-beta.23: this computer's system, for its

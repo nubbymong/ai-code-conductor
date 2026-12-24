@@ -71,7 +71,6 @@ export function remoteState(m: Pick<RemoteMachineView, 'reachable' | 'checked'>,
 export const HELPER_STATE_TONES: Readonly<Record<HelperState, DotTone>> = Object.freeze({
   ready: 'green',
   starting: 'none',
-  off: 'none',
   'not-installed': 'none',
   failed: 'red',
 })
