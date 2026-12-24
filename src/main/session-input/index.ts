@@ -780,6 +780,9 @@ function submitCommandBy(sessionId: string, command: string, what: string, opts:
  *  keeps it. */
 export const ASK_READY_WAIT_MS = 300_000
 
+/** 2.1.3-beta.43: how long an Ask question refused for want of a prompt (Claude Code is still starting) is pressed again, once a second. */
+export const ASK_STARTING_WAIT_MS = 20_000
+
 /** One of Ask Conductor's notice lines, to the dock (askConductor:notice). */
 function sendAskNotice(win: BrowserWindow, notice: AskConductorNotice): void {
   try { if (!win.isDestroyed()) win.webContents.send(IPC.ASK_CONDUCTOR_NOTICE, notice) } catch { /* the window is going */ }
@@ -822,15 +825,40 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
  * session that launched as Ask takes one; anything else is the session gone, and nothing is typed. A provider with an ask member takes it
  * through the same door as the launch's (askQuestion). Any other takes it through its prompt member, as a prompt button's Send goes
  * (submitPrompt: the text, then Enter as its own write, only while its prompt is up with nothing typed there), whatever "Type it only"
- * says; the answer is that press's, in SubmitTextResult's words. A provider with neither takes nothing.
+ * says; the answer is that press's, in SubmitTextResult's words. A provider with neither takes nothing. While there is no prompt yet, the
+ * question is pressed again (pressAskQuestion), and the same one asked again meanwhile joins it.
  */
 export function handOffAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
-  if (!port().isAskSession(sessionId) && !isAskConductorSession(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
+  if (!isAsk(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
   if (screenOf(sessionId)?.ask) return askQuestion(win, sessionId, question)
+  const key = `${sessionId}\n${question}`
+  const pressing = askPresses.get(key) ?? pressAskQuestion(sessionId, question).finally(() => { askPresses.delete(key) })
+  askPresses.set(key, pressing)
   // Dropped: the same question is already on its way.
-  return submitPrompt(sessionId, question, 'send').then((answer) => answer.outcome !== 'not-sent'
+  return pressing.then((answer) => answer.outcome !== 'not-sent'
     ? { delivered: true }
     : { delivered: false, reason: answer.reason, ...(answer.typed ? { typed: answer.typed } : {}) })
+}
+
+const isAsk = (sessionId: string): boolean => port().isAskSession(sessionId) || isAskConductorSession(sessionId)
+
+/** Each Ask question being pressed, by session and text, so the same one is never typed twice. */
+const askPresses = new Map<string, Promise<PromptButtonResult>>()
+
+/** A prompt's refusal that says it is not up yet: no prompt box, or no screen to read. */
+const NOT_UP_YET: ReadonlySet<unknown> = new Set(['no-prompt-box', 'no-rows'])
+
+/** An Ask question by the prompt member, pressed again once a second while its prompt is not up yet
+ *  (ASK_STARTING_WAIT_MS), only into the same process of a session still Ask's. Only a press that typed nothing is repeated. */
+async function pressAskQuestion(sessionId: string, question: string): Promise<PromptButtonResult> {
+  const pressedFor = port().run(sessionId)
+  const until = Date.now() + ASK_STARTING_WAIT_MS
+  for (;;) {
+    const answer = await submitPrompt(sessionId, question, 'send')
+    if (answer.outcome !== 'not-sent' || answer.typed || !NOT_UP_YET.has((answer as { why?: unknown }).why) || Date.now() >= until) return answer
+    await wait(1_000)
+    if (port().run(sessionId) !== pressedFor || !isAsk(sessionId)) return { outcome: 'not-sent', reason: 'session-gone' }
+  }
 }
 
 // Per-session FIFO paste queues for channel envelopes (P3.1).
