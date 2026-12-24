@@ -19,11 +19,13 @@ let supervisorPresent = true
 // LOGSDEL40: the index path main keeps for a run that started with Logging off (null: a service runs, or the start failed).
 let closedPath: string | null = null
 let exactPathForRename: string | null = null
+let conversationUnknownForRename = false
 const renameRunSpy = vi.fn()
 const setFollowSpy = vi.fn()
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => (supervisorPresent ? { query: querySpy, onNewMessages: onNewMessagesSpy, renameRun: renameRunSpy, setFollow: setFollowSpy } : null),
-  getTranscriptBinder: () => ({ getExactResumeTarget: (_sid: string) => exactPathForRename }),
+  // As the binder answers: no path while the conversation is unknown, except for the tab's name.
+  getTranscriptBinder: () => ({ getExactResumeTarget: (_sid: string, use?: 'name') => (conversationUnknownForRename && use !== 'name' ? null : exactPathForRename) }),
   closedLogIndex: () => closedPath,
 }))
 
@@ -92,6 +94,7 @@ describe('logs2 IPC handlers', () => {
     appLog.error.mockReset()
     closedIndex.deleteClosedIndex.mockReset().mockResolvedValue({ removed: [] })
     exactPathForRename = null
+    conversationUnknownForRename = false
     renameRunSpy.mockReset()
     sidecar.rememberSessionName.mockReset()
     sidecar.forgetSessionName.mockReset()
@@ -563,6 +566,14 @@ describe('logs2 IPC handlers', () => {
     await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 's2', configLabel: 'Config A', customName: 'Docs sweep' })
     expect(sidecar.rememberSessionName).toHaveBeenCalledWith('s2', 'Docs sweep')
     expect(sidecar.writeNameSidecar).not.toHaveBeenCalled()
+  })
+
+  it('rename on a tab whose conversation main cannot know still writes its name beside the transcript it is bound to', async () => {
+    exactPathForRename = '/transcripts/started-on.jsonl'
+    conversationUnknownForRename = true
+    await invoke(IPC.LOGS2_RENAME_SESSION, { sessionId: 's6', configLabel: 'Config A', customName: 'Auth Bug' })
+    expect(sidecar.writeNameSidecar).toHaveBeenCalledWith('/transcripts/started-on.jsonl', 'Auth Bug', sidecar.nodeNameSidecarDeps)
+    expect(sidecar.rememberSessionName).not.toHaveBeenCalled()
   })
 
   // With Transcripts off the binder still knows the conversation; a name file is a Transcripts write, so none is made.

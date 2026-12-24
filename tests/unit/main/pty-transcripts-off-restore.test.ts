@@ -19,6 +19,9 @@ const h = vi.hoisted(() => ({
   searches: 0,
   /** What the search for an unnamed transcript finds ('' for nothing). */
   found: '',
+  /** Whether the launch's settings file, and the hooks in it, are written. */
+  settingsWritten: true,
+  hooksWritten: true,
   forked: 0,
   /** Where the launch's settings files go (each test's own folder). */
   settingsDir: '',
@@ -89,13 +92,13 @@ vi.mock('../../../src/main/hooks', () => ({
   getGateway: () => (h.gatewayOn ? { status: () => ({ enabled: true, listening: true, port: 4545 }), registerSession: () => 'secret', unregisterSession: () => {} } : null),
   isExactBindSourceActive: () => h.gatewayOn,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => h.hooksWritten }))
 // The launch's settings file, written; it carries the app's status line when the launch gave it the folder of the app's scripts.
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: (sid: string, o: { resourcesDir?: string; onAppStatusLine?: () => void }) => {
     const file = path.join(h.settingsDir, `settings-${sid}.json`)
-    fs.writeFileSync(file, '{}')
-    if (o.resourcesDir) o.onAppStatusLine?.()
+    if (h.settingsWritten) fs.writeFileSync(file, '{}')
+    if (o.resourcesDir && h.settingsWritten) o.onAppStatusLine?.()
     return file
   },
   removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
@@ -189,6 +192,8 @@ beforeEach(() => {
   h.runStarts = []
   h.searches = 0
   h.found = ''
+  h.settingsWritten = true
+  h.hooksWritten = true
   h.forked = 0
   durability = createAppSessionDurability()
 })
@@ -322,6 +327,20 @@ describe('a Claude Code tab whose run has nothing to report a move', () => {
     spawn(id, X)
     expect(getTranscriptBinder()!.liveOwnerOf(X)).toBe(id)
   })
+
+  for (const [what, settings, set] of [
+    ['the hooks are not written into the settings file', nothing, () => { h.hooksWritten = false }],
+    ['no settings file is there for the run to be started with', {}, () => { h.settingsWritten = false }],
+  ] as const) {
+    it(`the Hooks Gateway on and ${what}: it is saved with none`, () => {
+      set()
+      h.settings = { loggingEnabled: false, ...settings }
+      start()
+      const id = newId()
+      spawn(id, X)
+      none(save(id))
+    })
+  }
 
   it('a report that does come is taken', () => {
     h.gatewayOn = false
