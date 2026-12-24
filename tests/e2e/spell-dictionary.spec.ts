@@ -45,9 +45,9 @@ function dictionaryFiles(userData: string): string[] {
 }
 
 /**
- * Real typing, one character at a time, each raced against the press limit (launch-stall.ts). Playwright sends a key with no limit of
- * its own, and one that is never acknowledged (#816) holds the case for its whole limit with nothing said, as in CI run 51569346060.
- * A character with no answer is read (main, the page, its frames) and stops the case, naming it. Nothing is typed again.
+ * Real typing, one character at a time, each raced against the press limit (launch-stall.ts). In CI run 51569346060 this case ran into
+ * its 150 s limit and the log does not say where. Typing is one step with no limit of its own, so it is bounded here and named if it
+ * stalls: a character with no answer is read (main, the page, its frames) and stops the case. Nothing is typed again.
  */
 async function typeRead(app: ElectronApplication, page: Page, text: string, dataDir: string): Promise<void> {
   const scrub = localEvidenceScrub(dataDir, REPO_ROOT)
