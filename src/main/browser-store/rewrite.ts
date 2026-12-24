@@ -95,7 +95,12 @@ function asSet(v: StoredValue): Record<string, unknown> {
   return out
 }
 
-/** Every value written reads back as it was, and nothing new stands beside it. */
+/**
+ * Every value written reads back as it was, and nothing new stands beside it.
+ * The reading is the engine's own, of what it holds in memory: it is not a
+ * reading of the file. The file's writing is asked for by flush, which gives no
+ * word of whether the engine committed it.
+ */
 function readsBack(wanted: StoredValue[], before: StoredValue[], after: StoredValue[], now: number): boolean {
   if (after.length > before.length) return false
   const held = new Map(after.map((v) => [identity(v), v]))
