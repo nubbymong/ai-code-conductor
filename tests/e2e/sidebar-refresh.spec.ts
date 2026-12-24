@@ -1065,13 +1065,22 @@ test.describe('Left running, beside the approved "Machine setup and Left running
     const list = await page().getByTestId('left-running-cards').evaluate((el) => ({ scroll: el.scrollHeight, client: el.clientHeight }))
     record('left-running', { words: await texts('left-running-state'), machines: await texts('left-running-machine'), caps: await texts('left-running-cap'), next, tones, dots, harness, list })
     expect(harness).toBe(LEFT_CARDS.length)
+    // The list is cut here: it draws no scrollbar, and Scroll down alone stands at its top.
+    const cardList = page().getByTestId('left-running-cards')
+    const edge = (id: string) => cardList.locator('xpath=..').getByTestId(id)
+    expect(list.scroll, JSON.stringify(list)).toBeGreaterThan(list.client + 1)
+    expect(await cardList.evaluate((el) => (el as HTMLElement).offsetWidth - el.clientWidth), 'a bar takes of the list\'s width').toBe(0)
+    await expect(edge('list-edge-down')).toHaveCount(1)
+    await expect(edge('list-edge-up')).toHaveCount(0)
     await shootSide('left-running-default.png')
     // The whole window, for the title bar's Statuses (the Unreachable and Needs Check machines that only these cards wait on).
     await page().screenshot({ path: path.join(OUT, 'left-running-window.png'), animations: 'disabled' })
     record('left-running-statuses', { machines: await texts('status-out-machine'), words: await texts('status-out-machine-state'), sessions: await texts('status-out-session-name') })
     // The list scrolled to its end, for the Ended card: whole inside the list, its dot hollow, its cap Continue. Back to the top after it.
-    const cardList = page().getByTestId('left-running-cards')
     await cardList.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    // At the end it is Scroll up alone.
+    await expect(edge('list-edge-up')).toHaveCount(1)
+    await expect(edge('list-edge-down')).toHaveCount(0)
     const last = await cardList.evaluate((el) => {
       const card = [...el.querySelectorAll('[data-testid="left-running-card"]')].pop() as HTMLElement
       const box = card.getBoundingClientRect()
