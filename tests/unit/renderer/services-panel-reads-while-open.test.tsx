@@ -11,6 +11,11 @@ import { act } from 'react'
 import type { DiagnosticsSnapshot } from '../../../src/shared/service-health'
 import { createInitialHealth } from '../../../src/shared/service-health'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+import { createServiceRegistry } from '../../../src/main/services/service-registry'
+import { TokenomicsSupervisor } from '../../../src/main/tokenomics/tk-supervisor'
+import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
+
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -28,12 +33,14 @@ const render = async (open: boolean) => {
   await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 }
 const pass = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
-const events = () => Array.from(container.querySelector('[data-service-id="hooks"] [data-counters]')?.children ?? []).find((c) => c.firstElementChild?.textContent === 'Events')?.lastElementChild?.textContent
+const figure = (id: string, name: string) => Array.from(container.querySelector(`[data-service-id="${id}"] [data-counters]`)?.children ?? []).find((c) => c.firstElementChild?.textContent === name)?.lastElementChild?.textContent
+const events = () => figure('hooks', 'Events')
 
 beforeEach(() => {
   vi.useFakeTimers()
   asked = 0
-  get.mockClear()
+  get.mockReset()
+  get.mockImplementation(async () => snapAt(++asked))
   useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, servicesView: 'advanced' }, updateSettings: vi.fn(async () => {}) as never })
   ;(window as any).electronAPI = { serviceHealth: { get, restart: vi.fn(), onUpdate: vi.fn().mockReturnValue(() => {}) } }
   container = document.createElement('div')
@@ -67,6 +74,33 @@ describe('the Services page reads its picture while it is open', () => {
     await render(true)
     expect(get.mock.calls.length).toBeGreaterThan(before)
     expect(Number(events())).toBe(asked)
+  })
+
+  // Main pushes nothing for a walk's figures: the open page has them from its own read of the real row.
+  it('a full pass\'s files and figures are on the open page within two seconds, with no push from main', async () => {
+    const pushes: string[] = []
+    const worker = new FakeTkWorkerTransport()
+    const sup = new TokenomicsSupervisor({
+      forkChild: () => ({ transport: worker, kill: () => worker.kill(), onExit: () => {}, pid: () => 4321 }),
+      dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/a', codexSessionsDir: '/b',
+      emit: (channel) => { pushes.push(channel) },
+    })
+    const registry = createServiceRegistry({ hooks: () => null, logging: () => null, tokenomics: () => sup, watchdog: () => null, mcp: () => ({ running: false, port: 0 }) })
+    get.mockImplementation(async () => registry.snapshot())
+    sup.start()
+    worker.emitToMain({ type: 'ready', firstIndexComplete: true, eventsTotal: 3 })
+    await render(true)
+    expect(figure('tokenomics', 'Events')).toBe('3')
+    const before = pushes.length
+    worker.emitToMain({
+      type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 41,
+      walk: { at: 1, ms: 1, transcripts: { dirs: 1, entries: 1, files: 6 }, rollouts: { dirs: 1, entries: 1, files: 3 }, filesRead: 1 },
+    })
+    await pass(2000)
+    expect(figure('tokenomics', 'Events')).toBe('41')
+    expect(figure('tokenomics', 'Files')).toBe('9')
+    expect(pushes).toHaveLength(before)
+    sup.shutdown()
   })
 
   it('no more than one read a second while it stays open', async () => {
