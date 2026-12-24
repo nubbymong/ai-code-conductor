@@ -116,12 +116,13 @@ function readsBack(wanted: StoredValue[], before: StoredValue[], after: StoredVa
 
 /* Why a store is left, in the log's words: never a store, a name or a value. */
 const UNOPENED = 'the page could not be opened'
+const SHUT = 'the key store did not answer'
 const SILENT = 'the engine did not answer'
 const CLOSING = 'a clear or the app closing'
 
 function inUse(deps: RewriteDeps, store: string, own: StorePage | null): string | null {
   const busy = deps.busy(store, own)
-  return busy === 'shut' ? UNOPENED : busy ? 'a sign-in or an open page of that store' : null
+  return busy === 'shut' ? SHUT : busy ? 'a sign-in or an open page of that store' : null
 }
 
 /** Save one store again. Null when every lasting value was written and reads back as it was, else why it is left. */
