@@ -157,6 +157,36 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     expect(a.ask('index-status').eventsTotal).toBe(TURNS)
   })
 
+  it('the page gone while only a reported transcript is read, the space is still given back then', async () => {
+    seed()
+    const dir = path.join(tmp, 'claude', 'F--proj')
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, 's.jsonl')
+    const line = (n: number): string => JSON.stringify({ type: 'assistant', timestamp: '2026-06-01T10:00:00Z', sessionId: 's', requestId: `r${n}`, cwd: 'F:\\proj', message: { id: `m${n}`, model: 'claude-opus-4-8', usage: { input_tokens: 1, output_tokens: 1 } } }) + '\n'
+    fs.writeFileSync(file, line(1))
+    // The watcher's report is made by the test; the read of it is where the page goes.
+    let report: ((event: string, name: string) => void) | undefined
+    let duringRead: (() => void) | undefined
+    const hooked = {
+      ...fs,
+      watch: (_dir: string, _o: unknown, cb: (event: string, name: string) => void) => { report ??= cb; return { on: () => {}, close: () => {} } },
+      statSync: ((p: string, o?: never) => { if (p.endsWith('s.jsonl')) { const f = duringRead; duringRead = undefined; f?.() } return fs.statSync(p, o) }) as unknown,
+    } as unknown as typeof fs
+    const a = start({ fs: hooked, watchDebounceMs: 1 }, { onScreen: true })
+    const wait = async (done: () => boolean): Promise<void> => {
+      for (let i = 0; i < 300 && !done(); i++) await new Promise((r) => setTimeout(r, 10))
+      expect(done()).toBe(true)
+    }
+    await wait(() => state() === 'vacuum')
+    fs.appendFileSync(file, line(2))
+    let read = false
+    duringRead = () => { read = true; a.send({ type: 'page', onScreen: false }) }
+    report!('change', path.join('F--proj', 's.jsonl'))
+    await wait(() => read)
+    await wait(() => state() === 'done')
+    expect(a.ask('index-status').eventsTotal).toBe(TURNS + 2)
+  })
+
   it('a question asked while the space is given back is answered after it, with no error', async () => {
     seed()
     const toWorker: ToTkWorker[] = []
