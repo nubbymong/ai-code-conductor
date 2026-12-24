@@ -1,0 +1,199 @@
+// @vitest-environment jsdom
+/**
+ * The crash page, and the layers of a close beside it (2.1.3-beta.43, FLT43 PR 7).
+ *
+ * After a crash the page had no minimize, maximize or close and nothing to
+ * drag, and with tabs open the first Alt+F4 seemed dead: App still heard the
+ * close and opened its question, but the question sat inside the part the crash
+ * page had replaced.
+ *
+ * The boundary JSX is cut out of App.tsx and compiled (TypeScript's own
+ * transpile: esbuild does not run under jsdom), so what is run here is what App
+ * renders (the technique of app-lifecycle-wiring.test.ts).
+ */
+import React from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
+import ts from 'typescript'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const ssh = vi.hoisted(() => ({
+  pending: null as null | { sessionId: string; label: string; host?: string },
+  clear: vi.fn(),
+  endRemoteAndClose: vi.fn(async () => {}),
+  leaveRunningAndClose: vi.fn(),
+}))
+vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({
+  useSshCloseStore: (sel: (s: { pending: typeof ssh.pending; clear: () => void }) => unknown) => sel({ pending: ssh.pending, clear: ssh.clear }),
+  endRemoteAndClose: ssh.endRemoteAndClose,
+  leaveRunningAndClose: ssh.leaveRunningAndClose,
+}))
+
+const h = React.createElement
+const { default: ErrorBoundary } = await import('../../../src/renderer/components/ErrorBoundary')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
+const { default: SshEndNoticeDialog } = await import('../../../src/renderer/components/SshEndNoticeDialog')
+const { DialogOverlay, WINDOW_CLOSE_Z } = await import('../../../src/renderer/components/ui/Dialog')
+const { ClosingCover } = await import('../../../src/renderer/components/ClosingCover')
+const { WINDOW_DRAG_STRIP_CLEARANCE } = await import('../../../src/renderer/components/WindowControls')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSshEndNoticeStore, reportSshEndResult } = await import('../../../src/renderer/stores/sshEndNoticeStore')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
+
+const APP = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
+
+/** App's two boundaries, cut out of its source: the app's own, and the one the layers of a close stand in after it. */
+function boundaries(): { app: string; layers: string } {
+  const end = '</ErrorBoundary>'
+  const first = APP.indexOf('<ErrorBoundary>')
+  const firstEnd = APP.indexOf(end, first)
+  const second = APP.indexOf('<ErrorBoundary>', firstEnd)
+  expect(second, 'a second boundary after the app boundary').toBeGreaterThan(-1)
+  return { app: APP.slice(first, firstEnd), layers: APP.slice(second, APP.indexOf(end, second) + end.length) }
+}
+
+interface LayerState {
+  closeDialog: 'close' | 'update' | null
+  setCloseDialog?: (v: null) => void
+  dialog?: React.ComponentType<any>
+}
+
+/** The close layers as App renders them, run with the real components. */
+function closeLayers({ closeDialog, setCloseDialog = vi.fn(), dialog = KeepRunningDialog }: LayerState): React.ReactElement {
+  const { layers } = boundaries()
+  const js = ts.transpileModule(`const __el = (${layers})`, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+  const scope: Record<string, unknown> = {
+    React, ErrorBoundary, SshCloseDialog, KeepRunningDialog: dialog, SshEndNoticeDialog, DialogOverlay, WINDOW_CLOSE_Z, ClosingCover,
+    useSessionStore, closeDialog, setCloseDialog, handleSaveAndClose: vi.fn(), handleCloseWithoutSaving: vi.fn(),
+    isClosing: false, isUpdating: false, closeSaves: false,
+  }
+  return new Function(...Object.keys(scope), `${js}\nreturn __el`)(...Object.values(scope)) as React.ReactElement
+}
+
+function Boom(): never {
+  throw new Error('a render failed')
+}
+
+const win = { isMaximized: vi.fn(async () => false), onMaximizedChanged: vi.fn(() => () => {}), minimize: vi.fn(), maximize: vi.fn(), close: vi.fn(), cancelClose: vi.fn() }
+let container: HTMLDivElement
+let root: Root
+let logged: ReturnType<typeof vi.spyOn>
+
+beforeEach(() => {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  Object.values(win).forEach((f) => f.mockClear())
+  ;(window as any).electronAPI = { window: win }
+  ;(window as any).electronPlatform = 'win32'
+  ssh.pending = null
+  useSshEndNoticeStore.setState({ notices: [] } as never)
+  useSessionStore.setState({ sessions: [{ id: 'a', sessionType: 'local', label: 'App Dev' }, { id: 'b', sessionType: 'local', label: 'Docs' }] } as never)
+  // The crash is meant: its report is not printed.
+  logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  act(() => { root.unmount() })
+  container.remove()
+  document.body.innerHTML = ''
+  logged.mockRestore()
+  delete (window as any).electronAPI
+  delete (window as any).electronPlatform
+})
+
+const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const crashPages = () => Array.from(document.querySelectorAll('h1')).filter((e) => e.textContent === 'Something went wrong').map((e) => e.parentElement!)
+const names = () => Array.from(document.querySelectorAll('[data-testid="window-controls"] button')).map((b) => b.getAttribute('aria-label'))
+const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+const render = async (el: React.ReactElement) => { await act(async () => { root.render(el) }) }
+const escape = async () => { await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) }) }
+
+describe('the crash page', () => {
+  it('has the window\'s three buttons and a strip to drag it by, on a layer that fills the window', async () => {
+    await render(h(ErrorBoundary, null, h(Boom)))
+    const page = crashPages()[0]
+    expect(page.className.split(' ')).toEqual(expect.arrayContaining(['fixed', 'inset-0']))
+    expect(page.style.paddingTop).toBe(`${WINDOW_DRAG_STRIP_CLEARANCE}px`)
+    expect(byTest('window-drag-strip')).not.toBeNull()
+    expect(page.contains(byTest('window-drag-strip'))).toBe(true)
+    expect(names()).toEqual(['Minimize window', 'Maximize window', 'Close window'])
+    await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="Close window"]')!.click() })
+    expect(win.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('on a Mac draws no buttons of its own: the system\'s are there', async () => {
+    ;(window as any).electronPlatform = 'darwin'
+    await render(h(ErrorBoundary, null, h(Boom)))
+    expect(byTest('window-drag-strip')).not.toBeNull()
+    expect(names()).toEqual([])
+  })
+})
+
+describe('the layers of a close stand beside the app, in a boundary of their own', () => {
+  it('App: the four layers, in today\'s order, in a boundary after the app\'s; what covers the window in the app stays in the app\'s', () => {
+    const { app, layers } = boundaries()
+    const at = ['<SshCloseDialog />', '<KeepRunningDialog', '<SshEndNoticeDialog />', '{isClosing && ('].map((s) => layers.indexOf(s))
+    for (const i of at) expect(i).toBeGreaterThan(-1)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    // Those layers and the app's own covering surfaces share one layer (WINDOW_CLOSE_Z), where the later one paints above: a close's stand after.
+    for (const s of ['<ResumeWindow', '<RestoringCover', '<OnboardingRun', '<HelloCodexHost']) {
+      expect(app, `${s} is in the app's boundary`).toContain(s)
+      expect(layers).not.toContain(s)
+    }
+    for (const s of ['<SshCloseDialog />', '<KeepRunningDialog', '<SshEndNoticeDialog />', '{isClosing && (']) expect(app).not.toContain(s)
+  })
+
+  it('Close with tabs open asks the same question over the crash page', async () => {
+    const setCloseDialog = vi.fn()
+    await render(h(React.Fragment, null, h(ErrorBoundary, null, h(Boom)), closeLayers({ closeDialog: 'close', setCloseDialog })))
+    const page = crashPages()[0]
+    const dialog = byTest('close-dialog')!
+    expect(dialog).not.toBeNull()
+    expect(page.contains(dialog)).toBe(false)
+    // The same layer as the crash page, after it: it paints above.
+    expect(page.className).toContain(WINDOW_CLOSE_Z)
+    expect(dialog.className).toContain(WINDOW_CLOSE_Z)
+    expect(follows(page, dialog)).toBe(true)
+    expect(dialog.textContent).toContain('Close the app')
+    await escape()
+    expect(setCloseDialog).toHaveBeenCalledWith(null)
+    expect(win.cancelClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('the end notice still paints above both close dialogs and takes Escape first, over a listener the app added as it mounted', async () => {
+    const heard = vi.fn()
+    function AppListener(): null {
+      React.useEffect(() => {
+        const on = (e: KeyboardEvent) => { if (e.key === 'Escape') heard() }
+        window.addEventListener('keydown', on, true)
+        return () => window.removeEventListener('keydown', on, true)
+      }, [])
+      return null
+    }
+    ssh.pending = { sessionId: 's1', label: 'prod box', host: 'u@prod' }
+    reportSshEndResult('s1', { outcome: 'container-needs-sudo', container: { engine: 'docker', name: 'web', host: 'h.example' } })
+    const setCloseDialog = vi.fn()
+    await render(h(React.Fragment, null, h(ErrorBoundary, null, h(AppListener)), closeLayers({ closeDialog: 'close', setCloseDialog })))
+    const notice = byTest('ssh-end-notice')!
+    expect(follows(byTest('ssh-close-dialog')!, byTest('close-dialog')!)).toBe(true)
+    expect(follows(byTest('close-dialog')!, notice)).toBe(true)
+    await escape()
+    expect(heard).not.toHaveBeenCalled()
+    expect(setCloseDialog).not.toHaveBeenCalled()
+  })
+
+  it('a layer of a close that fails shows its own crash page over the app, which stays', async () => {
+    await render(h(React.Fragment, null, h(ErrorBoundary, null, h('div', { 'data-testid': 'the-app' })), closeLayers({ closeDialog: 'close', dialog: Boom })))
+    expect(byTest('the-app')).not.toBeNull()
+    const page = crashPages()[0]
+    expect(follows(byTest('the-app')!, page)).toBe(true)
+    expect(page.className).toContain(WINDOW_CLOSE_Z)
+    expect(names()).toEqual(['Minimize window', 'Maximize window', 'Close window'])
+  })
+})
