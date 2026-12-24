@@ -127,7 +127,8 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     // What the change left behind: none of its own working tables, and no index nothing reads.
     for (const gone of ['tk_turns_check', 'tk_turns_changed', 'tk_turn_keys_aside', 'idx_events_day', 'idx_events_session']) expect(names(db)).not.toContain(gone)
     expect(db.getMeta('compactState')).toBe('done')
-    expect(Number(db.raw.pragma('auto_vacuum', { simple: true }))).toBe(2)
+    // Nothing gives space back a page at a time later, so none is asked of the file.
+    expect(Number(db.raw.pragma('auto_vacuum', { simple: true }))).toBe(0)
     db.close()
     const again = tk()
     expect(figures(again)).toEqual(before)
@@ -284,6 +285,27 @@ describe('the compact shape of the stored turns (TKST43)', () => {
       expect(db.eventCount()).toBe(count)
       expect(db.insertEvents([turn(0)])).toBe(0)
     }
+  })
+
+  it('the statements of the change are prepared once, not for each row copied again', () => {
+    const db = tk()
+    seed(db, 600)
+    const touch = (to: number): void => { db.raw.prepare('UPDATE tk_events SET inTok = inTok + 1 WHERE rowid <= ?').run(to) }
+    // Each kind of step taken once: pages copied, and a changed row copied again.
+    db.compactStep(ROOM, 50)
+    db.compactStep(ROOM, 50)
+    touch(1)
+    db.compactStep(ROOM, 50)
+    touch(60)
+    const spy = vi.spyOn(Database.prototype, 'prepare')
+    try {
+      for (let i = 0; i < 3; i++) db.compactStep(ROOM, 50)
+      // Asking what shape the store is in is the one read prepared as asked.
+      expect(spy.mock.calls.map(([sql]) => sql).filter((sql) => !sql.includes('sqlite_master'))).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
+    expect((db.raw.prepare('SELECT COUNT(*) AS n FROM tk_turns_changed').get() as { n: number }).n).toBe(0)
   })
 
   it('a full disk part way leaves the old rows whole, and a later run finishes', () => {
