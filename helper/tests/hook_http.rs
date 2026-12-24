@@ -8,6 +8,7 @@ use aicc_helper::client::Client;
 use aicc_helper::frame::{Body, Frame};
 use aicc_helper::hello;
 use aicc_helper::hook::{SESSION_ENV, STORE_ENV};
+use aicc_helper::hook_http;
 use aicc_helper::json::{self, Value};
 use aicc_helper::pids;
 use aicc_helper::serve::HOLDER_CAPS;
@@ -17,7 +18,8 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const HELPER: &str = env!("CARGO_BIN_EXE_aicc-helper");
@@ -938,6 +940,30 @@ fn a_body_that_never_comes_whole_gets_the_same_200_and_is_counted() {
     let event = s.app.events(1).remove(0);
     assert_eq!(num(&event, "seq"), Some(1), "{}", event.to_json());
     assert_eq!(num(&event, "refused"), Some(1), "{}", event.to_json());
+}
+
+/// Events of a port of this test's own: reading each of the first
+/// `CONNECTIONS_MAX` panics.
+struct Panics(AtomicUsize);
+
+impl hook_http::Events for Panics {
+    fn event(&self, _body: &[u8], _spent: Duration) {
+        assert!(self.0.fetch_add(1, Ordering::SeqCst) >= hook_http::CONNECTIONS_MAX, "a test's panic while an event is read");
+    }
+
+    fn refused(&self) {}
+}
+
+#[test]
+fn a_connection_whose_event_panics_gives_its_place_back() {
+    let _one = one_at_a_time();
+    let listening = hook_http::open(Arc::new(Panics(AtomicUsize::new(0)))).expect("a port");
+    let body = tool_event("PreToolUse", "");
+    for n in 0..hook_http::CONNECTIONS_MAX {
+        assert_eq!(status(&send(listening.port, &listening.token, body.as_bytes())), None, "{n}");
+    }
+    // Every place came back, so one more is served.
+    assert_eq!(send(listening.port, &listening.token, body.as_bytes()), TAKEN);
 }
 
 #[test]
