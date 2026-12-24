@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
   runStarts: [] as string[],
   searches: 0,
   forked: 0,
+  /** Where the launch's settings files go (each test's own folder). */
+  settingsDir: '',
+  /** What the log service was asked to record of a tab's conversation. */
+  recorded: [] as string[],
 }))
 
 vi.mock('node-pty', () => ({
@@ -54,7 +58,7 @@ vi.mock('../../../src/main/logging/log-supervisor', () => ({
     runEnd() {}
     runAccount() {}
     bindTranscript() {}
-    persistSessionConversation() {}
+    persistSessionConversation(sessionId: string) { h.recorded.push(sessionId) }
     notIndexedWindows() {}
     setRetention() {}
     shutdown() {}
@@ -78,10 +82,21 @@ vi.mock('../../../src/main/canvas/codex-canvas-launch', () => ({ prepareCodexCan
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: 'claude', source: 'system' }), resolveHostColorScheme: () => 'dark' }))
 vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () => false, getGlobalVisionConfig: () => null, teardownVisionSession: () => {} }))
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
-vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindSourceActive: () => h.gatewayOn }))
+// The Hooks Gateway: listening while its switch is on.
+vi.mock('../../../src/main/hooks', () => ({
+  getGateway: () => (h.gatewayOn ? { status: () => ({ enabled: true, listening: true, port: 4545 }), registerSession: () => 'secret', unregisterSession: () => {} } : null),
+  isExactBindSourceActive: () => h.gatewayOn,
+}))
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+// The launch's settings file, written; it carries the app's status line when the launch gave it the folder of the app's scripts.
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
+  writeLocalSessionSettings: (sid: string, o: { resourcesDir?: string; onAppStatusLine?: () => void }) => {
+    const file = path.join(h.settingsDir, `settings-${sid}.json`)
+    fs.writeFileSync(file, '{}')
+    if (o.resourcesDir) o.onAppStatusLine?.()
+    return file
+  },
+  removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {}, startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: () => {}, getWatchedProfileId: () => null,
@@ -161,6 +176,8 @@ beforeEach(() => {
   project = path.join(tmp, 'project')
   fs.mkdirSync(project, { recursive: true })
   writeConversation(X)
+  h.settingsDir = tmp
+  h.recorded = []
   h.procs = []
   h.logs = []
   h.settings = { loggingEnabled: false }
@@ -229,6 +246,92 @@ describe('a Claude Code tab with Transcripts off', () => {
     expect({ forked: h.forked, runStarts: h.runStarts, searches: h.searches }).toEqual({ forked: 0, runStarts: [], searches: 0 })
     expect(fs.readdirSync(path.dirname(transcriptOf(X))).filter((f) => f.endsWith('.ccc-name.json'))).toEqual([])
     expect(fs.existsSync(path.join(tmp, 'transcripts.db'))).toBe(false)
+  })
+})
+
+// Where nothing can report a move to another conversation (no Hooks Gateway, no status line of the app), the conversation a tab was
+// started on is no proof of where it is now: the tab is saved with none, and the next start shows the resume list.
+describe('a Claude Code tab whose run has nothing to report a move', () => {
+  const nothing = { statusLineEnabled: false }
+  const noTarget = { resumeUuid: undefined, resumeCwd: undefined }
+
+  for (const [transcripts, settings] of [['off', { loggingEnabled: false, ...nothing }], ['on', nothing]] as const) {
+    it(`started on a conversation, with nothing reported, it is saved with none and a Restart starts on none (Transcripts ${transcripts})`, () => {
+      h.gatewayOn = false
+      h.settings = settings
+      start()
+      const id = newId()
+      spawn(id, X)
+      expect(lastResume()).toBe(X)
+      expect(save(id)).toMatchObject(noTarget)
+      // Nor with the target its own record still holds (a restored tab's).
+      durability.saveEnriched({ sessions: [{ id, provider: 'claude', configId: 'c1', resumeUuid: X, resumeCwd: project }], activeSessionId: id, savedAt: 2 } as never)
+      expect(h.saved.at(-1)!.sessions[0]).toMatchObject(noTarget)
+      expect(h.recorded).toEqual([])
+      killPty(id, { reason: 'restart' })
+      spawn(id)
+      expect(lastResume()).toBe('none')
+    })
+  }
+
+  it('the conversation it was started on stays its own while it runs: no other tab takes it', () => {
+    h.gatewayOn = false
+    h.settings = nothing
+    start()
+    const id = newId()
+    spawn(id, X)
+    expect(getTranscriptBinder()!.liveOwnerOf(X)).toBe(id)
+  })
+
+  it('a report that does come is taken', () => {
+    h.gatewayOn = false
+    h.settings = nothing
+    start()
+    const id = newId()
+    spawn(id, X)
+    named(id, Y)
+    expect(save(id)).toMatchObject({ resumeUuid: Y, resumeCwd: project })
+  })
+
+  it('a Restart with nothing to report does not keep the last run\'s conversation', () => {
+    start()
+    const id = newId()
+    spawn(id, X)
+    named(id, Y)
+    expect(save(id)).toMatchObject({ resumeUuid: Y })
+    h.gatewayOn = false
+    h.settings = { loggingEnabled: false, ...nothing }
+    killPty(id, { reason: 'restart' })
+    spawn(id)
+    expect(lastResume()).toBe(Y)
+    expect(save(id)).toMatchObject(noTarget)
+  })
+
+  it('the Hooks Gateway on and the status line off: the tab comes back on its conversation', () => {
+    h.settings = { loggingEnabled: false, ...nothing }
+    start()
+    const id = newId()
+    spawn(id, X)
+    expect(save(id)).toMatchObject({ resumeUuid: X, resumeCwd: project })
+  })
+
+  it('what the run was given decides, not the setting at the save: the status line switched on after the launch', () => {
+    h.gatewayOn = false
+    h.settings = { loggingEnabled: false, ...nothing }
+    start()
+    const id = newId()
+    spawn(id, X)
+    h.settings = { loggingEnabled: false }
+    expect(save(id)).toMatchObject(noTarget)
+  })
+
+  it('what the run was given decides, not the setting at the save: the status line switched off after the launch', () => {
+    h.gatewayOn = false
+    start()
+    const id = newId()
+    spawn(id, X)
+    h.settings = { loggingEnabled: false, ...nothing }
+    expect(save(id)).toMatchObject({ resumeUuid: X, resumeCwd: project })
   })
 })
 

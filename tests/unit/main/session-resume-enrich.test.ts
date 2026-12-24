@@ -30,6 +30,16 @@ function mkDeps(over: Partial<ResumeEnrichDeps> = {}): ResumeEnrichDeps {
 }
 
 describe('enrichSessionStateWithResumeTargets', () => {
+  // 2.1.3-beta.43: the run was given nothing that reports a move and nothing reported (transcript-binder.ts conversationUnknown).
+  it('a tab main cannot know is saved with no conversation: not its own record\'s, not the last saved one', () => {
+    const s = state([{ id: 'own', provider: 'claude', resumeUuid: okTarget.uuid, resumeCwd: okTarget.cwd }, { id: 'carried', provider: 'claude' }, { id: 'marked', provider: 'claude', pendingResumeUuid: okTarget.uuid }])
+    const before = state([{ id: 'carried', provider: 'claude', resumeUuid: okTarget.uuid, resumeCwd: okTarget.cwd }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ getExactResumeTarget: () => null, isConversationUnknown: () => true }), before)
+    for (const tab of s.sessions) {
+      expect({ id: tab.id, uuid: tab.resumeUuid, cwd: tab.resumeCwd, pending: tab.pendingResumeUuid }).toEqual({ id: tab.id, uuid: undefined, cwd: undefined, pending: undefined })
+    }
+  })
+
   it('stamps uuid+cwd on a Claude session from the EXACT bind', () => {
     const s = state([{ id: 's1', provider: 'claude' }])
     enrichSessionStateWithResumeTargets(s, mkDeps())
