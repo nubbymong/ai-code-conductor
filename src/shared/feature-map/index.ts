@@ -226,7 +226,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/statuses/StatusFlyout.tsx': 2,
     'src/renderer/components/statuses/StatusPill.tsx': 1,
     'src/renderer/components/statuses/StatusPin.tsx': 1,
-    'src/renderer/components/strip/ModelEffortControls.tsx': 4,
+    'src/renderer/components/strip/ModelEffortControls.tsx': 3,
     'src/renderer/components/strip/stripParts.tsx': 1,
     'src/renderer/components/switch-account/SwitchAccountDialog.tsx': 5,
     'src/renderer/components/switch-account/SwitchRows.tsx': 3,

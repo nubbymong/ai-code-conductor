@@ -435,17 +435,17 @@ describe('app knowledge and tips after P3.15', () => {
     }
   })
   it('a tip for Codex users says the same in short', () => {
-    const t = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Codex Sandbox on Windows')!
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-windows-sandbox')!
     // Shown to the users the other Codex tips are shown to.
-    expect(t.requires).toEqual(TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Restart a Codex Session')!.requires)
+    expect(t.requires).toEqual(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.requires)
     expect(t.requires?.length).toBe(1)
     // Round 1 (a nit): offered on Windows only.
     expect(t.platforms).toEqual(['win32'])
     const p = t.variants.primary
     expect(p.shortText.length).toBeLessThan(60)
-    expect(p.body).toMatch(/On Windows the app picks Codex's sandbox for each session: \*\*MXC\*\* where Codex 0\.162\.0 or later passed the app's check on this computer, else the \*\*administrator sandbox\*\* already set up for that Codex account, else the \*\*non-admin sandbox\*\*, which needs no setup/)
-    expect(p.body).toMatch(/on \*\*Standard\*\* Codex asks before every edit, and on \*\*Auto\*\* edits fail/)
-    expect(p.body).toMatch(/the tab's toast says \*\*Sandbox setup\*\* with \*\*Stop\*\*/)
+    // 2.1.3-beta.43 (the tips): which of the three sandboxes, and the toast's buttons, are the guide's to say.
+    expect(p.body).toMatch(/On Windows the app picks Codex's sandbox for each session/)
+    expect(p.body).toMatch(/Codex asks before every edit on Standard, and edits fail on Auto/)
     expect(p.body).toMatch(/Do not run the app as administrator/)
     expect(p.body).not.toMatch(/Set up default sandbox/)
     expect(`${p.title} ${p.body}`).not.toMatch(/\u2014/)
@@ -463,7 +463,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
   // The Codex tips by title, as the P3.15 block finds them: their ids, and the
   // feature id they wait on, would name a dotted codex path in this file.
   const titled = (title: string) => TIPS_LIBRARY.find((t) => t.variants.primary.title === title)!
-  const codexTipGate = titled('Restart a Codex Session').requires
+  const codexTipGate = TIPS_LIBRARY.find((t) => t.id === 'tip.codex-restart-pick')!.requires
   const stepText = (id: string) => JSON.stringify(trainingSteps.find((s) => s.id === id)!)
   // The 2.1.1-beta.2 entry, found by its highlight so that a later release's
   // entry above it moves nothing here.
@@ -676,11 +676,9 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(switching.requires).toEqual(codexTipGate)
     expect(switching.variants.primary.body).toMatch(/Click the \*\*account\*\* on a Codex session\'s status line/)
     expect(switching.variants.primary.body).toMatch(/Conversation not carried/)
-    expect(titled('Codex\'s Own Commands, From the App').requires).toEqual(codexTipGate)
-    expect(titled('Codex\'s Own Commands, From the App').variants.primary.body).toMatch(/start in \*\*Plan mode\*\*/)
+    expect(tip('tip.codex-plan-compact').variants.primary.body).toMatch(/A config can also start in Plan mode/)
+    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.codex-plan-compact')!.requires).toEqual(codexTipGate)
     // The overload backoff as the Watchdog has it since P3.10 round 3.
-    expect(tip('tip.session-watchdog').variants.primary.body).toMatch(/from 30 seconds up to 5 minutes/)
-    expect(tip('tip.session-watchdog').variants.primary.body).toMatch(/gives up after two hours of waiting in all/)
     expect(tip('tip.session-watchdog').variants.primary.body).not.toMatch(/with capped attempts/)
     const net = tip('tip.transparency.network-activity').variants.primary.body
     expect(net).toMatch(/current Claude and Codex model pricing/)
@@ -740,7 +738,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(stepText('ai-usage-meter')).toMatch(/rate-limit windows of this run's sessions/)
     // The popover shows only the assistants that are on (row 14, OD27 M1 D5).
     expect(stepText('ai-usage-meter').match(/side by side when both are on/g) ?? []).toHaveLength(3)
-    expect(tip('tip.github.ai-usage-meter').variants.primary.body).toMatch(/5h \/ 7d rate-limit windows, side by side when both are on/)
+    expect(tip('tip.github.ai-usage-meter').variants.primary.body).toMatch(/a click shows the split by model and your assistants' limits/)
   })
 
   it('What\'s New (2.1.1-beta.2): a Codex Restart keeps its conversation, and PR 3\'s changes are listed', () => {
@@ -3370,7 +3368,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.42 (PARI42 PR 4, D40): the choice is there on a machine whether or not it keeps the session: Restart ends the assistant there first.
     expect(body('remote-sessions')).toContain("In a Codex session on a machine, Pick a conversation opens Codex's own list of conversations there, whether or not its machine keeps the session (from 2.1.3-beta.42: Restart ends the one kept there first, so there is a list to open).")
     expect(body('codex')).toContain("where you type a number to pick one or n for a new one (on another machine, Codex's own list there instead; see Remote sessions)")
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine (a preview), **Pick a conversation** opens Codex's own list there instead, whether or not its machine keeps the session: Restart ends the one kept there first. A Claude Code session on a machine has the same choice.")
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.")
     const k = issue('Codex on another machine (preview): ')!
     // 2.1.3-beta.25 plan phase 4: on its Codex account signed in there.
     expect(k).toContain("runs through the session helper only, on its Codex account signed in there (or the machine's own Codex sign-in, for a config with no account)")
@@ -4517,7 +4515,7 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(body('remote-sessions')).toContain('Beside it, a tab whose machine keeps its session has Reconnect')
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.restart-on-machine')!.variants.primary.body
     expect(tip).not.toContain('Restart** menu')
-    expect(tip).toContain('**Reconnect**')
+    expect(tip).toContain('Reconnect only attaches to a session the machine kept.')
   })
 
   it('a known issue names the update a machine cannot take yet, with its workaround', () => {
@@ -4959,7 +4957,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
 
   it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary
-    expect(tip.body).toContain('Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal')
+    expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
     expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
     expect(JSON.stringify(trainingSteps)).not.toMatch(/caret in the session header/)
     for (const f of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)

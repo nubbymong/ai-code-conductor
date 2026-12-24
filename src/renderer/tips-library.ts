@@ -115,11 +115,11 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 70,
     variants: {
       primary: {
-        shortText: 'Silence the watchdog on one session',
-        title: 'Per-session watchdog',
-        body: 'The Session Watchdog types a retry for you when a session hits a usage limit, an API overload, or a safeguard message. On a session you are driving by hand, you may not want that.\n\n**Right-click the session** and use the **Watchdog auto-retry** block to switch any of the three checks off. It applies to that session immediately and to nothing else -- a check you switch off stops watching and never types, and a retry it was already waiting on is dropped.\n\nIt lasts for that run only: relaunching the session restores whatever Settings says. The **Watchdog pill** in the session header, just right of the account, always shows what is live for that session.',
+        shortText: 'Stop the Watchdog typing on one session',
+        title: 'The Watchdog, one session at a time',
+        body: 'Right-click a session and use **Watchdog auto-retry** to switch its retries on or off, for example on one you are typing in. The change lasts until that session is relaunched.',
         actionLabel: 'Got it',
-        focusHint: 'Right-click a running session -- Watchdog auto-retry',
+        focusHint: 'Right-click a running session: Watchdog auto-retry',
       },
     },
   },
@@ -356,23 +356,6 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'Run command buttons in a partner',
         title: 'Commands in the Partner',
         body: 'Now that you use partner terminals: a **Command** button types its line into a partner. On a session on another machine, choose in **Where it runs** whether it runs on the machine or on **This computer**; a press opens that partner first.\n\nGreat for `git status`, `npm test`, `docker ps` -- anything you want in the shell instead of sent to Claude or Codex as a prompt.',
-      },
-    },
-  },
-
-  {
-    id: 'tip.effort-level',
-    category: 'sessions',
-    complexity: 'intermediate',
-    priority: 60,
-    provider: 'claude',
-    requires: ['sessions.create-config'],
-    excludes: ['sessions.effort-level'],
-    variants: {
-      primary: {
-        shortText: 'Dial Claude\'s thinking depth with /effort',
-        title: 'Effort Level',
-        body: '**Effort** controls how hard Claude thinks before responding. Set **Effort** on the saved config, and change it live with **Effort** on the session\'s status line, which types `/effort` for you.\n\nLevels, lightest to heaviest: **low**, **medium**, **high**, **xhigh**, **max**, **ultracode** (ultracode also turns on dynamic workflows). Higher effort means deeper thinking, slower replies, and more cost.\n\nThe Conductor shows the current level as a colour-coded pill on the session card, tinted green through red as effort rises, so you can read it at a glance without opening the session, and by name on Effort.',
       },
     },
   },
@@ -871,12 +854,12 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['github.ai-usage-enabled'],
     variants: {
       primary: {
-        shortText: 'Track your GitHub Copilot AI-credit spend in the repo strip',
-        title: 'AI Usage Meter',
-        body: 'Turn on the **AI usage meter** to watch your GitHub Copilot AI-credit spend without leaving the terminal.\n\nA compact chip sits in the **session status strip**. It shows credits used (and your cap, once you set one). The instant GitHub bills you past your included credits the chip turns **amber** and shows the billed amount, for example +$11.69.\n\nClick the chip for a read-only popover: a **per-model GitHub breakdown** (credits, covered, billed) plus the **Claude and Codex** 5h / 7d rate-limit windows, side by side when both are on.\n\nEnable it under **Settings, GitHub**; set your included-credit cap under **Settings, Status Line**. It is best-effort and never changes anything.',
-        actionLabel: 'Open Status Line settings',
+        shortText: 'Watch your Copilot AI credits',
+        title: 'Copilot AI credits',
+        body: "Turn on **AI credits usage** under Settings, GitHub to see your GitHub Copilot credits on the session's status line. The chip turns amber once GitHub bills you past your included credits, and a click shows the split by model and your assistants' limits. Set your plan and cap in Settings, Status Line.",
+        actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Session status strip -- the AI chip',
+        focusHint: "A session's status line: the AI chip",
       },
     },
   },
@@ -1333,10 +1316,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Pick up an earlier Codex conversation',
-        title: 'Restart a Codex Session',
-        body: '**Restart** in a Codex session\'s status line carries on with the same conversation, or starts a new one if the session had none yet. Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one.\n\nOn another machine (a preview), **Pick a conversation** opens Codex\'s own list there instead, whether or not its machine keeps the session: Restart ends the one kept there first. A Claude Code session on a machine has the same choice.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
-        focusHint: 'Codex session status line -- Restart, then Pick a conversation in its warning',
+        shortText: 'Pick an earlier Codex conversation',
+        title: 'Restart into an earlier conversation',
+        body: "**Restart** on a Codex session's status line warns first, and its warning offers Pick a conversation: with it on, Restart lists the session's recent conversations in the terminal. On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.",
+        focusHint: "A Codex session's status line: Restart",
       },
     },
   },
@@ -1427,10 +1410,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Plan mode, Compact, Model and Effort on Codex',
-        title: 'Codex\'s Own Commands, From the App',
-        body: 'A Codex config can start in **Plan mode**, a choice in the config\'s **Permissions** group: the session starts read-only and the app turns on Codex\'s own Plan mode once Codex is ready. If it cannot, a note says so: type **/plan**, or **/permissions** to change what Codex may do.\n\nOn a running Codex session, **Compact** on the status line types Codex\'s own **/compact**, and **Model** and **Effort** are menus: on Codex 0.164.0 or later a pick applies at once, and on an older Codex either opens Codex\'s own model and effort picker. **Compact** types only while Codex waits at an empty prompt; a **Model** or **Effort** pick goes in while Codex works too and counts from the next turn (in Codex\'s Plan mode it waits for the turn to end). Each says why when it cannot, and never types over what you are writing.\n\nThe **mode** beside them is what Codex may do right now, as its own record says, and a press changes it: on Codex 0.164.0 or later from the next message, on an older one in Codex\'s own **/permissions** menu.',
-        focusHint: 'A Codex session -- Model, Effort and Compact, on its status strip',
+        shortText: "Codex's own commands, from the status line",
+        title: 'Compact and Plan mode on Codex',
+        body: "On a Codex session's status line, **Compact** types Codex's own command, and the mode beside it shows what Codex may do; press it to change. A config can also start in Plan mode, under More, Permissions.",
+        focusHint: "A Codex session's status line",
       },
     },
   },
@@ -1449,8 +1432,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Codex on Windows: the app picks its sandbox',
-        title: 'Codex Sandbox on Windows',
-        body: 'On Windows the app picks Codex\'s sandbox for each session: **MXC** where Codex 0.162.0 or later passed the app\'s check on this computer, else the **administrator sandbox** already set up for that Codex account, else the **non-admin sandbox**, which needs no setup. Codex no longer asks how to set one up, and the app never starts a new administrator setup.\n\nOn the non-admin sandbox, the Codex versions read so far cannot write on their own: on **Standard** Codex asks before every edit, and on **Auto** edits fail.\n\nIf Codex still shows its sandbox setup, the tab\'s toast says **Sandbox setup** with **Stop**; if it failed, or MXC could not run a command (**Sandbox unavailable**), the toast offers **Restart**. A session that re-attached after the app restarted or updated shows **Sandbox unavailable** only once you restart that session.\n\nCodex\'s own **/setup-default-sandbox** is your choice to run: it asks for administrator permission, can take a long time on a large user folder, and gives Codex\'s sandbox accounts read access to most of your user folder. In **MXC**, a background process ends with its command: start a long-running server outside Codex.\n\nDo not run the app as administrator: Codex\'s sandbox stalls or fails in a session started from an app that runs elevated.',
+        title: 'The Codex sandbox on Windows',
+        body: "On Windows the app picks Codex's sandbox for each session, so Codex does not ask you to set one up. Where it can only use the sandbox that needs no setup, Codex asks before every edit on Standard, and edits fail on Auto. **Do not run the app as administrator**.",
       },
     },
   },
@@ -1645,9 +1628,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 63,
     variants: {
       primary: {
-        shortText: 'Auto-resume sessions after a rate limit resets',
-        title: 'Session Watchdog',
-        body: 'Hit a usage limit at 4pm and the session just sits there until you notice. The **Session Watchdog** notices for you: it reads the limit banner, waits out the reset time, and types the retry itself -- so an overnight session picks itself back up instead of losing the hours.\n\nIt is careful about WHEN it types. Nothing is sent while a permission prompt or picker is open, or while your own unsubmitted draft is in the input box -- the retry defers rather than corrupting either. On API overload errors it waits longer before each retry, from 30 seconds up to 5 minutes, and gives up after two hours of waiting in all.\n\n**Off by default.** Turn it on under **Settings > General > Session Watchdog**, where you can also change the retry message. Works for Claude sessions whether they run locally or over SSH, and for Codex sessions on this computer: the one switch covers both. On a remote session it only ever types when Claude\'s own prompt is on screen, never into a shell or an auth prompt; on a Codex session, only into Codex\'s empty input box.',
+        shortText: 'Retry by itself after a usage limit',
+        title: 'Carry on after a usage limit',
+        body: 'Turn on **Session Watchdog** in Settings, General and the app waits for the limit to reset, then types a retry. It never types while a question or your own unsent text is on screen. It works for Claude Code, on a machine you added too, and for Codex on this computer or on a Linux machine.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1923,10 +1906,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 23,
     variants: {
       primary: {
-        shortText: 'Apply a CLI update, here or on another machine',
-        title: 'Restart to Update',
-        body: '**Restart**, at the right of every session\'s status line, ends Claude Code or Codex where it runs and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept. When an update is waiting it says so beside it, and installs it first, where the session runs: on this computer, or on its machine through the session helper (a preview).\n\nEvery press opens a short warning first. **Tell session** asks a busy session to wrap up; nothing restarts until you press **Restart**.\n\nA tab whose machine keeps its session also has **Reconnect**, which attaches to that session again, as it runs. If the link to that machine drops, the app goes on trying it by itself and the tab says where it waits (**Reconnecting**, **Unreachable** or **Needs Check**): **Reconnect** attaches it again and never starts a program, and Restart is for a session that ended (the tab says **Ended**).',
-        focusHint: 'Any session -- Restart, at the right of its status line',
+        shortText: 'Restart applies a waiting update',
+        title: 'Restart to update',
+        body: "Press **Restart** on a session's status line to start Claude Code or Codex again on the same conversation, installing a waiting update first. It warns you before anything stops. Reconnect only attaches to a session the machine kept.",
+        focusHint: 'A session: Restart, at the right of its status line',
       },
     },
   },
@@ -2432,10 +2415,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.create-config'],
     variants: {
       primary: {
-        shortText: 'Model and Effort on the status line are menus',
-        title: 'Model and Effort, on Every Session',
-        body: '**Model** and **Effort**, on the status line of every session, are each a menu. **Model** lists the current models, with the older versions folded under **More versions**. **Effort** lists only the levels the running model runs, and its tick is that session\'s own level, so a level picked on one tab never shows ticked on another.\n\nOn Claude Code a pick types `/model` or `/effort` for you, only while Claude Code waits at its empty prompt. On Codex 0.164.0 or later a pick applies at once, or from the next turn when Codex is working (in Codex\'s Plan mode it is typed when the turn ends); on an older Codex either opens Codex\'s own picker, and a Codex session that is not running keeps the pick for its next start.',
-        focusHint: 'A session\'s status line -- Model and Effort',
+        shortText: 'Change model and effort from the status line',
+        title: 'Model and effort on every session',
+        body: "Click **Model** or Effort on a session's status line to change it, and set a starting value in the config. Claude Code takes the change at an empty prompt, and Codex 0.164.0 or later at once or from the next turn.",
+        focusHint: "A session's status line",
       },
     },
   },
@@ -2449,10 +2432,28 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'A Codex session shows its account\'s credits',
-        title: 'Codex Credits and the Header Refresh',
-        body: 'A Codex session\'s status line shows the account\'s **credits** after its 5-hour and weekly meters, where a Claude session shows extra usage: **credits: 1,250**, or **credits: Unlimited**, a count of Codex credits, never money. Once Codex has reported on the account with neither window, it shows the credits alone, or **Limits: not reported**, instead of a meter that waits. The usage strip at the foot of the window does the same, and the **Accounts** page shows such an account\'s credits as its figure. A session on another machine shows them too; one that was started there before 2.1.3-beta.42 needs a Restart first.\n\nThe Codex part of the session\'s header has the same **refresh** as a Claude session\'s: it checks the account\'s Codex sign-in and its chatgpt.com sign-in again.',
+        shortText: "A Codex session shows its account's credits",
+        title: 'Codex credits on the status line',
+        body: "A Codex session's status line shows the account's **credits** after its limits, counted in Codex credits and never money. The refresh in its header checks the account's sign-ins again.",
         focusHint: 'A Codex session\'s status line, after its meters',
+      },
+    },
+  },
+
+  // 2.1.3-beta.43: Persistent in the Effort menu.
+  {
+    id: 'tip.codex-persistent',
+    map: 'status-strip.effort',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 52,
+    provider: 'codex',
+    requires: ['sessions.codex-config'],
+    variants: {
+      primary: {
+        shortText: 'Keep Codex working until you stop it',
+        title: 'Persistent mode for Codex',
+        body: "Where Codex offers it for the model, the Effort menu on a Codex session's status line ends with **Persistent**. Press it to keep Codex working until you stop it, and press it again to turn it off.",
       },
     },
   },

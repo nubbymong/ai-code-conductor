@@ -28,7 +28,7 @@ const { useTipsStore, countUnseenTips } = await import('../../../src/renderer/st
 const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer/tips-library')
 
 const CLAUDE_ONLY = [
-  'tip.effort-level', 'tip.ssh-account-tools', 'tip.artifacts-button',
+  'tip.ssh-account-tools', 'tip.artifacts-button',
   'tip.transparency.statusline-injection', 'tip.dynamic-workflows',
   // 2.1.1-beta.3: Claude Code found through the PowerShell profile.
   'tip.claude-powershell-profile',
@@ -59,6 +59,8 @@ const CODEX_ONLY = [
   'tip.codex-own-settings',
   // 2.1.3-beta.38 release sweep: a Codex session's credits and the header refresh.
   'tip.codex-credits',
+  // 2.1.3-beta.43: Persistent in the Effort menu is Codex's own.
+  'tip.codex-persistent',
 ]
 
 describe('which tips carry a mark', () => {

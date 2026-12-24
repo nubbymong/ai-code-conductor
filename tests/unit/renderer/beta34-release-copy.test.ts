@@ -207,7 +207,7 @@ describe('the tips (beta.34)', () => {
 
   it('the Services tip says Relaunch, the Restart tip says the one Restart, and no tip names the old menu or pill', () => {
     expect(tipText('tip.services-panel')).toContain('**Relaunch**, which starts it again without restarting the app')
-    expect(tipText('tip.restart-on-machine')).toContain('**Reconnect**')
+    expect(tipText('tip.restart-on-machine')).toContain('Reconnect only attaches to a session the machine kept.')
     const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
     expect(tips.replace(/\*\*|\*|`/g, '')).not.toMatch(/Restart\W*menu|update pill|Restart and pick a conversation|Restart Claude Code on/i)
   })
