@@ -239,7 +239,12 @@ impl Server {
         body.reserve(length.saturating_sub(body.len()));
         while body.len() < length {
             // It did not come whole: its time is up, or the caller has gone.
-            let Some(n) = read_by(stream, &mut chunk, until) else { return self.not_kept(stream) };
+            // Its room is given back before the answer, which may linger.
+            let Some(n) = read_by(stream, &mut chunk, until) else {
+                drop(body);
+                drop(room);
+                return self.not_kept(stream);
+            };
             body.extend_from_slice(&chunk[..n]);
         }
         // What came after the body is another request, and is not read.
