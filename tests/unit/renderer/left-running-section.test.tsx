@@ -349,8 +349,9 @@ describe('Left running — a card paired with a config of an assistant this vers
     const did = '0123456789abcdef0123456789abcdef'
     useConfigStore.setState({ configs: [cfg({ provider: 'futureai' })] })
     useDetachedRemotesStore.setState({ entries: [entry({ mux: 'helper', did, assistant: 'futureai' })] })
-    applyReachView({ ...EMPTY_REACH_VIEW, machines: state === 'ready' ? [] : [{ did, state, how: 'silent', since: 1 }] })
     await mount()
+    await act(async () => { applyReachView({ ...EMPTY_REACH_VIEW, machines: state === 'ready' ? [] : [{ did, state, how: 'silent', since: 1 }] }) })
+    expect(cards()[0].dataset.state).toBe(state)
     expect(cards()[0].dataset.pairing).toBe('paired')
     await click(cards()[0])
     expect(addSession).not.toHaveBeenCalled()
