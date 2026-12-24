@@ -14,7 +14,9 @@
  * (CCC_E2E_DATA_DIR), on a machine that is thrown away: the spec refuses any
  * other. Every value is made up, and none is printed. On macOS the build under
  * test is not signed, so what the Keychain asks of it is not what it asks of
- * the signed release: the readings say so.
+ * the signed release: the readings say so. The Keychain is one the job made for
+ * the run (WSU_KEYCHAIN): the app's home is a folder of the run's, which names
+ * no keychain of its own.
  */
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
 import { createHash, randomBytes } from 'node:crypto'
@@ -24,6 +26,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { seedCleanConfig } from './helpers/electron-app'
+import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 
 const { getCurrentFuseWire } = require('@electron/fuses') as { getCurrentFuseWire: (program: string) => Promise<Record<number, number>> }
 const env = process.env
@@ -31,6 +34,7 @@ const HOSTED = env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'gith
 const OLD_VERSION = '2.1.3-beta.42'
 const OUT = env.WSU_OUT ?? path.resolve(__dirname, '../../test-results/web-signin-update')
 const KEYCHAIN_SERVICE = 'claude-conductor Safe Storage'
+const KEYCHAIN = env.WSU_KEYCHAIN ?? ''
 /** A start that does not come up, or a save that does not end, in this long is the reading: it is not tried again. */
 const START_MS = 180_000
 const SAVE_MS = 240_000
@@ -161,7 +165,7 @@ async function start(program: string, data: string, splash: boolean): Promise<El
   const app = await electron.launch({
     executablePath: program,
     args: [`--user-data-dir=${path.join(data, 'electron-userdata')}`],
-    env: { ...(env as Record<string, string>), CCC_E2E_DATA_DIR: data, E2E_HEADLESS: '1', NODE_ENV: 'test', CCC_FORCE_SPLASH: splash ? '1' : '0' },
+    env: isolatedLaunchEnv(data, { CCC_FORCE_SPLASH: splash ? '1' : '0' }),
     timeout: START_MS,
   })
   // The app's own window, not the splash's: the splash closes on its own.
@@ -203,9 +207,24 @@ function install(installer: string): string {
   return installedProgram()
 }
 
-/** Whether the login Keychain holds the app's item: its name alone is asked, which opens no prompt. */
+/** `security` as a program with `home` as HOME runs it: only what it needs, none of the runner's environment. */
+function securityAt(home: string, args: string[]): { status: number | null; stdout: string } {
+  const { username } = os.userInfo()
+  return spawnSync('/usr/bin/security', args, { encoding: 'utf8', timeout: 30_000, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: home, USER: username, LOGNAME: username } })
+}
+
+/** The app's home names no keychain: it is given the run's, its default and the only one it searches, before the first start. */
+function useRunKeychain(home: string): void {
+  for (const dir of ['Preferences', 'Keychains']) fs.mkdirSync(path.join(home, 'Library', dir), { recursive: true })
+  for (const command of ['list-keychains', 'default-keychain']) {
+    if (securityAt(home, [command, '-d', 'user', '-s', KEYCHAIN]).status !== 0) throw new Error(`the app's home was not given the run's keychain (${command})`)
+  }
+  if (!securityAt(home, ['default-keychain', '-d', 'user']).stdout.includes(KEYCHAIN)) throw new Error("the app's home has another default keychain")
+}
+
+/** Whether the run's Keychain holds the app's item: its name alone is asked, which opens no prompt. */
 function keychainItem(): boolean {
-  return spawnSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE], { timeout: 30_000, stdio: 'ignore' }).status === 0
+  return spawnSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE, KEYCHAIN], { timeout: 30_000, stdio: 'ignore' }).status === 0
 }
 
 const bundleOf = (program: string) => program.slice(0, program.indexOf('.app/') + 4)
@@ -214,7 +233,7 @@ const bundleOf = (program: string) => program.slice(0, program.indexOf('.app/') 
 const cookieSwitch = async (program: string) => (await getCurrentFuseWire(program.replace(/\/Contents\/MacOS\/[^/]+$/, '')))[1]
 
 test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and are kept encrypted', async () => {
-  test.skip(!HOSTED || !(env.WSU_OLD_INSTALLER || env.WSU_OLD_APP), 'runs only on a GitHub-hosted runner, from ci.yml')
+  test.skip(!HOSTED || !(env.WSU_OLD_INSTALLER || (env.WSU_OLD_APP && KEYCHAIN)), 'runs only on a GitHub-hosted runner, from ci.yml')
   test.setTimeout(30 * 60_000)
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-websignin-'))
   const sessionData = path.join(data, 'session')
@@ -234,6 +253,7 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     // The old version, as published.
     const mac = process.platform === 'darwin'
     let program = mac ? path.join(env.WSU_OLD_APP!, 'Contents', 'MacOS', 'AI Code Conductor') : install(env.WSU_OLD_INSTALLER!)
+    if (mac) useRunKeychain(isolatedHomeDir(data))
     let app = await start(program, data, false)
     expect(await app.evaluate(({ app: a }) => a.getVersion())).toBe(OLD_VERSION)
     const before = await throughTheEngine(app, partitions, rows)
@@ -250,7 +270,7 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
         // A build that is not signed has no lasting identity, so macOS would ask
         // about an item the signed version made, and a runner has nobody to
         // answer. The item is removed; this is no reading of the signed build.
-        const removed = spawnSync('security', ['delete-generic-password', '-s', KEYCHAIN_SERVICE], { timeout: 30_000, stdio: 'ignore' }).status === 0
+        const removed = spawnSync('security', ['delete-generic-password', '-s', KEYCHAIN_SERVICE, KEYCHAIN], { timeout: 30_000, stdio: 'ignore' }).status === 0
         record('keychain-item-removed-before-the-unsigned-build', removed)
       }
     } else {

@@ -554,7 +554,33 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/old-dmg" "$dmg"
           cp -R "$RUNNER_TEMP/old-dmg/AI Code Conductor.app" "$RUNNER_TEMP/old-app/"
           hdiutil detach "$RUNNER_TEMP/old-dmg"
-          WSU_OLD_APP="$RUNNER_TEMP/old-app/AI Code Conductor.app" WSU_NEW_APP="$PWD/dist/mac-arm64/AI Code Conductor.app" \
+          # A keychain of the run's, unlocked, the account's default and the
+          # only one it searches: the spec gives the app's home the same. The
+          # account's own are put back at the end.
+          K="$RUNNER_TEMP/wsu-keychain"
+          mkdir -p "$K"
+          security list-keychains -d user > "$K/search-list.before"
+          security default-keychain -d user > "$K/default.before" 2>/dev/null || : > "$K/default.before"
+          put_back() {
+            list=()
+            while IFS= read -r line; do
+              line=$(printf '%s' "$line" | tr -d ' "')
+              [ -n "$line" ] && list+=("$line")
+            done < "$K/search-list.before"
+            security list-keychains -d user -s ${list[@]+"${list[@]}"} || echo "::warning::the search list was not put back"
+            was=$(tr -d ' "' < "$K/default.before")
+            if [ -n "$was" ]; then security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"; fi
+            security delete-keychain "$K/run.keychain-db" || true
+          }
+          trap put_back EXIT
+          kp=$(openssl rand -hex 24); echo "::add-mask::$kp"
+          printf 'create-keychain -p "%s" "%s"\n' "$kp" "$K/run.keychain-db" | security -i >/dev/null 2>&1
+          printf 'unlock-keychain -p "%s" "%s"\n' "$kp" "$K/run.keychain-db" | security -i >/dev/null 2>&1
+          unset kp
+          security set-keychain-settings -u -t 7200 "$K/run.keychain-db"
+          security list-keychains -d user -s "$K/run.keychain-db"
+          security default-keychain -d user -s "$K/run.keychain-db"
+          WSU_KEYCHAIN="$K/run.keychain-db" WSU_OLD_APP="$RUNNER_TEMP/old-app/AI Code Conductor.app" WSU_NEW_APP="$PWD/dist/mac-arm64/AI Code Conductor.app" \
             npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --workers=1 --reporter=list
 
       # The record a beta release reads to reuse this run instead of running the
