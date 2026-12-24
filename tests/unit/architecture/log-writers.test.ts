@@ -38,7 +38,7 @@ const MADE: Record<string, string[]> = {
 const NO_TAG = ['index.ts | App quitting...']
 
 /** Ids of the table that the map does not have yet. It may only fall. */
-const NOT_ON_THE_MAP = 31
+const NOT_ON_THE_MAP = 30
 
 type Node = { type: string; [k: string]: any }
 const SKIP = new Set(['loc', 'start', 'end', 'extra', 'leadingComments', 'trailingComments', 'innerComments'])

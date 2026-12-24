@@ -12,6 +12,7 @@ export const LAYERS = [
   { id: 'terminal', name: 'Terminal', where: "a session's terminal, where its program's text is" },
   { id: 'services', name: 'Services', where: 'the overlay under the Services pill in the title bar' },
   { id: 'app', name: 'App', where: 'behind the screens; the app log, in Settings, General, App log' },
+  { id: 'browser', name: 'Browser', where: "the built-in browser, in the place of a session's terminal" },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']
