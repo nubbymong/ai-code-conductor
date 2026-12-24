@@ -295,6 +295,44 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect(db.compactStep(ROOM, 7)).toMatchObject({ state: 'copy', finished: false })
   })
 
+  it('each run asks for room at its first step: a change begun earlier copies nothing more without it', () => {
+    const margin = 64 * 1024 * 1024
+    /** A store part way through the change after this many steps, then closed
+     *  and opened again: what the first step of the next run asks for. */
+    const partWay = (name: string, steps: number) => {
+      const p = path.join(tmp, name)
+      const first = tk(p)
+      seed(first, 600)
+      for (let i = 0; i < steps; i++) first.compactStep(ROOM, 50)
+      first.close()
+      const db = tk(p)
+      const copied = () => (db.raw.prepare('SELECT COUNT(*) AS n FROM tk_turns').get() as { n: number }).n
+      return { db, copied }
+    }
+    const early = partWay('early.db', 2)
+    const before = figures(early.db)
+    const at = early.copied()
+    expect(at).toBeGreaterThan(0)
+    const asked: number[] = []
+    const none = (need: number): boolean => { asked.push(need); return false }
+    expect(early.db.compactStep(none, 50)).toMatchObject({ state: 'no-room', finished: true })
+    expect(early.db.compactStep(none, 50)).toMatchObject({ state: 'no-room', finished: true })
+    expect(early.copied()).toBe(at)
+    expect(asked).toHaveLength(2)
+    expect(figures(early.db)).toEqual(before)
+    // It asks for what is still to be copied: less, the further it got.
+    const late: number[] = []
+    partWay('late.db', 9).db.compactStep((need) => { late.push(need); return false }, 50)
+    expect(late[0]).toBeGreaterThan(margin)
+    expect(late[0]).toBeLessThan(asked[0])
+    // With room it goes on, asking once for the copy and once for the VACUUM.
+    asked.length = 0
+    while (!early.db.compactStep((need) => { asked.push(need); return true }, 50).finished) { /* to the end */ }
+    expect(asked).toHaveLength(2)
+    expect(shape(early.db)).toBe('view')
+    expect(figures(early.db)).toEqual(before)
+  })
+
   it('with room to copy but none to give the space back, it switches and gives it back later', () => {
     const db = tk()
     seed(db)
