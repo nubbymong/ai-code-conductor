@@ -48,7 +48,6 @@ import { isShFamilyShell, localSessionShell } from './login-shell'
 import { cleanupStatusFile } from './session-signals/status-file'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
-import { isAskConductorSession } from './ask-conductor/ask-sessions'
 import { unregisterCodexReviewSession } from './conductor-mcp-server'
 import { designatedWorktreeDir } from './canvas/canvas-worktree'
 import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
@@ -2145,7 +2144,7 @@ setSessionInputPorts({
   // No tab is wrapped in tmux by the app now: a tab under tmux is attached to by the session helper, which says so itself.
   tmuxWrapped: () => false,
   providerOf: (sessionId) => { const s = currentRun(sessionId); return s ? s.agent ?? (s.appStartedCli ? 'claude' : null) : null },
-  isAskSession: (sessionId) => askSession(sessionId) || isAskConductorSession(sessionId),
+  isAskSession: (sessionId) => askSession(sessionId),
 })
 // beta.33 lane S1: the Watchdog's feed of every tab's output (session-output.ts loads no Watchdog).
 setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })

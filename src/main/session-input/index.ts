@@ -106,6 +106,7 @@ import type { SubmitTextResult, AskConductorNotice, PromptButtonResult } from '.
 import { MARKER_FALLBACK_FLUSH_MS } from '../canvas/canvas-marker-queue'
 import { typeLaunchFirstCommand } from './first-command'
 import { logInfo } from '../debug-logger'
+import { isAskConductorSession } from '../ask-conductor/ask-sessions'
 import { PasteQueue } from '../paste-queue'
 import { hold } from '../sessions/release-table'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
@@ -130,7 +131,7 @@ export interface SessionInputPorts {
    *  read it), or null: a plain shell, or no session. Every door types
    *  through that provider's run screen, and only through it. */
   providerOf: (sessionId: string) => ProviderId | null
-  /** Whether main launched the session as Ask Conductor, so that its later questions are typed here (a provider's own record of the run, or the Ask launch pty:spawn marked: ask-conductor/ask-sessions.ts). */
+  /** Whether the session's own provider recorded the run as an Ask Conductor launch, so that its later questions are typed here (today a Codex session launched as Ask). A launch pty:spawn marked counts too (ask-conductor/ask-sessions.ts). */
   isAskSession: (sessionId: string) => boolean
 }
 
@@ -821,7 +822,7 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
  * says; the answer is that press's, in SubmitTextResult's words. A provider with neither takes nothing.
  */
 export function handOffAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
-  if (!port().isAskSession(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
+  if (!port().isAskSession(sessionId) && !isAskConductorSession(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
   if (screenOf(sessionId)?.ask) return askQuestion(win, sessionId, question)
   // Dropped: the same question is already on its way.
   return submitPrompt(sessionId, question, 'send').then((answer) => answer.outcome !== 'not-sent'
