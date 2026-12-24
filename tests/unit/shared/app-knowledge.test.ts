@@ -2603,7 +2603,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(line).toContain('On Windows they also keep running through an app update when you choose Keep running')
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
-    expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes.')
+    expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Keep running, if the new version opens within two minutes.')
     // The update dialog's button is named exactly, as every other surface names it.
     const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'KeepRunningDialog.tsx'), 'utf8')
     expect(dialog).toContain("keepRunning: 'Keep running'")
@@ -2672,6 +2672,8 @@ describe('the 2.1.3-beta.8 sweep', () => {
       /for up to two minutes until the new version opens/,
       /Applies when the app reopens your sessions/,
       /Close them within (?:\*\*)?five minutes/,
+      // 2.1.3-beta.43 (FLT43 PR 7): no button is called Save sessions; the dialogs' is Keep running.
+      /Save sessions/i,
     ]) expect(surfaces).not.toMatch(gone)
   })
 

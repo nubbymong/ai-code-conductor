@@ -218,11 +218,11 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
 
-  it('the tip on Resuming sessions says an update with Save sessions asks nothing, as the setting\'s own help does', () => {
+  it('the tip on Resuming sessions says an update with Keep running asks nothing, as the setting\'s own help does', () => {
     const tip = TIPS_LIBRARY.find((t) => JSON.stringify(t.variants).includes('Resuming sessions'))!
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(JSON.stringify(tip.variants)).toContain('After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on.')
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Save sessions, you are not asked: each session keeps the account it was on.')
+    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Keep running, you are not asked: each session keeps the account it was on.')
   })
 
   it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
