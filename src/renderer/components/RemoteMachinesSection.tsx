@@ -58,8 +58,10 @@ export function connectionRowsOf(m: Pick<RemoteMachineView, 'persistentCode' | '
  *  None while it is reachable. */
 export function needsCheckOf(m: Pick<RemoteMachineView, 'kind' | 'signIn' | 'lastCheckCode' | 'lastCheckData' | 'lastCheck'>, state: RemoteState, seen?: string | null, owner?: OwnerReading): Reason | null {
   // Lane MACP43: a Check a machine refused names the setting to look at and where it is, the words a tab's note gives, first.
-  // The owner's word decides over the record: where it says the machine is out as something else, no setting is named.
-  const reach = owner?.how === undefined || owner.how === m.lastCheck?.reach?.how ? m.lastCheck?.reach : undefined
+  // The owner's word decides over the record: where it says the machine is out as something else, no setting is named. Its Ping only is
+  // a Check's silent: the machine answered the owner's one ping, which a Check does not send.
+  const how = owner?.how === 'ping' ? 'silent' : owner?.how
+  const reach = how === undefined || how === m.lastCheck?.reach?.how ? m.lastCheck?.reach : undefined
   const place = reach ? refusalPlaceOf(m, reach.how, reach.missed) : ''
   const wrap = place ? true : undefined
   const named = (rest: string): string => (place ? `${place}. ${rest}` : rest)
