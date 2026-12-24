@@ -24,6 +24,8 @@ const IS_WIN = process.platform === 'win32'
 const HELPER = path.resolve(__dirname, '../../out/main/helper/target/release', IS_WIN ? 'aicc-helper.exe' : 'aicc-helper')
 const KEPT = `${HELPER}.kept-by-the-test`
 const LINE = 'Not held by the session helper'
+/** The note's short words (lib/tab-toast-words.ts); the sentence is on its title. */
+const WORDS = 'Not held'
 const everyone = '*S-1-1-0'
 const icacls = (...args: string[]): void => { execFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe'), [HELPER, ...args], { windowsHide: true, stdio: 'ignore' }) }
 
@@ -62,10 +64,14 @@ const screen = (page: Page, id: string): Promise<string> => page.evaluate((sid) 
   .map((row) => row.textContent ?? '').join('').replace(/\s+/g, ''), id)
 const note = (page: Page, id: string) => page.locator(`[data-testid="tab-toast-anchor"][data-session="${id}"] [data-testid="tab-toast-text"]`)
 
-/** The tab says it, in its note, and the app's log has its line. */
-async function saysSo(page: Page, dataDir: string, id: string): Promise<void> {
-  await expect(note(page, id), `tab ${id}: its note`).toContainText(LINE, { timeout: 30_000 })
-  expect(sessionLines(dataDir).join('\n'), `tab ${id}: the app's log`).toContain(`${id}: started the usual way, and its tab says it is not held`)
+const toast = (page: Page, id: string) => page.locator(`[data-testid="tab-toast-anchor"][data-session="${id}"] [data-testid="tab-toast"]`)
+
+/** The tab says it, in its note (the short words, the whole sentence on the
+ *  title), and the app's log has the line of the terminal that was not held. */
+async function saysSo(page: Page, dataDir: string, id: string, terminal = id): Promise<void> {
+  await expect(note(page, id), `tab ${id}: its note`).toHaveText(WORDS, { timeout: 30_000 })
+  await expect(toast(page, id), `tab ${id}: the sentence on its title`).toHaveAttribute('title', new RegExp(`^${LINE}.*ends when the app closes\\.$`))
+  expect(sessionLines(dataDir).join('\n'), `${terminal}: the app's log`).toContain(`${terminal}: started the usual way, and its tab says it is not held`)
 }
 
 test.describe.configure({ mode: 'serial' })
@@ -103,10 +109,12 @@ for (const broken of BROKEN) {
       await expect.poll(() => screen(page, assistant), { timeout: 30_000, message: 'the assistant did not start' }).toContain('FakeCodex')
       await saysSo(page, dataDir, assistant)
 
+      // The partner's note is the parent tab's: read once the assistant's own has gone.
+      await expect(note(page, assistant), 'the assistant\'s note goes').toHaveCount(0, { timeout: 30_000 })
       await page.locator('[data-testid="partner-toggle"]:visible').first().click()
       const partner = partnerPtyIdOf(assistant)
       await expect.poll(() => screen(page, partner), { timeout: 30_000, message: 'the partner terminal did not open' }).not.toBe('')
-      expect(sessionLines(dataDir).join('\n'), "the partner terminal in the app's log").toContain(`${partner}: started the usual way, and its tab says it is not held`)
+      await saysSo(page, dataDir, assistant, partner)
     } finally {
       await closeIsolatedApp(ctx)
       putBack()
