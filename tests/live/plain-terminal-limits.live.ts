@@ -7,8 +7,11 @@
  * tab, and the manager's spawn with a built helper. Read: typing (a key to its
  * echo), a paste of 1 MiB as the app sends one (runChunkedWrite), 20,000 lines
  * at once, a full-screen editor, Ctrl+C in a build, a program that ends at
- * once. It is red when output is lost, an exit code differs or the program or
- * shell is not left as the usual way leaves it; never for a time.
+ * once, and what a program left running meets when the terminal is closed or
+ * its shell ends. It is red when output is lost, an exit code differs or the
+ * program or shell is not left as the usual way leaves it; never for a time.
+ * What a left-running program meets is recorded and not asserted: the helper
+ * ends a terminal's whole tree, and only its own code could change that.
  *
  * Runs in CI only (job plain-terminal-limits), where the helper is built.
  * From the environment: AICC_HELPER_BIN (the built helper), LIMITS_OUT (a
@@ -293,6 +296,42 @@ else require('child_process').spawn(process.execPath, [__filename, 'worker'], { 
       readings.push({ item: 'Ctrl+C: the next command answers', way, ms: back })
     }
   }, 600_000)
+
+  it('a program left running in the background: what closing the terminal, and its shell ending, do to it (recorded)', async () => {
+    const shell = IS_WIN ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : '/bin/bash'
+    const shellArgs = IS_WIN ? ['-NoLogo', '-NoProfile'] : ['--norc', '--noprofile', '-i']
+    // Windows: a program with no console of this terminal's, as one with a window of its own. Elsewhere: one kept from a hangup (nohup).
+    const leave = script('leave.js', `const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' });
+require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
+    const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+    for (const how of ['closed', 'shell ended'] as const) {
+      for (const way of WAYS) {
+        const pidFile = path.join(work, `left-${how.replace(' ', '-')}-${way}.pid`)
+        const t = open(way, shell, shellArgs)
+        await until(t, has(t, IS_WIN ? '>' : '$'), 'the prompt')
+        assertWay(t, way)
+        await settled(t, 700, 'the shell at its prompt')
+        t.proc.write(IS_WIN ? `& '${process.execPath}' '${leave}' '${pidFile}'\r` : `nohup sleep 60 >/dev/null 2>&1 & echo $! > '${pidFile}'\r`)
+        const end = performance.now() + 30_000
+        while (!(fs.existsSync(pidFile) && /^\d+\s*$/.test(fs.readFileSync(pidFile, 'utf8'))) && performance.now() < end) await sleep(100)
+        const pid = Number(fs.readFileSync(pidFile, 'utf8').trim())
+        expect(alive(pid), `${way}: the program left running never started`).toBe(true)
+        await settled(t, 700, 'the shell after it')
+        const at = performance.now()
+        if (how === 'closed') await t.end()
+        else {
+          t.proc.write('exit\r')
+          await Promise.race([t.exit, sleep(30_000)])
+          await t.end()
+        }
+        // Longer than the helper's own grace between a hangup and its kill.
+        await sleep(8_000)
+        const lives = alive(pid)
+        if (lives) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+        readings.push({ item: `left running, the terminal ${how}`, way, ms: [performance.now() - at], note: `still running afterwards: ${lives ? 'yes' : 'no'}` })
+      }
+    }
+  }, 300_000)
 
   it('a program that ends at once: its output and its exit code', async () => {
     for (const way of WAYS) {
