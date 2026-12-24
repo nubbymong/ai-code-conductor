@@ -393,6 +393,15 @@ export function accountFolder(m: Pick<RemoteMachineRecord, 'home' | 'flavour'>, 
   return `${m.home.replace(/\/+$/, '')}/${HOST_ACCOUNTS_FOLDER}/${profileId}`
 }
 
+/** #862: the name an account's folder on machine `m` is also given, by a link
+ *  inside it to itself, and under which its CLI is given it
+ *  (RemoteAccounts.configLink), or null: on a Linux machine only. Elsewhere the
+ *  CLI is given the folder itself (a Mac is as it was, ADR-030 P13; a Windows
+ *  machine's account folder is made another way). */
+export function accountConfigLink(via: Pick<RemoteAccounts, 'configLink'>, m: Pick<RemoteMachineRecord, 'os'>): string | null {
+  return m.os === 'Linux' && via.configLink ? via.configLink : null
+}
+
 /** 2.1.3-beta.30 (lane L8 part 2, step L8.1): a Windows machine's account
  *  scripts are loaded (C3), so the exec's standard input is the script's own
  *  text (scripts-windows.ts windowsScriptInput), never the caller's; a POSIX
@@ -587,6 +596,8 @@ export async function prepareAccountFolder(ctx: HostAccountsContext, m: RemoteMa
     // `-` for none), since its standard input is its own text.
     const windows = hostFlavour(m) === 'windows'
     if (windows) values.push(stdin && stdin.length > 0 ? windowsInputValue(stdin) : '-')
+    // #862: the sh table's last value, the folder's second name there (`-`: none).
+    else values.push(accountConfigLink(via, m) ?? '-')
     const r = await runScript(ctx.runner, targetOf(m), 'account', values, windows ? { ...windowsLoaded(m, 'account', values), host: scriptHostOf(m) } : { ...(stdin ? { stdin } : {}), host: scriptHostOf(m) })
     if (r.notStarted) ctx.log(notStartedLogLine(m.host, r.stderr))
     const failed = sshFailure(r)

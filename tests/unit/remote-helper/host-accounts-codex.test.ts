@@ -728,7 +728,7 @@ describe('a Codex account\'s config.toml on a machine: that machine\'s own setti
     plugIn({ findByTarget: () => older, get: () => older, list: () => [older], installId: () => INSTALL } as unknown as RemoteMachines)
     there.set(THEIRS, file('model = "o3"\n'))
     await run('codex-older-helper')
-    expect(account().values).toHaveLength(11)
+    expect(account().values).toHaveLength(12)
     expect(written()).toContain('model = "o3"')
   })
 })

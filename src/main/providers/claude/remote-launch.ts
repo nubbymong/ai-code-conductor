@@ -195,7 +195,8 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
   // 2.1.3-beta.20 section 3.1.7: the account's own folder on the host, when it is signed in there.
-  if (o.configDir) env[CLAUDE_CONFIG_VAR] = o.configDir
+  // #862: under the name core gives it there, when it gives one.
+  if (o.configDir) env[CLAUDE_CONFIG_VAR] = o.cliConfigDir ?? o.configDir
   return env
 }
 
@@ -297,6 +298,8 @@ export const CLAUDE_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   keys: { identity: CLAUDE_ACCOUNT_FIELD.key, plan: 'claudeAiOauth.subscriptionType', tier: 'claudeAiOauth.rateLimitTier', expiresAt: 'claudeAiOauth.expiresAt' },
   links: { home: '.claude', folders: SHARED_DIR_NAMES, files: ['CLAUDE.md'] },
   configVar: CLAUDE_CONFIG_VAR,
+  // #862: the folder's path has no .claude in it on a machine, and its saved results are reached through a link into ~/.claude.
+  configLink: '.claude',
   signOut: { program: 'claude', args: ['auth', 'logout'] },
   settings: CLAUDE_SETTINGS,
 })

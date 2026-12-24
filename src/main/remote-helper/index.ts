@@ -85,7 +85,7 @@ import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-sc
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
-import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, accountSettingsReadOf, userSettingsReadOf, type HostProfile } from './host-accounts'
+import { accountAliasesOf, accountConfigLink, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, accountSettingsReadOf, userSettingsReadOf, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
@@ -1218,9 +1218,14 @@ export function remoteTerminalEnv(settings: Readonly<Record<string, unknown>> | 
 export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
+  // #862: on a Linux machine an account's folder is also given the name its CLI takes as its own; the `account`
+  // script made that link before any start on it (a sign-in's `make`, a launch's `refresh`).
+  const accounts = launchAs.configDir ? via.accounts?.() : undefined
+  const link = accounts ? accountConfigLink(accounts, m) : null
   const launchOptions: RemoteLaunchOptions = {
     // 2.1.3-beta.20 section 3: the account's own folder on the host, and a sign-in tab's sign-in.
     ...(launchAs.configDir ? { configDir: launchAs.configDir } : {}),
+    ...(link ? { cliConfigDir: `${launchAs.configDir}/${link}` } : {}),
     ...(launchAs.signIn ? { signIn: launchAs.signIn } : {}),
     // 2.1.3-beta.25 phase 2: the conversation the tab's hook events named, for its provider's resume.
     ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),

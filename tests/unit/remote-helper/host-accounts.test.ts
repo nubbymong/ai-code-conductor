@@ -488,7 +488,7 @@ describe('an added account\'s settings file on a machine: the program\'s setting
   it('makes no text for a file that is the program\'s own, and sends keep for it under its own name', async () => {
     expect(accountSettingsText(own, [{ from: 'home', path: '.third/prefs.toml', content: 'a = 1' }])).toBeNull()
     expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
-    expect(ssh.calls[0].values.slice(8)).toEqual(['prefs.toml', 'keep', 'any'])
+    expect(ssh.calls[0].values.slice(8, 11)).toEqual(['prefs.toml', 'keep', 'any'])
     expect(ssh.calls[0].stdin.length).toBe(0)
   })
 })
@@ -690,7 +690,7 @@ describe('round 2 (R1): folders of an earlier build, and of an earlier install',
     expect(t).toContain('then if am "$Q" "$P"; then :; elif aw "$Q" "$P"; then mw "$P" "$Q" || no cannot-write-marker; r adopted old; elif ao "$Q" "$P"; then [ "$M" = adopt ] || no account-folder-elsewhere; mw "$P" "$Q" || no cannot-write-marker; r adopted elsewhere; else no account-folder-not-the-apps; fi')
     // Adopt changes only the marker: it ends before the links and the settings copy.
     expect(t.indexOf('[ "$M" = adopt ] && { r end ok; exit 0; }')).toBeLessThan(t.indexOf('lk() {'))
-    expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-a', 'adopt', '.claude', 'projects', 'CLAUDE.md', 'settings.json', 'keep', 'any'])).not.toThrow()
+    expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-a', 'adopt', '.claude', 'projects', 'CLAUDE.md', 'settings.json', 'keep', 'any', '-'])).not.toThrow()
     // The read names an old-marker folder and still reads it; Remove's list signs one out only when it names it, and names the rest.
     expect(scriptText('accounts')).toContain('{ aw "$B/$X" "$X" && echo "AICC-FIELD $N $X old"; }')
     expect(scriptText('signout')).toContain('Q=$B/$P; am "$Q" "$P" || aw "$Q" "$P" || continue;')
