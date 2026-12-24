@@ -163,6 +163,19 @@ describe('a refused Check names its setting in the bar', () => {
     expect(await lineFor(failed('d', over, reach))).toBe(SHOWN)
   })
 
+  // The owner's word decides over the record (machines/model.ts): where it lists the machine out for another cause, the record's
+  // setting is not in question.
+  it.each([
+    ['silent', 'Last seen '],
+    ['refused', `${LOGIN}. Last seen `],
+  ] as const)('the owner says the machine is out as %s, the Check said refused: the line reads "%s..."', async (how, starts) => {
+    install({ remote: remoteState([failed('d', { reachable: true, lastSeen: T0 - 60_000 }, { how: 'refused' })]) })
+    await mount(page())
+    await say([{ did: did('d'), state: 'unreachable', since: 1, how }])
+    await click(card('mac-box'))
+    expect(visible($('machines-bar-needs-check-line')).startsWith(starts)).toBe(true)
+  })
+
   it('the owner\'s word names it too where the Check stopped at the same, and only there', async () => {
     install({ remote: remoteState([failed('d', { reachable: true }, { how: 'sign-in' })]) })
     await mount(page())
