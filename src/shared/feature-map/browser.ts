@@ -18,6 +18,10 @@ export const BROWSER_FEATURES = [
         id: 'browser.page.store-retry', name: 'Try again', anchor: { testid: 'browser-store-retry' }, kinds: ['action'],
         does: "Asks this computer's key store once more, and opens the page when it answers", calls: ['BROWSER_STORE_ASK'],
       },
+      {
+        id: 'browser.page.start-again', name: 'Start again', anchor: { testid: 'browser-store-start-again' }, kinds: ['action'],
+        does: 'Empties the one store of a page saved with another key store, and opens the page', calls: ['ACCOUNT_WEB_SIGN_OUT', 'CODEX_WEB_SIGN_OUT', 'WEBVIEW_FORGET', 'BROWSER_STORE_ASK'],
+      },
     ],
   },
 ] as const satisfies readonly MapFeature[]

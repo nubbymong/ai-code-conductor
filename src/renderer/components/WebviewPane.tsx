@@ -8,6 +8,7 @@ import { tabToastBand, useTabToastUp } from './TabToast'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
+import { useAccountAuthStore } from '../stores/accountAuthStore'
 import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
 import { tabOwnAddressOnAMachine } from '../utils/ownAddress'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
@@ -279,6 +280,13 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const storeOpenRef = useRef(keyStore.answer === 'open')
   storeOpenRef.current = keyStore.answer === 'open'
   const keyClosed = keyStore.answer === null || keyStore.answer === 'open' ? null : keyStore.answer
+  const emptyingRef = useRef(false)
+  // Start again empties this one page's store, unopened, then asks about the page anew.
+  const startAgain = (): void => {
+    if (emptyingRef.current) return
+    emptyingRef.current = true
+    void emptyStore(keptPage).finally(() => { emptyingRef.current = false; keyStore.retry() })
+  }
 
   // ── View lifecycle ────────────────────────────────────────────────────
   // ONE WebContentsView per pane mount, created lazily the first time there
@@ -713,7 +721,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             view's still image while a menu is over it (#501). */}
         <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="account-pane-viewport">
           {still?.mode === 'account' && <PaneStill src={still.image} />}
-          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} onStartAgain={startAgain} />}
         </div>
         {/* Same always-reachable escape hatch as the ordinary view. */}
         <button
@@ -912,7 +920,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         // the view's still image while a menu is over it (#501).
         <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-viewport">
           {still?.mode === 'page' && <PaneStill src={still.image} />}
-          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} onStartAgain={startAgain} />}
         </div>
       ) : (
         <StartPage
@@ -994,14 +1002,25 @@ function useKeyStore(page: KeptPage, needed: boolean): { answer: KeyStoreState |
   return { answer, retry: () => setAsks((n) => n + 1) }
 }
 
+/** Empty one page's store: the account's sign-out, or the tab's own profile. */
+async function emptyStore(page: KeptPage): Promise<void> {
+  try {
+    if ('sessionId' in page) await window.electronAPI.webview.forget(page.sessionId)
+    else if ('profileId' in page) {
+      await window.electronAPI.accountWeb.signOut(page.profileId)
+      await useAccountAuthStore.getState().refreshWeb(page.profileId)
+    } else await useCodexWebStore.getState().signOut(page.accountId)
+  } catch { /* the page is asked about again, and says how it stands */ }
+}
+
 /** In the place where the page would be, while the door is closed. A refusal holds for the run: no button. */
-function KeyStoreClosed({ stands, onRetry }: { stands: Exclude<KeyStoreState, 'open'>; onRetry: () => void }) {
+function KeyStoreClosed({ stands, onRetry, onStartAgain }: { stands: Exclude<KeyStoreState, 'open'>; onRetry: () => void; onStartAgain: () => void }) {
+  const button = "px-3 py-1 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors"
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="browser-store-closed">
       <p className="text-[12px] leading-5 max-w-[420px] text-[var(--text-secondary)]">{CLOSED_PAGE_WORDS[stands]}</p>
-      {stands === 'waiting' && (
-        <button type="button" onClick={onRetry} className="px-3 py-1 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors" data-testid="browser-store-retry">Try again</button>
-      )}
+      {stands === 'waiting' && <button type="button" onClick={onRetry} className={button} data-testid="browser-store-retry">Try again</button>}
+      {stands === 'other-kind' && <button type="button" onClick={onStartAgain} className={button} data-testid="browser-store-start-again">Start again</button>}
     </div>
   )
 }
