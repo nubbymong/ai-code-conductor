@@ -1,7 +1,8 @@
 /**
  * Claude Code at rest, read from its screen: the one reading the paste spec
- * (tests/e2e/paste-unix.spec.ts) and the Snap spec (tests/e2e/snap-windows.spec.ts)
- * both wait on before they type into a real Claude Code. Imports no Playwright
+ * (tests/e2e/paste-unix.spec.ts), the Snap spec (tests/e2e/snap-windows.spec.ts)
+ * and the update spec (tests/e2e/update-keeps-sessions.spec.ts) wait on before
+ * they type into a real Claude Code. Imports no Playwright
  * and touches no file, so tests/unit/e2e-claude-ready.test.ts runs it as the
  * specs do (neither spec runs on this repo's own computers).
  *

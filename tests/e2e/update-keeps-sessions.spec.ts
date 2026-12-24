@@ -187,10 +187,10 @@ function codexSignIn(root: string, realm: string): void {
   if (run.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${run.status}): ${run.stderr}`)
 }
 
-/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its Resume prompt offers. */
 /** Each tab's own work folder: a second Codex tab in one folder is asked which of its conversations to resume (run 51496803543). */
 const projectOf = (root: string, t: Tab): string => path.join(root, `project-${t.id}`)
 
+/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its Resume prompt offers. */
 function seed(root: string, codexPort: number): void {
   fs.mkdirSync(root, { recursive: true })
   seedCleanConfig(root)
@@ -556,7 +556,9 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const oldPid = oldProc.pid!
       app = await attachApp(oldPid)
       const old = app
-      record('old-app', await old.main<string>("process.mainModule.require('electron').app.getVersion()"))
+      const oldVersion = await old.main<string>("process.mainModule.require('electron').app.getVersion()")
+      record('old-app', oldVersion)
+      if (oldVersion !== FROM) fault(`the old app says ${oldVersion}, not ${FROM}: the update read is not the one named`)
       await until('the Resume prompt of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
       await until('its Resume button', 20_000, () => click(old, '[role="dialog"] button', 'Resume'))
       for (const t of TABS) {
@@ -833,6 +835,8 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
           const w = await readWindow(next)
           return answered('approve-cmd-2') && !w.cards[CODEX_ASK.id]?.needGlow && screenText(w, CODEX_ASK.id).includes('uks left question done')
         })
+        // The command the question was about ran: the file it writes is in the tab's folder.
+        await until('the file the approved command writes', 30_000, () => fs.existsSync(path.join(projectOf(root, CODEX_ASK), 'uks-asked-2.txt')))
       })
       /* R10: the turn that was at work. */
       await step('R10 the turn at work', next, async () => {
@@ -922,6 +926,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         record('R5-asked', { rows: tail((await readWindow(next)).screens[rest.id] ?? []) })
         await type(next, rest.id, 'y')
         await until('Needs you gone after the answer', TURN_MS, async () => answered('approve-cmd-1') && !(await readWindow(next)).cards[rest.id]?.needGlow)
+        await until('the file the approved command writes', 30_000, () => fs.existsSync(path.join(projectOf(root, rest), 'uks-asked-1.txt')))
         record('R5', { card: (await readWindow(next)).cards[rest.id] })
       })
     } catch (e) {
