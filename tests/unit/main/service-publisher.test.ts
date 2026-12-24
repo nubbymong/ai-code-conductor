@@ -99,6 +99,27 @@ describe('what the window is told about services', () => {
     expect(h.sent).toHaveLength(1)
   })
 
+  it('a stopped row that only now says it sleeps is sent: the mark is a change of its own', () => {
+    const w = world()
+    w.rows.logging = { state: 'stopped' }
+    const h = started(w)
+    h.w.rows.logging = { state: 'stopped', onDemand: true }
+    h.publisher.changed()
+    expect(h.sent).toHaveLength(1)
+  })
+
+  it('a clock set back between two flips holds the second no longer than the hold', () => {
+    const h = started()
+    h.w.rows.logging = { state: 'crashed' }
+    h.publisher.changed()
+    expect(h.sent).toHaveLength(1)
+    vi.setSystemTime(Date.now() - 3_600_000)
+    h.w.rows.logging = { state: 'restarting' }
+    h.publisher.changed()
+    vi.advanceTimersByTime(SERVICES_FLIP_HOLD_MS)
+    expect(h.sent).toHaveLength(2)
+  })
+
   it('a flip that changes nothing a person can see (a counter, a port, a cost) is not sent', () => {
     const h = started()
     h.w.rows.mcp = { port: 12345, restartCount: 3, browser: 'idle' as never }

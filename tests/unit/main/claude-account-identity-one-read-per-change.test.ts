@@ -250,6 +250,33 @@ describe('one read of an account\'s identity file for each change', () => {
     expect(emails(['s0', 's1'])).toEqual(['new@x.test', 'new@x.test'])
   })
 
+  it('the default account: the same time and size after its sign-in moved is read again', async () => {
+    const file = path.join(root, '.claude.json')
+    const credentials = path.join(root, '.claude', '.credentials.json')
+    const writeDefault = (email: string): void => {
+      fs.writeFileSync(file, JSON.stringify({ oauthAccount: { emailAddress: email } }))
+      fs.utimesSync(file, 1_000_000, 1_000_000)
+    }
+    const signInAt = (atSec: number): void => {
+      fs.mkdirSync(path.dirname(credentials), { recursive: true })
+      fs.writeFileSync(credentials, '{}')
+      fs.utimesSync(credentials, atSec, atSec)
+    }
+    writeDefault('aaa@x.test')
+    signInAt(1_000_000)
+    identity.captureClaudeAccount('s0', undefined)
+    identity.startWatchingAccountIdentity('s0', undefined)
+    await poll()
+    forget()
+    writeDefault('bbb@x.test')
+    await poll()
+    expect(seen.async, 'nothing tells the file apart yet').toHaveLength(0)
+    signInAt(2_000_000)
+    await poll()
+    expect(seen.async).toHaveLength(1)
+    expect(emails(['s0'])).toEqual(['bbb@x.test'])
+  })
+
   it('a session that moved to another account while the file was being read keeps the account it moved to', async () => {
     write('p1', 'one@x.test', 1_000_000)
     write('p2', 'two@x.test', 1_000_000)

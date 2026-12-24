@@ -123,6 +123,18 @@ describe('one write of a status file, one file call', () => {
     expect(h.delivered).toEqual([50])
   })
 
+  it('a half-written file completed under the same modified time is read by the next poll', async () => {
+    const at = 1_700_000_000
+    fs.writeFileSync(file, '{"sessionId":"tab-1","contextUs')
+    fs.utimesSync(file, at, at)
+    await poll()   // no event: the poll reads it and finds it half written
+    expect(h.delivered).toEqual([])
+    write(70)
+    fs.utimesSync(file, at, at)
+    await poll()
+    expect(h.delivered).toEqual([70])
+  })
+
   it('a file that went is forgotten: the same text written again is delivered again', async () => {
     const text = JSON.stringify({ sessionId: SID, contextUsedPercent: 60, timestamp: 1 })
     fs.writeFileSync(file, text); events(); await settle()
