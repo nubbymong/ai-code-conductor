@@ -162,9 +162,8 @@ instance of it. You can run many sessions from the same config.
   stay open once opened. The header above a partner names the two, switches
   between them, shows the folder of the one in view, and goes back to the
   assistant by its name. A tab on this computer has its one partner, and
-  Partner opens it as before. With *Plain terminals through the session
-  helper* on, This computer's partner is kept by the session helper on this
-  computer, as a local partner is.
+  Partner opens it as before. This computer's partner is held by the
+  session helper on this computer, as a local partner is.
 - **Command buttons, here or on the machine.** On an SSH tab, a **Command**
   button runs where its dialog's **Where it runs** says: on the machine (by
   its own name), or on **This computer**. A press of a This computer button
@@ -634,12 +633,11 @@ helper measured meanwhile.
 
 ### The tray icon (Windows)
 
-While either of the session helper's settings is on, the helper shows an
+The session helper shows an
 AI Code Conductor icon in the notification area (Windows may put it behind
 the arrow there at first). It stays when the app stops answering or closes,
 so you can still see what became of the Claude Code and Codex sessions the
-helper holds. The first time it starts with Claude Code and Codex sessions
-through the session helper on, one quiet Windows notification from it says
+helper holds. The first time it starts, one quiet Windows notification from it says
 *Sessions are kept here: If AI Code Conductor crashes or updates, your
 sessions keep running for 30 minutes. Quitting ends them.* **Grey**: just started. **Green**: the app is running
 (*AI Code Conductor: 5 sessions running*). **Amber**: sessions are held and

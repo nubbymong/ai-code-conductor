@@ -17,7 +17,7 @@ import { TIPS_LIBRARY, type TipContent } from '../../../src/renderer/tips-librar
 
 /** Tips whose words are a list on purpose, or are left to a later change; each with its reason. */
 const SHAPE_EXEMPT: Record<string, string> = {
-  'tip.agent-sessions-helper': 'its two Settings switches are rewritten, with their own tips, in the next beta',
+  'tip.agent-sessions-helper': 'says what a session in the session helper does through a crash, a freeze and a loss; a shorter text would say less than the code does',
   'tip.remote-sessions-helper': 'as above, for the machines side of the same work',
   'tip.transparency.resources-folder': 'says what the app keeps on disk; a shorter text would say less than the code does',
   'tip.transparency.network-activity': 'says what the app sends; a shorter text would say less than the code does',

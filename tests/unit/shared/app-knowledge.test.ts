@@ -2306,8 +2306,10 @@ describe('the 2.1.3-beta.6 sweep', () => {
     expect(k).toContain('two variables whose names differ only in capitals')
     expect(k).toContain('(more than 1024 variables, a name over 255 characters, or a value over 32767 characters)')
     // 2.1.3-beta.33 (lane V3): Services is a part of the title bar's first group, not a pill of its own.
-    expect(k).toContain('the Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
+    expect(k).toContain('The Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
     expect(k).toContain('or that it failed its own self-test')
+    // 2.1.3-beta.44: the tab says it is not held.
+    expect(k).toContain('A tab can say Not held by the session helper')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
     expect(k).toContain("and This computer's card in the Services overlay reads failed, with the same reason")
     expect(k).toContain('press Run self-test on the Machines page to test it again')
@@ -2319,14 +2321,14 @@ describe('the 2.1.3-beta.6 sweep', () => {
     const s = body('services')
     expect(s).toContain('session helper')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
-    expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
+    expect(s).toContain('It reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
     expect(s).not.toContain('holder')
   })
 
   it('the Machines section says which terminals start inside the helper and which never do', () => {
     const m = body('machines')
     // Command buttons v1 (ADR-040): This computer's partner of a session on another machine is a plain shell here, so it starts inside the helper too.
-    expect(m).toContain('a Terminal only tab on this computer, the partner terminal beside a session on this computer, and This computer\'s partner terminal beside a session on another machine start inside the session helper')
+    expect(m).toContain('A Terminal only tab on this computer, the partner terminal beside a session on this computer, and This computer\'s partner terminal beside a session on another machine start inside the session helper')
     expect(m).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
     expect(m).toContain("Where Windows keeps the session helper inside the app's own job")
   })
@@ -2341,10 +2343,10 @@ describe('the 2.1.3-beta.6 sweep', () => {
     expect(tip('tip.services-panel')).not.toContain('holder')
   })
 
-  it('the Settings and Combined Mode cards name the setting', () => {
-    expect(card('settings')).toContain('Plain terminals through the session helper')
-    expect(card('settings')).toContain('local Terminal only tabs and local partner terminals')
-    expect(card('combined-mode')).toContain('Plain terminals through the session helper')
+  it('the Settings card says the session helper has no switch, and no card names one', () => {
+    expect(card('settings')).toContain('Session helper -- it has no switch')
+    expect(card('combined-mode')).toContain('as the session helper holds it')
+    for (const id of ['settings', 'combined-mode']) expect(card(id), id).not.toContain('through the session helper**')
   })
 
   it('the release warning names what stays outside the helper, the job case and the way back', () => {
@@ -2379,8 +2381,9 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(k).toContain('the session the helper held is ended and its tab resumes the conversation')
     expect(k).toContain('The tab then says why in one line and starts nothing')
     expect(k).toContain('end that session on the Machines page first and then restart the tab')
-    expect(k).toContain('ending such a session ends every program it started, even one it opened in a window of its own')
-    expect(k).toContain('Workaround: start a program that must keep running in a terminal outside that session')
+    // 2.1.3-beta.44: the same for a plain terminal the helper holds.
+    expect(k).toContain('Ending a terminal or session the session helper holds ends every program it started, even one in a window of its own or one kept from a hangup')
+    expect(k).toContain('Workaround: start a program that must keep running from outside the app.')
     expect(k).toContain('Removing the app on a Mac or Linux leaves the session helper\'s own folder')
     expect(k).toContain('Uninstalling on Windows now ends the terminals and sessions the helper still holds for you and removes that folder')
     // 2.1.3-beta.38 (RECP3 PR 2): on Windows a held session outlives a
@@ -2391,19 +2394,19 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(k).not.toContain('Uninstalling or removing the app leaves')
   })
 
-  it('the Services section counts the held sessions and names both switches', () => {
+  it('the Services section counts the held sessions and names no switch', () => {
     const s = body('services')
-    // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
-    expect(s).toContain('Claude Code and Codex sessions included, and reads off while both session helper switches are off and it holds nothing')
-    expect(s).toContain(AGENT_SWITCH)
+    expect(s).toContain('Claude Code and Codex sessions included.')
+    expect(s).not.toContain('reads off')
+    expect(s).not.toContain(AGENT_SWITCH)
     expect(s).not.toContain('holder')
   })
 
-  it('the Machines section names both switches, the agent rows and their End, and no longer says agents never start through it', () => {
+  it('the Machines section says there is no switch, names the agent rows and their End, and no longer says agents never start through it', () => {
     const m = body('machines')
-    expect(m).toContain(AGENT_SWITCH)
-    expect(m).toContain('either one switches the session helper on')
-    expect(m).toContain('Claude Code and Codex sessions have their own setting, below.')
+    expect(m).toContain('There is no switch for it.')
+    expect(m).not.toContain(AGENT_SWITCH)
+    expect(m).not.toContain('their own setting')
     expect(m).toContain('A Claude Code or Codex session has End and no Re-attach')
     expect(m).toContain('reads No tab, ending')
     expect(m).toContain('also ends every program it started, even one it opened in a window of its own')
@@ -2418,35 +2421,32 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(p).toContain('Every page of the installer and the uninstaller has the same light look')
   })
 
-  it('a tip for the new switch, and the Machines tip names both switches', () => {
+  it('the sessions-through-the-helper tip names no switch and opens the Machines page', () => {
     const t = tipOf('tip.agent-sessions-helper')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
-    expect(t.variants.primary.actionTarget).toBe('settings')
-    expect(t.variants.primary.body).toContain(`**Settings, General, Terminal, ${AGENT_SWITCH}**`)
-    // 2.1.3-beta.38 (RECP3 PR 3): on by default, and an off stays off.
-    expect(t.variants.primary.body).toContain('**On by default** from 2.1.3-beta.38')
-    expect(t.variants.primary.body).not.toContain('**off by default**')
+    expect(t.variants.primary.actionTarget).toBe('machines')
+    expect(t.variants.primary.body).not.toContain(AGENT_SWITCH)
+    expect(t.variants.primary.body).not.toMatch(/On by default|Turn it off|their own switch/)
     // 2.1.3-beta.38 (RECP3 PR 2): ended after a crash on a Mac or Linux only.
     expect(t.variants.primary.body).toContain('On a Mac or Linux it is ended after a crash and its tab resumes the conversation.')
     expect(t.provider).toBeUndefined()
-    expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
+    expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/\u2014/)
   })
 
-  it('the Settings and Machines cards name the new switch; Combined Mode points to it without naming a provider', () => {
-    expect((step('settings').highlights ?? []).join('\n')).toContain(`**${AGENT_SWITCH}**`)
-    // Combined Mode reads the same for either assistant (feature-guide-provider-filter), so it says where the switch is, not its name.
-    expect((step('combined-mode').highlights ?? []).join('\n')).toContain("The assistant's own session has a switch of its own, just below it in Settings, General")
+  it('the Settings and Machines cards name no switch for the session helper', () => {
+    expect((step('settings').highlights ?? []).join('\n')).not.toContain(AGENT_SWITCH)
     const machines = step('machines')
-    expect(machines.summary).toContain(`**${AGENT_SWITCH}**`)
-    expect(machines.howToTrigger!.map((h) => h.value)).toContain(`Settings -> General -> ${AGENT_SWITCH}`)
-    expect(machines.bullets.join('\n')).toContain(`**${AGENT_SWITCH}**`)
+    expect(machines.summary).not.toContain(AGENT_SWITCH)
+    expect(machines.howToTrigger!.map((h) => h.value).join('\n')).not.toMatch(/session helper/)
+    expect(machines.bullets.join('\n')).toContain('Every terminal on this computer is held by the session helper')
   })
 
-  it('the README names the new switch next to the plain-terminal one', () => {
+  it('the README says the helper holds every terminal, and names no switch', () => {
     const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
     const line = readme.split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
-    expect(line).toContain('Plain terminals through the session helper')
-    expect(line).toContain(AGENT_SWITCH)
+    expect(line).toContain('It holds every terminal on this computer')
+    expect(line).not.toContain('through the session helper**')
+    expect(line).not.toContain(AGENT_SWITCH)
   })
 
   it('the release warning names the preview, the crash end, the Windows whole-tree end and the way back', () => {
@@ -2505,12 +2505,12 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(m).toContain('The new version has the same two minutes, counted from when the old one closed')
     expect(m).toContain('Re-attach is refused and says the app is being updated')
     expect(m).toContain('On a Mac or Linux an update still ends them')
-    // 2.1.3-beta.17 B1: kept through an update only on Windows, behind the agent sessions' setting.
-    expect(m).toContain('Claude Code and Codex sessions are kept through an update only on Windows, with Claude Code and Codex sessions through the session helper on (below); any other one is not kept, and its tab resumes the conversation.')
+    // 2.1.3-beta.17 B1: kept through an update only on Windows.
+    expect(m).toContain('Claude Code and Codex sessions the helper holds are kept through an update only on Windows (below); any other one is not kept, and its tab resumes the conversation.')
     expect(m).toContain('why a held terminal can still end during an update')
   })
 
-  it('the Machines section says a held Claude Code or Codex session sends its hooks through the helper, PreToolUse included, off by default', () => {
+  it('the Machines section says a held Claude Code or Codex session sends its hooks through the helper, PreToolUse included', () => {
     const m = body('machines')
     // 2.1.3-beta.18 section 5: a held Codex session's hooks go through its holder too.
     expect(m).toContain('a Claude Code or Codex session the helper holds sends its hook events to the app through the session helper')
@@ -2521,8 +2521,8 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(m).toContain("A Codex session's hook events made during the update wait in the session helper and reach the app when the new version starts, as a Claude Code session's do.")
     expect(m).toContain('A Codex session that 2.1.3-beta.17 or earlier started still sends them the old way, at the update from that version and at any later update it is kept through')
     expect(m).toContain('may leave its tab unmarked. Open the tab to see it.')
-    // It names its own setting: the HTTP Hooks Gateway just before it is on by default.
-    expect(m).toContain('With Claude Code and Codex sessions through the session helper off (it is on by default from 2.1.3-beta.38), every session sends its hooks to the gateway as before')
+    // Only a session that starts the usual way sends them as before.
+    expect(m).toContain('A session that starts the usual way sends its hooks to the gateway as before.')
     expect(m).not.toContain('With the setting off, which is the default')
   })
 
@@ -2559,13 +2559,14 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${guide} ${userGuide}`).not.toMatch(/after the release notes,? (?:the app|CCC) asks/i)
   })
 
-  it('a Windows tip for Save sessions at an update, and the cards, the Settings note and the README say it', () => {
+  it('a Windows tip for Save sessions at an update, and the cards and the README say it', () => {
     const t = tipOf('tip.update-keeps-terminals')
     expect(t.platforms).toEqual(['win32'])
     expect(t.provider).toBeUndefined()
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
-    expect(t.variants.primary.actionTarget).toBe('settings')
-    expect(t.variants.primary.body).toContain('Each kind has its switch in Settings, General, Terminal: Claude Code and Codex is on by default, plain terminals off.')
+    // 2.1.3-beta.44: there is no switch to open.
+    expect(t.variants.primary.actionTarget).toBeUndefined()
+    expect(t.variants.primary.body).not.toContain('switch')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(t.variants.primary.shortText).toContain('Keep running')
     expect(t.variants.primary.body).toContain('Choose **Keep running** when the app asks before an update')
@@ -2597,8 +2598,6 @@ describe('the 2.1.3-beta.8 sweep', () => {
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(line).toContain('On Windows they also keep running through an app update when you choose Keep running')
-    const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
-    expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Keep running, if the new version opens within two minutes.')
     // The update dialog's button is named exactly, as every other surface names it.
     const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'KeepRunningDialog.tsx'), 'utf8')
     expect(dialog).toContain("keepRunning: 'Keep running'")
@@ -2714,18 +2713,17 @@ describe('the 2.1.3-beta.9 sweep', () => {
   const entry = changelog.find((e) => e.version === '2.1.3-beta.9')!
   const notes = () => [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)]
 
-  it('the Machines section says an Insights report for a Claude Code account runs inside the helper with the agent setting on (#722)', () => {
+  it('the Machines section says an Insights report for a Claude Code account runs inside the helper (#722)', () => {
     const m = body('machines')
-    expect(m).toContain('While this setting is on, an Insights report for a Claude Code account also runs inside the session helper: this page lists it as Insights report while it runs, with End')
+    expect(m).toContain('An Insights report for a Claude Code account also runs inside the session helper: this page lists it as Insights report while it runs, with End')
     expect(m).toContain('a report the app could not end, after a crash for example, is ended at the next start')
     expect(m).toContain("A Codex account's report runs as before.")
-    // 2.1.3-beta.38 (RECP3 PR 3): the Settings row says only the default and
-    // what is kept, in a few words; the Insights line is the Machines
-    // section's (above) and the tour's (below).
+    // 2.1.3-beta.44: Settings has no row for the helper, so the Insights line
+    // is the Machines section's (above) and the tour's (below).
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
-    expect(settingsPage).toContain('On by default. On Windows: kept 30 minutes after a crash or an update. Quitting ends them.')
+    expect(settingsPage).not.toContain('sessions through the session helper')
     expect(settingsPage).not.toContain("Insights' Claude Code report runs this way too.")
-    expect((step('machines').highlights ?? []).join('\n')).toContain('an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only')
+    expect((step('machines').highlights ?? []).join('\n')).toContain('An Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only')
   })
 
   it('the installer paragraph says the elevated install checks, why a copy was not ended, and what an uninstall left (#725)', () => {
@@ -2998,7 +2996,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   const para = (start: string) => body('known-issues').split('\n\n').find((x) => x.startsWith(start))
   const src = (...parts: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...parts), 'utf8')
-  const held = 'With Plain terminals through the session helper on, a terminal the helper holds keeps only the last 2 MiB of what it printed.'
+  const held = 'A terminal the session helper holds keeps only the last 2 MiB of what it printed.'
   // 2.1.3-beta.18 section 7.4: Codex 0.172.0's footer wraps
   // the same way after a long first prompt (its recording hold read it), so the entry names it.
   // 2.1.3-beta.19 section 4: the reader takes the title run onto a
@@ -3027,8 +3025,8 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(body('machines')).toContain('what a held terminal shows when its earlier output is no longer held')
   })
 
-  it('Known issues says the notice also shows under either setting when the app falls behind', () => {
-    expect(para(held)).toContain('The same line shows in any terminal or session the helper holds, under either setting, when the app falls so far behind its output that the helper no longer holds what it missed.')
+  it('Known issues says the notice also shows in any held terminal when the app falls behind', () => {
+    expect(para(held)).toContain('The same line shows in any terminal or session the helper holds when the app falls so far behind its output that the helper no longer holds what it missed.')
   })
 
   it('the Codex screens the reader used to refuse are no known issue: a row it does not know stops nothing (#880)', () => {
@@ -4687,18 +4685,18 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
   const ROOT = path.resolve(__dirname, '../../..')
   const source = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
-  const ENDS = "On Windows, with Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper holds outlives a crash, or the app being ended in Task Manager, and the next start takes it back in its tab. These still end one: the app staying closed for 30 minutes (the tray icon and its notice count them down); End all sessions on the tray icon's menu; a normal quit, and closing or restarting its tab; ending its keeper in Task Manager (AI Code Conductor session keeper, the program aicc-helper.exe); Claude Code and Codex sessions through the session helper switched off before the app went; and restarting the PC or signing out. On a Mac or Linux such a session does not outlive a crash yet: when you open the app again, the session the helper held is ended and its tab resumes the conversation, as it would without the setting; until it is gone, the Machines page lists it as No tab, ending. Rarely, the helper cannot end an earlier session in time. The tab then says why in one line and starts nothing, so that two copies of Claude Code or Codex never work on one conversation. Workaround: open the app within the 30 minutes, with Open app on the notice, Open AI Code Conductor on the tray icon's menu, or the Start menu; a session that was ended comes back with its conversation resumed instead. If a tab says it started nothing, restart it a few minutes later, or end that session on the Machines page first and then restart the tab."
-  const TRAY = "The tray icon (Windows). While either setting is on, the session helper shows an AI Code Conductor icon in the notification area, by the clock (Windows may put it behind the arrow there at first). It stays when the app stops answering or closes, so you can still see what became of the Claude Code and Codex sessions the helper holds; point at it for one line that says so. The first time it starts with Claude Code and Codex sessions through the session helper on, one quiet Windows notification from it says Sessions are kept here: If AI Code Conductor crashes or updates, your sessions keep running for 30 minutes. Quitting ends them. Grey: it has just started. Green: the app is running (AI Code Conductor: 5 sessions running). Amber: sessions are held and the app is not there for them. Either it is still open but has sent nothing to the sessions it had open for over a minute (AI Code Conductor is not responding. 5 sessions still running), or it has closed, crashed or been ended in Task Manager (AI Code Conductor closed. 5 sessions held, 27 minutes left). It turns amber the same way, with no session held as with some, when the app's window or its page stops answering for a few seconds (AI Code Conductor is not responding); otherwise, with no session held, it stays green while the app runs. Red: the app is gone and the first held session ends within 5 minutes. Each held Claude Code or Codex session waits 30 minutes for the app, counted down in whole minutes (under a minute at the last); open the app before then and its tab takes the session back. Click or right-click the icon for its menu: Open AI Code Conductor starts the app as the Start menu does, and End all sessions ends every held Claude Code and Codex session once you confirm End 5 sessions (Cancel is the default, and Escape cancels). It counts the Claude Code and Codex sessions of your tabs only: a plain terminal, and an Insights report the app runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held, and at a normal quit once the quit has ended its sessions."
+  const ENDS = "On Windows, a Claude Code or Codex session the helper holds outlives a crash, or the app being ended in Task Manager, and the next start takes it back in its tab. These still end one: the app staying closed for 30 minutes (the tray icon and its notice count them down); End all sessions on the tray icon's menu; a normal quit, and closing or restarting its tab; ending its keeper in Task Manager (AI Code Conductor session keeper, the program aicc-helper.exe); and restarting the PC or signing out. On a Mac or Linux such a session does not outlive a crash yet: when you open the app again, the session the helper held is ended and its tab resumes the conversation, as one started the usual way would; until it is gone, the Machines page lists it as No tab, ending. Rarely, the helper cannot end an earlier session in time. The tab then says why in one line and starts nothing, so that two copies of Claude Code or Codex never work on one conversation. Workaround: open the app within the 30 minutes, with Open app on the notice, Open AI Code Conductor on the tray icon's menu, or the Start menu; a session that was ended comes back with its conversation resumed instead. If a tab says it started nothing, restart it a few minutes later, or end that session on the Machines page first and then restart the tab."
+  const TRAY = "The tray icon (Windows). The session helper shows an AI Code Conductor icon in the notification area, by the clock (Windows may put it behind the arrow there at first). It stays when the app stops answering or closes, so you can still see what became of the Claude Code and Codex sessions the helper holds; point at it for one line that says so. The first time it starts, one quiet Windows notification from it says Sessions are kept here: If AI Code Conductor crashes or updates, your sessions keep running for 30 minutes. Quitting ends them. Grey: it has just started. Green: the app is running (AI Code Conductor: 5 sessions running). Amber: sessions are held and the app is not there for them. Either it is still open but has sent nothing to the sessions it had open for over a minute (AI Code Conductor is not responding. 5 sessions still running), or it has closed, crashed or been ended in Task Manager (AI Code Conductor closed. 5 sessions held, 27 minutes left). It turns amber the same way, with no session held as with some, when the app's window or its page stops answering for a few seconds (AI Code Conductor is not responding); otherwise, with no session held, it stays green while the app runs. Red: the app is gone and the first held session ends within 5 minutes. Each held Claude Code or Codex session waits 30 minutes for the app, counted down in whole minutes (under a minute at the last); open the app before then and its tab takes the session back. Click or right-click the icon for its menu: Open AI Code Conductor starts the app as the Start menu does, and End all sessions ends every held Claude Code and Codex session once you confirm End 5 sessions (Cancel is the default, and Escape cancels). It counts the Claude Code and Codex sessions of your tabs only: a plain terminal, and an Insights report the app runs, are neither counted nor ended there. The icon goes by itself once the app has closed with no session held, and at a normal quit once the quit has ended its sessions."
   const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the tray icon turns amber, and once it has been silent for 20 seconds the same window says AI Code Conductor is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in. It is dark, with a dark title bar, while Windows' apps are in dark mode and light otherwise, changes with that setting while it is open, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
   const K1 = 'On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).'
   const REOPEN = 'On Windows, a tab whose Claude Code or Codex session the session helper still holds is not reopened at all: it comes back on that same running session.'
-  const TRAY_TIP = "With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first."
+  const TRAY_TIP = "An **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first."
   const AGENT_TIP = 'On Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation.'
   // Fix round (review finding 1): a tab's agent hold on Windows waits 30
   // minutes whatever closed the app, an update included (manager.ts
   // AGENT_AWAY_SECS); one a version before beta.38 started keeps two.
   const UPDATE_K1 = 'On Windows it does survive an app update, when its Conductor tools go through the helper, you choose Keep running on the update dialog and the new version opens within 30 minutes of the old one closing (two minutes for a session that a version before 2.1.3-beta.38 started): the new version\'s restored tab takes over the same running session, with no resume and nothing typed into it.'
-  const UPDATE_ISSUE = 'With Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.'
+  const UPDATE_ISSUE = 'A Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.'
   const UPDATE_TIP = 'With **Claude Code and Codex sessions through the session helper** on as well, a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself'
   // Review finding 10: the notice's buttons and a screen reader, with the way round.
   const READER = "On Windows, a screen reader reads the session helper's notice's Open app and Close as named items, not as buttons, and the keyboard cannot reach them, because the notice never takes the keyboard from what you are typing in. Workaround: open the tray icon's menu from the keyboard (Windows key+B, then the arrow keys to the AI Code Conductor icon, and Enter): Open AI Code Conductor there does what Open app does, and the notice goes by itself once the app is back."

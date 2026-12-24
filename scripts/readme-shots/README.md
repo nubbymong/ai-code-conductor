@@ -59,8 +59,7 @@ set NODE_PATH=<runner>\node_modules
 node scripts\readme-shots\shoot.js scripts\readme-shots\stage\shots.json
 node scripts\readme-shots\stage\launch.js stop
 # the Feature Guide images and the README hero: a fresh re-seed, then a 1280x800 window
-# (--helper-terminals: the Terminal only tab runs through the session helper, for step-machines)
-node scripts\readme-shots\stage\seed.js --app-version <version> --reuse-backup --helper-terminals
+node scripts\readme-shots\stage\seed.js --app-version <version> --reuse-backup
 node scripts\readme-shots\stage\launch.js start --size 1280x800
 node scripts\readme-shots\shoot.js scripts\readme-shots\stage\guide-images.json
 node scripts\readme-shots\stage\launch.js stop
@@ -80,7 +79,7 @@ The lists:
   (1280x800 JPEG, quality 85) and the README hero (`hero-banner`, the top 1280x400 of the
   same window, one frame). `step-machines` opens the Terminal only tab `infra` (a restored
   tab starts its terminal only when it is first opened), then the Machines page. It needs
-  the app installed with its session helper and the seed's `--helper-terminals`: it waits for
+  the app installed with its session helper: it waits for
   the Machines page to read Ready, with a passed self-test and the held `infra` tab, and
   fails otherwise. Its held `infra` terminal outlives `launch.js stop` for two minutes, so the run waits that out before `seed.js --restore`.
 
