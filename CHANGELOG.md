@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > The window gives back the memory a terminal took while it was wider.
 
 ### Changed
+- When the app opens again, a Resume sessions window lists your saved sessions with their machines. Untick any you do not want; nothing is ended or deleted.
 - Settings, Terminal: each switch now says when it does not reach one of the assistants you use, and what that assistant does instead. The old Classic terminal copy/paste switch now says what it does.
 - Where Codex offers its Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and press it again to go back to the level before it.
 - On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later), as it does on macOS and Linux.
