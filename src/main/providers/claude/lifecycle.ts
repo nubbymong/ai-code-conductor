@@ -15,7 +15,7 @@ import { logInfo, logWarn } from '../../debug-logger'
 import { isHomeOrAncestor } from '../../path-utils'
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { designatedWorktreeDir } from '../../canvas/canvas-worktree'
-import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine, sessionLaunchedWithoutAppStatusLine } from '../../hooks/per-session-settings'
+import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine, sessionHooksDisabled, sessionLaunchedWithoutAppStatusLine } from '../../hooks/per-session-settings'
 import { getGateway } from '../../hooks'
 import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
@@ -224,8 +224,8 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
     return kept.account ?? undefined
   },
   // A kept session has its hooks through its holder, taken while the Hooks Gateway is switched on, and the status
-  // line its launch wrote (read back by the take-over just above).
-  keptRunReportsMoves: (sessionId) => getGateway()?.status().enabled === true || !sessionLaunchedWithoutAppStatusLine(sessionId),
+  // line its launch wrote (read back by the take-over just above). Neither runs when that file turns every hook off.
+  keptRunReportsMoves: (sessionId) => !sessionHooksDisabled(sessionId) && (getGateway()?.status().enabled === true || !sessionLaunchedWithoutAppStatusLine(sessionId)),
   serveUnseen: (kept, _provider, resolvedCwd) => {
     const { sessionId } = kept
     registerClaudeLaunchTools({ sessionId, claudeCwd: kept.folder ?? resolvedCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) })

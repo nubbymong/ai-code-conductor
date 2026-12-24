@@ -137,7 +137,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionStatusUrl: (sid: string) => { rec('remove status-url file', sid) },
   getLocalSessionStatusUrlPath: (sid: string) => path.join(h.root, 'status-url', `${sid}.url`),
   writeLocalSessionStatusUrl: (sid: string, url: string) => { rec('write status-url file', { sid, url }) },
-  noteKeptLaunchStatusLine: (sid: string) => { rec('noteKeptLaunchStatusLine', sid) }, sessionLaunchedWithoutAppStatusLine: () => false,
+  noteKeptLaunchStatusLine: (sid: string) => { rec('noteKeptLaunchStatusLine', sid) }, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, profile?: string) => { rec('captureClaudeAccount', { sid, profile: profile ?? null }) },

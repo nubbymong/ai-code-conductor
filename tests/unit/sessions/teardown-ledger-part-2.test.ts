@@ -205,7 +205,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
     getLocalSessionStatusUrlPath: (sid: string) => file(`ccc-status-${sid}.url`),
     getLocalSessionSettingsPath: (sid: string) => file(`settings-${sid}.json`),
     getLocalSessionMcpConfigPath: (sid: string) => file(`mcp-${sid}.json`),
-    noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false,
+    noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
   }
 })
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
@@ -1402,7 +1402,7 @@ const OUT: Record<string, string> = {
   'conductor-mcp-server.ts:186 noRecordLogged, :196 handOverRefusalLogged': 'log-once marks of a tool call with no record; cleared only by a new issue of a record (conductor-mcp-server.ts:224, :240), which no ending reaches',
   'conductor-mcp-server.ts:194 handedOverAtUpdate': 'an update\'s hand-over (the adoption surface, not touched by S2); cleared only by a new issue, as above',
   'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close (releaseMcpSessionProvider); held only while a tool stream is open, which no kind here opens',
-  'hooks/per-session-settings.ts:114 launchedWithoutAppStatusLine': 'the per-session settings module is stood in here (its three files are read as files, by call)',
+  'hooks/per-session-settings.ts:96 launchedWithoutAppStatusLine, :101 launchedWithHooksOff': 'the per-session settings module is stood in here (its three files are read as files, by call)',
   'claude-account-identity.ts:73 remoteProfileBySession': HELPERS,
   'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
   'usage/account-usage.ts:433 liveUsageBySession': 'a cache, bound 256 (plan 1.3)',

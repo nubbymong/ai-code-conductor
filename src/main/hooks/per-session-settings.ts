@@ -95,6 +95,16 @@ export interface WriteSessionSettingsOptions {
  */
 const launchedWithoutAppStatusLine = new Set<string>()
 
+/** The sessions whose latest launch's settings turn every hook off
+ *  (disableAllHooks): Claude Code then runs no hook and no status line, so
+ *  neither can report a move. Set and cleared beside the set above. */
+const launchedWithHooksOff = new Set<string>()
+
+/** Whether the session's latest launch's settings turn every hook off. */
+export function sessionHooksDisabled(sessionId: string): boolean {
+  return launchedWithHooksOff.has(sessionId)
+}
+
 /** Whether the session's latest launch got no status line from the app. False
  *  for a session neither launched nor taken over in this run. */
 export function sessionLaunchedWithoutAppStatusLine(sessionId: string): boolean {
@@ -107,18 +117,22 @@ export function sessionLaunchedWithoutAppStatusLine(sessionId: string): boolean 
  * settings file for it: whether its launch got the app's status line is read
  * back from the settings file that launch wrote and the update kept. The
  * app's statusLine runs the app's script with this session's id
- * (statusline-command.ts); a statusLine of the user's own, none, or a file that
- * does not read counts as without it.
+ * (statusline-command.ts); a statusLine of the user's own, none, a file that
+ * turns every hook off, or one that does not read counts as without it.
  */
 export function noteKeptLaunchStatusLine(sessionId: string): void {
   let app = false
+  let hooksOff = false
   try {
-    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as { statusLine?: { command?: unknown } } | null
+    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as { statusLine?: { command?: unknown }; disableAllHooks?: unknown } | null
     const command = v && typeof v === 'object' ? v.statusLine?.command : undefined
-    app = typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
+    hooksOff = v?.disableAllHooks === true
+    app = !hooksOff && typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
   } catch {
     app = false
   }
+  if (hooksOff) launchedWithHooksOff.add(sessionId)
+  else launchedWithHooksOff.delete(sessionId)
   if (app) launchedWithoutAppStatusLine.delete(sessionId)
   else launchedWithoutAppStatusLine.add(sessionId)
 }
@@ -195,6 +209,9 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // function a session on another machine is given its settings by (session-settings.ts), so a setting added there reaches both.
   const allowTools = opts.allowCanvasTools ? (isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS) : []
   const sesCfg = sessionSettings(shared, { workflowsOff: !!opts.disableWorkflows, statusLine, allowTools })
+  const hooksOff = sesCfg.disableAllHooks === true
+  if (hooksOff) launchedWithHooksOff.add(sessionId)
+  else launchedWithHooksOff.delete(sessionId)
 
   const sesPath = getLocalSessionSettingsPath(sessionId)
   // The launch reports usage only when the app's status line is set AND the
@@ -203,7 +220,7 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // It carries no secret until injectHooks writes the hooks into it (the
   // status line's command names the address file, never the address), so it
   // is written straight to its path (session-token-files.ts).
-  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine) {
+  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine && !hooksOff) {
     launchedWithoutAppStatusLine.delete(sessionId)
     opts.onAppStatusLine?.()
   }
@@ -412,6 +429,7 @@ export function removeLocalSessionStatusUrl(sessionId: string): void {
 export function removeLocalSessionSettings(sessionId: string): void {
   // The session has ended (or its spawn failed): forget how it was launched.
   launchedWithoutAppStatusLine.delete(sessionId)
+  launchedWithHooksOff.delete(sessionId)
   // The token files set aside for its start are NOT given back here: this
   // also removes a kept session's files, and that session shares its id with
   // its tab's start, which may be going on as a fresh launch.
