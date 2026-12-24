@@ -90,7 +90,7 @@ import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentence
 import { notifyRemoteSignInDone } from '../account-web/remote-sign-in-done'
 import { ACCOUNT_PROFILE_RE } from './scripts'
 import { hostFlavour, type HostFlavour } from './host-flavour'
-import { listKept, machineSessions } from './kept'
+import { listKept, machineSessions, type KeptListing } from './kept'
 import { createReach, systemAddresses, systemReachClock, type Reach, type ReachClock } from './reach'
 import { getActiveSessionId } from '../active-session'
 import { noteLinkGivenUp } from '../helper-health'
@@ -2881,6 +2881,20 @@ export async function endRemoteTab(sessionId: string, did?: string): Promise<Rem
   }
   if (!did) return { ok: false, message: 'No machine keeps that session.' }
   return endRemoteSession(did, remoteSessionId(sessionId))
+}
+
+/**
+ * 2.1.3-beta.43 (WAIT42 PR 8, #825): one machine's list for a reader with no start behind it (the Resume sessions window, offer-standing.ts),
+ * through the machine's one owner of the looks, so a look already in flight is joined. Null: no machine of that id here, or no owner yet.
+ */
+export async function listingOfMachine(did: string): Promise<KeptListing | null> {
+  const d = deps
+  if (!d) return null
+  let m: RemoteMachineRecord | undefined
+  try { m = d.machines.get(did) } catch { m = undefined }
+  if (!m) return null
+  const look = await reach?.ask(m.did)
+  return look?.listing ?? null
 }
 
 /**

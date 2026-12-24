@@ -113,7 +113,11 @@ export type MachineHolds =
   | { state: 'not-reached'; why: string; how?: ReachState; missed?: SignInMissed; answered?: true }
 
 export async function machineHolds(d: KeptDeps, m: RemoteMachineRecord, sid: string, signal?: AbortSignal): Promise<MachineHolds> {
-  const l = await listKept(d, m, signal)
+  return holdsIn(await listKept(d, m, signal), sid)
+}
+
+/** machineHolds' answer from a list already read (2.1.3-beta.43: the Resume sessions window reads the machine's one owner's look). */
+export function holdsIn(l: KeptListing, sid: string): MachineHolds {
   if (!l.ok) return { state: 'not-reached', why: l.why, ...(l.how !== undefined ? { how: l.how, ...(l.missed ? { missed: l.missed } : {}) } : { answered: true as const }) }
   const found = l.sessions.find((x) => x.session === sid)
   return found && untilEnded(found) && found.child !== 'waiting' ? { state: 'held', record: found } : { state: 'not-held' }
