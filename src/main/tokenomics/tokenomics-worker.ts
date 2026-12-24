@@ -1,7 +1,9 @@
 import * as nodeFs from 'fs'
+import { tmpdir } from 'os'
 import * as path from 'path'
 import { createHash } from 'crypto'
 import { openTkDb, TK_REBUILD_PAGE, type TkDb, type TkFileCursor } from './tk-db'
+import { hasDiskRoom } from '../disk-room'
 import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
@@ -9,7 +11,11 @@ import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNA
 import type { ToTkWorker, FromTkWorker, TkWorkerHostTransport } from './tk-worker-transport'
 import { quietPost } from '../utility-post'
 
-export interface TkWorkerDeps { fs?: typeof nodeFs; watchDebounceMs?: number; configs?: TkConfigDim[]; maxTickBytes?: number }
+export interface TkWorkerDeps {
+  fs?: typeof nodeFs; watchDebounceMs?: number; configs?: TkConfigDim[]; maxTickBytes?: number
+  /** TKST43: false leaves the store in the shape it is in (a test that stands for an earlier build). */
+  compact?: boolean
+}
 export interface TokenomicsWorker { tickNow(): void; healthNow(): void; stop(): void }
 
 const READ_BUF = 256 * 1024
@@ -395,6 +401,9 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   let watching = false
   /** The stored account of a session, asked when its account changes (TK1). */
   let storedAccountStmt: { get(sessionId: string): unknown } | null = null
+  /** TKST43: the store's folder, and whether this run has begun to make it smaller. */
+  let dbDir = ''
+  let compactStarted = false
 
   const post = (m: FromTkWorker): void => host.post(m)
   const logw = (level: 'info' | 'warn' | 'error', message: string): void => post({ type: 'log', entry: { level, message } })
@@ -1164,6 +1173,33 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     finally {
       sweeping = false
       if ((sweepAfter || again) && db) { sweepAfter = false; scheduleIncremental() }
+      else void compactStore()
+    }
+  }
+
+  /** TKST43: one step of making the stored usage smaller (tk-compact.ts), with
+   *  room asked for beside the store and in the temp folder. False when no
+   *  further step does anything in this run. */
+  function compactStep(): boolean {
+    try {
+      const step = db!.compactStep((need) => hasDiskRoom(fs.statfsSync && ((dir) => fs.statfsSync(dir)), [dbDir, tmpdir()], need))
+      if (!step.finished) return true
+      if (step.bytesAfter !== undefined && db!.eventCount() > 0) logw('info', `stored usage made smaller: ${step.bytesBefore} bytes to ${step.bytesAfter}`)
+      else if (step.state === 'no-room') logw('warn', 'stored usage left as it is: not enough free disk space to make it smaller')
+    } catch (err) { logw('warn', `stored usage not made smaller this time: ${String(err)}`) }
+    return false
+  }
+
+  /** TKST43: after a pass that leaves nothing to follow it, once per run: the
+   *  store is made smaller a step at a time, queries answered and new turns
+   *  stored between the steps. Stopped with the page, it goes on at the next
+   *  visit. */
+  async function compactStore(): Promise<void> {
+    if (!db || compactStarted || deps.compact === false) return
+    compactStarted = true
+    while (compactStep()) {
+      await new Promise<void>((r) => setImmediate(r))
+      if (!db) return
     }
   }
 
@@ -1583,6 +1619,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   function open(msg: Extract<ToTkWorker, { type: 'open' }>): void {
     db = openTkDb(msg.dbPath, { log: (m) => logw('warn', m) })
+    dbDir = path.dirname(msg.dbPath)
+    // TKST43: a store with no turns takes the compact shape at once, so a
+    // first index is written straight into it.
+    if (deps.compact !== false && db.eventCount() === 0) while (compactStep()) { /* nothing to copy: a few steps */ }
     setPricing(msg.pricing)
     configs = msg.configs
     if (configs.length) db.upsertConfigs(configs)

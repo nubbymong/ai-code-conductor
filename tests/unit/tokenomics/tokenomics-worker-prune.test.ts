@@ -59,6 +59,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => ({
       db.meta.set(k, v)
     },
     eventCount: () => db.events,
+    compactStep: () => ({ state: 'done', finished: true }),
     upsertConfigs: () => {},
     setSessionAccount: () => ({ recorded: true, stamped: 1 }),
     resetFileProgress: () => {
