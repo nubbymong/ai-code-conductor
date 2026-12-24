@@ -881,6 +881,65 @@ fn at_most_8_mib_of_bodies_are_held_at_once() {
     assert_eq!(rx.recv_timeout(WAIT).expect("the third is answered"), TAKEN);
 }
 
+/// Once the token was right the answer is the empty 200, and what is dropped
+/// is counted: here a body that got no room before its time was up.
+#[test]
+fn a_body_with_no_room_in_its_time_gets_the_same_200_and_is_counted() {
+    let _one = one_at_a_time();
+    let mut s = served("noroom");
+    launch(&mut s.app, &s.work, vec![]);
+    attach(&mut s.app);
+    // This caller's connection is taken first, so its 2 s end first; it sends
+    // nothing yet.
+    let mut third = TcpStream::connect(("127.0.0.1", s.port)).expect("connect");
+    third.set_read_timeout(Some(WAIT)).expect("a read timeout");
+    std::thread::sleep(Duration::from_millis(500));
+    // Two bodies of 4 MiB, each a byte short, hold all 8 MiB until their own
+    // time is up, half a second after this one's.
+    let big = vec![b'x'; 4 * MIB];
+    let mut two: Vec<TcpStream> = (0..2)
+        .map(|_| {
+            let mut stream = TcpStream::connect(("127.0.0.1", s.port)).expect("connect");
+            stream.set_read_timeout(Some(WAIT)).expect("a read timeout");
+            stream.write_all(&request(&head(s.port, &s.token, big.len()), &big[..big.len() - 1])).expect("all but a byte");
+            stream
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(100));
+    let body = tool_event("PreToolUse", "");
+    third.write_all(&request(&head(s.port, &s.token, body.len()), body.as_bytes())).expect("the request");
+    let mut answer = Vec::new();
+    let _ = third.read_to_end(&mut answer);
+    assert_eq!(answer, TAKEN, "{:?}", String::from_utf8_lossy(&answer));
+    // The two that held the room never came whole: each is answered the same
+    // once its time is up, and counted too.
+    for stream in &mut two {
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        assert_eq!(answer, TAKEN, "{:?}", String::from_utf8_lossy(&answer));
+    }
+    assert_eq!(send(s.port, &s.token, body.as_bytes()), TAKEN);
+    let event = s.app.events(1).remove(0);
+    assert_eq!(num(&event, "seq"), Some(1), "{}", event.to_json());
+    assert_eq!(num(&event, "refused"), Some(3), "{}", event.to_json());
+}
+
+#[test]
+fn a_body_that_never_comes_whole_gets_the_same_200_and_is_counted() {
+    let _one = one_at_a_time();
+    let mut s = served("half");
+    launch(&mut s.app, &s.work, vec![]);
+    attach(&mut s.app);
+    let body = tool_event("PreToolUse", "");
+    let whole = request(&head(s.port, &s.token, body.len()), body.as_bytes());
+    let answer = ask(s.port, &whole[..whole.len() - 5]);
+    assert_eq!(answer, TAKEN, "{:?}", String::from_utf8_lossy(&answer));
+    assert_eq!(send(s.port, &s.token, body.as_bytes()), TAKEN);
+    let event = s.app.events(1).remove(0);
+    assert_eq!(num(&event, "seq"), Some(1), "{}", event.to_json());
+    assert_eq!(num(&event, "refused"), Some(1), "{}", event.to_json());
+}
+
 #[test]
 fn the_port_stays_bound_when_accepting_fails() {
     let _one = one_at_a_time();
