@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T00:04:53.790Z",
-  "head": "18253608bbc512967429703b213f7dff2bc14476",
-  "tree": "054b9dcacef21fd9f290f9b6523cbb3fbeb7429a",
+  "generatedAt": "2026-12-24T02:21:38.736Z",
+  "head": "9e10b8986c621dec059bc71164b9f6be1e7efe3d",
+  "tree": "0e79a4371b92aac894191eabaf72b646ee7bf345",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6365,
-  "excludedFileCount": 1179,
-  "scannedFileCount": 5186,
+  "trackedFileCount": 6371,
+  "excludedFileCount": 1180,
+  "scannedFileCount": 5191,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1413,
-  "pathDigest": "9e303a4f58379c23d4ae2c72a60bdc2ab551b21b3225689ccaf4c3497ab3f073",
+  "matchedPathCount": 1416,
+  "pathDigest": "5ddc66d61677867a5b9a9b7d695b599feaee9072aabc032fa47389acfe1cc003",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3451,10 +3451,9 @@
     {
       "path": "src/renderer/components/sidebar/ConfigRow.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 2
     },
     {
       "path": "src/renderer/components/sidebar/MultiSpawnControl.tsx",
@@ -3462,14 +3461,6 @@
         "P11"
       ],
       "lineCount": 1
-    },
-    {
-      "path": "src/renderer/components/sidebar/QuickStartPanel.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "lineCount": 2
     },
     {
       "path": "src/renderer/components/sidebar/SessionContextMenu.tsx",
@@ -7661,6 +7652,20 @@
       "lineCount": 6
     },
     {
+      "path": "tests/unit/main/unknown-assistant-saved-files.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/main/unknown-assistant-start.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
       "path": "tests/unit/main/update-from-beta41.test.ts",
       "predicates": [
         "P13"
@@ -10582,6 +10587,21 @@
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/renderer/unknown-assistant-tab.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 7
+    },
+    {
+      "path": "tests/unit/renderer/unknown-assistant-views.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
