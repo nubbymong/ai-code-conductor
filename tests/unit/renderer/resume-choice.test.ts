@@ -37,6 +37,9 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { launchBlockedTabText } = await import('../../../src/renderer/hooks/useLaunchConfig')
+const { readTab } = await import('../../../src/renderer/lib/restore-run-app')
+const { createRestoreRunner } = await import('../../../src/renderer/lib/restore-run')
 composeRendererProviders()
 
 const DID = 'b'.repeat(32)
@@ -163,6 +166,25 @@ describe('only what is chosen comes back', () => {
     expect(open()).toEqual(['a', 'b'])
     expect(useSessionStore.getState().activeSessionId).toBe('b')
     expect(killed).toEqual([])
+  })
+})
+
+describe('a ticked session whose assistant is off', () => {
+  it('comes back as a tab that reads Not started, and the restore run begins no start for it', async () => {
+    const offer = atTheWindow(offerOf([saved({ id: 'a' }), { ...KINDS['not available'] }, saved({ id: 'b' })], { activeSessionId: 'a' }))
+    await answer(offer, ['a', 'codex', 'b'])
+    const tab = useSessionStore.getState().sessions.find((s) => s.id === 'codex')!
+    expect(tab.neverStarted).toBe(true)
+    expect(launchBlockedTabText(tab)).toMatch(/^Not started\. Codex is off\./)
+    // It is settled from the first moment: the run reads it as back, and never begins it; the others behind the front tab it does.
+    expect(readTab('codex')).toBe('ready')
+    const started: string[] = []
+    const runner = createRestoreRunner({
+      now: () => 0, setTimer: () => 0, clearTimer: () => {}, read: readTab, start: (id) => { started.push(id) }, sized: () => true,
+      machineOf: () => null, wouldAsk: () => null, watch: () => () => {},
+    })
+    void runner.run({ ids: ['a', 'codex', 'b'], front: 'a' })
+    expect(started).toEqual(['b'])
   })
 })
 
