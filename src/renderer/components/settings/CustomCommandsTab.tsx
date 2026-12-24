@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCommandStore, type CustomCommand } from '../../stores/commandStore'
 import { useCommandBarStore, CORE_TOOL_IDS, type CoreToolId } from '../../stores/commandBarStore'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../../lib/sessionsOn'
 import { useConfigStore } from '../../stores/configStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useMagicButtonStore } from '../../stores/magicButtonStore'
@@ -76,7 +77,7 @@ export function CustomCommandsTab() {
   const updateSettings = useSettingsStore((s) => s.updateSettings)
 
   // ---- 2. core tools ------------------------------------------------------------
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   /** The tab whose toast says a failed secret write (none: the console only). */
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const sessionLabel = (id: string) => sessions.find((s) => s.id === id)?.label ?? 'a closed session'

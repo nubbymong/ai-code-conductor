@@ -137,9 +137,10 @@ function TerminalReach({ setting }: { setting: AssistantTerminalSetting }) {
  *  conversation's running time), so it names no item a Codex session cannot
  *  fill. */
 function StatuslineCodexBanner() {
-  const activeSession = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId))
+  // The provider alone, as that is all this note reads: a tick of figures draws nothing here.
+  const activeProvider = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.provider)
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  const isCodex = (activeSession?.provider ?? 'claude') === 'codex'
+  const isCodex = (activeProvider ?? 'claude') === 'codex'
   if (!isCodex && !codexOn) return null
   return (
     <div className="rounded-md bg-blue/10 border border-blue/30 p-3 mb-3 text-sm text-blue" data-testid="statusline-codex-note">

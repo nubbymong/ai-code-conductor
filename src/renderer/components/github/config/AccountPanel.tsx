@@ -10,7 +10,7 @@ import React, { useRef, useState } from 'react'
 import type { AuthProfile, ReauthPlan } from '../../../../shared/github-types'
 import { useGitHubStore } from '../../../stores/githubStore'
 import { quietly } from './quietly'
-import { useSessionStore } from '../../../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../../../lib/sessionsOn'
 import {
   AUTH_FEATURE_KEYS,
   FEATURE_CAPABILITIES,
@@ -53,7 +53,7 @@ interface Props {
 export default function AccountPanel({ profile, index }: Props) {
   const config = useGitHubStore((s) => s.config)
   const profiles = useGitHubStore((s) => s.profiles)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const setProfileFeature = useGitHubStore((s) => s.setProfileFeature)
   const applyProfileToAll = useGitHubStore((s) => s.applyProfileToAll)
   const removeProfile = useGitHubStore((s) => s.removeProfile)
