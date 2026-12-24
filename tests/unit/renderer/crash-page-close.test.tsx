@@ -7,9 +7,9 @@
  * close and opened its question, but the question sat inside the part the crash
  * page had replaced.
  *
- * The boundary JSX is cut out of App.tsx and compiled (TypeScript's own
- * transpile: esbuild does not run under jsdom), so what is run here is what App
- * renders (the technique of app-lifecycle-wiring.test.ts).
+ * The boundary JSX is cut out of App.tsx and compiled (Vite's Oxc transform:
+ * esbuild does not run under jsdom), so what is run here is what App renders
+ * (the technique of app-lifecycle-wiring.test.ts).
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -17,7 +17,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
-import ts from 'typescript'
+import { transformWithOxc } from 'vite'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -43,6 +43,7 @@ const { ClosingCover } = await import('../../../src/renderer/components/ClosingC
 const { WINDOW_DRAG_STRIP_CLEARANCE } = await import('../../../src/renderer/components/WindowControls')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSshEndNoticeStore, reportSshEndResult } = await import('../../../src/renderer/stores/sshEndNoticeStore')
+const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 composeRendererProviders()
 
@@ -65,9 +66,9 @@ interface LayerState {
 }
 
 /** The close layers as App renders them, run with the real components. */
-function closeLayers({ closeDialog, setCloseDialog = vi.fn(), dialog = KeepRunningDialog }: LayerState): React.ReactElement {
+async function closeLayers({ closeDialog, setCloseDialog = vi.fn(), dialog = KeepRunningDialog }: LayerState): Promise<React.ReactElement> {
   const { layers } = boundaries()
-  const js = ts.transpileModule(`const __el = (${layers})`, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText
+  const js = (await transformWithOxc(`const __el = (${layers})`, 'layers.tsx', { jsx: { runtime: 'classic' } })).code
   const scope: Record<string, unknown> = {
     React, ErrorBoundary, SshCloseDialog, KeepRunningDialog: dialog, SshEndNoticeDialog, DialogOverlay, WINDOW_CLOSE_Z, ClosingCover,
     useSessionStore, closeDialog, setCloseDialog, handleSaveAndClose: vi.fn(), handleCloseWithoutSaving: vi.fn(),
@@ -94,6 +95,7 @@ beforeEach(() => {
   ;(window as any).electronPlatform = 'win32'
   ssh.pending = null
   useSshEndNoticeStore.setState({ notices: [] } as never)
+  usePaneOcclusionStore.setState({ overlays: 0 })
   useSessionStore.setState({ sessions: [{ id: 'a', sessionType: 'local', label: 'App Dev' }, { id: 'b', sessionType: 'local', label: 'Docs' }] } as never)
   // The crash is meant: its report is not printed.
   logged = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -123,6 +125,8 @@ describe('the crash page', () => {
     expect(byTest('window-drag-strip')).not.toBeNull()
     expect(page.contains(byTest('window-drag-strip'))).toBe(true)
     expect(names()).toEqual(['Minimize window', 'Maximize window', 'Close window'])
+    // The native panes are painted by main above all HTML: they step aside for the page.
+    expect(usePaneOcclusionStore.getState().overlays).toBe(1)
     await act(async () => { document.querySelector<HTMLButtonElement>('[aria-label="Close window"]')!.click() })
     expect(win.close).toHaveBeenCalledTimes(1)
   })
@@ -151,7 +155,7 @@ describe('the layers of a close stand beside the app, in a boundary of their own
 
   it('Close with tabs open asks the same question over the crash page', async () => {
     const setCloseDialog = vi.fn()
-    await render(h(React.Fragment, null, h(ErrorBoundary, null, h(Boom)), closeLayers({ closeDialog: 'close', setCloseDialog })))
+    await render(h(React.Fragment, null, h(ErrorBoundary, null, h(Boom)), await closeLayers({ closeDialog: 'close', setCloseDialog })))
     const page = crashPages()[0]
     const dialog = byTest('close-dialog')!
     expect(dialog).not.toBeNull()
@@ -179,7 +183,7 @@ describe('the layers of a close stand beside the app, in a boundary of their own
     ssh.pending = { sessionId: 's1', label: 'prod box', host: 'u@prod' }
     reportSshEndResult('s1', { outcome: 'container-needs-sudo', container: { engine: 'docker', name: 'web', host: 'h.example' } })
     const setCloseDialog = vi.fn()
-    await render(h(React.Fragment, null, h(ErrorBoundary, null, h(AppListener)), closeLayers({ closeDialog: 'close', setCloseDialog })))
+    await render(h(React.Fragment, null, h(ErrorBoundary, null, h(AppListener)), await closeLayers({ closeDialog: 'close', setCloseDialog })))
     const notice = byTest('ssh-end-notice')!
     expect(follows(byTest('ssh-close-dialog')!, byTest('close-dialog')!)).toBe(true)
     expect(follows(byTest('close-dialog')!, notice)).toBe(true)
@@ -189,7 +193,7 @@ describe('the layers of a close stand beside the app, in a boundary of their own
   })
 
   it('a layer of a close that fails shows its own crash page over the app, which stays', async () => {
-    await render(h(React.Fragment, null, h(ErrorBoundary, null, h('div', { 'data-testid': 'the-app' })), closeLayers({ closeDialog: 'close', dialog: Boom })))
+    await render(h(React.Fragment, null, h(ErrorBoundary, null, h('div', { 'data-testid': 'the-app' })), await closeLayers({ closeDialog: 'close', dialog: Boom })))
     expect(byTest('the-app')).not.toBeNull()
     const page = crashPages()[0]
     expect(follows(byTest('the-app')!, page)).toBe(true)
