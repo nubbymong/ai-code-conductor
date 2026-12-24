@@ -89,8 +89,8 @@ export const RENAME_SHIPPED_IN = '2.1.0-beta.6'
 //
 // WHICH lines a user sees is decided per line by its `since` tag against the
 // anchor (O1/O2, 2026-10-11): everything newer than where they come from, and
-// nothing they have already been told. Sets are listed oldest first, the order
-// the app changed in. A new release adds its own lines, tagged with its own
+// nothing they have already been told. Sets are listed oldest first here, and
+// an upgrader reads each section newest first (summarySections). A new release adds its own lines, tagged with its own
 // version; the drift guard in whatsnew-showcase.test.tsx fails while the newest
 // changelog release with something new has none (a release of fixes alone needs
 // none), unless the test names it with why.
@@ -370,7 +370,9 @@ export function sectionUxId(heading: string): string {
  * each section shows for them.
  *
  * Sections that SHOW the same heading are merged, first one's place, lines in
- * order. Two sets can share a heading ("Accounts & usage"), and a provider
+ * order. An upgrader reads each section newest first, so that someone who comes
+ * from the last beta does not scroll past what they know; lines of one release
+ * keep their order. Two sets can share a heading ("Accounts & usage"), and a provider
  * variant can land on another section's heading, while the heading is the
  * React key and the section's data-ux-id: a duplicate would collide on both.
  */
@@ -387,6 +389,7 @@ export function summarySections(v: SummaryView, sets: readonly WhatsNewSection[]
     if (same) same.items = [...same.items, ...items]
     else merged.push({ heading, items })
   }
+  if (!v.fresh) for (const m of merged) m.items = [...m.items].sort((a, b) => compareVersions(b.since, a.since))
   return merged
 }
 

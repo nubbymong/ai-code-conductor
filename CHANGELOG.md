@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.
 - A Claude Code session on another machine keeps its usage figure up to date by itself: the Claude Code there asks for it, and the app never sees its sign-in. A session kept running from before this update does so after a Restart.
 - Tips are shorter and name things as the screens do, and each was checked against what the app does.
+- The page after an update lists the newest changes first in each section.
 
 ### Fixed
 - After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app's key, the bar of that machine on the Machines page now names the setting to look at there and where it is, as a tab that did not start already did.
@@ -55,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Auto mode's "Run anyway?" box now shows Needs you, on this computer and on a machine you added.
 - The Watchdog no longer takes an error or a limit notice in your own message or draft for the real thing.
 - A notch of the mouse wheel now moves a Codex session about as far as a Claude Code session. If you set tui.mouse_scroll_speed to 3 to make up for it, take that line out.
+- In a Claude Code tab, a model or effort level picked in the status line, and Compact, now run. They could be typed at the prompt and left there unsent.
 - While a Codex conversation has a goal, prompt buttons, broadcasts, Snap and the picks in the status line reach Codex again.
 - The list of Codex conversations to resume shows the ones you started, the one used last first.
 - A new Codex session no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
