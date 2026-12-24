@@ -1,8 +1,9 @@
-import React, { useId, useLayoutEffect, useRef } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
 import { dialogButtonStyle, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { laterTopmostOpen, useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { GO_TO_SESSION_EVENT } from '../lib/goToSession'
 
 /** The page a crash draws. It fills the window, with the window's own buttons and a strip to drag it by: it stands in
  *  place of the title bar, as AppLoadingScreen's does. It is on the close layer, so the layers of a close (App.tsx, in the
@@ -23,6 +24,12 @@ function CrashPage({ error, onRecover }: { error: Error | null; onRecover: () =>
   useLayoutEffect(() => {
     if (pageRef.current && !laterTopmostOpen(pageRef.current)) recoverRef.current?.focus()
   }, [])
+  // Go to tab (a row of a close question over this page) asks for a tab to be seen: the page tries to recover, as
+  // its own button does. If the app fails again, it stands here again.
+  useEffect(() => {
+    window.addEventListener(GO_TO_SESSION_EVENT, onRecover)
+    return () => window.removeEventListener(GO_TO_SESSION_EVENT, onRecover)
+  }, [onRecover])
   return (
     <div
       ref={pageRef}
