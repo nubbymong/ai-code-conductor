@@ -16,6 +16,17 @@ UNI44, pull request 1 (2.1.3-beta.44). Helper 0.7.0.
   folder it was created in, whose first line names the conversation
   (`payload.session_id`, the root's id). `firstLine` is for that, and it covers
   only the day folders of files the events named.
+- A session keeps 512 names, its conversations' own the last to go, and
+  remembers the numbers of the 2048 files it listed last.
+- The status line's reading opens a session's file, and checks its paths, by
+  the same rule as the list and the read.
+- Size: over the plan's (about 750 product lines and 650 of tests; about 1,100
+  and 1,500 here), for the first-line rule that finds a sub-agent's file, a
+  file's identity on each system, and the tests of each refusal against a real
+  holder.
+- On the Windows host legs the app's own reading is proved by one list and one
+  read; a file that changes, is a link or is another user's is proved there by
+  the Rust tests only (Linux and Mac hosts also by the app's reading).
 - The app can ask (`listConversation`, `readConversation`). Nothing in it asks
   yet, and nothing sends the launch word yet: an older holder refuses a launch
   with a field it does not know, so the word goes only to a holder that offers
