@@ -8,7 +8,7 @@ import { machineLabel, sessionMachine, type HostMachineRef } from './hostAccount
 import type { CloseDialogTab } from './closeDialogText'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import { PROVIDER_NAMES } from '../provider-names'
-import { DEFAULT_PROVIDER_ID, type ProviderId } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unknownAssistantName, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
 
 /** The words these helpers give: this computer, and a plain terminal. */
 export const TAB_WHERE_WORDS = Object.freeze({
@@ -35,9 +35,11 @@ export function tabHarness(t: WhereTab): ChipHarness {
   return t.shellOnly ? { kind: 'terminal' } : { kind: 'cli', provider: t.provider ?? DEFAULT_PROVIDER_ID }
 }
 
-/** The harness as words (its title and label). */
+/** The harness as words (its title and label). An assistant this version does not have keeps its own name, as on its card: never one this version has. */
 export function harnessName(h: ChipHarness): string {
-  return h.kind === 'terminal' ? TAB_WHERE_WORDS.terminal : PROVIDER_NAMES[h.provider] ?? PROVIDER_NAMES[DEFAULT_PROVIDER_ID]
+  if (h.kind === 'terminal') return TAB_WHERE_WORDS.terminal
+  const unknown = unknownAssistantOf(h.provider)
+  return unknown !== undefined ? unknownAssistantName(unknown) : PROVIDER_NAMES[h.provider] ?? PROVIDER_NAMES[DEFAULT_PROVIDER_ID]
 }
 
 /** The machine a tab runs on, by the machine's own name (carry-notes: never
