@@ -840,8 +840,8 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
 
   // 2.1.3-beta.36 (the release sweep before the cut): its headline features,
   // Sentinel beside Services, the partner on This computer and where a button
-  // runs, each told to an upgrader, and by no build before beta.36. beta.35 was
-  // fixes only, so a beta.35 user reads these three and nothing else new. (Its
+  // runs, each told to an upgrader, and by no build before beta.36. beta.35 has
+  // no line of its own, so a beta.35 user reads these three and nothing else new. (Its
   // Services usage line is told as beta.43's one card for each machine now.)
   it('beta.36 tells its headline features to someone coming from beta.35, and no build before it does', () => {
     const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.35', currentVersion: '2.1.3-beta.36', releases: changelog })
@@ -988,21 +988,30 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     for (const x of [...B42, ...B43]) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.43'), x).not.toContain(x)
   })
 
-  it('the sign-in line says the agreed words and no more, and no 2.1.3 line or the 2.1.1 ones says Logs for Transcripts', () => {
+  it('the line on browser sign-ins holds on a computer with no key store too', () => {
     const items = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items)
-    expect(items.find((i) => i.title === 'Browser sign-ins.')!.desc).toBe("The built-in browser keeps its sign-ins encrypted with this computer's own key store.")
-    for (const i of items) if (finalRelease(i.since) !== '2.1.0') expect(`${i.title} ${i.desc}`, i.title).not.toMatch(/\bLogs\b/)
+    expect(items.find((i) => i.title === 'Browser sign-ins.')!.desc).toBe("The built-in browser keeps its sign-ins encrypted with this computer's own key store, where it has one.")
+  })
+
+  it('no line says Logs for Transcripts', () => {
+    for (const i of W.WHATS_NEW_SECTIONS.flatMap((s) => s.items)) expect(`${i.title} ${i.desc}`, i.title).not.toMatch(/\bLogs\b/)
+  })
+
+  it('the line on sending to a working Codex session says when Plan mode takes it', () => {
+    const items = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items)
+    expect(items.find((i) => i.title === 'Send while Codex works.')!.desc).toBe('A prompt button or a broadcast reaches a Codex session at work; in Plan mode, when its turn ends.')
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {
     for (const t of [...Object.values(LINE_TAGS), ...Object.values(PAGE_TAGS)]) expect(finalRelease(t), t).not.toBeNull()
   })
 
-  // The drift guard (2.1.3-beta.43): every release that brought something new
-  // (a feature or an improvement) tells it in a line of its own, tagged with
-  // that release, or is named here with why. It used to ask for any line of the
-  // FINAL release, so once beta.1 had lines, every later beta passed on them:
-  // beta.41, beta.42 and beta.43 all did. A release of fixes alone needs none.
+  // The drift guard (2.1.3-beta.43): the newest release that brought something
+  // new (a feature or an improvement) tells it in a line of its own, tagged with
+  // that release, or is named here with why; older releases are not asked. It
+  // used to ask for any line of the FINAL release, so once beta.1 had lines,
+  // every later beta passed on them: beta.41, beta.42 and beta.43 all did. A
+  // release of fixes alone needs none.
   const NO_LINE_OF_ITS_OWN: Readonly<Record<string, string>> = {}
 
   type Release = { version: string; changes: ReadonlyArray<{ type: string }> }
