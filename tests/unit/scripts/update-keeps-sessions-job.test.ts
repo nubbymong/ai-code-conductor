@@ -124,6 +124,13 @@ describe('ci.yml: the Update keeps sessions job only reads, installs what is pub
     expect(upload.with?.path).toBe(run.env?.UKS_OUT)
   })
 
+  it('hands the spec the installer the app will download, read with the version, and the spec writes no name of its own', () => {
+    expect(step('Run the update check').env?.UKS_INSTALLER).toBe('${{ steps.published.outputs.installer }}')
+    const spec = read(SPEC)
+    expect(spec).toContain('process.env.UKS_INSTALLER')
+    expect(spec).not.toMatch(/AI[ -](Code|Dev)[ -]Conductor/)
+  })
+
   it('the spec refuses every machine but a GitHub-hosted runner, as it drives an installed app in the runner\'s own profile', () => {
     const spec = read(SPEC)
     expect(spec).toContain('hostedRunnerRefusal(')
