@@ -11,7 +11,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, cardSum, endedTabsByMachine, figuresOf, helperCards, helperKey, machineUsageGroups, pageStanding, reachStatesOf, restartOf, serviceKey, serviceState, servicesViewOf, terminalName, terminalRank, uniqueSlugs, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, cardSum, endedTabsByMachine, figuresOf, helperCards, helperKey, machineAway, machineUsageGroups, pageStanding, reachStatesOf, restartOf, serviceKey, serviceState, servicesViewOf, terminalName, terminalRank, uniqueSlugs, usageSlug, waitStarts,
   type CardRead, type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { ServiceRow, StatePill, WeekLine } from './services/ServicesParts'
@@ -20,7 +20,7 @@ import { DotsButton, ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu
 import { helperCardMenu, serviceRowMenu, servicesHeadMenu } from './services/servicesMenus'
 import { useOverlayFrame } from './services/useOverlayFrame'
 import { useCardReads, useRemoteHeldIds, type CardAsk } from './services/useUsageRead'
-import { dropRemoved, keepRead, keepReports, useLatestHelperCards } from './services/latestHelperCards'
+import { dropPresent, dropRemoved, keepRead, keepReports, useLatestHelperCards } from './services/latestHelperCards'
 import { worstService } from '../lib/services-reading'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useConfigStore } from '../stores/configStore'
@@ -310,7 +310,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const slugs = useMemo(() => uniqueSlugs(cards.map((c) => usageSlug(c.name) || usageSlug(c.key) || 'machine')), [cards])
 
   // ── The figures: one read for each card (2.1.3-beta.43) ──
-  // What was last read of each machine is kept beside the cards: one that is away shows it, also after the page was shut.
+  // What was last read of each machine is kept beside the cards: one that is away (machineAway) shows it, also after the
+  // page was shut.
   const lastKnown = useLatestHelperCards((s) => s.last)
   const readCard = useCallback(async (c: CardAsk): Promise<CardRead> => {
     const api = window.electronAPI.serviceHealth
@@ -325,12 +326,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     return { app, machine }
   }, [])
   const asks = useMemo(() => cards.map((c) => ({ key: c.key, app: !c.remote, linked: c.running })), [cards])
-  const { reads, reread } = useCardReads(open, answered, asks, readCard)
-  // Only the reads drawn are kept (one that was dropped is not), and only for a card still on the page.
-  useEffect(() => {
-    const on = new Set(asks.map((a) => a.key))
-    for (const [key, r] of reads) if (on.has(key) && r.data?.machine) keepRead(key, r.data.machine)
-  }, [reads, asks])
+  // Each read that is drawn is kept as it arrives (one that was dropped is not), and never kept again from the page's memory.
+  const { reads, reread } = useCardReads(open, answered, asks, readCard, (c, d) => { if (d.machine) keepRead(c.key, d.machine) })
+  // A machine here again keeps nothing. Not before the first reads answered: until then the cards are guesses.
+  useEffect(() => { if (answered) dropPresent(cards, { status, sessions, machines }) }, [answered, cards, status, sessions, machines])
 
   // A remote tab's own terminal and its partner's: the helper holds each.
   // This computer's partner of a remote tab (Command buttons v1) runs here, so
@@ -390,12 +389,14 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null; unanswered: number } => {
     const read = reads.get(card.key)
     const data = read?.data ?? null
-    // With no link, what was last read of the machine and last reported by its helper stand.
-    const last = card.running ? undefined : lastKnown.get(card.key)
+    // With no link, a machine that is away shows what was kept of it; one here again with nothing there shows none of it.
+    const away = !card.running && machineAway(card, { status, sessions, machines })
+    const last = away ? lastKnown.get(card.key) : undefined
+    const drawn = card.running || away ? data?.machine : undefined
     // Another machine with a kept read has nothing to wait for; this computer still reads the app's own.
     const reading = data === null && !(card.remote && last?.read) && (!answered || (read ? read.pending : !card.remote || card.running))
     // Never read and nothing to wait for (no link): every figure is a dash, its sessions still named.
-    const machine: MachineUsage | null = data?.machine ?? last?.read ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
+    const machine: MachineUsage | null = drawn ?? last?.read ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
     const named = usageNames(card, machine)
     // The stand-in for a machine never read has no time of its own (0).
     const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)

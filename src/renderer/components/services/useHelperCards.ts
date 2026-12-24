@@ -9,7 +9,7 @@ import type { MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, reachStatesOf, waitStarts } from './servicesModel'
 import type { HelperCardModel } from './servicesModel'
-import { dropRemoved, keepReports, useLatestHelperCards } from './latestHelperCards'
+import { dropPresent, dropRemoved, keepReports, useLatestHelperCards } from './latestHelperCards'
 
 // The sessions are read through the fields the cards read of them (lib/sessionsOn.ts), not whole: a status line replaces the
 // list on every tick, and the cards, which feed the title bar's parts, are not worked out again for one that changes none.
@@ -81,6 +81,8 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
   }, [helpers, status, machines, helperRow, sessions, reach])
 
   useEffect(() => { useLatestHelperCards.setState({ cards }) }, [cards])
+  // The page's rule (machineAway): a machine here again keeps none of the reports kept for it.
+  useEffect(() => { dropPresent(cards, { status, sessions, machines }) }, [cards, status, sessions, machines])
 
   return cards
 }

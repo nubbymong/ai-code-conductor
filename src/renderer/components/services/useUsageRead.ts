@@ -29,8 +29,8 @@ export interface CardReadState<T> {
 }
 
 /** `read` answers every ask (it never rejects). `ready`: the cards are the
- *  page's own, not yet guesses. */
-export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean, cards: readonly A[], read: (card: A) => Promise<T>): {
+ *  page's own, not yet guesses. `drawn` is told each answer that is drawn. */
+export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean, cards: readonly A[], read: (card: A) => Promise<T>, drawn?: (card: A, data: T) => void): {
   reads: ReadonlyMap<string, CardReadState<T>>
   reread: (key: string) => void
 } {
@@ -39,8 +39,8 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
   const turns = useRef(new Map<string, number>())
   // Each card seen, with whether it was linked then.
   const linked = useRef(new Map<string, boolean>())
-  const latest = useRef({ cards, read, open })
-  latest.current = { cards, read, open }
+  const latest = useRef({ cards, read, open, drawn })
+  latest.current = { cards, read, open, drawn }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -54,6 +54,7 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
     setReads((m) => new Map(m).set(card.key, { data: m.get(card.key)?.data ?? null, pending: true }))
     void latest.current.read(card).then((data) => {
       if (!alive.current || turns.current.get(card.key) !== turn) return
+      latest.current.drawn?.(card, data)
       setReads((m) => new Map(m).set(card.key, { data, pending: false }))
     })
   }, [drop])

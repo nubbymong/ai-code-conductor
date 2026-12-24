@@ -439,6 +439,27 @@ export function endedTabsByMachine(sessions: readonly EndedTabSession[], machine
   return out
 }
 
+/** What the app has on each machine, as both readers of the cards know it. */
+export interface MachineHere {
+  status: MachineStatus | null
+  sessions: readonly EndedTabSession[]
+  machines: readonly RemoteMachineView[]
+}
+
+/** A tab the app still has open on an added machine, ended or not; one that never started is not one. */
+export function isTabOn(s: EndedTabSession, did: string, machines: readonly RemoteMachineView[]): boolean {
+  return s.sessionType === 'ssh' && s.neverStarted !== true && sessionMachine(s, machines)?.did === did
+}
+
+/** Is this machine away? The one case in which what was kept of it is drawn, and kept at all: its card needs the user or
+ *  is on its way back, or it has no link while the app still has a session there (this computer: one its helper's status
+ *  names; an added machine: a tab still open there, ended or not). */
+export function machineAway(c: Pick<HelperCardModel, 'key' | 'remote' | 'state' | 'running'>, here: MachineHere): boolean {
+  if (c.state.tone === 'needs' || c.state.tone === 'busy') return true
+  if (c.running) return false
+  return c.remote ? here.sessions.some((s) => isTabOn(s, c.key, here.machines)) : (here.status?.sessions?.length ?? 0) > 0
+}
+
 /** How many of the tabs a helper keeps the card names (more are counted), how long a name is, and how
  *  many are kept at most. */
 export const KEEPS_INLINE_MAX = 3
