@@ -67,6 +67,7 @@ import { CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
+import { remoteConfigDir } from '../remote-config-dir'
 import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteAccountUsage, RemoteHelperCommands, RemoteHostField, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchMachine, RemoteLaunchOptions, RemoteStatusLine } from '../types'
 import type { CreditsInfo, UsageBucket } from '../../../shared/usage-types'
 
@@ -198,7 +199,8 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
   // 2.1.3-beta.20 section 3.1.7: the account's own folder on the host, when it is signed in there.
   // #862: under the name core gives it there, when it gives one.
-  if (o.configDir) env[CLAUDE_CONFIG_VAR] = o.cliConfigDir ?? o.configDir
+  const configDir = remoteConfigDir(o)
+  if (configDir) env[CLAUDE_CONFIG_VAR] = configDir
   return env
 }
 

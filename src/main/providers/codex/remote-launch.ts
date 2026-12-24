@@ -80,6 +80,7 @@
 import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLauncher } from '../../hooks/helper-hook-commands'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
+import { remoteConfigDir } from '../remote-config-dir'
 import { codexOverSshEnv } from './over-ssh-env'
 import { CODEX_PLAN_COMMAND } from './permissions'
 import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
@@ -246,9 +247,9 @@ export const CODEX_HOME_VAR = 'CODEX_HOME'
  *  user's home); nothing for one on the machine's own sign-in. Throws for a
  *  folder that is not an absolute path of plain characters. */
 export function codexHomeEnv(o: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'>): Record<string, string> {
-  if (o.configDir === undefined) return {}
-  // #862: the one rule for both packages; core gives Codex no other name, as it declares none.
-  const dir = o.cliConfigDir ?? o.configDir
+  // #862: the one rule for every package; core gives Codex no other name, as it declares none.
+  const dir = remoteConfigDir(o)
+  if (dir === undefined) return {}
   // 2.1.3-beta.30 (lane L8 part 2): or a Windows machine's, a drive path.
   if (!(dir.startsWith('/') || /^[A-Za-z]:\\/.test(dir)) || CONTROL_RE.test(dir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
   return { [CODEX_HOME_VAR]: dir }
