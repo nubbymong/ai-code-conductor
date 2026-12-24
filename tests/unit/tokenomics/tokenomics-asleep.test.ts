@@ -440,6 +440,78 @@ describe('Tokenomics asleep (TK1)', () => {
   // rebuilds the whole snapshot, so the payload carries nothing), or it would
   // keep saying "running". The supervisor's own push at its shutdown comes
   // while it is still the service's, so it does not count here.
+  // TKST43: the one long step of making the store smaller runs once the page
+  // has gone, and answers nothing while it runs.
+  describe('the page told to the worker, and a worker that cannot answer', () => {
+    const pages = (fork: FakeTkWorkerTransport) => fork.workerMessages.filter((m) => m.type === 'page')
+
+    it('a hold opens it with the page on screen, the last release says it went, and a new hold that it is back', async () => {
+      initTokenomics({ emit: () => {} })
+      const first = holdTokenomics()
+      const second = holdTokenomics()
+      await flush()
+      expect(openOf(forks[0]).onScreen).toBe(true)
+      expect(pages(forks[0])).toEqual([])
+      first()
+      expect(pages(forks[0])).toEqual([])
+      second()
+      expect(pages(forks[0])).toEqual([{ type: 'page', onScreen: false }])
+      holdTokenomics()
+      expect(pages(forks[0]).at(-1)).toEqual({ type: 'page', onScreen: true })
+      expect(forks).toHaveLength(1)
+    })
+
+    it('a short wake opens it with no page, and a hold taken then tells it', async () => {
+      initTokenomics({ emit: () => {} })
+      await withTokenomics(async () => 1)
+      expect(openOf(forks[0]).onScreen).toBe(false)
+      holdTokenomics()
+      expect(pages(forks[0])).toEqual([{ type: 'page', onScreen: true }])
+    })
+
+    it('the grace ending while it cannot answer: it is not stopped in the middle, but once it is back', async () => {
+      initTokenomics({ emit: () => {} })
+      holdTokenomics()()
+      await flush()
+      forks[0].emitToMain({ type: 'away' })
+      await settle(GRACE + 20 * 60_000)
+      expect(forks[0].killed).toBe(false)
+      expect(getTokenomicsSupervisor()).not.toBeNull()
+      forks[0].emitToMain({ type: 'back' })
+      expect(forks[0].killed).toBe(true)
+      expect(isTokenomicsAsleep()).toBe(true)
+    })
+
+    it('wanted again before it is back, it stays, and its grace runs from the release after that', async () => {
+      initTokenomics({ emit: () => {} })
+      holdTokenomics()()
+      await flush()
+      forks[0].emitToMain({ type: 'away' })
+      await settle(GRACE)
+      const release = holdTokenomics()
+      forks[0].emitToMain({ type: 'back' })
+      expect(forks[0].killed).toBe(false)
+      // Away again, released, and back inside the new grace: that grace stands.
+      forks[0].emitToMain({ type: 'away' })
+      release()
+      forks[0].emitToMain({ type: 'back' })
+      expect(forks[0].killed).toBe(false)
+      await settle(GRACE)
+      expect(forks[0].killed).toBe(true)
+      expect(forks).toHaveLength(1)
+    })
+
+    it('switched off while it cannot answer, it is stopped at once', async () => {
+      initTokenomics({ emit: () => {} })
+      holdTokenomics()
+      await flush()
+      forks[0].emitToMain({ type: 'away' })
+      world.settings = { tokenomicsEnabled: false }
+      applyTokenomicsSettings()
+      expect(forks[0].killed).toBe(true)
+    })
+  })
+
   describe('Services is told when the worker lets go', () => {
     /** The service-health pushes made while no worker is held, however many. */
     function watchPushes(): { count: () => number; emit: (channel: string, payload: unknown) => void } {

@@ -3,16 +3,22 @@
  * after its first pass over the transcripts, a step at a time: queries are
  * answered between the steps with the same figures; stopped part way (the page
  * closed), the next worker goes on; with no free room it leaves the store as it
- * is and says so; and a store with no turns is compact from the start.
+ * is and says so; and a store with no turns is compact from the start. The one
+ * long step (the VACUUM) waits until the page has gone, and a question asked
+ * while it runs is answered after it.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import Database from 'better-sqlite3'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { createTokenomicsWorker, type TkWorkerDeps } from '../../../src/main/tokenomics/tokenomics-worker'
-import { FakeTkWorkerTransport, type FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { FakeTkWorkerTransport, type FromTkWorker, type ToTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
+import { TokenomicsSupervisor } from '../../../src/main/tokenomics/tk-supervisor'
 import { openTkDb } from '../../../src/main/tokenomics/tk-db'
+
+// The service's own lines in the main debug log, kept out of the real logger.
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const PRICING = { 'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
 /** More than two steps' worth of turns. */
@@ -46,13 +52,18 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     try { return (raw.prepare("SELECT type FROM sqlite_master WHERE name = 'tk_events'").get() as { type: string }).type } finally { raw.close() }
   }
 
-  function start(deps: TkWorkerDeps = {}) {
+  const state = (): string | undefined => {
+    const raw = new Database(dbPath, { readonly: true })
+    try { return (raw.prepare("SELECT value FROM tk_meta WHERE key = 'compactState'").get() as { value?: string } | undefined)?.value } finally { raw.close() }
+  }
+
+  function start(deps: TkWorkerDeps = {}, open: { onScreen?: boolean } = {}) {
     const fake = new FakeTkWorkerTransport()
     const msgs: FromTkWorker[] = []
     fake.onMessage((m) => msgs.push(m))
     const w = createTokenomicsWorker(fake.asWorkerSide(), deps)
     workers.push(w)
-    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [] })
+    fake.post({ type: 'open', dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [], ...open })
     let qid = 0
     /** The fake transport answers at once. */
     const ask = (kind: string): any => {
@@ -61,7 +72,11 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
       return (msgs.find((m) => m.type === 'query-result' && m.id === id) as { rows: unknown[] }).rows[0]
     }
     const said = (): string[] => msgs.flatMap((m) => (m.type === 'log' ? [m.entry.message] : []))
-    return { w, ask, said }
+    /** What it said of being able to answer, in order, with the line that says the space is given back. */
+    const words = (): string[] => msgs.flatMap((m) => (m.type === 'away' || m.type === 'back' ? [m.type]
+      : m.type === 'log' && m.entry.message.startsWith('stored usage made smaller') ? ['made smaller'] : []))
+    const send = (m: ToTkWorker): void => fake.post(m)
+    return { w, ask, said, words, send }
   }
 
   /** Lets the worker run until `done`, a turn of the event loop at a time. */
@@ -122,7 +137,66 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
   })
 
   it('a store with no turns is compact before the first pass, so the first index is written into it', () => {
-    start()
+    const a = start({}, { onScreen: true })
     expect(shape()).toBe('view')
+    // Nothing to give back that takes time: it is done, and nothing is said of it.
+    expect(state()).toBe('done')
+    expect(a.words()).toEqual([])
+  })
+
+  it('with the page on screen the space is not given back; once the page has gone it says it cannot answer, gives it back and says it is back', async () => {
+    seed()
+    const a = start({}, { onScreen: true })
+    await until(() => shape() === 'view')
+    for (let i = 0; i < 50; i++) await new Promise<void>((r) => setImmediate(r))
+    expect(state()).toBe('vacuum')
+    expect(a.words()).toEqual([])
+    a.send({ type: 'page', onScreen: false })
+    await until(() => state() === 'done')
+    expect(a.words()).toEqual(['away', 'made smaller', 'back'])
+    expect(a.ask('index-status').eventsTotal).toBe(TURNS)
+  })
+
+  it('a question asked while the space is given back is answered after it, with no error', async () => {
+    seed()
+    const toWorker: ToTkWorker[] = []
+    let toMain: (m: FromTkWorker) => void = () => {}
+    let handle: (m: ToTkWorker) => void = () => {}
+    let during: Promise<unknown[]> | undefined
+    let slowStep: (() => void) | undefined
+    // The room check comes just before the VACUUM: the slow disk is stood for there.
+    const slow = { ...fs, statfsSync: (dir: string) => { const b = slowStep; slowStep = undefined; b?.(); return fs.statfsSync(dir) } } as unknown as typeof fs
+    // As a real process: what main posts waits until the worker is free.
+    const sup = new TokenomicsSupervisor({
+      forkChild: () => {
+        workers.push(createTokenomicsWorker({ post: (m) => toMain(m), onMessage: (h) => { handle = h } }, { fs: slow }))
+        return { transport: { post: (m: ToTkWorker) => { toWorker.push(m) }, onMessage: (h: (m: FromTkWorker) => void) => { toMain = h }, kill: () => {} }, kill: () => {}, onExit: () => {} }
+      },
+      dbPath, pricing: PRICING, configs: [], claudeProjectsDir: path.join(tmp, 'claude'), codexSessionsDir: path.join(tmp, 'codex'), codexRealmSessionsDirs: [],
+      watching: true, queryTimeoutMs: 500, emit: () => {},
+    })
+    const deliver = async (): Promise<void> => {
+      while (toWorker.length) {
+        handle(toWorker.shift()!)
+        await new Promise((r) => setTimeout(r, 0))
+      }
+    }
+    try {
+      sup.start()
+      await deliver()
+      await until(() => shape() === 'view')
+      slowStep = () => {
+        during = sup.query('summary', {})
+        during.catch(() => {})
+        // Three times the time a question is given.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+      }
+      sup.setOnScreen(false)
+      await deliver()
+      await expect(during).resolves.toHaveLength(1)
+      expect(state()).toBe('done')
+    } finally {
+      sup.shutdown()
+    }
   })
 })
