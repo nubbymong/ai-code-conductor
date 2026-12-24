@@ -478,11 +478,13 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
  * a tab not opened again, left it on disk for good. Run once as the browser's
  * doors are made (ipc/webview-handlers.ts) and never waited on: each profile
  * folder of ours under this install's own Partitions folder whose id the saved
- * state does not hold is removed, as removePartitionDir does it. Nothing is
- * removed when the saved list cannot be known (`savedTabIds` answers null), and
- * nothing is removed through a link. Account sign-ins have other prefixes and
- * are never matched (account-web/orphan-partitions.ts says why they must not
- * be). Answers how many went.
+ * state does not hold, and no open pane uses, is removed. In the background:
+ * removePartitionDir, one tab's close, removes on the spot, which for many
+ * folders would hold the start up. Nothing is removed when the saved list
+ * cannot be known (`savedTabIds` answers null), and nothing is removed through
+ * a link. Account sign-ins have other prefixes and are never matched
+ * (account-web/orphan-partitions.ts says why they must not be). Answers how
+ * many went.
  */
 export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<string[] | null>): Promise<number> {
   let removed = 0
@@ -498,7 +500,8 @@ export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<st
     const ids = await savedTabIds()
     if (!ids) return 0
     // Chromium writes a partition's folder name in lower case.
-    const kept = new Set([...ids, ...views.keys()].map((id) => id.toLowerCase()))
+    const kept = new Set(ids.map((id) => id.toLowerCase()))
+    const paneOpen = (id: string): boolean => [...views.keys()].some((open) => open.toLowerCase() === id.toLowerCase())
     for (const name of names) {
       if (!name.startsWith(WEBVIEW_PARTITION_PREFIX)) continue
       const id = name.slice(WEBVIEW_PARTITION_PREFIX.length)
@@ -507,6 +510,8 @@ export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<st
       try {
         // lstat: a link is not a folder here, so it is neither removed nor followed.
         if (!(await fs.promises.lstat(dir)).isDirectory()) continue
+        // Looked at just before the folder goes: a pane can open while the folders before it are removed.
+        if (paneOpen(id)) continue
         await fs.promises.rm(dir, { recursive: true, force: true })
         removed++
       } catch (err) {
