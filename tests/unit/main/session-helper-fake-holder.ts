@@ -285,6 +285,8 @@ export class FakeHolder {
   busies = 0
   /** Answers term.attach; false leaves it unanswered. */
   answerAttach = true
+  /** Set: the program ends with this status right behind the next attach's reply and replay. */
+  endsBehindAttach: number | null = null
   /** Its session is ending (its away clock ran out just as an attach came):
    *  term.attach is answered `not-found`. */
   endingNow = false
@@ -659,6 +661,12 @@ export class FakeHolder {
           return
         }
         conn.sendRaw(replay)
+        // A short program that ends right behind the reply and its replay: the app reads its exit with the attach still unfinished.
+        if (this.endsBehindAttach !== null) {
+          const code = this.endsBehindAttach
+          this.endsBehindAttach = null
+          this.exitChild(code)
+        }
         // Waiting hook events go after the reply and its replay.
         if (conn.ackedCaps.includes('hooks')) for (const e of this.waitingEvents.splice(0)) conn.sendJson(e)
         return
