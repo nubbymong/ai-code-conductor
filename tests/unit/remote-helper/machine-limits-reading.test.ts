@@ -53,7 +53,7 @@ const report = (m: Machine): HelperLimitsReport => {
 }
 
 interface Session { facts: LimitsSessionFacts; paused: boolean }
-const session = (o: Partial<LimitsSessionFacts> = {}): Session => ({ facts: { since: START - 10 * MIN, version: '2.1.332', workedAt: START - MIN, apiKey: false, ...o }, paused: false })
+const session = (o: Partial<LimitsSessionFacts> = {}): Session => ({ facts: { since: START - 10 * MIN, version: '2.1.332', workedAt: START - MIN, ...o }, paused: false })
 
 function tab(m: Machine, s: Session = session(), key = 'd1|.claude.json', did = 'd1') {
   const t: LimitsTab = {
@@ -249,19 +249,17 @@ describe('the one timer never waits long at a time', () => {
 })
 
 describe('when none is run', () => {
-  it('no status of the session yet, a version too old, a sign-in with an API key, a machine signed out', async () => {
+  it('no status of the session yet, a version too old, a machine signed out, a session not started', async () => {
     const noStatus = machine()
     limitsTabUp(tab(noStatus, session({ version: undefined }), 'd1|a', 'd1'))
     const old = machine()
     limitsTabUp(tab(old, session({ version: '2.1.200' }), 'd2|b', 'd2'))
-    const out = machine()
-    limitsTabUp(tab(out, session({ apiKey: true }), 'd3|c', 'd3'))
     const gone = machine({ signedOut: true })
     limitsTabUp(tab(gone, session(), 'd4|d', 'd4'))
     const notStarted = machine()
     limitsTabUp(tab(notStarted, session({ since: null }), 'd5|e', 'd5'))
     await after(3 * 60 * MIN)
-    expect([noStatus.runs, old.runs, out.runs, gone.runs, notStarted.runs]).toEqual([0, 0, 0, 0, 0])
+    expect([noStatus.runs, old.runs, gone.runs, notStarted.runs]).toEqual([0, 0, 0, 0])
   })
 
   it('the status arriving later starts it (the tab tells the asker to look)', async () => {
