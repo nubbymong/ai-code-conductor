@@ -9,9 +9,15 @@ integration tip. Only the first pull request of the lane is here.
   scrollbar. While there is more above or below, a chevron (40 by 24 px) lies
   over that edge (`sidebar/ListEdges.tsx`). A press moves a page less a card,
   holding it goes on. The wheel, the trackpad, touch and the keys move the
-  lists as before; the chevrons are out of the tab order and take no focus. A
-  card that a key rings or moves, or that gets the ring when its neighbour is
-  closed, comes into sight at once.
+  lists as before, the wheel with the pointer on a chevron too. The chevrons are
+  out of the tab order, and a press on one does not take the keyboard focus: it
+  stays where it was, also when the press takes the chevron away. While
+  something is dragged the chevrons take no pointer events, so a drop reaches
+  the row under them. A card that a key rings or moves, or that gets the ring
+  when its neighbour is closed, comes into sight at once.
+- Where a chevron stands, a still fade (28 px) lies under it over that edge,
+  from the list's own background to nothing, in dark and light. A list box with
+  the focus on it has a thin frame in the app's accent colour, inside the box.
 - Left running was a third box with a bar of its own, so it got the same
   chevrons.
 - The panel has configs and groups. The sections of an earlier version are
@@ -26,10 +32,27 @@ integration tip. Only the first pull request of the lane is here.
   written or deleted by this build and every record keeps its `sectionId`, so an
   older build started on the same data draws its sections again, with the groups
   still in them.
-- The menu of a saved group's heading held section entries only, so it is gone
-  (menu 3, retired in the menu inventory with the reason). A right-click on the
-  heading opens the sidebar's own menu; on the group's name it renames, as before.
-- As a new section before it, a new group is drawn once a config is in it.
+- The old menu of a saved group's heading held section entries only (menu 3,
+  retired in the menu inventory with the reason). The heading has a new one
+  (menu 48): Start all, Rename and Delete. A right-click on the group's name
+  renames, as before.
+- A group stays in Saved until you delete it, also when it is empty. Before, a
+  group was drawn only once a config was in it, and with sections gone that made
+  New, Group look as if it had failed. An empty group shows its count 0, Start
+  all is off, and it takes a config dropped on it; a group just made is scrolled
+  into sight. Running and the search draw no empty group.
+
+Rare cases of the mapping, named plainly:
+
+- A section "Work" with a group "Work" in it, beside a group "Work" of no
+  section: both stay "Work" (no "Work: Work"), so the panel has two groups of
+  one name.
+- Where a section's own loose configs join its group of the same name, they
+  move to just after that group's configs in the one list of configs, so the
+  order of the pins in Quick Start can change too.
+- A section with nothing in it makes no group.
+- A group or a section without a name, in a damaged file, does not stop the
+  mapping.
 
 ### Places that knew a section
 
@@ -46,7 +69,7 @@ Kept on purpose: the sections of the command bar (a different thing: groups of
 command buttons); the main process's name for `config-sections.json` and the
 old move from local storage; `utils/reorderLoose.ts` (its test is pinned).
 
-Product code in `src`: 536 lines in, 825 out.
+Product code in `src`: 631 lines in, 845 out.
 
 ### ADR-009 note
 
@@ -61,6 +84,8 @@ config that names a group no file has. Names are drawn as text.
   below, a chevron shows at that edge."
 - What is new: "The left panel has groups only. Your sections show as groups, in
   the same order."
+- What is new: "A group stays in Saved until you delete it, also when it is
+  empty."
 - app-knowledge, tips, README and USER_GUIDE lines that this made untrue are
   changed in this branch. No new tip.
 - README pictures still show sections and a scrollbar: take them again when the
