@@ -977,7 +977,7 @@ describe('update:installAndRestart — the steps it tells the cover (2.1.3-beta.
     })
   })
 
-  // The count the cover says is the count the update dialog just showed (KeepRunningDialog's keptCount): the sessions their machine keeps, which
+  // The count the cover says is the count the update dialog just showed (its capsule): the sessions their machine keeps, which
   // an update lets go of on every system and whichever way it is answered, plus the local ones this update hands to the session helper.
   it('the sessions step counts the sessions their machine keeps as well as the local ones held: the number the update dialog showed', async () => {
     await on('win32', async () => {

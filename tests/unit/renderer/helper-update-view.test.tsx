@@ -390,7 +390,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(chips).toEqual(['App Dev, Claude Code, This computer', 'Voice, Claude Code, rocky-box, kept'])
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent)
     expect(buttons).toEqual(['Close all', 'Cancel', 'Keep running'])
-    // CloseDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
+    // KeepRunningDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
     expect(container.querySelector('[data-testid="close-dialog"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="close-dialog-save"]')?.textContent).toBe('Keep running')
     expect(document.activeElement?.textContent).toBe('Keep running')
