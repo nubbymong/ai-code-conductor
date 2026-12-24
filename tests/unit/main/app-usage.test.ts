@@ -161,4 +161,14 @@ describe('the start time', () => {
     await vi.advanceTimersByTimeAsync(USAGE_READ_GAP_MS)
     expect((await q).started).toBe(1_765_000_000_005)
   })
+
+  it('a read that takes the minute reading as its first point carries it too', async () => {
+    const recent = { metrics: [m(1, 'Browser', 1, 100)], at: 0 }
+    const metrics = vi.fn(() => [m(1, 'Browser', 1.3, 100)])
+    const r = createAppUsageReader({ metrics, now: () => 9, clock: () => 30_000, recent: () => recent, started: () => 1_765_000_000_000 })
+    const got = await r.read()
+    // One reading of its own: it came by the minute reading.
+    expect(metrics).toHaveBeenCalledTimes(1)
+    expect(got.started).toBe(1_765_000_000_000)
+  })
 })
