@@ -202,7 +202,8 @@ function asListed(sessionId: string, tabs: string[]) {
     else if (!reviews.reviewStoreFileExists(e.canvasId)) e.openReviewCount = 0
   }
   const rows = link.listResumableRows(sessionId, tabs)
-  return { ...totalsFromEntries(entries), resumables: rows.length, resumableRows: rows }
+  // A signed-off canvas is no part of the count: main leaves those out.
+  return { ...totalsFromEntries(entries.filter((e) => !e.completed)), resumables: rows.length, resumableRows: rows }
 }
 
 const totalsOf = async (sessionId: string) => {

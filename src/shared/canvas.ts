@@ -2413,11 +2413,12 @@ export interface ResumableRow {
 }
 
 /** What a tab's Canvas button reads of one canvas the session owns or shows (`canvas:totals`):
- *  ids, a title, times, flags and one count. No path and no text of a note. */
+ *  ids, a title, times, flags and one count. No path and no text of a note. Main sends no
+ *  signed-off canvas. */
 export type CanvasTotalsEntry = Pick<
   CanvasLibraryEntry,
   | 'canvasId' | 'title' | 'lastRenderedAt' | 'ownedByThisSession' | 'isActiveForThisSession'
-  | 'awaitingReview' | 'awaitingReviewAt' | 'openReviewCount' | 'completed'
+  | 'awaitingReview' | 'awaitingReviewAt' | 'openReviewCount'
 >
 
 export interface CanvasSessionTotals {
