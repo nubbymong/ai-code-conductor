@@ -7,7 +7,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 
 ;(globalThis as any).window = (globalThis as any).window ?? {}
-;(globalThis as any).window.electronAPI = { ...((globalThis as any).window?.electronAPI ?? {}) }
+;(globalThis as any).window.electronAPI = {
+  ...((globalThis as any).window?.electronAPI ?? {}),
+  accountWeb: { status: async () => ({ ok: true, cli: { authenticated: false }, web: { status: 'none' } }) },
+  pty: {},
+}
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 let mounted: Array<{ root: Root; el: HTMLDivElement }> = []
@@ -26,6 +30,8 @@ function cleanup(): void {
 const byTestId = (id: string): HTMLElement => document.querySelector(`[data-testid="${id}"]`) as HTMLElement
 
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
+vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
+vi.mock('../../../src/renderer/components/session/SessionGitHubConfig', () => ({ default: () => null }))
 
 const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
@@ -33,6 +39,7 @@ const { configMenu } = await import('../../../src/renderer/components/sidebar/si
 const { default: AskConductorDock } = await import('../../../src/renderer/components/sidebar/AskConductorDock')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 
 const SENTENCE = 'This version of the app does not have futureai. Update the app to use this session.'
 const session: any = {
@@ -43,6 +50,15 @@ const config: any = { id: 'c-f', label: 'Parts bin', workingDirectory: 'C:/work'
 const noop = () => {}
 
 afterEach(cleanup)
+
+describe('the header of a tab of it', () => {
+  it('offers no GitHub settings; a Claude Code tab\'s offers them', () => {
+    const theirs = render(<SessionHeader session={session as never} />)
+    expect(theirs.container.querySelector('[data-testid="session-group-github"]')).toBeNull()
+    const ours = render(<SessionHeader session={{ ...session, id: 's-c', provider: 'claude', neverStarted: undefined } as never} />)
+    expect(ours.container.querySelector('[data-testid="session-group-github"]')).not.toBeNull()
+  })
+})
 
 describe('the Ask Conductor row beside a saved Ask tab of it', () => {
   it('does not read it as running or as Claude: it shows the assistant Ask starts on next', () => {

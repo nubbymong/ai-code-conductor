@@ -179,6 +179,17 @@ describe('a saved tab of an assistant this version does not have', () => {
     expect(sessionOf(term.id as string).neverStarted).toBeUndefined()
     expect(written(term.id as string)).toEqual(term)
   })
+
+  it('a change made in such a terminal is saved over the entry as read, and what this version does not know stays', async () => {
+    await restore({ ...localTab(), shellOnly: true, claudeOptions: { model: 'm-1' } }, { ...remoteTab(), shellOnly: true })
+    const gh = { enabled: true, repoSlug: 'owner/parts' }
+    useSessionStore.getState().updateSession(LOCAL, { githubIntegration: gh, label: 'Shell', customName: undefined })
+    useSessionStore.getState().updateSession(REMOTE, { githubIntegration: gh })
+    const local = written(LOCAL)
+    expect(local).toMatchObject({ provider: FUTURE, githubIntegration: gh, label: 'Shell', claudeOptions: { model: 'm-1' }, providerAccountId: 'acct-0123456789abcdef', futureOptions: { depth: 3 }, launchedCliVersion: 'next' })
+    expect(local.customName).toBeUndefined()
+    expect(written(REMOTE)).toMatchObject({ provider: FUTURE, githubIntegration: gh, futureMark: 'keep', sshConfig: { host: 'host.example', extraField: true } })
+  })
 })
 
 describe('the card a remote tab of it leaves, whichever way it is left', () => {
