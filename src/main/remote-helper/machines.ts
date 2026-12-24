@@ -2608,9 +2608,12 @@ export class RemoteMachines {
     // 2.1.3-beta.31 (lane L18): a first probe whose ssh ended with 255 and
     // said none of the reasons sshFailure names (ssh-exec.ts
     // sshEndUnexplained) may be the machine's own end, ssh having connected:
-    // Windows' cmd.exe ends the sh probe's command so (run 47769726818). It
-    // is read as no answer, so the other system's probe runs before anything
-    // is said. That one runs with the first one's own options: the same
+    // Windows' cmd.exe ended the sh probe's command so up to 2.1.3-beta.42,
+    // while the probe's text was in it (run 47769726818); it ends it with 1
+    // now. A 255 of the machine's own side still comes here, and an ssh that
+    // says nothing sshFailure names. It is read as no answer, so the other
+    // system's probe runs before anything is said. That one runs with the
+    // first one's own options: the same
     // sign-in (a password typed for the first is held for the next steps of
     // the Add, askpass.ts, so it is not asked again), and the same host key
     // rule, as the first may have ended before it kept a key (a key kept by

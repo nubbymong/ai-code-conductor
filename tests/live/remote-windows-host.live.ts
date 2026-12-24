@@ -101,7 +101,7 @@
  * Linux row whose file is not there, so nothing of it can be sent), asked
  * again for Windows and added, the door row on that record, then Remove.
  * Lane L18 (beta.31) makes its cmd.exe row pass (it was marked expected to
- * fail: the sh probe's ssh ends with 255 there, which Add read as no
+ * fail: the sh probe's ssh ended with 255 there, which Add read as no
  * connection), and each 4b row first reads what the sh probe's ssh gives
  * under its shell (the reading `<row>-sh-probe`, and a READING line in the
  * job's log). 2.1.3-beta.43: the probe's text goes on the input, so under

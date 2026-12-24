@@ -707,12 +707,16 @@ export const SSH_OWN_CONFIG = 'ssh on this computer stopped at one of its own co
  * reasons sshFailure names (it started, did not run out of time, and no
  * password question was cancelled), which sshFailure words SSH_NOT_CONNECTED.
  * ssh's 255 is not always its own: a remote command's exit status of 255 is
- * passed on as it is, and Windows' cmd.exe, as a machine's ssh shell, ends
- * the sh probe's command with 255 after ssh connected and signed in (run
- * 47769726818, both Windows legs: the sshd log starts the session and closes
- * it 34 ms later, and Add said ssh could not connect). Add's and Check's
+ * passed on as it is. Windows' cmd.exe, as a machine's ssh shell, ended the
+ * sh probe's command so up to 2.1.3-beta.42, while the probe's text was in it
+ * (run 47769726818, both Windows legs: the sshd log starts the session and
+ * closes it 34 ms later, and Add said ssh could not connect); with the text
+ * on the input it ends with 1. What still comes here: a 255 the machine's own
+ * side gives, and an ssh that ends with words sshFailure does not name (a
+ * connection closed or reset) or with none (LogLevel QUIET). Add's and Check's
  * probe (machines.ts provision) ask the other system's question then, before
- * anything is said; every other step words it as before.
+ * anything is said, but for the lines ssh prints only before any session;
+ * every other step words it as before.
  */
 export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>): boolean {
   return r.code === 255 && sshFailure(r) === SSH_NOT_CONNECTED
