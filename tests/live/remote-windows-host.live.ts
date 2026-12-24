@@ -1446,8 +1446,9 @@ async function readingOn(r: Round): Promise<void> {
     inUse = 1
     const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
     await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id))
-    // The session's status says its version, as Claude Code's does.
-    post(r, sessionFiles(r, plan.helper.folder).status, { version: '2.1.332' })
+    // The session's status says its version, as Claude Code's does: a status always names its model too, and one with nothing to
+    // show is not read at all.
+    post(r, sessionFiles(r, plan.helper.folder).status, { version: '2.1.332', model: { id: 'e2e-model-1', display_name: 'E2E Model 1' } })
     return { plan, t }
   }
   const shut = async (o: Awaited<ReturnType<typeof openTab>>, id: string) => {

@@ -2044,8 +2044,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(plan.spec.reading?.argv.slice(-runArgs.length)).toEqual(runArgs)
       const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
       await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id), 60_000)
-      // The session's status says its version, as Claude Code's does.
-      post(tabCommands(plan.helper.folder).status, { version: '2.1.332' })
+      // The session's status says its version, as Claude Code's does: a status always names its model too, and one with nothing to
+      // show is not read at all.
+      post(tabCommands(plan.helper.folder).status, { ...statusPayload('Reading', 1), version: '2.1.332' })
       return { plan, pty }
     }
     const renewed = (id: string) => got.limits.some((l) => l.id === id && l.report.copy?.limits[0]?.percent === 5)
