@@ -5,6 +5,8 @@
  * The REAL recorder and the REAL Claude preflight; the version probe is mocked.
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { composeProviders } from '../../../src/main/providers/compose'
 
 const v = vi.hoisted(() => ({ version: null as string | null }))
@@ -21,7 +23,7 @@ vi.mock('../../../src/main/claude-cli-version', async (orig) => ({
   claudeCliProbeAllowed: () => true,
 }))
 
-const { recordManagedLaunchPreflight, _resetManagedLaunchReportsForTest } = await import('../../../src/main/managed-launch-diagnostics')
+const { recordManagedLaunchPreflight, _resetManagedLaunchReportsForTest, AUTH_STATUS_LAUNCH_ID } = await import('../../../src/main/managed-launch-diagnostics')
 
 beforeAll(() => { composeProviders() })
 beforeEach(() => {
@@ -39,26 +41,26 @@ function check(id: string, profileId: string, kind: 'launch' | 'probe' = 'probe'
 
 describe('the sign-in check\'s preflight lines', () => {
   it('ten equal checks of one account write one check\'s lines', () => {
-    const first = check('auth-status', 'p1')
+    const first = check(AUTH_STATUS_LAUNCH_ID, 'p1')
     expect(first.length).toBeGreaterThan(0)
-    for (let i = 0; i < 9; i++) expect(check('auth-status', 'p1'), `check ${i + 2}`).toEqual([])
+    for (let i = 0; i < 9; i++) expect(check(AUTH_STATUS_LAUNCH_ID, 'p1'), `check ${i + 2}`).toEqual([])
   })
 
   it('a changed answer is written, and so is a change back', () => {
-    const first = check('auth-status', 'p1')
+    const first = check(AUTH_STATUS_LAUNCH_ID, 'p1')
     v.version = '2.1.281'
-    const changed = check('auth-status', 'p1')
+    const changed = check(AUTH_STATUS_LAUNCH_ID, 'p1')
     expect(changed.length).toBeGreaterThan(0)
     expect(changed).not.toEqual(first)
-    expect(check('auth-status', 'p1')).toEqual([])
+    expect(check(AUTH_STATUS_LAUNCH_ID, 'p1')).toEqual([])
     v.version = null
-    expect(check('auth-status', 'p1')).toEqual(first)
+    expect(check(AUTH_STATUS_LAUNCH_ID, 'p1')).toEqual(first)
   })
 
   it('each account has a first check of its own', () => {
-    check('auth-status', 'p1')
-    expect(check('auth-status', 'p2').length).toBeGreaterThan(0)
-    expect(check('auth-status', 'p1')).toEqual([])
+    check(AUTH_STATUS_LAUNCH_ID, 'p1')
+    expect(check(AUTH_STATUS_LAUNCH_ID, 'p2').length).toBeGreaterThan(0)
+    expect(check(AUTH_STATUS_LAUNCH_ID, 'p1')).toEqual([])
   })
 
   it('a launch is written every time, and so is a check the user starts', () => {
@@ -67,5 +69,13 @@ describe('the sign-in check\'s preflight lines', () => {
       expect(first.length, id).toBeGreaterThan(0)
       expect(check(id, 'p1', kind), id).toEqual(first)
     }
+  })
+})
+
+describe('the sign-in check\'s launch id', () => {
+  it('is one name, which the check passes and the recorder knows it by', () => {
+    const check = readFileSync(join(__dirname, '../../../src/main/account-web/claude-cli-auth.ts'), 'utf8')
+    expect(check).toContain('launchId: AUTH_STATUS_LAUNCH_ID,')
+    expect(check).not.toContain("'auth-status'")
   })
 })
