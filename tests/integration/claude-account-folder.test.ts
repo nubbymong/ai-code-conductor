@@ -340,6 +340,8 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
   it('what the question offers to always allow, kept: what the next session is asked', async () => {
     const h = remoteHome()
     const first = await claude('the folder itself, to see what is offered', h, h.account)
+    // With nothing offered, the next session would be given nothing to keep and the case would test nothing.
+    if (atLeast(first.version, ASKS_FROM)) expect(first.offered).not.toHaveLength(0)
     const kept: Record<string, unknown[]> = {}
     for (const o of first.offered) {
       if (o.type === 'addDirectories') kept.additionalDirectories = [...(kept.additionalDirectories ?? []), ...(o.directories ?? [])]
