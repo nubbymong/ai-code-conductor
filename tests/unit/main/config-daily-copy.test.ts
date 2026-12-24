@@ -1,8 +1,9 @@
 /**
  * 2.1.3-beta.43: the daily copy (CONFIG/_backups) takes the files the app knows by name, and not every *.json of the folder. Every file the app
- * writes in CONFIG is named here with its answer: copied, or left out with why. Left out: only what is fetched or read again, and the copies
- * the app sets aside itself. A new one turns this red until it has an answer. A secret file's copy is hardened. The folder move still takes
- * everything (config-dir-follow.ts).
+ * writes in CONFIG is named here with its answer: copied, or left out with why. Left out: only what is fetched or read again, the copies
+ * the app sets aside itself, and files no code writes any more. A new one turns this red until it has an answer: in a module that asks for the
+ * folder, in one of the places handed it (HANDED), or as the name a provider package saves its price list as. A secret file's copy is hardened.
+ * The folder move still takes everything (config-dir-follow.ts).
  */
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
@@ -147,6 +148,13 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/usage/usage-history.ts': { uses: 2 },
 }
 
+/** The places handed the folder, or its parent, instead of asking for it, and how often each module's code names what it was handed. A file
+ *  written from one of them is one more use. */
+const HANDED: Readonly<Record<string, { handed: RegExp; uses: number }>> = {
+  'src/main/ipc/github-handlers.ts': { handed: /\bdeps\.resourcesDir\b/g, uses: 2 },
+  'src/main/model-registry-service.ts': { handed: /\bconfigDirOf\b/g, uses: 6 },
+}
+
 /** Every source file of src/main, as the compiler leaves it (so a comment counts for nothing). */
 function mainSources(): Map<string, string> {
   const root = resolve(__dirname, '../../..')
@@ -177,6 +185,20 @@ describe('a file the app starts to write in CONFIG needs an answer', () => {
     expect(found, 'a new use of the CONFIG folder: give any file it writes its answer in CONFIG_WRITES, then its count here').toEqual(
       Object.fromEntries(Object.entries(TAKES_CONFIG).filter(([, m]) => m.uses > 0).map(([file, m]) => [file, m.uses])),
     )
+  })
+
+  it('a place that is handed the folder, used once more, is answered here', () => {
+    const found = Object.fromEntries(Object.entries(HANDED).map(([file, p]) => [file, sources.get(file)?.match(p.handed)?.length ?? 0]))
+    expect(found, 'a new use of the folder handed in: give any file it writes its answer in CONFIG_WRITES, then its count here').toEqual(
+      Object.fromEntries(Object.entries(HANDED).map(([file, p]) => [file, p.uses])),
+    )
+  })
+
+  it('every name a provider package saves its price list as is a file with its answer', () => {
+    const saved = [...sources].filter(([file]) => file.startsWith('src/main/providers/'))
+      .flatMap(([, code]) => [...code.matchAll(/\bsavedAs:([^,}]+)/g)].map((m) => m[1].replace(/^(["'`])(.*)\1$/, '$2')))
+    expect(saved.length, 'the packages name their price lists').toBeGreaterThan(0)
+    expect(saved.filter((n) => !(n in CONFIG_WRITES)), 'give each its answer, as a plain name in the package').toEqual([])
   })
 
   it('every .json name those modules hold is a file with its answer, or one kept somewhere else', () => {
