@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
+import { saveConfigNow, saveConfigDebounced, waitOnFlush } from '../utils/config-saver'
+import { useAppMetaStore } from './appMetaStore'
 import type { ProviderId, ClaudeOptions, CodexOptions, TerminalOptions, SshRuntime } from '../../shared/types'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import { generateId } from '../utils/id'
@@ -117,7 +118,8 @@ interface ConfigState {
   groups: ConfigGroup[]
   sections: ConfigSection[]
   isLoaded: boolean
-  hydrate: (configs: TerminalConfig[], groups: ConfigGroup[], sections: ConfigSection[]) => void
+  /** `sectionsToWrite`: the lists given are sections of an earlier version mapped into groups, not yet on the disk. */
+  hydrate: (configs: TerminalConfig[], groups: ConfigGroup[], sections: ConfigSection[], sectionsToWrite?: boolean) => void
   addConfig: (config: TerminalConfig) => void
   updateConfig: (id: string, updates: Partial<TerminalConfig>) => void
   removeConfig: (id: string) => void
@@ -156,46 +158,84 @@ interface ConfigState {
   reorderGroups: (scopeIds: ReadonlySet<string> | undefined, dragId: string, targetId: string, place: DropPlace) => boolean
 }
 
+// The sections of an earlier version are mapped into groups at hydration (utils/foldSections), on the screen only. The first
+// change to the configs or the groups writes what the screen shows first: the groups, then the configs, each only when the
+// one before is on the disk, then the mark that ends the mapping. The change, and any made meanwhile, are written after it.
+let foldToWrite = false
+let writesUnderWay: Promise<void> | null = null
+
+async function writeFold(groups: ConfigGroup[], configs: TerminalConfig[]): Promise<void> {
+  if ((await saveConfigNow('configGroups', groups)) === true && (await saveConfigNow('configs', configs)) === true) {
+    useAppMetaStore.getState().update({ sectionsFolded: true })
+  } else {
+    // Refused or failed: nothing is marked, and the next change writes it all again.
+    foldToWrite = true
+  }
+}
+
+/** Every write of the configs and the groups. `soon` is the debounced way, for what is pressed over and over. */
+function write(key: 'configs' | 'configGroups', data: TerminalConfig[] | ConfigGroup[], soon = false): void {
+  const save = (): void => {
+    if (soon) saveConfigDebounced(key, data)
+    else void saveConfigNow(key, data)
+  }
+  if (foldToWrite) {
+    foldToWrite = false
+    // Every change calls here before it is applied: what the store holds is what the screen shows.
+    const { groups, configs } = useConfigStore.getState()
+    writesUnderWay = writeFold(groups, configs)
+  }
+  if (!writesUnderWay) return save()
+  const next = writesUnderWay.then(save)
+  writesUnderWay = next
+  waitOnFlush(next)
+  void next.then(() => { if (writesUnderWay === next) writesUnderWay = null })
+}
+
 export const useConfigStore = create<ConfigState>((set, get) => ({
   configs: [],
   groups: [],
   sections: [],
   isLoaded: false,
 
-  hydrate: (configs, groups, sections) => set({ configs, groups, sections, isLoaded: true }),
+  hydrate: (configs, groups, sections, sectionsToWrite = false) => {
+    foldToWrite = sectionsToWrite
+    writesUnderWay = null
+    set({ configs, groups, sections, isLoaded: true })
+  },
 
   addConfig: (config) =>
     set((state) => {
       const configs = [...state.configs, config]
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
   updateConfig: (id, updates) =>
     set((state) => {
       const configs = state.configs.map((c) => (c.id === id ? { ...c, ...updates } : c))
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
   removeConfig: (id) =>
     set((state) => {
       const configs = state.configs.filter((c) => c.id !== id)
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
   addGroup: (group) =>
     set((state) => {
       const groups = [...state.groups, group]
-      saveConfigNow('configGroups', groups)
+      write('configGroups', groups)
       return { groups }
     }),
 
   renameGroup: (groupId, name) =>
     set((state) => {
       const groups = state.groups.map((g) => (g.id === groupId ? { ...g, name } : g))
-      saveConfigNow('configGroups', groups)
+      write('configGroups', groups)
       return { groups }
     }),
 
@@ -206,8 +246,8 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         c.groupId === groupId ? { ...c, groupId: undefined } : c
       )
       const groups = state.groups.filter((g) => g.id !== groupId)
-      saveConfigNow('configs', configs)
-      saveConfigNow('configGroups', groups)
+      write('configs', configs)
+      write('configGroups', groups)
       return { configs, groups }
     }),
 
@@ -216,7 +256,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       const groups = state.groups.map((g) =>
         g.id === groupId ? { ...g, collapsed: !g.collapsed } : g
       )
-      saveConfigDebounced('configGroups', groups)
+      write('configGroups', groups, true)
       return { groups }
     }),
 
@@ -225,7 +265,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       const configs = state.configs.map((c) =>
         c.id === configId ? { ...c, groupId } : c
       )
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
@@ -253,8 +293,8 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         c.sectionId === sectionId ? { ...c, sectionId: undefined } : c
       )
       const sections = state.sections.filter((s) => s.id !== sectionId)
-      saveConfigNow('configGroups', groups)
-      saveConfigNow('configs', configs)
+      write('configGroups', groups)
+      write('configs', configs)
       saveConfigNow('configSections', sections)
       return { groups, configs, sections }
     }),
@@ -273,7 +313,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       const groups = state.groups.map((g) =>
         g.id === groupId ? { ...g, sectionId } : g
       )
-      saveConfigNow('configGroups', groups)
+      write('configGroups', groups)
       return { groups }
     }),
 
@@ -282,7 +322,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       const configs = state.configs.map((c) =>
         c.id === configId ? { ...c, sectionId } : c
       )
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
@@ -291,7 +331,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       const configs = state.configs.map((c) =>
         c.id === configId ? { ...c, pinned: !c.pinned } : c
       )
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
@@ -307,7 +347,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
         configs.push(c)
       }
       if (configs.every((c, i) => c === state.configs[i])) return state
-      saveConfigNow('configs', configs)
+      write('configs', configs)
       return { configs }
     }),
 
@@ -324,7 +364,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     const [moved] = groups.splice(groups.findIndex((g) => g.id === dragId), 1)
     const at = groups.findIndex((g) => g.id === targetId)
     groups.splice(place === 'before' ? at : at + 1, 0, moved)
-    saveConfigNow('configGroups', groups)
+    write('configGroups', groups)
     set({ groups })
     return true
   },
@@ -345,7 +385,7 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
       terminalOptions: original.terminalOptions ? { ...original.terminalOptions, hasSecretArg: undefined } : undefined,
     }
     const configs = [...state.configs, copy]
-    saveConfigNow('configs', configs)
+    write('configs', configs)
     useConfigStore.setState({ configs })
     return copy
   }

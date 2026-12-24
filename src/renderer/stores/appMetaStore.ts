@@ -31,6 +31,9 @@ export interface AppMeta {
    *  on (a finding's id, or `<assistant>|failed|<checkedAt>`), the newest 200. A breaking finding or a failed check that is
    *  not in it is news, and slides the Sentinel part out of the fold; opening Sentinel adds every key that counts. */
   sentinelSeen?: string[]
+  /** 2.1.3-beta.44: set once the groups mapped from an earlier version's sections are on the disk (configStore). From then
+   *  on no start reads config-sections.json. */
+  sectionsFolded?: boolean
   commandsSeeded?: boolean
   colorMigrated?: boolean
   /** Set once the saved config the RETIRED "Ask the Conductor" path used to
