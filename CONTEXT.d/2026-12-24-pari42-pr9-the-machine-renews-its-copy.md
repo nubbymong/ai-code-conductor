@@ -46,7 +46,8 @@ no hook, tool or conversation; no post-connect command run again and no word of
 it in the declared line.
 
 **Left for later.** This is the plan's last pull request, so nothing of a later one
-is in it. The plan leaves for later: transcripts and counts from a machine (D25,
-D27), the model and effort step (D39) and the built site on the canvas (D43).
+is in it. The plan leaves for later, among others, transcripts and counts from a
+machine (D25, D27) and the built site on the canvas (D43). The parity list
+(`tests/wp1/remote-parity.json`) holds every item and where each stands.
 No entry of the parity list is closed by this: the limits kind (K2) stays
 different, as the two sides get their figures from different places.
