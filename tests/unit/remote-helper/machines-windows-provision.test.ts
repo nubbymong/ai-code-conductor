@@ -637,6 +637,8 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
       "'ncat' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
       "ncat : The term 'ncat' is not recognized as the name of a cmdlet, function, script file, or executable program.\r\n",
       "ncat: The term 'ncat' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n",
+      // 2.1.3-beta.43: cmd.exe here, its program named by a path that is not there.
+      CMD_SH_STDERR,
     ]
     const unreached = { ok: false, message: 'render.lan could not be reached: ssh could not connect to it.' }
     for (const shell of words) {

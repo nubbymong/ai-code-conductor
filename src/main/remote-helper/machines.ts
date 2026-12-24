@@ -1107,12 +1107,21 @@ export function machineTextCode(message: string): { code: MachineReasonCode; dat
  * for a program they did not find: cmd.exe's "is not recognized as an
  * internal or external command", or PowerShell's "is not recognized as the
  * name of a cmdlet" (Windows PowerShell) or "as a name of a cmdlet"
- * (PowerShell 7). Null for anything else: no shell is guessed.
+ * (PowerShell 7). 2.1.3-beta.43: also cmd.exe's line for a path it does not
+ * find, "The system cannot find the path specified.", which is what the first
+ * contact's /bin/sh leaves there now that no piece of its text is run: as the
+ * whole line only, never as part of another program's sentence, and only after
+ * the two shells' words above. Null for anything else: no shell is guessed.
+ * A Windows in another language says these in its own words, so none of them
+ * is read there: the sentence about a machine that was reached then names no
+ * ssh shell, and a link lost just after such words reads as ssh not connecting
+ * ("could not be reached").
  */
 export function shellNamedBy(results: readonly Pick<ExecResult, 'stdout' | 'stderr'>[]): string | null {
   const text = results.map((r) => `${r.stdout}\n${r.stderr}`).join('\n')
   if (/is not recognized as an internal or external command/i.test(text)) return 'cmd.exe'
   if (/is not recognized as (?:the|a) name of a cmdlet/i.test(text)) return 'PowerShell'
+  if (/^The system cannot find the path specified\.\r?$/m.test(text)) return 'cmd.exe'
   return null
 }
 

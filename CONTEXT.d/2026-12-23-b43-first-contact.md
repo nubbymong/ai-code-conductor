@@ -33,6 +33,12 @@ before (run 51432994118) and after (run 51451635731), both Windows runners:
   "'return' is not recognized ..."; after, exit 1 and the first line alone.
 - PowerShell: exit 1 both times, and the one thing not recognized is /bin/sh.
 
+That one line is now read as cmd.exe's (shellNamedBy), as the pieces' "is not
+recognized" words were before: the sentence about a machine where neither
+question was answered still names cmd.exe, and a link lost just after the line
+still goes on to the Windows question. Only as the whole line; a Windows in
+another language says it in its own words, and none is read there.
+
 Time of the probe's exec alone, both ways in turn on each runner, three each,
 in ms, before / after (run 51451635731):
 
