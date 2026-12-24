@@ -304,7 +304,7 @@ gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_quick=true   
 | Input | Does |
 | --- | --- |
 | `perf_measure` | Starts `perf-plan`, `perf-measure` and `perf-report`. |
-| `perf_builds` | The builds, in the order of the table: `2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41` (all pinned: 2.1.3-beta.41 is the build the restore reading is judged against) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
+| `perf_builds` | The builds, in the order of the table: any build `builds.json` pins (`2.1.2`, `2.1.3-beta.39`, `2.1.3-beta.41`, the build the restore reading is judged against, and `2.1.3-beta.42`) and `candidate` (this run's own installer: `windows_installer` in the same dispatch, or it refuses). Default `2.1.2,2.1.3-beta.39`. |
 | `perf_parts` | `probes` (1, 10 and 25 tabs, every build twice on one runner, about 29 minutes a run, so about 3 hours for three builds) and `day` (once for each build, about 2 h 15 on the runner). Default both. |
 | `perf_quick` | Both parts shortened to see the harness run. The table says it is not to be quoted. |
 
