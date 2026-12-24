@@ -56,6 +56,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => {
       setMeta: (k: string, v: string) => { db.meta.set(k, v) },
       eventCount: () => db.events,
       compactStep: () => ({ state: 'done', finished: true }),
+      compactVacuumNext: () => false,
       upsertConfigs: () => {},
       setSessionAccount: () => {},
       // As the database: the paths with a progress row, and those rows deleted.

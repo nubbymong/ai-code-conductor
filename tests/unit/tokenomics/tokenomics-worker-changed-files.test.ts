@@ -114,6 +114,7 @@ vi.mock('../../../src/main/tokenomics/tk-db', () => ({
     },
     eventCount: () => db.events,
     compactStep: () => ({ state: 'done', finished: true }),
+    compactVacuumNext: () => false,
     upsertConfigs: () => {},
     // As the database: an attribution while the rollups are dirty or being
     // rebuilt stamps the stored rows and leaves the rollups dirty, for
