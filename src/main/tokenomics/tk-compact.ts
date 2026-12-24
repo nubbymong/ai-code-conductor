@@ -31,13 +31,13 @@
  * byte, each only added to at its end, and the key table is then built from
  * them bucket by bucket, in key order. When nothing is left, the counts are
  * compared and the old table is replaced by the view, in one transaction. The
- * file's space is then given back by one VACUUM, as the transcript store does
- * it (auto_vacuum incremental). That is the one step that takes long, and the
- * worker answers nothing during it: it waits until the usage page has gone
- * (tokenomics-worker.ts). It asks for room before it starts and before the
- * VACUUM, and a run that goes on with a change begun before asks again at its
- * first step; it leaves the store as it is when there is none. A copy that
- * differs is thrown away, and this version does not try that store again.
+ * file's space is then given back by one VACUUM. That is the one step that
+ * takes long, and the worker answers nothing during it: it waits until the
+ * usage page has gone (tokenomics-worker.ts). It asks for room before it starts
+ * and before the VACUUM, and a run that goes on with a change begun before asks
+ * again at its first step; it leaves the store as it is when there is none. A
+ * copy that differs is thrown away, and this version does not try that store
+ * again.
  *
  * AN OLDER BUILD. Nothing reads the store's schemaVersion: an older build runs
  * its own CREATE ... IF NOT EXISTS against what is there. On a compact store
@@ -203,6 +203,14 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
   const refused = `refused:${TK_COMPACT_VERSION}`
   /** This run has been told there is room for the copy. */
   let roomAsked = false
+  /** The statements a step runs, each prepared once however many rows or steps
+   *  it serves. */
+  const statements = new Map<string, Database.Statement>()
+  const prepared = (sql: string): Database.Statement => {
+    let statement = statements.get(sql)
+    if (!statement) statements.set(sql, (statement = sqlite.prepare(sql)))
+    return statement
+  }
 
   /** The tables the change makes, gone: a refused copy, or one begun anew. */
   const dropCopy = (): void => {
@@ -234,11 +242,11 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
     const range = { lo, hi }
     const rows = 'rowid > @lo AND rowid <= @hi'
     const each = 'FROM tk_events e WHERE e.rowid > @lo AND e.rowid <= @hi'
-    sqlite.prepare(`INSERT OR IGNORE INTO tk_text(s) ${[...TEXTS].map((c) => `SELECT ${c} FROM tk_events WHERE ${rows}`).join(' UNION ')}`).run(range)
-    sqlite.prepare(`INSERT INTO tk_turns (rid, ${LIST}) SELECT e.rowid, ${COLUMNS.map((c) => (
+    prepared(`INSERT OR IGNORE INTO tk_text(s) ${[...TEXTS].map((c) => `SELECT ${c} FROM tk_events WHERE ${rows}`).join(' UNION ')}`).run(range)
+    prepared(`INSERT INTO tk_turns (rid, ${LIST}) SELECT e.rowid, ${COLUMNS.map((c) => (
       TEXTS.has(c) ? `(SELECT id FROM tk_text WHERE s = e.${c})` : `e.${c}`
     )).join(', ')} ${each}`).run(range)
-    sqlite.prepare(aside
+    prepared(aside
       ? `INSERT INTO tk_turn_keys_aside (bucket, rid, k) SELECT tk_key_bucket(tk_turn_key(e.dedupKey)), e.rowid, tk_turn_key(e.dedupKey) ${each}`
       : `INSERT INTO tk_turn_keys (k, rid) SELECT tk_turn_key(e.dedupKey), e.rowid ${each} ORDER BY 1`).run(range)
     const old = `SELECT rowid, ${LIST} FROM tk_events WHERE ${rows}`
@@ -246,24 +254,24 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
     const keyHeld = aside
       ? '(SELECT k FROM tk_turn_keys_aside WHERE bucket = tk_key_bucket(tk_turn_key(e.dedupKey)) AND rid = e.rowid) IS NOT tk_turn_key(e.dedupKey)'
       : '(SELECT rid FROM tk_turn_keys WHERE k = tk_turn_key(e.dedupKey)) IS NOT e.rowid'
-    const { bad } = sqlite.prepare(`SELECT EXISTS(${old} EXCEPT ${copy}) OR EXISTS(${copy} EXCEPT ${old})
+    const { bad } = prepared(`SELECT EXISTS(${old} EXCEPT ${copy}) OR EXISTS(${copy} EXCEPT ${old})
       OR EXISTS(SELECT 1 ${each} AND ${keyHeld}) AS bad`).get(range) as { bad: number }
     if (bad) throw new CopyDiffers(`the copy of turns ${lo + 1} to ${hi} differs from the stored ones`)
   }
 
   /** One bucket of the keys set aside goes into the key table, in key order. */
   const buildKeys = (bucket: number): void => {
-    sqlite.prepare('INSERT INTO tk_turn_keys (k, rid) SELECT k, rid FROM tk_turn_keys_aside WHERE bucket = ? ORDER BY k').run(bucket)
+    prepared('INSERT INTO tk_turn_keys (k, rid) SELECT k, rid FROM tk_turn_keys_aside WHERE bucket = ? ORDER BY k').run(bucket)
     setMeta('compactBucket', String(bucket + 1))
     if (bucket + 1 === KEY_BUCKETS) sqlite.exec('DROP TABLE tk_turn_keys_aside')
   }
 
   /** Rows that changed behind the copy, copied again as they are now. */
   const copyAgain = (changed: Array<{ rid: number; dedupKey: string | null }>, aside: boolean): void => {
-    const forgetKey = sqlite.prepare('DELETE FROM tk_turn_keys WHERE k = tk_turn_key(@dedupKey) AND rid = @rid')
-    const forgetAside = aside ? sqlite.prepare('DELETE FROM tk_turn_keys_aside WHERE bucket = tk_key_bucket(tk_turn_key(@dedupKey)) AND rid = @rid') : null
-    const forgetTurn = sqlite.prepare('DELETE FROM tk_turns WHERE rid = ?')
-    const noted = sqlite.prepare('DELETE FROM tk_turns_changed WHERE rid = ?')
+    const forgetKey = prepared('DELETE FROM tk_turn_keys WHERE k = tk_turn_key(@dedupKey) AND rid = @rid')
+    const forgetAside = aside ? prepared('DELETE FROM tk_turn_keys_aside WHERE bucket = tk_key_bucket(tk_turn_key(@dedupKey)) AND rid = @rid') : null
+    const forgetTurn = prepared('DELETE FROM tk_turns WHERE rid = ?')
+    const noted = prepared('DELETE FROM tk_turns_changed WHERE rid = ?')
     for (const row of changed) {
       forgetKey.run(row)
       forgetAside?.run(row)
@@ -297,13 +305,13 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
       return false
     }
     const aside = bucket === undefined
-    const changed = sqlite.prepare('SELECT rid, dedupKey FROM tk_turns_changed ORDER BY rid LIMIT ?').all(maxRows) as Array<{ rid: number; dedupKey: string | null }>
+    const changed = prepared('SELECT rid, dedupKey FROM tk_turns_changed ORDER BY rid LIMIT ?').all(maxRows) as Array<{ rid: number; dedupKey: string | null }>
     if (changed.length > 0) {
       copyAgain(changed, aside)
       return false
     }
     const lo = Number(meta('compactRowid'))
-    const { hi } = sqlite.prepare('SELECT MAX(rowid) AS hi FROM (SELECT rowid FROM tk_events WHERE rowid > ? ORDER BY rowid LIMIT ?)').get(lo, maxRows) as { hi: number | null }
+    const { hi } = prepared('SELECT MAX(rowid) AS hi FROM (SELECT rowid FROM tk_events WHERE rowid > ? ORDER BY rowid LIMIT ?)').get(lo, maxRows) as { hi: number | null }
     if (hi !== null) {
       copyRange(lo, hi, aside)
       setMeta('compactRowid', String(hi))
@@ -337,7 +345,6 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
     const kept = (pragma('page_count') - pragma('freelist_count')) * pageSize
     // A VACUUM writes the kept data twice: its copy and its log.
     if (!hasRoom(2 * kept + ROOM_MARGIN)) return { state: 'no-room', finished: true }
-    sqlite.exec('PRAGMA auto_vacuum = INCREMENTAL')
     sqlite.exec('VACUUM')
     const before = Number(meta('compactBytes') ?? 0)
     setMeta('compactState', 'done')

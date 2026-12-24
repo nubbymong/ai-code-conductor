@@ -677,9 +677,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   }
 
   /** The insert of a turn and the stamp by its key, for the store's shape. */
-  let turns = compact ? tkCompactTurnWriter(sqlite) : tkTextTurnWriter(sqlite)
   // MP9: a row stored before its account was known is stamped by the re-read
   // of its rollout (same dedup key), never re-stamped once known.
+  let turns = compact ? tkCompactTurnWriter(sqlite) : tkTextTurnWriter(sqlite)
   // MP9 round 1 (B-F2): only a Codex session row: a rollout names its own
   // session id, and one naming a Claude session's never stamps it.
   const restampSession = sqlite.prepare("UPDATE tk_sessions SET accountKey = @accountKey WHERE sessionId = @sessionId AND provider = 'codex' AND accountKey = ''")
