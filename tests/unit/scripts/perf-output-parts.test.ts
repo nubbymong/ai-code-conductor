@@ -3,7 +3,6 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's overrides.
 import yaml from 'js-yaml'
-import { evalIf, type GhaContext } from '../../helpers/gha-expr'
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const parts = require('../../../scripts/perf/output-parts.cjs') as {
   figures: (log: unknown, got: unknown) => Figures
@@ -112,30 +111,15 @@ describe('output-parts: a piece and its parts', () => {
   })
 })
 
-describe('ci.yml: the probe runs in the Helper job, on a dispatch and on windows-2025 alone', () => {
+// The probe answers a question by hand (README.md, "The parts of a piece"): no job runs it, so a slow runner or a
+// failed download never turns a job red over a measurement.
+describe('ci.yml: no job runs the probe', () => {
   const ci = yaml.load(readFileSync(resolve(__dirname, '../../../.github/workflows/ci.yml'), 'utf8').replace(/\r\n/g, '\n')) as {
-    jobs: Record<string, { steps: Array<{ name?: string; if?: unknown; run?: string }> }>
+    jobs: Record<string, { steps?: Array<{ run?: string }> }>
   }
-  const step = ci.jobs.helper.steps.find((s) => s.name === 'Measure the parts of a piece of output')!
-  const ctx = (event: string, os: string, helper = 'true'): GhaContext => ({
-    github: { event_name: event },
-    runner: { os: os.startsWith('windows') ? 'Windows' : 'Linux' },
-    matrix: { os },
-    steps: { scope: { outputs: { helper } }, lock: { outputs: { present: 'true' } } },
-  })
 
-  it('runs the probe against the helper this leg built', () => {
-    expect(step, 'no probe step').toBeDefined()
-    expect(step.run).toContain('node scripts/perf/output-parts.cjs')
-    expect(step.run).toContain('--helper helper/target/release/aicc-helper.exe')
-    const names = ci.jobs.helper.steps.map((s) => s.name)
-    expect(names.indexOf('Measure the parts of a piece of output')).toBeGreaterThan(names.indexOf('Build the Windows release binaries'))
-  })
-
-  it('never on a pull request, a push, another leg or a change that left the helper alone', () => {
-    expect(evalIf(step.if, ctx('workflow_dispatch', 'windows-2025'))).toBe(true)
-    for (const [event, os, helper] of [['pull_request', 'windows-2025', 'true'], ['push', 'windows-2025', 'true'], ['workflow_dispatch', 'windows-11-arm', 'true'], ['workflow_dispatch', 'ubuntu-latest', 'true'], ['workflow_dispatch', 'windows-2025', 'false']]) {
-      expect(evalIf(step.if, ctx(event, os, helper)), `${event} ${os} ${helper}`).toBe(false)
-    }
+  it('has no step that runs output-parts.cjs', () => {
+    const runs = Object.entries(ci.jobs).flatMap(([job, j]) => (j.steps ?? []).filter((s) => String(s.run ?? '').includes('output-parts.cjs')).map(() => job))
+    expect(runs).toEqual([])
   })
 })
