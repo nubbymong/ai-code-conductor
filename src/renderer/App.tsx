@@ -834,7 +834,7 @@ export default function App() {
       // being forced to resume every boot.
       try {
         // rc.15 review R7: the left-running registry is
-        // hydrated for BOTH startup shapes, before the restore prompt is decided
+        // hydrated for BOTH startup shapes, before the Resume sessions window is decided
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
           load: () => window.electronAPI.session.load() as Promise<SessionState | null>,
@@ -1112,7 +1112,7 @@ export default function App() {
       const state = useSessionStore.getState()
       if (state.sessions.length === 0) {
         // No dialog on the zero-session path (#397 round-2, rc.14 review F9), and
-        // rc.15 review R7: while the restore prompt is still unanswered the saved
+        // rc.15 review R7: while the Resume sessions window is still unanswered the saved
         // file is left exactly as it is -- cards and remotes intact for the next
         // boot -- instead of being cleared under an empty live registry.
         void closeWithNoSessions({

@@ -272,7 +272,7 @@ export function createSessionDurability(deps: DurabilityDeps): SessionDurability
    * file. So after a clear ("Close sessions", "Don't open", the window closed
    * with no tabs), and at each exit flush until the next save (a run settles
    * as its process ends, after the clear), it is written back on its own: a
-   * state with no sessions (no Resume prompt, nothing of the discarded set)
+   * state with no sessions (no Resume sessions window, nothing of the discarded set)
    * and main's list, never the renderer's. None kept: nothing is written, the
    * file stays cleared, as before. Not while the clear left a copy of the set
    * on disk (fixers 10 and 11, noteCleared). Never throws.
