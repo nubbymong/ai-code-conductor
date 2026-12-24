@@ -10,10 +10,11 @@ SWEP43, pull request 1 (2.1.3-beta.43).
   finish; in CONFIG and the channels folder, copies set aside because they could
   not be read, except the copies of a web sign-in's records, which a start still
   reads; the empty `skills` folder of the resources folder. Files of both kinds
-  are kept 30 days: after a start, a disk holds the last 30 days of them, and
-  the web sign-in copies. After a write that failed, Claude Code can leave the
-  only copy of the new content in such a file, which is why it is kept as long
-  as a set-aside copy.
+  are kept 30 days: after a start, a disk holds the last 30 days of them, the
+  web sign-in copies, and up to three copies of the GitHub cache, which has its
+  own limit. After a write that failed, Claude Code can leave the only copy of
+  the new content in such a file, which is why it is kept as long as a set-aside
+  copy.
 - A provider's package names what its program leaves in a home
   (`ProviderPackage.homeLeftovers`). Building an account home no longer brings
   those files over from the real home.
