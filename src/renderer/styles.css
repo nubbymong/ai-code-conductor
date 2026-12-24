@@ -427,6 +427,16 @@ body {
   -webkit-app-region: initial;
 }
 
+/* The Resume sessions window covers the app too, and has no bar of its own:
+   like the Close dialog, its twin, it leaves the title bar behind it to drag
+   the window by. App marks the app behind it (data-drag-stays). */
+[inert][data-drag-stays] .titlebar-drag {
+  -webkit-app-region: drag;
+}
+[inert][data-drag-stays] .titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
 /* Selection */
 ::selection {
   background: color-mix(in srgb, var(--color-blue) 30%, transparent);

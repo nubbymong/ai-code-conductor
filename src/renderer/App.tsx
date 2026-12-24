@@ -1857,7 +1857,7 @@ export default function App() {
             while one of them shows. display: contents, so the layout is
             exactly what it was; the dialogs above them are siblings, not
             inside it. */}
-        <div className="contents" inert={appCovered} data-testid="app-behind">
+        <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
             <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />

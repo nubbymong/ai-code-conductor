@@ -290,7 +290,7 @@ describe('the app behind is inert while a covering surface shows', () => {
     })
 
     it('the title bar, sidebar, sessions and bottom bar sit in one inert wrapper; the close dialogs do not', () => {
-      const open = APP.indexOf('<div className="contents" inert={appCovered} data-testid="app-behind">')
+      const open = APP.indexOf('<div className="contents" inert={appCovered} data-drag-stays={bootGate === \'resume\' || undefined} data-testid="app-behind">')
       expect(open, 'the inert wrapper').toBeGreaterThan(0)
       const title = APP.indexOf('<TitleBar ', open)
       const bottom = APP.indexOf('<BottomBar ', open)
