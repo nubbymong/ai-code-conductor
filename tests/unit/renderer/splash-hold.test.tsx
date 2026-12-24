@@ -260,10 +260,10 @@ describe('what is shown of the turn that stands', () => {
     expect(shownGate(null, false)).toBeNull()
   })
 
-  it('the launch dialogs wait behind a splash, as they wait behind a gate (but not behind the resume offer, as before)', () => {
+  it('the launch dialogs wait behind a splash, as they wait behind a gate, the Resume sessions window included', () => {
     expect(launchDialogsHeld(null, true)).toBe(true)
     expect(launchDialogsHeld('onboarding', false)).toBe(true)
-    expect(launchDialogsHeld('resume', false)).toBe(false)
+    expect(launchDialogsHeld('resume', false)).toBe(true)
     expect(launchDialogsHeld(null, false)).toBe(false)
   })
 })

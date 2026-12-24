@@ -95,7 +95,7 @@ describe('the word waits while the launch dialogs are held (#825)', () => {
     document.body.appendChild(container)
     const root = createRoot(container)
     // App's two calls: the flag from the run, the page over it and the page due and not yet drawn, and the word from the flag.
-    type Gate = 'restoring' | 'onboarding' | 'githubOnboarding' | null
+    type Gate = 'restoring' | 'resume' | 'onboarding' | 'githubOnboarding' | null
     function Probe({ run, gate, splash, due }: { run: boolean; gate: Gate; splash: boolean; due: boolean }): null {
       useFrontCovered(run, launchDialogsHeld(gate, splash), due)
       useTellFrontShown('front')
@@ -104,6 +104,17 @@ describe('the word waits while the launch dialogs are held (#825)', () => {
     const show = (run: boolean, gate: Gate, splash = false, due = false) => act(() => { root.render(React.createElement(Probe, { run, gate, splash, due })) })
     return { show, unmount: () => { act(() => root.unmount()); container.remove() } }
   }
+
+  it('the cover gone with the Resume sessions window up: no tab says it is shown until it is answered', async () => {
+    const app = await mountApp()
+    app.show(true, 'restoring')
+    // The live tabs are back after a crash, and the window asks about the rest.
+    app.show(false, 'resume')
+    expect(told, 'the window covers the tab').toEqual([])
+    app.show(false, null)
+    expect(told).toEqual(['front'])
+    app.unmount()
+  })
 
   it('the cover gone with the notes up: nothing is said; the notes closed: said once', async () => {
     const app = await mountApp()
