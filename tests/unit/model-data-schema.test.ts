@@ -175,7 +175,9 @@ describe('a fetched file is held to a strict shape', () => {
   })
 
   it('a model id of 64 characters is taken: a list types nothing into a session', () => {
-    const r = validateModelData(file((f) => { f.models.unshift({ ...NEW_MODEL, id: 'c'.repeat(64) }) }), bundled)
+    const long = `claude-fable-6-${'x'.repeat(49)}`
+    expect(long).toHaveLength(64)
+    const r = validateModelData(file((f) => { f.models.unshift({ ...NEW_MODEL, id: long }) }), bundled)
     expect(r.ok ? 'ok' : r.reason).toBe('ok')
   })
 
