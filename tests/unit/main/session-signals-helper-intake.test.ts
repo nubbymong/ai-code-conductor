@@ -31,6 +31,10 @@ const { setGateway } = await import('../../../src/main/hooks/index')
 const signals = await import('../../../src/main/session-signals/hooks')
 const { startSessionSignals, onHookEvent, helperHookEvent, beginHelperHooks, endHelperHooks, hooksHeard } = await import('../../../src/main/session-signals')
 const { registerHooksHandlers } = await import('../../../src/main/ipc/hooks-handlers')
+const { routeAttentionEvent, _resetAttentionSourceForTest } = await import('../../../src/main/attention-source')
+const { _emitForTest: trackEffort, _resetEffort } = await import('../../../src/main/effort-tracker')
+const { _resetBackgroundContextForTest, backgroundStoresForTest, workAtWork } = await import('../../../src/main/background-context')
+const { CanvasMarkerQueue } = await import('../../../src/main/canvas/canvas-marker-queue')
 
 const SID = 'abcdef0123456789abcdef01'
 const TRANSCRIPT = 'C:\\Users\\someone\\.claude\\projects\\C--work-app\\8f0c2b1e-5d4a-4c3b-9a2f-1e0d9c8b7a65.jsonl'
@@ -280,4 +284,93 @@ describe('the transcript path, the lost count, and the master switch', () => {
     expect(routed).toEqual([])
     expect(hooksHeard(SID)).toBe(false)
   })
+})
+
+// 2.1.3-beta.43 (ADR-061): the two tool events are posted to the holder by
+// http, faster than the process that carries every other kind, so a
+// subagent's first tool event may come before its SubagentStart, and a
+// Notification may come after the PostToolUse that followed it. The readers of
+// hook events end in the same state either way.
+describe('a tool event posted by http may overtake an event sent by command', () => {
+  const main = { session_id: 'c1', transcript_path: TRANSCRIPT, cwd: 'C:\\work\\app' }
+  const agent = { ...main, agent_id: 'a1', agent_type: 'reviewer' }
+  const p = (kind: string, base: object, more: object = {}): Record<string, unknown> => ({ ...base, hook_event_name: kind, ...more })
+  const high = { effort: { level: 'high' } }
+  const low = { effort: { level: 'low' } }
+  let seq = 0
+
+  /** The readers, fed as main wires them, and what each holds at the end. */
+  function readers() {
+    signals._resetHookSignalsForTest()
+    _resetAttentionSourceForTest()
+    _resetEffort()
+    _resetBackgroundContextForTest()
+    startSessionSignals({ onTranscriptPath: () => {}, emit: () => {} })
+    const efforts: string[] = []
+    vi.spyOn(BrowserWindow, 'getAllWindows').mockReturnValue([{ webContents: { send: (_c: string, m: { effortLevel: string }) => efforts.push(m.effortLevel) } }] as never)
+    const needs: boolean[] = []
+    const written: string[] = []
+    const queue = new CanvasMarkerQueue({ write: (_s, line) => written.push(line), setTimer: () => () => {} })
+    onHookEvent((e) => trackEffort(e))
+    onHookEvent((e) => routeAttentionEvent(e, { push: (_s, yes) => needs.push(yes) }))
+    onHookEvent((e) => queue.noteHookEvent(e.sessionId, e.event, { agentId: e.agentId, toolName: e.toolName }))
+    const send = (payload: Record<string, unknown>) => helperHookEvent(SID, { t: 'event', seq: ++seq, kind: payload.hook_event_name as string, payload } as never)
+    const state = () => ({
+      efforts: [...efforts],
+      needsYou: needs.length > 0 && needs[needs.length - 1],
+      work: workAtWork([SID]),
+      stores: backgroundStoresForTest(SID),
+      turnOpen: queue.isTurnOpen(SID),
+      pending: queue.pendingCount(SID),
+      written: [...written],
+    })
+    return { send, state, queue, needs }
+  }
+
+  const before = [
+    p('SessionStart', main, { source: 'startup' }),
+    p('UserPromptSubmit', main, { prompt: 'review it', ...high }),
+    p('PreToolUse', main, { tool_name: 'Agent', tool_use_id: 't1', ...high }),
+  ]
+  const started = p('SubagentStart', agent)
+  const first = p('PreToolUse', agent, { tool_name: 'Read', tool_use_id: 't2', ...low })
+  const after = [
+    p('PermissionRequest', agent, { tool_name: 'Read' }),
+    p('PostToolUse', agent, { tool_name: 'Read', tool_use_id: 't2', ...low }),
+    p('SubagentStop', agent, { background_tasks: [] }),
+    p('PostToolUse', main, { tool_name: 'Agent', tool_use_id: 't1', ...low }),
+    p('Stop', main, { background_tasks: [] }),
+  ]
+
+  it('a subagent\'s first tool event before its SubagentStart: attention, effort, the agents at work and the canvas queue end the same', () => {
+    const run = (middle: Array<Record<string, unknown>>) => {
+      const r = readers()
+      for (const e of before) r.send(e)
+      expect(r.queue.deliver(SID, 'Review #1')).toBe('queued')
+      for (const e of middle) r.send(e)
+      const middleState = r.state()
+      for (const e of after) r.send(e)
+      return { middle: middleState, end: r.state() }
+    }
+    const inOrder = run([started, first])
+    const overtaken = run([first, started])
+    expect(overtaken).toEqual(inOrder)
+    expect(inOrder.middle.efforts).toEqual(['high'])
+    expect(inOrder.end).toMatchObject({ needsYou: false, work: { agents: 0, workflows: 0 }, turnOpen: false, pending: 0, written: ['Review #1'] })
+  })
+
+  for (const next of ['PreToolUse', 'Stop'] as const) {
+    it(`a Notification that arrives after the PostToolUse that followed it does not leave Needs you lit past the next ${next}`, () => {
+      const r = readers()
+      r.send(p('UserPromptSubmit', main, { prompt: 'go' }))
+      r.send(p('PreToolUse', main, { tool_name: 'Bash', tool_use_id: 't3' }))
+      r.send(p('PermissionRequest', main, { tool_name: 'Bash' }))
+      expect(r.state().needsYou).toBe(true)
+      r.send(p('PostToolUse', main, { tool_name: 'Bash', tool_use_id: 't3' }))
+      expect(r.state().needsYou).toBe(false)
+      r.send(p('Notification', main, { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }))
+      r.send(next === 'Stop' ? p('Stop', main, { background_tasks: [] }) : p('PreToolUse', main, { tool_name: 'Read', tool_use_id: 't4' }))
+      expect(r.state().needsYou).toBe(false)
+    })
+  }
 })
