@@ -85,6 +85,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'After an update that keeps your sessions running, the Restoring screen now stays until each tab is drawn at its own size, so a tab is not still catching up when you first open it. From the update after this one it also waits until a card shows the status it had. A tab that takes too long is marked Not ready, as before.' },
       { type: 'improvement', description: 'The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.' },
       { type: 'improvement', description: 'The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.' },
+      { type: 'improvement', description: 'The app does less work while it runs. It tells the window about Services only when something shown there changes, reads each account\'s identity file once for each change however many sessions use it, and on Windows asks the registry for each of its keys once at start.' },
       { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
     ],
   },
