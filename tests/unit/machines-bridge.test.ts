@@ -68,7 +68,7 @@ describe('Machines preload bridge', () => {
   })
 
   it('hands back what main answers', async () => {
-    const answer = { ok: false, message: 'The session helper is off, so it holds no terminal to end.' }
+    const answer = { ok: false, message: 'That terminal is no longer held.' }
     el.ipcRenderer.invoke.mockResolvedValueOnce(answer)
     expect(await api.machines.endSession('x')).toBe(answer)
   })

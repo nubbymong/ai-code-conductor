@@ -271,11 +271,6 @@ describe("This computer's listing", () => {
     expect(entry('t1')).toBeUndefined()
   })
 
-  it('with the helper off, nothing is held: a closed tab ended its session', () => {
-    noteThisComputerListing(status('off', []))
-    expect(entry('t1')).toBeUndefined()
-  })
-
   it('a held session with no tab is matched to its entry by its held id, and counted once', () => {
     const heldId = heldAgentSessionId('t1', FIRST)
     expect(entry('t1')?.heldId).toBe(heldId)
