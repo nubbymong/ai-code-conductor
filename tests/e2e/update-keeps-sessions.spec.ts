@@ -21,18 +21,19 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { test, expect } from '@playwright/test'
 import { seedCleanConfig } from './helpers/electron-app'
-import { CODEX_ACCOUNT, realmDirOf, seedCodexAccount } from './helpers/codex-mode'
-import { nextFirstScreen, FIRST_SCREENS, type FirstScreenAnswer } from './helpers/codex-first-screens'
+import { CODEX_ACCOUNT, realmDirOf, runCodexOnce, seedCodexAccount } from './helpers/codex-mode'
+import { nextFirstScreen, codexAtRest, codexStandInConfig, FIRST_SCREENS, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept-sessions'
-import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
-const { compareTags } = require('../../scripts/ci/update-target.cjs') as { compareTags: (a: string, b: string) => number }
+/** The app's release order (1 when a is above b), asked of the job's script: a plain node runs it, as the test runner's own loader is not to read its modules. */
+const order = (a: string, b: string): number => Number(execFileSync(process.execPath, [path.resolve(__dirname, '../../scripts/ci/update-target.cjs'), 'order', '--a', a, '--b', b], { encoding: 'utf8', timeout: 30_000, windowsHide: true }))
 const { hostedRunnerRefusal } = require('../../scripts/perf/lib/guard.cjs') as { hostedRunnerRefusal: (o: { platform: string; env: NodeJS.ProcessEnv }) => string | null }
 const REFUSED = hostedRunnerRefusal({ platform: process.platform, env: process.env })
 
@@ -173,10 +174,8 @@ function codexSignIn(root: string, realm: string): void {
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(OPENAI_|CODEX_)/i.test(k)) env[k] = v
   Object.assign(env, { CODEX_HOME: realm, ...DEAD_PROXY })
   const shim = path.join(CODEX_DIR, 'codex.cmd')
-  const args = ['login', '--with-api-key']
-  const run = fs.existsSync(shim)
-    ? spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/s', '/c', `""${shim}" ${args.join(' ')}"`], { env, cwd: root, input: `${CODEX_KEY}\n`, encoding: 'utf8', timeout: 90_000, windowsHide: true, windowsVerbatimArguments: true })
-    : spawnSync(path.join(CODEX_DIR, 'codex.exe'), args, { env, cwd: root, input: `${CODEX_KEY}\n`, encoding: 'utf8', timeout: 90_000, windowsHide: true })
+  const program = fs.existsSync(shim) ? shim : path.join(CODEX_DIR, 'codex.exe')
+  const run = runCodexOnce(program, ['login', '--with-api-key'], { env, cwd: root, input: `${CODEX_KEY}\n`, timeoutMs: 90_000 })
   if (run.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${run.status}): ${run.stderr}`)
 }
 
@@ -203,33 +202,20 @@ function seed(root: string, codexPort: number): void {
   const projects = TABS.map((t) => projectOf(root, t))
   for (const p of projects) fs.mkdirSync(p, { recursive: true })
   const realm = realmDirOf(root)
-  fs.writeFileSync(path.join(realm, 'config.toml'), [
-    '# update-keeps-sessions (#871): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
+  fs.writeFileSync(path.join(realm, 'config.toml'), codexStandInConfig({
+    comment: '# update-keeps-sessions (#871): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
     // Named: the CLI's own default model sends its tools another way, and the
     // stand-in would not see the turn (run 51495856089).
-    'model = "gpt-5.5"',
-    'model_provider = "uks"',
-    'check_for_update_on_startup = false',
-    '',
-    '[model_providers.uks]',
-    'name = "update check model stand-in (loopback test harness)"',
-    `base_url = "http://127.0.0.1:${codexPort}/v1"`,
-    'wire_api = "responses"',
-    'request_max_retries = 0',
-    'stream_max_retries = 0',
-    '',
-    '[windows]',
-    'sandbox = "unelevated"',
-    '',
-    ...projects.flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
-    '[analytics]',
-    'enabled = false',
-    '',
+    model: 'gpt-5.5',
+    provider: 'uks',
+    name: 'update check model stand-in (loopback test harness)',
+    port: codexPort,
+    noUpdateCheck: true,
+    windowsSandbox: 'unelevated',
+    projects,
     // The offer of a newer model is marked as seen: it can come up after the composer is ready.
-    '[notice.model_migrations]',
-    '"gpt-5.5" = "gpt-6-sol"',
-    '',
-  ].join('\n'))
+    tables: ['[analytics]', 'enabled = false', '', '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', ''],
+  }))
   codexSignIn(root, realm)
   fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST.id, label: CAST.label, kind: 'prompt', target: 'claude', prompt: CAST_PROMPT, color: '#89B4FA', scope: 'global', order: 0 }], null, 2))
   const sessions = TABS.map((t) => ({
@@ -324,15 +310,6 @@ async function show(app: RunningApp, id: string): Promise<void> {
   await until(`the terminal of ${id}`, 30_000, async () => (await readWindow(app)).screens[id]?.some((l) => l.trim() !== ''))
 }
 
-/** Codex at rest: its composer row (the prompt sign, not a numbered choice) among the last rows, and no first screen at or below it. */
-function codexAtRest(rows: string[]): boolean {
-  const lines = rows.filter((l) => l.trim() !== '')
-  let composer = -1
-  for (let i = lines.length - 1; i >= 0 && composer < 0; i--) if (/^ ?\u203a(?: |$)/.test(lines[i]) && !/^ ?\u203a\s*\d+\./.test(lines[i])) composer = i
-  if (composer < 0 || composer < lines.length - 5) return false
-  return !lines.slice(composer).some((l) => /Hooks need review|trust the contents|Set up the Codex|Try new model|Update available/i.test(l))
-}
-
 /** Answer Codex's first screens as a user who trusts the app's hooks does, until its composer is ready. */
 async function codexReady(app: RunningApp, id: string, when = 'old'): Promise<void> {
   const answered: FirstScreenAnswer[] = []
@@ -342,7 +319,7 @@ async function codexReady(app: RunningApp, id: string, when = 'old'): Promise<vo
     const rows = (await readWindow(app)).screens[id] ?? []
     const text = rows.join('\n')
     notStarted(text)
-    if (/Hooks need review/.test(text) && !codexAtRest(rows)) {
+    if (/Hooks need review/.test(text) && !codexAtRest(text)) {
       if (text === hooks) return false
       hooks = text
       await type(app, id, /^\s*\u203a\s*2\.\s*Trust all/m.test(text) ? '\r' : '\u001b[B')
@@ -360,20 +337,11 @@ async function codexReady(app: RunningApp, id: string, when = 'old'): Promise<vo
       await sleep(1_500)
       return false
     }
-    if (!codexAtRest(rows)) return false
+    if (!codexAtRest(text)) return false
     await sleep(1_500)
-    return codexAtRest((await readWindow(app)).screens[id] ?? [])
+    return codexAtRest(((await readWindow(app)).screens[id] ?? []).join('\n'))
   }).finally(() => record(`first-screens-${when}-${id}`, seen))
 }
-
-/** Claude Code's first screens, each answered as a user who goes on with them answers it (as snap-windows.spec.ts reads them). */
-const CLAUDE_FIRST: ReadonlyArray<{ re: RegExp; keys: string[] }> = [
-  { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
-  { re: /text style|Dark mode/i, keys: ['\r'] },
-  { re: /use this API key/i, keys: ['\u001b[A', '\r'] },
-  { re: /trust (the files in )?this folder/i, keys: ['\r'] },
-  { re: /Press Enter to continue/i, keys: ['\r'] },
-]
 
 async function claudeReady(app: RunningApp, id: string): Promise<void> {
   const answered: string[] = []
@@ -381,7 +349,7 @@ async function claudeReady(app: RunningApp, id: string): Promise<void> {
     const text = ((await readWindow(app)).screens[id] ?? []).join('\n')
     notStarted(text)
     if (claudePromptBox(text)) return claudeScreenAtRest(text)
-    const first = CLAUDE_FIRST.find((s) => s.re.test(text) && answered.filter((a) => a === s.re.source).length < 2)
+    const first = CLAUDE_FIRST_SCREENS.find((s) => s.re.test(text) && answered.filter((a) => a === s.re.source).length < 2)
     if (first) {
       answered.push(first.re.source)
       for (const k of first.keys) { await type(app, id, k); await sleep(300) }
@@ -542,7 +510,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       for (const [name, value] of Object.entries({ UKS_EXPECT: EXPECT, UKS_OLD_EXE: OLD_EXE, UKS_LEG: LEG, UKS_CODEX_DIR: CODEX_DIR, UKS_CLAUDE_DIR: CLAUDE_DIR })) {
         if (!value) throw new Error(`${name} is not set`)
       }
-      expect(compareTags(EXPECT, FROM), `the version published to update to (${EXPECT}) is above ${FROM}`).toBe(1)
+      expect(order(EXPECT, FROM), `the version published to update to (${EXPECT}) is above ${FROM}`).toBe(1)
       const codexPort = await codexStandIn.listen()
       await new Promise<void>((r) => claudeStandIn.server.listen(0, '127.0.0.1', r))
       const claudePort = (claudeStandIn.server.address() as { port: number }).port
@@ -720,7 +688,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         resumePrompt: seenPrompt, coverSeen: seenCover, coverStill: quiet.cover, notice: quiet.notice, dialogs: quiet.dialogs, takeOvers, strip: quiet.strip,
       })
       if (seenPrompt) fault('update: the new version asked whether to resume before it brought the tabs back')
-      const promised = compareTags(EXPECT, '2.1.3-beta.43') >= 0
+      const promised = order(EXPECT, '2.1.3-beta.43') >= 0
       for (const t of TABS) {
         const card = quiet.cards[t.id]
         const shows = !!card && !!(card.pill || card.percent)

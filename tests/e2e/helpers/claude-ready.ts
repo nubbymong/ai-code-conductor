@@ -40,6 +40,19 @@ export function claudePromptBox(screen: string): boolean {
   return rows.some((row, i) => i + 2 < rows.length && TOP_BORDER_ROW_RE.test(row) && CLAUDE_PROMPT_ROW_RE.test(rows[i + 1]) && CLAUDE_BOTTOM_RULE_RE.test(rows[i + 2]))
 }
 
+/** Claude Code's first screens and what answers each (as probe P11 answers them). */
+export const CLAUDE_FIRST_SCREENS: ReadonlyArray<{ re: RegExp; keys: readonly string[] }> = [
+  // 2.1.332's folder trust (probe run 46127035163): "No, exit" first and
+  // highlighted, "Yes, I trust this folder" under it.
+  { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
+  { re: /text style|Dark mode/i, keys: ['\r'] },
+  { re: /use this API key/i, keys: ['\u001b[A', '\r'] },
+  { re: /trust (the files in )?this folder/i, keys: ['\r'] },
+  { re: /Press Enter to continue/i, keys: ['\r'] },
+  // A picker not recorded yet: its own default, as Enter takes it.
+  { re: /Enter to (?:confirm|select|continue)/i, keys: ['\r'] },
+]
+
 /** Whether the screen shows Claude Code's prompt box with no turn running. */
 export function claudeScreenAtRest(screen: string): boolean {
   return claudePromptBox(screen) && !CLAUDE_TURN_RUNNING_RE.test(screen)

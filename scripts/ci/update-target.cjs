@@ -11,6 +11,8 @@
 //     releases list as `gh api repos/<owner>/<repo>/releases?per_page=100`
 //     answers it. Writes `expect=` to GITHUB_OUTPUT. Fails, saying why, when
 //     the app would not update at all.
+//   node scripts/ci/update-target.cjs order --a <version> --b <version>
+//     Prints 1, 0 or -1: the release scripts' order of the two.
 //   node scripts/ci/update-target.cjs checksums --version <version> --file <CHECKSUMS.txt>
 //     The pin of <version> in scripts/perf/builds.json against the release's own
 //     CHECKSUMS.txt. Fails on a missing line or another sum.
@@ -20,23 +22,13 @@ const { readFileSync, appendFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 
 const ROOT = resolve(__dirname, '..', '..')
-const TAG = /^v?(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)(?:\.(\d+))?)?$/
+// A tag's parts and the order of two, as the release scripts hold them (node 22.12 and later requires an .mjs).
+const { parseReleaseTag: parseTag, compareReleaseTags } = require('../release-discord-notify.mjs')
 const WINDOWS_INSTALLER = /^AI-Code-Conductor-[0-9A-Za-z.-]+\.exe$/
 
-/** A tag as the numbers it is ordered by, or null for a shape the app does not offer. */
-function parseTag(tag) {
-  const m = TAG.exec(String(tag))
-  if (!m) return null
-  const [, major, minor, patch, pre, n] = m
-  return [Number(major), Number(minor), Number(patch), pre === 'beta' ? 2 : pre === 'rc' ? 3 : Infinity, n ? Number(n) : 0]
-}
-
+/** 1 when a is above b, -1 when below, 0 when equal or when either is no tag. */
 function compareTags(a, b) {
-  const x = parseTag(a)
-  const y = parseTag(b)
-  if (!x || !y) return 0
-  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1
-  return 0
+  return parseTag(a) && parseTag(b) ? Math.sign(compareReleaseTags(a, b)) : 0
 }
 
 /** The release the installed `from` would offer itself: { version }. Throws the sentence saying why it would offer none. */
@@ -89,6 +81,8 @@ function main(argv) {
     const releases = JSON.parse(readFileSync(argOf(argv, '--releases'), 'utf8'))
     if (!Array.isArray(releases)) throw new Error('the releases file does not hold a list')
     output({ expect: newestFor(releases, from).version })
+  } else if (what === 'order') {
+    console.log(compareTags(argOf(argv, '--a'), argOf(argv, '--b')))
   } else if (what === 'checksums') {
     const version = argOf(argv, '--version')
     const pins = JSON.parse(readFileSync(join(ROOT, 'scripts', 'perf', 'builds.json'), 'utf8')).builds
@@ -98,7 +92,7 @@ function main(argv) {
     if (why) throw new Error(why)
     console.log(`${pin.file}: the pinned SHA-256 is the release's own`)
   } else {
-    throw new Error('usage: update-target.cjs expect --from <v> --releases <file> | checksums --version <v> --file <CHECKSUMS.txt>')
+    throw new Error('usage: update-target.cjs expect --from <v> --releases <file> | order --a <v> --b <v> | checksums --version <v> --file <CHECKSUMS.txt>')
   }
 }
 
