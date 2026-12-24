@@ -475,7 +475,8 @@ describe('the lines the app log gets (#849)', () => {
   it('a helper that was not there before the gap had none of it: no line of what was missed', async () => {
     const history = { cpu: Array(30).fill(10), mem: Array(30).fill(1048576) }
     const first = link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) })
-    const links = [first]
+    // Another machine's helper is there all along: it says nothing of whether this machine's was.
+    const links = [first, link('dev-b', 'h2', 2, { answer: ok(report({ ...full, history })) })]
     const c = told(links)
     await c.read(false)
     // Its last tab is closed, and a tab opened hours later starts a helper of its own.
@@ -486,7 +487,7 @@ describe('the lines the app log gets (#849)', () => {
     links.push(link('dev-a', 'h9', 9, { answer: ok(report({ ...full, history })) }))
     lines.length = 0
     await c.read(false)
-    expect(lines).toEqual([`info [helper-health] dev-a: ${figures}`])
+    expect(lines.filter((l) => l.includes('dev-a:'))).toEqual([`info [helper-health] dev-a: ${figures}`])
   })
 
   it('a long gap gives at most the 30 samples the helper keeps', async () => {
