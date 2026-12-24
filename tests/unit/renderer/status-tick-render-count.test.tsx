@@ -84,7 +84,7 @@ function stubApi(): any {
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
-const { default: MultiAccountStatusline, liveIdentityUsage, FOOTER_SESSION_FIELDS } = await import('../../../src/renderer/components/MultiAccountStatusline')
+const { default: MultiAccountStatusline, liveIdentityUsage, samePill, FOOTER_SESSION_FIELDS } = await import('../../../src/renderer/components/MultiAccountStatusline')
 const { default: UpdateHandoverNotice } = await import('../../../src/renderer/components/UpdateHandoverNotice')
 const { AskAppStatePublisher } = await import('../../../src/renderer/components/AskAppStatePublisher')
 const { useHelperCards } = await import('../../../src/renderer/components/services/useHelperCards')
@@ -94,6 +94,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { snapshot: accountsSnapshot } = await import('./accounts-snapshot-harness')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 
@@ -310,5 +311,58 @@ describe('the footer is told of every field it reads of a session', () => {
     expect([...read].filter((f) => !(FOOTER_SESSION_FIELDS as readonly string[]).includes(f))).toEqual([])
     // The list is not a longer one than the footer needs either: each field named is read in these cases.
     expect((FOOTER_SESSION_FIELDS as readonly string[]).filter((f) => f !== 'id' && !read.has(f))).toEqual([])
+  })
+})
+
+describe('a pill on a mounted footer follows what it is drawn by, with no status arriving', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    clock = NOW
+    vi.setSystemTime(NOW)
+    composeRendererProviders()
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+    useProviderAccountsStore.setState({ snapshot: null })
+    useAccountProfilesStore.setState({ profiles: [] })
+    useConfigStore.setState({ configs: [], groups: [], sections: [] })
+    useSessionStore.setState({ sessions: tabs(SHAPES[0].first), activeSessionId: 's0', renamingSessionId: null })
+    mount(createElement(Hooks))
+    send(claudeReport('s0', 0))
+    send(claudeReport('s4', 0))
+  })
+
+  it('the hidden windows, the dots setting and the account list each reach every pill', async () => {
+    const footer = mount(createElement(MultiAccountStatusline))
+    await flush()
+    const pills = () => Array.from(footer.querySelectorAll('[data-testid="multi-account-pill"]')) as HTMLElement[]
+    const labels = () => pills().map((p) => p.querySelector('[data-testid="multi-account-pill-label"]')!.textContent)
+    expect(pills()).toHaveLength(2)
+    expect(pills().map((p) => p.textContent!.includes('7d'))).toEqual([true, true])
+
+    act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, footerHiddenUsageBuckets: ['7d'] } }) })
+    await flush()
+    expect(pills().map((p) => p.textContent!.includes('7d'))).toEqual([false, false])
+
+    act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, footerAccountDisplay: 'dots' } }) })
+    await flush()
+    expect(pills().map((p) => p.getAttribute('data-minimal'))).toEqual(['true', 'true'])
+    expect(labels()).toEqual(['a@example.com', 'b@example.com'])
+
+    act(() => {
+      useAccountProfilesStore.setState({ profiles: [
+        { id: 'p-a', name: 'Alex at work', accountEmail: 'a@example.com' },
+        { id: 'p-b', name: 'Blair at home', accountEmail: 'b@example.com' },
+      ] as any })
+    })
+    await flush()
+    expect(labels()).toEqual(['Alex at work', 'Blair at home'])
+  })
+
+  it('a prop the comparison does not name is compared like the rest', () => {
+    const identity = { key: 'k', name: 'n', colourKey: 'orchid', count: 1, isPrimary: false, plain: false, groups: [] }
+    const props = { identity, hidden: [] as string[], theme: 'dark', compact: false, showPending: true, minimal: false, now: NOW, snapshot: null } as any
+    // The identity by value and the time by what it changes in the pill: a new object a second on is no draw.
+    expect(samePill(props, { ...props, identity: { ...identity }, now: NOW + 1_000 })).toBe(true)
+    expect(samePill(props, { ...props, identity: { ...identity, name: 'other' } })).toBe(false)
+    expect(samePill({ ...props, addedLater: 1 }, { ...props, addedLater: 2 })).toBe(false)
   })
 })

@@ -1016,7 +1016,7 @@ function pillClock(identity: LiveIdentity, now: number): string {
 
 /** A pill is drawn again when what it shows changes: its identity by value (the footer builds a new object each time), the
  *  other settings it draws by, or what the clock changes in it. One account's tick draws no other account's pill. */
-function samePill(a: Parameters<typeof IdentityPill>[0], b: Parameters<typeof IdentityPill>[0]): boolean {
+export function samePill(a: Parameters<typeof IdentityPill>[0], b: Parameters<typeof IdentityPill>[0]): boolean {
   return a.hidden === b.hidden && a.theme === b.theme && a.compact === b.compact && a.showPending === b.showPending
     && a.minimal === b.minimal && a.snapshot === b.snapshot && a.pillRef === b.pillRef
     && sameStatusValue(a.identity, b.identity) && pillClock(a.identity, a.now) === pillClock(b.identity, b.now)
