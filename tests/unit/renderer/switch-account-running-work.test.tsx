@@ -1,0 +1,193 @@
+// @vitest-environment jsdom
+// Before a Switch account ends running work: while a tab's turn runs, or its
+// assistant keeps background work running, the app asks first (Wait for it,
+// Switch now, Cancel), then the switch's own question. A wait holds the switch
+// until the work has ended, ends with Cancel or with the tab, and the card's
+// menu says Switch waiting meanwhile. Both assistants, here and on another
+// machine.
+import React from 'react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const h = vi.hoisted(() => ({ sign: { kind: 'live', working: false, background: 0, screen: true } as Record<string, unknown> }))
+vi.mock('../../../src/renderer/lib/sessionSign', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/renderer/lib/sessionSign')>()),
+  readSign: () => h.sign,
+}))
+vi.mock('../../../src/renderer/hooks/useThroughHelper', () => ({ useThroughHelper: () => true }))
+
+const kill = vi.fn()
+;(window as any).electronAPI = {
+  ...((window as any).electronAPI ?? {}),
+  session: { save: vi.fn(async () => true) },
+  pty: { kill },
+  machines: { remote: { endTab: vi.fn(async () => ({ ok: true })) } },
+}
+
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice } = await import('../../../src/renderer/hooks/useSwitchAccount')
+const { useSwitchWaitStore, cancelSwitchWait } = await import('../../../src/renderer/stores/switchWaitStore')
+const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
+const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
+import type { Session } from '../../../src/renderer/stores/sessionStore'
+
+const KINDS = [
+  { name: 'Claude Code here', provider: 'claude', ssh: false },
+  { name: 'Codex here', provider: 'codex', ssh: false },
+  { name: 'Claude Code on another machine', provider: 'claude', ssh: true },
+  { name: 'Codex on another machine', provider: 'codex', ssh: true },
+] as const
+type Kind = (typeof KINDS)[number]
+
+const tab = (k: Kind): Session => ({
+  id: 's1', label: 's1', workingDirectory: 'C:/work', model: '', color: '#89b4fa', status: 'idle', createdAt: 1, provider: k.provider,
+  sessionType: k.ssh ? 'ssh' : 'local',
+  ...(k.ssh ? { sshConfig: { host: 'build-box', port: 22, username: 'dev', remotePath: '~' } } : {}),
+  ...(k.provider === 'codex' ? { providerAccountId: 'a1' } : { profileId: 'p1' }),
+}) as Session
+const nextAccount = (k: Kind) => (k.provider === 'codex' ? 'a2' : 'p2')
+const accountOf = () => {
+  const s = useSessionStore.getState().getSession('s1')
+  return s?.provider === 'codex' ? s?.providerAccountId : s?.profileId
+}
+
+let root: Root
+let el: HTMLElement
+let switchTo: (id: string, next: string) => void
+
+function Driver({ k }: { k: Kind }) {
+  const session = useSessionStore((s) => s.sessions.find((x) => x.id === 's1'))
+  switchTo = useSwitchAccount(session)
+  return React.createElement(SwitchAccountTabHost, { sessionId: 's1', shown: true, key: k.name })
+}
+
+async function start(k: Kind): Promise<void> {
+  useSessionStore.setState({ sessions: [tab(k)], activeSessionId: 's1' } as never)
+  await act(async () => { root.render(React.createElement(Driver, { k })) })
+}
+const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+const press = async (k: Kind) => { await act(async () => { switchTo('s1', nextAccount(k)) }); await flush() }
+const byTest = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const click = async (id: string) => { await act(async () => { byTest(id)!.click() }); await flush() }
+/** A tab on another machine asks its own question after the work one: carry, or new. */
+const answerCarry = async () => { if (useSwitchChoiceStore.getState().request) { await act(async () => { answerSwitchChoice('carry') }); await flush() } }
+const work = (working: boolean, background = 0) => { h.sign = { kind: 'live', working, background, screen: true } }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  kill.mockClear()
+  work(false)
+  useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true }, { id: 'p2', name: 'Two' }] } as never)
+  useProviderAccountsStore.setState({ snapshot: { providers: [], identities: [], accounts: ['a1', 'a2'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
+  el = document.createElement('div')
+  document.body.appendChild(el)
+  root = createRoot(el)
+})
+afterEach(async () => {
+  cancelSwitchWait('s1')
+  useSwitchWaitStore.setState({ asking: null })
+  useSwitchChoiceStore.getState().clear()
+  await act(async () => { root.unmount() })
+  el.remove()
+  vi.useRealTimers()
+})
+
+for (const k of KINDS) {
+  describe(`${k.name}: Switch account while work runs`, () => {
+    it('a turn at work: asks first, with its state, and nothing is ended; Switch now switches', async () => {
+      await start(k)
+      work(true)
+      await press(k)
+      const dialog = byTest('switch-work-dialog')!
+      expect(dialog.textContent).toContain('Work is still running')
+      expect(dialog.textContent).toContain('working')
+      expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Switch now', 'Wait for it'])
+      expect(document.activeElement).toBe(byTest('switch-work-wait'))
+      expect(kill).not.toHaveBeenCalled()
+      expect(useSwitchChoiceStore.getState().request).toBeNull()
+      await click('switch-work-now')
+      await answerCarry()
+      expect(accountOf()).toBe(nextAccount(k))
+      expect(kill).toHaveBeenCalledWith('s1', 'restart')
+    })
+
+    it('background work: asks first, and Cancel changes nothing', async () => {
+      await start(k)
+      work(false, 2)
+      await press(k)
+      expect(byTest('switch-work-dialog')!.textContent).toContain('2 background tasks')
+      await click('switch-work-cancel')
+      expect(byTest('switch-work-dialog')).toBeNull()
+      await flush(10_000)
+      expect(kill).not.toHaveBeenCalled()
+      expect(accountOf()).toBe(k.provider === 'codex' ? 'a1' : 'p1')
+    })
+
+    it('nothing at work: no question', async () => {
+      await start(k)
+      await press(k)
+      expect(byTest('switch-work-dialog')).toBeNull()
+      await answerCarry()
+      expect(accountOf()).toBe(nextAccount(k))
+    })
+
+    it('Wait for it: the switch is held until the work has ended', async () => {
+      await start(k)
+      work(true)
+      await press(k)
+      await click('switch-work-wait')
+      expect(useSwitchWaitStore.getState().waiting.s1).toBe(true)
+      await flush(10_000)
+      expect(kill).not.toHaveBeenCalled()
+      work(false)
+      await flush(3000)
+      expect(kill).not.toHaveBeenCalled()
+      await flush(3000)
+      await answerCarry()
+      expect(accountOf()).toBe(nextAccount(k))
+      expect(useSwitchWaitStore.getState().waiting.s1).toBeUndefined()
+    })
+
+    it('Wait for it, then Cancel: nothing switches when the work ends', async () => {
+      await start(k)
+      work(true)
+      await press(k)
+      await click('switch-work-wait')
+      await act(async () => { cancelSwitchWait('s1') })
+      work(false)
+      await flush(20_000)
+      expect(kill).not.toHaveBeenCalled()
+      expect(accountOf()).toBe(k.provider === 'codex' ? 'a1' : 'p1')
+    })
+
+    it('Wait for it, then the tab is closed: the wait ends with it', async () => {
+      await start(k)
+      work(true)
+      await press(k)
+      await click('switch-work-wait')
+      await act(async () => { useSessionStore.getState().removeSession('s1') })
+      work(false)
+      await flush(20_000)
+      expect(kill).not.toHaveBeenCalled()
+      expect(useSwitchWaitStore.getState().waiting.s1).toBeUndefined()
+    })
+  })
+}
+
+describe('a card whose switch waits', () => {
+  it('says Switch waiting in place of Switch account, with Cancel', () => {
+    const cancel = vi.fn()
+    const items = sessionMenu({ provider: 'claude', onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, hasGroup: false, switchAccount: { groups: [], onSwitch: () => {}, onOtherAccounts: () => {} }, switchWaiting: { cancel } } as never)
+    const item = items.find((e) => (e as { id?: string }).id === 'switch') as { label: string; sub: Array<{ label: string; run?: () => void }> }
+    expect(item.label).toBe('Switch waiting')
+    expect(item.sub.map((s) => s.label)).toEqual(['Cancel'])
+    item.sub[0].run!()
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+})
