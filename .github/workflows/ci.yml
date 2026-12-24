@@ -507,6 +507,36 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # 2.1.3-beta.43 (lane WEBS43): the built-in browser keeps its sign-ins
+      # encrypted with this computer's own key store. The macOS and Linux apps
+      # are packaged unsigned, and each is read back: the switch for it is on
+      # and no other switch moved from the program as Electron ships it. That
+      # program is the control: the check must refuse it. On macOS the packaged
+      # app's signature (ad hoc here; the release signs it after the switch is
+      # set) must still verify.
+      - name: Package the app and read back its switches
+        if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows' && (startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then
+            npx electron-builder --mac --dir --publish never --config.npmRebuild=false
+            stock=node_modules/electron/dist/Electron.app
+            built="dist/mac-arm64/AI Code Conductor.app"
+            codesign --verify --deep --strict "$built"
+          else
+            npx electron-builder --linux --dir --publish never --config.npmRebuild=false
+            stock=node_modules/electron/dist/electron
+            built=dist/linux-unpacked/claude-conductor
+          fi
+          node scripts/ci/check-app-switches.mjs --stock "$stock" "$built"
+          if node scripts/ci/check-app-switches.mjs --stock "$stock" "$stock"; then
+            echo "::error::the check passed the program as Electron ships it, so it proves nothing"
+            exit 1
+          fi
+
       # The record a beta release reads to reuse this run instead of running the
       # suite again (ADR-028, rule 4; scripts/ci/reuse-green-ci.mjs): the LAST
       # step of the job is named after the git tree the job checked out, and it
@@ -1304,6 +1334,22 @@ jobs:
 
       - name: Verify the session helper is packaged (release/* branches only)
         run: npm run verify:helper
+
+      # 2.1.3-beta.43 (lane WEBS43): the built-in browser keeps its sign-ins
+      # encrypted with this computer's own key store. Both packaged apps are
+      # read back: the switch for it is on and no other switch moved from the
+      # program as Electron ships it. That program is the control: the check
+      # must refuse it.
+      - name: Read back the packaged apps' switches
+        shell: bash
+        run: |
+          set -euo pipefail
+          stock=node_modules/electron/dist/electron.exe
+          node scripts/ci/check-app-switches.mjs --stock "$stock" "dist/win-unpacked/AI Code Conductor.exe" "dist/win-arm64-unpacked/AI Code Conductor.exe"
+          if node scripts/ci/check-app-switches.mjs --stock "$stock" "$stock"; then
+            echo "::error::the check passed the program as Electron ships it, so it proves nothing"
+            exit 1
+          fi
 
       # The two-architecture installer's size beside 2.1.3-beta.29's, the last
       # one-architecture one (plan question Q9: about double is accepted; fact
