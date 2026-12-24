@@ -59,6 +59,7 @@ import { notifyPartitionRevoked } from './partition-revocation'
 // One web sign-in at a time ACROSS services: a Codex account's chatgpt.com
 // sign-in (codex-web-session.ts) and this one never run together (P4.6).
 import { registerSignInFlight, signInInFlightElsewhere } from './sign-in-flight'
+import { yieldRewriteOf } from '../browser-store/rewrite-yield'
 
 /** Lazy require so a missing optional dep never crashes boot (mirrors vision-manager). */
 let CDP: any = null
@@ -1043,6 +1044,8 @@ type PartitionStore = ReturnType<typeof electronSession.fromPartition>
 async function clearStorageBarred(profileId: string, store: PartitionStore): Promise<void> {
   const unbar = barWhileClearing(profileId)
   try {
+    const saving = yieldRewriteOf(store)
+    if (saving) await saving
     const cleared = Promise.resolve(store.clearStorageData())
     unbar.holdUntil(cleared)
     await withTimeout(cleared, IO_CALL_TIMEOUT_MS, 'clearStorageData')
@@ -1072,7 +1075,10 @@ async function wipeClaudePartition(partition: string, profileId: string, unbar: 
 async function clearPartitionStorage(store: PartitionStore, unbar: ClearingShare): Promise<void> {
   // BOUNDED, like every other IO in this module: a `clearStorageData` that
   // never settles would otherwise leave the sign-out and account-delete IPC
-  // calls unresolved forever.
+  // calls unresolved forever. A save of this store under way stops first
+  // (browser-store/rewrite-yield.ts), so nothing comes back after the clear.
+  const saving = yieldRewriteOf(store)
+  if (saving) await saving
   const cleared = Promise.resolve(store.clearStorageData())
   unbar.holdUntil(cleared)
   await withTimeout(cleared, IO_CALL_TIMEOUT_MS, 'clearStorageData')

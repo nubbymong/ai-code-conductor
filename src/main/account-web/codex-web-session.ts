@@ -51,6 +51,7 @@ import {
 import { bounded, closeInAppSignInWindow, createSignInWindowHandle, runServiceSignIn } from './in-app-sign-in'
 import type { CodexWebRecordsForSweep } from './codex-web-store'
 import { registerSignInFlight, signInInFlightElsewhere } from './sign-in-flight'
+import { yieldRewriteOf } from '../browser-store/rewrite-yield'
 
 export type { CodexWebSignInPhase, CodexWebSignInState } from '../../shared/account-web-session'
 
@@ -235,6 +236,9 @@ export async function runCodexWebSignIn(opts: { accountId: string; timeoutMs?: n
  */
 async function wipeCodexPartition(partition: string, accountId: string, unbar: ClearingShare): Promise<void> {
   const store = electronSession.fromPartition(partition)
+  // A save of this store under way stops first, so nothing comes back after.
+  const saving = yieldRewriteOf(store)
+  if (saving) await saving
   const cleared = Promise.resolve(store.clearStorageData())
   unbar.holdUntil(cleared)
   await bounded(cleared, 'clearStorageData')

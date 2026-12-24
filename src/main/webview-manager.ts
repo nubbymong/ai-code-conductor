@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import type { Session as ElectronSession } from 'electron'
 import { logInfo, logError } from './debug-logger'
+import { yieldRewriteOf } from './browser-store/rewrite-yield'
 import { IPC } from '../shared/ipc-channels'
 import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } from '../shared/browser-url'
 import { attachPaneView, detachPaneView } from './pane-slot'
@@ -458,6 +459,9 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
   const partition = `persist:webview-${sessionId}`
   try {
     const ses = session.fromPartition(partition)
+    // A save of this store under way stops first, so nothing comes back after.
+    const saving = yieldRewriteOf(ses)
+    if (saving) await saving
     // Storage first (cookies, localStorage, IndexedDB, service workers), then
     // the HTTP cache — a wipe that left the cache holds page content.
     await withClearTimeout(Promise.resolve(ses.clearStorageData()), 'clearStorageData')
