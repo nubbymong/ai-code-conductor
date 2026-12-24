@@ -1,7 +1,8 @@
 # ADR-061: The holder takes a session's tool events on a loopback port of its own, on the app's computer only
 
-- Status: Accepted (2.1.3-beta.43). The holder's half is built here; the app
-  asks for the port in a later change, and until then nothing opens one.
+- Status: Accepted (2.1.3-beta.43). The holder's half and the app's half are
+  built: the app asks for the port for a Claude Code session on its own
+  computer whose CLI would post there, and writes the command form otherwise.
 - Date: 2026-12-24
 - Related: ADR-030 (one session helper on every machine; this ADR amends its
   "no daemon, no port"), ADR-048 (hook events of a held session go through the
