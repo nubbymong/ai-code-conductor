@@ -287,6 +287,7 @@ describe('the log line says why a store was left', () => {
     ['a sign-in or an open page of that store', 'one before it starts', () => ({ busy: () => true })],
     ['a sign-in or an open page of that store', 'one during it', (s) => { let open = false; s.onWrite = () => { open = true }; return { busy: () => open } }],
     ['a clear or the app closing', 'a quit', () => ({ stopping: () => true })],
+    ['the engine did not answer', 'an engine error after the open', (s) => ({ open: async () => ({ ...s.page(), values: async () => { throw new Error('private-detail') } }) })],
     ['a value was not taken', 'a write refused', (s) => { s.refuse.add('one'); return {} }],
     ['the values read back differently', 'a value changed', (s) => { s.alter = (v) => ({ ...v, value: 'other' }); return {} }],
   ])('%s: %s', async (why, _case, setUp) => {
@@ -313,6 +314,15 @@ describe('the log line says why a store was left', () => {
     const w = world(stores, { stopping: () => quitting })
     await run(w.deps)
     expect(w.lines).toEqual([line(1, 5, ' (a value was not taken: 2; a clear or the app closing: 2)')])
+  })
+
+  it('counts every store a quit never reached, not one for all of them', async () => {
+    const stores = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, new FakeStore([value({ name: 'one' })])]))
+    let quitting = false
+    stores.a.onWrite = () => { quitting = true }
+    const w = world(stores, { stopping: () => quitting })
+    await run(w.deps)
+    expect(w.lines).toEqual([line(0, 3, ' (a clear or the app closing: 3)')])
   })
 
   it('and says nothing more when every store was saved', async () => {

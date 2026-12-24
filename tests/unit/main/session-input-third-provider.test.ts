@@ -212,6 +212,15 @@ describe('a provider with a rule for a door gets its own, at each of the four do
     expect(notices).toEqual([])
   })
 
+  // What was written may be at the session, so the answer says so and the window offers no second send.
+  it('the Ask door with no ask member: a refusal after the text was written is answered with typed', async () => {
+    delete h.third!.ask
+    h.third!.prompt = async () => ({ outcome: 'not-sent', reason: 'not-drawn', typed: true })
+    const id = fresh()
+    startRun(id)
+    expect(await input.handOffAskQuestion(win, id, 'how do I add an account?')).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+  })
+
   it('the Ask door: its ask member, with the door\'s wait, and its "removed" count told to the dock', async () => {
     const id = fresh()
     startRun(id)

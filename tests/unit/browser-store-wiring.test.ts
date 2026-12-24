@@ -189,6 +189,14 @@ describe('the save of the stores, in the app', () => {
     expect(record()).toEqual({ version: 1, done: [], complete: false })
   })
 
+  // The close of a page refers to its view too, so no clean-up of memory in a test can tell `add` missing from `add` there.
+  // The build drops a view that only `webContents` is read from, so the pin is on the words that hold it.
+  it('puts each view it makes into the held set, and takes it out at the close', () => {
+    const wiring = readFileSync(resolve(__dirname, '../../src/main/browser-store/wiring.ts'), 'utf8')
+    expect(wiring).toContain('held.add(view)')
+    expect(wiring).toContain('held.delete(view)')
+  })
+
   it('saves the stores on Linux under a key store of its own', async () => {
     runOn('linux')
     state.tag = 'v11'
