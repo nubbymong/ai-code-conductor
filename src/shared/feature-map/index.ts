@@ -10,6 +10,7 @@ import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
 import { SETTINGS_FEATURES } from './settings'
+import { SIDEBAR_FEATURES } from './sidebar'
 import { STRIP_FEATURES } from './strip'
 import { TAB_STRIP_FEATURES } from './tab-strip'
 import { TERMINAL_FEATURES } from './terminal'
@@ -27,6 +28,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[7], features: SERVICES_FEATURES },
   { ...LAYERS[8], features: APP_FEATURES },
   { ...LAYERS[9], features: BROWSER_FEATURES },
+  { ...LAYERS[10], features: SIDEBAR_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,

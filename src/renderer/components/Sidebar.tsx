@@ -71,7 +71,8 @@ import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
 import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
-import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
+import { matchesName, type SearchItem } from './sidebar/listSearch'
+import { ListEdges } from './sidebar/ListEdges'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { findAskSession } from '../lib/askConductor'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -893,10 +894,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // moves (it used to filter Saved's rows out).
   const theme = useResolvedTheme()
   const hostMachines = useHostAccountsStore((s) => s.machines)
-  const listOverflowing = useListOverflow(
-    () => (panelTab === 'saved' ? savedListRef.current : runningListRef.current),
-    `${panelTab}:${collapsed ? 1 : 0}`,
-  )
+  // Told by the list that shows (ListEdges), which reads it for its chevrons.
+  const [listOverflowing, setListOverflowing] = useState(false)
   const searchOn = !collapsed && (listOverflowing || searchQuery !== '')
   const dimmed = (name: string): boolean => !!searchQuery && !matchesName(name, searchQuery)
   /** Where an entry or a session runs, as its card says it: "Local", or the
@@ -1635,6 +1634,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       {panelTab === 'saved' && (
       <div id="saved-tabpanel" role="tabpanel" aria-labelledby="panel-tab-saved" className="views flex flex-col flex-1 min-h-0" data-swapping={viewSwapping ? '' : undefined} data-testid="saved-tab">
         {/* The scrolling launcher list — sections, groups, loose configs. */}
+        <div className="ledges flex-1">
         <div ref={savedListRef} className="slist slist--saved flex-1 min-h-0 overflow-y-auto px-2 pb-2" data-testid="saved-list">
         {configs.length === 0 && !showNewSectionInput && (
           <div className="text-xs text-overlay0 text-center py-4">
@@ -1776,6 +1776,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             drop target. */}
         {(!showUngroupedConfigsHeader || !ungroupedConfigsCollapsed) && unsectionedUngroupedConfigs.map(renderConfigRow)}
       </div>
+        <ListEdges listRef={savedListRef} onOverflow={setListOverflowing} />
+        </div>
       </div>
       )}{/* end Saved tab */}
 
@@ -1931,6 +1933,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       </div>
       )}
 
+      <div className="ledges flex-1">
       <div
         ref={runningListRef}
         className="slist flex-1 min-h-0 overflow-y-auto px-2 space-y-0.5 pb-2"
@@ -2135,6 +2138,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         ) : (
           unsectionedUngroupedSessions.map(renderSessionRow)
         )}
+      </div>
+        <ListEdges listRef={runningListRef} onOverflow={setListOverflowing} />
       </div>
 
       {/* SSH Persistent (Phase 3), named Left running (2.1.3-beta.42), docked at the BOTTOM of

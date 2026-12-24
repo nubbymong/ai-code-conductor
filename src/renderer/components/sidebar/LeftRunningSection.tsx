@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { DetachedRemote } from '../../../shared/types'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
 import { listenForReach, useReachStore } from '../../stores/reachStore'
@@ -20,6 +20,7 @@ import { machineShownName } from '../../../shared/container-rows'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { resolveRemoteResumableCollapsed } from './sessionsPanelState'
 import { GroupTwisty } from './GroupHead'
+import { ListEdges } from './ListEdges'
 import { HarnessPill, harnessName, rgbChannels } from './Badges'
 import { DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, useDialogEscape } from '../ui/Dialog'
 import { PagePortal } from '../ui/PagePortal'
@@ -164,6 +165,8 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
 
   const [modal, setModal] = useState<CardModal | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
+  // The cards draw no bar: their edges say there is more (ListEdges).
+  const cardsRef = useRef<HTMLDivElement>(null)
 
   // Newest first, by when each was left (the registry's own array order is append-on-detach, oldest first). A state never moves a card.
   const visible = useMemo(
@@ -328,7 +331,8 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
       </div>
 
       {!collapsed && (
-        <div className="lr-cards" data-testid="left-running-cards">
+        <div className="ledges">
+        <div ref={cardsRef} className="lr-cards" data-testid="left-running-cards">
           {visible.map((entry) => {
             const pairing = pairDetachedEntry(entry, configs)
             const config = pairing.kind === 'paired' ? pairing.config : undefined
@@ -420,6 +424,8 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
               </button>
             )
           })}
+        </div>
+        <ListEdges listRef={cardsRef} />
         </div>
       )}
 
