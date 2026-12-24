@@ -141,3 +141,12 @@ describe('what the old version said before the update, what the new one says aft
     expect(judge([c('a', ['p11 probe say-before-1', 'p11 probe back-1']), c('b', ['p11 probe say-before-1'])])).toEqual(['R5b: the first message of Codex rest is in 2 conversations'])
   })
 })
+
+describe('the turn held at the model over the update', () => {
+  it('is proven only when the old app\'s end let it go and Codex had not given it up', () => {
+    expect(J.heldTurnFaults({ at: 90, by: 'the old app ended' }, false)).toEqual([])
+    expect(J.heldTurnFaults({ at: 90, by: 'the timer' }, false)).toEqual(['R10: not proven, the turn ended before the old app did (the timer let it go at 90 s)'])
+    expect(J.heldTurnFaults(null, false)).toEqual(['R10: not proven, the held turn was never let go'])
+    expect(J.heldTurnFaults({ at: 90, by: 'the old app ended' }, true)).toEqual(['R10: not proven, Codex gave the held turn up by itself before the model answered'])
+  })
+})

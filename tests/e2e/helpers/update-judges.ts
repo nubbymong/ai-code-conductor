@@ -114,3 +114,9 @@ export function backFaults(label: string, conversations: ReadonlyArray<{ id: str
   const sent = holding[0].said.filter((s) => s.includes(back)).length
   return sent === 1 ? [] : [`R5b: the message sent to ${label} after the update is in its earlier conversation ${sent} times`]
 }
+
+export interface Release { at: number; by: string }
+
+export function heldTurnFaults(_released: Release | null, _gaveUp: boolean): string[] {
+  return []
+}
