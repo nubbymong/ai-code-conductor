@@ -1179,11 +1179,12 @@ fn the_inbox_limits_match_the_constants() {
     assert_eq!(serve::INBOX_CAP, inbox::CAP);
     // A holder offers it on every system, last until `health` came after it
     // (helper 0.3.0, the holder's own report), and `usage` after that
-    // (helper 0.4.0, the usage read), then `limits` and `hook-http`.
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 5], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::HEALTH_CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::USAGE_CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::LIMITS_CAP);
+    // (helper 0.4.0, the usage read), then `limits`, `hook-http` and
+    // `conversation`.
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 6], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 5], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::LIMITS_CAP);
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1327,7 +1328,7 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(text(u, "read"), aicc_helper::usage::READ);
     assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
     assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::USAGE_CAP);
     assert_eq!(serve::LIMITS_CAP, aicc_helper::limits::CAP);
     assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
     assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);
