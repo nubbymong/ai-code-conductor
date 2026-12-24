@@ -138,11 +138,13 @@ export function ListEdges({ listRef, onOverflow }: {
 
   return (
     <>
+      {edges.above && <span className="ledge-fade" data-edge="above" data-testid="list-fade-up" aria-hidden="true" />}
       {edges.above && (
         <button type="button" tabIndex={-1} className="ledge" data-edge="above" data-testid="list-edge-up" aria-label="Scroll up" style={style} {...handlers('above')}>
           <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 7.5 6 4.5 9 7.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       )}
+      {edges.below && <span className="ledge-fade" data-edge="below" data-testid="list-fade-down" aria-hidden="true" />}
       {edges.below && (
         <button type="button" tabIndex={-1} className="ledge" data-edge="below" data-testid="list-edge-down" aria-label="Scroll down" style={style} {...handlers('below')}>
           <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>

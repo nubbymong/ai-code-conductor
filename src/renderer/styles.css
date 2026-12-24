@@ -896,6 +896,11 @@ input[type="range"] {
 .ledge[data-edge="above"] { top: 2px; }
 .ledge[data-edge="below"] { bottom: 2px; }
 .ledge svg { display: block; width: 12px; height: 12px; }
+/* Under a chevron, over the list's own edge: a still fade from the sidebar's background to nothing, so a row half under the
+   button reads as more to come. It takes no pointer events. */
+.ledge-fade { position: absolute; left: 0; right: 0; z-index: 1; height: 28px; pointer-events: none; }
+.ledge-fade[data-edge="above"] { top: 0; background: linear-gradient(to bottom, var(--surface-panel), transparent); }
+.ledge-fade[data-edge="below"] { bottom: 0; background: linear-gradient(to top, var(--surface-panel), transparent); }
 .tab {
   --sc: 154 140 240;
   --lamp: 0; --a-on: .2; --l-off: .7;
