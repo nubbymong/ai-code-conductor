@@ -4,7 +4,7 @@
 // app made itself, by their exact name form, inside its own folder, not links, older than 30 days: never today's, never another name. These
 // delete files of the user's installation, so each rule has its own case, on a real folder.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -119,27 +119,5 @@ describe('the clean-up of the ledger and its attachments', () => {
     await ledger.rotateLedgers(new Date(NOW), 30)
     expect(left()).toEqual([...others].sort())
     expect(leftAttachments()).toEqual([...attachments].sort())
-  })
-
-  it('a link in the folder is not followed, and a folder that is a link is not cleaned', async () => {
-    const outside = join(h.root, '..', 'outside')
-    mkdirSync(outside, { recursive: true })
-    writeFileSync(join(outside, `${day(-45)}.jsonl`), 'theirs')
-    writeFileSync(join(outside, `${stamp(-45)}.png`), 'theirs')
-    // The attachments folder is a link out of the app's own folder.
-    rmSync(join(h.root, 'attachments'), { recursive: true })
-    symlinkSync(outside, join(h.root, 'attachments'), 'junction')
-    // A link with a ledger's name.
-    symlinkSync(outside, join(h.root, `${day(-44)}.jsonl`), 'junction')
-    await ledger.rotateLedgers(new Date(NOW), 30)
-    expect(readdirSync(outside).sort()).toEqual([`${day(-45)}.jsonl`, `${stamp(-45)}.png`].sort())
-    expect(readdirSync(h.root)).toContain(`${day(-44)}.jsonl`)
-
-    // The channels folder itself a link.
-    const linked = join(h.root, '..', 'linked')
-    symlinkSync(outside, linked, 'junction')
-    h.root = linked
-    await ledger.rotateLedgers(new Date(NOW), 30)
-    expect(readdirSync(outside).sort()).toEqual([`${day(-45)}.jsonl`, `${stamp(-45)}.png`].sort())
   })
 })

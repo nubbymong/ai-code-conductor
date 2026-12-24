@@ -43,7 +43,7 @@ export function latePane<P extends object>(what: string, load: () => Promise<{ d
       <div className="flex-1 flex flex-col items-center justify-center gap-3 min-h-0 text-sm text-overlay1" style={{ background: 'var(--surface-stage)' }} data-testid="pane-load-failed">
         <span>{retried ? `${what} still could not be loaded. Restart the app to try again.` : `${what} could not be loaded.`}</span>
         {!retried && (
-          <button type="button" onClick={retry} className="px-3 h-7 text-xs rounded border bg-surface0/60 border-surface1/80 hover:bg-surface1 text-text">Retry</button>
+          <button type="button" data-testid="pane-load-retry" onClick={retry} className="px-3 h-7 text-xs rounded border bg-surface0/60 border-surface1/80 hover:bg-surface1 text-text">Retry</button>
         )}
       </div>
     )

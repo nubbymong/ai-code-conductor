@@ -1021,31 +1021,31 @@ export function recordManagedLaunchPreflight(
   }
 }
 
-/** The checks the app repeats by itself, by launch id: the sign-in check runs
+/** The check the app repeats by itself, by its launch id: the sign-in check runs
  *  again and again for one account and says the same thing each time. */
-const REPEATED_CHECKS: ReadonlySet<string> = new Set(['auth-status'])
-/** What each repeated check last wrote this run, by account and check. */
-const writtenByCheck = new Map<string, string>()
+const REPEATED_CHECK = 'auth-status'
+/** What the repeated check last wrote this run, by account. */
+const saidByAccount = new Map<string, string>()
 
-/** A repeated check's lines are written for an account's first check of a run
- *  and when they change; anything else, every time. */
+/** The repeated check's lines are written for an account's first check of a run
+ *  and when what they say changes; anything else, every time. */
 function logPreflight(sessionId: string, profileId: string, kind: ManagedLaunchKind, preflight: ManagedLaunchPreflight): void {
-  const lines = preflight.findings.map((f) => ({
-    info: f.severity === 'info',
-    text: `[managed-launch] session ${sessionId}: ${f.id} -- ${f.title}: ${f.detail}${f.action ? ` -> ${f.action}` : ''}`,
-  }))
+  if (kind === 'probe' && sessionId === REPEATED_CHECK) {
+    // Exactly what the lines below are made of.
+    const said = JSON.stringify([
+      preflight.findings.map((f) => [f.severity, f.id, f.title, f.detail, f.action]),
+      preflight.findings.length === 0 ? preflight.compatibility.found : null,
+    ])
+    if (saidByAccount.get(profileId) === said) return
+    saidByAccount.set(profileId, said)
+  }
+  for (const f of preflight.findings) {
+    const line = `[managed-launch] session ${sessionId}: ${f.id} -- ${f.title}: ${f.detail}${f.action ? ` -> ${f.action}` : ''}`
+    if (f.severity === 'info') logInfo(line)
+    else logWarn(line)
+  }
   if (preflight.findings.length === 0) {
-    lines.push({ info: true, text: `[managed-launch] session ${sessionId}: preflight clean (Claude Code ${preflight.compatibility.found ?? 'unknown'}) -- a record of what the launch did, not a claim of isolation` })
-  }
-  if (kind === 'probe' && REPEATED_CHECKS.has(sessionId)) {
-    const check = `${profileId}\n${sessionId}`
-    const said = lines.map((l) => l.text).join('\n')
-    if (writtenByCheck.get(check) === said) return
-    writtenByCheck.set(check, said)
-  }
-  for (const l of lines) {
-    if (l.info) logInfo(l.text)
-    else logWarn(l.text)
+    logInfo(`[managed-launch] session ${sessionId}: preflight clean (Claude Code ${preflight.compatibility.found ?? 'unknown'}) -- a record of what the launch did, not a claim of isolation`)
   }
 }
 
@@ -1087,5 +1087,5 @@ export function _resetManagedLaunchReportsForTest(): void {
   reports.length = 0
   probeReports.length = 0
   nextSeq = 0
-  writtenByCheck.clear()
+  saidByAccount.clear()
 }
