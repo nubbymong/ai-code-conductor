@@ -132,6 +132,13 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
   // continue-on-error is a key of the step, never text of its command: a
   // red or retried Playwright run, or the step that fails the job on one,
   // with that key set leaves the job green.
+  it('2.1.3-beta.43: the start measure reads the build under test alone: no earlier commit is fetched or built', () => {
+    const run = step('Measure the start and the first open of the canvas')
+    expect(Object.keys(run.env ?? {}).sort()).toEqual(['PLAYWRIGHT_JSON_OUTPUT_NAME', 'START_MEASURE_OUT', 'START_RESULTS'])
+    expect(job.steps.filter((s) => /git (fetch|worktree)|electron-vite build/.test(String(s.run ?? '')))).toEqual([])
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(String(run.name)))
+  })
+
   it('has no step that continues on error, so a red check or a red no-retry check fails the job', () => {
     for (const s of job.steps) expect(s['continue-on-error'], String(s.name ?? s.uses)).toBeUndefined()
   })
