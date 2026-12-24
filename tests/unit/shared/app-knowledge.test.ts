@@ -1462,8 +1462,8 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
   it('the remote attention tip names the machines it covers and how the signal comes', () => {
     const b = tip('tip.remote-attention').body
     // 2.1.3-beta.39: one way for every machine, the session helper; a tab still under tmux is the one that has no signal.
-    expect(b).toContain('A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.')
-    expect(b).toContain('The signal comes through the session helper on the machine, so there is nothing to set up there. (A tab that says **Under tmux** has none until you end it and start it again.)')
+    expect(b).toContain('A session on another machine lights its tab when it waits for you, on a Linux machine, a Mac or a Windows machine, as a local one does.')
+    expect(b).toContain('It follows the HTTP Hooks Gateway switch in Settings, Hooks. A tab that says **Under tmux** has no light until you end it and start it again.')
     expect(b).not.toContain('the usual SSH path')
     expect(b).not.toMatch(/over the session's own terminal|Windows hosts are not covered yet/)
   })
@@ -2346,7 +2346,6 @@ describe('the 2.1.3-beta.6 sweep', () => {
     // 2.1.3-beta.43 (#850): the overlay is one card for each machine; its session helper is one of its blocks.
     expect(tip('tip.services-panel')).toContain('**one card for each machine**, This computer first, with everything that runs there')
     expect(tip('tip.services-panel')).not.toContain('holder')
-    expect(tip('tip.machines-page')).toContain('Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows')
   })
 
   it('the Settings and Combined Mode cards name the setting', () => {
@@ -2438,7 +2437,6 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(t.variants.primary.body).toContain('On a Mac or Linux it is ended after a crash and its tab resumes the conversation.')
     expect(t.provider).toBeUndefined()
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
-    expect(tipOf('tip.machines-page').variants.primary.body).toContain(`**${AGENT_SWITCH}**`)
   })
 
   it('the Settings and Machines cards name the new switch; Combined Mode points to it without naming a provider', () => {
@@ -3130,7 +3128,6 @@ describe('the 2.1.3-beta.15 sweep', () => {
     expect(quit).toContain('by typing that assistant\'s exit keys into it (Escape, Ctrl-C and /exit for Claude Code; Escape, Ctrl-C and a second Ctrl-C a moment later for Codex)')
     expect(quit).not.toContain('by typing Escape, Ctrl-C and /exit into it')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.terminal-only-ssh')!.variants.primary
-    expect(tip.body).toContain('The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself.')
     expect(tip.body).not.toContain('Escape, Ctrl-C and /exit')
   })
 
@@ -3561,12 +3558,12 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     // 2.1.3-beta.38 release sweep: remote sessions are no longer a Windows
     // preview behind a setting, so the line names neither.
     expect(whatsNew).toContain('Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).')
-    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A Codex review from a Linux x86-64 tab runs there')
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A review from a Linux x86-64 tab runs there')
   })
 
   it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {
     const ids = TIPS_LIBRARY.map((x) => x.id)
-    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine']) expect(ids, id).toContain(id)
+    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine']) expect(ids, id).toContain(id)
     const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-picture-ctrl-v')!.variants.primary.body
     expect(ctrl).toContain('With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture')
     expect(ctrl).toContain('With text on the clipboard, **Ctrl+V** pastes the text, as before.')
@@ -3576,7 +3573,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const texts = [
       body('draw'), body('shortcuts'), body('machines'), body('code-review'), body('codex'), body('remote-sessions'),
       ...NEW_ISSUES.map((s) => issue(s) ?? ''),
-      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.codex-claude-review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
+      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
     ]
     for (const text of texts) {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)

@@ -164,7 +164,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
   it('no tip signs an account in from a machine\'s card, and no hint points at a card for what is in its bar', () => {
     expect(tips).not.toMatch(/on its card, press \*\*Sign in\*\*/)
     const signIn = TIPS_LIBRARY.filter((t) => flat(JSON.stringify(t.variants)).includes('choose **Sign in on** the machine in its **Machines** row\'s menu'))
-    expect(signIn.length).toBeGreaterThanOrEqual(2)
+    expect(signIn.length).toBeGreaterThanOrEqual(1)
     const hints = TIPS_LIBRARY.flatMap((t) => Object.values(t.variants).map((v) => v?.focusHint ?? ''))
     for (const h of hints) expect(h).not.toMatch(/machine's card, (Check|Accounts)/)
     expect(hints).toContain('The Accounts page -- an account\'s details, Machines')
@@ -190,7 +190,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     // hold has End too, asked once.
     expect(knowledge).toContain('A tab the helper does not hold has Go to tab and End, which asks once.')
     expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
-    expect(tipText('tip.machines-page')).toContain(`the terminals and sessions on this computer (each open tab, and what the helper holds that no tab shows), each with the account it runs on, or **Terminal** or **Partner terminal** for a terminal on none`)
+    expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
     const machines = card('machines')
     expect(machines).not.toContain('Each held terminal or session on one row')
     expect(machines).toContain('Each terminal or session on this computer on one row, under **Running** in This computer\'s bar, each open tab and what the helper holds that no tab shows: its name,')
@@ -208,13 +208,6 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     const readme = read('README.md')
     expect(readme).not.toContain('naming the account it runs on, with Go to tab')
     expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
-  })
-
-  it('the tip says a row\'s menu offers each action where it applies: a tab the helper does not hold has Go to tab and End', () => {
-    // MachinesPage.tsx gives a tab row the helper does not hold Go to tab and End (2.1.3-beta.33); an agent session has no Re-attach.
-    const tip = tipText('tip.machines-page')
-    expect(tip).not.toContain('**End**, which asks first.')
-    expect(tip).toContain('A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** and **End**), and **End** asks first.')
   })
 
   it('the screenshots folder holds what earlier versions kept, in every system\'s words', () => {

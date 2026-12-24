@@ -28,17 +28,14 @@ const { useTipsStore, countUnseenTips } = await import('../../../src/renderer/st
 const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer/tips-library')
 
 const CLAUDE_ONLY = [
-  'tip.effort-level', 'tip.ssh-config', 'tip.ssh-account-tools', 'tip.artifacts-button',
-  'tip.transparency.statusline-injection', 'tip.dynamic-workflows', 'tip.ssh-persistence', 'tip.remote-resumable',
-  'tip.container-runtime', 'tip.multi-account',
-  // 2.1.1-beta.3: Claude Code found through the PowerShell profile; SSH (Claude only) attention.
-  'tip.claude-powershell-profile', 'tip.remote-attention',
+  'tip.effort-level', 'tip.ssh-account-tools', 'tip.artifacts-button',
+  'tip.transparency.statusline-injection', 'tip.dynamic-workflows', 'tip.multi-account',
+  // 2.1.1-beta.3: Claude Code found through the PowerShell profile.
+  'tip.claude-powershell-profile',
   // Since 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine,
   // and Switch Account works on a Codex session through the helper, so
   // tip.remote-account-sign-in and tip.switch-account-helper-tab are about
   // both and carry no mark.
-  // 2.1.3-beta.21: a Codex review asked for from a Claude Code helper tab runs on its machine.
-  'tip.review-on-machine',
   // Channels are Claude Code's own.
   'tip.claude-channels',
   // 2.1.3-beta.31: the options a Claude Code
@@ -57,8 +54,6 @@ const CLAUDE_ONLY = [
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',
   'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox', 'tip.hello-codex-replay',
-  // 2.1.3-beta.25 plan phase 4: a Claude review asked for from a Codex session through the helper runs on its machine.
-  'tip.codex-claude-review-on-machine',
   // 2.1.3-beta.25: a Codex session on a Linux machine through the helper.
   'tip.codex-on-machine',
   'tip.codex-own-settings',

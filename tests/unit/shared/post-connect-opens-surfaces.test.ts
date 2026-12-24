@@ -6,14 +6,12 @@
 //     plain shell to fall back to, as there is after a step); Restart tries again;
 //   - on a machine whose login shell is fish, csh or tcsh, a shell of the closed table is refused the same way as any other (those shells
 //     read the command as their own text and have no wrapper that gives the CLI to the shell it opens); any other login shell runs it.
-// The change entry is not pinned here: it says the same in its own words (changelog.ts, guarded by CI). The tips library has one entry on
-// this, tip.terminal-only-ssh (src/renderer/tips-library.ts): it carries the first sentence only, in its own words ("ends the tab with its
-// status"), and the first describe pins that.
+// The change entry is not pinned here: it says the same in its own words (changelog.ts, guarded by CI). The tips no longer carry it from
+// 2.1.3-beta.43: a tip is at most three sentences and says one thing, and this is the guide's to say.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
-import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 
 /** Whitespace as one space, and the markdown marks out. */
@@ -44,12 +42,6 @@ describe('a command that opens a shell: a failed or stopped command ends the tab
   it('the Feature Guide says it', () => {
     expect(featureGuide, 'the Feature Guide section on remote sessions').toBeDefined()
     expect(featureGuide).toContain(ENDS)
-  })
-
-  it('the tip on a Terminal only tab\'s After connecting command says it, in its own words', () => {
-    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.terminal-only-ssh')
-    expect(tip, 'tip.terminal-only-ssh').toBeDefined()
-    expect(flat(tip!.variants.primary.body)).toContain('ends the tab with its status')
   })
 })
 

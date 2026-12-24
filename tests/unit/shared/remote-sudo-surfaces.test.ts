@@ -93,13 +93,12 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
     expect(ALL_KNOWLEDGE).not.toContain(EM_DASH)
   })
 
-  it('the tip: a container config goes through the helper on a Linux machine, a Mac or a Windows machine; a sudo not by name goes through the helper all the same', () => {
+  it('the tip: a container config is left out, and any other sudo asks in the terminal', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!
     const body = flat(tip.variants.primary.body)
-    expect(body).toContain('A container on a Windows machine has no sudo: its engine runs as the account runs it, and a Windows container says **Not supported**.')
     expect(body).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
-    expect(body).toContain('A config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) goes through the helper all the same, and that sudo asks in the terminal: the tab says **Sudo asks in terminal**.')
-    expect(body).toContain('When the container\'s shell ends, the tab ends.')
+    expect(body).toContain('except in a container config')
+    expect(body).toContain('any other sudo asks in the terminal')
     expect(body).not.toContain('a line says you are back on the machine')
     expect(body).not.toContain('A Claude Code config in a container keeps the usual SSH path')
     expect(body).not.toContain(EM_DASH)

@@ -237,11 +237,9 @@ describe('the surface sweep for the Machines page', () => {
     expect(tip.excludes).toEqual(['machines.machines-page'])
     expect(tip.variants.postUse).toBeUndefined()
     expect(tip.variants.primary.shortText.length).toBeLessThan(60)
+    // 2.1.3-beta.43 (the tips): three sentences; the states and the switches are said on the page and in the guide.
     const body = tip.variants.primary.body
-    expect(body).toContain('off by default')
-    expect(body).toContain('Settings, General, Plain terminals through the session helper')
-    // Every state the page can show, and every time it reads.
-    for (const word of ['off, not installed, starting, ready or failed', 'when you open it', 'when you switch back to its tab', 'press **Refresh**', 'after each action']) expect(body).toContain(word)
+    expect(body).toContain('Open **Machines** from the sidebar')
     expect(`${tip.variants.primary.title} ${body}`).not.toMatch(/—/)
   })
 
@@ -343,7 +341,6 @@ describe('the surface sweep for the Machines page', () => {
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(tip('tip.remote-account-sign-in')).toContain('open the account, then choose **Sign in on** the machine')
-    expect(tip('tip.machines-page')).toContain('first whether a tab shows it, **In a tab** or **No tab**. **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind.')
     expect(tip('tip.machines-page')).not.toContain('**Attached** or **Detached**')
     const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
     expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**; **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind')

@@ -284,19 +284,15 @@ describe('the Runtime tip', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.container-runtime')!
     const body = flat(tip.variants.primary.body)
     expect(body).not.toContain('The app composes and runs the command.')
-    expect(body).toContain('the session helper is placed in the container')
-    // The command: a config with one beside a container runs it on the machine first (CPC39); it does not run in the container's shell.
-    expect(body).toContain('runs it on the machine first, as a step of its own, and the container opens only when the command ends with exit status 0')
+    // 2.1.3-beta.43 (the tips): a tip says what to do, not how the app is built; the guide and the route points say the rest.
+    expect(body).toContain('set the **Runs on** row, under the Machine, to Container')
     expect(body).not.toContain('keeps the usual SSH path for now')
     expect(body).not.toContain('runs in the container\'s login shell, before the program')
-    // PR 4: a Windows machine is named with the Linux machine and the Mac.
-    expect(body).toContain('On a Linux machine, a Mac or a Windows machine, the session helper is placed in the container for the session')
   })
 
   it('the sudo and containers tip: a Windows machine goes through the helper, has no sudo, and refuses a Windows container', () => {
     const body = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!.variants.primary.body)
-    expect(body).toContain('goes through the helper too, on a Linux machine, a Mac or a Windows machine:')
-    expect(body).toContain('A container on a Windows machine has no sudo: its engine runs as the account runs it, and a Windows container says **Not supported**.')
+    expect(body).toContain('except in a container config')
     expect(body).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
   })
 })
@@ -307,7 +303,6 @@ describe('the review of PR 4: the sudo and containers tip, the saved password, a
     const body = flat(TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!.variants.primary.body)
     expect(body).not.toContain('your command runs first in the container\'s shell')
     expect(body).not.toMatch(/command runs[^.]*in the container/)
-    expect(body).toContain('runs it on the machine first, as a step of its own; the container opens only when it ends with exit status 0, and a failed command says **Command failed**, with **Retry**. A sudo in that command asks in the terminal.')
     expect(body).not.toContain('keeps the usual SSH path for now')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('runs that command on the machine first')
   })

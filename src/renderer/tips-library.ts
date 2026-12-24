@@ -382,18 +382,17 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 55,
-    provider: 'claude',
     excludes: ['sessions.session-type'],
     variants: {
       primary: {
-        shortText: 'Run Claude on a remote machine over SSH',
-        title: 'SSH Sessions',
-        body: 'Add the machine once, on the **Machines** page: its address, user and port, with a key or a saved password. Then, in **New config**, pick it in the **Machine** row and type the **Folder** there. Claude Code or Codex runs on that machine, with full file access, and your terminal stays here.\n\nThe **session helper** on the machine starts the session, so nothing is typed into its shell. A tab that cannot start says why, with the one action that mends it.\n\nPasswords are kept in your system\'s credential store and never shown.',
+        shortText: 'Run a session on another machine',
+        title: 'Work on another machine',
+        body: 'Add the machine once on the **Machines** page, then pick it in the Machine row of a new config and type the folder there. Claude Code or Codex then runs on that machine while you work from here.',
       },
       postUse: {
-        shortText: 'A remote session shows its account and usage too',
-        title: 'What a Remote Session Reports Back',
-        body: 'A remote session is not a second-class one. It reports its status back to the app, so it fills in the same places a local session does: the **account line** on the session card, the **account pill** in the header, and its own bars in the **multi-account strip** along the bottom -- 5-hour, weekly and the per-model ones. All of it is there the moment the session connects, not after a restart, and the header names the connection with a single **SSH** or **SSH-Persistent** pill carrying the host address.\n\nTo run it as another account, sign that account in on the machine (the **Accounts** page, the account\'s **Machines** row), then use **Switch Account** on the tab.\n\nAll of this comes through the **session helper** on the machine. If a remote status line is the only one missing, press **Check** for its machine on the **Machines** page, then **Restart** the tab.',
+        shortText: 'A remote session shows its account too',
+        title: 'What a remote session shows',
+        body: 'A session on another machine shows its account and limits on its status line, as a local one does. If only the status line is missing, press **Check** for the machine on the Machines page, then Restart the tab.',
       },
     },
   },
@@ -407,10 +406,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.session-type'],
     variants: {
       primary: {
-        shortText: 'A remote session gets your local account\'s tools',
-        title: 'Account Tools on a Remote Session',
-        body: 'A session running on another machine over SSH can still reach the account tools that live **here** on yours. When the remote is signed in as one of the accounts you also use locally, the session header grows the same **claude.ai** and **Claude Code** pills a local session has -- each with a refresh -- and its **right-click menu** grows **Open artifacts** and the sign-in items.\n\nThey work because those checks and actions run on your own machine for that account identity, not on the remote. So the tools appear only when the remote account matches a local one; with no match the header just names the account, as before.\n\nTo move the session itself to another account, use **Switch Account** in the same right-click menu: it lists the accounts signed in on that machine.',
-        focusHint: 'A remote session\'s header pills, and its right-click menu in the sidebar',
+        shortText: "A remote session gets your account's tools",
+        title: 'Account tools on a remote session',
+        body: 'When a session on another machine is signed in as an account you also use here, its header has the **claude.ai** and Claude Code pills a local one has. Its right-click menu also has Switch account, which lists the accounts signed in on that machine.',
+        focusHint: "A remote session's header, and its right-click menu",
       },
     },
   },
@@ -1109,14 +1108,13 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 74,
-    provider: 'claude',
     requires: ['sessions.session-type'],
     variants: {
       primary: {
-        shortText: 'Keep a remote session alive when the link drops',
-        title: 'SSH Persistent Sessions',
-        body: 'You run sessions over SSH -- so you have met the failure: the laptop sleeps, the VPN blinks, and the work on the other end dies with the connection.\n\nWhere a config runs is the **Machine** you pick, and **Persistent**, in the config\'s **Session behaviour** group, is a switch, not a separate kind. Turn it on and the session helper on that machine keeps the session until you end it, so the link dropping no longer kills it -- reconnect and you are back where you were. (A machine whose logind ends your processes when you log out keeps none; its bar on the **Machines** page says so.)\n\nClosing a persistent session asks what you actually meant: **Leave running**, in which case it waits for you in the **Left running** section at the foot of the Running tab and on the Machines page, or **End session**.\n\nThe sidebar tells the three kinds of remote session apart wherever they appear: a blue **SSH** mark for one that ends with its tab, a green **SSH** mark with a chain link for a persistent one, and a teal container mark for a session running inside a container.',
-        focusHint: 'Edit config -- More, Session behaviour, Persistent (on a machine)',
+        shortText: 'Keep a remote session alive if the link drops',
+        title: 'Keep a session running on its machine',
+        body: 'Turn on **Persistent** under More, Session behaviour, in a config on another machine, and the session keeps running if your connection drops. When you close it, choose Leave running or End session. A machine that cannot keep it says so on the Machines page.',
+        focusHint: 'Edit config: More, Session behaviour, Persistent',
       },
     },
   },
@@ -1126,14 +1124,13 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 76,
-    provider: 'claude',
     requires: ['sessions.session-type'],
     variants: {
       primary: {
         shortText: 'Pick up a remote session you left running',
         title: 'Left running',
-        body: 'Close a persistent SSH session, choose **Leave running**, and it does not disappear on you: it parks in the **Left running** section docked at the foot of the **Running** tab.\n\nEach card is a session card with its name, the machine it is on and one status that reads **Ready**, **Checking**, **Unreachable**, **Needs Check** or **Ended** (point at it for how far the last try got, and **Address changed** when this computer\'s address towards the machine is not the one it had when the machine last answered; an **Unreachable** card says **Next try 4 min**). Click a **Ready** card (its button says **Open**) and you are back in the same Claude, in the same conversation, with the work it was doing; where the machine is not answering, a click tries it now, and on an **Ended** card (its button says **Continue**) it carries on the conversation in a new session.\n\n**Right-click** a card, or press **Shift+F10**, for its menu: **Open**, **Continue** or **Try now**, and **Remove**. That ends the session on the host as well as forgetting the card, so a machine is never left quietly holding a Claude you have finished with.\n\nLaunching the config from **Saved** always starts something new -- resuming only ever happens from this section. The small amber counter with a refresh arrow on a saved config is the hint: it counts sessions of that config the machine listed as there at its last look. And the cards outlive the app, so what you left running today is still listed tomorrow.',
-        focusHint: 'The Running tab -- the Left running section docked at the bottom',
+        body: 'Sessions you closed with Leave running wait in the **Left running** section at the foot of the Running tab, even after the app restarts. Click a card that reads Ready to return to it, or right-click it for Remove, which also ends that session.',
+        focusHint: 'The Running tab: Left running, at the bottom',
       },
     },
   },
@@ -1190,14 +1187,13 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 72,
-    provider: 'claude',
     requires: ['sessions.session-type'],
     variants: {
       primary: {
         shortText: 'Run a remote session inside a container',
-        title: 'Runs on: Run Claude in a Container',
-        body: 'A config on a machine has a **Runs on** row, under the Machine, that decides where the session lands once it has connected: **Host**, or **Container**.\n\nPick the container option and you fill in fields instead of maintaining a shell one-liner: the **Engine** (docker or podman), the **Name**, the **Mode**, **Exec into running** or **Start stopped**, an optional **Directory** inside the container, and **Needs sudo** if the engine needs it (that password goes to your OS credential store, like an SSH password). The app finds the container on its machine by name and starts it first if you picked **Start stopped**.\n\nOn a Linux machine, a Mac or a Windows machine, the session helper is placed in the container for the session and removed when the last session there ends, so nothing of the app stays in the container. The program (Claude Code or Codex) has to be installed in the container: the app installs nothing there. Claude runs *inside* the container, and ending the session ends that session\'s program in there -- another session sharing the container is left alone.\n\nAlready doing this with a hand-written command? The editor spots a docker-shaped one and offers a one-click **Convert**. It never rewrites it silently, and **After connecting** stays in **Startup**, under **More**: a config that runs in a container and has a command of its own there runs it on the machine first, as a step of its own, and the container opens only when the command ends with exit status 0.',
-        focusHint: 'Edit config -- Machine, then Runs on: Container (machines only)',
+        title: 'Run a session in a container',
+        body: "In a config on a machine, set the **Runs on** row, under the Machine, to Container and give the engine and the container's name. Claude Code or Codex has to be installed in the container. If you start it with a command today, the editor offers to Convert it.",
+        focusHint: 'Edit config: Machine, then Runs on',
       },
     },
   },
@@ -1246,12 +1242,12 @@ export const TIPS_LIBRARY: Tip[] = [
     provider: 'codex',
     variants: {
       primary: {
-        shortText: 'Run Codex on a Linux machine',
-        title: 'Codex on a Linux Machine',
-        body: 'A preview: add the Linux machine on the **Machines** page, install Codex there, and press **Check**. Sign a Codex account in there from the **Accounts** page: open the account, choose **Sign in on** the machine in its **Machines** row\'s menu, and approve the code in your browser. The sign-in stays on that machine.\n\nThen, in a saved config, pick the **Codex** tab, the **Machine** and the **Account** (or none, to use the machine\'s own Codex sign-in). Codex runs through the session helper, with its terminal, the Conductor\'s tools, its status line and account name, the Watchdog, and **Alt+V** and **Snap** for pictures.\n\nThe first session on each account there opens on Codex\'s own **Hooks need review** screen: choose **Trust all and continue**, or the attention mark and the status line stay off. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names.',
+        shortText: 'Run Codex on another machine',
+        title: 'Codex on another machine',
+        body: "As a preview, add the machine on the **Machines** page, install Codex there and press Check. Sign a Codex account in there from the Accounts page, then pick Codex and that machine in a config. The first time, choose Trust all and continue on Codex's Hooks need review screen, or its status line and attention mark stay off.",
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
-        focusHint: 'Machines -- a Linux machine\'s bar, Check; the Accounts page -- an account\'s details, Machines',
+        focusHint: 'Machines: Check. Accounts: a card, Machines',
       },
     },
   },
@@ -1315,35 +1311,15 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'agents',
     complexity: 'advanced',
     priority: 22,
-    provider: 'claude',
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'A Codex review from a Linux x86-64 tab runs there',
-        title: 'Code Review on the Machine',
-        body: 'In a Claude Code tab through the session helper on a Linux machine (a preview), ask for a **Codex review** and it runs **on that machine**: the app reads the change there and starts Codex there, so the review is of the copy you are working on, not one on this computer.\n\nCodex must be installed and signed in on the machine, and the review uses that machine\'s own sign-in, not one of your Codex accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine is not offered the review. The last line of the reply names the machine, the model and the effort.',
+        shortText: 'A review from a Linux x86-64 tab runs there',
+        title: 'Code review on the machine itself',
+        body: 'In a tab on a Linux x86-64 machine (a preview), ask for a **Codex review** from Claude Code, or a Claude review from Codex, and it runs on that machine. The other assistant has to be installed and signed in there. Press Check for the machine on the Machines page after you install it.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
-        focusHint: 'Machines -- a Linux machine\'s bar, Check',
-      },
-    },
-  },
-  {
-    // 2.1.3-beta.25 plan phase 4: the other way round.
-    id: 'tip.codex-claude-review-on-machine',
-    category: 'agents',
-    complexity: 'advanced',
-    priority: 22,
-    provider: 'codex',
-    platforms: ['win32'],
-    variants: {
-      primary: {
-        shortText: 'A Claude review from a Codex session on Linux runs there',
-        title: 'Claude Review on the Machine',
-        body: 'In a Codex session through the session helper on a Linux machine (a preview), ask for a **Claude review** and it runs **on that machine**: the app reads the change there and starts Claude Code there, read-only, so the review is of the copy you are working on, not one on this computer.\n\nClaude Code must be installed and signed in on the machine, and the review uses that machine\'s own Claude Code sign-in, not one of your Claude accounts. Press **Check** for the machine on the **Machines** page after you install it. Linux x86-64 machines only for now: an arm64 machine is not offered the review. The last line of the reply names the machine and the model.',
-        actionLabel: 'Open Machines',
-        actionTarget: 'machines',
-        focusHint: 'Machines -- a Linux machine\'s bar, Check',
+        focusHint: "Machines: a Linux machine's bar, Check",
       },
     },
   },
@@ -1551,12 +1527,11 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'simple',
     priority: 45,
-    provider: 'claude',
     variants: {
       primary: {
-        shortText: 'Remote sessions flash too',
-        title: 'Remote Attention',
-        body: 'A session on another machine lights the attention indicator when it is waiting on you, just like a local one: a Linux machine, a Mac or a Windows machine.\n\nThe signal comes through the session helper on the machine, so there is nothing to set up there. (A tab that says **Under tmux** has none until you end it and start it again.) It follows the **HTTP Hooks Gateway** switch in **Settings, Hooks**.',
+        shortText: 'Machine sessions flash when they need you',
+        title: 'A machine session that needs you',
+        body: 'A session on another machine lights its tab when it waits for you, on a Linux machine, a Mac or a Windows machine, as a local one does. It follows the HTTP Hooks Gateway switch in Settings, Hooks. A tab that says **Under tmux** has no light until you end it and start it again.',
       },
     },
   },
@@ -1799,9 +1774,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'A Terminal only tab runs its command first',
-        title: 'Terminal Only Over SSH',
-        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. It goes through the session helper on its machine, in the config\'s folder there (your home folder when that folder is not on the machine). Its **After connecting** command, if it has one, runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked, and you are at your shell when it ends (detach, say) or when you stop it with **Ctrl-C**. A **Claude Code** or **Codex** config\'s command goes the same way, as a step before the assistant: it runs first, in your home folder, and the assistant then starts in the session\'s folder with what the command exported. If it fails or you stop it, the tab says why and leaves you at your shell there instead (end a command that can fail for a harmless reason with **; true**). A command that ends in a shell of your own user on that machine (**nix develop**, **nix-shell**, **poetry shell**, **pipenv shell**, **scl enable**, a plain **bash**, **zsh** or **sh**) has the assistant start inside that shell; there, a command that fails or is stopped ends the tab with its status instead. A command that opens any other shell (**su**, **sudo -i**, **ssh**, a tmux attach), or a shell it can skip (after **||**, or after a test with **&&**), starts nothing, and the tab says **Opens a shell**, with **Edit config**. The **partner terminal** beside any SSH tab goes through it too, on the machine itself, and opens in the session\'s folder straight away.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
-        focusHint: 'Edit config -- More, Startup, After connecting (a Terminal only SSH config)',
+        title: 'Run a command first on a machine',
+        body: 'A **Terminal only** config on a machine runs its After connecting command first and leaves you at the shell when it ends. A Claude Code or Codex config runs it before the assistant starts, and the tab says why if it fails or you stop it with Ctrl+C. End a command that can fail for a harmless reason with `; true`.',
+        focusHint: 'Edit config: More, Startup, After connecting',
       },
     },
   },
@@ -1814,10 +1789,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 30,
     variants: {
       primary: {
-        shortText: 'Saved sudo passwords work through the session helper',
-        title: 'Sudo and Containers Through the Session Helper',
-        body: 'In a tab through the session helper (a preview), a sudo a config\'s **After connecting** command calls by that name is answered with the config\'s saved **Sudo password** through the helper: the app gives it once each time the tab starts, over the session\'s own connection, and it is never typed into the terminal or shown. A sudo that asks again (after a wrong saved password, say) asks in the terminal. With no saved sudo password, sudo asks in the terminal as before. On a Mac, a saved sudo password has not been tried yet.\n\nA config whose **Runs on** is **Container** goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app places the helper in the container and the program starts there (**Needs sudo** is answered with the same saved password, read by the machine\'s sudo and never passed into the container). A config with a command of its own in **After connecting** beside its Runs on runs it on the machine first, as a step of its own; the container opens only when it ends with exit status 0, and a failed command says **Command failed**, with **Retry**. A sudo in that command asks in the terminal. When the container\'s shell ends, the tab ends. A container that is not running says **Stopped**, with **Retry**. A container on a Windows machine has no sudo: its engine runs as the account runs it, and a Windows container says **Not supported**.\n\nA config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) goes through the helper all the same, and that sudo asks in the terminal: the tab says **Sudo asks in terminal**. **su**, **doas** and a sudo you type later ask in the terminal.',
-        focusHint: 'Edit config -- More, Secrets, Sudo password; More, Startup, After connecting (an SSH config)',
+        shortText: 'A saved sudo password works on a machine',
+        title: 'Sudo passwords on a machine',
+        body: "Save a **Sudo password** under More, Secrets, and a plain sudo in a config's After connecting command is answered with it, except in a container config. It is never typed into the terminal or shown, and any other sudo asks in the terminal. On a Mac, a saved sudo password has not been tried yet.",
+        focusHint: 'Edit config: More, Secrets, Sudo password',
       },
     },
   },
@@ -1861,12 +1836,12 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['machines.machines-page'],
     variants: {
       primary: {
-        shortText: 'The Machines page shows your machines and what they run',
-        title: 'The Machines Page',
-        body: 'The **Machines** page shows **This computer** and each machine you added as a card: its system, its state, the **VMs and containers** on it, its sessions and how many accounts are signed in there. Press a card for its bar on the right. **All**, **Reachable**, **Needs Check** and **Unreachable** choose which machines are listed.\n\nThis computer\'s card says what its **session helper** is doing: off, not installed, starting, ready or failed. Its bar lists, under **Running**, the terminals and sessions on this computer (each open tab, and what the helper holds that no tab shows), each with the account it runs on, or **Terminal** or **Partner terminal** for a terminal on none, and a dot that says, when you point at it, first whether a tab shows it, **In a tab** or **No tab**. **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind. A row\'s menu has **Go to tab**, **Re-attach** and **End**, where each applies (a tab the helper does not hold has **Go to tab** and **End**), and **End** asks first. **Software** has the helper\'s version and its **self-test**, with **Run self-test**.\n\nIts first switch, **Settings, General, Plain terminals through the session helper**, is a preview and **off by default**: Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows, and come back in their tabs when you open it again within two minutes and resume your sessions. Its second switch, **Claude Code and Codex sessions through the session helper** (on by default from 2.1.3-beta.38), runs those sessions inside it too, and the page lists them, each with its account and **End**. The page reads when you open it, when you switch back to its tab, when you press **Refresh** and after each action.',
+        shortText: 'See your machines and what runs on them',
+        title: 'The Machines page',
+        body: 'Open **Machines** from the sidebar for a card for each computer, with its state, its sessions and its accounts. Press a card for its bar: for This computer it lists the terminals and sessions running here, with End.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
-        focusHint: 'Left rail -- the Machines icon, beside Tokenomics',
+        focusHint: 'Left rail: the Machines icon',
       },
     },
   },
@@ -1900,7 +1875,7 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'A preview with no setting: every Claude Code SSH tab runs through the session helper on its machine; a saved shape it cannot run starts nothing and says why (below). On the **Machines** page press **Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64) and give its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from a saved SSH config. With **Key file**, type a key\'s path or **Browse** for it; left empty, your own SSH keys are used. With **Saved password**, type the password, or leave it empty and ssh asks the first time it connects; the app keeps it in its credential store. A config that keeps a password signs in with it too (the app answers ssh\'s own password prompt for that machine; its host key must be known here first, and **Add a machine** accepts it at the machine\'s first connection). A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run. A Claude Code tab on a config for that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**. Where the machine\'s bar reads **Off** for SSH Persistent, under **Connection** (a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Accounts** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). A **Terminal only** tab and the **partner terminal** go through the helper too, as plain terminals that end when you close them. A tab whose machine is not added starts nothing and says **Needs helper**, with **Install**, which opens **Add a machine** filled from its config; a saved shape the helper cannot run (a command that opens a shell as another user or on another machine, a password sign-in the app cannot run) starts nothing and says its state: **Opens a shell**, **No password sign-in** or **Update ssh** (see Known issues in the Feature Guide).\n\nEach machine is named after itself; press the pencil on its card to give it your own name. Its card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark), and its bar says when it was last seen, or that it is **Unreachable**.\n\nAfter an app update, the helper on each machine updates itself when a tab next starts there, the tab\'s screen held back while its status line says **Updating helper**; **Check** does the same. Either one removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
-        focusHint: 'Machines -- Other machines, Add a machine',
+        focusHint: 'Machines, Other machines, Add a machine',
       },
     },
   },
@@ -1914,11 +1889,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Add a Mac on the Machines page',
-        title: 'Add a Mac as a Machine',
-        body: 'For remote sessions through the session helper (a preview), the **Machines** page adds a Mac, Apple silicon or Intel, the way it adds a Linux machine. Turn on **Remote Login** on the Mac (System Settings, General, Sharing), then press **Add a machine** and give its address, user and sign-in, or **Fill from config** from a saved SSH config. Its card shows a plain laptop outline and the macOS version, and its Claude Code tabs, Terminal only tabs and partner terminals then run through the session helper there.\n\nThe app finds Claude Code and Codex on the PATH of your login shell on the Mac. Their own installers can put them in `.local/bin` in your home folder without adding that folder to PATH, so add `export PATH="$HOME/.local/bin:$PATH"` to `.zprofile` there (with the folder the CLI is in, if it is another one), then press **Check**. Keep projects outside **Documents**, **Desktop**, **Downloads** and iCloud Drive: macOS keeps programs started over SSH out of those folders. Image paste and Snap work there while someone is signed in at the Mac\'s own screen. Code reviews are not available on a Mac yet, and signing a Claude Code account in there has not been tried with a real account (see Known issues in the Feature Guide).',
+        title: 'Add a Mac as a machine',
+        body: 'Turn on **Remote Login** on the Mac, then press Add a machine on the Machines page and give its address, user and sign-in. Keep projects outside Documents, Desktop, Downloads and iCloud Drive, because macOS keeps programs started over SSH out of them. Its sessions run through the session helper (a preview).',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
-        focusHint: 'Machines -- Other machines, a Mac\'s card',
+        focusHint: "Machines: Other machines, a Mac's card",
       },
     },
   },
@@ -1932,11 +1907,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Add a Windows machine on the Machines page',
-        title: 'Add a Windows Machine',
-        body: 'For remote sessions through the session helper (a preview), the **Machines** page adds a Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows Server 2019 or later. Turn on the machine\'s **OpenSSH Server** (an optional feature of Windows), then press **Add a machine** and give its address, user and sign-in, or **Fill from config** from a saved SSH config: it looks at the machine first, so it knows a Windows machine before it asks, and its **Details** name the Windows files before anything is sent. Three files go into a private folder in your local application data there, put there with PowerShell commands, so nothing is typed into its shell, and Git for Windows is not needed.\n\nIts card shows the Windows mark, and its bar its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and whether SSH Persistent tabs are kept there. Give a session\'s folder there as a drive path, or under your home folder, as in `~/My Work`. To sign an account in there, reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in. Code reviews are not available on a Windows machine yet (see Known issues in the Feature Guide).',
+        title: 'Add a Windows machine',
+        body: "Turn on **OpenSSH Server** on the Windows machine, then press Add a machine on the Machines page. Give a session's folder there as a drive path, or under your home folder, as in `~/My Work`. To sign an account in there, connect with a saved password, not a key.",
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
-        focusHint: 'Machines -- Other machines, a Windows machine\'s card',
+        focusHint: "Machines: Other machines, a Windows machine's card",
       },
     },
   },
@@ -2186,24 +2161,6 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    // 2.1.3-beta.31: a drive path on a Windows machine.
-    id: 'tip.remote-windows-drive-path',
-    category: 'advanced',
-    complexity: 'intermediate',
-    priority: 21,
-    variants: {
-      primary: {
-        shortText: 'A drive path works on a Windows machine you added',
-        title: 'Drive Paths on a Windows Machine',
-        body: 'A session config for a Windows machine you added on the **Machines** page takes a working folder that is a **drive path**, with backslashes or forward slashes, as well as one under your home folder there, as in `~/My Work`. The config needs no setting for it: the app knows the machine is Windows from the machine you added, by its user, host and port.\n\nTyped before the machine is added, a drive path is refused with what to do: save the config with a folder under `~` for now, add the machine on the **Machines** page, then change the folder.',
-        actionLabel: 'Open Machines',
-        actionTarget: 'machines',
-        focusHint: 'New config -- Folder, with a Windows machine picked',
-      },
-    },
-  },
-
-  {
     // 2.1.3-beta.31: Switch Account on a Claude Code tab with
     // a conversation open asks to carry it or start a new one.
     id: 'tip.switch-account-carry',
@@ -2287,8 +2244,26 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Give a machine your own name',
-        title: 'Rename a Machine',
-        body: 'A machine is named after itself: the app reads the machine\'s own name when it reaches it. To give it your own, press the **pencil** on its card on the **Machines** page, or change **Name** in its bar. **Enter** keeps the name, **Escape** puts the old one back, and an empty name gives the machine its own name back.',
+        title: 'Rename a machine',
+        body: "Press the **pencil** on a machine's card on the Machines page and press Enter to keep the name. An empty name brings back the machine's own.",
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
+      },
+    },
+  },
+
+  // 2.1.3-beta.43: a machine says what it is missing.
+  {
+    id: 'tip.machine-setup',
+    map: 'machines.setup',
+    category: 'advanced',
+    complexity: 'simple',
+    priority: 22,
+    variants: {
+      primary: {
+        shortText: 'A machine says what it still needs',
+        title: 'What a machine still needs',
+        body: 'After a Check, a card on the Machines page can read **2 to set up**, and so on. Press that count to see each missing setting, what it is for and where to change it on the machine.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
       },
@@ -2320,9 +2295,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 21,
     variants: {
       primary: {
-        shortText: 'A kept session lives through the helper\'s update',
-        title: 'Kept Sessions and the Helper\'s Update',
-        body: 'After an app update, the **session helper** on a machine you added updates itself when a tab next starts there. A session that machine keeps for you (**SSH Persistent**) keeps running through it: its tab comes back to the same session, its screen held back until the session draws, and the earlier copy of the helper it used is removed a few seconds after that session ends.',
+        shortText: 'A kept session lives through the helper update',
+        title: 'Kept sessions and updates',
+        body: 'After an app update, the session helper on a machine updates itself when a tab next starts there. A session kept there with **Persistent** keeps running through it and its tab comes back to it.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
       },

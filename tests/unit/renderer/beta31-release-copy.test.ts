@@ -350,12 +350,12 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(tipBody('tip.accounts-throwaway')).toContain('**Mark as throwaway**')
     expect(tipBody('tip.sidebar-reorder')).toContain('Alt+Up or Alt+Down')
     expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('Option+Up or Option+Down')
-    expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
+    expect(tipBody('tip.remote-add-windows')).toContain('as a drive path')
     // 2.1.3-beta.33 (the surface sweep): the carry question's answers are Carry conversation and New conversation (D48).
     expect(tipBody('tip.switch-account-carry')).toContain('**Carry conversation**')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(tipBody('tip.accounts-page-line')).toContain('**Right-click a card**')
-    for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-windows-drive-path', 'tip.switch-account-carry']) {
+    for (const id of ['tip.announce', 'tip.accounts-saved-views', 'tip.accounts-throwaway', 'tip.sidebar-reorder', 'tip.remote-add-windows', 'tip.switch-account-carry']) {
       expect(TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.shortText.length, id).toBeLessThan(60)
     }
     const all = TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)).join('\n')
