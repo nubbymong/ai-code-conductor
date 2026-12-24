@@ -1,11 +1,14 @@
 ## 2026-12-24 -- a status tick draws its own session's bar and card (OPT40 PR 6)
 
 A working session's status line moves its figures (context, cost, time, tokens,
-lines, the allowance windows and their times) one to three times a second. Each
-one replaced the session list, so parts that show no figure were drawn again.
+lines, the allowance windows and their times, the account's credits) one to three
+times a second. Each one replaced the session list, so parts that show no figure
+were drawn again.
 
 Draws over twenty ticks of one session's figures, eight sessions and the Ask
-Conductor tab (tests/unit/renderer/status-tick-render-count.test.tsx):
+Conductor tab (tests/unit/renderer/status-tick-render-count.test.tsx). The same
+for both kinds of report it sends, one of them with a moving credit balance.
+Before: that test run on the source at 58f2c387a. After: on this branch.
 
 | Part | before | after |
 | --- | --- | --- |
@@ -17,6 +20,10 @@ Conductor tab (tests/unit/renderer/status-tick-render-count.test.tsx):
 | saved config chip keeper | 20 | 0 |
 | another account's footer pill | 20 | 0 |
 | helper cards | 0 | 0 |
+| open: Transcripts pane | 20 | 0 |
+| open: Machines, Agent tools, Memory and Accounts pages, each | 20 | 0 |
+| open: services panel | 40 | 0 |
+| open: account dialog, announce box, broadcast chooser, each | 20 | 0 |
 
 The ticking session's strip and card draw at each tick.
 
@@ -25,16 +32,25 @@ The ticking session's strip and card draw at each tick.
   their figures (renderer/lib/sessionsOn.ts, one list of figure fields; a field
   not named there reaches every reader). No telemetry store: the record, what is
   saved and the restart rule are as they were.
+- The session list is read by a rule in one way, useSessionsKept.
 - A session card reads its one figure itself. The footer is told of the fields
-  its pills read, and a pill is drawn again when what it shows or what the clock
-  changes in it differs.
-- The tab strip watches each tab's size: it was measured again by the next tick
-  before, and a mark that draws itself can grow a tab.
+  its pills read. A pill compares every prop, so a new one is covered without
+  being named.
+- The tab strip is measured when its tabs or their sizes change, not after every
+  draw: it watches each tab's size, and one measure is bound to the list of tab
+  ids, so a new tab is counted before the strip is painted.
 - A hidden Claude Code tab that printed nothing is not read again for the
-  account question.
+  account question. When it printed comes from the store that listens to its
+  output already; no listener is added for a tab.
 - The record no longer keeps the output token count: nothing read it.
 
+No ADR-009 path is touched: the change is in how the window reads its own
+stores; no main, preload, channel, terminal start or credential code.
+
 Left: the session row is not memoised (its list no longer changes on a tick, and
-a memo needs every callback the sidebar passes to stay the same). The measure of
-the merged code is one run, made after the merges of this lane's other parts.
+a memo needs every callback the sidebar passes to stay the same). Settings reads
+the active session's record whole (it shows the usage window labels, a figure),
+and its GitHub accounts panel reads the list whole (it shows no figure). A dialog
+or notice that is up for one question reads its record whole. The measure of the
+merged code is one run, made after the merges of this lane's other parts.
 No changelog line: nothing on screen changes.
