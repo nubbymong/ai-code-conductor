@@ -25,7 +25,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { closeDialogText, SAVE_SESSIONS_LEAD, type CloseDialogTab } from '../../../src/renderer/utils/closeDialogText'
 import { shouldPredetermineRestoredAccount } from '../../../src/renderer/utils/sessionLaunch'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -117,43 +116,14 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     for (const x of warnings) expect(x).not.toContain('Account usage')
   })
 
-  it('names the dialogs\' lines as the app words them, for each kind of tab', () => {
-    let n = 0
-    const id = () => `tab-${++n}`
-    const tabs: CloseDialogTab[] = [
-      { id: id(), sessionType: 'local' },
-      { id: id(), sessionType: 'local' },
-      { id: id(), sessionType: 'local', shellOnly: true },
-      { id: id(), sessionType: 'ssh', sshConfig: {} },
-      { id: id(), sessionType: 'ssh', sshConfig: { detachable: false } },
-      { id: id(), sessionType: 'local', neverStarted: true },
-      { id: id(), sessionType: 'local', shellOnly: true, transient: true },
-    ]
-    const update = closeDialogText('update', tabs, { agents: 1, terminals: 0 })
-    expect(update.lead).toBe(SAVE_SESSIONS_LEAD)
-    expect(SAVE_SESSIONS_LEAD).toBe('With Save sessions:')
-    expect(update.lines).toEqual([
-      '1 keeps running through the update and comes back in its tab.',
-      '1 SSH session keeps running on its host and reconnects.',
-      '1 restarts and picks up its conversation.',
-      '1 SSH session restarts.',
-      '1 terminal restarts as a new terminal.',
-      '1 tab that has not started comes back as it is.',
-      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
-    ])
-    // Seven tabs: Close sessions ends all but the SSH Persistent one (it keeps running on its host) and the one that has not started.
-    expect(update.close).toBe('Close sessions ends 5 and closes every tab; the SSH session keeps running on its host.')
+  // The text those lines were built from lived in a dialog no screen showed; it went with that dialog in 2.1.3-beta.43 (FLT43 PR 7).
+  // What beta.28's own entry said stands.
+  it('keeps what its entry said of the dialogs\' lines, for each kind of tab', () => {
     const dialogs = line('The close and update dialogs now say what each button does')
     expect(dialogs).toContain('Under With Save sessions, the update dialog says how many keep running through the update and come back in the same tabs, how many SSH sessions keep running on their hosts and reconnect, how many restart and pick up their conversations, how many SSH sessions restart, and how many terminals restart as new terminals.')
     expect(dialogs).toContain('A tab that has not started (it reads Not started) comes back as it is')
     expect(dialogs).toContain('a tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back')
-    // The quit dialog has no line for sessions that keep running through an update, and says the next launch.
-    const quit = closeDialogText('close', tabs, { agents: 0, terminals: 0 })
-    expect(quit.lines).toContain('2 stop now and pick up their conversations at the next launch.')
-    expect(quit.lines.some((l) => l.includes('keep running through the update'))).toBe(false)
     expect(dialogs).toContain('The quit dialog does the same for the next launch.')
-    // The old words are gone, and the fix line says what Close sessions leaves.
-    expect(read('src/renderer/components/CloseDialog.tsx')).not.toContain('close them and they are gone')
     expect(line('The close and update dialogs said that sessions you close are gone.')).toContain('An SSH Persistent session keeps running on its host when you choose Close sessions, and the dialog now says so.')
     expect(entry.changes.find((c) => c.description.startsWith('The close and update dialogs said'))!.type).toBe('fix')
   })

@@ -63,7 +63,9 @@ const { OnboardingHarness } = await import('../../../src/renderer/onboarding/Onb
 const { HelloCodexTakeover, helloCodexShowing } = await import('../../../src/renderer/onboarding/HelloCodex')
 const { useHelloCodexStore } = await import('../../../src/renderer/onboarding/hello-codex')
 const { tabStops } = await import('../../../src/renderer/onboarding/contain-focus')
-const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -232,7 +234,7 @@ describe('Hello Codex, the takeover and a replay, keep Tab in', () => {
     const onCancel = vi.fn()
     await render(h(React.Fragment, null,
       h(HelloCodexTakeover, { replay: true, onClose, onStartSession: vi.fn() }),
-      h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel })))
+      h(KeepRunningDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel })))
     const dialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-testid="hello-codex"])') as HTMLElement
     const buttons = Array.from(dialog.querySelectorAll('button'))
     buttons[buttons.length - 1].focus()

@@ -2,10 +2,10 @@
  * The update dialog's question to main and main's answer
  * (src/shared/update-keep.ts). Each side reads the other's message through
  * these parsers: main never trusts the renderer's lists, and the renderer
- * never shows a count that is not a whole number.
+ * marks only the ids it asked about.
  */
 import { describe, it, expect } from 'vitest'
-import { NOTHING_KEPT, UPDATE_KEEP_MAX_TABS, updateKeepCountsFrom, updateKeepTabsFrom, updateKeptFrom } from '../../../src/shared/update-keep'
+import { UPDATE_KEEP_MAX_TABS, noKeptTabs, updateKeepTabsFrom, updateKeptFrom } from '../../../src/shared/update-keep'
 
 const A = 'abcdef0123456789abcdef01'
 const B = 'abcdef0123456789abcdef02'
@@ -39,23 +39,6 @@ describe("updateKeepTabsFrom: main's read of the renderer's question", () => {
   })
 })
 
-describe("updateKeepCountsFrom: the renderer's read of main's answer", () => {
-  it('two whole numbers of 0 or more, and nothing else is passed on', () => {
-    expect(updateKeepCountsFrom({ agents: 4, terminals: 0, ids: [A] })).toEqual({ agents: 4, terminals: 0 })
-  })
-
-  it('anything else is null (the dialog then says nothing is kept)', () => {
-    for (const raw of [undefined, null, 3, 'x', {}, { agents: 1 }, { agents: -1, terminals: 0 }, { agents: 1.5, terminals: 0 }, { agents: '2', terminals: 0 }, { agents: Number.NaN, terminals: 0 }]) {
-      expect(updateKeepCountsFrom(raw), JSON.stringify(raw)).toBeNull()
-    }
-  })
-
-  it('NOTHING_KEPT is none of either, and cannot be changed', () => {
-    expect(NOTHING_KEPT).toEqual({ agents: 0, terminals: 0 })
-    expect(Object.isFrozen(NOTHING_KEPT)).toBe(true)
-  })
-})
-
 describe('updateKeptFrom: the ids main answers, read against what was asked (2.1.3-beta.43, FLT43 PR 7)', () => {
   const asked = { agents: [A, B], terminals: [C] }
   const read = (raw: unknown): string[] => [...updateKeptFrom(raw, asked)].sort()
@@ -74,5 +57,12 @@ describe('updateKeptFrom: the ids main answers, read against what was asked (2.1
     for (const raw of [undefined, null, 'x', 5, [], [A], { agents: A }, { agents: { 0: A } }, { agents: 2, terminals: 1 }]) {
       expect(read(raw), JSON.stringify(raw)).toEqual([])
     }
+  })
+})
+
+describe('noKeptTabs', () => {
+  it('is no tab of either kind, a fresh answer each time', () => {
+    expect(noKeptTabs()).toEqual({ agents: [], terminals: [] })
+    expect(noKeptTabs()).not.toBe(noKeptTabs())
   })
 })

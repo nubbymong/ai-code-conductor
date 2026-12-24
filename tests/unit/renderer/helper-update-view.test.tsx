@@ -450,7 +450,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
   })
 
   it('Update and restart: its title, and the version it installs on its right', async () => {
-    ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async () => ({ agents: 1, terminals: 0 }) } }
+    ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async (q: { agents: string[] }) => ({ agents: q.agents.slice(0, 1), terminals: [] }) } }
     render('update')
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve() })
     expect(container.querySelector('h2')?.textContent).toBe('Update and restart')

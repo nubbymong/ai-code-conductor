@@ -2719,8 +2719,8 @@ describe('the 2.1.3-beta.8 sweep', () => {
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     expect(settingsPage).toContain('On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes.')
     // The update dialog's button is named exactly, as every other surface names it.
-    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'CloseDialog.tsx'), 'utf8')
-    expect(dialog).toContain('>Save sessions</DialogButton>')
+    const dialog = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'KeepRunningDialog.tsx'), 'utf8')
+    expect(dialog).toContain("keepRunning: 'Keep running'")
   })
 
   // QWARN40 recheck 2 (NIT): "Closing asks each session to exit and stops what still runs after 5 seconds" is not true of

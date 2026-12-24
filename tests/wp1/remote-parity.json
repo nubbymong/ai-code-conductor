@@ -206,7 +206,7 @@
    "id": "D29",
    "what": "What quit and update say of the conversation, for a remote tab that its machine does not keep",
    "state": "same",
-   "why": "Closed in this base by PARI42 PR 4: the update and quit dialogs say what the next start does. A tab through the session helper that its machine does not keep (the hold its start reported: remoteNotKept, or remoteAnchored where its holder ends with its connection; such a tab carries no remoteVia, main marks only a session kept until it is ended) and whose config is SSH Persistent restarts and picks up its conversation (its own kind, sshResumes). A tab under tmux, a Connection SSH tab, which begins a new conversation at the next launch, and a tab on the usual path keep the plain line that says only that they restart; a tab not opened in this run reads Not started, as before."
+   "why": "Here and on a machine alike: the quit and update dialog says nothing of conversations for any tab; it lists the sessions and ticks the ones Keep running keeps (src/renderer/components/KeepRunningDialog.tsx)."
   },
   {
    "id": "D30",
@@ -1726,13 +1726,6 @@
    "why": "The close dialog lists which remote tabs keep running (the machine holds them); local tabs end. Natural difference D73."
   },
   {
-   "file": "src/renderer/components/KeepRunningDialog.tsx",
-   "in": "keptCount",
-   "asks": "t.sessionType === 'ssh'",
-   "entry": "D73",
-   "why": "The count of kept sessions at close or update counts remote tabs that keep running, and for an update also the local agents and terminals."
-  },
-  {
    "file": "src/renderer/components/SessionChips.tsx",
    "in": "useChipMachines",
    "asks": "t.sessionType === 'ssh'",
@@ -2888,20 +2881,6 @@
   },
   {
    "file": "src/renderer/utils/closeDialogText.ts",
-   "in": "sshResumes",
-   "asks": "t.sessionType !== 'ssh'",
-   "entry": "D29",
-   "why": "Whether a tab on a machine starts again on its conversation at the next launch: only a remote tab through the session helper, with its config SSH Persistent, that its machine does not keep (it reads the hold the start reported, not the mark of a kept session), and not under tmux. A local tab resumes by its own line."
-  },
-  {
-   "file": "src/renderer/utils/closeDialogText.ts",
-   "in": "sshResumes",
-   "asks": "!t.sshConfig",
-   "entry": "D29",
-   "why": "The same rule needs the connection record; with none the tab is not this kind."
-  },
-  {
-   "file": "src/renderer/utils/closeDialogText.ts",
    "in": "sshKeepsRunning",
    "asks": "t.sessionType !== 'ssh'",
    "entry": "D73",
@@ -2920,13 +2899,6 @@
    "asks": "t.sessionType === 'local'",
    "entry": "D73",
    "why": "The update question lists the local tabs that are not transient: a local tab ends with the update, a remote one is kept by the machine."
-  },
-  {
-   "file": "src/renderer/utils/closeDialogText.ts",
-   "in": "closeDialogCounts",
-   "asks": "t.sessionType === 'ssh'",
-   "entry": "D72",
-   "why": "The close counts: a remote agent tab is counted to restart, a local agent tab to end."
   },
   {
    "file": "src/renderer/utils/configAccount.ts",

@@ -1,14 +1,14 @@
 /**
  * The update dialog's one question to main, and its answer.
  *
- * The dialog says what each choice does to the tabs open now, and how many of
- * them an app update keeps running is main's to say: the session helper's own
- * rule, the one the install lets go of held sessions by (update-handlers.ts,
- * session-helper/manager.ts keptThroughUpdate). So the renderer names its open
- * local tabs, split as it shows them (agent sessions and Terminal only tabs),
- * and main answers how many of each it would keep. Counts only: main sends
- * back no id and no path. Both sides read the other's message through the
- * parsers here, so a malformed one reads as nothing kept.
+ * The dialog marks the open tabs an app update keeps running, and which those
+ * are is main's to say: the session helper's own rule, the one the install
+ * lets go of held sessions by (update-handlers.ts, session-helper/manager.ts
+ * keptThroughUpdate). So the renderer names its open local tabs, split as it
+ * shows them (agent sessions and Terminal only tabs), and main answers which
+ * of those it would keep, in the same shape: ids the window itself named, and
+ * no path. Both sides read the other's message through the parsers here, so a
+ * malformed one reads as nothing kept.
  */
 
 /** The local tabs the dialog asks about, by id: a Claude Code or Codex
@@ -18,13 +18,8 @@ export interface UpdateKeepTabs {
   terminals: string[]
 }
 
-/** How many of each an app update now would keep running. */
-export interface UpdateKeepCounts {
-  agents: number
-  terminals: number
-}
-
-export const NOTHING_KEPT: Readonly<UpdateKeepCounts> = Object.freeze({ agents: 0, terminals: 0 })
+/** No tab of either kind: the answer that keeps nothing, a fresh one each time. */
+export const noKeptTabs = (): UpdateKeepTabs => ({ agents: [], terminals: [] })
 
 /** At most this many ids of each kind are read; more is not a real window. */
 export const UPDATE_KEEP_MAX_TABS = 512
@@ -49,11 +44,14 @@ export function updateKeepTabsFrom(raw: unknown): UpdateKeepTabs {
   return { agents, terminals: idsFrom(o.terminals, new Set(agents)) }
 }
 
-/** The renderer's read of main's answer: two whole numbers of 0 or more, or
- *  null when it is not that. */
-export function updateKeepCountsFrom(raw: unknown): UpdateKeepCounts | null {
-  if (raw === null || typeof raw !== 'object') return null
-  const { agents, terminals } = raw as { agents?: unknown; terminals?: unknown }
-  const whole = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0
-  return whole(agents) && whole(terminals) ? { agents, terminals } : null
+/** The renderer's read of main's answer: the ids of it that were asked about,
+ *  each under the kind it was asked as. Anything else keeps none. */
+export function updateKeptFrom(raw: unknown, asked: UpdateKeepTabs): Set<string> {
+  const said = updateKeepTabsFrom(raw)
+  const out = new Set<string>()
+  for (const kind of ['agents', 'terminals'] as const) {
+    const wanted = new Set(asked[kind])
+    for (const id of said[kind]) if (wanted.has(id)) out.add(id)
+  }
+  return out
 }

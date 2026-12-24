@@ -14,7 +14,7 @@ import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarComman
 import type { WebviewNavState } from '../shared/browser-url'
 import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
-import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
+import type { UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
@@ -812,9 +812,9 @@ export interface ElectronAPI {
     getVersion: () => Promise<string>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
-    /** How many of these open local tabs, by kind, an
-     *  update now would keep running (the update dialog's counts). Counts only. */
-    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepCounts>
+    /** Which of these open local tabs, by kind, an update now would keep
+     *  running (the update dialog's marks): ids of the ones asked, no others. */
+    sessionsKept: (tabs: UpdateKeepTabs) => Promise<UpdateKeepTabs>
     /** 2.1.3-beta.34 (lane UH): what came of each tab the
      *  restore after an update brought back. Ids, outcomes and reason keys only. */
     restoreOutcomes: (tabs: HandoverTab[]) => Promise<HandoverOutcome[]>
