@@ -209,6 +209,8 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     fs.writeFileSync(file, line(1))
     const a = start({}, { onScreen: true })
     await until(copied)
+    // The worker's loop is still running here: turns of the event loop let it reach the held switch.
+    for (let i = 0; i < 50; i++) await new Promise<void>((r) => setImmediate(r))
     // The switch waits. Two more turns are read, and the one already copied
     // takes its session's account: rows past the copy, and a row behind it.
     fs.appendFileSync(file, line(2) + line(3))
