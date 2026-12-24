@@ -18,6 +18,7 @@ import PageFrame from './PageFrame'
 import type { HeldSession } from '../../shared/machines'
 import { thisComputerKind, type MachineKind } from '../../shared/machine-kinds'
 import type { ProviderId } from '../../shared/providers'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { MACHINE_ACTIONS, MACHINE_WORDS, type SetupNeedId } from '../../shared/machine-reason-words'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { setupModelOf } from '../../shared/machine-setup-rows'
@@ -87,7 +88,7 @@ type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; c
 
 /** A tab of this app that runs on no machine's helper list. */
 function liveTab(s: Session): boolean {
-  return !s.ptyExited && !s.transient && !s.remoteAccountSignIn
+  return !s.ptyExited && !s.transient && !s.remoteAccountSignIn && unavailableAssistantOf(s) === undefined
 }
 
 /** A tab whose own close asks End or Leave running there (sshCloseStore
