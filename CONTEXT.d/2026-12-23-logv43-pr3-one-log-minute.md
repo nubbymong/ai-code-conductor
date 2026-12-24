@@ -23,8 +23,10 @@ Part of #849. ADR-070.
   macOS arm64; the main process's own memory, asked for on macOS and Linux
   alone, answers in 1.5 ms on macOS. The minute lines those apps wrote end
   `1 ms` or `2 ms`. No program is started.
-- A start that did not start is said once at `pty:spawn`, with its refusal's
-  code or a reason from a closed list and the error's code, never its words.
+- A start that fails or is refused within `pty:spawn` is said there, with its
+  refusal's code or a reason from a closed list and the error's code. One that
+  waited first, as a start on a named account does, is said by the terminal
+  manager's own line after the wait.
 - `tests/unit/main/log-explains.test.ts` is the proof: a slow growth, a lost
   link and a failed start, each found in the one log with one search
   (`log-scope.test.ts` drives the real `pty:spawn` door for the failed start).
