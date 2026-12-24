@@ -11714,6 +11714,16 @@
       "note": "created by WP2 PR 3 P3.8 round 1; native (better-sqlite3), runs on CI and the VM"
     },
     {
+      "path": "tests/unit/native/tk-db-compact.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/native/tk-db-compact.native.test.ts; CI native suite): the compact shape of the stored usage turns: every figure and sum reads the same before and after, every key form of both assistants is stored once, the change stops and goes on after any step, and a build from before it writes nothing into a changed store (WP1.2)",
+      "note": "created by the 2.1.3-beta.43 smaller usage store; the mentions are made-up turns of both assistants in a temp store; no behaviour of the other assistant is changed"
+    },
+    {
       "path": "tests/unit/native/tk-db-downgrade.native.test.ts",
       "predicates": [
         "P13"
@@ -11793,6 +11803,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the upgrade end to end in the worker: the Codex history re-read into its accounts, the rollups rebuilt with progress, totals unchanged, a pruned rollout's history kept not recorded, Claude history not re-read, a rollout reachable twice read once (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 round 1 (review fixes: B-F1, B-F2, Q-1 to Q-5): a real v1 database for the upgrade case, and cases for linked and hard-linked folders, a file system with no file ids, and the attribution waiting for the account folders (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 (CI fix): the link cases run with the temp folder reached by its own path, through a linked parent and by its 8.3 short name, with the folders in either order; a link above an account's sessions folder and into a folder inside it; folders that do not overlap keep their order (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts; WP2 P3 usage track MP9 (VM final pass, defect 4): the account folders named while the first sweep runs are re-read before the re-read is done, counted in it, with the notice until then (WP1.2); tests/unit/native/tokenomics-reindex-accounts.native.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/native/tokenomics-worker-compact.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/native/tokenomics-worker-compact.native.test.ts; CI native suite): the usage worker changes its store after the first pass, answers queries with the same figures between the steps, goes on after a stop, and leaves the store as it is with no free room (WP1.2)",
+      "note": "created by the 2.1.3-beta.43 smaller usage store; the only mention is the sessions folder the worker is opened with, a temp folder that is never made; no behaviour of the other assistant is exercised"
     },
     {
       "path": "tests/unit/native/tokenomics-worker-hardening.native.test.ts",
