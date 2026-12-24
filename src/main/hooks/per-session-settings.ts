@@ -93,14 +93,22 @@ export interface WriteSessionSettingsOptions {
  */
 const launchedWithoutAppStatusLine = new Set<string>()
 
-/** The sessions whose latest launch's settings turn every hook off
- *  (disableAllHooks): Claude Code then runs no hook and no status line, so
- *  neither can report a move. Set and cleared beside the set above. */
-const launchedWithHooksOff = new Set<string>()
+/** The session's settings file as it is now; null where there is none that reads. */
+function readSessionSettings(sessionId: string): { statusLine?: { command?: unknown }; disableAllHooks?: unknown } | null {
+  try {
+    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as unknown
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
 
-/** Whether the session's latest launch's settings turn every hook off. */
+/** Whether the session's settings file turns every hook off (disableAllHooks):
+ *  Claude Code then runs no hook and no status line, so neither can report a
+ *  move. Read from the file, which is what the run was given; false where there
+ *  is none to read. */
 export function sessionHooksDisabled(sessionId: string): boolean {
-  return launchedWithHooksOff.has(sessionId)
+  return readSessionSettings(sessionId)?.disableAllHooks === true
 }
 
 /** Whether the session's latest launch got no status line from the app. False
@@ -119,18 +127,9 @@ export function sessionLaunchedWithoutAppStatusLine(sessionId: string): boolean 
  * turns every hook off, or one that does not read counts as without it.
  */
 export function noteKeptLaunchStatusLine(sessionId: string): void {
-  let app = false
-  let hooksOff = false
-  try {
-    const v = JSON.parse(fs.readFileSync(getLocalSessionSettingsPath(sessionId), 'utf-8')) as { statusLine?: { command?: unknown }; disableAllHooks?: unknown } | null
-    const command = v && typeof v === 'object' ? v.statusLine?.command : undefined
-    hooksOff = v?.disableAllHooks === true
-    app = !hooksOff && typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
-  } catch {
-    app = false
-  }
-  if (hooksOff) launchedWithHooksOff.add(sessionId)
-  else launchedWithHooksOff.delete(sessionId)
+  const v = readSessionSettings(sessionId)
+  const command = v?.statusLine?.command
+  const app = v?.disableAllHooks !== true && typeof command === 'string' && command.includes('claude-multi-statusline.js') && command.includes(` ${sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
   if (app) launchedWithoutAppStatusLine.delete(sessionId)
   else launchedWithoutAppStatusLine.add(sessionId)
 }
@@ -208,8 +207,6 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   const allowTools = opts.allowCanvasTools ? (isAskConductorSession(sessionId) ? [...CANVAS_TOOL_PERMISSIONS, ...ASK_TOOL_PERMISSIONS] : CANVAS_TOOL_PERMISSIONS) : []
   const sesCfg = sessionSettings(shared, { workflowsOff: !!opts.disableWorkflows, statusLine, allowTools })
   const hooksOff = sesCfg.disableAllHooks === true
-  if (hooksOff) launchedWithHooksOff.add(sessionId)
-  else launchedWithHooksOff.delete(sessionId)
 
   const sesPath = getLocalSessionSettingsPath(sessionId)
   // The launch reports usage only when the app's status line is set AND the
@@ -426,7 +423,6 @@ export function removeLocalSessionStatusUrl(sessionId: string): void {
 export function removeLocalSessionSettings(sessionId: string): void {
   // The session has ended (or its spawn failed): forget how it was launched.
   launchedWithoutAppStatusLine.delete(sessionId)
-  launchedWithHooksOff.delete(sessionId)
   // The token files set aside for its start are NOT given back here: this
   // also removes a kept session's files, and that session shares its id with
   // its tab's start, which may be going on as a fresh launch.

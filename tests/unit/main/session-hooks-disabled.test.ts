@@ -62,7 +62,7 @@ describe('a run whose settings turn every hook off', () => {
     expect(settings.sessionLaunchedWithoutAppStatusLine('sid-on')).toBe(false)
   })
 
-  it('a later launch of the session, and the session\'s end, forget it', () => {
+  it('follows the file: a later launch rewrites it, and the session\'s end removes it', () => {
     shared({ disableAllHooks: true })
     launch('sid-again')
     shared({})
