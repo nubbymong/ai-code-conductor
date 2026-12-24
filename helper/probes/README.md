@@ -222,8 +222,14 @@ script's header, written before measuring.
   answered as the 529 again. `claude-sent-sub` asks for the same limit signed
   in with a made-up subscription token (no API key; every other network address
   closed to it), where the stand-in also answers the headers Claude Code reads a
-  subscription's limit from. Record only; the Watchdog's mask and send gate are
-  built on these rows.
+  subscription's limit from. The stand-in reads every message since the model's
+  last answer: on a session's first turn Claude Code puts a message of its own
+  after the typed one. Record only; the Watchdog's mask and send gate are built
+  on these rows. Recorded in CI run 51484706369 on Linux, macOS and Windows
+  (both ConPTYs), Claude Code 2.1.328: under a sent message the limit is a
+  flush-left API error row under a blank one (API key), an `error:` row with a
+  screen reader, and on a subscription a row with the result marker directly
+  under the message; no indented row without a marker.
 - **The console hosts, on Windows.** After each program's end its console
   hosts are counted 1, 2, 5, 10, 30 and 60 s after node-pty reported the exit,
   before anything of that run is stopped, while the next run goes on.

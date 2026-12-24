@@ -260,8 +260,10 @@ const TOOL_ECHO_RESULT = /^\s*[⎿└]/ // "  ⎿  3"
 // prompt glyph and its text at column 0, with the rest of it, and any further paragraph, indented (recorded by probe
 // P19); the draft in the input box is drawn the same way, under the box's top rule. The message ends at a row with a
 // result marker, at a flush-left row, and at a blank row unless the row after it is indented and carries no marker: a
-// real notice printed right under a message is drawn with a marker or flush left, and is still read. A row with the
-// pointer and a numbered answer is a menu, never a message. A screen reader's screen has no such rows (see
+// real notice printed right under a message is drawn with a marker or flush left, and is still read. Recorded on
+// Linux, macOS and Windows (both ConPTYs), CI run 51484706369: with an API key a limit is a flush-left row of Claude
+// Code's own under a blank one; on a subscription it has the result marker, directly under the message; no indented
+// form without a marker. A row with the pointer and a numbered answer is a menu, never a message. A screen reader's screen has no such rows (see
 // canSendNow).
 const startsOwnText = (lines: readonly string[], i: number): boolean =>
   !MENU_NUMBER_ROW.test(lines[i]) &&

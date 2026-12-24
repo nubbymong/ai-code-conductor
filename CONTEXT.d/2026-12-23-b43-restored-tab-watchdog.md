@@ -73,6 +73,14 @@ With a screen reader there is no input box: the input row is `$`, a no-break
 space and the draft, later rows flush left; a sent message is `you: ` and its
 rows, flush left too.
 
+A limit notice right under a sent message, CI run 51484706369 (the same three
+systems): with an API key, `API Error: Request rejected (429) ...` flush left
+behind Claude Code's own mark, under a blank row (`error: ` and flush left with
+a screen reader); on a subscription, the limit row behind the result marker,
+directly under the message, then a flush-left "Usage limit reached ...
+continuing automatically" row. No indented notice without a marker was seen, so
+the mask ends where it did; both forms are test rows.
+
 **Mend.** The tool-echo mask also covers a sent message and the draft in the
 input box. It ends at a row with a result marker, at a flush-left row, and at a
 blank row unless the row after it is indented with no marker. A row with the

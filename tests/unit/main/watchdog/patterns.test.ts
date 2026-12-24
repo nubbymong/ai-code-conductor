@@ -1182,6 +1182,20 @@ describe('a message you sent or are typing is never read as a notice (FLT43 PR 6
     expect(rateLimited([...TWO_PARAGRAPHS, `  \u23bf  ${LIMIT}`])).toBe(true)
   })
 
+  // A limit notice as recorded right under a sent message (CI run 51484706369, claude-sent-pty-limit-1 and
+  // claude-sent-sub-pty-limit-1): with an API key a flush-left row under a blank one, on a subscription a row with the
+  // result marker directly under the message. No indented form without a marker was seen.
+  const SENT_429 = [
+    '\u276f p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the',
+    '  recording shows what stands right under a wrapped message.',
+  ]
+  it.each([
+    ['with an API key', ['', "\u25cf API Error: Request rejected (429) \u00b7 You've hit your limit \u00b7 resets 3pm (p19)"]],
+    ['on a subscription', ["  \u23bf  You've hit your 5-hour limit \u00b7 resets 2:53am (UTC)"]],
+  ])('the limit Claude Code draws right under a sent message is read, %s', (_what, notice) => {
+    expect(rateLimited([...SENT_429, ...notice])).toBe(true)
+  })
+
   it('a sent message ends a tool call above it: a notice under your message is not that call\'s output', () => {
     const rows = ['\u25cf Bash(echo hi)', '  \u23bf  hi', '\u276f please go on', `  \u23bf  ${LIMIT}`]
     expect(rateLimited(rows)).toBe(true)
