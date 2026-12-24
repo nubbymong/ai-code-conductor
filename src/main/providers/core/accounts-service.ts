@@ -35,7 +35,7 @@ import {
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
-  resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey,
+  resolveCapability, makeOpaqueId, providerRealmKind, isIdentityColourKey, asideAccountsOf,
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
   providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
@@ -734,7 +734,9 @@ export class AccountsService {
     for (const p of providers) {
       if (p.inUse > 0 && this.inUseEnding.has(p.providerId)) this.watchInUse(p.providerId, p.inUse)
     }
+    const unavailable = doc ? asideAccountsOf(doc) : []
     return {
+      ...(unavailable.length > 0 ? { unavailable } : {}),
       revision: this.revision,
       registry,
       providers,

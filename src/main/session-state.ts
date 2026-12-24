@@ -8,6 +8,7 @@ import { join } from 'path'
 import { readFileSync, existsSync, unlinkSync, renameSync, copyFileSync, lstatSync } from 'fs'
 import { readFile } from 'fs/promises'
 import { getConfigDir, ensureConfigDir, migrateConfigToProviderShape } from './config-manager'
+import { unknownAssistantOf } from '../shared/providers/ids'
 import { logInfo, logError } from './debug-logger'
 import { atomicWriteFileSync, atomicWriteFileDurable } from './atomic-write'
 import { forgetHardenedDir } from './account-profiles'
@@ -638,7 +639,8 @@ export function loadSessionState(): SessionState | null {
       }
       try {
         const out = migrateConfigToProviderShape(s)
-        if (!s.provider || LEGACY_CLAUDE_FIELDS.some(f => f in s)) dirty = true
+        // An assistant this version does not have: the migration leaves its entry as read, so it is no reason to write.
+        if (!unknownAssistantOf(s.provider) && (!s.provider || LEGACY_CLAUDE_FIELDS.some(f => f in s))) dirty = true
         migratedSessions.push(out)
       } catch (perEntryErr) {
         // Keep the raw entry rather than losing it or nuking the whole set.

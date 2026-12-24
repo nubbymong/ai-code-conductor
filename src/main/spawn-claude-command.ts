@@ -249,7 +249,7 @@ export function expandResumeTargetCwd(cwd: string, home: string): string {
  * Decide whether to launch `claude --resume <uuid>` with an overridden cwd.
  *
  * Encapsulates the path/cwd existence gate (extracted from the old inline block
- * in pty-manager.spawnPty). The provider / discoveryOn gating stays in the
+ * in pty-manager.spawnPty). The provider gating stays in the
  * caller — this function is concerned ONLY with paths.
  *
  * CRITICAL (Fix 1 — deleted-worktree regression guard): the gate stats the

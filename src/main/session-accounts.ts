@@ -46,7 +46,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteFileSync } from './atomic-write'
 import { heldAgentSessionId } from './session-helper/protocol'
-import { isOpaqueId, isProviderId, type ProviderId } from '../shared/providers/ids'
+import { isOpaqueId, isProviderId, unknownAssistantOf, type ProviderId } from '../shared/providers/ids'
 import { isValidProfileId } from '../shared/profile-id'
 import { REMOTE_DID_RE } from '../shared/remote-machines'
 import { REATTACH_TAB_ID } from '../shared/machines'
@@ -84,6 +84,8 @@ interface Kept extends SessionAccountEntry {
 
 let deps: SessionAccountsDeps | null = null
 let entries = new Map<string, Kept>()
+/** The record's entries of an assistant this version does not have, as read. */
+let aside: Array<Record<string, unknown>> = []
 let loaded = false
 /** The last read was a failure, not an absence: nothing is written until a
  *  read succeeds, so a record that is there is never written over by one that
@@ -99,6 +101,7 @@ const log = (m: string): void => { try { deps?.log?.(m) } catch { /* a log never
 export function initSessionAccounts(d: SessionAccountsDeps): void {
   deps = d
   entries = new Map()
+  aside = []
   loaded = false
   readFailed = false
   openTabs = null
@@ -108,6 +111,7 @@ export function initSessionAccounts(d: SessionAccountsDeps): void {
 export function _resetSessionAccountsForTest(): void {
   deps = null
   entries = new Map()
+  aside = []
   loaded = false
   readFailed = false
   openTabs = null
@@ -162,7 +166,11 @@ function load(): void {
   try { parsed = JSON.parse(text) } catch { log(`[session-accounts] ${SESSION_ACCOUNTS_FILE} did not parse; the record starts again`) }
   const list = parsed && typeof parsed === 'object' ? (parsed as { sessions?: unknown }).sessions : undefined
   const at = now()
+  aside = []
   for (const raw of Array.isArray(list) ? list.slice(0, ENTRIES_MAX * 2) : []) {
+    // An assistant this version does not have: kept as read, written back, never listed.
+    const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null
+    if (o && typeof o.providerId === 'string' && unknownAssistantOf(o.providerId) !== undefined) { if (aside.length < ENTRIES_MAX) aside.push(o); continue }
     const e = entryOf(raw, at)
     // What this run noted before the read stays: it is newer.
     if (e && !entries.has(e.sessionId)) entries.set(e.sessionId, e)
@@ -191,7 +199,7 @@ function save(): void {
   try {
     const file = deps.file()
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    atomicWriteFileSync(file, JSON.stringify({ version: 1, sessions: [...entries.values()] }))
+    atomicWriteFileSync(file, JSON.stringify({ version: 1, sessions: [...entries.values(), ...aside] }))
   } catch (err) {
     log(`[session-accounts] ${SESSION_ACCOUNTS_FILE} was not written: ${err instanceof Error ? err.message : String(err)}`)
   }
@@ -342,6 +350,8 @@ export function forgetMachineSessions(did: string): void {
     for (const [id, e] of entries) {
       if (e.machineId === did && !openTabs?.has(id)) { entries.delete(id); changed = true }
     }
+    const stay = aside.filter((o) => o.machineId !== did || openTabs?.has(String(o.sessionId)) === true)
+    if (stay.length !== aside.length) { aside = stay; changed = true }
     if (changed) save()
   } catch { /* the record keeps them, bounded by ENTRIES_MAX */ }
 }

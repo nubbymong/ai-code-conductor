@@ -784,6 +784,20 @@ pub fn parse_in_session(v: &Value, allowed: Allowed, declared: Option<&[String]>
     }
 }
 
+/// Check a request that holds its type and its id and nothing else
+/// (`health.read`, `usage.read`, `hook.listen`): exactly `t` and an even `id`,
+/// each once; its id. Which connections may send which is the holder's rule.
+pub fn parse_id_only(v: &Value) -> Result<u64, Refusal> {
+    let id = match request_id(v) {
+        Some(id) => id,
+        None => return refuse(CODE_BAD_FIELD, None, "id must be an even whole number up to 2^53 - 1"),
+    };
+    if !keys_fit(v, &["t", "id"], &[]) {
+        return refuse(CODE_BAD_FIELD, Some(id), "a field is unknown, missing or given twice");
+    }
+    Ok(id)
+}
+
 /// An `error` from the app: `{t, re?, code, text}`, read only to be dropped.
 fn parse_error(v: &Value) -> Result<Request, Refusal> {
     let with_re = v.get("re").is_some();

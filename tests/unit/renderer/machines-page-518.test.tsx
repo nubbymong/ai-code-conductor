@@ -392,6 +392,23 @@ describe('the rows of This computer\'s Running list', () => {
   })
 })
 
+describe('a tab of an assistant this version does not have', () => {
+  it('runs nothing: it is not listed as In a tab and not counted', async () => {
+    const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+    const tab = (id: string, provider: string) => ({ id, label: id, provider, sessionType: 'local', workingDirectory: '', status: 'idle', createdAt: 1 }) as never
+    useSessionStore.setState({ sessions: [tab('tab-f', 'futureai'), tab('tab-c', 'claude')], activeSessionId: null })
+    install({ status: thisStatus() })
+    try {
+      await mount(page())
+      await openThis()
+      expect($$('machines-bar-running-row').map((r) => r.dataset.key)).toEqual(['tab:tab-c'])
+      expect(visible($('machines-bar-running-count'))).toBe('1')
+    } finally {
+      useSessionStore.setState({ sessions: [], activeSessionId: null })
+    }
+  })
+})
+
 // Fix round 3 of lane L10 (the independent recheck): a partner terminal's held row names the tab BESIDE
 // it (its session's tab). The page used to hide every open tab a held row named, partner rows included,
 // so with the partner terminals through the helper on and the sessions preview off, an agent tab whose

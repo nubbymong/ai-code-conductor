@@ -26,6 +26,16 @@
     "procs_max": 256,
     "walk_max": 32768
   },
+  "hook_http": {
+    "cap": "hook-http",
+    "first_version": "0.6.0",
+    "token_bytes": 32,
+    "head_bytes": 8192,
+    "body_bytes": 4194304,
+    "bodies_bytes": 8388608,
+    "connections": 32,
+    "request_secs": 2
+  },
   "sid_pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{7,31}$",
   "nonce_pattern": "^[0-9a-f]{32}$",
   "states": [

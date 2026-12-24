@@ -11,13 +11,15 @@
 // (main reads its target as the call arrives; the kill drops it). Every other
 // session closes exactly as before.
 import { killSessionPty } from '../ptyTracker'
-import { forgetSessionBrowserProfile, endContainerSessionRemote } from '../stores/sshCloseStore'
+import { forgetSessionBrowserProfile, endContainerSessionRemote, keepCardForUnavailable } from '../stores/sshCloseStore'
 import { useSessionStore } from '../stores/sessionStore'
 
 export function closeSessionBatch(sessionIds: Iterable<string>): void {
   const { removeSession } = useSessionStore.getState()
   for (const id of sessionIds) {
-    endContainerSessionRemote(useSessionStore.getState().sessions.find((s) => s.id === id))
+    const session = useSessionStore.getState().sessions.find((s) => s.id === id)
+    endContainerSessionRemote(session)
+    keepCardForUnavailable(session)
     killSessionPty(id)
     forgetSessionBrowserProfile(id)
     removeSession(id)

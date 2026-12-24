@@ -33,7 +33,9 @@ describe('a restore begins the run and, once its tabs are in, runs it', () => {
 
   it('the run is given the tabs the restore put in the store, in tab order, with the one in front; it begins nothing for a restore that did not get them there', () => {
     const run = APP.slice(APP.indexOf('const runRestored = '), APP.indexOf('// The cover stands a while after the run ends'))
-    expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []')
+    // Not a tab that cannot open: it has nothing to bring back, and the cover would name it as an assistant's (2.1.3-beta.43).
+    expect(flat(run)).toContain('const tabs = ok ? store.sessions.filter((s) => saved.has(s.id) && unavailableAssistantOf(s) === undefined).map((s) => s.id) : []')
+    expect(flat(run)).toContain('stopHearing(ids.filter((id) => !tabs.includes(id)))')
     expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
     expect(flat(run)).toContain('await restoreRunner.run({ ids: tabs, front: store.activeSessionId })')
   })

@@ -17,6 +17,7 @@
 import type { DetachedRemote } from '../../shared/types'
 import type { TerminalConfig } from '../stores/configStore'
 import { matchDetachedRemotes, filterLiveEntries } from './detachedRemotes'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 /**
  * `allowMultiSpawn` is TRI-STATE on disk, and the third state is the point:
@@ -108,7 +109,7 @@ export function placeMultiSpawnPopover(
 export type CountableSession = { id: string; configId?: string; kind?: string }
 
 /** The config fields the migration counter reads. */
-export type CountableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig' | 'allowMultiSpawn'>
+export type CountableConfig = Pick<TerminalConfig, 'id' | 'sessionType' | 'sshConfig' | 'allowMultiSpawn'> & Partial<Pick<TerminalConfig, 'provider' | 'shellOnly'>>
 
 /**
  * How many copies of this config a start brought back: the sessions it
@@ -165,7 +166,7 @@ export function configsToEnableMultiSpawn(
   detached: ReadonlyArray<DetachedRemote>,
 ): string[] {
   return configs
-    .filter((c) => c.allowMultiSpawn === undefined && multiSpawnCopyCount(c, sessions, detached) > 1)
+    .filter((c) => c.allowMultiSpawn === undefined && unavailableAssistantOf(c) === undefined && multiSpawnCopyCount(c, sessions, detached) > 1)
     .map((c) => c.id)
 }
 

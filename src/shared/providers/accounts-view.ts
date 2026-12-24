@@ -230,6 +230,9 @@ export interface AccountsSnapshot {
   externalDefaults: ExternalDefaultView[]
   conflicts: IdentityConflictView[]
   reviewerNotices: ReviewerNoticeView[]
+  /** 2.1.3-beta.43: accounts saved here for an assistant this version does not have: the name each was given and the assistant's id, both
+   *  cleaned. Absent when there are none. */
+  unavailable?: Array<{ name: string; assistant: string }>
 }
 
 /** Why an Accounts operation did not succeed. The surface acts on the code

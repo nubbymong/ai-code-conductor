@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8194eb32cf8c6c76244ee4a4af4ae69cac17744d7786e854b125ff798e36396d",
-  "manifestHead": "900ed64c43f453aeb85de1e2ce168bf89338ca7c",
+  "manifestPathDigest": "28003315a1787de7a307a3518a890711c6fdf750d8c229cf53b8bc6df5a53591",
+  "manifestHead": "8d1b5f1e42e563d138ba786476449dea27d6116c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -5477,12 +5477,11 @@
     {
       "path": "src/renderer/components/sidebar/ConfigRow.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 commit 6e review fix: the Codex-only launch gate is replaced by the one provider-neutral rule (isConfigLaunchBlocked): a config cannot launch while its own provider is off, Claude Code included, and the reason names that provider (WP1.2, WP1.3); tests/unit/renderer/claude-off-launch.test.tsx",
+      "evidence": "WP2 commit 6e review fix: the Codex-only launch gate is replaced by the one provider-neutral rule (isConfigLaunchBlocked): a config cannot launch while its own provider is off, Claude Code included, and the reason names that provider (WP1.2, WP1.3); tests/unit/renderer/claude-off-launch.test.tsx; UNKN43 (2.1.3-beta.43): the row asks one helper which harness mark to draw (entryHarness, sidebar/Badges), so it names no provider now, and an assistant this version does not have keeps its own id and the neutral mark (WP1.2); tests/unit/renderer/unknown-assistant-views.test.tsx",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -5504,7 +5503,9 @@
       "category": "UI-ONLY",
       "disposition": "replace",
       "evidence": "WP2 commit 6e review fix: the Codex-only launch gate is replaced by the one provider-neutral rule (isConfigLaunchBlocked): a config cannot launch while its own provider is off, Claude Code included, and the reason names that provider (WP1.2, WP1.3); tests/unit/renderer/claude-off-launch.test.tsx",
-      "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
+      "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope",
+      "resolved": true,
+      "resolvedEvidence": "UNKN43 (2.1.3-beta.43, WP1.2): the Quick Start row passes no harness of its own now, the row works it out by the one helper, so the file no longer names Codex; tests/unit/renderer/unknown-assistant-views.test.tsx"
     },
     {
       "path": "src/renderer/components/sidebar/SessionContextMenu.tsx",
@@ -11476,6 +11477,26 @@
       "note": "created by WP2 usage track MP10"
     },
     {
+      "path": "tests/unit/main/unknown-assistant-saved-files.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new UNKN43 (2.1.3-beta.43) test (tests/unit/main/unknown-assistant-saved-files.test.ts): the saved configs, account registry and account records that name an assistant this version does not have are written back as read, and a restored tab of it is not kept (WP1.2); tests/unit/main/unknown-assistant-saved-files.test.ts",
+      "note": "created by UNKN43"
+    },
+    {
+      "path": "tests/unit/main/unknown-assistant-start.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new UNKN43 (2.1.3-beta.43) test (tests/unit/main/unknown-assistant-start.test.ts): a start that names it is refused with the one sentence and nothing starts, and a Terminal only entry starts as a terminal (WP1.2); tests/unit/main/unknown-assistant-start.test.ts",
+      "note": "created by UNKN43"
+    },
+    {
       "path": "tests/unit/main/update-from-beta41.test.ts",
       "predicates": [
         "P13"
@@ -12899,6 +12920,18 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted the old SSH start path, and the one case on that branch's guard went with it; the three cases on a local PTY are kept; that nothing a closed remote tab's holder sends reaches a tab is held by tests/unit/remote-helper/pty-manager-route.test.ts (\"a close (or a Restart): output its holder sends after it never reaches the tab\"); tests/unit/pty-stale-data-generation-r9.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/remote-helper/account-config-link.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.1.3-beta.43 (#862): one core rule gives a CLI its account folder on a machine by the name its package declares, held for both packages; no legacy Codex code path (WP1.68); tests/unit/remote-helper/account-config-link.test.ts",
       "note": ""
     },
     {
@@ -15714,6 +15747,28 @@
       "disposition": "added",
       "evidence": "WP2 commit 6e an install command runs once and is never restored (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): the install tab options now carry noCommandSecrets; tests/unit/main/install-tab-command-secrets.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/unknown-assistant-tab.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new UNKN43 (2.1.3-beta.43) test (tests/unit/renderer/unknown-assistant-tab.test.tsx): a saved tab or config of it starts nothing, is written back field by field and is taken for neither assistant (WP1.2); tests/unit/renderer/unknown-assistant-tab.test.tsx",
+      "note": "created by UNKN43"
+    },
+    {
+      "path": "tests/unit/renderer/unknown-assistant-views.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new UNKN43 (2.1.3-beta.43) test (tests/unit/renderer/unknown-assistant-views.test.tsx): its row, card, pane and menu name it, say the sentence and draw neither mark (WP1.2); tests/unit/renderer/unknown-assistant-views.test.tsx",
+      "note": "created by UNKN43"
     },
     {
       "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",

@@ -9,7 +9,7 @@
 //! aicc-helper version
 //! aicc-helper hello --nonce <32 hex> --session <sid> [--state <state>] [--sha256 <64 hex>]
 //! aicc-helper selftest [--nonce <32 hex>]
-//! aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes N] [--detach]
+//! aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes N] [--detach] [--hook-port]
 //! aicc-helper list --store <folder>
 //! aicc-helper field --file <path under home> (--key <dotted key> | --keys <dotted key>[,...])     (every system; Windows from 2.1.3-beta.30)
 //! aicc-helper hook [--store <folder>] [--session <sid>]      (each left out: AICC_HELPER_STORE, AICC_HELPER_SESSION)
@@ -38,7 +38,9 @@
 //! lasted, the longest gap between two checks and how long before the end of
 //! the wait the last check began. `hold`
 //! exits 3 when a holder for the session is already running, with or without
-//! `--detach`. With `--until-ended` (from 2.1.3-beta.19; not with `--away`)
+//! `--detach`. With `--hook-port` (from 0.6.0, ADR-061; the app's own
+//! computer only) the holder may open, when the app asks, a loopback port for
+//! the session's tool events (`hook_http.rs`). With `--until-ended` (from 2.1.3-beta.19; not with `--away`)
 //! the holder has no away clock: it ends with its program, at `term.end`, or
 //! with the machine, and its record says so (`"away":null`,
 //! `"lifetime":"until-ended"`, `store.rs`). `list` prints every session in
@@ -391,7 +393,7 @@ fn end_children_with_selftest() {
 }
 
 fn cmd_hold(args: &[String]) -> ExitCode {
-    let a = match Args::parse(args, &["--store", "--session", "--label", "--away", "--ring-bytes"], &["--detach", "--until-ended"]) {
+    let a = match Args::parse(args, &["--store", "--session", "--label", "--away", "--ring-bytes"], &["--detach", "--until-ended", "--hook-port"]) {
         Ok(a) => a,
         Err(e) => return usage(&e),
     };
@@ -426,15 +428,16 @@ fn cmd_hold(args: &[String]) -> ExitCode {
         Err(e) => return usage(&e),
     };
 
+    let hook_port = a.flag("--hook-port");
     if a.flag("--detach") {
-        return detached(&store_dir, &sid, &label, lifetime, ring_bytes);
+        return detached(&store_dir, &sid, &label, lifetime, ring_bytes, hook_port);
     }
     // The holder runs for as long as its session, so it keeps nothing open
     // that was handed down to it. On Windows its starter hands it nothing
     // but its standard error (`detach.rs`).
     #[cfg(unix)]
     detach::close_inherited_descriptors();
-    let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes };
+    let opts = Options { store: store_dir, sid, label, lifetime, ring_bytes, hook_port };
     match serve::run(opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if serve::already_running(&e) => {
@@ -447,7 +450,7 @@ fn cmd_hold(args: &[String]) -> ExitCode {
 
 /// Start the same holder as a process of its own and report it once its
 /// record is written.
-fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_bytes: usize) -> ExitCode {
+fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_bytes: usize, hook_port: bool) -> ExitCode {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => return fail(&format!("cannot find this program: {e}")),
@@ -480,6 +483,9 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     }
     again.push("--ring-bytes".to_string());
     again.push(ring_bytes.to_string());
+    if hook_port {
+        again.push("--hook-port".to_string());
+    }
     // No other thread of this process starts a child while this runs, as
     // `spawn_detached` needs on Windows: the reader below starts after it.
     let started = match detach::spawn_detached(&exe, &again, &store_dir) {

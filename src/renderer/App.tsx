@@ -14,6 +14,8 @@ import SessionStatusStrip from './components/SessionStatusStrip'
 import { LateAgentCanvasPane as AgentCanvasPane, LateWebviewPane as WebviewPane } from './components/latePanes'
 import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
+import { unavailableTabPane } from './components/UnavailableAssistantPane'
+import { unavailableAssistantOf } from '../shared/providers/ids'
 import { terminalPaneStyle, useTerminalSizeWaitStore, useStartNowStore, tabStartsNow, TAB_STARTS_NOW_STYLE } from './components/terminal/coveredPane'
 import { terminalSize } from './components/terminal/terminalSize'
 import { useWebviewStore } from './stores/webviewStore'
@@ -1162,6 +1164,9 @@ export default function App() {
       )
     }
 
+    // An assistant this version does not have: its tab shows that, and none of a session's surfaces.
+    const activeMissing = unavailableAssistantOf(activeSession) !== undefined
+
     return (
       <div className="flex-1 flex flex-col" style={{ display: sessionsShown ? 'flex' : 'none', minHeight: 0 }}>
         <SessionHeader session={activeSession} />
@@ -1171,6 +1176,7 @@ export default function App() {
             // The Ask help session carries no GitHub surface at all (#465) —
             // its cwd is the staged help workspace, not a project.
             activeSession.kind !== 'ask' &&
+            !activeMissing &&
             !gi?.enabled &&
             !gi?.repoUrl &&
             !gi?.dismissedAutoDetect &&
@@ -1252,6 +1258,8 @@ export default function App() {
         <div ref={terminalSize.watchRow} className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
           <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
+              const unavailable = unavailableTabPane(session, tabViewKey(session), session.id === activeSessionId)
+              if (unavailable) return unavailable
               // Partner terminal is permanent for every config type (2 Aug):
               // no per-config opt-in. A local session's opens on this computer
               // in its working directory; an SSH session's is a plain
@@ -1412,6 +1420,7 @@ export default function App() {
               panel), which is the whole GitHub surface. */}
           {activeSession
             && activeSession.kind !== 'ask'
+            && !activeMissing
             && !excalidrawBySession[activeSession.id]?.isOpen
             && !webviewBySession[activeSession.id]?.isOpen && (
             <GitHubPanel sessionId={activeSession.id} />
@@ -1424,10 +1433,10 @@ export default function App() {
             `activeSession`. Shell-only sessions render a minimal variant of the
             strip — just a Restart control, no telemetry (the strip handles that
             internally). */}
-        {activeSession && (
+        {activeSession && !activeMissing && (
           <SessionStatusStrip sessionId={activeSession.id} />
         )}
-        {activeSession && (
+        {activeSession && !activeMissing && (
           <CommandBar
             key={activeSession.id + '-commandbar'}
             sessionId={activeSession.id}
@@ -1539,8 +1548,10 @@ export default function App() {
     void tabsIn.then(async (ok) => {
       const saved = new Set(ids)
       const store = useSessionStore.getState()
-      const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []
+      // A tab that cannot open has nothing to bring back, so the cover draws none for it.
+      const tabs = ok ? store.sessions.filter((s) => saved.has(s.id) && unavailableAssistantOf(s) === undefined).map((s) => s.id) : []
       if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }
+      stopHearing(ids.filter((id) => !tabs.includes(id)))
       await restoreRunner.run({ ids: tabs, front: store.activeSessionId })
       if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)
       else if (report === 'crash') await reportCrashRestore()

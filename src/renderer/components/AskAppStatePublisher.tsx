@@ -6,7 +6,7 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useLatestHelperCards } from './services/latestHelperCards'
 import { useSwitchList } from './switch-account/useSwitchList'
 import { accountTabs } from './accounts/useAccountsPageData'
-import { askSessionIsLive } from '../lib/askConductor'
+import { askSessionIsLive, findAskSession } from '../lib/askConductor'
 import { askAppStateKey, buildAskAppState } from '../lib/askAppState'
 
 declare const __APP_VERSION__: string
@@ -26,7 +26,7 @@ export const ASK_ACCOUNTS_REREAD_MS = 60_000
  *  marked as Ask Conductor on Claude Code (ask-conductor/ask-sessions.ts), so
  *  the state handed for any other is never read. */
 export function liveLocalAsk(sessions: readonly Session[]): Session | undefined {
-  const ask = sessions.find((s) => s.kind === 'ask')
+  const ask = findAskSession(sessions)
   return ask && askSessionIsLive(ask) && !ask.sshConfig ? ask : undefined
 }
 

@@ -3006,7 +3006,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          BASE_SHA: 028b493900f0e38a21897d62212ae8edf4fc0af1
+          BASE_SHA: 1fb6f53f7f91b24b7451206960e2d83e60581fa8
           BASE_DIR: ${{ runner.temp }}/start-base
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
@@ -4100,6 +4100,16 @@ jobs:
         env:
           CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
         run: npx vitest run tests/integration/claude-question-attention.test.ts
+
+      # #862: an account's folder on a Linux machine, as the app's own script
+      # makes it, and whether the real CLI asks the user about its own saved
+      # results there. A loopback model stand-in, no sign-in. Linux only: it
+      # runs the script with /bin/sh.
+      - name: An agent works with its saved results in an account's folder without asking the user
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/claude-account-folder.test.ts
 
   # QWARN40: the quit types no answer to Claude Code's own question about
   # background work, against the real CLI. With a background shell, a Monitor, a
@@ -8018,18 +8028,29 @@ jobs:
             exit 1
           fi
 
-      # No network code anywhere in the helper (threat model 3.10): its transport
-      # is a local socket or pipe only.
+      # No network code in the helper but one file (threat model 3.10, ADR-061):
+      # its transport is a local socket or pipe, and src/hook_http.rs, the
+      # loopback listener for a session's tool events, with its test. The
+      # second and third checks hold that file to 127.0.0.1: no other address,
+      # no name looked up, no connection made, no datagram socket.
       - name: No networking in the helper source
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'
         shell: bash
         working-directory: helper
         run: |
-          if grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests; then
+          if grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests | grep -vE '^(src|tests)/hook_http\.rs:'; then
             echo "::error::networking types found in the helper source"
             exit 1
           fi
-          echo "no networking types in src/ or tests/"
+          if sed 's/127\.0\.0\.1//g' src/hook_http.rs | grep -nE 'UdpSocket|ToSocketAddrs|to_socket_addrs|Ipv6Addr|UNSPECIFIED|BROADCAST|Ipv4Addr::(new|from)|SocketAddr(V4|V6)?::|(^|[^A-Za-z_])connect(_timeout)?[[:space:]]*\(|localhost|([0-9]{1,3}\.){3}[0-9]{1,3}|"[^"]*:[0-9]+"|\[[0-9]{1,3}(u8)?,'; then
+            echo "::error::src/hook_http.rs names another address, looks a name up, connects or sends datagrams"
+            exit 1
+          fi
+          if grep -nE '(^|[^A-Za-z_])bind[[:space:]]*\(' src/hook_http.rs | grep -vF 'bind((Ipv4Addr::LOCALHOST, 0))'; then
+            echo "::error::src/hook_http.rs may listen on 127.0.0.1 only, on a port the system picks"
+            exit 1
+          fi
+          echo "no networking in src/ or tests/ but the loopback listener in src/hook_http.rs"
 
       - name: Build
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'

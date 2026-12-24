@@ -10,10 +10,25 @@ import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { keptOnMachine } from '../shared/ssh-persistent'
+import { unavailableAssistantOf, unknownAssistantOf } from '../shared/providers/ids'
 import { CODEX_PERMISSION_PRESETS } from '../shared/types'
 import { tryGetRendererProvider } from './providers/core'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
+
+/**
+ * An entry of an assistant this version does not have goes back as it was read. A tab of it that cannot open changes only its name and
+ * colour here. A Terminal only one is a terminal, so what this version writes of it goes over the entry, and what it does not know stays.
+ */
+function asWritten(s: Session, own: SavedSession): SavedSession {
+  const read = s.savedAsRead
+  if (!read) return own
+  if (unavailableAssistantOf(s) !== undefined) return { ...read, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, legacyColor: s.legacyColor }
+  // The assistant's own fields are never written by a version that does not have it, and a tab's connection settings do not change after the
+  // restore, so they stay as read.
+  const { claudeOptions: _options, providerAccountId: _account, sshConfig: _connection, ...rest } = own
+  return { ...read, ...rest }
+}
 
 // Serialize the current sessionStore into the shape the main process persists.
 // Previously lived inline in App.tsx but the GitHub per-session config save
@@ -28,7 +43,7 @@ export function buildSessionState(): SessionState {
   // nobody asked. Nor is it saved as the active session.
   const kept = state.sessions.filter((s) => !s.transient)
   const activeKept = kept.some((s) => s.id === state.activeSessionId)
-  const sessions: SavedSession[] = kept.map((s) => ({
+  const sessions: SavedSession[] = kept.map((s) => asWritten(s, {
     id: s.id,
     configId: s.configId,
     kind: s.kind,
@@ -532,7 +547,7 @@ export function splitRestoreOffer(offer: SessionState, live: ReadonlySet<string>
 async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>; stopped: Set<string> }> {
   const none = { kept: new Set<string>(), stopped: new Set<string>() }
   const tabs: HandoverTab[] = offer.sessions
-    .filter((s) => s.sessionType !== 'ssh' && s.shellOnly !== true)
+    .filter((s) => s.sessionType !== 'ssh' && s.shellOnly !== true && unavailableAssistantOf(s) === undefined)
     .map((s) => ({ id: s.id, where: 'local', terminal: false, atStart: true, ...(s.provider ? { provider: s.provider } : {}) }))
   const ask = window.electronAPI?.update?.restoreOutcomes
   if (tabs.length === 0 || typeof ask !== 'function') return none
@@ -809,6 +824,7 @@ export async function restoreSavedSessions(
         // the Multi Spawn rule before it tries (TerminalView), so a session
         // that CAN launch keeps counting from the restore as before.
         ...(isConfigLaunchBlocked({ provider: saved.provider ?? 'claude', shellOnly: saved.shellOnly }) ? { neverStarted: true } : {}),
+        ...(unknownAssistantOf(saved.provider) !== undefined ? { savedAsRead: saved } : {}),
       }
     })
 
@@ -820,7 +836,7 @@ export async function restoreSavedSessions(
       // spawn resumes THAT conversation directly (cwd-overridden) -- so the
       // resume PICKER is only the fallback for sessions WITHOUT a persisted uuid.
       const hasExactResume = !!(session.resumeUuid && session.resumeCwd)
-      if (!session.shellOnly && session.sessionType === 'local' && !hasExactResume) {
+      if (!session.shellOnly && session.sessionType === 'local' && !hasExactResume && unavailableAssistantOf(session) === undefined) {
         markSessionForResumePicker(session.id)
       }
     }

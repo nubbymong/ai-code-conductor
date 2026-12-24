@@ -156,6 +156,30 @@ describe('launchAskConductor', () => {
     expect(useSessionStore.getState().activeSessionId).toBe(first)
   })
 
+  it('writes no question into an Ask tab whose start was refused: it has no process, so it is started again with it', async () => {
+    const first = await launchAskConductor()
+    useSessionStore.getState().updateSession(first, { neverStarted: true })
+    ptyWrite.mockClear()
+
+    expect(await launchAskConductor('my question')).toBe(first)
+
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().sessions).toHaveLength(1)
+    expect(useSessionStore.getState().sessions[0].askPrompt).toBe('my question')
+  })
+
+  it('a refused Ask tab asked, then opened again with no question before its view starts, keeps the question', async () => {
+    const first = await launchAskConductor()
+    useSessionStore.getState().updateSession(first, { neverStarted: true })
+    await launchAskConductor('my question')
+
+    expect(await launchAskConductor()).toBe(first)
+
+    expect(useSessionStore.getState().sessions[0].askPrompt).toBe('my question')
+    // It is being started again: it reads as a tab with a process on the way.
+    expect(useSessionStore.getState().sessions[0].neverStarted).toBeUndefined()
+  })
+
   it('revives a dead Ask session even with no question, and does not duplicate it', async () => {
     const first = await launchAskConductor()
     useSessionStore.getState().updateSession(first, { ptyExited: true })

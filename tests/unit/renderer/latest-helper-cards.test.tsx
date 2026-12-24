@@ -57,8 +57,6 @@ describe('latestHelperCards', () => {
     act(() => { root.unmount() })
   })
 
-  // 2.1.3-beta.43 (#850): the title bar keeps reports by the page's rule. A machine here again, with no link and nothing
-  // there, keeps none; one that needs the user keeps it, and so does one where a tab is still open, ended or not.
   it('keeps a read that has any figure, a session\'s alone or memory alone, and nothing of a read with none', () => {
     const none = { cpu: null, mem: null }
     keepRead('a-session', { machine: 'a-session', at: 1, helper: none, sessions: [{ session: 's', cpu: 1, mem: null }] })
@@ -67,6 +65,8 @@ describe('latestHelperCards', () => {
     expect([...useLatestHelperCards.getState().last.keys()].sort()).toEqual(['a-session', 'memory'])
   })
 
+  // 2.1.3-beta.43 (#850): the title bar keeps reports by the page's rule. A machine here again, with no link and nothing
+  // there, keeps none; one that needs the user keeps it, and so does one where a tab is still open, ended or not.
   it('keeps nothing of a machine that is here again with nothing there', async () => {
     const report = (id: string) => ({ id, holders: 1, answered: 1 }) as never
     useLatestHelperCards.setState({ cards: null, last: new Map(['this-computer', 'box-idle', 'box-down', 'box-tab'].map((id) => [id, { report: report(id) }])) })

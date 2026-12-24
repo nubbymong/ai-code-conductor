@@ -290,7 +290,7 @@ import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers
 import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
 import { keepRedEvidence } from './helpers/red-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
-import { clickKept } from './helpers/launch-stall'
+import { bounded, clickKept } from './helpers/launch-stall'
 import { joinScreens } from './helpers/earlier-lines'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
@@ -1418,25 +1418,27 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await keepRed(testInfo, dataDir, live?.page ?? null)
     // #849: what the app's reading once a minute costs on this runner. Electron's own two calls of it are timed in the
     // running app, twenty times; then the minute lines it wrote (figures and counts only, each ending with its own ms).
-    try {
-      const cost = await live?.app.evaluate(async ({ app }) => {
-        const times = 20
-        let list = 0
-        let memory = 0
-        let processes = 0
-        for (let i = 0; i < times; i++) {
-          const t0 = performance.now()
-          processes = app.getAppMetrics().length
-          const t1 = performance.now()
-          await process.getProcessMemoryInfo()
-          list += t1 - t0
-          memory += performance.now() - t1
-        }
-        return { processes, getAppMetricsMs: +(list / times).toFixed(3), ownMemoryMs: +(memory / times).toFixed(3) }
-      })
-      note('minute-cost', cost)
-      console.log(`[minute cost] ${process.platform} ${process.arch}: ${JSON.stringify(cost)}`)
-    } catch { /* the app had gone */ }
+    // Bounded: where the test ended red because main hangs, the rest of this hook keeps its time.
+    const cost = await bounded(async () => await live?.app.evaluate(async ({ app }) => {
+      const times = 20
+      let list = 0
+      let memory = 0
+      let processes = 0
+      for (let i = 0; i < times; i++) {
+        const t0 = performance.now()
+        processes = app.getAppMetrics().length
+        const t1 = performance.now()
+        await process.getProcessMemoryInfo()
+        list += t1 - t0
+        memory += performance.now() - t1
+      }
+      return { processes, getAppMetricsMs: +(list / times).toFixed(3), ownMemoryMs: +(memory / times).toFixed(3) }
+    }), 10_000)
+    // No answer in time, or the app had gone: nothing to note.
+    if (cost.outcome === 'answered') {
+      note('minute-cost', cost.value)
+      console.log(`[minute cost] ${process.platform} ${process.arch}: ${JSON.stringify(cost.value)}`)
+    }
     try {
       const minutes = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8').split('\n').filter((l) => l.includes('[minute] '))
       note('minute-lines', minutes.slice(-5))

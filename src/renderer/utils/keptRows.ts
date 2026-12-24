@@ -2,6 +2,7 @@ import type { DetachedRemote } from '../../shared/types'
 import type { RemoteKeptSession } from '../../shared/remote-machines'
 import type { TerminalConfig } from '../stores/configStore'
 import { pairDetachedEntry } from './detachedRemotes'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import type { RowTone } from './machineList'
 
 /** One kept session's row on its machine's card (2.1.3-beta.19 section 1.2):
@@ -25,7 +26,9 @@ export function keptRows(sessions: readonly RemoteKeptSession[], entries: readon
     const pairing = entry ? pairDetachedEntry(entry, configs) : undefined
     const open = !!id && openIds.has(id)
     const label = (id && openLabels.get(id)) || entry?.label || (id ? `Session ${id.slice(0, 8)}` : 'A session')
-    return { session: s, label, open, config: pairing?.kind === 'paired' ? pairing.config : undefined }
+    // A config of an assistant this version does not have opens nothing, so its session is not offered Re-attach.
+    const config = pairing?.kind === 'paired' && unavailableAssistantOf(pairing.config) === undefined ? pairing.config : undefined
+    return { session: s, label, open, config }
   })
 }
 

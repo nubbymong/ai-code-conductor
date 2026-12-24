@@ -575,7 +575,8 @@ export interface HookEventFrame {
   /** With `spent`: the milliseconds the event waited in the holder's queue. */
   held?: number
   /** With `spent`: the connections the holder turned away at its door
-   *  (`busy`) since the last event it wrote. */
+   *  (`busy`) and, from helper 0.6.0, the events its tool events port did not
+   *  keep, together, since the last event it wrote. */
   refused?: number
 }
 

@@ -19,6 +19,7 @@ import { SessionTypeBadge, SshReattachBadge, TransportBadge } from './sidebar/Ba
 import { configIsPersistent, containerNameOf, resolveTransportBadge } from './sidebar/transportBadge'
 import { DialogOverlay, DialogPanel, DialogBody, DialogFooter, DialogButton, DialogCallout } from './ui/Dialog'
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 /**
  * The Allow Multi Spawn post-install page (phase 5) — a full-screen takeover
@@ -213,7 +214,9 @@ export interface MultiSpawnStartupPageProps {
 }
 
 export function MultiSpawnStartupPage({ autoEnabledIds = [], tally, onDone }: MultiSpawnStartupPageProps) {
-  const configs = useConfigStore((s) => s.configs)
+  const allConfigs = useConfigStore((s) => s.configs)
+  // A config of an assistant this version does not have starts nothing, so there is nothing to decide about it.
+  const configs = useMemo(() => allConfigs.filter((c) => unavailableAssistantOf(c) === undefined), [allConfigs])
   const groups = useConfigStore((s) => s.groups)
   const sessions = tally?.sessions ?? NONE
   const detached = tally?.detached ?? NONE_DETACHED

@@ -180,10 +180,8 @@ export default function QuickStartPanel({
 /**
  * A Quick Start row: the same one-line session card as Saved's (mockup v8,
  * one drawing for one entry in both views; sidebar/EntryRow.tsx), with Quick
- * Start's own test ids. It names the harness as the rows always have.
+ * Start's own test ids.
  */
 function QuickStartRow(props: React.ComponentProps<typeof ConfigRow>) {
-  const { config } = props
-  const typeKind = config.shellOnly ? 'shell' : (config.provider ?? 'claude') === 'codex' ? 'codex' : 'claude'
-  return <ConfigRow {...props} ids={QUICK_START_ROW_IDS} harness={typeKind} />
+  return <ConfigRow {...props} ids={QUICK_START_ROW_IDS} />
 }

@@ -64,7 +64,7 @@ app side for This computer is in `src/main/session-helper/`.
 aicc-helper version
 aicc-helper hello --nonce <32 hex> --session <sid> [--state new] [--sha256 <64 hex>]
 aicc-helper selftest [--nonce <32 hex>]
-aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes <n>] [--detach]
+aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes <n>] [--detach] [--hook-port]
 aicc-helper list --store <folder>
 aicc-helper field --file <path under home> --key <dotted key>      (every system; Windows from 2.1.3-beta.30)
 aicc-helper field --file <path under home> --keys <key>[,<key>...]  (from 2.1.3-beta.20; Windows from 2.1.3-beta.30)

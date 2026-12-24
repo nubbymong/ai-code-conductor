@@ -1,9 +1,11 @@
 //! The session helper's library: the pieces `main.rs` and the tests share.
 //!
-//! Nothing here opens a network socket: the helper's transport is local only
-//! (a named pipe on Windows, a Unix socket in a private folder elsewhere,
-//! `transport/`), and CI fails if the standard library's networking module is
-//! used anywhere in `src/` (threat model 3.10).
+//! The helper's transport is local only (a named pipe on Windows, a Unix
+//! socket in a private folder elsewhere, `transport/`). One thing more opens a
+//! socket: the loopback port of a session's tool events (`hook_http.rs`,
+//! ADR-061), in a holder started for the app's own computer, when the app asks.
+//! CI fails if the standard library's networking module is used anywhere else
+//! in `src/` (threat model 3.10).
 #![deny(unsafe_code)]
 
 pub mod askpass;
@@ -22,6 +24,7 @@ pub mod health;
 pub mod hello;
 pub mod holder;
 pub mod hook;
+pub mod hook_http;
 pub mod hostclip;
 pub mod inbox;
 pub mod json;

@@ -21,6 +21,7 @@ import { shortModelName } from '../../lib/claude-cli-options'
 import { codexModelShown } from '../../../shared/model-registry'
 import { codexModelSources } from '../../lib/codexComposer'
 import { meterWidth } from '../../lib/meterWidth'
+import { unavailableAssistantMessage, unavailableAssistantOf } from '../../../shared/providers/ids'
 
 interface SessionRowProps {
   session: Session
@@ -170,6 +171,9 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
   const harness = session.shellOnly ? 'shell' : provider
   const shell = session.shellOnly === true
+  // An assistant this version does not have: the card says so, and shows no reading of a session of it.
+  const missing = unavailableAssistantOf(session)
+  const plain = shell || missing !== undefined
 
   // The machine, by its own name (L5's machineLabel), never a session's or a
   // config's: the machine record this session runs on once the machines are
@@ -288,6 +292,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
       className={`session-card w-full text-left${isFocused ? ' card-focus' : ''}`}
       style={{ ['--sc' as string]: rgbChannels(identity) } as React.CSSProperties}
       data-kind={harness}
+      title={missing !== undefined ? unavailableAssistantMessage(missing) : undefined}
       data-state={state}
       data-link={link}
       data-attention={attention ? 'true' : undefined}
@@ -328,7 +333,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             usage draws the empty track until the first statusline tick. The fill
             moves by the whole percent the figure shows (meterWidth), so a status
             line that leaves the figure alone leaves the width alone. */}
-        {!shell && (
+        {!plain && (
           <span className="cd-bar" data-testid="card-line2">
             <span className="cd-track" data-testid="context-meter-row">
               <span className={`meter-fill ${meterClass(shownPct)}`} style={{ width: meterWidth(pct) }} data-testid="context-meter-fill" />
@@ -338,7 +343,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
         )}
 
         {/* The account, when it is known (an email, or a registry account). */}
-        {!shell && accountName && (
+        {!plain && accountName && (
           <span className="cd-acct" data-testid="card-line3">
             {accountDot && (
               <span data-testid="account-dot" className="cd-acct-dot" style={{ backgroundColor: accountDot }} role="img" aria-label={`Account: ${accountName}`} title={accountTitle} />
@@ -348,7 +353,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
         )}
 
         <span className="cd-model">
-          <CardHarnessPill harness={harness} model={shell ? undefined : model} effort={effort} fast={fast} fit={fit.fit} room={fit.room} snap={fit.snap} pillRef={pillRef} />
+          <CardHarnessPill harness={harness} model={plain ? undefined : model} effort={plain ? undefined : effort} fast={fast} fit={fit.fit} room={fit.room} snap={fit.snap} pillRef={pillRef} />
         </span>
       </span>
       {dropLine && (

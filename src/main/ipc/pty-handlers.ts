@@ -27,7 +27,7 @@ import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from 
 import type { AccountLease, AccountsService } from '../providers/core'
 import { providerCapability, requestPartProblems, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
-import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unavailableAssistantMessage, unavailableAssistantOf, unknownAssistantOf } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logInfo } from '../debug-logger'
 import { forStart } from '../log-scope'
@@ -1908,9 +1908,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // #848: the window starts an empty terminal here, so the copy of what it is sent starts empty, before any line of
     // this start. A spawn with no size is given pty-manager's own.
     if (named) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
-    // #849: a start that starts nothing is said once in the log, here.
+    // #849: a start that fails or is refused within pty:spawn is said here; one that waited first is said by pty-manager.ts.
     const inLog = named ? sessionId : '(not a tab id)'
     try {
+      // 2.1.3-beta.43: an assistant this version does not have starts nothing, and says so before anything is started.
+      const missing = unavailableAssistantOf(options)
+      if (missing !== undefined) throw new Error(unavailableAssistantMessage(missing))
+      // A Terminal only entry that names one is a terminal: nothing of that assistant goes with its start.
+      if (unknownAssistantOf(options?.provider) !== undefined) options = { ...options, provider: undefined, providerAccountId: undefined, profileId: undefined }
       // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)

@@ -3,6 +3,7 @@ import {
   bucketLegacyColorToKeySource,
   type IdentityColorKey,
 } from '../../shared/identity-colors'
+import { unknownAssistantOf } from '../../shared/providers/ids'
 
 export interface ColourMigrationSummary {
   scanned: number
@@ -34,7 +35,8 @@ export function migrateColorRecords<T extends ColourRecord>(
   let skipped = 0
   let fallback = 0
   const out = records.map((r) => {
-    if (isValidKey(r.identityColorKey)) {
+    // An entry of an assistant this version does not have is written back as read: no key is added to it.
+    if (isValidKey(r.identityColorKey) || unknownAssistantOf((r as { provider?: unknown }).provider) !== undefined) {
       skipped++
       return r
     }
