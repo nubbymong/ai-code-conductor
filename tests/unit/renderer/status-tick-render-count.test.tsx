@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+/**
+ * 2.1.3-beta.43 (lane OPT40, PR 6): a status tick redraws the bar and the card of its own session, and nothing else.
+ *
+ * A working session's status line arrives one to three times a second and changes its figures (context, cost, time, tokens,
+ * lines, the allowance windows and their times). Each one replaces the session list in the store, so a part that reads the
+ * list whole is drawn again for figures it does not show: the sidebar and every row in it, the tab strip, the footer's other
+ * accounts, the update notice, Ask Conductor's state publisher and the keeper of a saved config's chip.
+ *
+ * The statuses here go through the app's own bridge handler (useStatuslineSubscription on the session router), so what a
+ * tick writes is what the app writes. Counted: the draws of each part (the sidebar and the tab strip by the type setting each
+ * reads once per draw, rows and the rest by the React Profiler), and the draws of each account's pill in the footer. The
+ * ticking session's own strip and card must show each new figure, and after the ticks the parts that did not draw must read
+ * exactly as a fresh mount of the same record reads (so nothing is stale).
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import React, { Profiler, act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const h = vi.hoisted(() => ({
+  typo: {} as Record<string, number>,
+  rows: {} as Record<string, number>,
+  colour: {} as Record<string, number>,
+  parts: {} as Record<string, number>,
+  report: null as null | ((d: Record<string, unknown>) => void),
+}))
+
+vi.mock('../../../src/renderer/hooks/useTypography', async (orig) => ({
+  ...(await orig<typeof import('../../../src/renderer/hooks/useTypography')>()),
+  useRegionTypography: (region: string) => { h.typo[region] = (h.typo[region] ?? 0) + 1; return {} },
+}))
+vi.mock('../../../src/renderer/hooks/useThemeController', async (orig) => ({
+  ...(await orig<typeof import('../../../src/renderer/hooks/useThemeController')>()),
+  useResolvedTheme: () => 'dark' as const,
+}))
+vi.mock('../../../src/shared/identity-colors', async (orig) => {
+  const real = await orig<typeof import('../../../src/shared/identity-colors')>()
+  return {
+    ...real,
+    resolveIdentityColor: (...a: Parameters<typeof real.resolveIdentityColor>) => {
+      h.colour[a[0]] = (h.colour[a[0]] ?? 0) + 1
+      return real.resolveIdentityColor(...a)
+    },
+  }
+})
+vi.mock('../../../src/renderer/components/sidebar/SessionRow', async (orig) => {
+  const real = await orig<typeof import('../../../src/renderer/components/sidebar/SessionRow')>()
+  const Row = real.default as React.ComponentType<any>
+  return {
+    ...real,
+    default: (props: any) => createElement(
+      Profiler,
+      { id: props.session.id, onRender: () => { h.rows[props.session.id] = (h.rows[props.session.id] ?? 0) + 1 } },
+      createElement(Row, props),
+    ),
+  }
+})
+vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(async () => true), saveConfigDebounced: vi.fn() }))
+
+const NOW = new Date('2026-12-23T12:00:00.000Z').getTime()
+const SOON = new Date(NOW + 3 * 3_600_000).toISOString()
+const WEEK = new Date(NOW + 4 * 86_400_000).toISOString()
+
+/** The bridge the parts read at mount: every call answers nothing, every subscription takes its handler and returns a release.
+ *  The status line's handler is kept, to hand the reports to. */
+function stubApi(): any {
+  const make = (path: string): any => new Proxy(function () {}, {
+    get: (_t, p) => (p === 'then' ? undefined : make(`${path}.${String(p)}`)),
+    apply: (_t, _self, args) => {
+      if (path === 'api.statusline.onUpdate') { h.report = args[0]; return () => {} }
+      if (/\.on[A-Z][A-Za-z]*$/.test(path)) return () => {}
+      // Main's view of the machines is not read here: the store keeps its empty one.
+      if (path === 'api.pty.readRemoteReach') return Promise.reject(new Error('not read in this test'))
+      return Promise.resolve(undefined)
+    },
+  })
+  return make('api')
+}
+;(window as any).electronAPI = stubApi()
+;(window as any).electronPlatform = 'win32'
+
+const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
+const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
+const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { default: MultiAccountStatusline } = await import('../../../src/renderer/components/MultiAccountStatusline')
+const { default: UpdateHandoverNotice } = await import('../../../src/renderer/components/UpdateHandoverNotice')
+const { AskAppStatePublisher } = await import('../../../src/renderer/components/AskAppStatePublisher')
+const { useHelperCards } = await import('../../../src/renderer/components/services/useHelperCards')
+const { usePersistentKeeper } = await import('../../../src/renderer/hooks/usePersistentKeeper')
+const { useStatuslineSubscription } = await import('../../../src/renderer/hooks/useStatuslineSubscription')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+
+const IDS = ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']
+/** Eight sessions on two accounts (A: s0 to s3, B: s4 to s7), and Ask Conductor's own tab, which turns the publisher on. */
+function tabs(): any[] {
+  const list: any[] = IDS.map((id, i) => ({
+    id, label: `session ${id}`, workingDirectory: 'C:\\work', model: 'x', color: '#89b4fa', status: 'idle', createdAt: 1,
+    sessionType: 'local', provider: 'claude',
+    accountEmail: i < 4 ? 'a@example.com' : 'b@example.com', accountColour: i < 4 ? 'orchid' : 'rose',
+  }))
+  list.push({ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:\\help', model: 'x', color: '#a6e3a1', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' })
+  return list
+}
+
+/** One status of a working Claude session, i ticks on: its figures move, what it runs on does not. */
+const report = (id: string, i: number) => ({
+  sessionId: id,
+  model: 'Opus 5', effortLevel: 'high', fastMode: false,
+  contextUsedPercent: 1 + i, contextWindowSize: 200_000, inputTokens: 2_000 * (i + 1), outputTokens: 10 * i,
+  costUsd: (i + 1) / 10, totalDurationMs: 1_000 * (i + 1), linesAdded: i, linesRemoved: i,
+  rateLimitCurrent: 20 + i, rateLimitCurrentResets: SOON, rateLimitWeekly: 30 + i, rateLimitWeeklyResets: WEEK,
+  usageBuckets: [
+    { key: 'session', label: '5h', group: 'session', percent: 20 + i, resetsAt: SOON, severity: 'normal' },
+    { key: 'weekly', label: '7d', group: 'weekly', percent: 30 + i, resetsAt: WEEK, severity: 'normal' },
+  ],
+})
+
+let roots: Array<{ root: Root; el: HTMLDivElement }> = []
+function mount(node: React.ReactElement): HTMLDivElement {
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  act(() => { root.render(node) })
+  roots.push({ root, el })
+  return el
+}
+function unmountAll(): void {
+  for (const r of roots) { act(() => r.root.unmount()); r.el.remove() }
+  roots = []
+}
+const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await vi.advanceTimersByTimeAsync(0) }) }
+/** A status, as main sends it. The clock moves with it, so a reading time changes as it does live. */
+let clock = NOW
+const send = (d: Record<string, unknown>) => { clock += 1_000; vi.setSystemTime(clock); act(() => { h.report!(d) }) }
+
+const Hooks = () => { for (const id of IDS) { useOneHook(id) } return null }
+function useOneHook(id: string) { useStatuslineSubscription(id) }
+const Cards = () => { useHelperCards(false, undefined); return null }
+const Keeper = () => { usePersistentKeeper(); return null }
+const counted = (name: string, node: React.ReactElement) =>
+  createElement(Profiler, { id: name, onRender: () => { h.parts[name] = (h.parts[name] ?? 0) + 1 } }, node)
+const sidebarEl = () => createElement(Sidebar, { activeView: 'sessions', onViewChange: () => {}, onUpdateRequested: () => {} } as any)
+const tabBarEl = () => createElement(TabBar, {
+  activeView: 'sessions', openPageTabs: [], pinnedPages: [],
+  onActivateSession: () => {}, onActivatePage: () => {}, onClosePage: () => {}, onPinPage: () => {},
+} as any)
+/** useId values differ between two roots: the page is compared without them. */
+const readable = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
+
+function reset(): void { h.typo = {}; h.rows = {}; h.colour = {}; h.parts = {} }
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+  clock = NOW
+  vi.setSystemTime(NOW)
+  composeRendererProviders()
+  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+  useConfigStore.setState({ configs: [], groups: [], sections: [] })
+  useSessionStore.setState({ sessions: tabs(), activeSessionId: 's0', renamingSessionId: null })
+  mount(createElement(Hooks))
+  // The first status sets what the session runs on (its model and effort): a change to the record, which is drawn.
+  send(report('s0', 0))
+  await flush()
+})
+afterEach(() => { unmountAll(); vi.useRealTimers() })
+
+describe('a status tick that changes only figures', () => {
+  it('draws the ticking session\'s own strip and card, and no other part of the window', async () => {
+    const sidebar = mount(sidebarEl())
+    const bar = mount(counted('tabBar', tabBarEl()))
+    const strip = mount(counted('strip', createElement(SessionStatusStrip, { sessionId: 's0' })))
+    mount(counted('updateNotice', createElement(UpdateHandoverNotice)))
+    mount(counted('helperCards', createElement(Cards)))
+    mount(counted('askPublisher', createElement(AskAppStatePublisher)))
+    mount(counted('persistentKeeper', createElement(Keeper)))
+    await flush()
+    expect(Object.keys(h.rows).sort()).toEqual(IDS)
+    reset()
+
+    const stripSaid: string[] = []
+    for (let i = 1; i <= 20; i++) {
+      send(report('s0', i))
+      stripSaid.push(strip.textContent ?? '')
+    }
+    await flush()
+
+    const drawn = {
+      sidebar: h.typo.sidebar ?? 0,
+      otherRows: IDS.slice(1).reduce((n, id) => n + (h.rows[id] ?? 0), 0),
+      tabBar: h.parts.tabBar ?? 0,
+      updateNotice: h.parts.updateNotice ?? 0,
+      helperCards: h.parts.helperCards ?? 0,
+      askPublisher: h.parts.askPublisher ?? 0,
+      persistentKeeper: h.parts.persistentKeeper ?? 0,
+    }
+    expect(drawn).toEqual({ sidebar: 0, otherRows: 0, tabBar: 0, updateNotice: 0, helperCards: 0, askPublisher: 0, persistentKeeper: 0 })
+
+    // The session's own bar draws each tick, with the new figures; its card draws too.
+    expect(h.parts.strip).toBe(20)
+    expect(new Set(stripSaid).size).toBe(20)
+    expect(stripSaid[19]).toContain('$2.10')
+    expect(h.rows.s0).toBeGreaterThanOrEqual(20)
+    expect(sidebar.querySelector('[data-testid="card-line2"]')?.textContent).toContain('42%')
+
+    // What did not draw is not stale: a fresh mount of the same record reads the same.
+    const live = { sidebar: readable(sidebar), bar: readable(bar), strip: readable(strip) }
+    unmountAll()
+    const again = { sidebar: mount(sidebarEl()), bar: mount(tabBarEl()), strip: mount(createElement(SessionStatusStrip, { sessionId: 's0' })) }
+    await flush()
+    expect(readable(again.sidebar)).toBe(live.sidebar)
+    expect(readable(again.bar)).toBe(live.bar)
+    expect(readable(again.strip)).toBe(live.strip)
+  })
+
+  it('draws its own account\'s pill in the footer, and no other account\'s', async () => {
+    const footer = mount(createElement(MultiAccountStatusline))
+    await flush()
+    expect(footer.querySelectorAll('[data-testid="multi-account-pill"]')).toHaveLength(2)
+    reset()
+
+    for (let i = 1; i <= 20; i++) send(report('s0', i))
+    await flush()
+
+    expect({ own: h.colour.orchid ?? 0, other: h.colour.rose ?? 0 }).toEqual({ own: 20, other: 0 })
+    const live = readable(footer)
+    unmountAll()
+    const again = mount(createElement(MultiAccountStatusline))
+    await flush()
+    expect(readable(again)).toBe(live)
+  })
+})
