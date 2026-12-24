@@ -52,7 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sentinel's model check reads the page where Anthropic lists every model with its state. When it cannot read it, the check says so, and the notice about an old model list is gone.
 - On a Mac or Linux, Claude Code, Codex and Node.js are now found when only your .zshrc, .bashrc or nvm.fish sets them up, and reviews and the sign-in check use the same folders. A line your shell profile prints is no longer mistaken for a program's location.
 - A tab, config or account saved by a newer version of the app, for an assistant this version does not have, is now named and left alone: it is never started or treated as Claude Code, and it is saved back unchanged.
-- On a Linux machine, Claude Code no longer asks before an agent works with its own saved tool results, in a tab on an account you added. A session kept there from before can ask until it is restarted.
+- On a Linux machine, Claude Code no longer asks before an agent works with its own saved tool results, in a tab on an account you added. A session kept there from before can ask until it is restarted, and a result saved before this version can still ask.
 
 ## [2.1.3-beta.42] - 2026-12-23
 
