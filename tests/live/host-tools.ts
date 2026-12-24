@@ -92,6 +92,9 @@ export interface HostTools {
   readonly processList: string
   /** Prints the command line of the process whose pid is in `pid` (a shell word, such as `$p`), as one line, its arguments joined by spaces. */
   commandLine(pid: string): string
+  /** Prints two lines for the process `pid` of this user: how many sockets of
+   *  its own the listing saw, then how many of them listen on TCP. */
+  tcpListening(pid: number): string
 }
 
 const LINUX_TOOLS: HostTools = Object.freeze({
@@ -102,6 +105,8 @@ const LINUX_TOOLS: HostTools = Object.freeze({
   modeAndSize: "stat -c '%a %s'",
   processList: 'pgrep -a -f',
   commandLine: (pid: string) => `tr "\\0" " " < /proc/${pid}/cmdline`,
+  // A listening socket is in state 0A of /proc/net/tcp{,6}, its inode tenth.
+  tcpListening: (pid: number) => `ls -l /proc/${pid}/fd | grep -c 'socket:'; for i in $(ls -l /proc/${pid}/fd | sed -n 's/.*socket:\\[\\([0-9]*\\)\\].*/\\1/p'); do awk -v i="$i" '$4=="0A" && $10==i' /proc/net/tcp /proc/net/tcp6; done | wc -l`,
 })
 
 const DARWIN_TOOLS: HostTools = Object.freeze({
@@ -112,6 +117,7 @@ const DARWIN_TOOLS: HostTools = Object.freeze({
   modeAndSize: "stat -f '%Lp %z'",
   processList: 'pgrep -l -f',
   commandLine: (pid: string) => `ps -o command= -ww -p ${pid}`,
+  tcpListening: (pid: number) => `/usr/sbin/lsof -nP -a -p ${pid} -U 2>/dev/null | wc -l; /usr/sbin/lsof -nP -a -p ${pid} -iTCP -sTCP:LISTEN 2>/dev/null | wc -l`,
 })
 
 /** The host commands for the leg's system. */

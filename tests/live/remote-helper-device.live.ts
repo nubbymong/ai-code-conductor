@@ -2595,9 +2595,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(asked.answer).toMatchObject({ t: 'error', re: 2, code: 'bad-field' })
       // The holder's own sockets, and how many of them are listening on TCP.
       // The first number is the control: the listing does see its sockets.
-      const counted = LEG.os === 'Darwin'
-        ? sshRun(`/usr/sbin/lsof -nP -a -p ${pid} -U 2>/dev/null | wc -l; /usr/sbin/lsof -nP -a -p ${pid} -iTCP -sTCP:LISTEN 2>/dev/null | wc -l`)
-        : sshRun(`ls -l /proc/${pid}/fd | grep -c 'socket:'; for i in $(ls -l /proc/${pid}/fd | sed -n 's/.*socket:\\[\\([0-9]*\\)\\].*/\\1/p'); do awk -v i="$i" '$4=="0A" && $10==i' /proc/net/tcp /proc/net/tcp6; done | wc -l`)
+      const counted = sshRun(TOOLS.tcpListening(pid))
       const [sockets, listening] = counted.out.trim().split('\n').map((n) => Number(n.trim()))
       note('hook-port', { answer: asked.answer, sockets, listening })
       expect(sockets, counted.err).toBeGreaterThan(0)
