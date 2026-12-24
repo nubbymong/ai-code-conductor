@@ -316,6 +316,41 @@ describe('a Check of a machine that refused the connection', () => {
     expect(m.views(() => SHA)[0].lastCheck.reach).toEqual({ how: 'refused' })
   })
 
+  // Lane MACP43: what the sign-in was not given is kept too, so a cancelled question names no setting on the page.
+  it.each([
+    ['a password question the user cancels', { typed: null }, 'not-given'],
+    ['a saved password the Mac refuses', { saved: 'not it' }, 'password'],
+  ] as const)('%s: the record says the sign-in was refused, and how', async (_name, ask, missed) => {
+    let down = false
+    const host: FakeHost = macHost(() => down)
+    const ssh = new FakeSsh(host)
+    const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    const q = await m.prepare(CONFIGS, 'cfg-mac')
+    if (!q.ok) throw new Error(q.message)
+    expect((await m.add(q.token)).ok).toBe(true)
+    down = true
+    const broker = askpass({ host: MAC.host, ...ask })
+    ssh.signIn = broker
+    host.signIn = async (c: ExecCall) => {
+      const token = c.env?.[ASKPASS_TOKEN_ENV]
+      if (token) await broker.answer(`AICC-ASKPASS 1 ${token} ${Buffer.from(`dev@${MAC.host}'s password: `, 'utf8').toString('hex')}`)
+      return ssh.children[ssh.calls.indexOf(c)].killed ? { code: 255 } : { code: 255, stderr: `dev@${MAC.host}: Permission denied (publickey,password).\r\n` }
+    }
+    expect((await m.check(m.list()[0].did)).ok).toBe(false)
+    expect(m.list()[0].check.reach).toEqual({ how: 'sign-in', missed })
+  })
+
+  // The record is a file: what it holds of a failed Check is read strictly.
+  it.each([
+    ['a state this build does not know: nothing is kept', { how: 'somewhere', missed: 'password' }, undefined],
+    ['a miss it does not know: the state alone', { how: 'sign-in', missed: 'somehow' }, { how: 'sign-in' }],
+  ])('a record with %s', (_name, reach, want) => {
+    const store = memoryStore()
+    store.value = { v: 1, installId: 'f'.repeat(32), machines: [{ ...MAC, check: { at: 1, ok: false, detail: 'refused.', reach } }] }
+    const m = new RemoteMachines({ runner: new FakeSsh(macHost(() => true)), store, bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
+    expect(m.list()[0].check.reach).toEqual(want)
+  })
+
   it('at Add, with no record yet, nothing is added to the words', async () => {
     const ssh = new FakeSsh(macHost(() => true))
     const m = new RemoteMachines({ runner: ssh, store: memoryStore(), bundled: async () => ({ ok: true, helpers: [MAC_HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: () => {} })
