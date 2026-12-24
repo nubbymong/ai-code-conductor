@@ -135,6 +135,7 @@ import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeJsonFrame, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
 import { askHookListen } from './hook-port'
+import { checkConversationFiles } from './conversation-files'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
@@ -2616,6 +2617,16 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const un = newNonce()
       await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
     }
+  })
+
+  // 2.1.3-beta.44 (helper protocol section 15, capability conversation, helper
+  // 0.7.0): a held session's own conversation files on this host.
+  it('a held session\'s own conversation files: listed and read, a file that grows, is cut, is replaced, is a link or is another user\'s (2.1.3-beta.44)', async () => {
+    expect(remoteFakeDir).toMatch(/aicc-e2e\./)
+    const list = current ?? machines
+    const sudo = sshRun('sudo -n true >/dev/null 2>&1 && echo yes || echo no').out.trim() === 'yes'
+    if (onRunner()) expect(sudo, 'sudo with no password on the CI runner').toBe(true)
+    note('conversation-files', await checkConversationFiles({ runner, target, rec: list.get(machine.did)!, installId: list.installId(), sh: sshRun, dir: remoteFakeDir, sudo }))
   })
 
   it('Remove takes it away: nothing of the run is left under ~/.aicc, and no helper process', async () => {

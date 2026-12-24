@@ -63,6 +63,9 @@
  *   8. A Claude Code tab and a Codex tab paste at once.
  *   9. (a Mac) The second account with no desktop: "nobody signed in there",
  *      nothing typed.
+ *  10. (the app on Windows, the machine a Linux one) A held session's own
+ *      conversation files, listed and read (./conversation-files.ts): that
+ *      job runs this file alone, the other legs run it in the device check.
  * Then: the tabs end, the run's folder on the machine goes, the env file the
  * rc step reads goes.
  */
@@ -94,6 +97,7 @@ import { codexImagePlaceholderShown } from '../../src/shared/codex-image-screen'
 import type { RunScreenTyping } from '../../src/main/providers/types'
 import { liveFirstScreen, selectedRow, type FirstScreen } from '../e2e/helpers/codex-first-screens'
 import { checkTarget } from './never-hosts'
+import { checkConversationFiles } from './conversation-files'
 import { makeWindowsBundle } from './windows-bundle'
 import { psq } from './windows-c1.mjs'
 
@@ -892,5 +896,13 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
         sshRun(ACTIONS.removeFromHome(ENV_FILE), undefined, second)
       }
     }, 300_000)
+  }
+
+  if (process.platform === 'win32' && !WINDOWS) {
+    it('10. a held session\'s own conversation files there: listed and read, a file that grows, is cut, is replaced, is a link or is another user\'s', async () => {
+      expect(machine).toBeDefined()
+      const sudo = sshRun('sudo -n true >/dev/null 2>&1 && echo yes || echo no').out.trim() === 'yes'
+      note('conversation-files', await checkConversationFiles({ runner, target, rec: machines.get(machine!.did)!, installId: machines.installId(), sh: (command, input) => sshRun(command, input), dir: hostDir, sudo }))
+    }, 240_000)
   }
 })
