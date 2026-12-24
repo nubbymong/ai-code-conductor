@@ -282,6 +282,21 @@ describe('RemoteJournalCarries: which start arms the carry, and which report run
     expect(c.reported('t', NEW, tp(NEW))).toBeNull()
   })
 
+  // #862: a tab on an account on a Linux machine names its transcript under the folder's second name, and a session
+  // kept from before under the folder's own: both carry to the same project folder and id.
+  it('a transcript named under either name of the account folder carries the same', async () => {
+    const carried: Array<Array<[string, string, string]>> = []
+    for (const folder of ['/home/dev/.aicc/accounts/p2', '/home/dev/.aicc/accounts/p2/.claude']) {
+      const c = new RemoteJournalCarries()
+      const { calls, carry } = make([{ done: 'copied', files: 1, kept: 0, skipped: 0, failed: 0 }])
+      c.launched('t', { account: 'p1', resumes: undefined, carry })
+      c.launched('t', { account: 'p2', resumes: OLD, carry })
+      await c.reported('t', NEW, `${folder}/projects/${FOLDER}/${NEW}.jsonl`)
+      carried.push(calls)
+    }
+    expect(carried).toEqual([[[OLD, FOLDER, NEW]], [[OLD, FOLDER, NEW]]])
+  })
+
   it('arms nothing: a first start, a start on the same account, a start that resumes no id, a start that carries nothing', () => {
     const c = new RemoteJournalCarries()
     const { carry } = make([])

@@ -98,6 +98,8 @@ let untold: Set<string>
 let untoldExit = 1
 /** Final review round 3 (F3-1): Remove's list stops after this many folders (null: it does not). */
 let stopListAfter: number | null
+/** A holder already runs for the tab's session: a hold answers as the real one does, with exit code 3. */
+let heldAlready: boolean
 /** #862: what the `account` script says of the folder's second name, when one was asked for (null: nothing). */
 let linkAnswer: string | null
 /** Plan 2.1.3-beta.32 L9: the accounts whose sign-in here ended signed in
@@ -178,7 +180,7 @@ function answer(c: ExecCall): FakeAnswer {
       return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ v: 1, sessions: kept, removed: 0, skipped: 0 })}\n` }
     }
     case 'remove': return { stdout: deviceGone ? result(n, { gone: 'yes' }) : result(n, {}) }
-    case 'hold': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
+    case 'hold': return heldAlready ? { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 3 } : { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
     // The anchored hold (a machine whose logind ends a login's processes), held open.
     case 'anchor': return { stdout: `AICC-HASH ${n} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\nAICC-RESULT ${n} ${ANCHOR_HELD}\n` }
     case 'field': return { stdout: `AICC-HASH ${n} ok ${SHA}\n`, code: 0 }
@@ -235,6 +237,7 @@ beforeEach(() => {
   untoldExit = 1
   stopListAfter = null
   linkAnswer = 'ok'
+  heldAlready = false
   extraProfiles = []
   aliases = undefined
   sent = []
@@ -1148,6 +1151,27 @@ describe('fix round: the sign-in method, a kept session\'s attach, and the notes
     expect(tab).not.toBeNull()
     expect(tab!.key).toBeUndefined()
     expect(tab!.standIn).toBe(false)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // #862: a session an earlier version started under the folder's own name, taken over by this one: nothing is launched
+  // again, and the tab's account is read from the same folder, whichever name the running CLI was given.
+  it('a kept session started under the account folder\'s own name is attached to, and its account is read from that folder', async () => {
+    const persistent: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: '', linger: 'no' } }
+    plugIn({ findByTarget: () => persistent, get: () => persistent, list: () => [persistent], installId: () => INSTALL } as unknown as RemoteMachines)
+    const id = 'kept-earlier-name'
+    holder = new FakeHolder(remoteSessionId(id), id, store)
+    const earlier = { t: 'term.launch', env: { CLAUDE_CONFIG_DIR: '/home/dev/.aicc/accounts/profile-personal' } }
+    holder.launch = earlier
+    holder.child = 'running'
+    kept = [keptRecord(holder)]
+    heldAlready = true
+    const pty = remoteHelperPty(win, id, { ssh: { ...SSH_TAB, detachable: true }, profileId: 'profile-personal' }, 100, 30) as IPty
+    await until(() => holder.attaches > 0)
+    expect(holder.launch).toBe(earlier)
+    expect(notices()).toEqual([])
+    expect(ssh.calls.find((c) => c.script === 'field')?.values.slice(5)).toEqual(['.aicc/accounts/profile-personal/.claude.json', 'oauthAccount.emailAddress'])
     pty.kill()
     forgetRemoteHelperTab(id)
   })
