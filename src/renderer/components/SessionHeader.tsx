@@ -346,7 +346,8 @@ function SshGroup({ session }: { session: Session }) {
       <CapLogo conn={kind === 'container' ? 'box' : persistent ? 'pssh' : 'ssh'} testId="ssh-connection-kind">
         {kind === 'container' ? <ContainerGlyph size={10} /> : <>{persistent && <CardGlyph name="link" />}<span>SSH</span></>}
       </CapLogo>
-      <CapPart name={machine} s={dotOf(link, nothing, { standing, machine: machineState })} title={`${machine}, ${address}`} testId="ssh-machine" />
+      {/* A tab that cannot open here runs nothing: the hollow ring of a refused start, whatever main says of its machine. */}
+      <CapPart name={machine} s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing, { standing, machine: machineState }) : 'off'} title={`${machine}, ${address}`} testId="ssh-machine" />
     </Cap>
   )
   // The persistent and container variants also answer to their legacy hooks
@@ -393,7 +394,7 @@ function LocalGroup({ session }: { session: Session }) {
         <CardGlyph name="here" />
         <span>Local</span>
       </CapLogo>
-      <CapPart name="This computer" s={dotOf(link, nothing)} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
+      <CapPart name="This computer" s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing) : 'off'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
     </Cap>
   )
 }
