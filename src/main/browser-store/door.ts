@@ -15,17 +15,19 @@
  * encryptor the stores are read with, made once in a run. On Linux the engine
  * also holds a key of its own for a computer with no key store (tag v10), in
  * every run. A store used under a key store of one kind is not opened under
- * another, or under none, so that kind (a word, no key) is kept in a file of
- * the app's own.
+ * another, or under none, so the kind of each store (a word, no key) is kept in
+ * a file of the app's own, by the store's folder name. A store with no record,
+ * or whose folder is gone, takes the kind in use when it is opened; a store
+ * that is removed loses its record.
  *
  * Only in the packaged app: the development program does not encrypt its
  * stores. No default export.
  */
 import { app, safeStorage, session, type Session } from 'electron'
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { logInfo } from '../debug-logger'
-import { KEY_STORE_CLOSED, type KeyStoreState } from '../../shared/browser-store'
+import { closedSentence, type KeyStoreState } from '../../shared/browser-store'
 import { storesUnder } from './rewrite'
 
 /** How long the key store may take to answer: a Mac may be asking the user. */
@@ -35,6 +37,11 @@ let opened = false
 let refused = false
 let asking: Promise<KeyStoreState> | null = null
 let told = false
+/** The kind of key store this run's key is from; null for the engine's own key, and off Linux. */
+let kind: string | null = null
+/** The kind each store was last used under, by its folder's name (Linux). */
+let kinds: Record<string, string> = {}
+let saving: Promise<void> = Promise.resolve()
 /** The stores being removed, by their folder's name. */
 const removing = new Map<string, Promise<void>>()
 
@@ -48,23 +55,51 @@ function folderOf(partition: string): string {
   return /^[A-Za-z0-9_-]+$/.test(name) ? name.toLowerCase() : ''
 }
 
+const folder = (name: string): string => join(app.getPath('sessionData'), 'Partitions', name)
+const recordFile = (): string => join(app.getPath('sessionData'), 'browser-store-key')
+
 /** Whether this run has its key, or needs none. */
 const answered = (): boolean => opened || !enforced()
 
+/** Whether the store was last used under a kind of key store this run does not have. */
+const otherKind = (name: string): boolean => Object.hasOwn(kinds, name) && kinds[name] !== kind
+
 /** Whether the store of `partition` may be opened now. Asks nothing. */
-export const keyDoorOpen = (partition: string): boolean => answered() && !removing.has(folderOf(partition))
+export function keyDoorOpen(partition: string): boolean {
+  const name = folderOf(partition)
+  return answered() && !removing.has(name) && !otherKind(name)
+}
 
 /**
- * Ask this computer's key store, once for all who ask at a time. A yes and a
- * refusal hold for the run; a question nothing answered in time stands, and the
- * next call asks it again.
+ * Ask this computer's key store, once for all who ask at a time, and say how
+ * the store of `partition` stands. A yes and a refusal hold for the run; a
+ * question nothing answered in time stands, and the next call asks it again.
  */
-export function openKeyStore(): Promise<KeyStoreState> {
-  if (answered()) return Promise.resolve('open')
-  if (refused) return Promise.resolve('refused')
-  asking ??= ask().finally(() => { asking = null })
-  return asking
+export async function openKeyStore(partition?: string): Promise<KeyStoreState> {
+  const name = partition === undefined ? '' : folderOf(partition)
+  await removing.get(name)?.catch(() => {})
+  if (!answered()) {
+    if (refused) return 'refused'
+    asking ??= ask().finally(() => { asking = null })
+    const stands = await asking
+    if (stands !== 'open') return stands
+  }
+  if (!name) return 'open'
+  if (otherKind(name)) {
+    // A store whose folder is gone is a new one.
+    if (!(await gone(folder(name)))) return 'other-kind'
+    delete kinds[name]
+  }
+  try {
+    await note(name)
+  } catch (err) {
+    delete kinds[name]
+    return closed((err as NodeJS.ErrnoException)?.code ?? 'no code', 'waiting')
+  }
+  return 'open'
 }
+
+const gone = (path: string): Promise<boolean> => stat(path).then(() => false, (err) => (err as NodeJS.ErrnoException)?.code === 'ENOENT')
 
 const NO_ANSWER = new Error('no answer')
 
@@ -79,23 +114,49 @@ function inTime<T>(call: Promise<T>): Promise<T> {
   })
 }
 
-/** On Linux, whether the key this run has is of the kind the stores were last used under; the kind is kept once there is one. */
-async function sameKind(cipher: Buffer): Promise<boolean> {
-  if (process.platform !== 'linux') return true
-  const now = cipher.subarray(0, 3).toString('latin1') === 'v10' ? null : safeStorage.getSelectedStorageBackend()
-  const file = join(app.getPath('sessionData'), 'browser-store-key')
-  let kept = ''
+/**
+ * The kind of key store a run's key is from, as the cookie store's own provider
+ * tells them apart: each KWallet for itself, and one Secret Service for the
+ * rest. v10 is the engine's own key: none.
+ */
+function kindOf(cipher: Buffer): string | null {
+  if (cipher.subarray(0, 3).toString('latin1') === 'v10') return null
+  const backend: string = safeStorage.getSelectedStorageBackend()
+  return backend.startsWith('kwallet') ? backend : 'secret_service'
+}
+
+/** The record; none, or another form of one, reads as empty. A file that cannot be read is let through. */
+async function readKinds(): Promise<Record<string, string>> {
+  let text: string
   try {
-    kept = (await readFile(file, 'utf8')).trim()
+    text = await readFile(recordFile(), 'utf8')
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return {}
+    throw err
   }
-  if (kept) return kept === now
-  if (now !== null) {
-    await writeFile(`${file}.tmp`, now, 'utf8')
+  try {
+    const read: unknown = JSON.parse(text)?.kinds
+    return Object.fromEntries(Object.entries(read ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string'))
+  } catch {
+    return {}
+  }
+}
+
+/** One write at a time, each of the record as it then is. */
+function save(): Promise<void> {
+  saving = saving.catch(() => {}).then(async () => {
+    const file = recordFile()
+    await writeFile(`${file}.tmp`, JSON.stringify({ version: 1, kinds }), 'utf8')
     await rename(`${file}.tmp`, file)
-  }
-  return true
+  })
+  return saving
+}
+
+/** The store is used under this run's kind from now on. */
+function note(name: string): Promise<void> {
+  if (kind === null || !name || kinds[name] === kind) return Promise.resolve()
+  kinds[name] = kind
+  return save()
 }
 
 async function ask(): Promise<KeyStoreState> {
@@ -107,10 +168,15 @@ async function ask(): Promise<KeyStoreState> {
     refused = true
     return closed('refused', 'refused')
   }
-  try {
-    if (!(await sameKind(cipher))) return closed('another kind', 'waiting')
-  } catch (err) {
-    return closed((err as NodeJS.ErrnoException)?.code ?? 'no code', 'waiting')
+  if (process.platform === 'linux') {
+    try {
+      kind = kindOf(cipher)
+      kinds = await readKinds()
+    } catch (err) {
+      return closed((err as NodeJS.ErrnoException)?.code ?? 'no code', 'waiting')
+    }
+    const others = Object.keys(kinds).filter(otherKind).length
+    if (others > 0) logInfo(`[account-web] browser sign-ins: saved with another key store of this computer; stores left closed: ${others}`)
   }
   opened = true
   return 'open'
@@ -129,7 +195,11 @@ function closed(code: string, stands: KeyStoreState): KeyStoreState {
 
 /** A window's web preference for a kept partition; throws while the door is closed for it. */
 export function keptPartition(partition: string): { partition: string } {
-  if (!keyDoorOpen(partition)) throw new Error(removing.has(folderOf(partition)) ? 'that sign-in is being removed' : KEY_STORE_CLOSED)
+  const name = folderOf(partition)
+  if (removing.has(name)) throw new Error('that sign-in is being removed')
+  if (!keyDoorOpen(partition)) throw new Error(closedSentence(otherKind(name) ? 'other-kind' : 'waiting'))
+  // Opened here without a page having asked: it takes the kind in use now.
+  note(name).catch(() => {})
   return { partition }
 }
 
@@ -138,13 +208,22 @@ export function keptSession(partition: string): Session {
   return session.fromPartition(keptPartition(partition).partition)
 }
 
-/** A clear in a run whose door has not opened: no session of the store exists, so its folder is removed unopened. */
+/** A store that was removed loses its record. */
+export async function forgetKeptKind(partition: string): Promise<void> {
+  const name = folderOf(partition)
+  if (!Object.hasOwn(kinds, name)) return
+  delete kinds[name]
+  await save()
+}
+
+/** A clear in a run whose door has not opened for the store: no session of it exists, so its folder is removed unopened. */
 export function removeKeptStore(partition: string): Promise<void> {
   const name = folderOf(partition)
   if (!name) return Promise.reject(new Error('not a kept store'))
   let removal = removing.get(name)
   if (!removal) {
-    removal = rm(join(app.getPath('sessionData'), 'Partitions', name), { recursive: true, force: true })
+    removal = rm(folder(name), { recursive: true, force: true })
+      .then(() => forgetKeptKind(partition))
       .finally(() => { removing.delete(name) })
     removing.set(name, removal)
   }

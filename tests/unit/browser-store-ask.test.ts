@@ -51,8 +51,8 @@ describe('browserStore:ask', () => {
   })
 
   it('answers refused to a page it cannot name, and asks nothing', async () => {
-    for (const page of [undefined, {}, { sessionId: '../x' }, { profileId: 'x' }, { accountId: 'profile-abc' }, { sessionId: 's1', profileId: 'profile-abc' }]) {
-      expect(await ask(app, page), JSON.stringify(page) ?? 'nothing').toBe('refused')
+    for (const page of [null, {}, { sessionId: '../x' }, { profileId: 'x' }, { accountId: 'profile-abc' }, { sessionId: 's1', profileId: 'profile-abc' }]) {
+      expect(await ask(app, page), JSON.stringify(page)).toBe('refused')
     }
     expect(door.asked).toEqual([])
   })

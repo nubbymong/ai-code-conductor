@@ -4,7 +4,8 @@ import * as path from 'path'
 import type { Session as ElectronSession } from 'electron'
 import { logInfo, logError } from './debug-logger'
 import { yieldRewriteOf } from './browser-store/rewrite-yield'
-import { keptPartition, keptSession, keyDoorOpen, removeKeptStore } from './browser-store/door'
+import { forgetKeptKind, keptPartition, keptSession, keyDoorOpen, removeKeptStore } from './browser-store/door'
+import { webviewPartition } from '../shared/browser-store'
 import { IPC } from '../shared/ipc-channels'
 import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } from '../shared/browser-url'
 import { attachPaneView, detachPaneView } from './pane-slot'
@@ -176,7 +177,7 @@ export async function openWebview(
   try {
     // Per-partition session so each webview has its own cookie jar +
     // cache, but shared across reloads of the same sessionId.
-    const partition = `persist:webview-${sessionId}`
+    const partition = webviewPartition(sessionId)
     hardenPartitionSession(keptSession(partition))
     const view = new WebContentsView({
       webPreferences: {
@@ -457,7 +458,7 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
       logError(`[webview] view for ${sessionId} did not confirm destruction; clearing regardless`)
     }
   }
-  const partition = `persist:webview-${sessionId}`
+  const partition = webviewPartition(sessionId)
   try {
     // No session of it can exist while the door has not opened: the store goes unopened.
     if (!keyDoorOpen(partition)) {
@@ -525,6 +526,7 @@ export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<st
         if (paneOpen(id)) continue
         await fs.promises.rm(dir, { recursive: true, force: true })
         removed++
+        await forgetKeptKind(webviewPartition(id))
       } catch (err) {
         logError(`[webview] a leftover browser profile could not be removed (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`)
       }
@@ -556,6 +558,7 @@ function partitionDirExists(sessionId: string): boolean {
 function removePartitionDir(sessionId: string): void {
   try {
     fs.rmSync(path.join(partitionsRoot(), `${WEBVIEW_PARTITION_PREFIX}${sessionId}`), { recursive: true, force: true })
+    forgetKeptKind(webviewPartition(sessionId)).catch(() => { /* the record is read again against the folder */ })
   } catch {
     /* the clear is what matters; the directory is scaffolding */
   }

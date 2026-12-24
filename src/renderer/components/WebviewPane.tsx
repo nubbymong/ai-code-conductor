@@ -14,7 +14,7 @@ import { TOAST_WORDS } from '../lib/tab-toast-words'
 import heroUrl from '../assets/aicc-browser-http.svg'
 import { WaitEdge } from './ui/Waiting'
 import { askKeyStore } from '../lib/key-store'
-import { CLOSED_PAGE_WORDS, type KeyStoreState } from '../../shared/browser-store'
+import { CLOSED_PAGE_WORDS, type KeptPage, type KeyStoreState } from '../../shared/browser-store'
 
 const ExcalidrawModal = lazy(() => import('./ExcalidrawModal'))
 
@@ -273,7 +273,9 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   // This computer's key store is asked before the pane shows a page (never for the start page, nor for a
   // session that is not on screen). The view effects below wait for its answer.
-  const keyStore = useKeyStore(!!state?.isOpen && shown && (!!state.accountPane || !!currentUrl))
+  const asked = state?.accountPane
+  const keptPage: KeptPage = !asked ? { sessionId } : asked.accountId !== undefined ? { accountId: asked.accountId } : { profileId: asked.profileId }
+  const keyStore = useKeyStore(keptPage, !!state?.isOpen && shown && (!!asked || !!currentUrl))
   const storeOpenRef = useRef(keyStore.answer === 'open')
   storeOpenRef.current = keyStore.answer === 'open'
   const keyClosed = keyStore.answer === null || keyStore.answer === 'open' ? null : keyStore.answer
@@ -971,20 +973,24 @@ function PaneStill({ src }: { src: string }) {
 }
 
 /**
- * The key store's answer for this pane: asked when a page is first needed, and
- * again at Try again. null until the first answer; a yes is not asked again.
+ * The key store's answer for the page on show: asked when it is first needed,
+ * and again at Try again. null until the first answer; a yes is not asked again
+ * for the same page.
  */
-function useKeyStore(needed: boolean): { answer: KeyStoreState | null; retry: () => void } {
-  const [answer, setAnswer] = useState<KeyStoreState | null>(() => (typeof window.electronAPI.webview?.askKeyStore === 'function' ? null : 'open'))
+function useKeyStore(page: KeptPage, needed: boolean): { answer: KeyStoreState | null; retry: () => void } {
+  const key = JSON.stringify(page)
+  const [held, setHeld] = useState<{ key: string; stands: KeyStoreState } | null>(null)
+  const answer = typeof window.electronAPI.webview?.askKeyStore !== 'function' ? 'open' : held?.key === key ? held.stands : null
   const [asks, setAsks] = useState(0)
   useEffect(() => {
     if (!needed || answer === 'open') return
     let live = true
-    void askKeyStore().then((stands) => { if (live) setAnswer(stands) })
+    void askKeyStore(page).then((stands) => { if (live) setHeld({ key, stands }) })
     return () => { live = false }
     // `answer` is not a reason to ask: a closed door is asked again only when the page is needed anew, or at Try again.
+    // `page` is `key`'s own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needed, asks])
+  }, [needed, asks, key])
   return { answer, retry: () => setAsks((n) => n + 1) }
 }
 

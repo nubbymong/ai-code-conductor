@@ -899,7 +899,7 @@ export interface ElectronAPI {
     openExternal: (url: string) => Promise<boolean>
     closeAll: () => Promise<boolean>
     /** Ask this computer's key store before a page is shown; false means the page stays closed. */
-    askKeyStore: () => Promise<import('../../shared/browser-store').KeyStoreState>
+    askKeyStore: (page: import('../../shared/browser-store').KeptPage) => Promise<import('../../shared/browser-store').KeyStoreState>
     onEscapePressed: (handler: (sessionId: string) => void) => () => void
     /** Navigation state from the session's view: real URL, title, history flags, loading. */
     onNavigated: (handler: (state: { sessionId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean; loading: boolean }) => void) => () => void

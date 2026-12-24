@@ -18,7 +18,7 @@ import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
-import type { KeyStoreState } from '../shared/browser-store'
+import type { KeptPage, KeyStoreState } from '../shared/browser-store'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
@@ -875,7 +875,7 @@ export interface ElectronAPI {
     /** Emergency: destroy every WebContentsView. Used by the global Esc / "Close webview" pill. */
     closeAll: () => Promise<boolean>
     /** Ask this computer's key store before a page is shown; false means the page stays closed. */
-    askKeyStore: () => Promise<KeyStoreState>
+    askKeyStore: (page: KeptPage) => Promise<KeyStoreState>
     /**
      * Subscribe to "user pressed Esc inside a WebContentsView". Without
      * this, key events go to the embedded webContents and never reach
@@ -1765,7 +1765,7 @@ const electronAPI: ElectronAPI = {
     navigate: (sessionId: string, url: string) => ipcRenderer.invoke(IPC.WEBVIEW_NAVIGATE, sessionId, url),
     openExternal: (url: string) => ipcRenderer.invoke(IPC.WEBVIEW_OPEN_EXTERNAL, url),
     closeAll: () => ipcRenderer.invoke(IPC.WEBVIEW_CLOSE_ALL),
-    askKeyStore: () => ipcRenderer.invoke(IPC.BROWSER_STORE_ASK),
+    askKeyStore: (page) => ipcRenderer.invoke(IPC.BROWSER_STORE_ASK, page),
     onEscapePressed: (handler: (sessionId: string) => void) =>
       onChannel(IPC.WEBVIEW_ESCAPE_PRESSED, handler),
     onNavigated: (handler: (state: WebviewNavState) => void) =>
