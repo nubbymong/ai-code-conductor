@@ -14,8 +14,6 @@
 import { CLAUDE_NOT_READY_WORDS, type ClaudeNotReadyWhy } from './claude-screen'
 import { PICTURE_ROWS } from './picture-words'
 
-export { PASTE_COPIED_IMAGE_MAX_BYTES } from './picture-words'
-
 /** The renderer's report of one press (paste:imageKey). It carries no
  *  clipboard content and no path: main reads the clipboard itself. */
 export interface PasteKeyPress {
