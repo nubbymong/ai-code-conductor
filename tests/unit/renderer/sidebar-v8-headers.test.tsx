@@ -216,3 +216,24 @@ describe('Quick Start header (mockup v8 .q2-head)', () => {
     expect(container.querySelector('[data-testid="quick-start-select-toggle"]')).toBeNull()
   })
 })
+
+// The drawing points right. It points down while its list is open and right when it is folded, in all three places that
+// fold a list: a group's heading (Ungrouped's too), Quick Start's and Left running's.
+describe('the fold arrow beside a heading (styles.css)', () => {
+  const turns = CSS.split('\n').filter((line) => /grp-tw[^{]* svg[^{]*\{[^}]*transform:/.test(line))
+  const selectors = (line: string): string[] => line.slice(0, line.indexOf('{')).split(',').map((s) => s.trim())
+  const turn = (line: string): string => /(?:^|[{;]) *transform: ([^;}]+)/.exec(line)![1].trim()
+
+  it('points down while open and is not turned when folded, the three places in one rule', () => {
+    expect(turns).toHaveLength(2)
+    const [open, folded] = turns
+    expect(selectors(open)).toEqual(['.grp-tw svg'])
+    expect(turn(open)).toBe('rotate(90deg)')
+    expect(selectors(folded)).toEqual([
+      '.grp-tw[aria-expanded="false"] svg',
+      '.q2-fold[aria-expanded="false"] .grp-tw svg',
+      '.lr-fold[aria-expanded="false"] .grp-tw svg',
+    ])
+    expect(turn(folded)).toBe('none')
+  })
+})
