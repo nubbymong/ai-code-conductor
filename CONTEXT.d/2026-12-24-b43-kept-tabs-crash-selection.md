@@ -46,7 +46,8 @@ listens from a layout effect, the other dialogs from effects.
 - One test bound on real time now runs on a clock of its own.
 - `docs/wp1/evidence/ci-matrix.md` no longer says better-sqlite3 is built from
   source; its recorded digest is bound again. CONTRIBUTING.md already said so.
-- The feature map's own check passes with its counts unchanged.
+- The feature map's own check passes; the crash page, a window of its own now,
+  is on the map, and no ceiling moved.
 
 ### Measured, and not checked
 
