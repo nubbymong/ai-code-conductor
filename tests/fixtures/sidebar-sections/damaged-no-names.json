@@ -1,0 +1,93 @@
+{
+  "about": "A group or a section with no name, as a damaged file can hold, does not stop the mapping: a group keeps no name, and none is put in front of one.",
+  "input": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g2"
+      },
+      {
+        "id": "l",
+        "label": "Config l",
+        "sectionId": "s2"
+      },
+      {
+        "id": "c",
+        "label": "Config c",
+        "groupId": "g3"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g2"
+      },
+      {
+        "id": "g3",
+        "name": "Tools",
+        "sectionId": "s2"
+      }
+    ],
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Work"
+      },
+      {
+        "id": "s2"
+      }
+    ]
+  },
+  "expected": {
+    "configs": [
+      {
+        "id": "a",
+        "label": "Config a",
+        "groupId": "g1"
+      },
+      {
+        "id": "b",
+        "label": "Config b",
+        "groupId": "g2"
+      },
+      {
+        "id": "l",
+        "label": "Config l",
+        "sectionId": "s2",
+        "groupId": "section-s2"
+      },
+      {
+        "id": "c",
+        "label": "Config c",
+        "groupId": "g3"
+      }
+    ],
+    "groups": [
+      {
+        "id": "g1",
+        "sectionId": "s1"
+      },
+      {
+        "id": "g3",
+        "name": "Tools",
+        "sectionId": "s2"
+      },
+      {
+        "id": "section-s2",
+        "name": ""
+      },
+      {
+        "id": "g2"
+      }
+    ]
+  }
+}
