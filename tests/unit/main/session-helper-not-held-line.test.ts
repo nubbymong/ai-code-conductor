@@ -107,6 +107,11 @@ describe('a tab the session helper could not hold says so once, in its toast', (
     expect(notHeldSentence("the helper could not hold it: aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does")).toBe(bare)
   })
 
+  it('a refusal said after a wait for an earlier holder is named as far as the wait', () => {
+    expect(notHeldSentence("the helper could not hold it: the helper would refuse two variable names that differ only in case; it waited for the end of the session's earlier holder first"))
+      .toBe('Not held by the session helper: the helper would refuse two variable names that differ only in case. This tab runs the usual way and ends when the app closes.')
+  })
+
   it('a run of the app\'s own (no notHeldNote) is told nothing: its output is the program\'s only', async () => {
     const { p, seen, direct } = terminal(async () => { throw new Error(WHY) }, {})
     await until(() => !p.throughHelper, 'the usual way')
