@@ -7,8 +7,8 @@
  * build and reads them in the new version:
  *   - every value and every attribute of it is as it was, and a page of a
  *     local test server is sent its value;
- *   - no file of the store holds a made-up value as text (the same search
- *     finds the names, so it reads the right files);
+ *   - every made-up value is kept encrypted in the store files (the same
+ *     search finds the names, so it reads the right files);
  *   - a second start changes nothing.
  *
  * The app under test is the installed program in a data folder of its own
@@ -388,7 +388,7 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     await quit(app, 'new')
 
     const all = Object.values(rows).flat()
-    expect(foundInFiles(sessionData, all.map((r) => ({ name: String(r.name), text: String(r.value) }))), 'no file holds a made-up value as text').toEqual([])
+    expect(foundInFiles(sessionData, all.map((r) => ({ name: String(r.name), text: String(r.value) }))), 'every made-up value is kept encrypted in the store files').toEqual([])
     const named = new Set(foundInFiles(sessionData, all.map((r) => ({ name: String(r.name), text: String(r.name) }))).map((f) => f.name))
     expect([...named].sort(), 'the same search finds the names in the store files').toEqual(all.map((r) => String(r.name)).sort())
 
