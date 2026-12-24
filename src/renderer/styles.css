@@ -1304,9 +1304,9 @@ html[data-theme="light"] .st-fly { box-shadow: var(--highlight-inset), 0 18px 36
    turns; the group's own actions come up under the pointer or the keys. */
 .grp-head { position: relative; display: flex; align-items: center; gap: 4px; min-height: 24px; padding: 0 4px; border-radius: 4px; }
 .grp-tw { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--color-overlay0); cursor: pointer; transition: color var(--m) var(--m-ease); }
-.grp-tw svg { display: block; width: 10px; height: 10px; transition: transform var(--m) var(--m-ease); }
+.grp-tw svg { display: block; width: 10px; height: 10px; transform: rotate(90deg); transition: transform var(--m) var(--m-ease); }
 button.grp-tw:hover { color: var(--text-primary); }
-.grp-tw[aria-expanded="false"] svg, .q2-fold[aria-expanded="false"] .grp-tw svg { transform: rotate(-90deg); }
+.grp-tw[aria-expanded="false"] svg, .q2-fold[aria-expanded="false"] .grp-tw svg, .lr-fold[aria-expanded="false"] .grp-tw svg { transform: none; }
 .grp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; line-height: 16px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--color-subtext1); }
 .grp-edit { flex: 1; min-width: 0; height: 18px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 70%, var(--border-strong)); border-radius: 4px; outline: 0; background: var(--surface-sunken); font: inherit; font-size: 10px; line-height: 16px; font-weight: 500; color: var(--text-primary); }
 .grp-acts { flex: none; display: flex; align-items: center; gap: 2px; opacity: 0; transition: opacity var(--m) var(--m-ease); }
@@ -1640,7 +1640,6 @@ button.grp-tw:hover { color: var(--text-primary); }
 .lr-head { flex: none; margin-top: 2px; }
 .lr-fold { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lr-fold .grp-name { flex: 0 1 auto; }
-.lr-fold[aria-expanded="false"] .grp-tw svg { transform: rotate(-90deg); }
 .lr-count { flex: none; margin-left: 2px; font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--color-overlay1); }
 .lr-cards { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 .session-card.lr-card { flex: none; padding: 6px 10px; }
