@@ -8,7 +8,7 @@
 //
 // Each case here is one real run of the CLI in auto mode: it makes a large output (which Claude Code saves in its
 // `projects` folder and names to the model), then works with that saved file. Read per call: whether the user was asked
-// (the CLI's PermissionRequest hook fired, or the call was denied for want of an answer), or the classifier was asked.
+// (the CLI's PermissionRequest hook fired), or the classifier was asked and let the call run.
 //
 // [CI] It runs in CI's `claude-conformance` job, on its Linux leg (the job sets CCC_CLAUDE_CONFORMANCE_BIN); elsewhere
 // every case is skipped. No sign-in, no network beyond loopback, a made-up API key, and fresh folders for every case.
@@ -46,8 +46,10 @@ interface Run {
   waiting: string | null
   /** For each scripted call: how often the classifier was asked about it, and the result the model got. */
   calls: Map<string, { command: string; classified: number; result: string; error: boolean }>
-  /** Requests of other kinds, by their first words, for the log. */
+  /** What went otherwise than scripted, for the log. */
   notes: string[]
+  /** One line per request to the model. */
+  shapes: string[]
 }
 let run: Run
 let requests = 0
@@ -78,7 +80,7 @@ function reply(res: http.ServerResponse, body: Block, content: Block, stop: 'end
 
 const bash = (id: string, command: string): Block => ({ type: 'tool_use', id, name: 'Bash', input: { command, description: 'works with the saved output' } })
 
-/** The calls of a run, after the output is saved: what the public report ran (a `sed` line), and a write of the same file. */
+/** The calls of a run, after the output is saved: a print of some lines (the public report ran a `sed` line) and a write. */
 const AFTER: ReadonlyArray<{ id: string; command: (saved: string) => string }> = [
   { id: 'toolu_rc_read', command: (f) => `sed -n 1,3p "${f}"` },
   { id: 'toolu_rc_write', command: (f) => `sed -i 1d "${f}"` },
@@ -96,9 +98,14 @@ const standIn = http.createServer((req, res) => {
     const say = (text: string): void => reply(res, body, { type: 'text', text }, 'end_turn')
     const tools = Array.isArray(body.tools) ? (body.tools as Array<{ name?: string }>).map((t) => String(t?.name ?? '')) : []
     const msgs = Array.isArray(body.messages) ? (body.messages as Array<{ role?: string; content?: unknown }>) : []
-    // The auto mode classifier's own request: its instructions ask for a <block> answer. It is answered "do not block".
+    // The auto mode classifier's own request, whatever tools it carries: its instructions ask for a <block> answer. It is
+    // answered "do not block".
     const system = JSON.stringify(body.system ?? '')
-    if (!tools.includes('Bash') && (system.includes('<block>') || msgs.some((m) => textOf(m.content).includes('<block>')))) {
+    const end = textOf(msgs[msgs.length - 1]?.content)
+    const classifier = system.includes('<block>') || end.includes('<block>')
+    // Each request's shape, for the log: a request this stand-in reads wrongly must be seen in it.
+    run.shapes.push(`${classifier ? 'classifier' : 'turn'} stream=${body.stream === true} tools=${tools.length} max=${String(body.max_tokens)} ${end.replace(/\s+/g, ' ').slice(0, 40)}`)
+    if (classifier) {
       const call = run.waiting ? run.calls.get(run.waiting) : undefined
       if (call) call.classified++
       else run.notes.push('a classifier request with no scripted call waiting')
@@ -163,11 +170,12 @@ function hereHome(): Home {
 interface Outcome {
   saved: string
   mode: string
-  calls: Record<string, { asked: boolean; classified: boolean; ran: boolean; result: string }>
+  /** `asked`: the CLI was about to show the user a permission question. `by`: what refused a call that was refused. */
+  calls: Record<string, { asked: boolean; by: string | null; classified: boolean; ran: boolean; result: string }>
 }
 
 async function claude(label: string, h: Home, configDir: string): Promise<Outcome> {
-  run = { saved: '', waiting: null, calls: new Map(), notes: [] }
+  run = { saved: '', waiting: null, calls: new Map(), notes: [], shapes: [] }
   const asked = path.join(h.home, 'asked.jsonl')
   const settings = path.join(h.home, 'rc-settings.json')
   // The CLI's own hook for "about to show a permission question"; it answers nothing, so the CLI does as it would.
@@ -196,16 +204,21 @@ async function claude(label: string, h: Home, configDir: string): Promise<Outcom
   const hook = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n').filter((l) => l.trim().length > 0) : []
   const calls: Outcome['calls'] = {}
   for (const [id, c] of run.calls) {
-    const wasAsked = hook.some((l) => l.includes(JSON.stringify(c.command))) || denied.some((m) => m.tool_use_id === id)
-    calls[id.replace('toolu_rc_', '')] = { asked: wasAsked, classified: c.classified > 0, ran: !c.error && c.result.length > 0, result: c.result }
+    const refusal = denied.find((m) => m.tool_use_id === id)
+    calls[id.replace('toolu_rc_', '')] = {
+      asked: hook.some((l) => l.includes(JSON.stringify(c.command))),
+      by: refusal ? String(refusal.decision_reason_type) : null,
+      classified: c.classified > 0, ran: !c.error && c.result.length > 0, result: c.result,
+    }
   }
   // What a reader of the job's log needs to check the outcome by eye: the runner's own temporary paths, nothing else.
   console.log(`[account-folder] ${label}: exit ${out.code}, mode ${String(init?.permissionMode)}, config folder ${configDir.slice(h.home.length)}`)
   console.log(`[account-folder] ${label}: saved output named ${run.saved.slice(h.home.length)}`)
-  for (const [k, v] of Object.entries(calls)) console.log(`[account-folder] ${label}: ${k}: asked=${v.asked} classifier=${v.classified} ran=${v.ran} :: ${v.result.replace(/\s+/g, ' ').slice(0, 300)}`)
+  for (const [k, v] of Object.entries(calls)) console.log(`[account-folder] ${label}: ${k}: asked=${v.asked} by=${String(v.by)} classifier=${v.classified} ran=${v.ran} :: ${v.result.replace(/\s+/g, ' ').slice(0, 300)}`)
   for (const m of denied) console.log(`[account-folder] ${label}: denied ${JSON.stringify(m).split(h.home).join('~').slice(0, 600)}`)
   console.log(`[account-folder] ${label}: hook lines ${hook.length}: ${hook.join(' | ').split(h.home).join('~').slice(0, 1200)}`)
   console.log(`[account-folder] ${label}: denials in the result ${JSON.stringify(end?.permission_denials ?? null).split(h.home).join('~').slice(0, 600)}`)
+  console.log(`[account-folder] ${label}: requests ${run.shapes.join(' | ').split(h.home).join('~').slice(0, 1200)}`)
   if (run.notes.length > 0) console.log(`[account-folder] ${label}: notes ${run.notes.join(' | ').split(h.home).join('~').slice(0, 600)}`)
   if (out.code !== 0 || !init) console.log(`[account-folder] ${label}: stderr ${out.stderr.slice(0, 1500)}; stdout ${out.stdout.slice(0, 1500)}`)
   return { saved: run.saved, mode: String(init?.permissionMode), calls }
@@ -233,8 +246,8 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     seen.linked = o
     expect(o.mode).toBe('auto')
     expect(o.saved.startsWith(`${h.account}/projects/`)).toBe(true)
-    expect(o.calls.read).toMatchObject({ asked: true, classified: false })
-    expect(o.calls.write).toMatchObject({ asked: true, classified: false })
+    expect(o.calls.read).toMatchObject({ asked: false, classified: true, ran: true })
+    expect(o.calls.write).toMatchObject({ asked: true, by: 'safetyCheck', classified: false, ran: false })
   }, RUN_MS + 30_000)
 
   it('on this computer, where the path holds .claude, the classifier decides and the user is not asked', async () => {
@@ -243,8 +256,8 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     seen.here = o
     expect(o.mode).toBe('auto')
     expect(o.saved.startsWith(`${h.account}/projects/`)).toBe(true)
-    expect(o.calls.read).toMatchObject({ asked: false })
-    expect(o.calls.write).toMatchObject({ asked: false, classified: true })
+    expect(o.calls.read).toMatchObject({ asked: false, classified: true, ran: true })
+    expect(o.calls.write).toMatchObject({ asked: false, classified: true, ran: true })
   }, RUN_MS + 30_000)
 
   it('the same folder under a name with .claude in it (a link to itself) is decided as here', async () => {
@@ -256,8 +269,8 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     expect(o.mode).toBe('auto')
     // The CLI names the saved output by the folder it was given, not by where the link leads.
     expect(o.saved.startsWith(`${named}/projects/`)).toBe(true)
-    expect(o.calls.read).toMatchObject({ asked: false })
-    expect(o.calls.write).toMatchObject({ asked: false, classified: true })
+    expect(o.calls.read).toMatchObject({ asked: false, classified: true, ran: true })
+    expect(o.calls.write).toMatchObject({ asked: false, classified: true, ran: true })
     // Nothing under ~/.claude is easier to change there than it is on this computer.
     if (seen.here) {
       expect([o.calls.read.asked, o.calls.read.classified]).toEqual([seen.here.calls.read.asked, seen.here.calls.read.classified])
