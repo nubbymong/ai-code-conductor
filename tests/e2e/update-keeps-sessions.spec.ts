@@ -27,7 +27,9 @@ import { seedCleanConfig } from './helpers/electron-app'
 import { CODEX_ACCOUNT, realmDirOf, seedCodexAccount } from './helpers/codex-mode'
 import { nextFirstScreen, FIRST_SCREENS, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept-sessions'
+import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
+import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
 const { compareTags } = require('../../scripts/ci/update-target.cjs') as { compareTags: (a: string, b: string) => number }
@@ -44,27 +46,40 @@ const OUT = process.env.UKS_OUT ?? path.resolve(__dirname, '../../test-results/u
 
 const CODEX_KEY = 'sk-uks-made-up-not-a-key-0000000000000000000000000000'
 const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
-/** The command button the seed saves: its prompt is the message sent after the update (R4). */
+const CLAUDE_KEY = 'sk-ant-uks-made-up-not-a-key-000000000000000000000000'
+/** The command button the seed saves: its prompt is the message sent after the update (R4), one button for both assistants (each stand-in reads its own run in it). */
 const CAST = { id: 'uks-cast', label: 'Cast' }
+const CAST_PROMPT = 'qa say later-1 p11 probe say-after-1'
 const TURN_MS = 90_000
+/** A turn held open at the model is let go after this at the latest (Codex keeps a silent stream for five minutes). */
+const HOLD_MS = 4 * 60_000
 
-const SCRIPT: Record<string, ScriptedStep> = {
+/** A command Codex asks about before it runs it: the question that raises Needs you. */
+const asks = (file: string) => ({ cmd: `node -e "require('fs').writeFileSync('${file}','x')"`, sandbox_permissions: 'require_escalated', justification: 'uks probe' })
+
+/** The Codex model's script; the held turn waits for `held`. */
+const script = (held: Promise<unknown>): Record<string, ScriptedStep> => ({
   'say-before-1': { reply: 'uks first answer' },
   'say-after-1': { reply: 'uks later answer' },
-  // A command Codex asks about first: the question that raises Needs you.
-  'approve-cmd-1': { tool: 'exec_command', args: { cmd: 'node -e "require(\'fs\').writeFileSync(\'uks-asked.txt\',\'x\')"', sandbox_permissions: 'require_escalated', justification: 'uks probe' }, reply: 'uks approved done' },
-}
+  'approve-cmd-1': { tool: 'exec_command', args: asks('uks-asked-1.txt'), reply: 'uks approved done' },
+  'approve-cmd-2': { tool: 'exec_command', args: asks('uks-asked-2.txt'), reply: 'uks left question done' },
+  'hold-turn-1': { reply: 'uks held answer', wait: held },
+})
 
 interface Tab {
   id: string
   label: string
   assistant: 'codex' | 'claude'
-  /** The run whose answer the old app's turn puts on the screen. */
-  first: { prompt: string; answer: string }
+  /** The old app's turn: what is typed, and how it is left ('done': its answer is on the screen; 'asked': its question is left open; 'working': the model has not answered yet). */
+  first: { prompt: string; leave: 'done'; answer: string } | { prompt: string; leave: 'asked' } | { prompt: string; leave: 'working'; run: string }
 }
 
-const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: 'codex', first: { prompt: 'p11 probe say-before-1', answer: 'uks first answer' } }
-const TABS: readonly Tab[] = [CODEX_REST]
+const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: 'codex', first: { prompt: 'p11 probe say-before-1', leave: 'done', answer: 'uks first answer' } }
+const CLAUDE_REST: Tab = { id: 'uks-claude-rest', label: 'Claude rest', assistant: 'claude', first: { prompt: 'qa say first-1', leave: 'done', answer: 'qa said first-1' } }
+const CODEX_ASK: Tab = { id: 'uks-codex-ask', label: 'Codex question', assistant: 'codex', first: { prompt: 'p11 probe approve-cmd-2', leave: 'asked' } }
+const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: 'codex', first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' } }
+/** The first is the tab in front at the update; the one at work is started last, so its turn is still open then. */
+const TABS: readonly Tab[] = [CODEX_REST, CLAUDE_REST, CODEX_ASK, CODEX_WORK]
 
 const readings: Record<string, unknown> = { leg: LEG, from: FROM, expect: EXPECT }
 const faults: string[] = []
@@ -115,7 +130,7 @@ function reg(name: string, value: string): void {
 }
 
 /** The environment the old app is started with, and so every session it holds. */
-function appEnv(claudePort: number | null): Record<string, string> {
+function appEnv(claudePort: number): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined || /^(path|gh_token|github_token|ccc_e2e_data_dir|claude_config_dir)$/i.test(k) || /^(ANTHROPIC_|OPENAI_|CODEX_|UKS_)/i.test(k)) continue
@@ -124,7 +139,7 @@ function appEnv(claudePort: number | null): Record<string, string> {
   const rest = (process.env.PATH ?? '').split(';').filter((p) => p && !fs.existsSync(path.join(p, 'codex.cmd')) && !fs.existsSync(path.join(p, 'codex.exe')))
   env.Path = [CODEX_DIR, CLAUDE_DIR, ...rest].join(';')
   Object.assign(env, DEAD_PROXY, { DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
-  if (claudePort) Object.assign(env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${claudePort}`, ANTHROPIC_API_KEY: 'sk-ant-uks-made-up-not-a-key-000000000000000000000000' })
+  Object.assign(env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${claudePort}`, ANTHROPIC_API_KEY: CLAUDE_KEY })
   return env
 }
 
@@ -178,15 +193,30 @@ function seed(root: string, codexPort: number): { project: string } {
     '',
   ].join('\n'))
   codexSignIn(root, realm)
-  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST.id, label: CAST.label, kind: 'prompt', target: 'claude', prompt: 'p11 probe say-after-1', color: '#89B4FA', scope: 'global', order: 0 }], null, 2))
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST.id, label: CAST.label, kind: 'prompt', target: 'claude', prompt: CAST_PROMPT, color: '#89B4FA', scope: 'global', order: 0 }], null, 2))
   const sessions = TABS.map((t) => ({
     id: t.id, label: t.label, workingDirectory: project, color: '#89b4fa', sessionType: 'local', provider: t.assistant,
     ...(t.assistant === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
   }))
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TABS[0].id, savedAt: Date.now() }, null, 2))
+  seedClaude(project)
   reg('DataDirectory', root)
   reg('ResourcesDirectory', path.join(root, 'resources'))
   return { project }
+}
+
+/** Claude Code's first-run questions answered beforehand (the runner's own profile, which is thrown away): onboarding done, the made-up key approved, the project trusted. */
+function seedClaude(project: string): void {
+  const trusted = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] }
+  const spellings = new Set<string>([project])
+  try { spellings.add(fs.realpathSync.native(project)) } catch { /* the name given */ }
+  const projects: Record<string, typeof trusted> = {}
+  for (const p of spellings) { projects[p] = trusted; projects[p.replace(/\\/g, '/')] = trusted }
+  const file = path.join(os.homedir(), '.claude.json')
+  fs.writeFileSync(file, JSON.stringify({
+    ...readJson(file), hasCompletedOnboarding: true, lastOnboardingVersion: process.env.CLAUDE_VERSION ?? '2.1.351', theme: 'dark', numStartups: 3, autoUpdates: false,
+    hasAcknowledgedCostThreshold: true, customApiKeyResponses: { approved: [CLAUDE_KEY.slice(-20)], rejected: [] }, projects,
+  }, null, 2))
 }
 
 /* ---------- the window ---------- */
@@ -293,6 +323,32 @@ async function codexReady(app: RunningApp, id: string, when = 'old'): Promise<vo
   }).finally(() => record(`first-screens-${when}-${id}`, seen))
 }
 
+/** Claude Code's first screens, each answered as a user who goes on with them answers it (as snap-windows.spec.ts reads them). */
+const CLAUDE_FIRST: ReadonlyArray<{ re: RegExp; keys: string[] }> = [
+  { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
+  { re: /text style|Dark mode/i, keys: ['\r'] },
+  { re: /use this API key/i, keys: ['\u001b[A', '\r'] },
+  { re: /trust (the files in )?this folder/i, keys: ['\r'] },
+  { re: /Press Enter to continue/i, keys: ['\r'] },
+]
+
+async function claudeReady(app: RunningApp, id: string): Promise<void> {
+  const answered: string[] = []
+  await until('Claude Code ready for a message', 150_000, async () => {
+    const text = ((await readWindow(app)).screens[id] ?? []).join('\n')
+    if (claudePromptBox(text)) return claudeScreenAtRest(text)
+    const first = CLAUDE_FIRST.find((s) => s.re.test(text) && answered.filter((a) => a === s.re.source).length < 2)
+    if (first) {
+      answered.push(first.re.source)
+      for (const k of first.keys) { await type(app, id, k); await sleep(300) }
+      await sleep(1_000)
+    }
+    return false
+  })
+}
+
+const ready = (app: RunningApp, t: Tab, when: string): Promise<void> => (t.assistant === 'codex' ? codexReady(app, t.id, when) : claudeReady(app, t.id))
+
 /** Type a message into a session's composer and send it, the text and the Enter apart. */
 async function submit(app: RunningApp, id: string, text: string): Promise<void> {
   await type(app, id, text)
@@ -336,6 +392,27 @@ function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: s
     }
     return { file: path.basename(file), mode, runs }
   })
+}
+
+/** Claude Code's transcripts of the project, and how often each holds a user message naming `run`. */
+function claudeWrote(project: string, run: string): { files: number; sent: number } {
+  const folder = path.join(os.homedir(), '.claude', 'projects', project.replace(/[^A-Za-z0-9]/g, '-'))
+  let names: string[] = []
+  try { names = fs.readdirSync(folder).filter((n) => n.endsWith('.jsonl')) } catch { return { files: 0, sent: 0 } }
+  let sent = 0
+  for (const n of names) {
+    let text = ''
+    try { text = fs.readFileSync(path.join(folder, n), 'utf8') } catch { continue }
+    for (const line of text.split('\n')) {
+      let row: { type?: string; message?: { role?: string; content?: unknown } }
+      try { row = JSON.parse(line) } catch { continue }
+      if (row.type !== 'user' || row.message?.role !== 'user') continue
+      const c = row.message.content
+      const said = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === 'text' ? b.text ?? '' : '')).join(' ') : ''
+      if (said.includes(run)) sent++
+    }
+  }
+  return { files: names.length, sent }
 }
 
 /* ---------- the sessions ---------- */
@@ -402,22 +479,30 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
     test.setTimeout(35 * 60_000)
     const root = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'uks', LEG || 'leg')
     const events: Array<ToolStandInEvent & { at: number }> = []
-    const codexStandIn = createToolStandIn(SCRIPT, (e) => { events.push({ ...e, at: at() }) })
+    let release = (): void => undefined
+    const held1 = new Promise<void>((r) => { release = r })
+    let holdTimer: NodeJS.Timeout | undefined
+    const codexStandIn = createToolStandIn(script(held1), (e) => { events.push({ ...e, at: at() }) })
+    const claudeStandIn = createMessagesStandIn({ slowMs: 20_000 })
+    const project = path.join(root, 'project')
     const answered = (run: string) => events.some((e) => e.run === run && (e.step === 'reply' || e.step === 'answer'))
     let oldProc: ChildProcess | null = null
     let presser: ChildProcess | null = null
     let app: RunningApp | null = null
     let newPid = 0
     let before: Held[] = []
+    let releasedAt: number | null = null
     try {
       for (const [name, value] of Object.entries({ UKS_EXPECT: EXPECT, UKS_OLD_EXE: OLD_EXE, UKS_LEG: LEG, UKS_CODEX_DIR: CODEX_DIR, UKS_CLAUDE_DIR: CLAUDE_DIR })) {
         if (!value) throw new Error(`${name} is not set`)
       }
       expect(compareTags(EXPECT, FROM), `the version published to update to (${EXPECT}) is above ${FROM}`).toBe(1)
       const codexPort = await codexStandIn.listen()
+      await new Promise<void>((r) => claudeStandIn.server.listen(0, '127.0.0.1', r))
+      const claudePort = (claudeStandIn.server.address() as { port: number }).port
       seed(root, codexPort)
       record('codex-install', { dir: CODEX_DIR, cmd: fs.existsSync(path.join(CODEX_DIR, 'codex.cmd')), exe: fs.existsSync(path.join(CODEX_DIR, 'codex.exe')) })
-      const env = appEnv(null)
+      const env = appEnv(claudePort)
 
       /* The old version, started as a user starts it. */
       oldProc = spawn(OLD_EXE, [], { env, cwd: path.dirname(OLD_EXE), stdio: 'ignore' })
@@ -429,10 +514,17 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       await until('its Resume button', 20_000, () => click(old, '[role="dialog"] button', 'Resume'))
       for (const t of TABS) {
         await show(old, t.id)
-        if (t.assistant === 'codex') await codexReady(old, t.id)
+        await ready(old, t, 'old')
         await submit(old, t.id, t.first.prompt)
-        await until(`the answer of ${t.label} on its screen`, TURN_MS, async () => screenText(await readWindow(old), t.id).includes(t.first.answer))
+        const first = t.first
+        if (first.leave === 'done') await until(`the answer of ${t.label} on its screen`, TURN_MS, async () => screenText(await readWindow(old), t.id).includes(first.answer))
+        else if (first.leave === 'asked') await until(`Needs you on the card of ${t.label}`, TURN_MS, async () => (await readWindow(old)).cards[t.id]?.needGlow)
+        else {
+          await until(`the turn of ${t.label} at the model`, TURN_MS, () => events.some((e) => e.run === first.run))
+          holdTimer = setTimeout(release, HOLD_MS)
+        }
       }
+      await show(old, TABS[0].id)
 
       /* R0, before: who runs what, and what the old app shows. */
       before = await until('a holder with its CLI for every tab', 60_000, async () => {
@@ -448,7 +540,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       record('before', {
         held: before, started: launched, strip: oldWindow.strip, cards: oldWindow.cards,
         screens: Object.fromEntries(Object.entries(oldWindow.screens).map(([k, v]) => [k, tail(v)])),
-        codex: codexWrote(realm), boot: bootLines(root).slice(-1), routes: sessionLines(root).filter((l) => /Conductor tools|keep/i.test(l)).map((l) => l.slice(0, 300)),
+        codex: codexWrote(realm), claude: claudeWrote(project, 'qa say first-1'), boot: bootLines(root).slice(-1), routes: sessionLines(root).filter((l) => /Conductor tools|keep/i.test(l)).map((l) => l.slice(0, 300)),
       })
 
       /* The update, by the old version's own buttons. */
@@ -482,6 +574,10 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const keptClick = at()
       await until('the old app to end', 600_000, () => !alive(oldPid), 1_000)
       record('old-app-ended', { seconds: at() - keptClick, kept: keptRecords().map(withoutSecrets), update: updateLines(root) })
+      // The turn held at the model ends while no app runs.
+      releasedAt = at()
+      release()
+      record('held-turn-released', { at: releasedAt })
 
       const code = await pressed
       const setupEnded = at()
@@ -552,7 +648,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
 
       /* R0 after, R1, R2: the same processes, taken over once, nothing started beside them. */
       const after = await held()
-      record('after', { held: after, kept: keptRecords().map(withoutSecrets), lines: sessionLines(root).slice(-60).map((l) => l.slice(0, 300)), codex: codexWrote(realm) })
+      record('after', { held: after, kept: keptRecords().map(withoutSecrets), lines: sessionLines(root).slice(-60).map((l) => l.slice(0, 300)), codex: codexWrote(realm), claude: claudeWrote(project, 'qa say first-1') })
       for (const [i, t] of TABS.entries()) {
         const was = before[i]
         const now = after[i]
@@ -579,15 +675,51 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const codexFiles = codexWrote(realm).length
       const codexTabs = TABS.filter((t) => t.assistant === 'codex').length
       if (codexFiles !== codexTabs) fault(`update: ${codexFiles} Codex conversations are on disk for ${codexTabs} Codex tabs`)
+      const claudeFiles = claudeWrote(project, 'qa say first-1').files
+      const claudeTabs = TABS.filter((t) => t.assistant === 'claude').length
+      if (claudeFiles !== claudeTabs) fault(`update: ${claudeFiles} Claude Code transcripts are on disk for ${claudeTabs} Claude Code tabs`)
 
-      /* R3, R4, R6: in the tab after the update. */
+      /* R7: the question left open shows Needs you, and its answer clears it. */
+      await step('R7 the question left open', next, async () => {
+        record('R7-no-click', { card: quiet.cards[CODEX_ASK.id] })
+        await show(next, CODEX_ASK.id)
+        await until('Needs you on the card of the question left open', 30_000, async () => (await readWindow(next)).cards[CODEX_ASK.id]?.needGlow)
+        record('R7-asked', { rows: tail((await readWindow(next)).screens[CODEX_ASK.id] ?? []) })
+        await type(next, CODEX_ASK.id, 'y')
+        await until('Needs you gone and the answer on the screen', TURN_MS, async () => {
+          const w = await readWindow(next)
+          return answered('approve-cmd-2') && !w.cards[CODEX_ASK.id]?.needGlow && screenText(w, CODEX_ASK.id).includes('uks left question done')
+        })
+      })
+      /* R10: the turn that was at work. */
+      await step('R10 the turn at work', next, async () => {
+        // Its end reaches the tab with another tab in front: the mark of a finished turn comes after its minute.
+        const marked = await until('the mark of the finished turn', 100_000, async () => (await readWindow(next)).cards[CODEX_WORK.id]?.needGlow).catch(() => false)
+        await show(next, CODEX_WORK.id)
+        const first = (await readWindow(next)).screens[CODEX_WORK.id] ?? []
+        if (first.some((l) => /stream disconnected|stream error|timed out/i.test(l))) {
+          record('R10', { notProven: 'Codex gave the held turn up by itself before the model answered', releasedAt, rows: tail(first) })
+          return
+        }
+        await until('the held answer on the screen', 90_000, async () => screenText(await readWindow(next), CODEX_WORK.id).includes('uks held answer'))
+        const rows = (await readWindow(next)).screens[CODEX_WORK.id] ?? []
+        const requests = events.filter((e) => e.run === 'hold-turn-1').length
+        const sent = codexWrote(realm).flatMap((r) => r.runs).filter((r) => r === 'hold-turn-1').length
+        record('R10', { releasedAt, requests, inConversation: sent, answerRows: rows.filter((l) => l.includes('uks held answer')).length, marked, rows: tail(rows) })
+        if (requests !== 1) fault(`R10: the turn at work reached the model ${requests} times`)
+        if (sent !== 1) fault(`R10: the message of the turn at work is in the conversation ${sent} times`)
+        if (rows.filter((l) => l.includes('uks held answer')).length !== 1) fault('R10: the answer of the turn at work is not on the screen once')
+        if (!marked) fault('R10: the finished turn raised no mark on its card')
+      })
+
+      /* R3, R4, R5, R6: in the tabs that were at rest. */
       const rest = CODEX_REST
       const restBefore = codexWrote(realm).find((r) => r.runs.includes('say-before-1'))
       await step('R3 the conversation on the screen', next, async () => {
         await show(next, rest.id)
         // A tab the update ended is started again, and a new start can ask its first questions.
         await codexReady(next, rest.id, 'new')
-        await until('the answer given before the update, on the screen', 60_000, async () => screenText(await readWindow(next), rest.id).includes(rest.first.answer))
+        await until('the answer given before the update, on the screen', 60_000, async () => screenText(await readWindow(next), rest.id).includes('uks first answer'))
         const w = await readWindow(next)
         record('R3', { strip: w.strip, rows: tail(w.screens[rest.id] ?? []) })
       })
@@ -607,7 +739,27 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         if (w.strip.mode !== null && /As started|Not known/i.test(w.strip.mode)) fault(`R6: after a turn the mode still reads "${w.strip.mode}"`)
         if (quiet.strip.mode !== null && /As started/i.test(quiet.strip.mode)) fault('R6: right after the take-over the mode reads As started')
       })
+      await step('R3 R4 the Claude Code tab', next, async () => {
+        await show(next, CLAUDE_REST.id)
+        await claudeReady(next, CLAUDE_REST.id)
+        await until('the answer given before the update, on the screen', 60_000, async () => screenText(await readWindow(next), CLAUDE_REST.id).includes('qa said first-1'))
+        await until('the command button', 30_000, () => click(next, `button[data-command-id="${CAST.id}"]`))
+        await until('the answer to the command button on the screen', TURN_MS, async () => screenText(await readWindow(next), CLAUDE_REST.id).includes('qa said later-1'))
+        await sleep(8_000)
+        const wrote = claudeWrote(project, 'qa say later-1')
+        record('R4-claude', { inConversation: wrote.sent, transcripts: wrote.files, rows: tail((await readWindow(next)).screens[CLAUDE_REST.id] ?? []) })
+        if (wrote.sent !== 1) fault(`R4: the message sent from the app is in the Claude Code conversation ${wrote.sent} times`)
+      })
+      await step('R5 a question of Claude Code raises and clears Needs you', next, async () => {
+        await show(next, CLAUDE_REST.id)
+        await submit(next, CLAUDE_REST.id, 'qa main q1')
+        await until('Needs you on the card', TURN_MS, async () => (await readWindow(next)).cards[CLAUDE_REST.id]?.needGlow)
+        record('R5-claude-asked', { rows: tail((await readWindow(next)).screens[CLAUDE_REST.id] ?? []) })
+        await type(next, CLAUDE_REST.id, '\r')
+        await until('Needs you gone after the answer', TURN_MS, async () => fs.existsSync(path.join(project, 'qa-q1.txt')) && !(await readWindow(next)).cards[CLAUDE_REST.id]?.needGlow)
+      })
       await step('R5 a question raises and clears Needs you', next, async () => {
+        await show(next, rest.id)
         await submit(next, rest.id, 'p11 probe approve-cmd-1')
         await until('Needs you on the card', TURN_MS, async () => (await readWindow(next)).cards[rest.id]?.needGlow)
         record('R5-asked', { rows: tail((await readWindow(next)).screens[rest.id] ?? []) })
@@ -621,6 +773,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
     } finally {
       try {
         record('stand-in', events)
+        record('claude-transcripts', claudeWrote(project, 'qa'))
         record('log-update', updateLines(root))
         fs.mkdirSync(path.join(OUT, 'records'), { recursive: true })
         for (const [kind, list] of [['store', storeRecords()], ['kept', keptRecords()]] as const) fs.writeFileSync(path.join(OUT, 'records', `${kind}.json`), JSON.stringify(list.map(withoutSecrets), null, 2))
@@ -634,7 +787,12 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       // Only what this run started, each by its own id.
       const holders = storeRecords().map((r) => Number(r.pid)).filter((p) => p > 0)
       for (const pid of [oldProc?.pid ?? 0, newPid, presser?.exitCode === null ? presser.pid ?? 0 : 0, ...holders]) if (pid && alive(pid)) endTree(pid)
+      if (holdTimer) clearTimeout(holdTimer)
+      release()
       await codexStandIn.close().catch(() => undefined)
+      claudeStandIn.server.closeAllConnections()
+      await new Promise<void>((r) => claudeStandIn.server.close(() => r()))
+      record('claude-stand-in', claudeStandIn.seen)
       save()
     }
     expect(faults, `the faults the update check found:\n${faults.join('\n')}`).toEqual([])
