@@ -10,7 +10,7 @@ import { useConfigStore } from '../stores/configStore'
 import { reportSpawnEnd } from '../utils/spawnEndNotice'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
-import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
+import { forgetFreshConversation, markFreshConversation, startsNewConversation } from '../utils/freshConversation'
 import { forgetAttachOnly, markAttachOnly } from '../utils/attachOnly'
 import { useStartNowStore } from '../components/terminal/coveredPane'
 import { wouldAskTab } from '../lib/restore-run-app'
@@ -39,6 +39,8 @@ export interface RestartOptions {
    *  update the app's own try ran sets it (utils/helperUpdate.ts); a Restart the user presses never does, and lets go of a
    *  mark no spawn spent. */
   attachOnly?: boolean
+  /** A Switch account's Restart: the conversation goes on, whatever the config's New conversation each time says. */
+  keepConversation?: boolean
 }
 
 /** L5.2: the one-shot mark a restart with
@@ -148,7 +150,11 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   if (refuseRestart(session.id)) return false
   // A restart that starts a new conversation marks its spawn;
   // any other lets go of a mark a torn-down view never spent.
-  const fresh = options?.freshConversation === true
+  // A config that starts a new conversation each time does so for every Restart
+  // but a Switch account's, one that picks a conversation and one that only
+  // attaches.
+  const fresh = options?.freshConversation === true || (options?.pickConversation !== true && options?.attachOnly !== true
+    && options?.keepConversation !== true && overrides?.carryConversation !== true && session.sessionType === 'local' && startsNewConversation(session))
   if (fresh) markFreshConversation(session.id)
   else forgetFreshConversation(session.id)
   // 2.1.3-beta.42 (REACH41 PR 4): the same one-shot rule for a start that can only attach.

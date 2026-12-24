@@ -89,6 +89,7 @@ const TOP_PLACES: Record<Exclude<keyof TerminalConfig, 'sshConfig' | 'terminalOp
   partnerTerminalPath: carried('retired; round-trips'),
   partnerElevated: carried('retired; round-trips'),
   pinned: at('session-quick-start'),
+  alwaysNewConversation: carried('round-tripped as stored; its switch comes with the Session behaviour row'),
   allowMultiSpawn: at('session-multi-spawn'),
   multiSpawnCount: at('session-copies'),
   machineName: at('field-machine'),

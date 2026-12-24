@@ -388,7 +388,8 @@ describe('Switch Account on a tab through the session helper (frame 3)', () => {
     endTab.mockResolvedValueOnce({ ok: false, message: 'rocky.lan could not be reached.' })
     await switchTo(kept, 'p2')
     expect(restartSpy).toHaveBeenCalledTimes(1)
-    expect(restartSpy).toHaveBeenCalledWith()
+    // The switch did not happen, so the tab keeps its conversation, also with New conversation each time.
+    expect(restartSpy).toHaveBeenCalledWith(undefined, { keepConversation: true })
     expect(useSessionStore.getState().sessions[0].profileId).toBe('p1')
     expect(byTest('host-signin-message')?.textContent).toContain('The switch did not happen')
   })

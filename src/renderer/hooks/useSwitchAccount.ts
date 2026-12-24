@@ -158,7 +158,7 @@ export function switchClaudeTabBack(session: Session, restart: Restart): boolean
     went = back.from !== undefined && switchHelperTabAccount(session, back.from, restart) !== 'none'
   } else {
     void persistLastUsedAccount(session.id, back.from)
-    went = restart({ profileId: back.from })
+    went = restart({ profileId: back.from }, { keepConversation: true })
   }
   if (went) switchedFrom.delete(session.id)
   return went
@@ -290,7 +290,7 @@ export function useSwitchAccount(
         //    the remount reads the new account; resume is inherited from Restart,
         //    or none at all for a new conversation.
         if (carry) {
-          if (restart({ profileId: newProfileId })) switchedFrom.set(sessionId, { from, to: newProfileId })
+          if (restart({ profileId: newProfileId }, { keepConversation: true })) switchedFrom.set(sessionId, { from, to: newProfileId })
         } else {
           restart({ profileId: newProfileId }, { freshConversation: true })
         }
@@ -325,7 +325,7 @@ export function useSwitchAccount(
 function switchProviderAccount(
   session: Session,
   nextId: string | undefined,
-  restart: (overrides?: Partial<Session>) => boolean,
+  restart: Restart,
 ): void {
   const provider = session.provider ?? 'claude'
   const snapshot = useProviderAccountsStore.getState().snapshot
@@ -352,7 +352,7 @@ function switchProviderAccount(
       //    once the old process has ended, then resumes it by id (P3.5). A
       //    launch there that asks and is declined takes the tab back (VM
       //    finding V3; utils/switchOrigin).
-      if (restart({ providerAccountId: target.id })) {
+      if (restart({ providerAccountId: target.id }, { keepConversation: true })) {
         noteSwitchOrigin(sessionId, from, target.id)
       } else {
         // Refused (the Multi Spawn rule): nothing moved, so the pin goes

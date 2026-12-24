@@ -178,7 +178,8 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     }
     // The status line\'s Restart is the one that opens the warning on every press.
     expect(source('src/renderer/components/RestartControl.tsx')).toContain('onClick={open}')
-    expect(source('src/renderer/hooks/useRestartInput.ts')).toContain('useRestartFlowStore.getState().openWarning(sessionId)')
+    expect(source('src/renderer/hooks/useRestartInput.ts')).toContain('const open = () => openRestartWarning(sessionId)')
+    expect(source('src/renderer/hooks/useRestartInput.ts')).toContain('flow.openWarning(sessionId, at ? { at } : undefined)')
   })
 
   it('says the Claude Code folder is no longer locked at each start, and the files the app writes there still are', () => {

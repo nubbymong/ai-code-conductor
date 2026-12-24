@@ -10,6 +10,17 @@
 // Its own module, not the restart hook's: the terminal view reads it, and
 // the view's tests replace the restart hook with a stub.
 
+import { useConfigStore } from '../stores/configStore'
+
+/** Whether the session's config starts a new conversation each time: the
+ *  config as it is now, else (a config since removed) as the tab was
+ *  launched. A plain terminal has no conversation. */
+export function startsNewConversation(s: { configId?: string; shellOnly?: boolean; alwaysNewConversation?: boolean }): boolean {
+  if (s.shellOnly) return false
+  const config = s.configId ? useConfigStore.getState().configs.find((c) => c.id === s.configId) : undefined
+  return (config ? config.alwaysNewConversation : s.alwaysNewConversation) === true
+}
+
 const freshNext = new Set<string>()
 
 /** The session's next spawn starts a new conversation. */

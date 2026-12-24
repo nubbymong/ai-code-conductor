@@ -94,7 +94,7 @@ export function helperSwitchAsks(session: Session, nextId: string | undefined): 
 export function switchHelperTabAccount(
   session: Session,
   nextId: string | undefined,
-  restart: (overrides?: Partial<Session>, options?: { freshConversation?: boolean }) => boolean,
+  restart: (overrides?: Partial<Session>, options?: { freshConversation?: boolean; keepConversation?: boolean }) => boolean,
   opts: { carry?: boolean; newConversation?: boolean } = {},
 ): 'notice' | 'switching' | 'none' {
   const route = helperSwitchRoute(session, nextId)
@@ -158,7 +158,7 @@ export function switchHelperTabAccount(
             title: 'Switch account',
             text: `The switch did not happen: the session this tab keeps on ${machine ? machineLabel(machine) : 'its machine'} could not be ended first, so the tab stays on its account and starts again there.${why ? ` ${why}` : ''}`,
           })
-          restart()
+          restart(undefined, { keepConversation: true })
           return
         }
       }

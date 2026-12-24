@@ -62,6 +62,11 @@ export interface TerminalConfig {
    * hundred sessions.
    */
   multiSpawnCount?: number
+  /** Every start of it begins a new conversation: a start, the tabs that come
+   *  back when the app starts again, a Restart. A Switch account keeps the
+   *  conversation (utils/freshConversation.ts startsNewConversation). True or
+   *  absent. */
+  alwaysNewConversation?: boolean
   machineName?: string // Identifies which machine this session runs on
   /** v1.5.19: account profile a session spawned from this config runs under
    *  (drives CLAUDE_CONFIG_DIR at PTY spawn). Absent = the bare default account. */
