@@ -55,6 +55,9 @@ import {
   HELLO_LINE_MAX,
   HELPER_HOOK_KINDS,
   HOOKS_CAP,
+  HOOK_HTTP_CAP,
+  HOOK_LISTEN,
+  readHookListening,
   JSON_DEPTH_MAX,
   LOCAL_CAPS,
   MCP_CAP,
@@ -157,6 +160,11 @@ export interface ConnectionOptions {
    *  the holder offers it (2.1.3-beta.18; a tab through the session helper on
    *  another machine). */
   status?: boolean
+  /** ADR-061: this connection may ask for the holder's tool events port
+   *  (hookListen): `hook-http` is acked when the holder offers it. The manager
+   *  sets it for a session on this computer whose assistant posts its tool
+   *  events to such a port. */
+  hookHttp?: boolean
   /** This connection sends the session's pictures (`file.put`, putFile):
    *  `paste` is acked when the holder offers it (2.1.3-beta.21; a tab through
    *  the session helper on another machine only, ADR-032). */
@@ -185,6 +193,8 @@ export interface ConnectionOptions {
 
 export const HELLO_TIMEOUT_MS = 10_000
 export const REPLY_TIMEOUT_MS = 10_000
+/** How long hook.listen waits: a launch goes on without the tool events port. */
+export const HOOK_LISTEN_WAIT_MS = 1_000
 /** How long letGo() waits for its holder's answer: under the update's own
  *  bound (app-wiring.ts UPDATE_END_WAIT_MS), so an unanswered let-go closes
  *  its connection, and is logged, before the update kills the PTYs. */
@@ -453,6 +463,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   /** 2.1.3-beta.42 (PARI42 PR 8): true when the holder offered `limits` (helper 0.5.0): it is acked then, on every connection,
    *  since it allows one read-only request and nothing else (section 15, "The limits read"). Only then may readLimits() ask. */
   readonly limits: boolean
+  /** ADR-061: true when this connection was asked for the tool events port and the holder offered it. Only then may hookListen() ask. */
+  readonly hookHttp: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -515,6 +527,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.health = hello.caps.includes(HELPER_STATUS_CAP)
     this.usage = hello.caps.includes(HELPER_USAGE_CAP)
     this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
+    this.hookHttp = opts.hookHttp === true && hello.caps.includes(HOOK_HTTP_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
@@ -528,8 +541,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (this.health) ack.caps.push(HELPER_STATUS_CAP)
     // `usage` after it, the same way (helper 0.4.0).
     if (this.usage) ack.caps.push(HELPER_USAGE_CAP)
-    // `limits` last, the same way (helper 0.5.0).
+    // `limits` after that, the same way (helper 0.5.0).
     if (this.limits) ack.caps.push(HELPER_LIMITS_CAP)
+    // `hook-http` last (helper 0.6.0), only where this connection was asked for it.
+    if (this.hookHttp) ack.caps.push(HOOK_HTTP_CAP)
     stream.write(encodeJsonFrame(ack))
     openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
@@ -585,14 +600,14 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    * that follows it (an attach's replay) is reported, with its size in bytes
    * as it came.
    */
-  request(msg: Json & { t: string }, onReply?: (m: Json, size: number) => void): Promise<Json> {
+  request(msg: Json & { t: string }, onReply?: (m: Json, size: number) => void, waitMs: number = this.replyTimeoutMs): Promise<Json> {
     if (this.closed) return Promise.reject(new HolderError('io', 'the connection is closed'))
     const id = this.takeId()
     return new Promise<Json>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id)
         reject(new HolderError('timeout', `the holder did not answer ${msg.t}`))
-      }, this.replyTimeoutMs)
+      }, waitMs)
       timer.unref?.()
       this.waiting.set(id, { resolve, reject, timer, onReply })
       try {
@@ -716,6 +731,20 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     let size = 0
     const reply = await this.request({ t: HELPER_USAGE_READ }, (_m, s) => { size = s })
     return { reply, size }
+  }
+
+  /**
+   * ADR-061 (section 15, "The tool events port"): `hook.listen`, on a connection that acked `hook-http`, once, before the launch.
+   * Resolves the port the holder listens on and the token a request shows there. Rejects with nothing sent on a connection that did
+   * not ack it, on the holder's refusal, on a reply that does not read, and with no reply within HOOK_LISTEN_WAIT_MS. Neither the
+   * port nor the token is in any error.
+   */
+  async hookListen(): Promise<{ port: number; token: string }> {
+    if (!this.hookHttp) throw new HolderError('unknown-type', 'this connection did not ack hook-http')
+    let got = null as { port: number; token: string } | null
+    await this.request({ t: HOOK_LISTEN }, (m) => { got = readHookListening(m) }, HOOK_LISTEN_WAIT_MS)
+    if (!got) throw new HolderError('bad-frame', 'the holder answered hook.listen with a reply that does not read')
+    return got
   }
 
   /**

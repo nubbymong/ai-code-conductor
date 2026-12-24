@@ -5,6 +5,12 @@ import {
   FRAME_MIN_REST,
   HELPER_HOOK_KINDS,
   HOOKS_CAP,
+  HOOK_HTTP_CAP,
+  HOOK_HTTP_PATH,
+  HOOK_HTTP_TOKEN_HEADER,
+  HOOK_LISTEN,
+  HOOK_LISTENING,
+  readHookListening,
   HOOK_KINDS_MAX,
   HOOK_KINDS_OFFERED_WITH,
   HOOK_MODE_ENV,
@@ -1056,5 +1062,47 @@ describe('session helper protocol: the session\'s picture (capability picture, h
       kinds.add(a.kind)
     }
     expect([...kinds].sort()).toEqual([...PICTURE_ANSWERS].sort())
+  })
+})
+
+// Helper 0.6.0 (ADR-061): the tool events port. The shared vectors
+// (helper/fixtures/local.json `hook_listen`) are read here and by
+// helper/tests/hook_http.rs: the capability, the request, the reply the app
+// reads strictly, and where the ack names it.
+describe('session helper protocol: the tool events port (capability hook-http, helper 0.6.0)', () => {
+  const P = local.hook_listen as {
+    cap: string
+    listen: string
+    listening: string
+    path: string
+    header: string
+    reply: { re: number; port: number; token: string; json: string }
+  }
+
+  it('the capability, the two frames, the path and the header are the helper\'s', () => {
+    expect(HOOK_HTTP_CAP).toBe(P.cap)
+    expect(HOOK_LISTEN).toBe(P.listen)
+    expect(HOOK_LISTENING).toBe(P.listening)
+    expect(HOOK_HTTP_PATH).toBe(P.path)
+    expect(HOOK_HTTP_TOKEN_HEADER).toBe(P.header)
+  })
+
+  it('reads the reply the helper gives: the port and the token', () => {
+    expect(readHookListening(JSON.parse(P.reply.json) as Record<string, unknown>)).toEqual({ port: P.reply.port, token: P.reply.token })
+    for (const port of [1, 65535]) expect(readHookListening({ t: P.listening, re: 8, port, token: P.reply.token })).toEqual({ port, token: P.reply.token })
+  })
+
+  it('refuses any other shape', () => {
+    const good = JSON.parse(P.reply.json) as Record<string, unknown>
+    const hex = String(good.token)
+    const bad: Array<[string, Record<string, unknown>]> = [
+      ['another type', { ...good, t: 'hook.listen' }],
+      ['no port', { t: good.t, re: good.re, token: hex }],
+      ['no token', { t: good.t, re: good.re, port: good.port }],
+      ['one member more', { ...good, path: '/event' }],
+      ...[0, -1, 65536, 1.5, '49152', null].map((port): [string, Record<string, unknown>] => [`port ${String(port)}`, { ...good, port }]),
+      ...[hex.slice(1), `${hex}0`, hex.toUpperCase(), `${hex.slice(0, 63)}g`, `${hex.slice(0, 63)}\n`, '', 7, null].map((token): [string, Record<string, unknown>] => [`token ${JSON.stringify(token)}`, { ...good, token }]),
+    ]
+    for (const [name, m] of bad) expect(readHookListening(m), name).toBeNull()
   })
 })
