@@ -432,11 +432,14 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
     setHiddenKeys((prev) => (prev.length === m.hidden.length && prev.every((k, i) => k === m.hidden[i]) ? prev : m.hidden))
     setFade((prev) => (prev.left === m.left && prev.right === m.right ? prev : { left: m.left, right: m.right }))
   }, [])
-  // After every render (a tab came, went or was renamed): a measure that
-  // finds no change sets nothing, so this cannot loop.
-  React.useLayoutEffect(() => { measure() })
+  // The tabs in the strip, by id and in order.
+  const tabIds = orderedSessions.map((s) => s.id).join('\n')
+  // A tab came, went or moved: measured before the strip is painted. No size need have changed, and what an observer hears is
+  // answered a frame later, so the strip would be painted once with the old list of tabs out of sight. Bound to the ids, not
+  // to every draw: a change of size is the observers'.
+  React.useLayoutEffect(() => { measure() }, [tabIds, measure])
   // And whenever the strip or one of its tabs changes size, or it scrolls, once a frame. The tabs too: a status tick does not
-  // draw the strip, so a tab that grows on its own (a mark that draws itself) is heard here.
+  // draw the strip, so a tab that grows on its own (its new words, a mark that draws itself) is heard here.
   React.useEffect(() => {
     const row = rowRef.current
     if (!row) return
@@ -445,19 +448,10 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(soon)
     ro?.observe(row)
     for (const tab of Array.from(row.children)) ro?.observe(tab)
-    // A tab opened or closed since: watched from now, or no longer.
-    const list = typeof MutationObserver === 'undefined' ? null : new MutationObserver((changes) => {
-      for (const c of changes) {
-        c.removedNodes.forEach((n) => { if (n instanceof Element) ro?.unobserve(n) })
-        c.addedNodes.forEach((n) => { if (n instanceof Element) ro?.observe(n) })
-      }
-      soon()
-    })
-    list?.observe(row, { childList: true })
     row.addEventListener('scroll', soon, { passive: true })
     window.addEventListener('resize', soon)
-    return () => { ro?.disconnect(); list?.disconnect(); row.removeEventListener('scroll', soon); window.removeEventListener('resize', soon); if (frame) cancelAnimationFrame(frame) }
-  }, [measure, sessions.length === 0 && openPageTabs.length === 0])
+    return () => { ro?.disconnect(); row.removeEventListener('scroll', soon); window.removeEventListener('resize', soon); if (frame) cancelAnimationFrame(frame) }
+  }, [measure, tabIds])
 
   // The open session tab is always in view: brought in when it changes, or when
   // the list of tabs out of sight opens one. A page tab never scrolls out of
