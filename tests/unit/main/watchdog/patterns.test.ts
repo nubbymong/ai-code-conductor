@@ -1182,6 +1182,11 @@ describe('a message you sent or are typing is never read as a notice (FLT43 PR 6
     expect(rateLimited([...TWO_PARAGRAPHS, `  \u23bf  ${LIMIT}`])).toBe(true)
   })
 
+  it('a sent message ends a tool call above it: a notice under your message is not that call\'s output', () => {
+    const rows = ['\u25cf Bash(echo hi)', '  \u23bf  hi', '\u276f please go on', `  \u23bf  ${LIMIT}`]
+    expect(rateLimited(rows)).toBe(true)
+  })
+
   it('a row with the pointer and a numbered answer is a menu, not a sent message', () => {
     expect(rateLimited(['> 1. Stop and wait for limit to reset', `  ${LIMIT}`])).toBe(true)
   })
@@ -1209,6 +1214,17 @@ describe('the send gate on a screen reader\'s screen (FLT43 PR 6)', () => {
     expect(canSendNow(DRAFT.slice(0, 3).join('\n'))).toEqual({ ok: false, reason: 'draft' })
     // A line break typed first: the text is on the rows under the prompt's row.
     expect(canSendNow([...HEAD, '$', 'the draft on the next row'].join('\n'))).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('the placeholder in an empty prompt, drawn dim, is not a draft', () => {
+    const shown = [...HEAD, `$${NB}Try "fix lint errors"`].join('\n')
+    const notDim = [...HEAD, `$${NB}`].join('\n')
+    expect(canSendNow(shown, notDim)).toEqual({ ok: true })
+    expect(canSendNow(shown, shown)).toEqual({ ok: false, reason: 'draft' })
+  })
+
+  it('the yes or no question alone, with no lettered answers on screen, is a menu', () => {
+    expect(canSendNow(['Proceed?', 'Enter y/n: '].join('\n'))).toEqual({ ok: false, reason: 'menu' })
   })
 
   it('a question answered by letter is a menu', () => {

@@ -25,9 +25,13 @@ vi.mock('electron', () => ({
     get isPackaged() { return h.packaged },
   },
   BrowserWindow: class {},
-  WebContentsView: class {},
+  // Enough of a view and its partition for a browser pane to open.
+  WebContentsView: class {
+    webContents = { on: () => {}, setWindowOpenHandler: () => {}, loadURL: () => Promise.resolve(), close: () => {} }
+    setBounds(): void {}
+  },
   net: { request: vi.fn() },
-  session: { fromPartition: vi.fn() },
+  session: { fromPartition: () => ({ setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {}, on: () => {} }) },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/config-manager', () => ({
@@ -37,7 +41,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 }))
 vi.mock('../../../src/main/account-profiles', () => ({ forgetHardenedDir: vi.fn() }))
 
-import { sweepLeftoverWebviewProfiles } from '../../../src/main/webview-manager'
+import { sweepLeftoverWebviewProfiles, openWebview, closeWebview } from '../../../src/main/webview-manager'
 import { readSavedTabIds } from '../../../src/main/session-state'
 import { logInfo } from '../../../src/main/debug-logger'
 
@@ -63,6 +67,14 @@ function save(state: unknown): void {
 
 const sweep = () => sweepLeftoverWebviewProfiles(readSavedTabIds)
 
+const opened: string[] = []
+/** A browser pane opened for the tab, in a window that takes it. */
+async function openPane(id: string): Promise<void> {
+  const window = { isDestroyed: () => false, contentView: { addChildView: () => {}, removeChildView: () => {}, children: [] }, webContents: { send: () => {} } }
+  opened.push(id)
+  expect(await openWebview(window as never, id, 'https://example.com/', { x: 0, y: 0, width: 10, height: 10 })).toBe(true)
+}
+
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-leftover-'))
   h.sessionData = path.join(root, 'sessionData')
@@ -75,6 +87,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  for (const id of opened.splice(0)) closeWebview(id)
+  vi.restoreAllMocks()
   if (root.startsWith(path.join(os.tmpdir(), 'ccc-leftover-'))) fs.rmSync(root, { recursive: true, force: true })
 })
 
@@ -189,6 +203,14 @@ describe('the start never removes from a folder that may not be its own', () => 
   it('does nothing, and does not fail, with no Partitions folder', async () => {
     fs.rmSync(partitions(), { recursive: true, force: true })
     expect(await sweep()).toBe(0)
+  })
+
+  it('leaves the profile of a tab whose browser pane is open, saved or not', async () => {
+    profile('webview-dead1')
+    await openPane('dead1')
+
+    expect(await sweep()).toBe(0)
+    expect(fs.existsSync(folder('webview-dead1'))).toBe(true)
   })
 
   it('leaves a profile made while it was reading the saved list', async () => {

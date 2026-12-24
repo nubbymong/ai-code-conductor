@@ -236,6 +236,13 @@ describe('a Claude Code tab with Transcripts off', () => {
     expect(save(id)).toMatchObject({ resumeUuid: X, resumeCwd: project })
   })
 
+  it('a new tab, with no conversation to start on and nothing naming one, is not searched for', () => {
+    start()
+    spawn(newId())
+    vi.advanceTimersByTime(200_000)
+    expect(h.searches).toBe(0)
+  })
+
   it('no worker is forked and nothing is searched for, told to the log service or written beside the transcript', () => {
     start()
     const id = newId()
@@ -352,6 +359,15 @@ describe('a Claude Code tab whose own config has Transcripts off', () => {
     vi.advanceTimersByTime(200_000)
     expect({ runStarts: h.runStarts, searches: h.searches }).toEqual({ runStarts: [], searches: 0 })
     expect(getTranscriptBinder()!.liveOwnerOf(X)).toBe(id)
+  })
+
+  it('a new tab of it, with nothing naming a conversation, is not searched for', () => {
+    h.settings = {}
+    h.configs = off
+    start()
+    spawn(newId())
+    vi.advanceTimersByTime(200_000)
+    expect(h.searches).toBe(0)
   })
 
   it('a config with Transcripts on is indexed, and searched for when nothing names its transcript (the control)', () => {
