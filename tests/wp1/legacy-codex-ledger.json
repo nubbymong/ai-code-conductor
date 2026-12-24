@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "5a30c273c56904a8e148035185ae41dd27358d1fe14307cf11f06fdf80d8b169",
-  "manifestHead": "3f90408a4fe17d5146b4b4177d13b164d20a5a60",
+  "manifestPathDigest": "df9bb374c3f02aa46293372afb8bec27654727d32ae012f0a1f897a02930bdc5",
+  "manifestHead": "edc4b89074c200b7163c3e563d91b38cf0940b76",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8728,6 +8728,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): holds every registered assistant to an answer for the wheel, the right press and the copy keys (ADR-045); no legacy Codex code path (WP1.68); tests/unit/architecture/terminal-feel.test.ts",
       "note": "P08: its table has a member named for the second provider"
+    },
+    {
+      "path": "tests/unit/architecture/tips-words.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane TIPS43: holds the words of every tip, and the network tip against PRIVACY.md's table, whose rows for Codex's newest version, usage check and model list it names; a list of the words that keep a capital in a title names Codex beside the other names; test words only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/tips-words.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/architecture/waiting-exceptions.ts",
