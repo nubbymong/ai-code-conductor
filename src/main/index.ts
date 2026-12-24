@@ -1636,7 +1636,7 @@ if (!gotTheLock) {
       // A sleep of the PC is no freeze: on Windows the clocks run on through
       // it, so a wake would look like one as long as the sleep.
       powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
-      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
+      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } try { servicesPublisher.resend() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
     // 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again follows the PC's sleep: a suspend aborts the
     // tries in flight (its timer stays), a resume starts the quick tries afresh. Its own guard, after the freeze record's: a

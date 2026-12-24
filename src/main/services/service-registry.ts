@@ -242,6 +242,9 @@ export const SERVICES_FLIP_HOLD_MS = 250
 export interface ServicesPublisher {
   /** Something a row or a session is read from changed, or may have. */
   changed: () => void
+  /** Send the picture as it is now, though nothing flipped: the window's timers may not have run (the PC slept), and it
+   *  judges what it last had by the clock. */
+  resend: () => void
   /** Drops a held send. */
   dispose: () => void
 }
@@ -286,7 +289,8 @@ export function createServicesPublisher(deps: {
     sentAt = Date.now()
   }
 
-  return { changed: () => look(false), dispose: drop }
+  // Forgetting what was sent makes the next look a flip: it goes under the same hold, and a held send takes it with it.
+  return { changed: () => look(false), resend: () => { sent = null; look(false) }, dispose: drop }
 }
 
 export function createServiceRegistry(sources: ServiceRegistrySources): ServiceRegistry {
