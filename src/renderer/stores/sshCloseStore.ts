@@ -8,6 +8,8 @@ import { persistSessionState } from '../session-persistence'
 import { effectiveSshRuntime } from '../components/sidebar/transportBadge'
 import { isContainerRuntime } from '../../shared/container-command'
 import { endRemoteAndReport } from './sshEndNoticeStore'
+import { keptOnMachine } from '../../shared/ssh-persistent'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 // SSH tmux enhancement (item 4): a one-slot store for the "you're closing a
 // PERSISTENT remote session" confirmation. Any close call site (tab close,
@@ -74,6 +76,14 @@ export function forgetSessionBrowserProfile(sessionId: string): void {
 export function requestCloseSession(sessionId: string): void {
   const store = useSessionStore.getState()
   const session = store.sessions.find((s) => s.id === sessionId)
+  // A tab of an assistant this version does not have runs nothing, so nothing is asked and nothing is ended.
+  if (session && unavailableAssistantOf(session) !== undefined) {
+    keepCardForUnavailable(session)
+    killSessionPty(sessionId)
+    forgetSessionBrowserProfile(sessionId)
+    store.removeSession(sessionId)
+    return
+  }
   // Only a session confirmed running inside a tmux persistence wrapper gets the
   // choice — a non-persistent SSH session's remote dies with the connection, so
   // there is nothing to leave running or to end. 2.1.3-beta.19: so does one the
@@ -117,9 +127,19 @@ export function requestCloseSession(sessionId: string): void {
  * endRemoteAndReport shows that notice.
  */
 export function endContainerSessionRemote(session: Session | undefined): void {
-  if (session && session.sessionType === 'ssh' && isContainerRuntime(effectiveSshRuntime(session.sshConfig))) {
+  if (session && unavailableAssistantOf(session) === undefined && session.sessionType === 'ssh' && isContainerRuntime(effectiveSshRuntime(session.sshConfig))) {
     endRemoteAndReport(session.id, { sessionId: session.id, configId: session.configId })
   }
+}
+
+/** A closed tab of an assistant this version does not have: a session its machine keeps for it keeps a card in the left-running list, so a newer
+ *  version finds it (2.1.3-beta.43). Every other tab is nothing to it. */
+export function keepCardForUnavailable(session: Session | undefined): void {
+  if (!session || unavailableAssistantOf(session) === undefined || !keptOnMachine(session)) return
+  const entry = buildDetachedRemote(session, Date.now())
+  if (!entry) return
+  useDetachedRemotesStore.getState().add({ ...entry, assistant: session.provider })
+  void persistSessionState()
 }
 
 /** "End remote": kill the remote tmux session + sidecars over a separate ssh

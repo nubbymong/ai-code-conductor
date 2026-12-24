@@ -1129,3 +1129,12 @@ describe("a group of the user's own settings, on or off for one account (ADR-068
     expect(one('accounts-bar-own-settings')).toBeNull()
   })
 })
+
+describe('an account of an assistant this version does not have (2.1.3-beta.43)', () => {
+  it('is named with the sentence, and nothing else is drawn for it', async () => {
+    const s = seed()
+    await draw({ ...s, accounts: { ...s.accounts!, unavailable: [{ name: 'Workshop', assistant: 'futureai' }] } })
+    expect(all('accounts-unavailable').map((l) => l.textContent)).toEqual(['Workshop. This version of the app does not have futureai. Update the app to use this account.'])
+    expect(cards().some((c) => (c.textContent ?? '').includes('Workshop'))).toBe(false)
+  })
+})

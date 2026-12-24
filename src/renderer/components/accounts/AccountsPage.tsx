@@ -45,7 +45,7 @@ import {
   countMatching, DEFAULT_ACCOUNT_CONTEXT, type AccountContext, type AccountView as SavedView, type AccountViewRule,
 } from '../../../shared/account-views'
 import type { ProviderId } from '../../../shared/providers'
-import { PROVIDER_IDS } from '../../../shared/providers/ids'
+import { PROVIDER_IDS, unavailableAssistantMessage } from '../../../shared/providers/ids'
 import { arrangeCards, type UsageBand, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { managedListProviders } from '../../stores/providerAccountsStore'
 import { useOnChange, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
@@ -489,6 +489,12 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             )}
             {snapshot && conflicts.map((c) => (
               <ConflictBanner key={`${c.identityId}-${c.field}-${c.legacyId}`} conflict={c} snapshot={snapshot} theme={theme} onResolve={actions.resolveConflict} />
+            ))}
+            {/* Accounts of an assistant this version does not have: named, never used (2.1.3-beta.43). */}
+            {(snapshot?.unavailable ?? []).map((u, i) => (
+              <p key={i} className="text-[12px] leading-5" style={{ color: MUTED }} data-testid="accounts-unavailable">
+                <span style={{ color: 'var(--text-primary)' }}>{u.name}</span>. {unavailableAssistantMessage(u.assistant, 'account')}
+              </p>
             ))}
             {empty && (
               <div className="flex flex-col items-center text-center gap-2 py-20" data-testid="accounts-empty">

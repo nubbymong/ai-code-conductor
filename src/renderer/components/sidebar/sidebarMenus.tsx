@@ -141,8 +141,12 @@ export const configMenu = (v: Omit<SectionMove, 'naming'> & {
   startHover?: string
   groups: readonly { id: string; name: string }[]
   groupId?: string
-  /** The field open in its menu now: a new group's name, a new section's. */
-  naming?: 'group' | 'section' | null
+  /** The field open in its menu now: a new group's name, a new section's, its own name. */
+  naming?: 'group' | 'section' | 'rename' | null
+  /** A config whose editor this version cannot open (its assistant is one it does not have): Rename in place of Edit…. */
+  renameOnly?: boolean
+  onRename?: (name: string) => void
+  onNameRename?: () => void
   onStart: () => void
   onOpen: () => void
   onStartAnother: (item: HTMLElement) => void
@@ -164,7 +168,11 @@ export const configMenu = (v: Omit<SectionMove, 'naming'> & {
   ...(v.quick && !v.running && !v.startWhy ? [{ id: 'select', label: 'Select', run: v.onSelect, testId: 'ctx-select' }] : []),
   menuRule('acts'),
   { id: 'pin', label: pinMenuLabel(v.pinned), run: v.onPin, testId: 'ctx-pin' },
-  { id: 'edit', label: asks(MENU_WORDS.edit), hover: v.running ? 'Edits apply to sessions launched from now on' : undefined, run: v.onEdit, testId: 'ctx-edit' },
+  !v.renameOnly
+    ? { id: 'edit', label: asks(MENU_WORDS.edit), hover: v.running ? 'Edits apply to sessions launched from now on' : undefined, run: v.onEdit, testId: 'ctx-edit' }
+    : v.naming === 'rename'
+      ? menuBlock('rename-field', () => <NameField placeholder="Name" onOk={(name) => v.onRename?.(name)} onCancel={v.onStopNaming} />)
+      : { id: 'rename', label: asks(MENU_WORDS.rename), keepOpen: true, run: () => v.onNameRename?.(), testId: 'ctx-rename' },
   ...(v.quick ? [] : [
     { id: 'duplicate', label: MENU_WORDS.duplicate, run: v.onDuplicate, testId: 'ctx-duplicate' },
     { id: 'delete', label: 'Delete', red: true, why: v.running ? 'Running' : null, hover: v.running ? DELETE_WHILE_RUNNING_REASON : undefined, run: v.onDelete, testId: 'ctx-delete' },

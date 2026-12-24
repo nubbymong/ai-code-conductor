@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import type { PersistentKeeper, TransportBadgeKind } from './transportBadge'
 import { linkSay, type TabLinkState } from '../../stores/tabLinkStore'
-import { isProviderId } from '../../../shared/providers'
+import { DEFAULT_PROVIDER_ID, isProviderId, unknownAssistantName } from '../../../shared/providers'
 import { tryGetRendererProvider } from '../../providers/core'
 
 /** How long an exiting chip stays mounted for its fade-out. Slightly over the
@@ -543,7 +543,10 @@ export function GroupFlagMarks({ need, alert, worst }: GroupFlags) {
 /** A session's harness, for its pill's colour and logo. */
 export type Harness = string
 const HARNESS_NAME: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex', shell: 'Terminal' }
-export function harnessName(harness: Harness): string { return HARNESS_NAME[harness] ?? harness }
+export function harnessName(harness: Harness): string { return Object.hasOwn(HARNESS_NAME, harness) ? HARNESS_NAME[harness] : unknownAssistantName(harness) }
+/** The harness an entry's mark is drawn for: a terminal's, else the assistant it names (a Claude one when it names none). One this version does
+ *  not have keeps its own id, so it is drawn with the neutral mark and never as another assistant. */
+export function entryHarness(entry: { provider?: string; shellOnly?: boolean }): Harness { return entry.shellOnly ? 'shell' : entry.provider || DEFAULT_PROVIDER_ID }
 
 export interface HarnessPillProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, 'children'> {
   /** The harness: its logo, and its colour through `data-harness`. */

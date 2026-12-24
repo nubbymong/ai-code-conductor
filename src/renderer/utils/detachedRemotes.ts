@@ -11,6 +11,7 @@ import type { DetachedRemote } from '../../shared/types'
 import type { Session } from '../stores/sessionStore'
 import type { TerminalConfig } from '../stores/configStore'
 import { detachedDestinationAgrees, effectiveRuntimeOf, normalizeSshPort } from '../../shared/detached-destination'
+import { unknownAssistantOf } from '../../shared/providers/ids'
 
 /** The Session fields buildDetachedRemote reads — a narrow view so this module
  *  never depends on the full store record. */
@@ -84,7 +85,7 @@ export function matchDetachedRemotes(entries: DetachedRemote[], config: Launchab
     ? entries.filter((e) => e.configId === config.id && detachedDestinationAgrees(e, ssh))
     : []
   if (byConfig.length > 0) return byConfig
-  return entries.filter((e) => detachedDestinationAgrees(e, ssh))
+  return entries.filter((e) => unknownAssistantOf(e.assistant) === undefined && detachedDestinationAgrees(e, ssh))
 }
 
 /**

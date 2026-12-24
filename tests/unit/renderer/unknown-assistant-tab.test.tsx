@@ -50,6 +50,10 @@ const { wouldAskTab, readTab } = await import('../../../src/renderer/lib/restore
 const { migrateColorRecords } = await import('../../../src/renderer/utils/migrateIdentityColors')
 const { configsToEnableMultiSpawn } = await import('../../../src/renderer/utils/multiSpawn')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
+const { matchDetachedRemotes } = await import('../../../src/renderer/utils/detachedRemotes')
+const { launchableInGroup } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
+const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { keptRows } = await import('../../../src/renderer/utils/keptRows')
 
 const FUTURE = 'futureai'
 const SENTENCE = 'This version of the app does not have futureai. Update the app to use this session.'
@@ -196,6 +200,38 @@ describe('a saved config of an assistant this version does not have', () => {
   it('is not given a colour key or Multi Spawn by this version', () => {
     expect(migrateColorRecords([cfg()]).records[0]).toEqual(cfg())
     expect(configsToEnableMultiSpawn([cfg()], [{ configId: 'cfg-f' }, { configId: 'cfg-f' }] as never, [])).toEqual([])
+  })
+})
+
+describe('beside other saved work', () => {
+  const base = { label: 'Parts bin', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local' as const, groupId: 'g1' }
+
+  it('a group started at once starts the others and not it', () => {
+    const configs = [{ ...base, id: 'cfg-c', label: 'Other', provider: 'claude' }, { ...base, id: 'cfg-f', provider: FUTURE }]
+    const targets = launchableInGroup(configs as never, 'g1', new Map())
+    expect(targets.map((c) => gate.buildLaunchSession(c)?.provider ?? null)).toEqual(['claude', null])
+  })
+
+  it('the card a closed remote tab of it leaves is offered under its own config only, never by where it is', () => {
+    const card = { sessionId: REMOTE, configId: 'gone', host: 'host.example', port: 22, username: 'sam', remotePath: '~', mux: 'helper', label: 'Far away', detachedAt: 1, assistant: FUTURE }
+    const claudeThere = { id: 'cfg-c', sessionType: 'ssh', sshConfig: { host: 'host.example', port: 22, username: 'sam', remotePath: '~' } }
+    expect(matchDetachedRemotes([card as never], claudeThere as never)).toEqual([])
+    expect(matchDetachedRemotes([card as never], { ...claudeThere, id: 'gone' } as never)).toHaveLength(1)
+  })
+
+  it('its kept session on a machine is listed with no Re-attach', () => {
+    const cfg = { id: 'cfg-f', label: 'Parts bin', sessionType: 'ssh', provider: FUTURE, sshConfig: { host: 'host.example', port: 22, username: 'sam', remotePath: '~' } }
+    const card = { sessionId: REMOTE, configId: 'cfg-f', host: 'host.example', port: 22, username: 'sam', remotePath: '~', mux: 'helper', label: 'Far away', detachedAt: 1, assistant: FUTURE }
+    const [row] = keptRows([{ sid: 's1', appSessionId: REMOTE, running: true, attached: false }] as never, [card as never], [cfg as never], new Set(), new Map())
+    expect(row.label).toBe('Far away')
+    expect(row.config).toBeUndefined()
+  })
+
+  it('a setting saved for it is kept', () => {
+    useSettingsStore.getState().hydrate({ futureaiEnabled: true, footerHiddenBuckets: ['futureai:Weekly'] } as never)
+    const after = useSettingsStore.getState().settings as unknown as Record<string, unknown>
+    expect(after.futureaiEnabled).toBe(true)
+    expect(after.footerHiddenBuckets).toContain('futureai:Weekly')
   })
 })
 

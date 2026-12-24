@@ -25,6 +25,7 @@ import { DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel, u
 import { PagePortal } from '../ui/PagePortal'
 import { ItemMenu, type MenuAt, type MenuEntry } from '../ui/ItemMenu'
 import { MENU_WORDS } from '../ui/menuWords'
+import { unavailableAssistantMessage, unavailableAssistantOf } from '../../../shared/providers/ids'
 
 /**
  * Left running: the sessions the user left running on a machine, as a list of session cards at the foot of the Running tab (SSH
@@ -283,6 +284,8 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
       return
     }
     const config = pairing.config
+    // Its assistant is one this version does not have: a press opens and tries nothing; the card's hover says so.
+    if (unavailableAssistantOf(config) !== undefined) return
     const state = cardStateOf(entry, useReachStore.getState().view)
     if (state === 'ended') { continueEnded(entry, config); return }
     // Checking: a try is open already, so a press asks for nothing and opens nothing.
@@ -341,7 +344,8 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
             const next = state === 'unreachable' ? nextTryLine(reached?.nextAt, now) : undefined
             const how = reached ? reachHover(reached.how, reached.changed !== undefined) : undefined
             // A card whose saved config is gone or points elsewhere asks about Remove when pressed: it has no cap and its words say so.
-            const press = config ? pressOf(state) : null
+            const missing = unavailableAssistantOf(config)
+            const press = config && missing === undefined ? pressOf(state) : null
             const pressWord = press ? PRESS_WORD[press] : undefined
             // The cap says what a press does where it does something of its own: Open, Continue. Where a press tries the machine again
             // (Unreachable, Needs Check) the line says when the next try is, and the hover says Try now.
@@ -373,7 +377,7 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
                 }
                 title={
                   config
-                    ? (title !== '' ? title : undefined)
+                    ? (missing !== undefined ? unavailableAssistantMessage(missing) : title !== '' ? title : undefined)
                     : retargeted
                       ? `${label} — its saved config was edited to point at a different destination. Click for details; right-click to remove.`
                       : `${label} — its saved config was deleted. Right-click to remove.`

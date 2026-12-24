@@ -10,6 +10,7 @@ import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { keptOnMachine } from '../shared/ssh-persistent'
+import { unavailableAssistantOf, unknownAssistantOf } from '../shared/providers/ids'
 import { CODEX_PERMISSION_PRESETS } from '../shared/types'
 import { tryGetRendererProvider } from './providers/core'
 import { compareVersions, releaseLine } from '../shared/version-order'
@@ -28,7 +29,8 @@ export function buildSessionState(): SessionState {
   // nobody asked. Nor is it saved as the active session.
   const kept = state.sessions.filter((s) => !s.transient)
   const activeKept = kept.some((s) => s.id === state.activeSessionId)
-  const sessions: SavedSession[] = kept.map((s) => ({
+  // An entry of an assistant this version does not have goes back as it was read; only the name and colour are this version's to change.
+  const sessions: SavedSession[] = kept.map((s) => s.savedAsRead ? { ...s.savedAsRead, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, legacyColor: s.legacyColor } : ({
     id: s.id,
     configId: s.configId,
     kind: s.kind,
@@ -532,7 +534,7 @@ export function splitRestoreOffer(offer: SessionState, live: ReadonlySet<string>
 async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>; stopped: Set<string> }> {
   const none = { kept: new Set<string>(), stopped: new Set<string>() }
   const tabs: HandoverTab[] = offer.sessions
-    .filter((s) => s.sessionType !== 'ssh' && s.shellOnly !== true)
+    .filter((s) => s.sessionType !== 'ssh' && s.shellOnly !== true && unavailableAssistantOf(s) === undefined)
     .map((s) => ({ id: s.id, where: 'local', terminal: false, atStart: true, ...(s.provider ? { provider: s.provider } : {}) }))
   const ask = window.electronAPI?.update?.restoreOutcomes
   if (tabs.length === 0 || typeof ask !== 'function') return none
@@ -809,6 +811,7 @@ export async function restoreSavedSessions(
         // the Multi Spawn rule before it tries (TerminalView), so a session
         // that CAN launch keeps counting from the restore as before.
         ...(isConfigLaunchBlocked({ provider: saved.provider ?? 'claude', shellOnly: saved.shellOnly }) ? { neverStarted: true } : {}),
+        ...(unknownAssistantOf(saved.provider) !== undefined ? { savedAsRead: saved } : {}),
       }
     })
 
@@ -820,7 +823,7 @@ export async function restoreSavedSessions(
       // spawn resumes THAT conversation directly (cwd-overridden) -- so the
       // resume PICKER is only the fallback for sessions WITHOUT a persisted uuid.
       const hasExactResume = !!(session.resumeUuid && session.resumeCwd)
-      if (!session.shellOnly && session.sessionType === 'local' && !hasExactResume) {
+      if (!session.shellOnly && session.sessionType === 'local' && !hasExactResume && unavailableAssistantOf(session) === undefined) {
         markSessionForResumePicker(session.id)
       }
     }
