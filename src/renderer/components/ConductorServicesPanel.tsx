@@ -339,10 +339,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // Each tab's place in the sidebar's list, the order a machine's sessions stand in.
   const order = useMemo(() => new Map(sidebarSessionOrder(sessions, { configs, groups, sections }).map((s, i) => [s.id, i] as const)), [sessions, configs, groups, sections])
   /** The sidebar's name, colour and place for each session a machine's read
-   *  names, the sessions the app has there that no holder answered for (and how
-   *  many of them the app is linked to), and every session the app knows there
-   *  (what a read under way lists). */
-  const usageNames = useCallback((c: HelperCardModel, u: MachineUsage | null): { nameOf: (sid: string) => UsageName | null; missing: UsageName[]; known: UsageName[]; unanswered: number } => {
+   *  names, the sessions the app has there that no holder answered for, and
+   *  every session the app knows there (what a read under way lists). */
+  const usageNames = useCallback((c: HelperCardModel, u: MachineUsage | null): { nameOf: (sid: string) => UsageName | null; missing: UsageName[]; known: UsageName[] } => {
     // A partner terminal reads as its tab's name and "terminal".
     const named = (id: string): UsageName | null => {
       const t = terminalName(id, sessions)
@@ -352,14 +351,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const bySid = new Map<string, UsageName>()
     const missing: UsageName[] = []
     const known: UsageName[] = []
-    // A tab the helper keeps with no window is not one of them: the card says Kept.
-    let unanswered = 0
     if (!c.remote) {
       for (const h of status?.sessions ?? []) {
         const n = (h.tabId ? named(h.tabId) : null) ?? { name: h.label }
         bySid.set(h.id, n)
         known.push(n)
-        if (u && !answered.has(h.id)) { missing.push(n); if (h.attached) unanswered++ }
+        if (u && !answered.has(h.id)) missing.push(n)
       }
     } else {
       for (const s of sessions) {
@@ -376,17 +373,17 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         const sid = heldIds.get(s.id)
         if (!sid) continue
         bySid.set(sid, n)
-        if (u && !answered.has(sid)) { missing.push(n); unanswered++ }
+        if (u && !answered.has(sid)) missing.push(n)
         // Its partner, when the helper holds one: named, never missed.
         const psid = heldIds.get(partnerId)
         if (psid && pn) bySid.set(psid, pn)
       }
     }
-    return { nameOf: (sid) => bySid.get(sid) ?? null, missing, known, unanswered }
+    return { nameOf: (sid) => bySid.get(sid) ?? null, missing, known }
   }, [sessions, status, machines, heldIds, theme, order])
 
   /** A card's figures block and its sum, from what was read of it. */
-  const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null; unanswered: number } => {
+  const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null } => {
     const read = reads.get(card.key)
     const data = read?.data ?? null
     // With no link, what is drawn is what was kept of a machine that is away (the last read that had a figure, never one
@@ -403,7 +400,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)
     return {
       data,
-      unanswered: named.unanswered,
       usage: {
         at: times.length > 0 ? Math.min(...times) : null,
         reading,
@@ -571,8 +567,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       openMachine: onOpenMachine ? () => { onClose(); onOpenMachine(c.remote ? c.key : null) } : null,
       copyReport: () => { void copy({ name: c.name, state: c.state.word, sessions: c.sessions, report: c.report, unreported: c.unreported }) },
     })
-    const { usage, data, unanswered } = figuresFor(c)
-    return { c, key, items, usage, sum: cardSum(c, data, unanswered), slug: slugs[i] }
+    const { usage, data } = figuresFor(c)
+    return { c, key, items, usage, sum: cardSum(c, data), slug: slugs[i] }
   })
   // With a long list on a card, its neighbours keep their own height.
   const long = drawn.some((d) => d.usage.groups.some((g) => g.key === 'sessions' && g.rows.length - 1 > LONG_LINES))

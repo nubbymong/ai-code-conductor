@@ -78,14 +78,14 @@ describe('how the page stands', () => {
 
 const APP: AppUsage = { at: 1, main: { cpu: 130, mem: 377 * MB }, window: { cpu: 210, mem: 950 * MB }, gpu: { cpu: 60, mem: 647 * MB }, started: null }
 const MACHINE = (over: Partial<MachineUsage> = {}): MachineUsage => ({ machine: 'm', at: 1, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: 'a', cpu: 180, mem: 412 * MB }, { session: 'b', cpu: 20, mem: 268 * MB }], unread: 0, ...over })
-const LOCAL = { remote: false, running: true, unreported: 0 }
-const REMOTE = { remote: true, running: true, unreported: 0 }
+const LOCAL = { remote: false, running: true, sessions: 2 }
+const REMOTE = { remote: true, running: true, sessions: 2 }
 const nothing = { cpu: null, mem: null }
 
 describe('a card\'s sum', () => {
   it('this computer: the app, the helper and the sessions; another machine: its helper and sessions', () => {
     expect(cardSum(LOCAL, { app: APP, machine: MACHINE() })).toEqual({ cpu: '6.4%', mem: '2.7 GB', noReport: 0 })
-    expect(cardSum(REMOTE, { app: null, machine: MACHINE({ helper: { cpu: 0, mem: 7 * MB }, sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }] }) })).toEqual({ cpu: '0.3%', mem: '219 MB', noReport: 0 })
+    expect(cardSum({ ...REMOTE, sessions: 1 }, { app: null, machine: MACHINE({ helper: { cpu: 0, mem: 7 * MB }, sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }] }) })).toEqual({ cpu: '0.3%', mem: '219 MB', noReport: 0 })
   })
 
   it('nothing read yet says no figure, never a 0', () => {
@@ -96,20 +96,19 @@ describe('a card\'s sum', () => {
   it('what did not answer is left out and counted beside the sum', () => {
     const read = { app: null, machine: MACHINE({ sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }, { session: 'b', cpu: null, mem: null }], unread: 1 }) }
     expect(cardSum(REMOTE, read)).toEqual({ cpu: '0.7%', mem: '275 MB', noReport: 1 })
-    // Holders with no health report are counted too, the larger of the two.
-    expect(cardSum({ ...REMOTE, unreported: 2 }, read).noReport).toBe(2)
+    // A holder that gave no figures is a session the line counts: it is counted too.
+    expect(cardSum({ ...REMOTE, sessions: 3 }, read).noReport).toBe(2)
   })
 
-  it('the sessions the read did not answer for are counted as no report, on every card by one rule', () => {
+  it('the sessions the line counts that the read did not answer with both figures are no report, on every card by one rule', () => {
     const failed = MACHINE({ helper: nothing, sessions: [] })
-    expect(cardSum(LOCAL, { app: APP, machine: failed }, 2)).toEqual({ cpu: '4.0%', mem: '1.9 GB', noReport: 2 })
+    expect(cardSum(LOCAL, { app: APP, machine: failed })).toEqual({ cpu: '4.0%', mem: '1.9 GB', noReport: 2 })
     // Another machine with nothing of it read says the words alone, with no dashes beside them.
-    expect(cardSum(REMOTE, { app: null, machine: failed }, 2)).toEqual({ cpu: null, mem: null, noReport: 2 })
-    // Added to those that answered without figures.
-    const half = MACHINE({ sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }, { session: 'b', cpu: null, mem: null }], unread: 1 })
-    expect(cardSum(REMOTE, { app: null, machine: half }, 1).noReport).toBe(2)
+    expect(cardSum(REMOTE, { app: null, machine: failed })).toEqual({ cpu: null, mem: null, noReport: 2 })
     // A session with only one of its figures is a part missing too.
-    expect(cardSum(REMOTE, { app: null, machine: MACHINE({ sessions: [{ session: 'a', cpu: null, mem: 212 * MB }] }) }).noReport).toBe(1)
+    expect(cardSum({ ...REMOTE, sessions: 1 }, { app: null, machine: MACHINE({ sessions: [{ session: 'a', cpu: null, mem: 212 * MB }] }) }).noReport).toBe(1)
+    // Never below zero: the read may name a session the line does not count yet.
+    expect(cardSum({ ...REMOTE, sessions: 1 }, { app: null, machine: MACHINE() }).noReport).toBe(0)
   })
 
   it('a helper that runs and whose own figure was not read makes that figure a dash where no words say what is missing', () => {
@@ -118,7 +117,7 @@ describe('a card\'s sum', () => {
   })
 
   it('a read that answered nothing is a dash, never 0', () => {
-    expect(cardSum(REMOTE, { app: null, machine: { machine: 'm', at: 1, helper: nothing, sessions: [], unread: 0 } })).toEqual({ cpu: '-', mem: '-', noReport: 0 })
+    expect(cardSum({ ...REMOTE, sessions: 0 }, { app: null, machine: { machine: 'm', at: 1, helper: nothing, sessions: [], unread: 0 } })).toEqual({ cpu: '-', mem: '-', noReport: 0 })
   })
 
   it('this computer with the app\'s own figure not read is a dash: without its largest part it would mislead', () => {
@@ -130,11 +129,11 @@ describe('a card\'s sum', () => {
   })
 
   it('this computer with its helper stopped is the app alone', () => {
-    expect(cardSum({ remote: false, running: false, unreported: 0 }, { app: APP, machine: MACHINE() })).toEqual({ cpu: '4.0%', mem: '1.9 GB', noReport: 0 })
+    expect(cardSum({ remote: false, running: false, sessions: 2 }, { app: APP, machine: MACHINE() })).toEqual({ cpu: '4.0%', mem: '1.9 GB', noReport: 0 })
   })
 
   it('a machine with no link says no figure on its line: its last ones are old and the line has no time', () => {
-    expect(cardSum({ remote: true, running: false, unreported: 0 }, { app: null, machine: MACHINE() })).toEqual({ cpu: null, mem: null, noReport: 0 })
+    expect(cardSum({ remote: true, running: false, sessions: 2 }, { app: null, machine: MACHINE() })).toEqual({ cpu: null, mem: null, noReport: 0 })
   })
 })
 

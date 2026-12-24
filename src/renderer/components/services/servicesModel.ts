@@ -265,8 +265,8 @@ export interface HelperCardModel {
    *  "No report" where a helper runs. */
   report: HelperFigures | null
   /** Of its holders, those that gave no report (a helper before 0.3.0, a
-   *  silent one): the figures are theirs without these, so the card marks
-   *  them beside the figures. */
+   *  silent one): the report's figures are theirs without these (Copy report
+   *  says how many). */
   unreported: number
   /** A helper runs there (the app has a connection to one of its holders). */
   running: boolean
@@ -905,16 +905,14 @@ export interface CardRead {
 export interface CardSum { cpu: string | null; mem: string | null; noReport: number }
 
 /** The sum of a card's blocks: the app (this computer), the helper and the sessions. What was not read is left out, and
- *  the sessions that gave no figure are counted beside it: those answered without both figures, and `unanswered`, the
- *  ones the app is linked to there that the read did not answer for. A part missing with no such words makes its figure a
- *  dash, so no sum looks whole when it is not: the app's own (without its largest part the sum would mislead) and a
- *  running helper's. */
-export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'unreported'>, read: CardRead | null, unanswered = 0): CardSum {
+ *  of the sessions the line counts, those the read did not answer with both figures are said beside it ("n no report"),
+ *  never more than the line counts. A part missing with no such words makes its figure a dash, so no sum looks whole
+ *  when it is not: the app's own (without its largest part the sum would mislead) and a running helper's. */
+export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'sessions'>, read: CardRead | null): CardSum {
   if (!read) return { cpu: null, mem: null, noReport: 0 }
   // With no link the machine's part of the last reading is old: it stays in its blocks, under their read time.
   const machine = c.running ? read.machine : null
-  const short = (machine?.sessions ?? []).filter((s) => s.cpu === null || s.mem === null).length
-  const noReport = c.running ? Math.max(short + unanswered, machine?.unread ?? 0, c.unreported) : 0
+  const noReport = machine ? Math.max(0, c.sessions - machine.sessions.filter((s) => s.cpu !== null && s.mem !== null).length) : 0
   if (c.remote && !machine) return { cpu: null, mem: null, noReport }
   // Nothing of it read and its sessions said to have given no figure: the words say it, with no dashes beside them.
   if (c.remote && noReport > 0 && !machine!.helper.cpu && machine!.helper.mem === null && machine!.sessions.every((s) => s.cpu === null && s.mem === null)) return { cpu: null, mem: null, noReport }
