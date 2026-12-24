@@ -1902,12 +1902,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
   }
 
-  // #849: a tab id that is not one is counted as no tab's start, and no line of this door writes it.
-  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => forStart(sessionIdSchema.safeParse(sessionId).success ? sessionId : undefined, startAsked(options), async () => {
+  // #849: a tab id that is not one (`named` false) is counted as no tab's start, and no line of this door writes it.
+  const startAtTheDoor = (sessionId: string, named: boolean, options?: Parameters<typeof spawnSession>[2]) => forStart(named ? sessionId : undefined, startAsked(options), async () => {
     const claim: SpawnClaim = {}
     // #848: the window starts an empty terminal here, so the copy of what it is sent starts empty, before any line of
     // this start. A spawn with no size is given pty-manager's own.
-    const named = sessionIdSchema.safeParse(sessionId).success
     if (named) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
     // #849: a start that starts nothing is said once in the log, here.
     const inLog = named ? sessionId : '(not a tab id)'
@@ -1938,7 +1937,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         else discardConfigLaunch(claim.ticket)
       }
     }
-  }))
+  })
+
+  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => startAtTheDoor(sessionId, sessionIdSchema.safeParse(sessionId).success, options))
 
   ipcMain.on('pty:write', (_event, sessionId: string, data: string) => {
     // #853: what the app typed is never typed again once the user has pressed a key since.

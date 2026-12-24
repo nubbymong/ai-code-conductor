@@ -367,9 +367,8 @@ let hours: HourlyProcs[] = []
 let freezeKeys = new Set<string>()
 let hourKeys = new Set<number>()
 let version = 0
-/** The files were read whole at the start: the week is whole, so a cause not raised has left the raise. */
-let weekRead = false
-/** The freeze files: null while they are read, then whether every one of them was (the total is theirs alone). */
+/** The freeze files: null while they are read, then whether every one of them was. Read whole, the week is whole: a
+ *  cause not raised has left the raise, and the total (the freeze files' alone) is said. */
 let freezesRead: boolean | null = null
 let cached: { v: number; minute: number; value: WeekReading } | null = null
 
@@ -445,7 +444,6 @@ export async function startFreezeWeek(d: FreezeWeekDeps): Promise<void> {
       const rec = readRecordLine(line)
       if (rec) addFreeze(lightOf(rec))
     })
-    if (deps === mine && freezesWhole) { weekRead = true; version++ }
   } catch {
     // What could not be read leaves the week as it was.
   }
@@ -483,7 +481,7 @@ export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boole
   return {
     week: cached.value.rows.map((r) => ({ ...r })),
     raise: [...cached.value.raise],
-    read: deps.raise && weekRead,
+    read: deps.raise && freezesRead === true,
     ...(freezesRead === null ? {} : { total: freezesRead ? { ...cached.value.total } : null }),
   }
 }
@@ -496,7 +494,6 @@ function forgetWeek(): void {
   freezeKeys = new Set()
   hourKeys = new Set()
   version = 0
-  weekRead = false
   freezesRead = null
   cached = null
 }
