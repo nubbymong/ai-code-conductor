@@ -1,8 +1,8 @@
 /**
  * 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
  * 2db7e0ab91292cecba6c3577): the app's own usage, for the Services overlay's
- * App read. Made only when the user opens it (Advanced, the App head's
- * chevron): nothing here runs on a timer of its own, and nothing is kept
+ * App read. Made once as the page opens, in both views, and again on Check
+ * now: nothing here runs on a timer of its own, and nothing is kept
  * between reads.
  *
  * One read is two readings of Electron's process metrics, USAGE_READ_GAP_MS
@@ -60,7 +60,7 @@ function finite(n: unknown): n is number {
  * hundredths of a percent of one core, memory in bytes; null for a group
  * none of whose processes gave it.
  */
-export function groupAppUsage(first: readonly MinuteMetric[], second: readonly MinuteMetric[], dtMs: number, at: number): AppUsage {
+export function groupAppUsage(first: readonly MinuteMetric[], second: readonly MinuteMetric[], dtMs: number, at: number, started: number | null = null): AppUsage {
   const out: Record<AppUsageGroup, { cpu: number | null; mem: number | null }> = {
     main: { cpu: null, mem: null },
     window: { cpu: null, mem: null },
@@ -84,7 +84,7 @@ export function groupAppUsage(first: readonly MinuteMetric[], second: readonly M
     // Seconds of CPU over seconds of clock is cores; 10 000 hundredths of a percent a core.
     add(g, 'cpu', Math.round(((b - a) * 1000 / dtMs) * 10_000))
   }
-  return { at, main: out.main, window: out.window, gpu: out.gpu }
+  return { at, main: out.main, window: out.window, gpu: out.gpu, started: started !== null && finite(started) && started > 0 ? Math.round(started) : null }
 }
 
 export interface AppUsageReaderOptions {
@@ -96,6 +96,9 @@ export interface AppUsageReaderOptions {
   clock?: () => number
   /** The minute reading's last process list and when (on `clock`), if it made one. */
   recent?: () => { metrics: readonly MinuteMetric[]; at: number } | null
+  /** When the app's main process started, by this computer's clock (ms); null
+   *  where Electron does not say (process.getCreationTime). */
+  started?: () => number | null
 }
 
 /** A reader of the app's usage: `read()` answers one read; reads asked while
@@ -109,14 +112,14 @@ export function createAppUsageReader(o: AppUsageReaderOptions): { read: () => Pr
     // At least the gap between two readings of its own, so the CPU share is of a span worth the name.
     if (recent && clock() - recent.at >= USAGE_READ_GAP_MS && clock() - recent.at < RECENT_MS) {
       const second = o.metrics()
-      return groupAppUsage(recent.metrics, second, clock() - recent.at, now())
+      return groupAppUsage(recent.metrics, second, clock() - recent.at, now(), o.started?.() ?? null)
     }
     const first = o.metrics()
     const t1 = clock()
     await new Promise<void>((resolve) => { setTimeout(resolve, USAGE_READ_GAP_MS) })
     const second = o.metrics()
     const t2 = clock()
-    return groupAppUsage(first, second, t2 - t1, now())
+    return groupAppUsage(first, second, t2 - t1, now(), o.started?.() ?? null)
   }
   return {
     read: () => {

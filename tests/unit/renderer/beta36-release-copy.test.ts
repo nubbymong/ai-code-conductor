@@ -143,7 +143,16 @@ describe('the README', () => {
     expect(r).not.toContain('Screenshot owed (2.1.3-beta.36')
   })
 
-  it('says the Services usage read is on a press', () => {
-    expect(source('README.md')).toContain('In its Advanced view, the chevron on the App head or beside a machine\'s name reads where the CPU and memory go, once, when you press it')
+  it('says the Services figures are read once, as the page opens (2.1.3-beta.43, #850: no press, no chevron)', () => {
+    const r = source('README.md')
+    expect(r).toContain('The CPU and memory are read once, as the page opens')
+    expect(r).toContain('has one card for each machine, with everything that runs there')
+    expect(r).not.toContain('the chevron on the App head')
+  })
+
+  it('the Settings card says each card\'s figures are read once as the page opens, with no chevron (2.1.3-beta.43, #850)', () => {
+    const card = trainingSteps.flatMap((step) => [...step.bullets, ...(step.highlights ?? [])]).find((bullet) => bullet.startsWith('Services -- '))!
+    expect(card).toContain('Each card\'s CPU and memory are read once, as the page opens')
+    expect(card).not.toMatch(/chevron|arrow/i)
   })
 })

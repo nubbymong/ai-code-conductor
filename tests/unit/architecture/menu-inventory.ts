@@ -97,7 +97,7 @@ export const MOUNTS: Record<string, { mounts: number; menus: number[]; what: str
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
   'src/renderer/components/strip/ModelEffortControls.tsx': { mounts: 2, menus: [15, 42], what: "the status strip's Model menu (its models, the older under More versions) and its Effort menu (the levels the model runs)" },
   'src/renderer/components/strip/ModeControl.tsx': { mounts: 1, menus: [47], what: "the status strip's mode menu (what the session may do)" },
-  'src/renderer/components/ConductorServicesPanel.tsx': { mounts: 1, menus: [24, 25, 26], what: "the Services head's, a service row's and a helper card's, one at a time" },
+  'src/renderer/components/ConductorServicesPanel.tsx': { mounts: 1, menus: [24, 25, 26], what: "the Services head's, a service row's and a machine card's, one at a time" },
   'src/renderer/components/sentinel/SentinelPanel.tsx': { mounts: 1, menus: [27], what: "the Sentinel head's" },
   'src/renderer/components/accounts/AccountsPage.tsx': { mounts: 2, menus: [28, 29], what: "an account card's right-click menu, and the account details' \"...\"" },
   'src/renderer/components/accounts/bar/MachinesRow.tsx': { mounts: 1, menus: [30], what: "an account's machines" },
@@ -141,7 +141,8 @@ export const TRIGGERS: Record<string, { count: number; mountedIn: string; what: 
 /** Rule 3: every onContextMenu, by file, at its count, and what it is. */
 export const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/ui/ItemMenu.tsx': { count: 1, what: 'the part itself: a right-click on an open menu is swallowed' },
-  'src/renderer/components/services/ServicesParts.tsx': { count: 1, what: 'a service row and a helper card open their menu at the pointer (24-26), spread from itemHandlers' },
+  'src/renderer/components/services/ServicesParts.tsx': { count: 1, what: 'a service row opens its menu at the pointer (24, 25)' },
+  'src/renderer/components/services/MachineCard.tsx': { count: 1, what: "a machine's card opens its menu at the pointer (26)" },
   'src/renderer/components/accounts/AccountCard.tsx': { count: 1, what: "an account card opens its menu at the pointer (28)" },
   'src/renderer/components/CanvasPauseShield.tsx': { count: 1, what: 'the canvas pause shield swallows a right-click on the paused canvas' },
   'src/renderer/components/CommandBar.tsx': { count: 7, what: "the command bar's menus open at the pointer: a band's (21), a section label's and its chip's (19), a command button's and its row's in N more (16), a core tool's (17), the bar's own (20)" },

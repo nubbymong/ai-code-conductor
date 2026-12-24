@@ -2434,7 +2434,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
     const s = body('services')
-    expect(s).toContain('Session helper')
+    expect(s).toContain('session helper')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
     expect(s).toContain('it reads failed or not installed, with the reason, while the helper has failed or is not installed, and Services in the title bar then reads Down')
     expect(s).not.toContain('holder')
@@ -2453,8 +2453,8 @@ describe('the 2.1.3-beta.6 sweep', () => {
   })
 
   it('the tips name the Session helper card and what the setting does', () => {
-    // 2.1.3-beta.32 (lane L10 pass 2): the overlay v3 lists the helpers under Session helpers, a card for each machine.
-    expect(tip('tip.services-panel')).toContain('under **Session helpers** a card for the session helper on each machine')
+    // 2.1.3-beta.43 (#850): the overlay is one card for each machine; its session helper is one of its blocks.
+    expect(tip('tip.services-panel')).toContain('**one card for each machine**, This computer first, with everything that runs there')
     expect(tip('tip.services-panel')).not.toContain('holder')
     expect(tip('tip.machines-page')).toContain('Terminal only tabs and partner terminals on this computer then keep running if the app crashes on Windows')
   })

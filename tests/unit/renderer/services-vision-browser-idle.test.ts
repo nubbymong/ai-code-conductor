@@ -37,7 +37,7 @@ describe('the row carries where the browser is', () => {
 describe('the fold shows it, in the counters', () => {
   it.each(VISION_BROWSER_STATES)('%s: a Browser figure with its word and its hover line', (state) => {
     const figure = serviceFigures(mcp({ browser: state }), NOW).find((f) => f.k === 'Browser')
-    expect(figure).toEqual({ k: 'Browser', v: VISION_BROWSER_WORD[state], title: VISION_BROWSER_HINT[state] })
+    expect(figure).toEqual({ k: 'Browser', v: VISION_BROWSER_WORD[state], title: VISION_BROWSER_HINT[state], wide: true })
   })
 
   it('Idle reads Idle, and its hover line says when it starts and when it ends', () => {

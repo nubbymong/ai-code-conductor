@@ -299,7 +299,7 @@ describe('the cards, the README and the strays', () => {
     const p = TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary
     expect(p.shortText).toBe('Services shows what runs in the background')
     expect(p.shortText.length).toBeLessThan(60)
-    expect(card('machines')).toContain('Title bar -> Services (first group) -> Session helpers')
+    expect(card('machines')).toContain('Title bar -> Services (first group) -> the machine\'s card')
     expect(card('settings')).toContain('Services (first group)')
     expect(section('services')).toContain('Services is a dot, with a word such as Down when one is needed')
     const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['cards', cards], ['Feature Guide', knowledge], ['README', read('README.md')], ['user guide', read('docs/USER_GUIDE.md')]]

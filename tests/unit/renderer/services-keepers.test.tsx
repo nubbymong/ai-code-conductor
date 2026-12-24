@@ -3,8 +3,9 @@
  * 2.1.3-beta.40 (lane STAT40, PR 1): Services lists the keepers. When the session helper on this
  * computer keeps running for saved tabs the app is not attached to (the app closed and opened
  * again, or the tab is restored and not yet taken over), its card says which tabs it keeps: the
- * tabs' names, up to three on the card; more than three say how many (all of them, however many),
- * and the list is in the card's fold. State and names only, no sentence. It reads what the card
+ * tabs' names, up to three; more than three say how many (all of them, however many), and the list
+ * stands under them in the card's Sessions block (Advanced; Simple says the line under the system
+ * line). State and names only, no sentence. It reads what the card
  * already reads (the machine status's held sessions: no new poll). A report the app runs on its
  * own, a partner terminal, a session the app is attached to and a held terminal that no tab has
  * (a crash left it, and the helper is ending it) are not tabs it keeps. A name is whole: the card
@@ -25,8 +26,8 @@ import type { HelperHealthSnapshot } from '../../../src/shared/service-health'
 import { HELPER_HEALTH_THIS_COMPUTER } from '../../../src/shared/service-health'
 import type { HeldSession, MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
-import { helperCards, KEEPS_INLINE_MAX, KEEPS_MAX, KEEPS_NAME_MAX, keptNames } from '../../../src/renderer/components/services/servicesModel'
-import { HelperCard } from '../../../src/renderer/components/services/ServicesParts'
+import { helperCards, KEEPS_INLINE_MAX, KEEPS_MAX, KEEPS_NAME_MAX, keptNames, machineUsageGroups } from '../../../src/renderer/components/services/servicesModel'
+import { MachineCard } from '../../../src/renderer/components/services/MachineCard'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -114,22 +115,30 @@ describe('the keepers, on the card', () => {
   let container: HTMLElement | null = null
   afterEach(() => { if (root) act(() => { root!.unmount() }); container?.remove(); root = null; container = null })
 
-  function draw(sessions: HeldSession[], open = false): HTMLElement {
+  function draw(sessions: HeldSession[], advanced = true): HTMLElement {
+    if (root) act(() => { root!.unmount() })
+    container?.remove()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
+    const usage = { at: null, reading: true, app: null, report: null, groups: machineUsageGroups(null, () => null) }
     act(() => {
-      root!.render(React.createElement(HelperCard, { c: local(sessions), busy: false, onAct: () => {}, open, advanced: false, menuOpen: false, onToggle: () => {}, onMenu: () => {} }))
+      root!.render(React.createElement(MachineCard, { c: local(sessions), slug: 'this-computer', advanced, sum: { cpu: null, mem: null, noReport: 0 }, usage, busy: false, onAct: () => {}, menuOpen: false, onMenu: () => {} }))
     })
     return container
   }
 
   it('one to three names: they are on the card, as state and names, with no sentence', () => {
     const c = draw([held('1', 'App Dev'), held('2', 'Docs')])
+    // In Advanced, once, in the Sessions block.
+    expect([...c.querySelectorAll('[data-keeps]')].map((el) => !!el.closest('[data-testid="svc-helper-this-computer-usage-sessions"]'))).toEqual([true])
     const line = c.querySelector('[data-keeps]')!
     expect(line.textContent).toBe('Kept: App Dev, Docs')
     expect(line.getAttribute('title')).toBe('App Dev, Docs')
     expect(c.querySelector('[data-keeps-list]')).toBeNull()
+    // In Simple, under the system line, where the block is shut.
+    const s = draw([held('1', 'App Dev'), held('2', 'Docs')], false)
+    expect(s.querySelector('.svc-c > [data-keeps]')!.textContent).toBe('Kept: App Dev, Docs')
   })
 
   it('three is the most the card says by name', () => {
