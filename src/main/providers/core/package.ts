@@ -863,6 +863,10 @@ export interface ProviderPackage {
   /** Present when the user's own settings of the program reach an account the app added. The harness claim says so
    *  at each place (the checklist's settings item), or names the gap. */
   readonly settings?: ProviderSettingsPart
+  /** The names of the files its program leaves at the top of a home folder it ran in when a write of its own did not
+   *  finish: not the program's settings and not anyone's work. Each the whole name, anchored, with no flags. The app
+   *  does not bring one into an account home, and removes one there once it is a day old (leftover-sweep.ts). */
+  readonly homeLeftovers?: readonly RegExp[]
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts

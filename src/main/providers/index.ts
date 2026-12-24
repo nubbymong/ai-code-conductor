@@ -13,6 +13,8 @@ export { registerProvider, getProvider, tryGetProvider } from './core'
 // Each registered provider's member, for a step any provider may offer (the
 // start's script deploys and its sweep), so the caller names no provider.
 export { providerMembers } from './core'
+// The files a provider's program leaves in a home folder, for the home builder and the clean-up of leftovers.
+export { homeLeftoverNames } from './core'
 // What a registered provider declares it can do, for a launch path that asks
 // before it starts one (a local session: `session.launch`).
 export { providerCapability } from './core'
