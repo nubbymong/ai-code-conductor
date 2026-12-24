@@ -3302,6 +3302,7 @@ jobs:
           UKS_FROM: ${{ inputs.update_from }}
           UKS_OLD_EXE: ${{ steps.old.outputs.exe }}
           UKS_EXPECT: ${{ steps.published.outputs.expect }}
+          UKS_INSTALLER: ${{ steps.published.outputs.installer }}
           UKS_LEG: ${{ matrix.leg }}
           UKS_CODEX_DIR: ${{ steps.codex.outputs.dir }}
           UKS_CLAUDE_DIR: ${{ steps.claude.outputs.dir }}

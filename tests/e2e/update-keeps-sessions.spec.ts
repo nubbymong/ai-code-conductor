@@ -43,6 +43,8 @@ const REFUSED = hostedRunnerRefusal({ platform: process.platform, env: process.e
 
 const FROM = process.env.UKS_FROM ?? ''
 const EXPECT = process.env.UKS_EXPECT ?? ''
+/** The file the app will download, as the reading of what is published chose it (scripts/ci/update-target.cjs). */
+const INSTALLER = process.env.UKS_INSTALLER ?? ''
 const OLD_EXE = process.env.UKS_OLD_EXE ?? ''
 const LEG = process.env.UKS_LEG ?? ''
 const CODEX_DIR = process.env.UKS_CODEX_DIR ?? ''
@@ -152,15 +154,19 @@ async function until<T>(what: string, ms: number, get: () => T | null | undefine
 /* ---------- the machine ---------- */
 
 const localAppData = () => process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')
+/** The installed app's name, as its own program is named: its folder under %LOCALAPPDATA% and its registry key. */
+const appName = () => path.win32.basename(OLD_EXE, '.exe')
+/** The program the update may start: the old app's name, or the words of the installer it takes. */
+const appProgram = () => new RegExp(`^(${appName()}|${INSTALLER.replace(/-\d.*$/, '').replace(/-/g, ' ')})\\.exe$`, 'i')
 /** An installed build keeps the session helper's folders here, whatever its data folder is. */
-const helperRoot = () => path.join(localAppData(), 'AI Code Conductor', 'helper')
+const helperRoot = () => path.join(localAppData(), appName(), 'helper')
 const storeRecords = () => jsonIn(path.join(helperRoot(), 'store'))
 const keptRecords = () => jsonIn(path.join(helperRoot(), 'kept'))
 /** A record without the token its holder asks for: these files are uploaded. */
 const withoutSecrets = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !/nonce|token|secret/i.test(k)))
 
 function reg(name: string, value: string): void {
-  const r = spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['add', 'HKCU\\Software\\AI Code Conductor', '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true, timeout: 30_000, encoding: 'utf8' })
+  const r = spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['add', `HKCU\\Software\\${appName()}`, '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true, timeout: 30_000, encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`reg add ${name} failed: ${r.stderr}`)
 }
 
@@ -495,7 +501,7 @@ function startedAs(h: Held, assistant: Assistant): { cli: Held['tree'][number] |
   return { cli, throughCmd: chain.some((n) => /^cmd\.exe$/i.test(n)), chain }
 }
 
-const bootLines = (root: string) => appLog(root).split('\n').filter((l) => l.includes('[boot] AI Code Conductor '))
+const bootLines = (root: string) => appLog(root).split('\n').filter((l) => l.includes(`[boot] ${appName()} `))
 const updateLines = (root: string) => appLog(root).split('\n').filter((l) => /\[(update|github-update)\]/i.test(l)).slice(-40).map((l) => l.slice(0, 300))
 
 /** What a failed step leaves to read: the window's picture and text. */
@@ -545,7 +551,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
     let newPid = 0
     let before: Held[] = []
     try {
-      for (const [name, value] of Object.entries({ UKS_EXPECT: EXPECT, UKS_OLD_EXE: OLD_EXE, UKS_LEG: LEG, UKS_CODEX_DIR: CODEX_DIR, UKS_CLAUDE_DIR: CLAUDE_DIR })) {
+      for (const [name, value] of Object.entries({ UKS_EXPECT: EXPECT, UKS_INSTALLER: INSTALLER, UKS_OLD_EXE: OLD_EXE, UKS_LEG: LEG, UKS_CODEX_DIR: CODEX_DIR, UKS_CLAUDE_DIR: CLAUDE_DIR })) {
         if (!value) throw new Error(`${name} is not set`)
       }
       expect(order(EXPECT, FROM), `the version published to update to (${EXPECT}) is above ${FROM}`).toBe(1)
@@ -636,9 +642,8 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
 
       const setupLog = path.join(OUT, 'setup-pages.jsonl')
       fs.mkdirSync(OUT, { recursive: true })
-      const installer = `AI-Code-Conductor-${EXPECT}.exe`
       presser = spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve(__dirname, 'helpers/press-setup.ps1'), '-Name', installer, '-Out', setupLog, '-TimeoutSeconds', '720'],
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve(__dirname, 'helpers/press-setup.ps1'), '-Name', INSTALLER, '-Out', setupLog, '-TimeoutSeconds', '720'],
         { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
       const pressed = new Promise<number | null>((resolve) => presser!.once('exit', (code) => resolve(code)))
       await until('the Keep running button', 15_000, () => click(old, '[data-testid="close-dialog-save"]'))
@@ -662,7 +667,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       /* The new version: the one Setup starts, or else the installed app as a user starts it. */
       const findNew = async () => {
         const all = await processes()
-        return mainProcessesOf(all, OLD_EXE).find((p) => p.pid !== oldPid) ?? all.find((p) => /^AI Code Conductor\.exe$/i.test(p.name) && p.pid !== oldPid && !/\s--type=/.test(p.cmd) && !/\.(c|m)?js(["'\s]|$)/i.test(p.cmd)) ?? null
+        return mainProcessesOf(all, OLD_EXE).find((p) => p.pid !== oldPid) ?? all.find((p) => appProgram().test(p.name) && p.pid !== oldPid && !/\s--type=/.test(p.cmd) && !/\.(c|m)?js(["'\s]|$)/i.test(p.cmd)) ?? null
       }
       let started = await until('the app Setup starts', 90_000, findNew, 2_000).catch(() => null)
       record('new-app-process', { bySetup: !!started, process: started ? short(started) : null })
