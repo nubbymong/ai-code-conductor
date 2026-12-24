@@ -5,6 +5,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = {
@@ -50,6 +52,25 @@ const config: any = { id: 'c-f', label: 'Parts bin', workingDirectory: 'C:/work'
 const noop = () => {}
 
 afterEach(cleanup)
+
+describe('the pane App draws for a tab of it', () => {
+  it('is the sentence in place of a terminal, shown only when the tab is in front; a Claude Code tab has none', async () => {
+    const { unavailableTabPane } = await import('../../../src/renderer/components/UnavailableAssistantPane')
+    expect(unavailableTabPane({ ...session, provider: 'claude' }, 'k', true)).toBeNull()
+    const front = render(unavailableTabPane(session, 'k', true))
+    expect(front.container.querySelector('[data-testid="unavailable-assistant-pane"]')?.textContent).toContain(SENTENCE)
+    expect((front.container.firstElementChild as HTMLElement).style.display).toBe('flex')
+    const behind = render(unavailableTabPane(session, 'k', false))
+    expect((behind.container.firstElementChild as HTMLElement).style.display).toBe('none')
+  })
+
+  it('App asks for it before any terminal, and leaves the tab at that', () => {
+    const app = readFileSync(join(process.cwd(), 'src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    const map = app.slice(app.indexOf('{sessions.map((session) => {'), app.indexOf('<TerminalView'))
+    expect(map).toContain('const unavailable = unavailableTabPane(session, tabViewKey(session), session.id === activeSessionId)')
+    expect(map).toContain('if (unavailable) return unavailable')
+  })
+})
 
 describe('the header of a tab of it', () => {
   it('shows its machine with a hollow dot, never green: it runs nothing', () => {
@@ -104,7 +125,7 @@ describe('how an assistant this version does not have is drawn', () => {
 
   it('the tab itself says it, by its own name', async () => {
     const PANE = '../../../src/renderer/components/UnavailableAssistantPane'
-    const { default: UnavailableAssistantPane } = await import(/* @vite-ignore */ PANE)
+    const { UnavailableAssistantPane } = await import(/* @vite-ignore */ PANE)
     render(<UnavailableAssistantPane session={session} />)
     expect(byTestId('unavailable-assistant-pane').textContent).toContain('Gearbox')
     expect(byTestId('unavailable-assistant-pane').textContent).toContain(SENTENCE)
