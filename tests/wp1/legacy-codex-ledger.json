@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "00414f517db557ffef7a3622ce1024cf2438443294d33107cd1db23d72b48c0f",
-  "manifestHead": "4e1858dd2ab67b6671b1831fc882d25af54001f6",
+  "manifestPathDigest": "660dfa0e291142da211f266ef4cf8002feadaa2ec04d80cec0ce1743fbe97c10",
+  "manifestHead": "5ec31c456eb4a837cd85111d01b47d1db1045b94",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -14438,12 +14438,13 @@
     {
       "path": "tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.5 VM finding V1 test (tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx): a launch made while the resume offer is up shows its account choice or its confirm for a sign-in on this computer and goes on; every other boot gate, the Codex question and introduction among them, still holds both back (WP1.34)",
-      "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex"
+      "evidence": "new WP2 PR 3 P3.5 VM finding V1 test (tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx), rewritten in 2.1.3-beta.43 (#825): the Resume sessions window covers the app, so the account choice and the confirm for a sign-in on this computer wait while it stands, as under every other boot gate, the Codex question and introduction among them, and are asked once it is answered (WP1.34)",
+      "note": "created by WP2 PR 3 P3.5 fix for VM finding V1; its Codex mentions are the gate names codexReconfirm and helloCodex and the settings it mocks"
     },
     {
       "path": "tests/unit/renderer/left-running-cards.test.tsx",
