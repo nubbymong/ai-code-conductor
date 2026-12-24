@@ -21,6 +21,7 @@ import { act } from 'react'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const S = vi.hoisted(() => ({ sessions: [] as Array<Record<string, unknown>> }))
+vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ writeSessionInput: () => {} }))
 vi.mock('../../../src/renderer/stores/sessionStore', async () => {
   const { create: make } = await import('zustand')
   const useSessionStore = make(() => ({ sessions: S.sessions }))
@@ -34,7 +35,8 @@ vi.mock('../../../src/renderer/stores/paneOcclusionStore', async (importOriginal
 const { TabToast } = await import('../../../src/renderer/components/TabToast')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { PASTE_NOTES } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_NOTES, notPasted } = await import('../../../src/shared/clipboard-paste')
+const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { pasteToastShown, readToast } = await import('../../e2e/helpers/paste-toast-words')
 
 let container: HTMLDivElement
@@ -65,7 +67,7 @@ const toastsHolding = (word: string): HTMLElement[] =>
 /** main's note, as the renderer is handed it, then the toast drawn. */
 function raise(reason: Parameters<typeof pasteToastShown>[0]): void {
   act(() => { root.render(React.createElement(TabToast, { key: 's1', sessionId: 's1' })) })
-  act(() => { usePasteHintStore.getState().show('s1', PASTE_NOTES[reason]) })
+  act(() => { applyPasteResult('s1', notPasted(reason), { focused: false, textChord: false }) })
 }
 
 describe('what the paste e2e expects of the missing clipboard program\'s toast (the Linux case without xclip)', () => {

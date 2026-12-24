@@ -24,6 +24,7 @@ import {
 } from '../../../src/renderer/lib/tab-toast-words'
 import { DECISION_FAILURE_REASONS, DECISION_WAITING_REASONS, decisionNoticeText } from '../../../src/shared/canvas-decision-notice'
 import { approvalMarkerLineFor, reviewMarkerLineFor } from '../../../src/shared/canvas-marker-line'
+import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import { SNAP_NO_DESKTOP_TEXT } from '../../../src/shared/snap-engine'
 import { carryNote } from '../../../src/renderer/utils/launchNote'
 import { LEFT_OUT_LEAD } from '../../../src/shared/extra-args-marks'
@@ -52,6 +53,12 @@ const plain = (w: ToastWords) => ({ text: w.text, hint: w.hint ? hintText(w.hint
 // ---- Every sentence the app hands the store -----------------------------
 
 describe('every sentence the paste hint store is handed is a state and at most three words (review MAJOR, fix round 1)', () => {
+  it('no rule reads a picture\'s sentence: its words come from its code (shared/picture-words.ts)', () => {
+    for (const row of Object.values(PICTURE_ROWS)) {
+      for (const note of [row.note, row.noteThere]) if (note !== undefined) expect(wordsOfNote(note), note).toEqual({ text: note })
+    }
+  })
+
   it('nothing says "Not on Macs yet" any more: not the rules, not the session\'s sentences', () => {
     expect(read('src', 'renderer', 'lib', 'tab-toast-words.ts')).not.toMatch(/Not on Macs yet|does not paste pictures into a Mac/)
     expect(read('src', 'main', 'remote-helper', 'session.ts')).not.toMatch(/HOST_CLIPBOARD_MAC|does not paste pictures into a Mac/)

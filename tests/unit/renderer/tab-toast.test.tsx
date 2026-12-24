@@ -42,7 +42,8 @@ const { TabToast, TOAST_HALF_MS, TOAST_MOTION_MS, tabRunStamp, shownTerminalOf }
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { TOAST_MS, TOAST_WORDS, wordsOfNote, hintText } = await import('../../../src/renderer/lib/tab-toast-words')
-const { PASTE_NOTES, noteForPlatform } = await import('../../../src/shared/clipboard-paste')
+const { PASTE_NOTES, noteForPlatform, notPasted } = await import('../../../src/shared/clipboard-paste')
+const { applyPasteResult } = await import('../../../src/renderer/utils/imagePaste')
 const { _resetCanvasDecisionNoticesForTest, useCanvasDecisionNoticeStore } = await import('../../../src/renderer/stores/canvasDecisionNoticeStore')
 const { decisionNoticeText } = await import('../../../src/shared/canvas-decision-notice')
 const { broadcastNote, tallyBroadcast } = await import('../../../src/renderer/lib/commandBroadcast')
@@ -111,8 +112,9 @@ const NOTES = {
 } as const
 
 describe('the words of the approved mockup\'s NOTES table', () => {
-  it('the paste notes main gives as sentences are read in the mockup\'s words, with its times', () => {
-    expect(wordsOfNote(PASTE_NOTES['not-available'])).toEqual({ text: NOTES.paste.text, title: PASTE_NOTES['not-available'] })
+  it('a picture\'s answer main gives is drawn in the mockup\'s words, with its times', () => {
+    applyPasteResult('s1', notPasted('not-available'), { focused: false, textChord: false })
+    expect(st().notices.s1).toMatchObject({ text: NOTES.paste.text, title: PASTE_NOTES['not-available'], ms: NOTES.paste.ms })
     expect(TOAST_MS).toEqual({ paste: NOTES.paste.ms, mayBeSent: 7000, sent: NOTES.sent.ms })
   })
 
@@ -125,7 +127,7 @@ describe('the words of the approved mockup\'s NOTES table', () => {
   // tab-toast-words.test.ts). Red with the toast drawing the sentence.
   it('a sentence from main is drawn as its words, and the sentence is its title', () => {
     render()
-    act(() => { st().show('s1', PASTE_NOTES.busy) })
+    act(() => { applyPasteResult('s1', notPasted('busy'), { focused: false, textChord: false }) })
     expect(text()).toBe('Not pasted: session busy')
     expect(hint()).toBe('press Alt+V')
     expect(toastEl().getAttribute('title')).toBe(PASTE_NOTES.busy)
@@ -144,7 +146,7 @@ describe('the words of the approved mockup\'s NOTES table', () => {
     await settle()
     if (key === 'sent') await act(async () => { q('tab-toast-action')!.click(); for (let i = 0; i < 6; i++) await Promise.resolve() })
     act(() => {
-      if (key === 'paste') st().show('s1', PASTE_NOTES['not-available'])
+      if (key === 'paste') applyPasteResult('s1', notPasted('not-available'), { focused: false, textChord: false })
       else if (key === 'all') {
         const note = broadcastNote(tallyBroadcast(Array.from({ length: 8 }, () => ({ outcome: 'sent' as const })), Array.from({ length: 8 }, (_, i) => `s${i}`)))!
         st().notify('s1', { text: note.text, tone: note.tone, ms: TOAST_MS.sent, origin: 'broadcast' })
