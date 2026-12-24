@@ -8,8 +8,9 @@ TIPS43, pull request 1 (2.1.3-beta.43). Words only: no behaviour, no setting.
   still needs, Persistent for Codex). 139 remain.
 - A tip is one paragraph of at most three sentences with at most one bold word
   group, and names things as the screens name them.
-  `tests/unit/architecture/tips-words.test.ts` holds that, the gone names and
-  every tip button.
+  `tests/unit/architecture/tips-words.test.ts` holds that, the gone names, the
+  tip button labels and the network tip against PRIVACY.md's table;
+  `tests/unit/renderer/tips-shown-and-pruning.test.ts` holds where they lead.
 - Four tips are exempt from the shape rule, each with its reason in that test:
   the two that list what the app keeps on disk and sends (a shorter text would
   say less than the code does), and the two session-helper tips.

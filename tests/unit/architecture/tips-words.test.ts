@@ -6,7 +6,8 @@
 //    short enough for the card (under 60 characters);
 //  - no long dash, no double dash used as one, no exclamation mark, and no word that says the app is faster;
 //  - it names nothing the screens no longer name;
-//  - a button leads to a place that exists, and a button that says Open has one.
+//  - a button with nowhere to go says Got it;
+//  - the tip on the network says every row of the table in PRIVACY.md.
 //
 // Whether a tip is TRUE cannot be read from its words; that was checked tip by tip when this was written.
 import { describe, it, expect } from 'vitest'
@@ -126,34 +127,11 @@ describe('every tip says one thing, shortly', () => {
   })
 })
 
-describe('every button of a tip leads somewhere', () => {
-  // The views come from the type itself. 'cloud-agents' is retired: a saved
-  // page of it is dropped, so a tip must not send anyone there.
-  const source = readFileSync(join(__dirname, '../../../src/renderer/types/views.ts'), 'utf8')
-  const views = [...source.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]).filter((v) => v !== 'cloud-agents')
-
-  it('the views were read', () => {
-    expect(views).toContain('settings')
-    expect(views).toContain('machines')
-  })
-
-  it('every button target is a page that exists, or Ask Conductor', () => {
-    const bad = said
-      .filter((s) => s.content.actionTarget !== undefined && s.content.actionTarget !== 'ask-conductor' && !views.includes(s.content.actionTarget))
-      .map((s) => `${s.id} ${s.variant}: ${s.content.actionTarget}`)
-    expect(bad).toEqual([])
-  })
-
+// Where a button leads is checked in tests/unit/renderer/tips-shown-and-pruning.test.ts.
+describe('a tip button says what it does', () => {
   it('a button that goes nowhere only closes the card, and says so', () => {
     const bad = said
       .filter((s) => s.content.actionLabel !== undefined && s.content.actionTarget === undefined && s.content.actionLabel !== 'Got it')
-      .map((s) => `${s.id} ${s.variant}: ${s.content.actionLabel}`)
-    expect(bad).toEqual([])
-  })
-
-  it('a button that says Open goes somewhere', () => {
-    const bad = said
-      .filter((s) => /^Open\b/.test(s.content.actionLabel ?? '') && s.content.actionTarget === undefined)
       .map((s) => `${s.id} ${s.variant}: ${s.content.actionLabel}`)
     expect(bad).toEqual([])
   })

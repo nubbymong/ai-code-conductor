@@ -26,6 +26,7 @@ const {
   useTipsStore, countUnseenTips, pruneRetiredFeatures, knownFeatureIds, VIEW_FEATURE_IDS,
 } = await import('../../../src/renderer/stores/tipsStore')
 const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
+const { APP_PAGES } = await import('../../../src/shared/log-marks')
 
 const EMPTY = { features: {}, tipsShown: {}, tipsDismissed: {}, tipsActed: {} }
 
@@ -188,12 +189,11 @@ describe('the gates the library depends on', () => {
     // 'ask-conductor' is the one CUSTOM handler key (#586): TipCard branches on
     // it BEFORE the ViewType cast and launches the Ask session instead of
     // navigating. Adding another custom key here requires adding its branch in
-    // TipCard.handleAction first -- this list pins that pairing.
-    const VIEWS = new Set([
-      'cloud-agents', 'sessions', 'logs', 'settings', 'insights',
-      'tokenomics', 'machines', 'vision', 'memory', 'accounts', 'help',
-      'ask-conductor',
-    ])
+    // TipCard.handleAction first -- this pins that pairing.
+    //
+    // The views are the app's own list of its pages, and the sessions view,
+    // which is not a page.
+    const VIEWS = new Set<string>([...APP_PAGES, 'sessions', 'ask-conductor'])
     const bad: string[] = []
     for (const tip of TIPS_LIBRARY) {
       for (const v of [tip.variants.primary, tip.variants.postUse]) {
