@@ -35,7 +35,8 @@
  * it (auto_vacuum incremental). That is the one step that takes long, and the
  * worker answers nothing during it: it waits until the usage page has gone
  * (tokenomics-worker.ts). It asks for room before it starts and before the
- * VACUUM, and leaves the store as it is when there is none. A copy that
+ * VACUUM, and a run that goes on with a change begun before asks again at its
+ * first step; it leaves the store as it is when there is none. A copy that
  * differs is thrown away, and this version does not try that store again.
  *
  * AN OLDER BUILD. Nothing reads the store's schemaVersion: an older build runs
@@ -194,6 +195,8 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
   const setMeta = (key: string, value: string): void => { putMeta.run(key, value) }
   const pragma = (name: string): number => Number(sqlite.pragma(name, { simple: true }))
   const refused = `refused:${TK_COMPACT_VERSION}`
+  /** This run has been told there is room for the copy. */
+  let roomAsked = false
 
   /** The tables the change makes, gone: a refused copy, or one begun anew. */
   const dropCopy = (): void => {
@@ -313,6 +316,16 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
     setMeta('compactState', refused)
   })
 
+  /** What a change begun in an earlier run still needs: the share of the turns
+   *  not yet copied, of what the whole copy was asked for; an eighth at least,
+   *  for the key table and the switch. */
+  const roomForTheRest = (): number => {
+    const copied = Number(meta('compactRowid') ?? 0)
+    const { last } = sqlite.prepare('SELECT MAX(rowid) AS last FROM tk_events').get() as { last: number | null }
+    const left = meta('compactBucket') === undefined && last ? Math.max(0, last - copied) / last : 0
+    return Math.ceil((Number(meta('compactBytes') ?? 0) / 2) * Math.max(left, 1 / 8)) + ROOM_MARGIN
+  }
+
   const reclaim = (hasRoom: (needBytes: number) => boolean): TkCompactStep => {
     const pageSize = pragma('page_size')
     const kept = (pragma('page_count') - pragma('freelist_count')) * pageSize
@@ -338,7 +351,10 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
           const fileBytes = pragma('page_count') * pragma('page_size')
           if (!hasRoom(Math.ceil(fileBytes / 2) + ROOM_MARGIN)) return { state: 'no-room', finished: true }
           start.immediate(fileBytes)
+        } else if (!roomAsked && !hasRoom(roomForTheRest())) {
+          return { state: 'no-room', finished: true }
         }
+        roomAsked = true
         if (!copyStep.immediate(Math.max(1, Math.floor(maxRows)))) return { state: 'copy', finished: false }
         opts.onSwitched()
         return { state: 'vacuum', finished: false }
