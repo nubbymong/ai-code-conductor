@@ -362,10 +362,12 @@ export function canvasTotalsFor(
       .filter((e) => (e.ownedByThisSession || e.isActiveForThisSession) && !e.completed)
       .map(({ canvasId, title, lastRenderedAt, ownedByThisSession, isActiveForThisSession, awaitingReview, awaitingReviewAt }): CanvasTotalsEntry => {
         const counts = countsOf(canvasId)
+        // With no rounds file the canvas was never annotated and nothing is owed. One that is there and
+        // cannot be read gives no count: "could not tell" is not "nothing owed".
+        const openReviewCount = counts ? counts.openReviewIds.length : reviewStoreFileExists(canvasId) ? undefined : 0
         return {
           canvasId, title, lastRenderedAt, ownedByThisSession, isActiveForThisSession, awaitingReview, awaitingReviewAt,
-          // No count where there is none to give: "could not tell" is not "nothing owed".
-          ...(counts ? { openReviewCount: counts.openReviewIds.length } : {}),
+          openReviewCount,
         }
       })
     return [sessionId, { entries, resumables: listResumableRows(sessionId, openTileSessionIds, configNameOf, countsOf) }]

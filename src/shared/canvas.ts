@@ -2499,7 +2499,7 @@ export interface CanvasLibraryEntry {
    *  A session OWNS many and points at one, so this is a separate question. */
   isActiveForThisSession?: boolean
   /** Submitted reviews on this canvas with notes still in play (`canvas:totals`).
-   *  `undefined` means there is no count to give (no readable review store) —
+   *  `undefined` means its rounds file is there and could not be read —
    *  deliberately not 0, so a broken store never renders as "clear". */
   openReviewCount?: number
   /** A ready-marked render on this canvas awaits the user's first review
