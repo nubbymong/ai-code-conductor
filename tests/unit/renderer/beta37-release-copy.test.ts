@@ -171,8 +171,9 @@ describe('the tray icon on Windows', () => {
   })
 
   it('is on the Machines card and in the README', () => {
-    expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays when the app stops answering or closes')
-    expect(source('README.md')).toContain('an icon in the notification area stays when the app stops answering or closes')
+    // After an ordinary quit the icon goes with the app: it stays only while sessions are held (helper/src/tray.rs).
+    expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays while sessions are held after the app closes')
+    expect(source('README.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
   })
 })
 
