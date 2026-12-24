@@ -124,6 +124,7 @@ import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAc
 import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
 import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
+import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
 import { checkTarget } from './never-hosts'
 import { RemoteMachines, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
@@ -1380,6 +1381,109 @@ async function limitsCopyOn(r: Round): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- the machine renews its own limits (PARI42 PR 9, scope 5.11)
+
+/** A command-file install there: a stand-in claude.cmd answers the one usage run (a made-up sign-in of the run's own; the copy it
+ *  renews is a file of the run's own in the profile, past its window's reset, so the app asks for the run by its own rule) and runs
+ *  the fake CLI for every other call. A run that hangs is ended with the session, with what it started. No real sign-in and no
+ *  usage address. */
+async function readingOn(r: Round): Promise<void> {
+  const dir = `${r.m.home}\\aicc-e2e-usage`
+  const file = 'aicc-e2e-reading.json'
+  const copyPath = `${r.m.home}\\${file}`
+  const uuid = '00000000-0000-4000-8000-000000000002'
+  const token = `made-up-${newNonce()}`
+  const actions = hostActions({ os: 'Windows' } as Parameters<typeof hostActions>[0])
+  const copyText = (fetched: number | '__MS__', percent: number, resetsAt: string) => JSON.stringify({
+    oauthAccount: { accountUuid: uuid, emailAddress: 'e2e@example.com' },
+    cachedUsageUtilization: { fetchedAtMs: fetched, accountUuid: uuid, utilization: { limits: [{ group: 'session', kind: 'session', percent, resets_at: resetsAt, severity: 'normal' }] } },
+  })
+  const cmdFile = [
+    '@echo off',
+    'if "%~1"=="-p" if "%~2"=="/usage" goto usage',
+    `"${fakeCli}" %*`,
+    'exit /b %errorlevel%',
+    ':usage',
+    'echo %*>>"%~dp0args.txt"',
+    'powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0usage.ps1"',
+    'exit /b %errorlevel%',
+    '',
+  ].join('\r\n')
+  const script = [
+    '$d = Split-Path -Parent $MyInvocation.MyCommand.Path',
+    "$tok = [IO.File]::ReadAllText([IO.Path]::Combine($d, 'signin.txt')).Trim()",
+    "[IO.File]::AppendAllText([IO.Path]::Combine($d, 'runs.txt'), $tok + [Environment]::NewLine)",
+    "if ([IO.File]::Exists([IO.Path]::Combine($d, 'hang.txt'))) {",
+    "  $p = Start-Process -PassThru -NoNewWindow -FilePath ping.exe -ArgumentList '-n','300','127.0.0.1'",
+    "  [IO.File]::WriteAllText([IO.Path]::Combine($d, 'child.txt'), [string]$p.Id)",
+    '  $p.WaitForExit()',
+    '}',
+    '$ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()',
+    `$copy = ${psLiteral(copyText('__MS__', 5, '2030-03-17T17:46:40Z'))}.Replace('"__MS__"', [string]$ms)`,
+    `[IO.File]::WriteAllText(${psLiteral(copyPath)}, $copy)`,
+    '',
+  ].join('\r\n')
+  const put = (p: string, text: string) => {
+    const made = onHost(r.a, [actions.putFile(p, '', text).command])
+    expect(made.out.toString('utf8'), made.err).toContain('PUT-OK')
+  }
+  const lines = (name: string): string[] => {
+    const read = onHost(r.a, [`$t = ''; try { $t = [IO.File]::ReadAllText(${psLiteral(`${dir}\\${name}`)}) } catch { }; [Console]::Out.Write($t)`])
+    return read.out.toString('utf8').split(/\r?\n/).filter((l) => l !== '')
+  }
+  const alive = (pid: number): string => onHost(r.a, [`if (Get-Process -Id ${pid} -ErrorAction SilentlyContinue) { [Console]::Out.Write('alive') } else { [Console]::Out.Write('gone') }`]).out.toString('utf8')
+  const made = onHost(r.a, [`$null = [IO.Directory]::CreateDirectory(${psLiteral(dir)})`])
+  expect(made.status, made.err).toBe(0)
+  const m: RemoteMachineRecord = { ...r.m, claudePath: `${dir}\\claude.cmd`, check: { at: Date.now(), ok: true } }
+  const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+  const openTab = async (id: string) => {
+    put(copyPath, copyText(Date.now() - 3_600_000, 80, new Date(Date.now() - 1_800_000).toISOString()))
+    // The clocks are kept by machine and folder; a new tab of the run starts them afresh, with no wait after a reset.
+    _resetMachineLimitsForTest({ random: () => 0 })
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    const plan = remoteLaunchOf(via, m, { model: 'e2e-model' }, null, () => true, remoteSessionId(id), 200, 30, true)
+    expect(plan.spec.reading?.line).toContain('/usage')
+    inUse = 1
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id))
+    // The session's status says its version, as Claude Code's does.
+    post(r, sessionFiles(r, plan.helper.folder).status, { version: '2.1.332' })
+    return { plan, t }
+  }
+  const shut = async (o: Awaited<ReturnType<typeof openTab>>, id: string) => {
+    await closeTab(o.t, id)
+    await untilHost(`${id}'s holder to end`, () => processesWith(o.plan.helper.sid), (v) => v.length === 0)
+  }
+  try {
+    put(`${dir}\\claude.cmd`, cmdFile)
+    put(`${dir}\\usage.ps1`, script)
+    put(`${dir}\\signin.txt`, token)
+    const id = `e2e-${r.name}-reading`
+    const one = await openTab(id)
+    await untilHost('the run', () => lines('runs.txt'), (v) => v.length === 1, 150_000)
+    await until('the renewed figure', () => got.limits.some((l) => l.id === id && l.report.copy?.limits[0]?.percent === 5), 60_000)
+    expect(lines('runs.txt')).toEqual([token])
+    expect(lines('args.txt')[0]).toContain('/usage')
+    expect(lines('args.txt')[0]).toContain('--setting-sources ""')
+    await shut(one, id)
+    note(`${r.name}-reading`, { args: lines('args.txt')[0] })
+
+    put(`${dir}\\hang.txt`, '1')
+    const id2 = `e2e-${r.name}-reading-hang`
+    const hung = await openTab(id2)
+    const childLines = await untilHost('the hanging run and its child', () => lines('child.txt'), (v) => v.length === 1, 150_000)
+    const child = Number(childLines[0])
+    expect(Number.isInteger(child) && child > 4).toBe(true)
+    expect(alive(child)).toBe('alive')
+    await shut(hung, id2)
+    await untilHost('the run\'s child to end with the session', () => alive(child), (v) => v === 'gone')
+  } finally {
+    inUse = 0
+    _resetMachineLimitsForTest()
+    onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(dir)})) { [IO.Directory]::Delete(${psLiteral(dir)}, $true) }`, actions.removeFromHome(file)])
+  }
+}
+
 // ---------------------------------------------------------------- E8, E11 and a project folder (lane L7 part 2b's fix round)
 
 type StatusLine = Parameters<RemoteSignalDeps['status']>[1]
@@ -2032,6 +2136,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           it(`the machine's copy of the limits under ${SHELLS[shell].name}: a made-up file read by the field mode and by the holder's limits read over a tab's connection, and followed to the drawn fields`, async () => {
             await limitsCopyOn(round())
           }, 300_000)
+          it(`the machine renews its own saved limits under ${SHELLS[shell].name}, a command-file install: a made-up sign-in, once; a run that hangs ends with the session (PARI42 PR 9)`, async () => {
+            await readingOn(round())
+          }, 600_000)
           it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
             await codexSettingsOn(round())
           }, 300_000)
