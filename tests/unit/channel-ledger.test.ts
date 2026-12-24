@@ -121,3 +121,15 @@ describe('the clean-up of the ledger and its attachments', () => {
     expect(leftAttachments()).toEqual([...attachments].sort())
   })
 })
+
+describe('the app lets the clean-up run', () => {
+  // index.ts builds the window and cannot be imported here: its text is read, as other start-order tests do.
+  it('at the window\'s first draw, and nowhere earlier', () => {
+    const index = readFileSync(join(__dirname, '../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    const from = index.indexOf("mainWindow.on('ready-to-show'")
+    expect(from).toBeGreaterThan(0)
+    const handler = index.slice(from, index.indexOf('\n  })\n', from))
+    expect(handler).toMatch(/^\s*startLedgerCleanup\(\)$/m)
+    expect(index.match(/\bstartLedgerCleanup\(\)/g)).toHaveLength(1)
+  })
+})
