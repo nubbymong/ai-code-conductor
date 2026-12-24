@@ -747,3 +747,61 @@ describe('the card a key rings or moves is brought into sight', () => {
     expect(since()).toEqual([['c1', nearest]])
   })
 })
+
+// 2.1.3-beta.44, lane SIDE44: a chevron lies over the edge a person drags to, and takes no drop. While a card, a config or
+// a group of a list is dragged its chevrons take no pointer events, so the whole edge scrolls the list and takes the drop.
+describe('while something of a list is dragged its chevrons take no pointer events', () => {
+  let container: HTMLDivElement; let root: Root
+
+  beforeEach(() => {
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('l1')],
+    })
+  })
+  afterEach(() => { act(() => root.unmount()); container.remove() })
+
+  /** Draws the sidebar and gives the list `testid` more than its box holds, so its bottom chevron stands. */
+  const overflowing = (testid: string): HTMLElement => {
+    act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+    const list = container.querySelector<HTMLElement>(`[data-testid="${testid}"]`)!
+    Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => 1400 })
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 400 })
+    act(() => { list.dispatchEvent(new Event('scroll')) })
+    return list
+  }
+  const events = () => (container.querySelector('[data-testid="list-edge-down"]') as HTMLButtonElement).style.pointerEvents
+
+  it('a card in Running: none while it is dragged, its own again once the drag is over', () => {
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: null })
+    overflowing('running-list')
+    const card = container.querySelector('[data-testid="running-tab"] [data-session-id="s1"]')!
+    expect(events()).toBe('')
+    fire(card, 'dragstart')
+    expect(events()).toBe('none')
+    fire(card, 'dragend')
+    expect(events()).toBe('')
+  })
+
+  it('a config and a group in Saved, the same; a drop ends it, and so does the first pointer move after', () => {
+    useSessionStore.setState({ sessions: [], activeSessionId: null })
+    const list = overflowing('saved-list')
+    const row = container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]')!
+    const head = container.querySelector('[data-testid="saved-tab"] .grp-head')!
+    for (const source of [row, head]) {
+      fire(source, 'dragstart')
+      expect(events()).toBe('none')
+      fire(source, 'dragend')
+      expect(events()).toBe('')
+    }
+    // A drop can draw the dragged row anew, and then its dragend reaches no list.
+    fire(row, 'dragstart')
+    fire(row, 'drop')
+    expect(events()).toBe('')
+    // No pointer moves while a drag is under way, so the first one says it is over.
+    fire(row, 'dragstart')
+    act(() => { list.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })) })
+    expect(events()).toBe('')
+  })
+})
