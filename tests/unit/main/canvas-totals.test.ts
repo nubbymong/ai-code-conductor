@@ -55,10 +55,12 @@ const APP_WIN = { isDestroyed: () => false, webContents: { mainFrame: APP_FRAME,
 const APP = { sender: APP_WIN.webContents, senderFrame: APP_FRAME }
 registerCanvasHandlers(() => APP_WIN as never)
 
-/** The calls main has served, by channel, in order. */
+/** The calls main has served, by channel, in order, and what each asked. */
 const served: string[] = []
+const requests: unknown[] = []
 function call(channel: string, args: unknown, event: unknown = APP): Promise<any> {
   served.push(channel)
+  requests.push(args)
   return Promise.resolve(h.handlers.get(channel)!(event, args))
 }
 // The window's side of the boundary: `canvas.<name>(args)` is main's `canvas:<name>`.
@@ -79,6 +81,7 @@ beforeEach(() => {
   useCanvasTotalsStore.getState().reset()
   h.tabs = EIGHT.map((id) => ({ id }))
   served.length = 0
+  requests.length = 0
   h.counted.length = 0
 })
 
@@ -103,6 +106,33 @@ describe('eight tabs', () => {
       vi.useRealTimers()
     }
     expect(served).toEqual(['canvas:totals'])
+  })
+
+  it('ask once at a start as the app asks: the Canvas button\'s own ask and each tab mark\'s', async () => {
+    vi.useFakeTimers()
+    try {
+      const totals = useCanvasTotalsStore.getState()
+      void totals.refresh(EIGHT[0])
+      for (const id of EIGHT) totals.scheduleRefresh(id)
+      await vi.advanceTimersByTimeAsync(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(served).toEqual(['canvas:totals'])
+    expect(requests).toEqual([{ sessionIds: EIGHT, openTileSessionIds: EIGHT }])
+  })
+
+  it('ask about the tab that changed alone, every open tab named as on screen', async () => {
+    for (const id of EIGHT) store.renderVersion(id, { mode: 'design', html: '<main>x</main>' })
+    vi.useFakeTimers()
+    try {
+      useCanvasTotalsStore.getState().scheduleRefresh(EIGHT[3])
+      await vi.advanceTimersByTimeAsync(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(requests).toEqual([{ sessionIds: [EIGHT[3]], openTileSessionIds: EIGHT }])
+    expect(Object.keys(useCanvasTotalsStore.getState().bySessionId)).toEqual([EIGHT[3]])
   })
 })
 

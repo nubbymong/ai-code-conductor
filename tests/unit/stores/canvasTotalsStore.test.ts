@@ -118,12 +118,13 @@ describe('refresh', () => {
   const of = (id: string) => useCanvasTotalsStore.getState().bySessionId[id]
   const owing = [entry({ canvasId: 'a', ownedByThisSession: true, openReviewCount: 2 })]
 
-  it('asks main once, naming every open tab, and stores each fold', async () => {
+  it('asks main about the tab that asked alone, every open tab named as on screen', async () => {
     answers(owing)
     await useCanvasTotalsStore.getState().refresh('s1')
     expect(totals).toHaveBeenCalledTimes(1)
-    expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'] })
-    for (const id of ['s1', 's2']) expect(of(id)).toMatchObject({ loaded: true, canvases: 1, openReviews: 2 })
+    expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1'], openTileSessionIds: ['s1', 's2'] })
+    expect(of('s1')).toMatchObject({ loaded: true, canvases: 1, openReviews: 2 })
+    expect(of('s2'), 'another tab is not answered for').toBeUndefined()
   })
   it('a failed read keeps what was known rather than zeroing it', async () => {
     answers(owing)
@@ -189,24 +190,31 @@ describe('scheduleRefresh', () => {
       expect(totals).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(200)
       expect(totals).toHaveBeenCalledTimes(1)
-      expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'] })
-      // A later push asks again.
+      expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'], openTileSessionIds: ['s1', 's2'] })
+      // A later push asks again, about the tab it names alone.
       st.scheduleRefresh('s2')
       await vi.advanceTimersByTimeAsync(200)
       expect(totals).toHaveBeenCalledTimes(2)
+      expect(totals).toHaveBeenLastCalledWith({ sessionIds: ['s2'], openTileSessionIds: ['s1', 's2'] })
     } finally {
       vi.useRealTimers()
     }
   })
 })
 
-describe('the tabs named to main', () => {
-  it('are the open ones: a push that names a closed tab\'s session does not count it as on screen', async () => {
+describe('a push that names a closed tab\'s session', () => {
+  it('asks about every open tab, and never counts the closed one as on screen', async () => {
+    const both = { sessionIds: ['s1', 's2'], openTileSessionIds: ['s1', 's2'] }
     vi.useFakeTimers()
     try {
       useCanvasTotalsStore.getState().scheduleRefresh('closed-tab')
       await vi.advanceTimersByTimeAsync(200)
-      expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'] })
+      expect(totals).toHaveBeenCalledWith(both)
+      useCanvasTotalsStore.getState().scheduleRefresh('s2')
+      useCanvasTotalsStore.getState().scheduleRefresh('closed-tab')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(totals).toHaveBeenCalledTimes(2)
+      expect(totals).toHaveBeenLastCalledWith(both)
     } finally {
       vi.useRealTimers()
     }
