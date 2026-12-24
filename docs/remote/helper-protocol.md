@@ -2817,8 +2817,10 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   `hook.event` carried `spent` carries, after `lost`, all three of: `spent`,
   as its hook mode said; `held`, the whole milliseconds it waited in the
   queue, from its `seq` to its write; and `refused`, how many connections
-  the door turned away (`busy`) since the holder last wrote an event, with
-  the numbers or without. Each is a whole number up to 2^53 - 1. An event
+  the door turned away (`busy`) and, from helper 0.6.0, how many events the
+  tool events port did not keep (below), together, since the holder last wrote
+  an event, with the numbers or without. Each is a whole number up to
+  2^53 - 1. An event
   whose `hook.event` had no `spent` (a hook mode from before) carries none
   of them, and a connection that did not ack `inbox` is sent an event as
   before, whatever its hook mode said. They are for reading how hook modes

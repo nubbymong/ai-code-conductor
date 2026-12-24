@@ -1,6 +1,7 @@
 //! The holder's local transport (protocol section 15): one endpoint per
-//! holder, that only the user who started it can reach. No network socket,
-//! loopback included, is ever opened (threat model 3.10).
+//! holder, that only the user who started it can reach. This transport opens
+//! no network socket, loopback included (threat model 3.10); the one the
+//! helper can open is the tool events port, `hook_http.rs` (3.13).
 //!
 //! - **Windows**: a named pipe `\\.\pipe\aicc-helper-<sid>-<32 hex>`. The
 //!   current user owns it and alone may open it

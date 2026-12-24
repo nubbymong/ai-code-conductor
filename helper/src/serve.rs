@@ -937,10 +937,11 @@ struct Serve {
     /// Wakes the hook pump (`hook_pump`): a new event, a connection that
     /// takes them, or the end.
     hook_wake: Condvar,
-    /// The connections turned away at the door (`busy`) since the hook pump
-    /// last wrote an event (`refused`, 2.1.3-beta.31, plan step L13.4): added
-    /// to at the door, taken from by the hook pump, its one reader, by what it
-    /// read once the event is written.
+    /// What was not taken since the hook pump last wrote an event (`refused`,
+    /// 2.1.3-beta.31, plan step L13.4): the connections turned away at the
+    /// door (`busy`) and, from helper 0.6.0, the events the tool events port
+    /// did not keep. Added to at those two places, taken from by the hook
+    /// pump, its one reader, by what it read once the event is written.
     door_refused: AtomicU64,
     tools: Mutex<Tools>,
     status: Mutex<Status>,
@@ -1130,7 +1131,8 @@ pub fn event_message(ev: &HookEvent, lost: u64) -> Value {
 /// fact F12): `spent`, the milliseconds the hook mode had used when it sent
 /// the event, its tries at the door included; `held`, the milliseconds the
 /// event waited in the holder's queue; `refused`, the connections the holder
-/// turned away at its door since it last wrote an event. Each at most
+/// turned away at its door and, from helper 0.6.0, the events its tool events
+/// port did not keep, together, since it last wrote an event. Each at most
 /// 2^53 - 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Numbers {
