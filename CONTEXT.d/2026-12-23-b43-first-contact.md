@@ -90,5 +90,5 @@ Surface lines:
   again").
 - Tips: none.
 - Changelog, 2.1.3-beta.43:
-  - "Adding or checking a Windows machine whose ssh shell is cmd.exe no longer
-    runs pieces of the app's Linux question there as commands."
+  - "Adding a Windows machine whose ssh shell is cmd.exe no longer runs pieces
+    of the app's Linux question there as commands."
