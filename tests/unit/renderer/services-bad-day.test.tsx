@@ -263,6 +263,16 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     expect(block(c, 'time').closest('.svc-use')!.hasAttribute('data-reading')).toBe(false)
   })
 
+  it('opened again with its link up, nothing kept stands in: no figure until the read answers', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    api.machineUsage.mockImplementation(() => new Promise<MachineUsage>(() => {}))
+    const c = await render(v)
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '', '']])
+    expect(text(block(c, 'time'))).toBe('')
+  })
+
   it('what was kept of a machine goes when the machine is removed', async () => {
     mockApi()
     await render(v)

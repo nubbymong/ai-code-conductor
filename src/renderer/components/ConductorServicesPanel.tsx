@@ -312,6 +312,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // What was last read of each machine is kept beside the cards: one that is away (machineAway) shows it, also after the
   // page was shut.
   const lastKnown = useLatestHelperCards((s) => s.last)
+  // The cards a kept read has stood on while this page was up: it goes on standing until a read since their link's
+  // return answers, as a drawn read does.
+  const stood = useRef(new Set<string>())
   const readCard = useCallback(async (c: CardAsk): Promise<CardRead> => {
     const api = window.electronAPI.serviceHealth
     const [app, machine] = await Promise.all([
@@ -389,7 +392,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     // With no link, what is drawn is what was kept of a machine that is away (the last read that had a figure, never one
     // that failed since); one here again with nothing there shows none of it.
     const away = !card.running && machineAway(card, { status, sessions, machines })
-    const last = away ? lastKnown.get(card.key) : undefined
+    if (away && lastKnown.get(card.key)?.read) stood.current.add(card.key)
+    const last = away || (card.running && stood.current.has(card.key)) ? lastKnown.get(card.key) : undefined
     const drawn = card.running ? data?.machine : undefined
     // Another machine with a kept read has nothing to wait for; this computer still reads the app's own.
     const reading = data === null && !(card.remote && last?.read) && (!answered || (read ? read.pending : !card.remote || card.running))
@@ -404,7 +408,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         at: times.length > 0 ? Math.min(...times) : null,
         reading,
         app: data?.app ?? null,
-        report: card.report ?? figuresOf(last?.report, Math.max(helpers?.capturedAt ?? 0, last?.reportAt ?? 0)),
+        report: card.report ?? figuresOf(away ? last?.report : undefined, Math.max(helpers?.capturedAt ?? 0, last?.reportAt ?? 0)),
         groups: [...(card.remote ? [] : appUsageGroups(data?.app ?? null)), ...machineUsageGroups(machine, named.nameOf, named.missing, named.known)],
       },
     }
