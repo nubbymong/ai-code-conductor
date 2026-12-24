@@ -522,13 +522,12 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   holder. It is ended after 60 seconds, with the session and with the holder,
   with what it started. For a tab with a post-connect command the line is built
   as for a tab without one, so the command never runs again and neither it nor
-  its variables are in the line or its environment. The program renews its own
-  copy with its own sign-in, as any session does; the app never sees that
-  sign-in. A hostile machine can send any `reading.done`: it decides nothing
-  but that the copy is read again, and the copy is checked as above. Not read
-  on a real machine: a run at the very moment a working session renews the same
-  sign-in; hence one run at a time for a machine and sign-in folder, none in a
-  session's first 30 seconds and none while it says it is signed out.
+  its variables are in the line or its environment. The machine's own
+  program does the asking; the app never sees its sign-in. A hostile machine
+  can send any `reading.done`: it decides nothing but that the copy is read
+  again, and the copy is checked as above. One run at a time for a machine and
+  sign-in folder, none in a session's first 30 seconds and none while it says
+  it is signed out.
 - **The Codex session file** (from 2.1.3-beta.25; from helper 0.5.0 on
   Windows too, and every 15 seconds of a turn and once after it). The holder
   reads the one session file a hook event named, under the Codex home folder, with no link below

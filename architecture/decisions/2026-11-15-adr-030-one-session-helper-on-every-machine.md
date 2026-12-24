@@ -1607,11 +1607,11 @@ ended it.
 
 ## A machine renews its own saved limits (2.1.3-beta.43, PARI42 PR 9)
 
-The copy the limits read gives is written by the CLI itself, and nothing renewed
-it while a session sat idle or worked for hours without asking. The holder now
+The copy the limits read gives is written by the CLI itself, and nothing brought
+it up to date while a session sat idle or worked for hours without asking. The holder now
 runs one fixed line the app declares at the launch (capability `reading`): the
-session's own program and sign-in folder, run once with no terminal to renew its
-own copy. `machine-limits.ts` decides when, from one table of five clocks.
+session's own program and sign-in folder, run once with no terminal to bring its
+own copy up to date. `machine-limits.ts` decides when, from one table of five clocks.
 
 Read from a real CLI before this was built (24 December 2026, Claude Code
 2.1.278 and 2.1.332 on Linux): `-p "/usage" --output-format json
@@ -1623,9 +1623,9 @@ synced skills and plugins again, so the flag stands and a test holds it.
 `--bare` answers with no figure, as it does not use the claude.ai sign-in. A
 run within half a minute of the last one did not move the copy's time (the CLI
 answers from its own copy while that is young), so a run counts by the copy's
-age after it (under 15 minutes), never by its exit code. Not read: a run at the
-very moment a working session renews the same sign-in. The oldest version tried
-is 2.1.278, the package's own floor, and no second number is kept.
+age after it (under 15 minutes), never by its exit code. One run at a time for a
+machine and sign-in folder, none in a session's first 30 seconds and none while
+it is signed out. The oldest version tried is 2.1.278, the package's own floor, and no second number is kept.
 
 It runs in the launch's folder (the tab's own, or the home folder where a
 post-connect command ran first): with no setting source no project settings are

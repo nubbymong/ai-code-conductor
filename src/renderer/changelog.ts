@@ -67,6 +67,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The app\'s own record of the notes it sends to sessions, with their pictures, is now removed after 30 days.' },
       { type: 'improvement', description: 'The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.' },
       { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
+      { type: 'improvement', description: 'A Claude Code session on another machine keeps its usage figure up to date by itself: the Claude Code there asks for it, and the app never sees its sign-in. A session kept running from before this update does so after a Restart.' },
       { type: 'fix', description: 'Selected text in a terminal is much easier to see, in both themes.' },
       { type: 'fix', description: 'The Something went wrong page has minimize, maximize and close buttons on Windows and Linux, and closing from it asks about your running sessions as usual.' },
       { type: 'fix', description: 'The Update and restart question ticks exactly the sessions it will keep running.' },

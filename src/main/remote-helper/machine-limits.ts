@@ -31,7 +31,7 @@ export const LIMITS_READING_CLOCKS = {
   betweenRunsMs: 15 * 60_000,
   /** The wait after a run that did not renew the copy: the first, the second, and every one after. */
   afterFailureMs: [15 * 60_000, 30 * 60_000, 60 * 60_000],
-  /** No run in this long after a session's start: a starting CLI may be renewing its sign-in. */
+  /** No run in this long after a session's start: a CLI that is still starting is left to itself. */
   sessionSettleMs: 30_000,
   /** The most a run after a reset waits, drawn for each reset, so that two computers do not ask in the same second. */
   resetSpreadMs: 60_000,
