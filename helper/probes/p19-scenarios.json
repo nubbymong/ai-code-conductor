@@ -1,5 +1,5 @@
 {
-  "about": "Probe P19 (ADR-030): the scenario p19-record.cjs runs for each program, and the two replies p19-model-stand-in.cjs streams. Keys are typed as written; {prompt} and {shortPrompt} are the prompts below. A screen pattern is a regular expression over the 40 rows of the attached pane's text, joined by newlines. A mark with recordOnly is recorded to the mark and recordOnlyMs on, with no resize. A launch's runs caps how often it runs (never above --runs); a program's env is added to its run's environment. The two claude-sent programs record a sent message as Claude Code draws it (one of two paragraphs typed, one pasted, and the two errors the stand-in gives a message that says p19 error 429 or 529), with and without a screen reader. codexConfig lines go at the end of that launch's Codex config, with {work} as the run's working folder. A program with onlyWhenNamed runs only when --only names it; cli says which CLI it runs.",
+  "about": "Probe P19 (ADR-030): the scenario p19-record.cjs runs for each program, and the two replies p19-model-stand-in.cjs streams. Keys are typed as written; {prompt} and {shortPrompt} are the prompts below. A screen pattern is a regular expression over the 40 rows of the attached pane's text, joined by newlines. A mark with recordOnly is recorded to the mark and recordOnlyMs on, with no resize. A launch's runs caps how often it runs (never above --runs); a program's env is added to its run's environment. The claude-sent programs record a sent message as Claude Code draws it (one of two paragraphs typed, one pasted, and the two errors the stand-in gives a message that says p19 error 429 or 529), with and without a screen reader; the 429 has a launch of its own, because a message that got no answer goes again with the next one. claude-sent-sub records the same limit for a run signed in with a made-up subscription token, with every other address of the network closed to it. codexConfig lines go at the end of that launch's Codex config, with {work} as the run's working folder. A program with onlyWhenNamed runs only when --only names it; cli says which CLI it runs.",
   "size": { "cols": 120, "rows": 40 },
   "runs": 3,
   "cutBytes": 65536,
@@ -342,10 +342,19 @@
             { "do": "keys", "keys": "p19 error 529 say anything", "afterMs": 700 },
             { "do": "keys", "keys": "\r", "afterMs": 1000 },
             { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
-            { "do": "mark", "state": "sent-then-overload", "recordOnly": true },
-            { "do": "keys", "keys": "p19 error 429 say anything", "afterMs": 700 },
+            { "do": "mark", "state": "sent-then-overload", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "limit",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the recording shows what stands right under a wrapped message.", "afterMs": 700 },
             { "do": "keys", "keys": "\r", "afterMs": 1000 },
-            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "settle", "quietMs": 5000, "minBytes": 0, "timeoutMs": 45000 },
             { "do": "mark", "state": "sent-then-limit", "recordOnly": true }
           ]
         }
@@ -377,10 +386,42 @@
             { "do": "keys", "keys": "p19 error 529 say anything", "afterMs": 700 },
             { "do": "keys", "keys": "\r", "afterMs": 1000 },
             { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
-            { "do": "mark", "state": "sent-then-overload", "recordOnly": true },
-            { "do": "keys", "keys": "p19 error 429 say anything", "afterMs": 700 },
+            { "do": "mark", "state": "sent-then-overload", "recordOnly": true }
+          ]
+        },
+        {
+          "id": "limit",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the recording shows what stands right under a wrapped message.", "afterMs": 700 },
             { "do": "keys", "keys": "\r", "afterMs": 1000 },
-            { "do": "settle", "quietMs": 3000, "minBytes": 0, "timeoutMs": 30000 },
+            { "do": "settle", "quietMs": 5000, "minBytes": 0, "timeoutMs": 45000 },
+            { "do": "mark", "state": "sent-then-limit", "recordOnly": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claude-sent-sub",
+      "cli": "claude",
+      "name": "Claude Code, a limit on a subscription",
+      "verdict": false,
+      "env": { "CLAUDE_CODE_MAX_RETRIES": "0", "CLAUDE_CODE_OAUTH_TOKEN": "p19-probe-made-up-token-not-a-real-one", "HTTPS_PROXY": "http://127.0.0.1:9", "NO_PROXY": "127.0.0.1,localhost" },
+      "exitKeys": ["\u0003", "\u0003"],
+      "launches": [
+        {
+          "id": "limit",
+          "seed": "claude",
+          "runs": 1,
+          "steps": [
+            { "do": "settle", "quietMs": 3000, "minBytes": 1, "timeoutMs": 45000 },
+            { "do": "mark", "state": "ready", "recordOnly": true },
+            { "do": "keys", "keys": "p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the recording shows what stands right under a wrapped message.", "afterMs": 700 },
+            { "do": "keys", "keys": "\r", "afterMs": 1000 },
+            { "do": "settle", "quietMs": 5000, "minBytes": 0, "timeoutMs": 45000 },
             { "do": "mark", "state": "sent-then-limit", "recordOnly": true }
           ]
         }

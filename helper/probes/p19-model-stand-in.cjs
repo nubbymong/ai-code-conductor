@@ -148,13 +148,22 @@ const srv = http.createServer((req, res) => {
     if (req.method === 'POST' && path === '/v1/messages') {
       // A turn whose newest message says `p19 error 429` or `p19 error 529`
       // is refused with that status, so the recording shows how the CLI draws
-      // an error right under a sent message.
+      // an error right under a sent message. Claude Code carries a message that
+      // got no answer into its next request, so the scenario asks for the 429
+      // in a launch that types nothing else. A 429 to a request signed in with
+      // a token (no API key) also says a subscription's limit was reached, in
+      // the response headers Claude Code reads it from.
       const newest = JSON.stringify(Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null);
       const refused = tools > 0 ? /p19 error (429|529)/.exec(newest) : null;
       if (refused) {
         const status = Number(refused[1]);
+        const signedIn = /^Bearer /i.test(req.headers.authorization || '') && !req.headers['x-api-key'];
+        const resets = String(Math.floor(Date.now() / 1000) + 3600);
+        const limit = status === 429 && signedIn
+          ? { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': resets, 'anthropic-ratelimit-unified-representative-claim': 'five_hour' }
+          : {};
         emit({ ...info, reply: 'error', of: 0 });
-        res.writeHead(status, { 'content-type': 'application/json', 'request-id': `req_p19_${id}` });
+        res.writeHead(status, { 'content-type': 'application/json', 'request-id': `req_p19_${id}`, ...limit });
         res.end(JSON.stringify({ type: 'error', error: status === 429
           ? { type: 'rate_limit_error', message: "You've hit your limit \u00b7 resets 3pm (p19)" }
           : { type: 'overloaded_error', message: 'Overloaded (p19)' } }));
