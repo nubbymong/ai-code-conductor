@@ -83,6 +83,21 @@ describe('a session\'s terminal output is sent to the window in one place', () =
     expect(offenders, `send a session's output through emitSessionOutput (${THE_PIPELINE}), never on the channel itself:\n${offenders.join('\n')}`).toEqual([])
   })
 
+  // 2.1.3-beta.43 (held output): a terminal nobody sees has up to a quarter second of its output held in the pipeline, so
+  // what the window orders against that output leaves through sendAfterOutput, which sends what is held first.
+  it('no file sends a word the window orders against the output but through sendAfterOutput', () => {
+    const ordered = /pty:exit:|ptyReplayAtHolderSizeChannel|PTY_HELD_TERMINAL_LOST|PTY_HELD_LINK|PTY_LINK_RETRY|ptyUsualPathNoteChannel|ptyPlanModeNoteChannel|SSH_FLOW_STATE/
+    const offenders: string[] = []
+    for (const f of files) {
+      const name = repoPath(f)
+      if (name === THE_PIPELINE) continue
+      readFileSync(f, 'utf8').split(/\r?\n/).forEach((line, i) => {
+        if (/webContents\.send\(|\bsender\.send\(/.test(line) && ordered.test(line)) offenders.push(`${name}:${i + 1}`)
+      })
+    }
+    expect(offenders, `send these through sendAfterOutput (${THE_PIPELINE}):\n${offenders.join('\n')}`).toEqual([])
+  })
+
   it('the pipeline sends the channel exactly once, through the shared helper', () => {
     const text = readFileSync(join(ROOT, THE_PIPELINE), 'utf8')
     expect(channelNamings(text)).toHaveLength(1)
