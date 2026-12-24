@@ -60,6 +60,10 @@ describe('totalsFromEntries', () => {
     const t = totalsFromEntries([entry({ canvasId: 'a', isActiveForThisSession: true, openReviewCount: 4 })])
     expect(t).toMatchObject({ canvases: 1, openReviews: 4, onActive: 4 })
   })
+  it('has no rule of its own for a signed-off canvas: main leaves it out of the answer', () => {
+    const t = totalsFromEntries([entry({ canvasId: 'a', ownedByThisSession: true, completed: { by: 'user', at: '2026-08-21T00:00:00Z' } })])
+    expect(t.canvases).toBe(1)
+  })
   it('empty listing -> loaded, all zeros', () => {
     expect(totalsFromEntries([])).toEqual({ loaded: true, canvases: 0, openReviews: 0, withOpenReviews: 0, unknown: 0, onActive: 0, queue: 0, queueOnActive: 0, queueRows: [], resumables: 0, resumableRows: [] })
   })
