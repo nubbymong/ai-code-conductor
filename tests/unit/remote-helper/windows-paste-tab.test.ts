@@ -238,10 +238,9 @@ describe('a Claude Code tab on a Windows machine takes pictures through the one 
     expect(holder.pictures).toEqual([])
     expect(holder.requests.filter((m) => m.t === 'file.put' || m.t === 'file.done')).toEqual([])
     expect(typed).toEqual([])
-    // Lane MACP43: the code is set where the reason is picked, never read from the sentence: other words for it change nothing.
-    const { driver } = pty as unknown as { driver: { pictureWhy: string } }
-    driver.pictureWhy = 'other words for the same reason'
-    expect(remoteTabPaste(id)!.oldHolder).toBe(true)
+    // Lane MACP43: what the driver keeps of the reason is its code, set where it is picked; the sentence is written from it.
+    expect((pty as unknown as { driver: { pictureWhy: string } }).driver.pictureWhy).toBe('old-holder')
+    expect(tab.oldHolder).toBe(true)
     expect(logs.filter((l) => l.includes('offers no way to paste a picture'))).toHaveLength(1)
     expect(logs.join('\n')).not.toMatch(/does not offer clipboard/)
     pty.kill()

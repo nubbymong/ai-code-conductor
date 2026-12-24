@@ -2327,11 +2327,10 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Lane MACP41 (stage 6): the tab's launch reads the clipboard itself (Codex) and its holder does not offer `picture`
    *  (a Linux holder kept from before): its socket serves a PNG only, so the paste route sends no JPEG there. */
   pngOnly = false
-  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland` (a holder kept from before
-   *  the update), in the paste hint's words; undefined otherwise. By capability alone, never by system. */
-  pictureWhy: string | undefined
-  /** That reason is a holder kept from before the update: the toast's row `old-holder`. */
-  oldHolder = false
+  /** Why that holder serves this tab with none of `picture`, `clipboard` and `wayland`: it was kept from before the
+   *  update (`old-holder`, the toast's row of that name), or the launch could not ask for the reader (`no-ask`);
+   *  undefined otherwise. By capability alone, never by system. */
+  pictureWhy: 'old-holder' | 'no-ask' | undefined
   /** The start prepare() made, for HelperPty's hold to take (once). */
   private prepared: { record: HolderRecord } | { error: Error } | undefined
   /** This tab's holder runs until it is ended, its own or one it attached to. */
@@ -2894,7 +2893,6 @@ export class RemoteDriver implements HelperPtyDriver {
       this.pictureReady = false
       this.pngOnly = false
       this.pictureWhy = undefined
-      this.oldHolder = false
       return
     }
     const clipboard = conn.hello.caps.includes(CLIPBOARD_CAP)
@@ -2906,8 +2904,7 @@ export class RemoteDriver implements HelperPtyDriver {
     // A launch that could not ask for the reader (its environment names a variable the holder sets) starts, with no picture.
     const noAsk = conn.picture && plan.first.pictures === 'clipboard' && namesHolderVariable('clipboard', plan.spec.env)
     if (noAsk) this.pictureReady = false
-    this.pictureWhy = this.pictureReady ? undefined : noAsk ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER
-    this.oldHolder = !this.pictureReady && !noAsk
+    this.pictureWhy = this.pictureReady ? undefined : noAsk ? 'no-ask' : 'old-holder'
     if (this.pictureWhy !== undefined && !said) this.o.log(`[remote-helper] ${this.o.appPtyId}: its holder on ${this.o.machine.host} offers no way to paste a picture; image paste in this tab is not available`)
   }
 
@@ -4146,13 +4143,13 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  before, made for it, which serves a PNG only; no JPEG is sent there. */
   get pasteByPngOnly(): boolean { return this.driver.pngOnly }
   /** The holder is from before the update and takes no picture: a new start of the tab gives it one. */
-  get pasteOldHolder(): boolean { return this.driver.oldHolder }
+  get pasteOldHolder(): boolean { return this.driver.pictureWhy === 'old-holder' }
   /** Why image paste is not available in this tab (the paste hint's line), when its holder takes no picture; undefined
    *  otherwise. */
   get pasteNotAvailable(): string | undefined {
     // Lane MACP41: by what the holder offers (an old one: start the tab again), never by the system it runs on.
     const why = this.driver.pictureReady ? undefined : this.driver.pictureWhy
-    return why === undefined ? undefined : `Image paste is not available in this tab: ${why}.`
+    return why === undefined ? undefined : `Image paste is not available in this tab: ${why === 'no-ask' ? PICTURE_NO_ASK : PICTURE_OLD_HOLDER}.`
   }
   /** 2.1.3-beta.21 (ADR-032 row 14): the key for the CLI's image paste this
    *  start's launch gave, from the host's own keybindings file; undefined
