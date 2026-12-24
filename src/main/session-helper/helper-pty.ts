@@ -282,14 +282,15 @@ export interface HelperPtyOptions {
  * The words a tab is told when the session helper could not hold it and it
  * starts the usual way (2.1.3-beta.19 fix round: a new Codex session after an
  * update said so only in the log). The reason is the log's, up to its first
- * bracket or colon (after either come paths and error text), without a full
+ * bracket, colon or semicolon (after them come paths, error text and what was
+ * waited for), without a full
  * stop of its own: a reason that is the helper's own sentence (its set-up
  * failed while the tab waited) would otherwise end in two. It is named only
  * when it is plain words (letters, spaces, commas, apostrophes; four words or
  * more); anything else is left to the log (2.1.3-beta.19 fix round 5).
  */
 export function notHeldSentence(why: string): string {
-  const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: /)[0], 160).trim().replace(/[\s.]+$/, '')
+  const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: |; /)[0], 160).trim().replace(/[\s.]+$/, '')
   const reason = /^[A-Za-z][A-Za-z ,']*$/.test(head) && head.split(/\s+/).length >= 4 ? head : ''
   return `${NOT_HELD_LEAD}${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.`
 }
