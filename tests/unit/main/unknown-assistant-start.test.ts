@@ -63,6 +63,13 @@ describe('a start that names an assistant this version does not have', () => {
     expect(h.asked).toEqual([])
   })
 
+  it('a Terminal only entry that names it starts as a terminal, with nothing of that assistant', async () => {
+    await spawn({}, SID, { cwd: 'C:/work', provider: 'futureai', shellOnly: true, providerAccountId: 'acct-0123456789abcdef', profileId: 'profile-x' })
+    expect(h.spawned).toHaveLength(1)
+    expect(JSON.stringify(h.spawned)).not.toContain('futureai')
+    expect(JSON.stringify(h.spawned)).not.toContain('acct-0123456789abcdef')
+  })
+
   it('cleans and cuts an id that is not plain text before it shows it', async () => {
     const id = 'x\u202e' + 'y'.repeat(200)
     await expect(Promise.resolve().then(() => spawn({}, SID, { cwd: 'C:/work', provider: id }))).rejects.toThrow(/^This version of the app does not have x y{58}\. /)

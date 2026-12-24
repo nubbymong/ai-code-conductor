@@ -13,6 +13,7 @@ import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
 import { configSaves } from './config-saves'
+import { unknownAssistantOf } from '../shared/providers/ids'
 
 // All config file names
 const CONFIG_FILES = {
@@ -762,6 +763,8 @@ const CLAUDE_FIELDS = ['model', 'effortLevel', 'legacyVersion', 'disableAutoMemo
  */
 export function migrateConfigToProviderShape(cfg: any): any {
   const out = { ...cfg }
+  // An assistant this version does not have: its entry is left as it was read.
+  if (unknownAssistantOf(out.provider)) return out
   if (!out.provider) out.provider = 'claude'
   if (out.provider === 'claude') {
     const claudeOptions = { ...(out.claudeOptions ?? {}) }
@@ -807,7 +810,7 @@ function migrateConfigsToProviderShape(data: Record<string, unknown>): void {
     if (!c || typeof c !== 'object') { migrated.push(c); continue }
     const out = migrateConfigToProviderShape(c)
     // Dirty if provider was absent OR any legacy top-level field was present
-    if (!c.provider || CLAUDE_FIELDS.some(f => f in c)) dirty = true
+    if (!unknownAssistantOf(c.provider) && (!c.provider || CLAUDE_FIELDS.some(f => f in c))) dirty = true
     migrated.push(out)
   }
   if (dirty) {
@@ -848,7 +851,7 @@ function stripLegacySshFields(data: Record<string, unknown>): void {
     for (const c of configs) {
       // Same reason as migrateConfigsToProviderShape: `null.sshConfig` threw
       // out of config:loadAll and cost the user their commands and settings.
-      if (!c || typeof c !== 'object') continue
+      if (!c || typeof c !== 'object' || unknownAssistantOf(c.provider)) continue
       if (cleanSshConfig(c.sshConfig as Record<string, unknown> | undefined)) dirty = true
     }
     if (dirty) { writeConfig('configs', configs); cleaned.push('configs') }
@@ -859,7 +862,7 @@ function stripLegacySshFields(data: Record<string, unknown>): void {
   if (sessionState && Array.isArray(sessionState.sessions)) {
     let dirty = false
     for (const s of sessionState.sessions) {
-      if (!s || typeof s !== 'object') continue
+      if (!s || typeof s !== 'object' || unknownAssistantOf(s.provider)) continue
       if (cleanSshConfig(s.sshConfig as Record<string, unknown> | undefined)) dirty = true
     }
     if (dirty) { writeConfig('sessionState', sessionState); cleaned.push('sessionState') }

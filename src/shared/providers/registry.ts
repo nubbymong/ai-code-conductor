@@ -13,7 +13,7 @@
 // controlled reference ("managed:<realmId>", "external-default", a legacy id)
 // that only the owning provider package resolves, in the main process.
 import type { ProviderId } from '../types'
-import { isOpaqueId, isProviderId } from './ids'
+import { isOpaqueId, isProviderId, unknownAssistantName, unknownAssistantOf } from './ids'
 import type { OpaqueIdKind } from './ids'
 import { IDENTITY_COLOR_KEYS } from '../identity-colors'
 import { stripSpoofableText } from '../safe-text'
@@ -126,6 +126,31 @@ export interface ProviderRegistryDoc {
   legacyLinks: LegacyLink[]
   conflicts: IdentityConflict[]
   migrations: ProviderMigrationMarker[]
+  /** Records of an assistant this version does not have, as they were read (2.1.3-beta.43): nothing here reads or checks them, and a write
+   *  puts them back (registryFileOf). Absent when there are none. */
+  aside?: RegistryAside
+}
+
+/** The lists whose records name an assistant. */
+const ASIDE_LISTS = ['accounts', 'realms', 'journals', 'legacyLinks', 'conflicts', 'migrations'] as const
+export type RegistryAside = Readonly<Partial<Record<typeof ASIDE_LISTS[number], ReadonlyArray<Readonly<Record<string, unknown>>>>>>
+
+/** What is written to the file: the document, the records set aside back in their lists. */
+export function registryFileOf(doc: ProviderRegistryDoc): unknown {
+  const { aside, ...file } = doc
+  if (!aside) return file
+  const out: Record<string, unknown> = { ...file }
+  for (const key of ASIDE_LISTS) if (aside[key]) out[key] = [...file[key], ...aside[key]!]
+  return out
+}
+
+/** The accounts set aside, by the name their person gave them (or the one the provider did), for the Accounts page. */
+export function asideAccountsOf(doc: ProviderRegistryDoc): Array<{ name: string; assistant: string }> {
+  return (doc.aside?.accounts ?? []).map((a) => {
+    const person = doc.identities.find((i) => i.id === a.identityId)?.friendlyName
+    const label = typeof a.providerLabel === 'string' ? a.providerLabel : ''
+    return { name: stripSpoofableText(person || label || 'Account', 80), assistant: unknownAssistantName(String(a.providerId)) }
+  })
 }
 
 export type RegistryErrorCode =
@@ -1576,6 +1601,7 @@ export function parseRegistryDoc(raw: unknown): RegistryParseResult {
   if (v !== REGISTRY_SCHEMA_VERSION && !UPGRADABLE_SCHEMA_VERSIONS.includes(v)) return { ok: false, reason: 'invalid', problems: [`unknown schema ${v}`] }
   const problems: string[] = []
   const src: Record<string, unknown> = raw
+  const aside: Record<string, Array<Record<string, unknown>>> = {}
   function list<T>(key: string, parse: (o: unknown) => Parsed<T>): T[] {
     // Every list is required: a missing or misspelled key would otherwise read
     // as "no records", and the next write would persist that loss.
@@ -1583,6 +1609,11 @@ export function parseRegistryDoc(raw: unknown): RegistryParseResult {
     if (!Array.isArray(arr)) { problems.push(`${key} is not a list`); return [] }
     const out: T[] = []
     for (const item of arr) {
+      // A record that names an assistant this version does not have is set aside as read, never failing the file.
+      if ((ASIDE_LISTS as readonly string[]).includes(key) && isObj(item) && typeof item.providerId === 'string' && unknownAssistantOf(item.providerId) !== undefined) {
+        ;(aside[key] ??= []).push(item)
+        continue
+      }
       const p = parse(item)
       if (p.ok) out.push(p.value)
       else problems.push(p.problem)
@@ -1601,6 +1632,7 @@ export function parseRegistryDoc(raw: unknown): RegistryParseResult {
     // Required from schema 2, like every other list; schema 1 predates it.
     migrations: v === 1 ? [] : list('migrations', parseMigration),
   }
+  if (Object.keys(aside).length > 0) doc.aside = aside
   if (problems.length) return { ok: false, reason: 'invalid', problems }
   const broken = checkRegistryInvariants(doc)
   if (broken.length) return { ok: false, reason: 'invalid', problems: broken }

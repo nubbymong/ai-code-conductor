@@ -13,8 +13,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 import { migrateConfigToProviderShape, loadAllConfig } from '../../../src/main/config-manager'
 import { AccountRegistryStore } from '../../../src/main/providers/core/account-registry-store'
 import {
-  emptyRegistry, createIdentity, beginAccountSetup, commitAccountSetup, parseRegistryDoc, updateIdentity,
-} from '../../../src/shared/providers'
+  emptyRegistry, createIdentity, beginAccountSetup, commitAccountSetup, parseRegistryDoc, updateIdentity, asideAccountsOf } from '../../../src/shared/providers'
 import type { ProviderRegistryDoc, RegistryResult } from '../../../src/shared/providers'
 import { initConfigAccounts, _resetConfigAccountsForTest, configAccountEntries, noteConfigLaunch, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from '../../../src/main/config-accounts'
 import { initSessionAccounts, _resetSessionAccountsForTest, noteSavedSessions, sessionAccountEntries, SESSION_ACCOUNTS_FILE } from '../../../src/main/session-accounts'
@@ -78,7 +77,7 @@ function addCodex(doc: ProviderRegistryDoc, n: number): ProviderRegistryDoc {
 /** One known account plus the records a newer version would write for its own assistant, on the same schema. */
 function fileWithFutureRecords(): Record<string, unknown> {
   const doc = clone(addCodex(emptyRegistry(), 1)) as unknown as Record<string, unknown[]> & { schemaVersion: number }
-  doc.identities.push({ id: `idn-${hex(2)}`, friendlyName: 'Workshop', colourKey: 'blue', createdAt: 2, updatedAt: 2 })
+  doc.identities.push({ id: `idn-${hex(2)}`, friendlyName: 'Workshop', colourKey: 'pink', createdAt: 2, updatedAt: 2 })
   doc.accounts.push({ id: `acct-${hex(2)}`, identityId: `idn-${hex(2)}`, providerId: FUTURE, authRealmId: `realm-${hex(2)}`, lifecycle: 'active', isProviderDefault: true, futureField: { plan: 'x' } })
   doc.realms.push({ id: `realm-${hex(2)}`, providerId: FUTURE, ownerProviderAccountId: `acct-${hex(2)}`, kind: 'future-home', ownership: 'conductor-managed', lifecycle: 'live', pathRef: `managed:realm-${hex(2)}` })
   doc.migrations.push({ providerId: FUTURE, step: 'future-step', outcome: 'done', at: 3 })
@@ -108,6 +107,11 @@ describe('the account registry with a record of an assistant this version does n
       expect(mine(after[key])).toEqual(mine(before[key]))
     }
     expect(after.identities.find((i) => i.id === `idn-${hex(2)}`)).toEqual(before.identities.find((i) => i.id === `idn-${hex(2)}`))
+  })
+
+  it('its account is named for the Accounts page, cleaned, with nothing else of it', () => {
+    const parsed = parseRegistryDoc(fileWithFutureRecords())
+    expect(parsed.ok && asideAccountsOf(parsed.doc)).toEqual([{ name: 'Workshop', assistant: FUTURE }])
   })
 
   it('still fails a file whose own known records are broken (guard)', () => {
