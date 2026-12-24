@@ -64,6 +64,18 @@ instance of it. You can run many sessions from the same config.
   type `/resume` there), and a Terminal only one stays closed. **Don't open**
   opens none; nothing is ended or deleted. After an update where you chose
   **Keep running**, they come back with nothing asked.
+- **Long tabs** (from 2.1.3-beta.43). A terminal keeps its newest 1,000 lines on
+  screen, and scrolling to the top draws the earlier ones from a copy kept in
+  memory only. A tab you leave gives back the graphics memory its terminal used
+  straight away, and a tab you are not looking at takes the window's new width
+  by itself.
+- **Read when you open it** (from 2.1.3-beta.43). The Agent Canvas, its drawing
+  library and the browser pane load the first time you open them, and saved
+  drawings are read then too.
+- **In the background** (from 2.1.3-beta.43), the app tells the window about
+  Services only when something shown there changes, reads each account's
+  identity file once for each change however many sessions use it, and on
+  Windows asks the registry for each of its keys once at start.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
   (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
