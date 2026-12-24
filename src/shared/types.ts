@@ -368,7 +368,7 @@ export interface DetachedRemote {
   /** With mux 'helper': the device id of the machine whose helper keeps it. */
   did?: string
   /** 2.1.3-beta.43: on a card of a tab whose assistant this version does not have, the id the tab named. Such a card is offered under its
-   *  own config only, never by its destination alone (another config there may be another assistant's). */
+   *  own config only, while that config names the same one; never by its destination alone (another config there may be another assistant's). */
   assistant?: string
   /** Remote Claude account (oauthAccount.emailAddress), when known. Descriptor. */
   accountEmail?: string

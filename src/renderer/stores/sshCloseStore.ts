@@ -138,7 +138,7 @@ export function keepCardForUnavailable(session: Session | undefined): void {
   if (!session || unavailableAssistantOf(session) === undefined || !keptOnMachine(session)) return
   const entry = buildDetachedRemote(session, Date.now())
   if (!entry) return
-  useDetachedRemotesStore.getState().add({ ...entry, assistant: session.provider })
+  useDetachedRemotesStore.getState().add(entry)
   void persistSessionState()
 }
 
