@@ -389,10 +389,11 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null; unanswered: number } => {
     const read = reads.get(card.key)
     const data = read?.data ?? null
-    // With no link, a machine that is away shows what was kept of it; one here again with nothing there shows none of it.
+    // With no link, what is drawn is what was kept of a machine that is away (the last read that had a figure, never one
+    // that failed since); one here again with nothing there shows none of it.
     const away = !card.running && machineAway(card, { status, sessions, machines })
     const last = away ? lastKnown.get(card.key) : undefined
-    const drawn = card.running || away ? data?.machine : undefined
+    const drawn = card.running ? data?.machine : undefined
     // Another machine with a kept read has nothing to wait for; this computer still reads the app's own.
     const reading = data === null && !(card.remote && last?.read) && (!answered || (read ? read.pending : !card.remote || card.running))
     // Never read and nothing to wait for (no link): every figure is a dash, its sessions still named.
