@@ -381,6 +381,40 @@ fn a_run_is_ended_when_the_session_ends() {
     gone("what it started", pid(&text, "child"));
 }
 
+/// A run that does not go at the hangup: the session's own program is told to end without waiting for it, so the two ends run side
+/// by side and the run holds the session's end for no longer than its own time to go (macOS and Linux; a Windows job is ended at
+/// once, with no hangup to ignore).
+#[cfg(unix)]
+#[test]
+fn a_run_that_ignores_the_hangup_does_not_hold_the_sessions_end() {
+    let _serial = one_at_a_time();
+    let store = Folder::new("store-deaf");
+    let work = Folder::new("work-deaf");
+    let held = Held(hold(&store, "reading-deaf-01", None));
+    let mut app = App::connect(&held.0, &APP_CAPS);
+    let (record, gate) = (work.file("run.txt"), work.file("gate"));
+    fs::write(&gate, b"").expect("the gate");
+    // `sh` sets the hangup to ignored, and an ignored signal stays ignored across the `exec`.
+    let argv = ["/bin/sh", "-c", "trap '' HUP; exec \"$0\" \"$@\"", FAKE, "--record", record.as_str(), "--while", gate.as_str()];
+    let deaf = Value::obj(vec![("argv", Value::strs(&argv)), ("env", env_with(&[]))]);
+    let r = app.call("term.launch", launch_fields(&work, Some(deaf)));
+    assert_eq!(t_of(&r), "term.launched", "{}", r.to_json());
+    let session = r.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()).expect("the session's program");
+    let _ = app.run();
+    let run = pid(&recorded(&record), "pid");
+    let began = Instant::now();
+    let id = app.id();
+    app.client.send(msg("term.end", id, vec![])).expect("send term.end");
+    // The order: the session's program is gone while the run still has its time after the hangup.
+    gone("the session's program", session);
+    assert!(pids::alive(run), "the run was waited for before the session's program was told to end");
+    let ended = app.answer(id);
+    assert_eq!(t_of(&ended), "term.ended", "{}", ended.to_json());
+    // The time: wide enough for a slow runner; the run has 2 s after the hangup and is then killed.
+    assert!(began.elapsed() < Duration::from_secs(20), "the end was held: {:?}", began.elapsed());
+    gone("the run", run);
+}
+
 #[test]
 fn a_run_is_ended_once_the_sessions_program_has_exited_and_none_starts_after() {
     let _serial = one_at_a_time();
