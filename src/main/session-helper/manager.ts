@@ -152,7 +152,7 @@ import { bundledConptyFailed } from '../bundled-conpty'
 import { spawnEndingConsoleHost } from '../console-host-end'
 import { watchPtyStart, type PtyStartAbout } from '../pty-start-failure'
 import { processGone } from '../process-alive'
-import { HolderConnection, type ConnectionOptions } from './connection'
+import { HolderConnection, HolderError, type ConnectionOptions } from './connection'
 import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay } from './helper-pty'
 import {
   APP_CAP,
@@ -182,7 +182,7 @@ import {
 import { toolsChangedOn, wireToolStreams, type HelperToolLink } from './tool-links'
 import { noInboxWhy, type InboxHolderPort, type NoReplyWhy } from '../canvas/decision-inbox'
 import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks-writer'
-import { isClaudeVersion } from '../hooks/helper-hook-commands'
+import { isClaudeVersion, type HelperToolPost } from '../hooks/helper-hook-commands'
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick, KeptRunStart } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
@@ -475,7 +475,7 @@ export const HOOK_FEED_SUMMARY_EVERY_MS = 3_600_000
  *  dropped on its own side while the tab's hook route was off, the holder's
  *  `lost`, and the rest. The largest `spent` and `held` and the `refused`
  *  count are judged at most once a minute, and logged only when something was
- *  refused at the holder's door or a `spent` or `held` reached
+ *  refused at the holder's door (its pipe's or its port's) or a `spent` or `held` reached
  *  HOOK_FEED_NOTABLE_MS; besides, one summary of the hour at most once an hour
  *  (FRZ39: the line every minute was two thirds of one owner's app.log, 10,502
  *  of 15,364 lines in three days, and buried the rest). Nothing reads these lines. */
@@ -533,7 +533,7 @@ export class HookFeedLog {
     if (this.counted && t - this.lastAt >= this.everyMs) {
       // The minute ends: a line only when something was refused or a time reached the limit.
       if (this.refused > 0 || this.spentMax >= HOOK_FEED_NOTABLE_MS || this.heldMax >= HOOK_FEED_NOTABLE_MS) {
-        this.log(`[session-helper] ${this.label}: hook feed, largest spent ${this.spentMax} ms, largest held ${this.heldMax} ms, ${this.refused} refused at its holder's door`)
+        this.log(`[session-helper] ${this.label}: hook feed, largest spent ${this.spentMax} ms, largest held ${this.heldMax} ms, ${this.refused} refused by its holder, at its pipe's door or its port's`)
       }
       this.lastAt = t
       this.counted = false
@@ -542,7 +542,7 @@ export class HookFeedLog {
       this.refused = 0
     }
     if (this.hourFrom !== null && t - this.hourFrom >= this.summaryEveryMs) {
-      this.log(`[session-helper] ${this.label}: hook feed over the last hour, largest spent ${this.hourSpentMax} ms, largest held ${this.hourHeldMax} ms, ${this.hourRefused} refused at its holder's door`)
+      this.log(`[session-helper] ${this.label}: hook feed over the last hour, largest spent ${this.hourSpentMax} ms, largest held ${this.hourHeldMax} ms, ${this.hourRefused} refused by its holder, at its pipe's door or its port's`)
       this.hourFrom = null
       this.hourSpentMax = 0
       this.hourHeldMax = 0
@@ -557,6 +557,10 @@ interface HookRoute {
    *  port (`hold --hook-port`): a launch of a provider whose package can send
    *  its tool events by http, on this computer. */
   opensPort?: true
+  /** 2.1.3-beta.43, with opensPort: the one awaited step before the launch
+   *  (helper-pty.ts prepareHooks): the address of its holder's tool events
+   *  port, or why there is none. It never rejects and changes only the route. */
+  prepare?(conn: HolderConnection): Promise<void>
   /** Its hooks were switched to its holder (Claude Code: its settings file;
    *  Codex: its launch): its hook events go through its holder. */
   isOn(): boolean
@@ -761,6 +765,9 @@ const TRAY_LINE = 'AICC-TRAY '
 /** How much of the self-test's standard-error note goes in the log line. */
 const SELF_TEST_NOTE_CHARS = 200
 const ENDING_WAIT_MS = 5_000
+/** 2.1.3-beta.43: how long the reading of the settings a launch's CLI reads
+ *  may take before its tool events are left as commands. */
+const TOOL_POST_CHECK_MS = 2_000
 /** An agent session's earlier holder that did not end when asked is asked
  *  again this often, while the helper still lists it. */
 const AGENT_CLEAR_RETRY_MS = 2_000
@@ -2197,6 +2204,11 @@ export class SessionHelperManager implements MachinesSource {
     /** 2.1.3-beta.34: the file was switched for the launch on its way; the
      *  way back, when the writer gave one. */
     let switched: { back: (() => boolean) | null } | null = null
+    /** 2.1.3-beta.43 (ADR-061): the address of its holder's tool events port
+     *  for the launch on its way; null: its tool events are commands. */
+    let post: HelperToolPost | null = null
+    /** The version prepare read, for the switch that follows it. */
+    let version: string | null | undefined
     const route: HookRoute = {
       ...(kinds ? { kinds } : {}),
       isOn: () => on,
@@ -2216,7 +2228,7 @@ export class SessionHelperManager implements MachinesSource {
         }
         if (!deps.useHelperHooks) return
         let back: (() => boolean) | null = null
-        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh' }, (b) => { back = b }, this.claudeVersionFor(deps))
+        const r = deps.useHelperHooks(appId, { helperPath: exe, store: this.store, sid, launcher: this.os === 'windows' ? 'git-bash' : 'sh', ...(post ? { post } : {}) }, (b) => { back = b }, version !== undefined ? version : this.claudeVersionFor(deps))
         if (r !== 'switched') {
           stays(HOOKS_STAY_BECAUSE[r])
           // 2.1.3-beta.31: `unsafe-path` and `not-written` leave the file's
@@ -2243,6 +2255,7 @@ export class SessionHelperManager implements MachinesSource {
         on = true
         deps.began?.(appId)
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
+        if (post) this.deps.log(`[session-helper] ${appId}: its tool events go to its holder by http, with no process started for them`)
         // Its canvas decisions are attached once the attach that follows is
         // answered (attached, below), not here: the holder takes the inbox
         // frames from the connection attached to the terminal alone.
@@ -2286,7 +2299,26 @@ export class SessionHelperManager implements MachinesSource {
     }
     // 2.1.3-beta.43: a launch whose settings file is switched may send its tool
     // events by http; a take-over launches nothing and asks for nothing.
-    if (!deps.byLaunch && !takenOver && spec && deps.toolPostRefusal) route.opensPort = true
+    if (!deps.byLaunch && !takenOver && spec && deps.toolPostRefusal) {
+      const refusal = deps.toolPostRefusal.bind(deps)
+      const commands = (why: string): void => this.deps.log(`[session-helper] ${appId}: its tool events go by command, because ${why}`)
+      route.opensPort = true
+      route.prepare = async (conn) => {
+        post = null
+        version = undefined
+        // Nothing to decide for a launch whose hooks stay where they are: beforeLaunch says why.
+        if (!conn.hooks || !this.info?.exe || !deps.taking() || !deps.useHelperHooks) return
+        if (!conn.hookHttp) { commands('its holder does not offer the tool events port'); return }
+        try {
+          version = this.claudeVersionFor(deps)
+          const why = await within(refusal(appId, { cwd: spec.cwd, env: spec.env, version }), TOOL_POST_CHECK_MS, 'the settings it reads could not be read in time')
+          if (why !== null) { commands(why); return }
+          post = await conn.hookListen()
+        } catch (err) {
+          commands(`its holder did not open the port (${err instanceof HolderError ? err.code : 'io'})`)
+        }
+      }
+    }
     // A take-over launches nothing: its launch was switched by the run that made it.
     if (!deps.byLaunch || takenOver || !spec) return route
     /** The launch last asked for went with the hook mode's variables. */
@@ -2607,6 +2639,7 @@ export class SessionHelperManager implements MachinesSource {
     const launchRefused = each([hooks?.launchRefused, tools?.launchRefused])
     return {
       hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared, away, hooks?.opensPort),
+      ...(hooks?.prepare ? { prepareHooks: hooks.prepare } : {}),
       connect: (record) => this.connectFor(record, checkHash, hooks, tools, screen, title),
       ...(beforeLaunch ? { beforeLaunch } : {}),
       ...(launchRefused ? { launchRefused } : {}),
@@ -2650,6 +2683,8 @@ export class SessionHelperManager implements MachinesSource {
       checkEndpointFolder: this.deps.checkEndpointFolder,
       replyTimeoutMs: this.deps.replyTimeoutMs,
       ...(hooks ? { hooks: true, ...(hooks.kinds ? { hookKinds: hooks.kinds } : {}) } : {}),
+      // 2.1.3-beta.43: the connection that launches a session whose tool events may go by http asks for its holder's port.
+      ...(hooks?.prepare ? { hookHttp: true } : {}),
       ...(hooks?.inbox ? { inbox: true } : {}),
       ...(tools ? { mcp: true } : {}),
       ...(screen ? { screen: true } : {}),
@@ -4637,6 +4672,12 @@ function notStartedPty(text: string, opts: SpawnOptions): IPty {
     end()
   }, 0)
   return p as unknown as IPty
+}
+
+/** What `p` answers, or `late` when it takes over `ms`. A rejection stays one. */
+function within<T>(p: Promise<T>, ms: number, late: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([p, new Promise<T>((r) => { timer = setTimeout(r, ms, late) })]).finally(() => clearTimeout(timer))
 }
 
 /** Waits for `p`, or `ms`, whichever is first; never throws. */
