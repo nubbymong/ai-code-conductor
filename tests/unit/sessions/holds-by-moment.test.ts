@@ -619,7 +619,7 @@ function registerStandIns(): void {
 }
 
 const fakeManager = new Proxy({
-  routesPlain: () => true, routesAgents: () => true, holdsFor: () => false, endingFor: () => false,
+  holdsNew: () => true, holdsFor: () => false, endingFor: () => false,
   spawn: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
   spawnAgent: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
   kept: new Map<string, unknown>(),

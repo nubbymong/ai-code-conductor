@@ -68,7 +68,7 @@ const CLAUDE_TAB = 'abcdef0123456789abcdee52'
 const sid = heldAgentSessionId(TAB, 'codex')
 const CONV = '019dd000-0005-7000-8000-00000000005a'
 const ACCOUNT = 'acct-s5'
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 const SIZE = { cols: 120, rows: 30 }
 /** What a beta.18 holder offers: `status` with it says it takes a launch's hook kinds. */
 const CAPS_18 = ['core', 'local', 'hooks', 'mcp', 'status']
@@ -124,7 +124,7 @@ function makeManager(run: number): SessionHelperManager {
 }
 
 async function startedWith(m: SessionHelperManager): Promise<SessionHelperManager> {
-  await m.start(ON_AGENTS)
+  await m.start(ON)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
   return m

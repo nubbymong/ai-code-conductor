@@ -60,7 +60,7 @@ const ACCOUNT_A = 'profile-abcd1234-0a1b2c'
 const ACCOUNT_B = 'acct-8'
 const claudeSid = heldAgentSessionId(CLAUDE_TAB, 'claude')
 const otherSid = heldAgentSessionId(OTHER_TAB, OTHER)
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 const SIZE = { cols: 120, rows: 30 }
 const CLAUDE_ENTRY = { id: CLAUDE_TAB, label: 'Claude', workingDirectory: CWD, color: '#89b4fa', sessionType: 'local', provider: 'claude', profileId: ACCOUNT_A }
 const OTHER_ENTRY = { id: OTHER_TAB, label: 'Other', workingDirectory: CWD, color: '#a6e3a1', sessionType: 'local', provider: OTHER, providerAccountId: ACCOUNT_B }
@@ -105,7 +105,7 @@ function makeManager(o: { takeOver?: 'both' | 'claude'; waitMs?: number; platfor
   return m
 }
 
-async function startedWith(m: SessionHelperManager, o = ON_AGENTS): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o = ON): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
@@ -193,7 +193,7 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     const holdsBefore = helper.holds()
     logs.length = 0
     const m2 = makeManager()
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     setSessionHelper(m2)
     // Decided at once, before any tab can start.
     expect(logs.some(keptLine(claudeSid, 'claude', CLAUDE_TAB))).toBe(true)
@@ -354,21 +354,6 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect(takeKeptSession(OTHER_TAB, OTHER, SIZE, ACCOUNT_B)).not.toBeNull()
   })
 
-  it('the agent sessions\' setting off now: each is ended, its tab offered resumed, the reason logged', async () => {
-    const { hc, ho } = await crashedWithTwo()
-    logs.length = 0
-    const m2 = await startedWith(makeManager(), { atStartup: true, plain: true, agents: false })
-    expect(logs.some(endedLine(claudeSid, 'agent sessions do not go through the session helper now'))).toBe(true)
-    expect(logs.some(endedLine(otherSid, 'agent sessions do not go through the session helper now'))).toBe(true)
-    await until(() => hc.ended && ho.ended, 'both to end')
-    // Offered resumed: nothing says kept (the window's prompt offers each).
-    // Fix round 2 (recheck MINOR): ended by this start's own rule, each is
-    // said on screen as stopped with a reason of its own (notKept), never
-    // only in the log. Red before: nothing was answered for them.
-    const outcomes = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
-    expect([...outcomes]).toEqual([[CLAUDE_TAB, 'notKept'], [OTHER_TAB, 'notKept']])
-  })
-
   it('a provider with no take-over: its session is ended, its tab offered resumed, the reason logged', async () => {
     const { hc, ho } = await crashedWithTwo()
     logs.length = 0
@@ -455,16 +440,6 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect([...notice]).toEqual([[CLAUDE_TAB, 'kept']])
   })
 
-  it('right after an update, the agent sessions\' setting off now answers nothing at the notice, as before the crash answer (not notKept)', async () => {
-    await updatedWithTwo()
-    const m2 = await startedWith(makeManager(), { atStartup: true, plain: true, agents: false })
-    const updateEnded = (sid: string) => (l: string) => l.startsWith(`[session-helper] ${sid}: the last run's update kept this`) && l.endsWith('because agent sessions do not go through the session helper now')
-    expect(logs.some(updateEnded(claudeSid))).toBe(true)
-    expect(logs.some(updateEnded(otherSid))).toBe(true)
-    const notice = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
-    expect([...notice]).toEqual([])
-  })
-
   it('right after an update, a provider with no take-over answers nothing at the notice, and a holder that ended still reads stopped', async () => {
     await updatedWithTwo()
     const hc = helper.holders.get(claudeSid)!
@@ -479,7 +454,7 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     await crashedWithTwo()
     logs.length = 0
     const m2 = makeManager({ platform: 'linux' })
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     expect(logs.some(endedLine(claudeSid, 'it is not on Windows'))).toBe(true)
     expect(logs.some(endedLine(otherSid, 'it is not on Windows'))).toBe(true)
     expect([...await m2.handoverOutcomes([{ id: OTHER_TAB, terminal: false }], 50)]).toEqual([[OTHER_TAB, 'notKept']])

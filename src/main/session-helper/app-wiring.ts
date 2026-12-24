@@ -1,12 +1,12 @@
 /**
- * The session helper's place in the app: made once from the saved setting,
- * plugged into the Machines page (setMachinesSource), switched by Settings,
- * told which tabs are saved, and ended at a normal quit. index.ts calls these
+ * The session helper's place in the app: made once, at every start, plugged into
+ * the Machines page (setMachinesSource), told which tabs are saved, and ended
+ * at a normal quit. index.ts calls these
  * and nothing else of the helper; update-handlers.ts calls the two for an app
  * update on Windows, and the update dialog's kept tabs (sessionsKeptThroughUpdate).
  */
 import { app } from 'electron'
-import { migrateConfigToProviderShape, readConfig, readConfigChecked } from '../config-manager'
+import { migrateConfigToProviderShape } from '../config-manager'
 import { logInfo } from '../debug-logger'
 import { setMachinesSource } from '../ipc/machines-handlers'
 import { peekSessionState } from '../session-state'
@@ -24,94 +24,12 @@ import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
 import { noteSavedCards } from '../remote-helper/cards-note'
 import { killedEndsWait } from '../sessions/process-gone'
-import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
-
-/** The settings (Settings, General, Terminal). The plain terminals' is off
- *  unless saved as true; the agent sessions' is on (2.1.3-beta.38) unless an
- *  off is saved past the one-time move (agentSessionsThroughHelperIn). */
-export const PLAIN_TERMINALS_SETTING = 'plainTerminalsThroughHelper'
-/** 2.1.3-beta.7: local agent sessions (each provider's CLI in a tab) too. */
-export const AGENT_SESSIONS_SETTING = 'agentSessionsThroughHelper'
-/** 2.1.3-beta.38: the one-time move of a saved off to the new default's on
- *  has run (the renderer's settingsStore.ts migrateAgentHelperDefaultOn sets
- *  it, with the same name). */
-export const AGENT_DEFAULT_ON_GUARD = 'agentHelperDefaultOnMigrated'
-
-const savedTrue = (settings: unknown, name: string): boolean =>
-  !!settings && typeof settings === 'object' && (settings as Record<string, unknown>)[name] === true
-
-export function plainTerminalsThroughHelperIn(settings: unknown): boolean {
-  return savedTrue(settings, PLAIN_TERMINALS_SETTING)
-}
-
-/**
- * 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): on by default.
- * Off only for a saved false the one-time move has passed (its guard saved
- * true): a false without it is the old baked default or a preview's opt-out,
- * which the renderer moves to on at its next hydrate, so main reads it on
- * from the first start after the update, before that save lands. Absent,
- * anything but a boolean false, or no settings at all: on.
- */
-export function agentSessionsThroughHelperIn(settings: unknown): boolean {
-  if (!settings || typeof settings !== 'object') return true
-  const s = settings as Record<string, unknown>
-  return !(s[AGENT_SESSIONS_SETTING] === false && s[AGENT_DEFAULT_ON_GUARD] === true)
-}
-
-/** Both settings as saved; an unreadable settings file reads as their
- *  defaults (the plain terminals' off, the agent sessions' on), as the
- *  window, which hydrates the defaults, reads it. */
-function routing(): HelperRouting {
-  try {
-    const settings = readConfig<Record<string, unknown>>('settings')
-    return { plain: plainTerminalsThroughHelperIn(settings), agents: agentSessionsThroughHelperIn(settings) }
-  } catch {
-    return { plain: false, agents: agentSessionsThroughHelperIn(null) }
-  }
-}
-
-/**
- * True only when the settings file reads with both settings off: the
- * start-up clean-up of old copies asks this, not routing(). A file that is
- * there and cannot be read (or does not parse) removes nothing. From
- * 2.1.3-beta.38 a file that is not there reads the agent sessions' default
- * (on), so a new install starts the helper and no clean-up begins. The file
- * is never moved aside here.
- */
-function settingsReadAsBothOff(): boolean {
-  try {
-    const { value, outcome } = readConfigChecked<Record<string, unknown>>('settings', { quarantineUnparseable: false, kept: true })
-    if (outcome !== 'ok' && outcome !== 'absent') return false
-    return !plainTerminalsThroughHelperIn(value) && !agentSessionsThroughHelperIn(value)
-  } catch {
-    return false
-  }
-}
+import { SessionHelperManager, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 let notify: (() => void) | null = null
 
 const rootDir = (): string => helperRootDir({ isPackaged: app.isPackaged })
 const bundledPath = (): string => bundledHelperPath({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() })
-
-/**
- * The start-up clean-up of old helper copies (2.1.3-beta.15, plan section B1),
- * begun by a start with both settings off: null when
- * none began. From 2.1.3-beta.19 (plan section 6.5) it
- * also removes the empty kept folder and the store holding nothing, or only
- * its lock, that a run with a setting on left. A manager made later in the
- * same run (a setting turned on) makes its copy only once this has ended (its
- * copyAfter), which alone keeps that copy in every order; the clean-up also
- * begins no removal once a manager exists (asked before its listing, once
- * after, and again before the kept and store folders). Never rejects.
- */
-let oldCopiesCleanUp: Promise<void> | null = null
-
-async function cleanUpOldCopies(): Promise<void> {
-  try {
-    if (!settingsReadAsBothOff()) return
-    await removeOldCopiesWithHelperOff({ root: rootDir(), bundled: bundledPath(), log: (message) => logInfo(message), stop: () => getSessionHelper() !== null })
-  } catch { /* nothing more is removed; the next start tries again */ }
-}
 
 /**
  * 2.1.3-beta.40 (OPT40 PR 8): where a Claude Code tab's hook entries get the
@@ -242,7 +160,6 @@ function ensureManager(): SessionHelperManager {
     // 2.1.3-beta.38: null when the saved file is missing or does not read,
     // so the records decide (savedStateFromHelperRecords answers the load).
     savedTabs: savedTabIdsAtStart,
-    ...(oldCopiesCleanUp ? { copyAfter: oldCopiesCleanUp } : {}),
     // 2.1.3-beta.37 (lane TRAY37): the helper's tray icon (Windows) watches
     // this process, and its menu opens the installed app; a dev run, which
     // runs from electron.exe, has no installed app to open.
@@ -255,44 +172,16 @@ function ensureManager(): SessionHelperManager {
 }
 
 /**
- * At start-up: with either setting on, the helper comes up; a plain terminal
- * a crash left held is kept for its tab, and an agent session is ended (its
- * tab resumes the conversation). Both off: nothing is made, unless the last
- * run with the helper on did not quit normally, or left an agent session
- * held (a quit that could not wait for its end) or a record of one an
- * update kept running (S16 step 4). Then the helper comes up
- * all the same, carrying nothing new, to end those agent sessions before
- * their tabs start their CLIs again (and keep a crash's plain terminals for
- * their tabs). Both off with none of those: the old helper copies an earlier
- * run left are removed (2.1.3-beta.15, cleanUpOldCopies), with the empty kept
- * folder and the store holding nothing, or only its lock, that a run with a
- * setting on left (2.1.3-beta.19).
- * With the agent sessions' setting on, a session an update kept running whose
- * tab is in the saved file this start restores from is kept for that tab to
- * take over (2.1.3-beta.17, S16 step 5).
+ * At start-up the helper comes up, every time (2.1.3-beta.44: no setting saved
+ * by an earlier build is read or written). A plain terminal a crash left held
+ * is kept for its tab, and an agent session a crash or a quit left held is
+ * ended, or kept where its tab can take it back. A session an update kept
+ * running whose tab is in the saved file this start restores from is kept for
+ * that tab to take over (2.1.3-beta.17, S16 step 5).
  */
 export function initSessionHelper(onChange: () => void): void {
   notify = onChange
-  const { plain, agents } = routing()
-  if (!plain && !agents && !crashMarkIn(rootDir()) && !agentRecordsIn(rootDir())) {
-    oldCopiesCleanUp = cleanUpOldCopies()
-    return
-  }
-  void ensureManager().start({ atStartup: true, plain, agents })
-}
-
-/** After a settings save: each switch applies to the next terminal at once. */
-export function applySessionHelperSettings(): void {
-  const { plain, agents } = routing()
-  if (plain || agents) {
-    const m = ensureManager()
-    if (!m.isEnabled()) void m.start({ atStartup: false, plain, agents })
-    else m.setRouting({ plain, agents })
-  } else {
-    // Off: the page reads the helper as off; terminals already through it
-    // keep running until their tabs close.
-    getSessionHelper()?.stopRouting()
-  }
+  void ensureManager().start({ atStartup: true })
 }
 
 /**
@@ -301,7 +190,7 @@ export function applySessionHelperSettings(): void {
  * freeze tracking's watch says it (window-watch.ts setWindowSpanListener,
  * which index.ts hands this beside the watchdog's noteWindowSpan): the running
  * mark says so, for the tray (manager.ts noteWindowStall). Nothing when the
- * helper was never switched on this run.
+ * helper was never made this run.
  */
 export function noteSessionHelperWindow(sinceMs: number | null): void {
   getSessionHelper()?.noteWindowStall(sinceMs !== null)
@@ -337,7 +226,7 @@ export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: st
  * it, and "Don't open" on the Resume sessions window clears it with no choice made at
  * the update (section B3). What the manager ends is waited for,
  * UPDATE_END_WAIT_MS at most, since the app exits next. Nothing is done when
- * the helper was never switched on this run. Answers how many were let go of.
+ * the helper was never made this run. Answers how many were let go of.
  */
 export async function releaseHeldTerminalsForUpdate(choice: UpdateChoice = {}): Promise<number> {
   const m = getSessionHelper()
@@ -354,7 +243,7 @@ export async function releaseHeldTerminalsForUpdate(choice: UpdateChoice = {}): 
  * again in the new version, by the update's own rule: what it lets go of, and
  * what it leaves running for the next start to keep again (the manager's
  * tabsKeptThroughUpdate). Only ids that were named go back.
- * None when the helper was never switched on this run. Lets go of nothing.
+ * None when the helper was never made this run. Lets go of nothing.
  */
 export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepTabs {
   const m = getSessionHelper()
@@ -367,7 +256,7 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepTabs 
  * 2.1.3-beta.42 (WAIT42 PR 5, #823): how many sessions THIS update keeps running, read before the hand-over starts so the cover says it
  * before the work: the tabs the saved file names, by the update's own rule (the manager's tabsKeptThroughUpdate, the rule the dialog's marks
  * and releaseHeldTerminalsForUpdate go by), and none for "Close sessions" (the choice passed on from the install call). None where the helper
- * was never switched on this run. Lets go of nothing and writes nothing.
+ * was never made this run. Lets go of nothing and writes nothing.
  */
 export function keptThroughThisUpdate(choice: UpdateChoice = {}): number {
   const m = getSessionHelper()
@@ -380,7 +269,7 @@ export function keptThroughThisUpdate(choice: UpdateChoice = {}): number {
  * restored local tabs' sessions through the app update this start follows
  * (the manager's handoverOutcomes): kept, stopped, notKept (this start ended
  * it by its own rule), or left out when nothing kept it. None when the
- * helper was never switched on this run. 2.1.3-beta.38: after a crash too; a tab named `atStart` (the window's question at its
+ * helper was never made this run. 2.1.3-beta.38: after a crash too; a tab named `atStart` (the window's question at its
  * load) only after a crash, never right after an update.
  */
 export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>): Promise<Map<string, LocalHandover>> {
@@ -531,7 +420,7 @@ export function holdQuitForSessionHelper(e: { preventDefault(): void }, exit: ()
   void Promise.all(waits).then(exit, exit)
 }
 
-/** The Services row's reading; null when the helper was never switched on this run. */
+/** The Services row's reading; null when the helper was never made this run. */
 export function sessionHelperServiceState(): SessionHelperServiceState | null {
   return getSessionHelper()?.serviceState() ?? null
 }

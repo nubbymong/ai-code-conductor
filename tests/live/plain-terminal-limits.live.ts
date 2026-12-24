@@ -120,7 +120,7 @@ beforeAll(async () => {
   if (!bin || !fs.existsSync(bin)) throw new Error('AICC_HELPER_BIN does not name the built helper')
   work = fs.realpathSync(fs.mkdtempSync(path.join(IS_WIN ? os.tmpdir() : '/tmp', 'lim-')))
   manager = new SessionHelperManager({ root: path.join(work, 'h'), bundled: path.resolve(bin), log: (m) => { said.push(m) }, conptySource: () => null })
-  await manager.start({ atStartup: false, plain: true })
+  await manager.start({ atStartup: false })
   expect(manager.serviceState().state, said.join('\n')).toBe('ready')
 }, 120_000)
 

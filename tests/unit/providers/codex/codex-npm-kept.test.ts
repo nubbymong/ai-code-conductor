@@ -283,7 +283,7 @@ describe('every way Codex is installed on Windows, every kind of start: the laun
         // the temp folder, a Windows path only on Windows.
         tools: { codex: { serve: () => true, serving: () => true, relayLaunch: (id, launch, relay) => codexHeldToolLaunch(id, launch, { ...RELAY, sid: relay.sid }, 'win32') } },
       })
-      await manager.start({ atStartup: true, plain: false, agents: true })
+      await manager.start({ atStartup: true })
       await until(() => manager.serviceState().state === 'ready', 'the helper to be ready')
       setSessionHelper(manager)
     })

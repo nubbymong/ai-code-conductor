@@ -147,9 +147,9 @@ afterEach(async () => {
 describe('the tray icon starts once the helper is ready on Windows', () => {
   it('runs `tray` from the checked copy once the helper is ready, with the store, this app\'s process and the installed app', async () => {
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     const { exe, store } = listing()
-    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', store, '--app-pid', String(APP_PID), '--open', OPEN]])
+    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', store, '--app-pid', String(APP_PID), '--open', OPEN, '--agents']])
     expect(trayCalls[0].file).toBe(exe)
     expect(trayCalls[0].file).not.toBe(bundled)
     expect(trayCalls[0].state).toBe('ready')
@@ -158,15 +158,14 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
 
   it('a dev run names no app for the menu to open', async () => {
     const m = makeManager({ tray: { appPid: APP_PID, open: null } })
-    await m.start({ atStartup: true, plain: true })
-    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID)]])
+    await m.start({ atStartup: true })
+    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--agents']])
   })
 
-  it('once a run: a later start or a setting changed starts no second one', async () => {
+  it('once a run: a later start starts no second one', async () => {
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
-    await m.start({ atStartup: false, plain: true, agents: true })
-    m.setRouting({ plain: false, agents: true })
+    await m.start({ atStartup: true })
+    await m.start({ atStartup: false })
     await tick(20)
     expect(trayCalls).toHaveLength(1)
   })
@@ -174,25 +173,16 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
   it('a tray already running is handed this app (the helper answers `handed`)', async () => {
     trayAnswer = () => ({ code: 0, stdout: 'AICC-TRAY handed\n', stderr: '' })
     const m = makeManager()
-    await m.start({ atStartup: true, agents: true, plain: false })
+    await m.start({ atStartup: true })
     expect(logs).toContain('[session-helper] tray: handed')
-  })
-
-  it('both settings off: none, until one is switched on', async () => {
-    const m = makeManager()
-    await m.start({ atStartup: true, plain: false, agents: false })
-    expect(trayCalls).toHaveLength(0)
-    await m.start({ atStartup: false, plain: true, agents: false })
-    expect(trayCalls.map((c) => c.args[0])).toEqual(['tray'])
-    expect(trayCalls[0].args).toContain('--app-pid')
   })
 
   it('none on Linux (nor on macOS: the helper has no tray there), and none when no tray is given', async () => {
     const linux = makeManager({ platform: 'linux', checkEndpointFolder: () => null })
-    await linux.start({ atStartup: true, plain: true })
+    await linux.start({ atStartup: true })
     await until(() => linux.serviceState().state === 'ready', 'the helper to be ready')
     const none = makeManager({ tray: undefined })
-    await none.start({ atStartup: true, plain: true })
+    await none.start({ atStartup: true })
     await until(() => none.serviceState().state === 'ready', 'the helper to be ready')
     expect(trayCalls).toHaveLength(0)
     expect(none.shutdown()).toBeNull()
@@ -201,7 +191,7 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
   it('a tray the app\'s job keeps (`inside-job`) is up all the same: logged in the helper\'s words, and asked to end at the quit', async () => {
     trayAnswer = (args) => ({ code: 0, stdout: args.includes('--end') ? 'AICC-TRAY end asked\n' : 'AICC-TRAY started 777 inside-job\n', stderr: '' })
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     expect(logs).toContain('[session-helper] tray: started 777 inside-job')
     await m.shutdown()
     expect(trayCalls.map((c) => c.args.includes('--end'))).toEqual([false, true])
@@ -211,7 +201,7 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
     const mark = /pub const MARK: &str = "([^"]+)";/.exec(readFileSync(resolve(__dirname, '../../../helper/src/tray.rs'), 'utf8'))?.[1]
     expect(mark).toBe('app-running.json')
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     const markPath = join(dirname(listing().store), mark!)
     expect(existsSync(markPath)).toBe(true)
     expect(JSON.parse(readFileSync(markPath, 'utf8')).reason).toBeUndefined()
@@ -222,7 +212,7 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
   it('a start that fails is logged with the helper\'s own words, and the quit asks no tray to end', async () => {
     trayAnswer = () => ({ code: 1, stdout: '', stderr: 'aicc-helper: the tray (process 5) did not show its window in 10 s\n' })
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     expect(logs).toContain('[session-helper] the tray icon could not be started (exit 1): aicc-helper: the tray (process 5) did not show its window in 10 s')
     expect(m.shutdown()).toBeNull()
     expect(trayCalls).toHaveLength(1)
@@ -232,12 +222,12 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
 describe('a normal quit asks the tray to end', () => {
   it('with nothing through the helper: the quit waits only for that ask', async () => {
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     const done = m.shutdown()
     expect(done).not.toBeNull()
     await done
     expect(trayCalls.map((c) => c.args)).toEqual([
-      ['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--open', OPEN],
+      ['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--open', OPEN, '--agents'],
       ['tray', '--store', listing().store, '--end'],
     ])
     expect(trayCalls[1].file).toBe(listing().exe)
@@ -246,7 +236,7 @@ describe('a normal quit asks the tray to end', () => {
 
   it('only once the quit\'s terminals have ended', async () => {
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     setSessionHelper(m)
     spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef14' }, SHELL, [], ptyOpts())
     const sid = heldSessionId('abcdef0123456789abcdef14')
@@ -263,7 +253,7 @@ describe('a normal quit asks the tray to end', () => {
   it('a tray that keeps held agent sessions says so, and the app logs it', async () => {
     trayAnswer = (args) => ({ code: 0, stdout: args.includes('--end') ? 'AICC-TRAY kept\n' : 'AICC-TRAY started 777\n', stderr: '' })
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     await m.shutdown()
     expect(logs).toContain('[session-helper] tray: kept')
   })
@@ -271,21 +261,12 @@ describe('a normal quit asks the tray to end', () => {
 
 // 2.1.3-beta.38 (RECP3 PR 3): the tray's first notice is told once per store
 // by the tray itself (helper/src/tray.rs FIRST_TITLE, TOLD); the app names
-// `--agents` while agent sessions go through the helper, and only then.
-describe('the tray start names --agents while agent sessions go through the helper', () => {
-  it('agents on: the start ends with --agents; plain terminals alone: no --agents', async () => {
-    const m = makeManager()
-    await m.start({ atStartup: true, plain: false, agents: true })
-    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--open', OPEN, '--agents']])
+// `--agents`, as agent sessions go through the helper.
+describe('the tray start names --agents, which the helper reads', () => {
+  it('the helper\'s tray takes --agents and keeps its told mark in the store', () => {
     const tray = readFileSync(resolve(__dirname, '../../../helper/src/tray.rs'), 'utf8')
     expect(tray).toContain('"--end" || name == "--agents"')
     expect(tray).toContain('pub const TOLD: &str = ".told";')
-  })
-
-  it('a dev run with agents on: --agents with no app to open', async () => {
-    const m = makeManager({ tray: { appPid: APP_PID, open: null } })
-    await m.start({ atStartup: true, plain: true, agents: true })
-    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--agents']])
   })
 })
 
@@ -294,7 +275,7 @@ describe('the running mark says when the window\'s page does not answer (freeze 
 
   it('written again with "window":"unresponsive" while the page does not answer, and without it once it does; the reason as the run has it', async () => {
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     expect(markOf().window).toBeUndefined()
     m.noteWindowStall(true)
     expect(markOf()).toMatchObject({ v: 1, pid: process.pid, window: 'unresponsive' })
@@ -315,7 +296,7 @@ describe('the running mark says when the window\'s page does not answer (freeze 
 
   it('a quit\'s removal of the mark stands: a page that stops answering after it writes nothing', async () => {
     const m = makeManager()
-    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: true })
     const markPath = join(dirname(listing().store), 'app-running.json')
     await m.shutdown()
     expect(existsSync(markPath)).toBe(false)
@@ -334,7 +315,7 @@ describe('the running mark says when the window\'s page does not answer (freeze 
 
   it('none on Linux and macOS: no tray reads it there', async () => {
     const linux = makeManager({ platform: 'linux', checkEndpointFolder: () => null })
-    await linux.start({ atStartup: true, plain: true })
+    await linux.start({ atStartup: true })
     await until(() => linux.serviceState().state === 'ready', 'the helper to be ready')
     const markPath = join(root, 'app-running.json')
     const before = existsSync(markPath) ? readFileSync(markPath, 'utf8') : null
@@ -366,7 +347,7 @@ describe('the lifecycle of a held agent session and the tray: a quit ends both, 
 
   async function heldTab(): Promise<SessionHelperManager> {
     const m = makeManager({ hooks: { claude: hooks }, tools: { claude: tools } })
-    await m.start({ atStartup: true, plain: false, agents: true })
+    await m.start({ atStartup: true })
     await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
     setSessionHelper(m)
     spawnAgentPty({ sessionId: TAB, kind: 'claude' }, SHELL, [], ptyOpts())

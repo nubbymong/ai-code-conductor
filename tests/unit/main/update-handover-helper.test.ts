@@ -53,7 +53,7 @@ const NEVER = 'abcdef0123456789abcdee23'
 const CONV = '019dd000-0001-7000-8000-00000000002a'
 const agentSid = heldAgentSessionId(AGENT, 'claude')
 const plainSid = heldSessionId(PLAIN)
-const ON_BOTH = { atStartup: true, plain: true, agents: true }
+const ON = { atStartup: true }
 const SAVED = new Set([AGENT, PLAIN])
 const SIZE = { cols: 120, rows: 30 }
 const TABS = [{ id: AGENT, terminal: false }, { id: PLAIN, terminal: true }, { id: NEVER, terminal: false }, { id: 'not an id', terminal: true }]
@@ -93,7 +93,7 @@ function makeManager(o: { waitMs?: number } = {}): SessionHelperManager {
   return m
 }
 
-async function startedWith(m: SessionHelperManager, o = ON_BOTH): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o = ON): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   setSessionHelper(m)
@@ -187,7 +187,7 @@ describe('what came of each restored tab\'s session through the update (handover
     const { ha } = await updated()
     ha.vanish()
     const m2 = makeManager()
-    void m2.start(ON_BOTH)
+    void m2.start(ON)
     setSessionHelper(m2)
     // Asked at once: the answer is what holds once the keeper gave up.
     const asked = m2.handoverOutcomes([{ id: AGENT, terminal: false }])
@@ -229,7 +229,7 @@ describe('what came of each restored tab\'s session through the update (handover
     let open!: () => void
     helper.listGate = new Promise<void>((r) => { open = r })
     const m2 = makeManager()
-    void m2.start(ON_BOTH)
+    void m2.start(ON)
     setSessionHelper(m2)
     const t0 = Date.now()
     const answer = await m2.handoverOutcomes(TABS, 80)

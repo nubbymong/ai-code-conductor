@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, AGENT_AWAY_SECS, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, AGENT_AWAY_SECS, execResultOf, holdFailureReason, nodePtyCommandLine, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -183,7 +183,7 @@ async function started(m: SessionHelperManager, atStartup = true): Promise<Sessi
   return m
 }
 
-describe('the switch: off is exactly today\'s launch', () => {
+describe('with no helper this run, a terminal is node-pty\'s own', () => {
   it('with no helper this run, spawnPlainPty is node-pty\'s spawn with the very same arguments', () => {
     setSessionHelper(null)
     const o = opts()
@@ -193,19 +193,6 @@ describe('the switch: off is exactly today\'s launch', () => {
     expect(ptySpawn.mock.calls[0][0]).toBe(SHELL)
     expect(ptySpawn.mock.calls[0][1]).toBe(args)
     expect(ptySpawn.mock.calls[0][2]).toBe(o)
-  })
-
-  it('with the helper switched off again, the same: nothing is held, nothing is run', async () => {
-    const m = await started(makeManager())
-    setSessionHelper(m)
-    m.stopRouting()
-    const calls = helper.calls.length
-    const o = opts()
-    const p = spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef01' }, SHELL, [], o)
-    expect(p).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[0][2]).toBe(o)
-    expect(helper.calls.length).toBe(calls)
-    expect((await m.status()).helper.state).toBe('off')
   })
 })
 
@@ -424,7 +411,7 @@ describe('the helper copy: checked before every holder start', () => {
   // retries block the very event loop that would close it: ENOTEMPTY, in this
   // file's teardown in both runs read (8 folders each: that run and the green
   // run 45343419232) and once in session-helper-flow.test.ts.
-  it('a start settles only once the self-test it began has, the one a start runs again for a failed self-test too', async () => {
+  it('a start settles only once the self-test it began has', async () => {
     let release: () => void = () => {}
     let selfTests = 0
     helper.selfTestOk = false
@@ -445,18 +432,6 @@ describe('the helper copy: checked before every holder start', () => {
     release()
     await first
     expect(m.serviceState().state).toBe('failed')
-    // Switched on again: the helper that failed is tested again, and that
-    // start too settles only once its self-test has.
-    m.stopRouting()
-    helper.selfTestOk = true
-    settled = false
-    const again = m.start({ atStartup: false }).then(() => { settled = true })
-    await until(() => selfTests === 2, 'the self-test run again')
-    await tick(100)
-    expect(settled, 'the start settled with the self-test it ran again still running').toBe(false)
-    release()
-    await again
-    expect(m.serviceState().state).toBe('ready')
   })
 
   it('old version folders no holder runs from are removed, another build of the current version too', async () => {
@@ -536,7 +511,7 @@ describe('a crash: held terminals come back', () => {
 
   it("with holders that offer the screen reads: a plain terminal's connections ack them, a take-over reads its holder's size once, before its attach, and an agent session's connection acks none when its provider is not in deps.screens (2.1.3-beta.13, plan section A1; 2.1.3-beta.14 B2)", async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'screen']
-    const first = await startedWith(makeManager(), ON_BOTH)
+    const first = await startedWith(makeManager(), ON)
     setSessionHelper(first)
     const id = 'abcdef0123456789abcdef1a'
     spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
@@ -566,7 +541,7 @@ describe('a crash: held terminals come back', () => {
 
   it("with holders that offer every cap, paste included: a session on this computer acks no paste, since its pictures go through this computer's own clipboard (2.1.3-beta.21, ADR-032 decision 8)", async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste']
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefe8'
     spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
@@ -588,7 +563,7 @@ describe('a crash: held terminals come back', () => {
 
   it('a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefea'
     spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
@@ -644,7 +619,7 @@ describe('a crash: held terminals come back', () => {
   })
 
   it("the redraw after a replay from the middle: one resize at the tab's size on the console built into Windows (a plain terminal, launched or taken over, and a Claude Code session), one row shorter and back on node-pty's bundled ConPTY and off Windows (2.1.3-beta.13, plan section A4)", async () => {
-    const first = await startedWith(makeManager(), ON_BOTH)
+    const first = await startedWith(makeManager(), ON)
     setSessionHelper(first)
     const id = 'abcdef0123456789abcdef1c'
     const plain = spawnPlainPty({ plain: true, sessionId: id }, SHELL, [], opts())
@@ -1440,20 +1415,6 @@ describe('which terminals, and the hold step', () => {
     await until(() => !!(m as unknown as { selfTest?: unknown }).selfTest, 'the self-test after the second copy')
   })
 
-  it('switching on again tests a helper that failed its self-test again, and a pass makes it ready', async () => {
-    helper.selfTestOk = false
-    const m = makeManager()
-    await m.start({ atStartup: true })
-    await until(() => m.serviceState().state === 'failed', 'the failed self-test')
-    m.stopRouting()
-    const selfTests = () => helper.calls.filter((c) => c.args[0] === 'selftest').length
-    const before = selfTests()
-    helper.selfTestOk = true
-    await m.start({ atStartup: false })
-    await until(() => m.serviceState().state === 'ready', 'ready after the new self-test')
-    expect(selfTests()).toBe(before + 1)
-  })
-
   it('a quit waits only for terminals still through a holder, not for one that started the usual way', async () => {
     const m = await started(makeManager())
     setSessionHelper(m)
@@ -1481,64 +1442,30 @@ describe('this computer\'s helper in the app log: one state line each time the r
     return { m, states, push }
   }
 
-  it('starting, then ready; a push that changes nothing adds none; switched off: stopped; on again: listening', async () => {
+  it('starting, then ready; a push that changes nothing adds none', async () => {
     const { m, states, push } = wired()
     await started(m)
     for (let i = 0; i < 3; i++) push()
     expect(states).toEqual(['[services] helper: unknown -> starting', '[services] helper: starting -> listening'])
-    m.stopRouting()
-    push()
-    expect(states.slice(2)).toEqual(['[services] helper: listening -> stopped'])
-    await m.start({ atStartup: false })
-    await until(() => m.serviceState().state === 'ready', 'ready again')
-    push()
-    expect(states.at(-1)).toBe('[services] helper: stopped -> listening')
   })
 
-  it('the terminals it holds stay a figure: one held, switched off while held, then let go of, says only stopped at the end', async () => {
+  it('the terminals it holds stay a figure: one held, then let go of, adds no state line', async () => {
     const { m, states, push } = wired()
     await started(m)
     setSessionHelper(m)
     spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef5a' }, SHELL, [], opts())
     const sid = heldSessionId('abcdef0123456789abcdef5a')
     await until(() => !!helper.holders.get(sid)?.attached, 'attached')
-    expect(m.serviceState().held).toBe(1)
-    m.stopRouting()
     push()
     expect(m.serviceState()).toMatchObject({ state: 'ready', held: 1 })
-    expect(states).toEqual(['[services] helper: unknown -> starting', '[services] helper: starting -> listening'])
     expect(await m.endSession(sid)).toEqual({ ok: true })
-    await until(() => m.serviceState().state === 'off', 'off once nothing is held')
+    await until(() => m.serviceState().held === 0, 'nothing held')
     push()
-    expect(states.slice(2)).toEqual(['[services] helper: listening -> stopped'])
+    expect(states).toEqual(['[services] helper: unknown -> starting', '[services] helper: starting -> listening'])
   })
 })
 
-describe('switched off, or not set up, while it holds terminals', () => {
-  it('switched off while it holds a terminal: the page lists it, End still works, and the Services row reads off only after', async () => {
-    const m = await started(makeManager())
-    setSessionHelper(m)
-    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef50' }, SHELL, [], opts())
-    const sid = heldSessionId('abcdef0123456789abcdef50')
-    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
-    m.stopRouting()
-    expect(m.serviceState()).toMatchObject({ state: 'ready', held: 1 })
-    const s = await m.status()
-    expect(s.helper.state).toBe('off')
-    expect(s.helper.detail).toBe(offStillHoldingSentence(1))
-    // 2.1.3-beta.32 (plan D57): what it still holds, as its own field beside the joined sentence.
-    expect(s.helper.stillHolds).toEqual({ terminals: 1, runs: 0 })
-    expect(s.helper.outlivesApp).toBeUndefined()
-    expect(s.sessions.map((x) => x.id)).toEqual([sid])
-    // A new terminal starts the usual way meanwhile.
-    expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef51' }, SHELL, [], opts())).not.toBeInstanceOf(HelperPty)
-    expect(await m.endSession(sid)).toEqual({ ok: true })
-    expect(helper.holders.get(sid)!.ended).toBe(true)
-    await until(() => m.serviceState().state === 'off', 'off once nothing is held')
-    expect(await m.status()).toEqual({ id: 'this-computer', name: 'This computer', helper: { state: 'off' }, sessions: [] })
-    expect(offStillHoldingSentence(2)).toBe('Switched off. It still holds 2 terminals until their tabs close or you end them here.')
-  })
-
+describe('not set up, while it holds terminals', () => {
   it('after a crash with a helper that cannot be set up, a restored tab still shows its held terminal, and the page lists it', async () => {
     const first = await started(makeManager())
     setSessionHelper(first)
@@ -1568,18 +1495,12 @@ describe('switched off, or not set up, while it holds terminals', () => {
 })
 
 describe('the Machines page and the Services row', () => {
-  it('status maps the helper and its held terminals; off says off', async () => {
+  it('status maps the helper and its held terminals', async () => {
     const m = await started(makeManager())
     await until(() => !!(m as unknown as { selfTest?: unknown }).selfTest, 'the self-test')
     const s = await m.status()
     expect(s).toMatchObject({ id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.1.0', selfTest: { ok: true, detail: 'All 2 checks passed.' } }, sessions: [] })
     expect(versionFolderName('0.1.0', 'a'.repeat(64))).toBe('0.1.0-aaaaaaaaaaaa')
-    m.stopRouting()
-    expect(await m.status()).toEqual({ id: 'this-computer', name: 'This computer', helper: { state: 'off' }, sessions: [] })
-    expect(await m.endSession('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to end.', messageCode: 'helper-off' })
-    expect(await m.reattach('pt0123456789abcdef0123456789abcd')).toEqual({ ok: false, message: 'The session helper is off, so it holds no terminal to re-attach.', messageCode: 'helper-off' })
-    // 2.1.3-beta.32 (plan D57, section 3.4): the self-test's row, Self-test: Not available, never the action's Helper is off.
-    expect(await m.runSelfTest()).toMatchObject({ ok: false, detail: 'The session helper is off, so there is nothing to test.', detailCode: 'self-test-not-available' })
   })
 
   it('the Services row: the state, how many it holds, and no restart', () => {
@@ -1609,10 +1530,11 @@ const agentOpts = (over: Record<string, unknown> = {}) => ({ name: 'xterm-256col
 const NPM_LINE = '/d /v:off /s /c ""C:\\Users\\someone\\AppData\\Roaming\\npm\\codex.cmd" --no-alt-screen"'
 const claudeTab = (sessionId: string) => ({ sessionId, kind: 'claude' as const })
 const codexTab = (sessionId: string) => ({ sessionId, kind: 'codex' as const })
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
-const ON_BOTH = { atStartup: true, plain: true, agents: true }
+const ON = { atStartup: true }
+/** An environment the helper refuses: two names that differ only in case. */
+const TWICE = { http_proxy: 'a', HTTP_PROXY: 'b' }
 
-async function startedWith(m: SessionHelperManager, o: { atStartup: boolean; plain?: boolean; agents?: boolean }): Promise<SessionHelperManager> {
+async function startedWith(m: SessionHelperManager, o: { atStartup: boolean }): Promise<SessionHelperManager> {
   await m.start(o)
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   return m
@@ -1627,8 +1549,8 @@ function conptyFolder(): string {
   return d
 }
 
-describe('agent sessions: the setting off is exactly today\'s launch', () => {
-  it('with no helper this run, or with the helper on for plain terminals only, spawnAgentPty is node-pty\'s spawn with the very same arguments', async () => {
+describe('agent sessions with no helper this run are node-pty\'s own', () => {
+  it('with no helper this run, spawnAgentPty is node-pty\'s spawn with the very same arguments', () => {
     setSessionHelper(null)
     const o = agentOpts()
     const args = ['-NoLogo']
@@ -1637,31 +1559,12 @@ describe('agent sessions: the setting off is exactly today\'s launch', () => {
     expect(ptySpawn.mock.calls[0]).toEqual([SHELL, args, o])
     expect(ptySpawn.mock.calls[0][1]).toBe(args)
     expect(ptySpawn.mock.calls[0][2]).toBe(o)
-    // The helper on for plain terminals: an agent start is still node-pty's own,
-    // a string line and the bundled ConPTY included.
-    const m = await started(makeManager())
-    setSessionHelper(m)
-    const c = agentOpts({ useConptyDll: true })
-    const p = spawnAgentPty(codexTab('abcdef0123456789abcdef61'), CMD, NPM_LINE, c)
-    expect(p).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[1]).toEqual([CMD, NPM_LINE, c])
-    expect(ptySpawn.mock.calls[1][2]).toBe(c)
-    expect(helper.holds()).toBe(0)
-  })
-
-  it('the agent setting alone carries no plain terminal', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
-    setSessionHelper(m)
-    const o = opts()
-    expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef62' }, SHELL, [], o)).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[0][2]).toBe(o)
-    expect(helper.holds()).toBe(0)
   })
 })
 
-describe('agent sessions: the setting on', () => {
+describe('agent sessions', () => {
   it('a Claude Code session: the launch carries the spawn\'s own program, arguments, folder and environment, and the typed launch line reaches the program', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef63'
     const p = spawnAgentPty(claudeTab(id), SHELL, ['-NoLogo'], agentOpts())
@@ -1691,7 +1594,7 @@ describe('agent sessions: the setting on', () => {
 
   it('a Codex session by its npm launcher: the string line goes as `line`, as node-pty would make it, with the program alone, and the bundled ConPTY as the helper\'s', async () => {
     const source = conptyFolder()
-    const m = await startedWith(makeManager({ conptySource: () => source }), ON_AGENTS)
+    const m = await startedWith(makeManager({ conptySource: () => source }), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef64'
     const p = spawnAgentPty(codexTab(id), CMD, NPM_LINE, agentOpts({ useConptyDll: true }))
@@ -1722,7 +1625,7 @@ describe('agent sessions: the setting on', () => {
   })
 
   it('no bundled ConPTY copy beside the helper: the Codex session starts the usual way, on node-pty\'s own, and no holder starts', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const o = agentOpts({ useConptyDll: true })
     const p = spawnAgentPty(codexTab('abcdef0123456789abcdef66'), CMD, NPM_LINE, o)
@@ -1742,7 +1645,7 @@ describe('agent sessions: the setting on', () => {
         if (o.useConptyDll) throw new Error('conpty.dll would not load')
         return fakeDirect()
       })
-      const m = await startedWith(makeManager(), ON_AGENTS)
+      const m = await startedWith(makeManager(), ON)
       setSessionHelper(m)
       const p = spawnAgentPty(codexTab('abcdef0123456789abcdef67'), CMD, NPM_LINE, agentOpts({ useConptyDll: true }))
       await until(() => ptySpawn.mock.calls.length === 2, 'the system ConPTY start')
@@ -1755,7 +1658,7 @@ describe('agent sessions: the setting on', () => {
   })
 
   it('off Windows a string line or the bundled ConPTY is never sent: the session starts the usual way', async () => {
-    const m = await startedWith(makeManager({ platform: 'linux', checkEndpointFolder: () => null }), ON_AGENTS)
+    const m = await startedWith(makeManager({ platform: 'linux', checkEndpointFolder: () => null }), ON)
     const o = { name: 'xterm-256color', cols: 80, rows: 24, cwd: '/home/u', env: { PATH: '/bin' } }
     expect(m.spawnAgent(codexTab('abcdef0123456789abcdef68'), '/bin/sh', '-c codex', o)).not.toBeInstanceOf(HelperPty)
     const b = { ...o, useConptyDll: true }
@@ -1765,7 +1668,7 @@ describe('agent sessions: the setting on', () => {
   })
 
   it('a normal quit: Escape, Ctrl-C and /exit reach a held Claude Code session in order, then its holder is ended', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef6a'), SHELL, [], agentOpts())
     const sid = heldAgentSessionId('abcdef0123456789abcdef6a', 'claude')
@@ -1787,7 +1690,7 @@ describe('agent sessions: the setting on', () => {
 
 describe('agent sessions after a crash (plan s11, Q1): ended, never shown again', () => {
   async function crashedWith(): Promise<{ plainSid: string; claudeSid: string }> {
-    const first = await startedWith(makeManager(), ON_BOTH)
+    const first = await startedWith(makeManager(), ON)
     setSessionHelper(first)
     spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef70' }, SHELL, [], opts())
     spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], agentOpts())
@@ -1803,7 +1706,7 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     const oldClaude = helper.holders.get(claudeSid)!
     const second = makeManager()
     setSessionHelper(second)
-    void second.start(ON_BOTH)
+    void second.start(ON)
     await until(() => helper.holders.get(plainSid)!.attaches === 2 && oldClaude.ended, 'the keeper and the end')
     expect(oldClaude.attaches).toBe(1)
     expect(second.holdsFor('abcdef0123456789abcdef70')).toBe(true)
@@ -1825,7 +1728,7 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     oldClaude.endGate = new Promise<void>((r) => { release = r })
     const second = makeManager()
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     await until(() => oldClaude.endsAsked === 1, 'the end to be asked')
     const holdsBefore = helper.holds()
     const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], agentOpts())
@@ -1852,7 +1755,7 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     // five-second wait and one unanswered end would have gone ahead by then.
     const second = makeManager({ replyTimeoutMs: 500 })
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     await until(() => oldClaude.endsAsked >= 1 && second.serviceState().state === 'ready', 'the end to be asked, and the helper ready')
     // From here the timers are the test's: more than five seconds
     // (ENDING_WAIT_MS) pass in steps, with no real waiting beyond what the
@@ -1884,7 +1787,7 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     let clock = Date.now()
     const second = makeManager({ now: () => clock, sleep: async () => { clock += 30_000 } })
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     const holdsBefore = helper.holds()
     const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], agentOpts())
     const seen: string[] = []
@@ -1906,34 +1809,6 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     expect(ptySpawn).not.toHaveBeenCalled()
   })
 
-  it('with both settings off and the crash mark there, the agent session is still ended, and a tab that starts meanwhile waits for it, then starts node-pty\'s own way', async () => {
-    const { plainSid, claudeSid } = await crashedWith()
-    const oldClaude = helper.holders.get(claudeSid)!
-    let release!: () => void
-    oldClaude.endGate = new Promise<void>((r) => { release = r })
-    const second = makeManager()
-    setSessionHelper(second)
-    void second.start({ atStartup: true, plain: false, agents: false })
-    await until(() => oldClaude.endsAsked === 1, 'the end to be asked')
-    expect(second.isEnabled()).toBe(false)
-    const o = agentOpts()
-    const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], o)
-    await tick(150)
-    expect(ptySpawn).not.toHaveBeenCalled()
-    release()
-    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
-    expect(oldClaude.ended).toBe(true)
-    expect(ptySpawn.mock.calls[0]).toEqual([SHELL, [], o])
-    expect(ptySpawn.mock.calls[0][2]).toBe(o)
-    expect((p as HelperPty).throughHelper).toBe(false)
-    // Its plain terminal is still kept for its tab, as with the setting on.
-    await until(() => helper.holders.get(plainSid)!.attaches === 2, 'the keeper')
-    // Once the end is over, a start is node-pty's own straight away.
-    expect(spawnAgentPty(claudeTab('abcdef0123456789abcdef72'), SHELL, [], o)).not.toBeInstanceOf(HelperPty)
-    // And the page lists no agent session left.
-    expect((await second.status()).sessions.map((s) => s.id)).toEqual([plainSid])
-  })
-
   it('the same wait for a tab\'s agent session: node-pty\'s failing output is ended after the grace, saying why (a run\'s is not: see the run cases)', async () => {
     const { claudeSid } = await crashedWith()
     const oldClaude = helper.holders.get(claudeSid)!
@@ -1943,9 +1818,9 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     ptySpawn.mockImplementation(() => g.inner)
     const second = makeManager()
     setSessionHelper(second)
-    void second.start({ atStartup: true, plain: false, agents: false })
+    void second.start(ON)
     await until(() => oldClaude.endsAsked === 1, 'the end to be asked')
-    const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], agentOpts())
+    const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], agentOpts({ env: { ...AGENT_ENV, ...TWICE } }))
     const seen: string[] = []
     p.onData((d) => seen.push(d))
     release()
@@ -1958,7 +1833,8 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
       expect(g.kill).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
       expect(g.kill).toHaveBeenCalledTimes(1)
-      expect(seen.join('')).toBe(PTY_IO_FAILED_TEXT)
+      expect(seen.join('')).toContain('Not held by the session helper: the helper would refuse ')
+      expect(seen.join('').endsWith(PTY_IO_FAILED_TEXT)).toBe(true)
     } finally {
       vi.useRealTimers()
     }
@@ -1967,7 +1843,7 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
 
 describe('agent sessions on the Machines page', () => {
   it('listed by provider under their tab names and counted on the Services row; End ends one, Re-attach is refused', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     m.noteSavedTabs([{ id: 'abcdef0123456789abcdef80', label: 'API', customName: 'Payments' }, { id: 'abcdef0123456789abcdef81', label: 'Docs' }])
     spawnAgentPty(claudeTab('abcdef0123456789abcdef80'), SHELL, [], agentOpts())
@@ -2009,7 +1885,7 @@ describe('the tab that shows a held session, and the account it runs on', () => 
   const ACCT = 'acct-0123456789abcdef0123'
 
   it('each kind: a plain terminal its tab, a partner terminal the tab beside it, an agent session its tab and its account (its registry account when its save names one, else its profile)', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     spawnPlainPty({ plain: true, sessionId: PLAIN }, SHELL, [], opts())
     spawnPlainPty({ plain: true, sessionId: `${PARENT}-partner` }, SHELL, [], opts())
@@ -2034,7 +1910,7 @@ describe('the tab that shows a held session, and the account it runs on', () => 
   })
 
   it('an account id not in its own shape is not passed on (a registry id of the wrong shape leaves the profile); no provider is asked: an id is passed as saved; a tab saved with no account names none', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     spawnAgentPty(claudeTab(CLAUDE), SHELL, [], agentOpts())
     spawnAgentPty(codexTab(CODEX), 'C:\\Users\\someone\\bin\\codex.exe', [], agentOpts())
@@ -2092,14 +1968,14 @@ describe('the tab that shows a held session, and the account it runs on', () => 
 
 // ── PR #705 review: the branches each fix or check below rests on ────────────
 
-describe('agent sessions: the switches, the marks and the waits (PR review)', () => {
+describe('agent sessions: the marks and the waits (PR review)', () => {
   const TAB = 'abcdef0123456789abcdefa1'
   const SID = heldAgentSessionId(TAB, 'claude')
 
   /** A held Claude Code session the last run left: by a crash (its running
    *  mark stays), or by a normal quit whose end never arrived (it went). */
   async function leftHeld(how: 'crash' | 'quit'): Promise<FakeHolder> {
-    const first = await startedWith(makeManager(), ON_AGENTS)
+    const first = await startedWith(makeManager(), ON)
     setSessionHelper(first)
     spawnAgentPty(claudeTab(TAB), SHELL, [], agentOpts())
     await until(() => !!helper.holders.get(SID)?.attached, 'the session to attach')
@@ -2108,37 +1984,12 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
     return helper.holders.get(SID)!
   }
 
-  it('the crash mark is the file start() writes and a normal quit removes; an agent session\'s record in the store is found, a plain one\'s is not', async () => {
-    expect(crashMarkIn(root)).toBe(false)
-    expect(agentRecordsIn(root, 'win32')).toBe(false)
-    const m = await started(makeManager(), false)
-    expect(crashMarkIn(root)).toBe(true)
-    setSessionHelper(m)
-    m.setRouting({ plain: true, agents: true })
-    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefa2' }, SHELL, [], opts())
-    await until(() => !!helper.holders.get(heldSessionId('abcdef0123456789abcdefa2'))?.attached, 'the plain terminal')
-    expect(agentRecordsIn(root, 'win32')).toBe(false)
-    spawnAgentPty(claudeTab(TAB), SHELL, [], agentOpts())
-    await until(() => !!helper.holders.get(SID)?.attached, 'the agent session')
-    expect(agentRecordsIn(root, 'win32')).toBe(true)
-    await m.shutdown()
-    expect(crashMarkIn(root)).toBe(false)
-    expect(agentRecordsIn(root, 'win32')).toBe(false)
-  })
-
-  it('setRouting decides each kind on its own, and once a quit began nothing new is carried, whatever a late save says', async () => {
+  it('once a quit began nothing new is carried', async () => {
     const m = await started(makeManager())
     setSessionHelper(m)
-    m.setRouting({ plain: false, agents: true })
-    expect(spawnAgentPty(claudeTab('abcdef0123456789abcdefa3'), SHELL, [], agentOpts())).toBeInstanceOf(HelperPty)
-    expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefa4' }, SHELL, [], opts())).not.toBeInstanceOf(HelperPty)
-    m.setRouting({ plain: true, agents: false })
-    expect(spawnAgentPty(claudeTab('abcdef0123456789abcdefa5'), SHELL, [], agentOpts())).not.toBeInstanceOf(HelperPty)
-    expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefa6' }, SHELL, [], opts())).toBeInstanceOf(HelperPty)
+    expect(m.holdsNew()).toBe(true)
     await m.shutdown()
-    m.setRouting({ plain: true, agents: true })
-    expect(m.routesAgents()).toBe(false)
-    expect(m.routesPlain()).toBe(false)
+    expect(m.holdsNew()).toBe(false)
     expect(spawnAgentPty(claudeTab('abcdef0123456789abcdefa7'), SHELL, [], agentOpts())).not.toBeInstanceOf(HelperPty)
     expect(spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefa8' }, SHELL, [], opts())).not.toBeInstanceOf(HelperPty)
   })
@@ -2149,7 +2000,7 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
     old.endGate = new Promise<void>((r) => { release = r })
     const second = makeManager()
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     await until(() => old.endsAsked === 1 && second.serviceState().state === 'ready', 'the end to be asked, and the helper ready')
     const madeBefore = helper.made.length
     const holdsBefore = helper.holds()
@@ -2176,7 +2027,7 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
   })
 
   it('Restart of a held Claude Code session still starting: the new start waits until the old holder is up and ended, then starts its own', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     let open!: () => void
     helper.holdGate = new Promise<void>((r) => { open = r })
@@ -2207,25 +2058,21 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
     expect(ptySpawn).not.toHaveBeenCalled()
   })
 
-  it('an agent session a normal quit could not end is ended at the next start, with its setting off too, and its tab, restored at once, waits for that end', async () => {
+  it('an agent session a normal quit could not end is ended at the next start, and its tab, restored at once, waits for that end', async () => {
     const old = await leftHeld('quit')
     let release!: () => void
     old.endGate = new Promise<void>((r) => { release = r })
-    // The start-up makes a manager for it (app-wiring), whatever the settings say.
-    expect(crashMarkIn(root)).toBe(false)
-    expect(agentRecordsIn(root, 'win32')).toBe(true)
+    expect(existsSync(join(root, 'app-running.json'))).toBe(false)
     const second = makeManager()
     setSessionHelper(second)
-    void second.start({ atStartup: true, plain: true, agents: false })
-    const o = agentOpts()
-    const p = spawnAgentPty(claudeTab(TAB), SHELL, [], o)
+    void second.start(ON)
+    spawnAgentPty(claudeTab(TAB), SHELL, [], agentOpts())
     await tick(150)
-    expect(ptySpawn).not.toHaveBeenCalled()
+    expect(helper.holders.get(SID)).toBe(old)
     release()
-    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    await until(() => helper.holders.get(SID) !== old && !!helper.holders.get(SID)?.attached, 'a new holder')
     expect(old.ended).toBe(true)
-    expect(ptySpawn.mock.calls[0][2]).toBe(o)
-    expect((p as HelperPty).throughHelper).toBe(false)
+    expect(ptySpawn).not.toHaveBeenCalled()
   })
 
   it('a quit\'s leftover whose store record does not read is still ended, from the listing', async () => {
@@ -2233,7 +2080,7 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
     writeFileSync(join(root, 'store', `${SID}.json`), 'not a record')
     const second = makeManager()
     setSessionHelper(second)
-    void second.start({ atStartup: true, plain: false, agents: false })
+    void second.start(ON)
     await until(() => old.ended, 'the end from the listing')
   })
 
@@ -2242,7 +2089,7 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
     writeFileSync(join(root, 'store', `${SID}.json`), 'not a record')
     const second = makeManager()
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     await until(() => old.ended, 'the end from the listing')
     expect(old.attaches).toBe(1)
   })
@@ -2261,7 +2108,7 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
       processGone: (pid) => { asked.push(pid); return old.gone },
     })
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     const p = spawnAgentPty(claudeTab(TAB), SHELL, [], agentOpts())
     await until(() => helper.holders.get(SID) !== old && !!helper.holders.get(SID)?.attached, 'the new holder')
     expect(asked.length).toBeGreaterThanOrEqual(4)
@@ -2279,7 +2126,7 @@ describe('agent sessions: the switches, the marks and the waits (PR review)', ()
     let clock = t0
     const second = makeManager({ now: () => clock, sleep: async () => { clock += 30_000 } })
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     const p = spawnAgentPty(claudeTab(TAB), SHELL, [], agentOpts())
     let gaveUpAt = 0
     p.onExit(() => { gaveUpAt = clock })
@@ -2323,7 +2170,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   const killAll = (ptys: Record<string, IPty>) => { for (const p of Object.values(ptys)) p.kill() }
 
   it('after the release and a kill of every PTY: the saved plain and partner terminals get no end, still run, and their connections are closed; the unsaved one and the Claude session are ended; the mark says update', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const exits: string[] = []
     for (const [k, p] of Object.entries(ptys)) p.onExit(() => exits.push(k))
@@ -2355,7 +2202,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('the count the update dialog shows (tabsKeptThroughUpdate) names the tabs whose own terminal the update would keep, by the same rule, each asked about taken as saved; it lets go of nothing', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     // A partner terminal is beside its tab, not the tab's own session; the
@@ -2378,7 +2225,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('a quit keeps none, so the count is none once quitting', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     await fourHeld(m)
     ;(m as unknown as { quitting: boolean }).quitting = true
     expect([...m.tabsKeptThroughUpdate(new Set([PLAIN, PARENT, UNSAVED, AGENT]))]).toEqual([])
@@ -2386,7 +2233,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('the installer could not start: reclaim keeps them for their tabs and lists them on the Machines page; the mark is the usual one again, and a tab started again takes its terminal over', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     helper.holders.get(s.plain)!.output('before the update\r\n')
@@ -2404,7 +2251,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     expect(status.sessions.find((x) => x.id === s.plain)).toMatchObject({ kind: 'plain', label: 'Build', attached: false, tabOpen: true })
     expect(status.sessions.find((x) => x.id === s.partner)).toMatchObject({ kind: 'partner', label: 'API, partner terminal', attached: false, tabOpen: true })
     expect(mark().reason).toBeUndefined()
-    expect(m.routesPlain()).toBe(true)
+    expect(m.holdsNew()).toBe(true)
     // Its tab, started again, takes it over with what it wrote before.
     const again = spawnPlainPty({ plain: true, sessionId: PLAIN }, SHELL, [], opts())
     const seen: string[] = []
@@ -2416,7 +2263,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
 
   it('after reclaim, Re-attach opens a new Terminal only tab on it (its own tab\'s terminal read as ended, so bringing that tab forward would show nothing), and that tab shows it with its output (PR review)', async () => {
     let k = 0
-    const m = await startedWith(makeManager({ newTabId: () => `newtab0123456789abcdef${String(k++).padStart(2, '0')}` }), ON_BOTH)
+    const m = await startedWith(makeManager({ newTabId: () => `newtab0123456789abcdef${String(k++).padStart(2, '0')}` }), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     helper.holders.get(s.partner)!.output('partner before the update\r\n')
@@ -2571,7 +2418,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('Re-attach is refused while an update goes on, also when the update began while its listing ran (PR review)', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     m.releaseForUpdate(SAVED)
@@ -2593,7 +2440,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('while an update goes on, a tab started again does not take over a terminal kept for it, so the kill that follows cannot end it (PR review)', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     m.releaseForUpdate(SAVED)
@@ -2612,7 +2459,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('after an update that did not start, a retry with Save leaves what reclaim kept running, its tab saved or not; a retry with "Close sessions" ends it (PR review, section B3)', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     m.releaseForUpdate(SAVED)
@@ -2643,7 +2490,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
   })
 
   it('a normal quit that overtakes the update ends what was let go of too (PR review)', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     const ptys = await fourHeld(m)
     const s = sids()
     expect(m.releaseForUpdate(SAVED)).toBe(2)
@@ -2721,7 +2568,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     const before = readFileSync(join(root, 'app-running.json'), 'utf8')
     m.noteSavedTabs([{ id: PLAIN, label: 'Build' }])
     expect(m.releaseForUpdate(new Set([PLAIN]))).toBe(0)
-    expect(m.routesPlain()).toBe(true)
+    expect(m.holdsNew()).toBe(true)
     expect(readFileSync(join(root, 'app-running.json'), 'utf8')).toBe(before)
   })
 
@@ -3013,7 +2860,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it('the PTY manager writes the file just after the spawn call, in the same run: the switch still finds it, before the launch line', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef78'
     let atFirstByte: string | null = null
@@ -3034,7 +2881,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   const CLAUDE_EXE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
 
   it('2.1.3-beta.34, a direct start (#556): the CLI the holder starts reads its settings file at once, before the holder answers, and finds the helper form; its first event is taken', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef7c'
     // The instrumented CLI: it reads its --settings file the moment its holder
@@ -3060,7 +2907,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it('2.1.3-beta.34: a direct start whose launch the holder refuses after the switch: the gateway hooks are back, byte for byte, before the usual start reads the file', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef7d'
     let atUsual: string | null = null
@@ -3083,7 +2930,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it('a connection that drops is replaced by one that acks hooks again: events keep coming, those that waited arrive, and a seq seen on the first is dropped on the next', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef79'
     spawnedSettings(id)
@@ -3115,7 +2962,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it('the gateway not taking hook events at the launch (off, or not listening) keeps the session on it: no switch, and nothing is taken', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     taking = false
     const id = 'abcdef0123456789abcdef7a'
@@ -3133,7 +2980,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it('an event a holder sends to a connection that did not ack hooks reaches nothing (a holder that breaks section 15)', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef7b'
     spawnedSettings(id)
@@ -3158,7 +3005,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it('the settings file holds the helper form before the first typed byte (the launch line) reaches the holder, and the connection acks hooks', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef70'
     spawnedSettings(id)
@@ -3200,7 +3047,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   // A launch this app made counts from 0, so a gap before its first event is
   // still said. Mutant: every first event sets the count (this fails).
   it('a launch this app made counts from 0: a first event that is not #1 still says what is missing', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef9f'
     spawnedSettings(id)
@@ -3215,7 +3062,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it("an event frame reaches the signals module under the app's session id, once each, PreToolUse too (2.1.3-beta.14); the end is told", async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef71'
     spawnedSettings(id)
@@ -3240,10 +3087,10 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     expect(ended).toEqual([id])
   })
 
-  it('a holder without the hooks cap, a session that fell back to the usual way (its switch put back), a Codex session and the switch off all keep the gateway block, untouched', async () => {
+  it('a holder without the hooks cap, a session that fell back to the usual way (its switch put back), a Codex session all keep the gateway block, untouched', async () => {
     // No cap: the ack stays core and local, the file stays, one log line.
     helper.holderCaps = ['core', 'local']
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const noCap = 'abcdef0123456789abcdef72'
     const noCapText = spawnedSettings(noCap)
@@ -3279,20 +3126,12 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     targets.length = 0
     helper.holdBusy = false
 
-    // The switch off: the usual way at once.
-    m.setRouting({ plain: true, agents: false })
-    const off = 'abcdef0123456789abcdef75'
-    const offText = spawnedSettings(off)
-    expect(spawnAgentPty(claudeTab(off), SHELL, [], agentOpts())).not.toBeInstanceOf(HelperPty)
-    await tick(20)
-    expect(readFileSync(settingsOf(off), 'utf8')).toBe(offText)
-
     expect(targets).toEqual([])
     expect(events).toEqual([])
   })
 
   it('a file with no gateway hooks (the gateway was down at the spawn) stays as it is, and nothing the holder sends is taken', async () => {
-    const m = await startedWith(hooksManager(), ON_AGENTS)
+    const m = await startedWith(hooksManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef76'
     const text = spawnedSettings(id, null)
@@ -3309,7 +3148,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
   })
 
   it("without the app's hooks wiring (deps.hooks), a Claude Code session acks core and local only, as before", async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef77'
     spawnAgentPty(claudeTab(id), SHELL, [], agentOpts())
@@ -3360,7 +3199,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     async function launched(answer: Answer, id: string, offers = INBOX_OFFERS) {
       helper.holderCaps = [...offers]
       const r = inboxManager(answer)
-      const m = await startedWith(r.m, ON_AGENTS)
+      const m = await startedWith(r.m, ON)
       setSessionHelper(m)
       spawnedSettings(id)
       spawnAgentPty(claudeTab(id), SHELL, [], agentOpts())
@@ -3458,7 +3297,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     const onDisk = (id: string): Record<string, unknown[]> => JSON.parse(readFileSync(settingsOf(id), 'utf8')).hooks
 
     it('at the floor: the file holds the program form, and the switch was given that version', async () => {
-      const m = await startedWith(hooksManager({}, () => HOOK_ARGS_MIN_CLAUDE), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => HOOK_ARGS_MIN_CLAUDE), ON)
       const id = 'abcdef0123456789abcdef81'
       await launchTab(m, id)
       expect(onDisk(id)).toEqual(helperForm(id, HOOK_ARGS_MIN_CLAUDE))
@@ -3469,7 +3308,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('2.1.277, under the floor: the shell form, as before, and no line about it (an old version is a known one)', async () => {
-      const m = await startedWith(hooksManager({}, () => '2.1.277'), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => '2.1.277'), ON)
       const id = 'abcdef0123456789abcdef82'
       await launchTab(m, id)
       expect(onDisk(id)).toEqual(helperForm(id))
@@ -3480,7 +3319,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('the version is asked for at each launch: one tab gets the version it will run, the next its own', async () => {
       let version: string | null = HOOK_ARGS_MIN_CLAUDE
-      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => version), ON)
       const a = 'abcdef0123456789abcdef83'
       const b = 'abcdef0123456789abcdef84'
       await launchTab(m, a)
@@ -3492,7 +3331,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('not known (null): the shell form, and ONE line for the whole run however many tabs launch', async () => {
-      const m = await startedWith(hooksManager({}, () => null), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => null), ON)
       const ids = ['abcdef0123456789abcdef85', 'abcdef0123456789abcdef86', 'abcdef0123456789abcdef87']
       for (const id of ids) await launchTab(m, id)
       for (const id of ids) expect(onDisk(id), id).toEqual(helperForm(id))
@@ -3503,7 +3342,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('a version check that fails is the same as not known: the shell form, one line, and the launch goes on', async () => {
-      const m = await startedWith(hooksManager({}, () => { throw new Error('the probe broke') }), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => { throw new Error('the probe broke') }), ON)
       const ids = ['abcdef0123456789abcdef88', 'abcdef0123456789abcdef89']
       for (const id of ids) await launchTab(m, id)
       for (const id of ids) expect(onDisk(id), id).toEqual(helperForm(id))
@@ -3514,7 +3353,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('a text that is no version is not known either, and nothing waits for the answer: the dep is read straight, no promise', async () => {
       let asked = 0
-      const m = await startedWith(hooksManager({}, () => { asked += 1; return 'not a version' }), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => { asked += 1; return 'not a version' }), ON)
       const id = 'abcdef0123456789abcdef8a'
       await launchTab(m, id)
       expect(asked).toBe(1)
@@ -3530,7 +3369,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('says how many launches the unknown version covered once it is read: tabs restored before the probe answers, then the version', async () => {
       let version: string | null = null
-      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => version), ON)
       const first = ['abcdef0123456789abcdef90', 'abcdef0123456789abcdef91', 'abcdef0123456789abcdef92']
       for (const id of first) await launchTab(m, id)
       expect(logs.filter((l) => l.includes('launches before the version'))).toEqual([])
@@ -3548,7 +3387,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('says the count in the number it has: one launch before the version was read was written, two or more were', async () => {
       let version: string | null = null
-      const m = await startedWith(hooksManager({}, () => version), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => version), ON)
       await launchTab(m, 'abcdef0123456789abcdef97')
       version = HOOK_ARGS_MIN_CLAUDE
       await launchTab(m, 'abcdef0123456789abcdef98')
@@ -3558,13 +3397,13 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('says nothing about a count when the version was known from the first launch', async () => {
-      const m = await startedWith(hooksManager({}, () => HOOK_ARGS_MIN_CLAUDE), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => HOOK_ARGS_MIN_CLAUDE), ON)
       for (const id of ['abcdef0123456789abcdef95', 'abcdef0123456789abcdef96']) await launchTab(m, id)
       expect(logs.filter((l) => l.includes('launches'))).toEqual([])
     })
 
     it('with the version never read, gives the count at the tenth launch (not at each), so a run that never learns it says how far it reached', async () => {
-      const m = await startedWith(hooksManager({}, () => null), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => null), ON)
       const ids = Array.from({ length: 10 }, (_, i) => `abcdef0123456789abcdef${(0xa0 + i).toString(16)}`)
       for (const id of ids.slice(0, 9)) await launchTab(m, id)
       expect(logs.filter((l) => l.includes('launches this run'))).toEqual([])
@@ -3574,13 +3413,13 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('a manager given no version question counts nothing and says nothing about a count', async () => {
-      const m = await startedWith(hooksManager(), ON_AGENTS)
+      const m = await startedWith(hooksManager(), ON)
       await launchTab(m, 'abcdef0123456789abcdef9a')
       expect(logs.filter((l) => l.includes('launches'))).toEqual([])
     })
 
     it('a manager given no version question writes the shell form and says nothing (the question is the app\'s)', async () => {
-      const m = await startedWith(hooksManager(), ON_AGENTS)
+      const m = await startedWith(hooksManager(), ON)
       const id = 'abcdef0123456789abcdef8b'
       await launchTab(m, id)
       expect(onDisk(id)).toEqual(helperForm(id))
@@ -3589,7 +3428,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('the program form for a launch the holder refuses: the gateway hooks are back byte for byte, the program form gone, and the second switch finds the file as the gateway left it', async () => {
-      const m = await startedWith(hooksManager({}, () => HOOK_ARGS_MIN_CLAUDE), ON_AGENTS)
+      const m = await startedWith(hooksManager({}, () => HOOK_ARGS_MIN_CLAUDE), ON)
       setSessionHelper(m)
       const id = 'abcdef0123456789abcdef8c'
       let atUsual: string | null = null
@@ -3642,7 +3481,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     async function launchOne(m: SessionHelperManager, id: string, running = false): Promise<{ h: FakeHolder; hooks: Record<string, Array<{ hooks: Array<Record<string, unknown>> }>> }> {
       if (!running) {
-        await startedWith(m, ON_AGENTS)
+        await startedWith(m, ON)
         setSessionHelper(m)
       }
       spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
@@ -3716,7 +3555,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('a launch the holder refuses: the gateway hooks are back, with no token or port in the file', async () => {
       const id = 'abcdef0123456789abcdefd8'
-      const m = await startedWith(postManager(), ON_AGENTS)
+      const m = await startedWith(postManager(), ON)
       setSessionHelper(m)
       ptySpawn.mockImplementation(() => fakeDirect())
       helper.holdBusy = true
@@ -3775,7 +3614,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('a take-over asks for no port and starts no look: it launched nothing', async () => {
       const id = 'abcdef0123456789abcdefe0'
-      const m = await startedWith(postManager(), ON_AGENTS)
+      const m = await startedWith(postManager(), ON)
       setSessionHelper(m)
       const route = (m as unknown as { hookRoute: (ctx: object, sid: string, takenOver: boolean) => { opensPort?: true; prepare?: unknown; event: (e: object) => void } }).hookRoute(claudeTab(id), 'ag' + '0'.repeat(30), true)
       expect(route.opensPort).toBeUndefined()
@@ -3792,7 +3631,7 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
 
     it('settings that turn every hook off stay as they are', async () => {
       const id = 'abcdef0123456789abcdefd9'
-      await startedWith(postManager(), ON_AGENTS)
+      await startedWith(postManager(), ON)
       const m = managers[managers.length - 1]
       setSessionHelper(m)
       spawnAgentPty(claudeTab(id), CLAUDE_EXE, ['--settings', settingsOf(id)], agentOpts())
@@ -3910,7 +3749,7 @@ describe('agent sessions: tool calls through the holder (2.1.3-beta.11, plan sec
 
   it("with the tool functions, a Claude Code tab's connection acks mcp, and an mcp.open reaches them under the tab's id; messages pass both ways; the stream's end and the connection's end each end it", async () => {
     const id = 'abcdef0123456789abcdef90'
-    const h = await attachedTab(await startedWith(toolsManager(), ON_AGENTS), claudeTab(id))
+    const h = await attachedTab(await startedWith(toolsManager(), ON), claudeTab(id))
     expect(h.attached!.ackedCaps).toEqual(['core', 'local', 'mcp'])
     const n = h.openToolStream()!
     await until(() => served.length === 1, 'the stream to reach the tool host')
@@ -3942,7 +3781,7 @@ describe('agent sessions: tool calls through the holder (2.1.3-beta.11, plan sec
   it("a Codex tab: its stream reaches the tool functions under its own tab id; with both the hook and the tool functions, a Claude Code tab acks hooks and mcp", async () => {
     const m = await startedWith(toolsManager({
       hooks: { claude: { taking: () => true, useHelperHooks: () => 'switched', event: () => {}, ended: () => {} } },
-    }), ON_AGENTS)
+    }), ON)
     const codex = 'abcdef0123456789abcdef91'
     const hc = await attachedTab(m, codexTab(codex))
     expect(hc.attached!.ackedCaps).toEqual(['core', 'local', 'mcp'])
@@ -3955,7 +3794,7 @@ describe('agent sessions: tool calls through the holder (2.1.3-beta.11, plan sec
   })
 
   it('never for a run of the app\'s own: its connections ack no mcp, and no stream of its holder reaches the tool functions', async () => {
-    const m = await startedWith(toolsManager(), ON_AGENTS)
+    const m = await startedWith(toolsManager(), ON)
     setSessionHelper(m)
     const runId = 'insights-work'
     spawnRunPty({ runId, kind: 'claude' }, 'C:\\Users\\someone\\.local\\bin\\claude.exe', [], agentOpts())
@@ -3970,7 +3809,7 @@ describe('agent sessions: tool calls through the holder (2.1.3-beta.11, plan sec
   })
 
   it("tool functions for one provider only: the other provider's tab acks no mcp", async () => {
-    const m = await startedWith(makeManager({ tools: { claude: toolHost } }), ON_AGENTS)
+    const m = await startedWith(makeManager({ tools: { claude: toolHost } }), ON)
     const id = 'abcdef0123456789abcdef93'
     const h = await attachedTab(m, codexTab(id))
     expect(h.attached!.ackedCaps).toEqual(['core', 'local'])
@@ -3980,7 +3819,7 @@ describe('agent sessions: tool calls through the holder (2.1.3-beta.11, plan sec
   it('a stream the tool host refuses ends on the app\'s side: each call on it is answered with an error there, nothing reaches the tool host, no mcp.close goes, and the terminal stays attached', async () => {
     serving = false
     const id = 'abcdef0123456789abcdef94'
-    const h = await attachedTab(await startedWith(toolsManager(), ON_AGENTS), claudeTab(id))
+    const h = await attachedTab(await startedWith(toolsManager(), ON), claudeTab(id))
     const attached = h.attached!
     const n = h.openToolStream()!
     await until(() => served.length === 1, 'the refused stream')
@@ -3996,7 +3835,7 @@ describe('agent sessions: tool calls through the holder (2.1.3-beta.11, plan sec
 
   it('an answer the holder would not read is not sent: its call is answered with an error, the tool host hears the stream end, and the terminal stays attached', async () => {
     const id = 'abcdef0123456789abcdef95'
-    const h = await attachedTab(await startedWith(toolsManager(), ON_AGENTS), claudeTab(id))
+    const h = await attachedTab(await startedWith(toolsManager(), ON), claudeTab(id))
     const attached = h.attached!
     const n = h.openToolStream()!
     await until(() => served.length === 1, 'the stream')
@@ -4091,7 +3930,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('Claude Code: the MCP config file is switched to the relay just before the holder launches the session (2.1.3-beta.34), so before the launch line reaches it; streams are served then', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefa0'
     let atFirstByte: string | null = null
@@ -4118,7 +3957,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   const CLAUDE_EXE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
 
   it('2.1.3-beta.34, a direct start (#556): the CLI the holder starts reads its MCP config at once, before the holder answers, and finds the relay; its stream is served', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefa9'
     // The instrumented CLI: it reads its --mcp-config file the moment its
@@ -4140,7 +3979,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('2.1.3-beta.34: a direct start whose launch the holder refuses after the switch: the loopback entry is back before the usual start reads the file, and no stream is served', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefaa'
     let atUsual: string | null = null
@@ -4162,7 +4001,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('Claude Code: a holder without mcp, a tool host that is not serving, or a failed write leaves the file on the loopback route, with one log line each, and serves no stream', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const cases: Array<{ id: string; why: string; setup: () => void; asked: boolean }> = [
       { id: 'abcdef0123456789abcdefa1', why: 'its holder does not offer tool streams', setup: () => { helper.holderCaps = ['core', 'local', 'hooks'] }, asked: false },
@@ -4215,7 +4054,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
           ended: () => {},
         },
       },
-    }), ON_AGENTS)
+    }), ON)
     setSessionHelper(m)
     const run = async (id: string, gatewayHooks: boolean): Promise<void> => {
       writeFileSync(settingsOf(id), JSON.stringify(gatewayHooks ? { hooks: buildHooksBlock(id, PORT, SECRET) } : {}, null, 2))
@@ -4253,7 +4092,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('Codex: the launch its holder runs starts the relay as its tool server; the spawn\'s own arguments are untouched; streams are served then', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefc0'
     const args = codexArgs(id)
@@ -4278,7 +4117,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('Codex: the fall-back to the usual start uses the spawn\'s own arguments, never the relay form', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefc2'
     const args = codexArgs(id)
@@ -4300,7 +4139,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
 
   it('Codex: a relay form that throws before the launch sends the spawn\'s own launch, argument list or cmd.exe line, with one log line naming the session', async () => {
     // The tool host's check throws inside the driver's launchArgs: helper-pty's own catch.
-    const m = await startedWith(relayManager({ tools: { codex: { ...codexTools, serving: () => { throw new Error('the stand-in tool host threw') } } } }), ON_AGENTS)
+    const m = await startedWith(relayManager({ tools: { codex: { ...codexTools, serving: () => { throw new Error('the stand-in tool host threw') } } } }), ON)
     setSessionHelper(m)
     const listId = 'abcdef0123456789abcdefc4'
     const lineId = 'abcdef0123456789abcdefc5'
@@ -4320,7 +4159,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('Codex: a holder without mcp, a tool host that is not serving, a refused or failed relay form, or one the helper would refuse sends the spawn\'s own launch, with one log line each', async () => {
-    const m = await startedWith(relayManager(), ON_AGENTS)
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
     const many = Array.from({ length: 300 }, (_, i) => `-x${i}`)
     const cases: Array<{ id: string; why: string; setup: () => void; asked: boolean }> = [
@@ -4356,7 +4195,7 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
   })
 
   it('a provider given both switches is switched once, by its launch: its config file is not asked', async () => {
-    const m = await startedWith(relayManager({ tools: { codex: { ...codexTools, useRelayConfig: claudeTools.useRelayConfig } } }), ON_AGENTS)
+    const m = await startedWith(relayManager({ tools: { codex: { ...codexTools, useRelayConfig: claudeTools.useRelayConfig } } }), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdefc3'
     const text = spawnedMcp(id)
@@ -4368,20 +4207,9 @@ describe('agent sessions: the CLI\'s tool server through the holder (2.1.3-beta.
     expect(toolLines(id)).toEqual([`[session-helper] ${id}: its Conductor tools go through its holder`])
   })
 
-  it('with the agent sessions\' switch off, or for a run of the app\'s own, nothing is asked and nothing changes', async () => {
-    const m = await startedWith(relayManager(), { atStartup: true, plain: true, agents: false })
+  it('for a run of the app\'s own, nothing is asked and nothing changes', async () => {
+    const m = await startedWith(relayManager(), ON)
     setSessionHelper(m)
-    const claude = 'abcdef0123456789abcdefe0'
-    const text = spawnedMcp(claude)
-    spawnAgentPty(claudeTab(claude), SHELL, [], agentOpts())
-    const codex = 'abcdef0123456789abcdefe1'
-    const args = codexArgs(codex)
-    spawnAgentPty(codexTab(codex), CODEX_EXE, args, agentOpts())
-    await tick(30)
-    expect(ptySpawn.mock.calls.map((c) => [c[0], c[1]])).toEqual([[SHELL, []], [CODEX_EXE, codexArgs(codex)]])
-    expect(readFileSync(mcpOf(claude), 'utf8')).toBe(text)
-    // A run of the app's own, with the switch on: no route at all.
-    m.setRouting({ plain: true, agents: true })
     const runId = 'insights-work'
     spawnRunPty({ runId, kind: 'codex' }, CODEX_EXE, codexArgs(runId), agentOpts())
     const sid = heldAgentSessionId(runId, 'codex')
@@ -4432,7 +4260,7 @@ describe('agent sessions: a held session keeps its tools when its link to its ho
   const claudeTools: HelperToolDeps = { ...host, useRelayConfig: (id) => (switching.has(id) ? 'switched' : 'no-conductor') }
   const codexTools: HelperToolDeps = { ...host, relayLaunch: (_id, launch) => ({ args: typeof launch.args === 'string' ? launch.args : [...launch.args] }) }
   async function toolsManager(): Promise<SessionHelperManager> {
-    const m = await startedWith(makeManager({ log: (l) => logs.push(l), tools: { claude: claudeTools, codex: codexTools } }), ON_AGENTS)
+    const m = await startedWith(makeManager({ log: (l) => logs.push(l), tools: { claude: claudeTools, codex: codexTools } }), ON)
     setSessionHelper(m)
     return m
   }
@@ -4647,7 +4475,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
   })
 
   it('with the agent sessions\' switch on: a holder under the run\'s own agent id, with exactly the spawn\'s program, folder, environment and size, and no hooks acked; output and typed input pass; kill sends term.end', async () => {
-    const m = await startedWith(runManager(), ON_AGENTS)
+    const m = await startedWith(runManager(), ON)
     setSessionHelper(m)
     const p = spawnRunPty(run(), CLAUDE, [], runOpts())
     expect(p).toBeInstanceOf(HelperPty)
@@ -4688,7 +4516,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
   })
 
   it('a run\'s Claude Code that exits by itself: the run reads its own exit code, and nothing of it is left; a normal quit ends a live run (review)', async () => {
-    const m = await startedWith(runManager(), ON_AGENTS)
+    const m = await startedWith(runManager(), ON)
     setSessionHelper(m)
     const p = spawnRunPty(run(), CLAUDE, [], runOpts())
     await until(() => !!helper.holders.get(RUN_SID)?.attached, 'the run to attach')
@@ -4716,7 +4544,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     expect(existsSync(join(root, 'store', `${RUN_SID}.json`))).toBe(false)
   })
 
-  it('with the switch off, with no manager, or for a launch the helper would refuse: node-pty\'s spawn with the same arguments, each refusal with one log line', async () => {
+  it('with no manager, or for a launch the helper would refuse: node-pty\'s spawn with the same arguments, each refusal with one log line', async () => {
     // No helper this run.
     setSessionHelper(null)
     const o1 = runOpts()
@@ -4725,37 +4553,19 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     expect(ptySpawn.mock.calls[0]).toEqual([CLAUDE, a1, o1])
     expect(ptySpawn.mock.calls[0][1]).toBe(a1)
     expect(ptySpawn.mock.calls[0][2]).toBe(o1)
-    // The helper on for plain terminals only: the agent sessions' switch is
-    // off, so the manager is not even asked.
-    const m = await startedWith(runManager(), { atStartup: true, plain: true, agents: false })
+    const m = await startedWith(runManager(), ON)
     setSessionHelper(m)
-    const asked = vi.spyOn(m, 'spawnRun')
-    const o2 = runOpts()
-    expect(spawnRunPty(run(), CLAUDE, [], o2)).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[1]).toEqual([CLAUDE, [], o2])
-    expect(ptySpawn.mock.calls[1][2]).toBe(o2)
-    expect(asked).not.toHaveBeenCalled()
-    // Switched off during the run, after being on.
-    m.setRouting({ plain: true, agents: true })
-    m.setRouting({ plain: true, agents: false })
-    const o3 = runOpts()
-    expect(spawnRunPty(run(), CLAUDE, [], o3)).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[2][2]).toBe(o3)
-    expect(asked).not.toHaveBeenCalled()
-    expect(helper.holds()).toBe(0)
-    expect(runLogs()).toEqual([])
-    // On, but the launch is one the helper refuses: a program named by a
-    // relative path, and a batch file given an exact command line.
-    m.setRouting({ plain: true, agents: true })
+    // A launch the helper refuses: a program named by a relative path, and a
+    // batch file given an exact command line.
     const o4 = runOpts()
     expect(spawnRunPty(run(), 'claude.exe', [], o4)).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[3]).toEqual(['claude.exe', [], o4])
-    expect(ptySpawn.mock.calls[3][2]).toBe(o4)
+    expect(ptySpawn.mock.calls[1]).toEqual(['claude.exe', [], o4])
+    expect(ptySpawn.mock.calls[1][2]).toBe(o4)
     const npmClaude = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\claude.cmd'
     const o5 = runOpts()
     expect(spawnRunPty(run(), npmClaude, '--version', o5)).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[4]).toEqual([npmClaude, '--version', o5])
-    expect(ptySpawn.mock.calls[4][2]).toBe(o5)
+    expect(ptySpawn.mock.calls[2]).toEqual([npmClaude, '--version', o5])
+    expect(ptySpawn.mock.calls[2][2]).toBe(o5)
     expect(helper.holds()).toBe(0)
     expect(runLogs()).toEqual([
       `[session-helper] ${RUN}: started the usual way, because the helper would refuse the program is not named by an absolute path`,
@@ -4765,19 +4575,19 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     logs.length = 0
     const o6 = runOpts()
     expect(spawnRunPty(run(`insights-${'a'.repeat(128)}`), CLAUDE, [], o6)).not.toBeInstanceOf(HelperPty)
-    expect(ptySpawn.mock.calls[5]).toEqual([CLAUDE, [], o6])
-    expect(ptySpawn.mock.calls[5][2]).toBe(o6)
+    expect(ptySpawn.mock.calls[3]).toEqual([CLAUDE, [], o6])
+    expect(ptySpawn.mock.calls[3][2]).toBe(o6)
     expect(logs).toEqual(['[session-helper] a run started the usual way, because its id cannot be the label of a holder'])
     expect(helper.holds()).toBe(0)
   })
 
-  it('with the helper not part of the installation: the switch on still starts node-pty\'s own way, with one log line', async () => {
+  it('with the helper not part of the installation: a report still starts node-pty\'s own way, with one log line', async () => {
     rmSync(bundled)
     const m = runManager()
-    await m.start(ON_AGENTS)
+    await m.start(ON)
     await until(() => m.serviceState().state === 'not-installed', 'the helper to read not installed')
     setSessionHelper(m)
-    expect(m.routesAgents()).toBe(true)
+    expect(m.holdsNew()).toBe(true)
     const o = runOpts()
     expect(spawnRunPty(run(), CLAUDE, [], o)).not.toBeInstanceOf(HelperPty)
     expect(ptySpawn.mock.calls[0]).toEqual([CLAUDE, [], o])
@@ -4787,7 +4597,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
   })
 
   it('the Machines page lists a running report as an Insights report with End; Re-attach is refused', async () => {
-    const m = await startedWith(runManager(), ON_AGENTS)
+    const m = await startedWith(runManager(), ON)
     setSessionHelper(m)
     spawnRunPty(run(), CLAUDE, [], runOpts())
     await until(() => !!helper.holders.get(RUN_SID)?.attached, 'the run to attach')
@@ -4800,28 +4610,9 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     expect(helper.holders.get(RUN_SID)!.ended).toBe(true)
   })
 
-  it('switched off while a report runs: the page\'s line says it goes when the report finishes, not when a tab closes (review)', async () => {
-    const m = await startedWith(runManager(), ON_AGENTS)
-    setSessionHelper(m)
-    spawnRunPty(run(), CLAUDE, [], runOpts())
-    await until(() => !!helper.holders.get(RUN_SID)?.attached, 'the run to attach')
-    m.stopRouting()
-    const s = await m.status()
-    expect(s.helper.state).toBe('off')
-    expect(s.helper.detail).toBe('Switched off. It still holds 1 terminal until its report finishes or you end it here.')
-    expect(s.helper.detail).toBe(offStillHoldingSentence(1, 1))
-    expect(s.helper.stillHolds).toEqual({ terminals: 1, runs: 1 })
-    // A tab's terminal beside a report: both ways they go are named.
-    expect(offStillHoldingSentence(2, 1)).toBe('Switched off. It still holds 2 terminals until their tabs close or their reports finish, or you end them here.')
-    expect(offStillHoldingSentence(2, 2)).toBe('Switched off. It still holds 2 terminals until their reports finish or you end them here.')
-    // With no report among them, as before.
-    expect(offStillHoldingSentence(1)).toBe('Switched off. It still holds 1 terminal until its tab closes or you end it here.')
-    expect(offStillHoldingSentence(2, 0)).toBe('Switched off. It still holds 2 terminals until their tabs close or you end them here.')
-  })
-
   /** A report running through the helper when the app went without a quit. */
   async function crashedDuringRun(): Promise<FakeHolder> {
-    const first = await startedWith(runManager(), ON_AGENTS)
+    const first = await startedWith(runManager(), ON)
     setSessionHelper(first)
     spawnRunPty(run(), CLAUDE, [], runOpts())
     await until(() => !!helper.holders.get(RUN_SID)?.attached, 'the run to attach')
@@ -4835,7 +4626,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     old.endGate = new Promise<void>((r) => { release = r })
     const second = runManager()
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     await until(() => old.endsAsked === 1, 'the end to be asked')
     await until(() => second.serviceState().state === 'ready', 'the helper to be ready')
     // While its end is on its way, the page lists it as no tab's and not
@@ -4855,28 +4646,21 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     expect(ptySpawn).not.toHaveBeenCalled()
   })
 
-  it('after a crash with the switch off: the run\'s holder is still ended, and a report started meanwhile waits for that end, then starts node-pty\'s own way', async () => {
+  it('after a crash: the run\'s holder is still ended, and a report started meanwhile waits for that end, then starts through the helper', async () => {
     const old = await crashedDuringRun()
     let release!: () => void
     old.endGate = new Promise<void>((r) => { release = r })
     const second = runManager()
     setSessionHelper(second)
-    void second.start({ atStartup: true, plain: false, agents: false })
+    void second.start(ON)
     await until(() => old.endsAsked === 1, 'the end to be asked')
-    const o = runOpts()
-    const p = spawnRunPty(run(), CLAUDE, [], o)
+    spawnRunPty(run(), CLAUDE, [], runOpts())
     await tick(150)
-    expect(ptySpawn).not.toHaveBeenCalled()
+    expect(helper.holders.get(RUN_SID)).toBe(old)
     release()
-    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    await until(() => helper.holders.get(RUN_SID) !== old && !!helper.holders.get(RUN_SID)?.attached, 'a new holder')
     expect(old.ended).toBe(true)
-    expect(ptySpawn.mock.calls[0]).toEqual([CLAUDE, [], o])
-    expect(ptySpawn.mock.calls[0][2]).toBe(o)
-    expect((p as HelperPty).throughHelper).toBe(false)
-    // The log line speaks of the report, not of a tab (review).
-    expect(logs).toContain(`[session-helper] ${RUN_SID}: starting it the usual way, because the helper could not hold it: agent sessions do not go through the session helper now; it waited for the end of this report's earlier holder first`)
-    // Once that end is over, the next report is node-pty's own at once.
-    expect(spawnRunPty(run(), CLAUDE, [], runOpts())).not.toBeInstanceOf(HelperPty)
+    expect(ptySpawn).not.toHaveBeenCalled()
   })
 
   it('on the fallback path, node-pty\'s failing output or input is logged and never ends the report: the report ends its own way, as it did on node-pty (review)', async () => {
@@ -4887,9 +4671,9 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     ptySpawn.mockImplementation(() => g.inner)
     const second = runManager()
     setSessionHelper(second)
-    void second.start({ atStartup: true, plain: false, agents: false })
+    void second.start(ON)
     await until(() => old.endsAsked === 1, 'the end to be asked')
-    const p = spawnRunPty(run(), CLAUDE, [], runOpts())
+    const p = spawnRunPty(run(), CLAUDE, [], { ...runOpts(), env: { ...RUN_ENV, ...TWICE } })
     const seen: string[] = []
     p.onData((d) => seen.push(d))
     release()
@@ -4916,7 +4700,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
     let clock = Date.now()
     const second = runManager({ now: () => clock, sleep: async () => { clock += 30_000 } })
     setSessionHelper(second)
-    void second.start(ON_AGENTS)
+    void second.start(ON)
     const p = spawnRunPty(run(), CLAUDE, [], runOpts())
     const seen: string[] = []
     const exits: number[] = []
@@ -4999,7 +4783,7 @@ describe('a tab\'s terminal whose holder is gone when it attaches again tells it
   })
 
   it('a tab\'s agent session', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const id = 'abcdef0123456789abcdef73'
     const p = spawnAgentPty(claudeTab(id), SHELL, [], agentOpts())
@@ -5012,7 +4796,7 @@ describe('a tab\'s terminal whose holder is gone when it attaches again tells it
   })
 
   it('a run of the app\'s own (Insights\' report) is not told: it only ends', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const runId = 'insights-lost'
     const p = spawnRunPty({ runId, kind: 'claude' }, SHELL, [], agentOpts())
@@ -5034,15 +4818,13 @@ describe("a launch's route is said where the session helper takes its terminal (
     return run.launch?.route
   }
 
-  it('a terminal the helper holds says local-helper; one it leaves to the usual way, or one with the helper not routing, says local', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+  it('a terminal the helper holds says local-helper; one it leaves to the usual way, or one with no helper, says local', async () => {
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     expect(routeOf('abcdef0123456789abcdefe2', () => spawnAgentPty(claudeTab('abcdef0123456789abcdefe2'), SHELL, [], agentOpts()))).toBe('local-helper')
     expect(routeOf('abcdef0123456789abcdefe3', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefe3' }, SHELL, [], opts()))).toBe('local-helper')
     // An elevated terminal is left to the usual way by the manager itself (its password at its own console).
     expect(routeOf('abcdef0123456789abcdefe4', () => spawnPlainPty({ plain: true, elevated: true, sessionId: 'abcdef0123456789abcdefe4' }, SHELL, [], opts()))).toBe('local')
-    m.stopRouting()
-    expect(routeOf('abcdef0123456789abcdef5e', () => spawnAgentPty(claudeTab('abcdef0123456789abcdef5e'), SHELL, [], agentOpts()))).toBe('local')
     setSessionHelper(null)
     expect(routeOf('abcdef0123456789abcdef9e', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef9e' }, SHELL, [], opts()))).toBe('local')
   })
@@ -5063,7 +4845,7 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
 
   it('a Claude Code tab on Windows: its hold names --away 1800, the one named constant, before --detach', async () => {
     expect(AGENT_AWAY_SECS).toBe(1800)
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const tab = 'abcdef0123456789abcdefb1'
     expect(spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())).toBeInstanceOf(HelperPty)
@@ -5074,7 +4856,7 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
   })
 
   it('a plain terminal\'s hold names no --away: the helper\'s default clock', async () => {
-    const m = await startedWith(makeManager(), ON_BOTH)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const tab = 'abcdef0123456789abcdefb2'
     expect(spawnPlainPty({ plain: true, sessionId: tab }, SHELL, [], opts())).toBeInstanceOf(HelperPty)
@@ -5083,7 +4865,7 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
   })
 
   it('a run of the app\'s own names no --away', async () => {
-    const m = await startedWith(makeManager(), ON_AGENTS)
+    const m = await startedWith(makeManager(), ON)
     setSessionHelper(m)
     const p = spawnRunPty({ runId: 'insights-work', kind: 'claude' }, 'C:\\Users\\someone\\.local\\bin\\claude.exe', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\Windows' } })
     expect(p).toBeInstanceOf(HelperPty)
@@ -5095,7 +4877,7 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
   // condition from the agent hold's clock: this case is red.
   for (const platform of ['darwin', 'linux'] as const) {
     it(`a Claude Code tab's hold on ${platform} names no --away: no take-over is built there, so the helper's default clock`, async () => {
-      const m = await startedWith(makeManager({ platform, checkEndpointFolder: () => null }), ON_AGENTS)
+      const m = await startedWith(makeManager({ platform, checkEndpointFolder: () => null }), ON)
       setSessionHelper(m)
       const tab = platform === 'darwin' ? 'abcdef0123456789abcdefb3' : 'abcdef0123456789abcdefb4'
       spawnAgentPty(claudeTab(tab), '/usr/local/bin/claude', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: '/home/u/project', env: { PATH: '/bin' } })
@@ -5140,7 +4922,7 @@ describe('the holder that may open the tool events port', () => {
   const hooked = (): SessionHelperManager => makeManager({ hooks: { claude: { ...route, toolPostRefusal: async () => null }, codex: { ...route, byLaunch: true } } })
 
   it('a Claude Code tab: its hold names --hook-port, before --detach', async () => {
-    const m = await startedWith(hooked(), ON_AGENTS)
+    const m = await startedWith(hooked(), ON)
     setSessionHelper(m)
     const tab = 'abcdef0123456789abcdefc1'
     spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())
@@ -5149,7 +4931,7 @@ describe('the holder that may open the tool events port', () => {
   })
 
   it('a Codex tab, a plain terminal and a run of the app\'s own: no --hook-port', async () => {
-    const m = await startedWith(hooked(), ON_BOTH)
+    const m = await startedWith(hooked(), ON)
     setSessionHelper(m)
     const codex = 'abcdef0123456789abcdefc2'
     const plain = 'abcdef0123456789abcdefc3'
@@ -5161,7 +4943,7 @@ describe('the holder that may open the tool events port', () => {
   })
 
   it('a Claude Code tab whose package declares no http form: no --hook-port', async () => {
-    const m = await startedWith(makeManager({ hooks: { claude: route } }), ON_AGENTS)
+    const m = await startedWith(makeManager({ hooks: { claude: route } }), ON)
     setSessionHelper(m)
     const tab = 'abcdef0123456789abcdefc4'
     spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())

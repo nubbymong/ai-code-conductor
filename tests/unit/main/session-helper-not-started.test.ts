@@ -67,7 +67,7 @@ async function broken(which: (typeof BROKEN)[number], platform: 'linux' | 'win32
     },
     log: () => {},
   })
-  await manager.start({ atStartup: false, plain: true, agents: true })
+  await manager.start({ atStartup: false })
   return { manager, started }
 }
 

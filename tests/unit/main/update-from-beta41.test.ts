@@ -41,7 +41,7 @@ const claudeSid = heldAgentSessionId(CLAUDE_TAB, 'claude')
 const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 const CWD = 'C:\\Users\\someone\\project'
 const SIZE = { cols: 120, rows: 30 }
-const ON_AGENTS = { atStartup: true, plain: false, agents: true }
+const ON = { atStartup: true }
 
 const made: string[] = []
 function tmp(prefix: string): string {
@@ -120,7 +120,7 @@ describe('beta.41\'s kept records', () => {
   ])('a Codex session (%s: hooks through %s) and a Claude Code one: each record reads, and its tab takes the running session over', async (codexRecord, _how, codexHooks) => {
     // Run 1 makes the two holders; its records are then replaced by beta.41's.
     const m1 = makeManager()
-    await m1.start(ON_AGENTS)
+    await m1.start(ON)
     await until(() => m1.serviceState().state === 'ready', 'the helper to be ready')
     setSessionHelper(m1)
     const opts = { name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\Windows' }, useConpty: true }
@@ -151,7 +151,7 @@ describe('beta.41\'s kept records', () => {
     expect(keptHookFoldersIn(root)).toEqual(codexFolder === null ? [] : [codexFolder])
 
     const m2 = makeManager()
-    void m2.start(ON_AGENTS)
+    void m2.start(ON)
     setSessionHelper(m2)
     const tookCodex = takeKeptSession(CODEX_TAB, 'codex', SIZE)
     const tookClaude = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)

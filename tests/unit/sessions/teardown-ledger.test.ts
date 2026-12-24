@@ -541,7 +541,7 @@ const NOT_HERE = 'its launch runs on the other machine, which holds the lease an
 const RUN_KEYS = (stand: StandIn): Keys => ({ runs: [stand.handle], leases: [], conversations: [], cannot: { takenLeases: NO_LEASE, uncertainConversations: NO_CLAIM } })
 
 const fakeManager = new Proxy({
-  routesPlain: () => true, routesAgents: () => true, holdsFor: () => false, endingFor: () => false,
+  holdsNew: () => true, holdsFor: () => false, endingFor: () => false,
   spawn: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
   spawnAgent: (_ctx: unknown, file: string, args: string[]) => h.make(file, args).handle,
   kept: new Map<string, unknown>(),

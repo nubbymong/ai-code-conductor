@@ -70,22 +70,15 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/session-helper/manager', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/session-helper/manager')>()
   class SessionHelperManager {
-    enabled = false
-    start = vi.fn(async (o: { plain?: boolean; agents?: boolean }) => { this.enabled = (o.plain ?? true) || (o.agents ?? false) })
-    setRouting = vi.fn()
-    stopRouting = vi.fn()
+    start = vi.fn(async () => {})
     constructor(readonly deps: Record<string, unknown>) { h.made.push(this as never) }
     onChange() {}
-    isEnabled() { return this.enabled }
   }
   return {
     ...real,
     SessionHelperManager,
     getSessionHelper: () => h.current,
     setSessionHelper: (m: unknown) => { h.current = m },
-    crashMarkIn: () => false,
-    agentRecordsIn: () => false,
-    removeOldCopiesWithHelperOff: async () => [],
   }
 })
 

@@ -132,7 +132,6 @@ describe('the session helper codes, as main sends them', () => {
     expect(helperSentenceCode(HELPER_SENTENCES.notHeld)).toBe('not-held')
     expect(helperSentenceCode(HELPER_SENTENCES.updating)).toBe('app-updating')
     // The self-test while off is its Software row's Not available (section 3.4), on both doors.
-    expect(helperSentenceCode(HELPER_SENTENCES.selfTestOff)).toBe('self-test-not-available')
     expect(helperSentenceCode(HELPER_SENTENCES.selfTestUnavailable)).toBe('self-test-not-available')
     expect(MACHINES_SENTENCE_CODES[MACHINES_OFF_SELF_TEST]).toBe('self-test-not-available')
     expect(helperSentenceCode(HELPER_SENTENCES.runLost)).toBeNull()
