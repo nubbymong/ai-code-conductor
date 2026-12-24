@@ -1,7 +1,7 @@
 // 2.1.3-beta.43 (ADR-061): when a Claude Code launch's two tool events may go
 // by http to its holder (providers/claude/tool-post.ts). The files are real
 // ones in the test worker's own temp folder; nothing is started.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
@@ -49,6 +49,20 @@ describe('the version', () => {
     // Older than http hooks themselves (2.1.63).
     expect(await refusal({ version: '2.1.62' })).toBe(`the Claude Code it will run is older than ${CLAUDE_TOOL_POST_MIN}`)
     expect(await refusal({ version: null })).toBe('the version of Claude Code it will run is not known yet')
+  })
+
+  it('the floor is the package\'s own, so it moves when the package\'s moves', async () => {
+    const launchModule = '../../../src/main/providers/claude/managed-launch'
+    vi.resetModules()
+    vi.doMock(launchModule, async (real) => ({ ...(await real<typeof import('../../../src/main/providers/claude/managed-launch')>()), CLAUDE_MIN_MANAGED_CLI_VERSION: '9.0.0' }))
+    try {
+      const moved = await import('../../../src/main/providers/claude/tool-post')
+      const answer = await moved.claudeToolPostRefusal({ settingsPath, cwd, env: env(), version: '2.1.358' }, { platform: process.platform, managedDirs: [managed] })
+      expect(answer).toBe('the Claude Code it will run is older than 9.0.0')
+    } finally {
+      vi.doUnmock(launchModule)
+      vi.resetModules()
+    }
   })
 })
 
