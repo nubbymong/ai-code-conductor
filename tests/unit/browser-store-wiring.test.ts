@@ -35,6 +35,8 @@ const state = vi.hoisted(() => ({
   lines: [] as string[],
   data: '',
   quit: [] as Array<() => void>,
+  /** While set, a folder's removal waits for it. */
+  removal: null as Promise<void> | null,
   sessions: new Map<string, { partition: string; cookies: { flushStore: () => Promise<void> } }>(),
 }))
 
@@ -75,6 +77,10 @@ vi.mock('electron', () => ({
     }
   },
 }))
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>()
+  return { ...real, rm: async (...args: Parameters<typeof real.rm>) => { await state.removal; return real.rm(...args) } }
+})
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: (l: string) => { state.lines.push(l) }, logError: (l: string) => { state.lines.push(l) } }))
 vi.mock('../../src/main/account-web/sign-in-flight', () => ({ signInInFlight: () => state.signingIn }))
 
@@ -101,7 +107,7 @@ beforeEach(async () => {
   // A new run of the app: the door has not opened.
   vi.resetModules()
   ;({ startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring'))
-  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], quit: [] })
+  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], quit: [], removal: null })
   runOn('win32')
   state.sessions.clear()
   seed()
@@ -143,6 +149,22 @@ describe('the save of the stores, in the app', () => {
     vi.useFakeTimers()
     await start()
     expect(state.pages).toEqual([])
+  })
+
+  it('leaves a store that is being removed unopened', async () => {
+    const door = await import('../../src/main/browser-store/door')
+    const word = startBrowserStoreRewrite()
+    let gone!: () => void
+    state.removal = new Promise<void>((done) => { gone = done })
+    const removal = door.removeKeptStore('persist:account-a')
+    word(false)
+    await vi.advanceTimersByTimeAsync(SETTLE_MS)
+    vi.useRealTimers()
+    await vi.waitFor(() => expect(state.lines.length).toBeGreaterThan(0))
+    gone()
+    await removal
+    expect(state.sessions.has('persist:account-a')).toBe(false)
+    expect((state.pages as Page[]).map((p) => p.partition)).toEqual([undefined])
   })
 
   it('opens nothing when no key can be had, and says so in one line', async () => {

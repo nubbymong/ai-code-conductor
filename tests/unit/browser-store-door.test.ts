@@ -177,6 +177,19 @@ describe('a clear in a run whose door has not opened', () => {
     expect(state.asked).toBe(0)
   })
 
+  it('opens nothing on a store until its removal has ended', async () => {
+    const door = await run()
+    expect(await door.openKeyDoor()).toBe(true)
+    const removal = door.removeKeptStore(PARTITION)
+    expect(door.keyDoorOpen(PARTITION)).toBe(false)
+    expect(() => door.keptSession(PARTITION)).toThrow()
+    expect(() => door.keptPartition(PARTITION)).toThrow()
+    expect(state.opened).toEqual([])
+    await removal
+    expect(door.keyDoorOpen(PARTITION)).toBe(true)
+    expect(door.keptSession(PARTITION)).toEqual({ of: PARTITION })
+  })
+
   it('refuses a name that is not a kept store', async () => {
     const door = await run()
     for (const bad of ['persist:../x', 'persist:a/b', 'persist:', 'claude-web-x']) {
