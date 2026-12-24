@@ -20,6 +20,7 @@ import React, { useCallback, useEffect, useId, useReducer, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSessionBesidesFigures } from '../lib/sessionsOn'
+import { lastPrintedAt } from '../stores/activeStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import {
@@ -197,13 +198,13 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
     if (!claude || exited) return
     // 2.1.3-beta.43: a hidden tab's screen changes with its output, so one that printed nothing since it was last read is not
     // read again. Output reaches the screen up to HIDDEN_OUTPUT_FLUSH_MS late, and is parsed after that: a read this much later
-    // than the last piece has seen it. No listener to the tab's output: every read is made.
-    let printedAt = Date.now()
+    // than the last piece has seen it. When it printed comes from the store that listens to its output already
+    // (stores/activeStore.ts); the tab in front, and one that store does not watch, are read every time.
     let readAt = 0
     let found = false
-    const off = shown ? undefined : window.electronAPI?.pty?.onData?.(sessionId, (data) => { if (data !== '') printedAt = Date.now() })
     const read = () => {
-      if (off && readAt >= printedAt + 2 * HIDDEN_OUTPUT_FLUSH_MS) {
+      const printed = shown ? undefined : lastPrintedAt(sessionId)
+      if (printed !== undefined && readAt >= printed + 2 * HIDDEN_OUTPUT_FLUSH_MS) {
         // Nothing printed since: what that read found is still on the screen.
         if (found) promptSeenAt.current = Date.now()
         return
@@ -222,7 +223,7 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
     }
     read()
     const t = setInterval(read, shown ? ACCOUNT_PROMPT_POLL_MS : ACCOUNT_PROMPT_POLL_HIDDEN_MS)
-    return () => { clearInterval(t); if (typeof off === 'function') off() }
+    return () => clearInterval(t)
   }, [claude, exited, sessionId, shown, run])
 
   // Claude Code ended: at the prompt, when the prompt is on the screen now,
