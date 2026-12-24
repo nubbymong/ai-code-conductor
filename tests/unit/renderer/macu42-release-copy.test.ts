@@ -95,9 +95,9 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
 
   it('the tip: http and https, a dev server\'s address, the other machine\'s localhost; no "https-only by design"', () => {
     const tip = tipBody('tip.terminal-links')
-    expect(tip).toContain('**Click an http or https link** to open it in your default browser')
-    expect(tip).toContain('a dev server\'s http://localhost address')
-    expect(tip).toContain('A localhost link printed on another machine is that machine\'s own, so it opens nothing (the tab says **On the other machine**); forward its port to this computer, then open the address in your browser (right-click the link, **Copy link address**). Only http and https addresses open.')
+    expect(tip).toContain('**Click** an http or https link in a session to open it in your default browser')
+    expect(tip).toContain('Copy link address')
+    expect(tip).toContain('A localhost address printed on another machine belongs to that machine, so it opens nothing here: forward its port')
     expect(tip).not.toContain('to open it here')
     expect(tip).not.toContain('https-only by design')
     expect(tip).not.toContain('http links are still copyable')

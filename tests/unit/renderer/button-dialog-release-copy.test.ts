@@ -55,16 +55,16 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
   it('a tip says a Command button can hold a secret, under More, and the tips that name the choice use the new words', () => {
     const secret = tip('tip.command-secret')!.variants.primary
     expect(secret.shortText.length).toBeLessThan(60)
-    expect(secret.body).toContain('open **More**, turn on **Secret**')
-    expect(secret.body).toContain('**Next shell start**')
-    expect(secret.body).toContain('never the value')
+    expect(secret.body).toContain('open **More**, turn on Secret')
+    expect(secret.body).toContain('from its next start')
+    expect(secret.body).toContain('never holds the value')
     const shift = tip('tip.command-broadcast-shift-click')!.variants.primary
     expect(shift.shortText).toBe('Shift+click an All configs prompt for many sessions')
     expect(shift.shortText.length).toBeLessThan(60)
-    expect(shift.body).toContain('a prompt button that shows in **All configs**')
-    expect(shift.body).toContain('turn on **Broadcast**, under **More**')
+    expect(shift.body).toContain('a prompt button that shows in All configs')
+    expect(shift.body).toContain('turn on Broadcast under More')
     const oneRow = tip('tip.command-bar-one-row')!.variants.primary
-    expect(oneRow.body).toContain('then your commands for All configs, then the ones for This config only')
+    expect(oneRow.body).toContain('go into an N more pill')
     const announce = tip('tip.announce')!.variants.primary
     expect(announce.body).toContain('at the start of the buttons for All configs')
     for (const t of [secret, shift, oneRow, announce]) expect(t.body).not.toMatch(/\bGlobal (prompt|commands|buttons)\b/)
@@ -72,12 +72,8 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
 
   it('the tip on where a Command runs says Where it runs is drawn only where there is a choice, and where there is none the line says it', () => {
     const body = tip('tip.command-target')!.variants.primary.body
+    // 2.1.3-beta.43 (the tips): the rows of each kind of tab, and the line under the field, are the guide's to say.
     expect(body).toContain('Its dialog asks **Where it runs** only where there is a choice')
-    expect(body).toContain('**Session\'s machine** or **This computer**')
-    expect(body).toContain('On a terminal-only tab: **This terminal**, or a partner')
-    // The line is drawn only when what the button types differs from the
-    // field (arguments joined, a secret's reference), so the tip says when.
-    expect(body).toContain('the row is not drawn; when arguments or a secret change what it types, the line under the field shows it, ending in where the button runs')
     expect(body).not.toContain('the row is not drawn, and the line under the field ends in where the button runs')
     // The old tip said the dialog always names the place for a Prompt and for
     // a session on this computer; neither draws the row now.
@@ -95,13 +91,12 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     const after = notes.postUse!
     expect(after.shortText).toBe('Edit or delete a note on its row')
     expect(after.shortText.length).toBeLessThan(60)
-    expect(after.body).toContain('Click the **lock** on the command bar to open the list: each note has **Edit** and **Delete** on its row')
-    expect(after.body).toContain('A note shows in **All configs** or **This config only**, picked in its dialog')
-    expect(after.body).toContain('the list says which over each group, and folds your other configs\' notes under one line')
+    expect(after.body).toContain('Click the **lock** on the command bar to open the list: each note has Edit and Delete on its row')
+    expect(after.body).toContain('A note shows in All configs or This config only, picked in its dialog')
     for (const old of ['Right-click a note', 'Drag notes', 'config-scoped', '**global**', 'lock icon']) expect(after.body).not.toContain(old)
-    expect(notes.primary.body).toContain('Click the small **lock** on the command bar, then **Add note**')
+    expect(notes.primary.body).toContain('Click the small **lock** on the command bar, then Add note')
     expect(notes.primary.body).not.toContain('session header')
-    expect(notes.primary.focusHint).toBe('Command bar -- the small lock')
+    expect(notes.primary.focusHint).toBe('Command bar: the small lock')
   })
 
   // PR 2: Selected configs.
@@ -119,9 +114,9 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     ]) expect(knowledge, said).toContain(said)
     const selected = tip('tip.command-selected-configs')!.variants.primary
     expect(selected.shortText.length).toBeLessThan(60)
-    expect(selected.body).toContain('pick **Selected configs** under **Shows in**')
-    expect(selected.body).toContain('its secret reaches only those configs\' shells')
-    expect(selected.body).toContain('it cannot **Broadcast**')
+    expect(selected.body).toContain('pick Selected configs under Shows in')
+    expect(selected.body).toContain('Its secret reaches only those configs\' shells')
+    expect(selected.body).toContain('it cannot Broadcast')
     const g = source('docs/USER_GUIDE.md')
     expect(g).toContain('**Shows in** offers **Selected configs**: a list of your saved configs to tick')
     expect(g).toContain('Settings, **Custom Commands** says *N configs* for such a button')
@@ -145,15 +140,11 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
       'Each value goes to the keychain, never into the button or the line it types, and a secret you remove has its value deleted when you save.',
       'When the keychain cannot store a value, the tab\'s toast says Secret not saved.',
     ]) expect(knowledge, said).toContain(said)
-    const named = tip('tip.command-named-secrets')!.variants.primary
+    // 2.1.3-beta.43 (the tips): named secrets are one sentence of the secret tip.
+    const named = tip('tip.command-secret')!.variants.primary
     expect(named.shortText.length).toBeLessThan(60)
-    expect(named.body).toContain('open **More** and turn on **Secret**: it starts on that secret, by its name')
-    expect(named.body).toContain('**Add** lists one more')
-    expect(named.body).not.toContain('press **Add**')
     expect(named.body).toContain('`{secret:NAME}`')
-    expect(named.body).toContain('up to 8 named secrets')
-    expect(named.body).toContain('**No token**')
-    expect(named.body).toContain('never in the button or the line it types')
+    expect(named.body).toContain('up to 8')
     const g = source('docs/USER_GUIDE.md')
     const guidePara = g.slice(g.indexOf('- **Named secrets.**'), g.indexOf('- **Selected configs.**'))
     expect(guidePara).toContain('**Add** gives one a name (letters, digits and `_`, starting with a letter) and a value')

@@ -199,7 +199,7 @@ describe('the right-click tip names the box only where a program draws one', () 
   it('Claude Code draws a box around its prompt, Codex draws none', () => {
     const body = tip('tip.right-click-paste')!.variants.primary.body
     expect(body).not.toContain('for Claude Code and Codex the rows of the box')
-    expect(body).toContain('for a program that draws a box around its prompt, such as Claude Code, the rows of that box')
+    expect(body).toContain('right-click on the input line')
   })
 })
 

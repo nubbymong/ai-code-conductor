@@ -331,7 +331,7 @@ describe('the Notes tip, read on Linux', () => {
   })
 
   it('says when a note\'s text reaches the app window', () => {
-    expect(body).toContain('a note\'s text reaches the app window only while you have that note open')
+    expect(body).toContain('A note\'s text reaches the app window only while you have that note open')
     expect(body).not.toContain('never sees plaintext')
   })
 })

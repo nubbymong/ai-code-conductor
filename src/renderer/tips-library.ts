@@ -134,16 +134,18 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['security.encrypted-notes'],
     variants: {
       primary: {
-        shortText: 'Stash secrets alongside your session',
-        title: 'Encrypted Notes',
-        body: 'Every session can hold **encrypted notes** -- API keys, SQL snippets, DB connection strings, URLs, anything you want one-click access to without committing it to the repo.\n\nClick the small **lock** on the command bar, then **Add note**, to add a note. You can create multiple notes per config with different colors to tell them apart at a glance.\n\nContent is encrypted at rest using your OS credential store -- DPAPI on Windows, Keychain on macOS, and on Linux your desktop\'s keyring (libsecret or KWallet) when it finds one. Decryption happens in the main process, and a note\'s text reaches the app window only while you have that note open.',
+        shortText: 'Keep notes and secrets beside a session',
+        title: 'Encrypted notes',
+        body: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted, with your desktop's keyring (libsecret or KWallet) when it finds one. A note's text reaches the app window only while you have that note open.",
+        bodyMac: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted with the macOS Keychain. A note's text reaches the app window only while you have that note open.",
+        bodyWin: "Click the small **lock** on the command bar, then Add note, to keep a key, a query or an address beside a session. Each note is stored encrypted for your Windows account. A note's text reaches the app window only while you have that note open.",
         actionLabel: 'Got it',
-        focusHint: 'Command bar -- the small lock',
+        focusHint: 'Command bar: the small lock',
       },
       postUse: {
         shortText: 'Edit or delete a note on its row',
-        title: 'Organize Your Notes',
-        body: 'Nice -- you already use notes. A few things you might not know:\n\n• Click the **lock** on the command bar to open the list: each note has **Edit** and **Delete** on its row (change its colour inside the edit dialog)\n• A note shows in **All configs** or **This config only**, picked in its dialog; the list says which over each group, and folds your other configs\' notes under one line\n• The list shows only each note\'s name, colour and when it was added: its text is decrypted only while you have that note open',
+        title: 'Manage your notes',
+        body: 'Click the **lock** on the command bar to open the list: each note has Edit and Delete on its row. A note shows in All configs or This config only, picked in its dialog. Its text is read only while you have that note open.',
       },
     },
   },
@@ -195,10 +197,10 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['commands.ctrl-click-args'],
     variants: {
       primary: {
-        shortText: 'Ctrl+click a command button to customize args',
-        title: 'Customize Command Arguments',
-        body: 'You\'ve got commands set up -- here\'s a power move: **Ctrl+click** any command button to pop open an arguments editor. Override the defaults for one run without changing the command itself.\n\nThe last custom args are remembered, so next time you Ctrl+click the same button they pre-fill.\n\nPerfect for a `run tests` command where sometimes you want `--watch`, sometimes `--filter foo`, sometimes nothing.',
-        bodyMac: 'You\'ve got commands set up -- here\'s a power move: **Ctrl+click** any command button to pop open an arguments editor (on Mac this is still Ctrl, not Cmd -- the app uses the same binding on both platforms). Override the defaults for one run without changing the command itself.\n\nThe last custom args are remembered, so next time you Ctrl+click the same button they pre-fill.\n\nPerfect for a `run tests` command where sometimes you want `--watch`, sometimes `--filter foo`, sometimes nothing.',
+        shortText: "Change a command's arguments for one run",
+        title: 'Change arguments for one run',
+        body: '**Ctrl+click** a command button, or right-click it and choose Run with arguments, to change its arguments for this run. The button keeps your last values for next time.',
+        bodyMac: 'Right-click a command button and choose **Run with arguments** to change its arguments for this run. The button keeps your last values for next time.',
       },
     },
   },
@@ -213,25 +215,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Shift+click an All configs prompt for many sessions',
-        title: 'Send One Prompt to Many Sessions',
-        body: '**Shift+click** a prompt button that shows in **All configs** and the app asks where to send that one press: **Send** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. The switch above picks the side, **All**, **Local** (this computer) or **Remote** (another machine). Enter presses Send, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Broadcast**, under **More**, and pick its side beside it; it then carries a small pill that says **all**, **local** or **remote**.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
-        focusHint: 'Command bar -- your prompt buttons for All configs',
-      },
-    },
-  },
-
-  {
-    id: 'tip.command-send-to-all',
-    category: 'commands',
-    complexity: 'intermediate',
-    priority: 68,
-    requires: ['commands.create-command'],
-    variants: {
-      primary: {
-        shortText: 'Right-click a prompt button to send it to all sessions',
-        title: 'Send One Press to All Sessions',
-        body: 'Right-click a **prompt button** that is not set to send to every session and choose **Broadcast**: the app asks where to send that one press, on the **All**, **Local**, **Remote** switch and **Choose sessions**, as a Shift+click does, opening on All. It works for a prompt button that shows in All configs or in This config only, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
-        focusHint: 'Command bar -- right-click a prompt button',
+        title: 'Send one prompt to many sessions',
+        body: '**Shift+click** a prompt button that shows in All configs, or right-click one that is not set to send to every session and choose Broadcast. The app asks where to send that press: All, Local or Remote, or Choose sessions to tick them, and the button does not change. To make every press ask, turn on Broadcast under More in its edit dialog.',
+        focusHint: 'Command bar: a prompt button',
       },
     },
   },
@@ -244,10 +230,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['commands.create-command'],
     variants: {
       primary: {
-        shortText: 'Show a button in some configs, not all',
-        title: 'Selected Configs',
-        body: 'A button can show in a few of your configs without showing in all of them. Edit it, open **More**, and pick **Selected configs** under **Shows in**, then tick the configs it belongs to.\n\n• It sits in each ticked config\'s part of the bar, and its secret reaches only those configs\' shells\n• It runs where an **All configs** button runs, and it cannot **Broadcast**\n• Delete a config and the button only leaves that config\n\nIt needs two saved configs or more.',
-        focusHint: 'Button dialog -- More, then Shows in',
+        shortText: 'Show a button in some configs only',
+        title: 'A button for chosen configs',
+        body: "Edit a button, open **More**, pick Selected configs under Shows in and tick the configs, which takes two saved configs or more. Its secret reaches only those configs' shells, and it cannot Broadcast.",
+        focusHint: 'Button dialog: More, then Shows in',
       },
     },
   },
@@ -261,14 +247,14 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['commands.command-sections'],
     variants: {
       primary: {
-        shortText: 'Group command buttons into named sections',
-        title: 'Command Sections',
-        body: 'Once you have more than 4-5 command buttons they start to get cluttered. Organize them into **named sections** inside the one-row bar:\n\n• **Right-click** the command bar and choose **Add section…** (or use the **Add ▾** menu)\n• **Right-click a command** and use **Move to section** to assign it\n• **Right-click a section** to rename it, recolour it, **Collapse** it, **Move** it to All configs or This config only, or delete it\n\nSections live per band -- your commands for **All configs** and those for **This config only** each keep their own.\n\nExamples: "Testing", "Deploy", "DB Ops", "Claude prompts".',
+        shortText: 'Group command buttons into sections',
+        title: 'Group your command buttons',
+        body: '**Right-click** the command bar and choose Add section, then right-click a command and use Move to section. Right-click a section to rename, colour or collapse it.',
       },
       postUse: {
-        shortText: 'Collapse sections to keep the one-row bar short',
-        title: 'Section Power Tips',
-        body: 'You\'re using sections -- here are some extras:\n\n• **Right-click a section** to rename it or change its **colour** -- great for visual grouping\n• **Collapse** (same menu) folds a whole section into one chip -- the fastest way to stop the one-row bar overflowing\n• **Right-click a command** > **Move to section** to quickly reassign it\n• Anything that will not fit the row folds into its band\'s **"N more" pill** -- collapsed or not, nothing is lost',
+        shortText: 'Collapse a section to save room',
+        title: 'Tidy a crowded command bar',
+        body: "Right-click a section and choose **Collapse** to fold it into one chip. Buttons that do not fit the row go into their band's N more pill.",
       },
     },
   },
@@ -281,9 +267,9 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['commands.create-command'],
     variants: {
       primary: {
-        shortText: 'Run a command here or on the machine',
-        title: 'Where a Command Runs',
-        body: 'You use partner terminals -- **a Command button runs in a partner**. Its dialog asks **Where it runs** only where there is a choice:\n• On a session on another machine: **the machine**, by its own name, or **This computer** -- a partner of its own here, opened and brought into view when you press the button\n• A button that shows in **All configs**: **Session\'s machine** or **This computer**, so it follows the tab it is pressed on\n• On a terminal-only tab: **This terminal**, or a partner\n\nWhere there is no choice -- a **Prompt**, which runs in the **Agent**, or a **This config only** button on an agent session on this computer, which runs in **This computer**\'s partner -- the row is not drawn; when arguments or a secret change what it types, the line under the field shows it, ending in where the button runs.\n\nA button that runs here from a remote tab ends in a small computer mark, and hovering a button there shows where it runs. A secret reaches a shell on this computer only.',
+        shortText: 'Choose where a Command button runs',
+        title: 'Where a command button runs',
+        body: "A Command button types its line into a terminal, not into the assistant. Its dialog asks **Where it runs** only where there is a choice, such as the session's machine or This computer.",
       },
     },
   },
@@ -298,25 +284,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'A Command button can hold a secret',
-        title: 'A Secret in a Command Button',
-        body: 'A **Command** button can carry a secret, such as a token, that is never on the screen: in its dialog open **More**, turn on **Secret**, type the value, and write `{secret}` where it goes in the command or an argument. The value is stored encrypted by your system\'s keychain, not in the button; the button types a reference to it that the shell reads (PowerShell on Windows, bash or zsh elsewhere), and the line under the field shows that reference, never the value.\n\nA secret reaches a shell when the shell starts, so a new or changed value says **Next shell start**: **Restart** the partner to use it there. A secret works in a shell on this computer: on a session on another machine, set the button to **This computer**.',
-        focusHint: 'The button dialog -- More, then Secret',
-      },
-    },
-  },
-
-  {
-    id: 'tip.command-named-secrets',
-    category: 'commands',
-    complexity: 'intermediate',
-    priority: 55,
-    requires: ['commands.create-command'],
-    variants: {
-      primary: {
-        shortText: 'A Command button can hold several secrets',
-        title: 'Named Secrets in a Command Button',
-        body: 'A **Command** button can hold more than one secret, each by name. Write `{secret:NAME}` where its value goes in the command or an argument, then in its dialog open **More** and turn on **Secret**: it starts on that secret, by its name, for you to give its value. **Add** lists one more, and a name is letters, digits and _.\n\n• A button holds up to 8 named secrets, each name once\n• **No token** means the command does not hold that secret\'s `{secret:NAME}` yet\n• Each value is stored by your system\'s keychain, never in the button or the line it types, and a new one says **Next shell start**',
-        focusHint: 'The button dialog -- More, then Secret',
+        title: 'Keep a token out of sight',
+        body: "In a Command button's dialog open **More**, turn on Secret, type the value and write `{secret}` in the command where it goes. The line typed into the shell never holds the value, which your system's key store keeps, and a button can hold up to 8, written `{secret:NAME}`. A secret reaches a shell on this computer only, from its next start.",
+        focusHint: 'Button dialog: More, then Secret',
       },
     },
   },
@@ -348,14 +318,9 @@ export const TIPS_LIBRARY: Tip[] = [
     
     variants: {
       primary: {
-        shortText: 'Add a partner shell next to Claude or Codex',
-        title: 'Partner Terminal',
-        body: 'A **partner terminal** is a second shell that runs in the same session tab, alongside Claude or Codex. The Partner button in the command bar opens it and takes you back — every session has one, no setup needed.\n\nUse it to:\n• Run `npm run dev` while the assistant edits code\n• Keep a test watcher running\n• Run git commands without the assistant\'s interference\n• Tail a log file\n\nOn a local session it opens in the session\'s working directory on This computer. On an SSH session it is a plain shell on the host, in the config\'s folder there (your home folder if that folder is not there), and a second one on **This computer** sits beside it: Partner opens a menu of the two, and the header above a partner names where it runs and switches between them.',
-      },
-      postUse: {
-        shortText: 'Run command buttons in a partner',
-        title: 'Commands in the Partner',
-        body: 'Now that you use partner terminals: a **Command** button types its line into a partner. On a session on another machine, choose in **Where it runs** whether it runs on the machine or on **This computer**; a press opens that partner first.\n\nGreat for `git status`, `npm test`, `docker ps` -- anything you want in the shell instead of sent to Claude or Codex as a prompt.',
+        shortText: 'A second shell beside your session',
+        title: 'A second shell in the same tab',
+        body: "Press **Partner** on the command bar for a shell in the same tab, for a dev server, tests or git. On a session on another machine it runs on that machine, in the config's folder there (your home folder if that folder is not there), and a second one can run on This computer.",
       },
     },
   },
@@ -512,24 +477,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 45,
     variants: {
       primary: {
-        shortText: 'Paste clipboard images with Alt+V',
-        title: 'Paste Image from Clipboard',
-        body: 'Image on your clipboard? Press **Alt+V** in a Claude Code or Codex session, with the focus in the session or anywhere else in the app (**Option+V** on a Mac). The app never types the image\'s path: it presses the assistant\'s own paste key, and the assistant reads the clipboard itself, so the image shows as [Image #1] in its prompt.\n\nClick into the session first and only [Image #1] appears, so you can go on writing. With focus elsewhere in the app, the app also sends a short sentence and presses Enter. A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added (a preview) works the same way: the image goes to the machine first, over the tab\'s own connection, and the key is pressed once it is there. A Mac you added is taken too, from 2.1.3-beta.42: the image goes to that Mac\'s clipboard, where it stays until something else is copied there. **Snap** does the same, and leaves its picture on your clipboard.\n\nWorks with screenshots, images copied from a browser, diagrams from Excalidraw, or an image file you copied in File Explorer or Finder. In a plain terminal, or a session\'s partner shell, **Alt+V** goes to the program there as a key and no path is typed. No more "let me save this to disk first and drag it in".',
-      },
-    },
-  },
-
-  {
-    id: 'tip.paste-picture-ctrl-v',
-    category: 'productivity',
-    complexity: 'simple',
-    priority: 44,
-    variants: {
-      primary: {
-        shortText: 'Ctrl+V pastes a picture too',
-        title: 'Ctrl+V Pastes a Picture Too',
-        body: 'With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture, as **Alt+V** does. With text on the clipboard, **Ctrl+V** pastes the text, as before.\n\nIn a plain terminal and in a session\'s partner shell, **Ctrl+V** with only a picture says there is nothing to paste.',
-        focusHint: 'Copy a picture, then press Ctrl+V in a session',
+        shortText: 'Paste a picture with Alt+V',
+        title: 'Paste a picture into a session',
+        body: 'Press **Alt+V** (Option+V on a Mac) in a Claude Code or Codex session to paste a picture from your clipboard; with only a picture there, Ctrl+V (Cmd+V on a Mac) does it too. It works on a session on another machine as well. Click into the session first, or the app also sends a short sentence and presses Enter.',
       },
     },
   },
@@ -579,8 +529,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Links in the terminal are clickable',
-        title: 'Terminal Links',
-        body: 'Any URL printed in a session is a real link. **Click an http or https link** to open it in your default browser -- Claude pastes a PR, a preview, a docs page, a dev server\'s http://localhost address, and one click gets you there.\n\n**Right-click any link** (http or https) for **Copy link address** -- handy when the URL wraps across lines and selecting it by hand is fiddly.\n\nA link a program marks in its output, such as Claude Code\'s sign-in address, opens the same way. A Claude sign-in link for an account this computer holds opens in that account\'s own window in the app.\n\nWorks in local sessions and in sessions on another machine alike. A localhost link printed on another machine is that machine\'s own, so it opens nothing (the tab says **On the other machine**); forward its port to this computer, then open the address in your browser (right-click the link, **Copy link address**). Only http and https addresses open.',
+        title: 'Click a link in the terminal',
+        body: '**Click** an http or https link in a session to open it in your default browser, or right-click it and choose Copy link address. A localhost address printed on another machine belongs to that machine, so it opens nothing here: forward its port, then open it on this computer.',
       },
     },
   },
@@ -594,9 +544,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Right-click pastes on the input line',
-        title: 'Right-Click to Paste',
-        body: 'With **Select and right-click to copy, instead of the assistant taking the mouse** on (**Settings, General**, under Terminal; it is on by default), select text and **right-click** to copy it. With nothing selected, a **right-click on the input line** pastes the clipboard\'s text straight in: the row your cursor is on, or, for a program that draws a box around its prompt, such as Claude Code, the rows of that box.\n\nA right-click anywhere else in the terminal -- the output above, a blank row, the edge of the pane -- never pastes. It opens the terminal menu, with **Copy**, **Paste** and **Repaint terminal**, so a paste there is one more click, and a stray click cannot put text in your prompt. A **Codex** session is the exception: Codex 0.158.0 and later on Windows and Linux can paste on a plain right-click anywhere, and **Shift+right-click** opens the menu there.',
-        focusHint: 'Any terminal -- right-click on the prompt line',
+        title: 'Right-click to copy and paste',
+        body: 'With **Select and right-click to copy, instead of the assistant taking the mouse** on in Settings, General, right-click a selection to copy it, or right-click on the input line to paste. A right-click anywhere else never pastes: it opens the menu. Codex 0.158.0 or later on Windows and Linux may paste anywhere; Shift+right-click opens the menu there.',
+        focusHint: 'Any terminal: right-click on the prompt line',
       },
     },
   },
@@ -1597,10 +1547,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 78,
     variants: {
       primary: {
-        shortText: 'The command bar is one row now -- right-click it',
-        title: 'The One-Row Command Bar',
-        body: 'The command bar is **one row**: core tools on the left as icons, then your commands for All configs, then the ones for This config only -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping.\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back from the bar\'s own right-click menu, **Show hidden tools**, and under **Settings > Custom Commands**, which also has **Show the command bar**. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
-        focusHint: 'The command bar above the terminal -- try a right-click',
+        shortText: 'The command bar is one row: right-click it',
+        title: 'Right-click the command bar',
+        body: '**Right-click** the command bar to add a command or a section, or a button to edit, move or hide it. Buttons that do not fit the row go into an N more pill, and Show hidden tools brings hidden tools back.',
+        focusHint: 'The command bar above the terminal',
       },
     },
   },
@@ -1644,9 +1594,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 35,
     variants: {
       primary: {
-        shortText: 'Terminals draw on the GPU now -- Ctrl+Alt+G if glyphs vanish',
-        title: 'GPU Terminal Rendering',
-        body: 'Terminals are drawn on the **GPU** by default now -- noticeably faster with several busy sessions on screen.\n\nEvery terminal shares one cache of character images. When one session rebuilds that cache, the others redraw themselves the way they would after a window resize, so text no longer drops out of background terminals.\n\nIf you ever DO see characters go missing while backgrounds stay: press **Ctrl+Alt+G** to save a diagnostic (event log plus screenshot) worth attaching to a bug report, and flip **Settings > General > Terminal > GPU rendering** off to fall back to the plain renderer. The change takes effect the next time a terminal is shown -- a tab switch is enough.',
+        shortText: 'If letters vanish, press Ctrl+Alt+G',
+        title: 'If letters vanish from a terminal',
+        body: 'If letters go missing while the backgrounds stay, press **Ctrl+Alt+G** to save a report for a bug. Then turn off GPU rendering in Settings, General, Terminal, and switch tabs once.',
       },
     },
   },
@@ -2068,9 +2018,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Announce: one message to all your sessions',
-        title: 'Announce to Your Sessions',
-        body: 'The **megaphone** at the start of the buttons for All configs is **Announce**. Write a message in its box (**Shift+Enter** starts a new line; a message holds up to 8,000 characters), pick **All**, **Local** (this computer) or **Remote** (another machine) above its buttons, and press **Enter** or **Send**: it goes at once to that side. **Choose sessions** opens **Send announcement to**, on that side, to pick the sessions by hand.\n\nEach session takes it as it takes a prompt button\'s text, so a busy one can decline it, and the tab you sent from says how many sessions it reached. What you write stays in the box, in every tab, until it is sent. With **Prompt buttons** set to **Type it only** (Settings > Custom Commands), Announce types the message into each session for you to send.',
-        focusHint: 'The command bar -- the megaphone at the start of the buttons for All configs',
+        title: 'Send one message to many sessions',
+        body: 'Press the megaphone at the start of the buttons for All configs, write your message and press Send. Pick All, Local or Remote first, or Choose sessions to open **Send announcement to** and tick them.',
+        focusHint: 'The command bar: the megaphone',
       },
     },
   },
@@ -2084,10 +2034,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['commands.create-command'],
     variants: {
       primary: {
-        shortText: 'Compact view: more command buttons on one row',
-        title: 'A Compact Command Bar',
-        body: 'Right-click the command bar and tick **Compact view**: each command button becomes its symbol alone, in a square the size of **Announce**, so more fit on the row before **N more**. Point at a button for its name.\n\nThe choice is kept between runs; untick it for the names again.',
-        focusHint: 'The command bar -- right-click it',
+        shortText: 'Compact view: more buttons on one row',
+        title: 'A compact command bar',
+        body: 'Right-click the command bar and tick **Compact view** to show each button as its symbol alone. Point at a button to see its name.',
+        focusHint: 'The command bar: right-click it',
       },
     },
   },
@@ -2243,10 +2193,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 46,
     variants: {
       primary: {
-        shortText: 'Shift+right-click for Copy one line or Copy as shown',
-        title: 'Copy One Line, or Copy as Shown',
-        body: 'Copying from a Claude Code or Codex session joins a command the CLI wrapped over several rows back into one line, so it pastes as one command.\n\n**Shift+right-click** a selection for the terminal menu with the selection kept: **Copy one line** joins every selected line with single spaces, and **Copy as shown** copies exactly what is on screen.',
-        bodyMac: 'Copying from a Claude Code or Codex session joins a command the CLI wrapped over several rows back into one line, so it pastes as one command.\n\n**Shift+right-click** (or **Shift+Ctrl+click**) a selection for the terminal menu with the selection kept: **Copy one line** joins every selected line with single spaces, and **Copy as shown** copies exactly what is on screen.',
+        shortText: 'Copy a wrapped command as one line',
+        title: 'Copy one line, or copy as shown',
+        body: 'Copying from a Claude Code or Codex session joins a wrapped command back into one line. **Shift+right-click** a selection for Copy one line or Copy as shown.',
         actionLabel: 'Got it',
       },
     },
@@ -2488,9 +2437,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 52,
     variants: {
       primary: {
-        shortText: 'Scroll to the top of a tab for its earlier lines',
+        shortText: 'Scroll to the top for earlier lines',
         title: 'Earlier lines of a terminal',
-        body: 'A terminal keeps its newest **1,000 lines** on screen. Scroll to the top, with the wheel or Shift+Page Up, and the app draws the earlier ones over it: select and copy them and open their links, then scroll down or press **Live** to go back.\n\nThey come from a copy of what the terminal was sent, kept in memory only, and reach back some hours of a working session, or 10,000 lines of plain output. Where they do not reach back to the start, **Earlier in this conversation** at the top opens the tab\'s Transcripts, which hold the rest.',
+        body: "A terminal keeps its newest 1,000 lines; scroll to the top to read the earlier ones, then press **Live** to go back. Where they do not reach the start, the tab's Transcripts hold the rest.",
       },
     },
   },

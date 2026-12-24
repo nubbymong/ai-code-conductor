@@ -308,12 +308,10 @@ describe('app knowledge and tips after P3.15', () => {
     const t = tip('tip.paste-image')
     expect(t.body).not.toMatch(/Claude.s prompt/)
     // ADR-032 (2.1.3-beta.21): the assistant's own clipboard paste, in a session on this computer or a helper tab; no path typed anywhere.
-    expect(t.body).toMatch(/Press \*\*Alt\+V\*\* in a Claude Code or Codex session, with the focus in the session or anywhere else in the app \(\*\*Option\+V\*\* on a Mac\)\. The app never types the image's path: it presses the assistant's own paste key, and the assistant reads the clipboard itself, so the image shows as \[Image #1\] in its prompt/)
-    expect(t.body).toMatch(/Click into the session first and only \[Image #1\] appears, so you can go on writing\. With focus elsewhere in the app, the app also sends a short sentence and presses Enter/)
-    // 2.1.3-beta.25 plan phase 5: a Codex session there too
-    // (release review: a preview in the app on Windows only).
-    // 2.1.3-beta.30 (plan section 7, L9): in the app on every system, and to a Windows machine too.
-    expect(t.body).toMatch(/A Claude Code tab or a Codex session through the session helper on a Linux machine or a Windows machine you added \(a preview\) works the same way: the image goes to the machine first/)
+    // 2.1.3-beta.43 (the tips): three sentences; how the picture travels is the guide's to say.
+    expect(t.body).toMatch(/Press \*\*Alt\+V\*\* \(Option\+V on a Mac\) in a Claude Code or Codex session/)
+    expect(t.body).toMatch(/Click into the session first, or the app also sends a short sentence and presses Enter/)
+    expect(t.body).toMatch(/It works on a session on another machine as well/)
     // 2.1.3-beta.39: every SSH tab runs through the session helper, so the fetch request over the connection is no way in any more.
     expect(t.body).not.toMatch(/does not run through the session helper|fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
@@ -622,8 +620,6 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // The path routes are gone from the text.
     expect(k).not.toMatch(/quoted for the shell|types only the image's path|where the image was saved|sh, bash, zsh, dash or ksh/)
     const t = tip('tip.paste-image').variants.primary.body
-    expect(t).toMatch(/In a plain terminal, or a session's partner shell, \*\*Alt\+V\*\* goes to the program there as a key and no path is typed/)
-    expect(t).toMatch(/an image file you copied in File Explorer or Finder/)
     expect(t).not.toMatch(/file manager|quoted for the shell|sh, bash, zsh, dash or ksh/)
     const guide = trainingSteps.flatMap((s) => s.highlights ?? []).find((l) => l.startsWith('Alt+V'))!
     expect(guide).toMatch(/In a plain terminal, or a session's partner shell in a partner view, Alt\+V goes to the program there as a key/)
@@ -1465,7 +1461,7 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(b).not.toMatch(/over the session's own terminal|Windows hosts are not covered yet/)
   })
   it('the partner, SSH and Node.js tips say what the code does', () => {
-    expect(tip('tip.partner-terminal').body).toContain("On an SSH session it is a plain shell on the host, in the config's folder there (your home folder if that folder is not there), and a second one on **This computer** sits beside it")
+    expect(tip('tip.partner-terminal').body).toContain("On a session on another machine it runs on that machine, in the config's folder there (your home folder if that folder is not there), and a second one can run on This computer.")
     expect(tip('tip.partner-terminal').body).not.toMatch(/home for SSH sessions/)
     expect(tip('tip.ssh-persistence').body).not.toMatch(/for a plain one/)
     expect(tip('tip.resume-list-needs-node').body).toMatch(/Without Node\.js the session starts Claude Code or Codex directly instead/)
@@ -3480,9 +3476,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const k = body('shortcuts')
     expect(k).toContain('right-click it and choose Broadcast: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way, on All.')
     expect(k).toContain('Where it cannot send, for example for a button with arguments or in Ask Conductor, the item is greyed out, with its reason under it.')
-    const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-send-to-all')!.variants.primary
-    expect(tipText.body).toContain('Right-click a **prompt button** that is not set to send to every session and choose **Broadcast**')
-    expect(tipText.body).toContain('the button itself does not change')
+    const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-broadcast-shift-click')!.variants.primary
+    expect(tipText.body).toContain('right-click one that is not set to send to every session and choose Broadcast')
+    expect(tipText.body).toContain('the button does not change')
   })
 
   // The right-click item is not offered on a button already set to send to
@@ -3558,17 +3554,16 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the new tips exist: Ctrl+V with a picture, Send to all sessions, and a review on a machine', () => {
     const ids = TIPS_LIBRARY.map((x) => x.id)
-    for (const id of ['tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine']) expect(ids, id).toContain(id)
-    const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-picture-ctrl-v')!.variants.primary.body
-    expect(ctrl).toContain('With only a picture on the clipboard, press **Ctrl+V** (**Cmd+V** on a Mac) in a Claude Code or Codex session and it pastes as a picture')
-    expect(ctrl).toContain('With text on the clipboard, **Ctrl+V** pastes the text, as before.')
+    for (const id of ['tip.paste-image', 'tip.command-broadcast-shift-click', 'tip.review-on-machine']) expect(ids, id).toContain(id)
+    const ctrl = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-image')!.variants.primary.body
+    expect(ctrl).toContain('with only a picture there, Ctrl+V (Cmd+V on a Mac) does it too')
   })
 
   it('none of the new text uses an em dash, says Codex tab, or names a typed path for a picture', () => {
     const texts = [
       body('draw'), body('shortcuts'), body('machines'), body('code-review'), body('codex'), body('remote-sessions'),
       ...NEW_ISSUES.map((s) => issue(s) ?? ''),
-      ...['tip.paste-image', 'tip.paste-picture-ctrl-v', 'tip.command-send-to-all', 'tip.review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
+      ...['tip.paste-image', 'tip.command-broadcast-shift-click', 'tip.review-on-machine', 'tip.remote-account-sign-in'].map((id) => TIPS_LIBRARY.find((x) => x.id === id)!.variants.primary.body),
     ]
     for (const text of texts) {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)
