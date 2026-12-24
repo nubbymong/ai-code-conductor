@@ -115,6 +115,13 @@ const names = () => Array.from(document.querySelectorAll('[data-testid="window-c
 const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 const render = async (el: React.ReactElement) => { await act(async () => { root.render(el) }) }
 const escape = async () => { await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) }) }
+const tab = async (shiftKey = false) => {
+  const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+  await act(async () => { window.dispatchEvent(e) })
+  return e
+}
+const recoverButton = () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Try to recover') as HTMLButtonElement
+const focused = () => document.activeElement as HTMLElement
 
 describe('the crash page', () => {
   it('has the window\'s three buttons and a strip to drag it by, on a layer that fills the window', async () => {
@@ -165,6 +172,8 @@ describe('the layers of a close stand beside the app, in a boundary of their own
     expect(dialog.className).toContain(WINDOW_CLOSE_Z)
     expect(follows(page, dialog)).toBe(true)
     expect(dialog.textContent).toContain('Close the app')
+    // Both mounted at once: the question has the keyboard, not the page under it.
+    expect(focused().textContent).toBe('Keep running')
     await escape()
     expect(setCloseDialog).toHaveBeenCalledWith(null)
     expect(win.cancelClose).toHaveBeenCalledTimes(1)
@@ -199,5 +208,58 @@ describe('the layers of a close stand beside the app, in a boundary of their own
     expect(follows(byTest('the-app')!, page)).toBe(true)
     expect(page.className).toContain(WINDOW_CLOSE_Z)
     expect(names()).toEqual(['Minimize window', 'Maximize window', 'Close window'])
+  })
+})
+
+describe('the crash page has the keyboard, as every surface that covers the window does', () => {
+  it('over a live app, after a layer of a close fails: the focus is on Try to recover, Tab stays on the page, and nothing behind takes the keys', async () => {
+    const app = h(ErrorBoundary, null, h('textarea', { 'data-testid': 'a-field' }))
+    await render(h(React.Fragment, null, app, await closeLayers({ closeDialog: null })))
+    byTest('a-field')!.focus()
+    expect(focused()).toBe(byTest('a-field'))
+    await render(h(React.Fragment, null, app, await closeLayers({ closeDialog: 'close', dialog: Boom })))
+    const page = crashPages()[0]
+    expect(focused()).toBe(recoverButton())
+    // What the terminals, the paste chord and the app's own Escape handlers ask before they take a key or the focus.
+    expect(document.querySelector('[role="dialog"][aria-modal="true"]')).toBe(page)
+    // From the last stop round to the first, and back: never out into the app.
+    const on = await tab()
+    expect(on.defaultPrevented).toBe(true)
+    expect(focused().getAttribute('aria-label')).toBe('Minimize window')
+    await tab(true)
+    expect(focused()).toBe(recoverButton())
+  })
+
+  it('a close question over the crash page takes Tab and Escape first, whether it opens before the crash or after it', async () => {
+    const setCloseDialog = vi.fn()
+    const layers = await closeLayers({ closeDialog: 'close', setCloseDialog })
+    const shown = async (appChild: React.ReactElement, l: React.ReactElement) => { await render(h(React.Fragment, null, h(ErrorBoundary, null, appChild), l)) }
+    const holdsTheKeys = async () => {
+      const dialog = byTest('close-dialog')!
+      expect(dialog.contains(focused())).toBe(true)
+      expect(focused().textContent).toBe('Keep running')
+      const on = await tab()
+      expect(on.defaultPrevented).toBe(true)
+      expect(dialog.contains(focused())).toBe(true)
+      expect(focused().textContent).toBe('Close all')
+      await tab(true)
+      expect(focused().textContent).toBe('Keep running')
+    }
+    // Already standing when the app fails: the page does not take the keyboard from it.
+    await shown(h('div'), layers)
+    await shown(h(Boom), layers)
+    expect(crashPages()).toHaveLength(1)
+    await holdsTheKeys()
+    await escape()
+    expect(setCloseDialog).toHaveBeenCalledTimes(1)
+    // Asked after the crash: it opens over the page with the keyboard.
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await shown(h(Boom), await closeLayers({ closeDialog: null }))
+    expect(focused()).toBe(recoverButton())
+    await shown(h(Boom), layers)
+    await holdsTheKeys()
+    await escape()
+    expect(setCloseDialog).toHaveBeenCalledTimes(2)
   })
 })
