@@ -37,7 +37,7 @@ vi.mock('../../../src/main/session-state', () => ({ readDetachedRemotesRegistry:
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ remoteLaunchRefusal: () => null }) }))
 
-const { registerPtyHandlers, withExtraArgsLeftOut } = await import('../../../src/main/ipc/pty-handlers')
+const { registerPtyHandlers, withExtraArgsLeftOut, withNotHeld } = await import('../../../src/main/ipc/pty-handlers')
 const { setRemoteHelperDeps } = await import('../../../src/main/remote-helper')
 const { LEFT_OUT_LEAD } = await import('../../../src/shared/extra-args-marks')
 const { claudeExtraArgsProblem } = await import('../../../src/shared/extra-args')
@@ -60,6 +60,28 @@ afterEach(() => { setRemoteHelperDeps(null) })
 
 const sent = () => (spawnPty.mock.calls[0][2] as { extraArgs?: string })
 const note = (why: string | null) => `${LEFT_OUT_LEAD} ${why}`
+
+describe('withNotHeld: only an answer that started something carries the not-held note (2.1.3-beta.44)', () => {
+  it('nothing to say: the answer as it is', () => {
+    expect(withNotHeld(undefined, undefined)).toBeUndefined()
+    const a = { started: true as const }
+    expect(withNotHeld(a, undefined)).toBe(a)
+  })
+  it('a start with no answer of its own: started, with the note', () => {
+    expect(withNotHeld(undefined, 'n')).toEqual({ started: true, notHeld: 'n' })
+    expect(withNotHeld(null, 'n')).toEqual({ started: true, notHeld: 'n' })
+  })
+  it('a start with an answer carries it beside what it already says', () => {
+    expect(withNotHeld({ started: true as const, carry: { code: 'c' } }, 'n')).toEqual({ started: true, carry: { code: 'c' }, notHeld: 'n' })
+  })
+  it('it stands beside the arguments a start left out', () => {
+    expect(withNotHeld(withExtraArgsLeftOut(undefined, 'left'), 'n')).toEqual({ started: true, extraArgsLeftOut: 'left', notHeld: 'n' })
+  })
+  it('an answer that started nothing keeps its own refusal, and no note', () => {
+    const refused = { started: false as const, refused: { code: 'already-running' } }
+    expect(withNotHeld(refused, 'n')).toBe(refused)
+  })
+})
 
 describe('withExtraArgsLeftOut: only an answer that started something carries the note', () => {
   it('nothing to say: the answer as it is', () => {
