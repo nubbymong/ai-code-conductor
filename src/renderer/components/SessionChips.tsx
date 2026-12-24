@@ -137,7 +137,7 @@ export function ChipBody({ tab, machine, part, end, after, wide = false, wholeMa
     <>
       <HarnessPill harness={tabHarness(tab)} />
       <span className="min-w-0 truncate text-xs font-semibold" style={{ flex: wide ? '0 1 auto' : '1 1 0', lineHeight: '18px', color: 'var(--text-primary)' }} data-testid={`${part}-name`}>{tabName(tab)}</span>
-      <span className="truncate text-[10.5px]" style={{ flex: wide ? '1 1 0' : wholeMachine ? '0 0 auto' : '0 1 auto', minWidth: wide ? 24 : undefined, maxWidth: wide ? undefined : 92, textAlign: wide ? 'right' : undefined, color: 'var(--text-secondary)' }} data-testid={`${part}-machine`}>{machine}</span>
+      {machine !== '' && <span className="truncate text-[10.5px]" style={{ flex: wide ? '1 1 0' : wholeMachine ? '0 0 auto' : '0 1 auto', minWidth: wide ? 24 : undefined, maxWidth: wide ? undefined : 92, textAlign: wide ? 'right' : undefined, color: 'var(--text-secondary)' }} data-testid={`${part}-machine`}>{machine}</span>}
       {after}
       {end}
     </>

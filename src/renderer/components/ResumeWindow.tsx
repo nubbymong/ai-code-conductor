@@ -117,7 +117,8 @@ export default function ResumeWindow({ sessions, standing, onResume, onDontOpen 
       >
         <ChipBody
           tab={s}
-          machine={machine}
+          // Beside a word, the words This computer are dropped: they say the least, and the name would be cut for them (the hover keeps them).
+          machine={word !== null && s.sessionType === 'local' ? '' : machine}
           part="resume-chip"
           wholeMachine={word !== null}
           after={word !== null ? <span className={`sc-state${answer === 'no-answer' && notStarted === undefined ? ' sc-state--warn' : ''}`} data-testid="resume-chip-state">{word}</span> : undefined}
