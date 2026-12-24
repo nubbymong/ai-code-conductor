@@ -7,7 +7,9 @@
  * newest release and starts Setup, whose buttons helpers/press-setup.ps1
  * presses. The sessions are then read in the new version: the same processes,
  * nothing started twice, the last answer on screen, a message sent from the app
- * arriving once, a question raising and clearing Needs you.
+ * arriving once, a question raising and clearing Needs you. A session the old
+ * version started through cmd.exe ends with the update; what it is owed instead
+ * is judged, with the rest, by helpers/update-judges.ts.
  *
  * The app under test is the installed one, in the runner's own profile and
  * folders (Setup and the app it starts get no environment of ours), so this
