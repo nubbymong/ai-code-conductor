@@ -91,8 +91,8 @@ vi.mock('../../src/main/account-web/account-pane', () => ({
 }))
 vi.mock('../../src/main/account-profiles', () => ({ listProfiles: acted.listProfiles }))
 /** Whether the computer's key store answers (browser-store/door.ts). */
-const door = vi.hoisted(() => ({ open: true }))
-vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => (door.open ? 'open' : 'refused'), keyDoorOpen: () => door.open }))
+const door = vi.hoisted(() => ({ open: true, during: null as null | (() => void) }))
+vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => { door.during?.(); return door.open ? 'open' : 'refused' }, keyDoorOpen: () => door.open }))
 vi.mock('../../src/main/webview-manager', () => ({ closeWebview: acted.closeWebview }))
 
 const { registerAccountWebHandlers } = await import('../../src/main/ipc/account-web-handlers')
@@ -142,6 +142,7 @@ beforeEach(() => {
   logs.lines.length = 0
   destroyed = false
   door.open = true
+  door.during = null
   current = win
   registerAccountWebHandlers(() => current as never)
 })
@@ -339,5 +340,11 @@ describe('the key store is asked before a sign-in window opens', () => {
     }
     expect(acted.runSignIn).not.toHaveBeenCalled()
     expect(acted.openArtifacts).not.toHaveBeenCalled()
+  })
+
+  it('looks at the account again after the wait: one removed while the question stood gets no sign-in window', async () => {
+    door.during = () => { acted.listProfiles.mockReturnValueOnce([]) }
+    expect(await call(IPC.ACCOUNT_WEB_SIGN_IN, APP)).toEqual({ ok: false, error: 'unknown account' })
+    expect(acted.runSignIn).not.toHaveBeenCalled()
   })
 })

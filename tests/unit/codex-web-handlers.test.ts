@@ -61,8 +61,8 @@ vi.mock('../../src/main/account-web/account-pane', () => ({
 }))
 vi.mock('../../src/main/webview-manager', () => ({ closeWebview: acted.closeWebview }))
 /** Whether the computer's key store answers (browser-store/door.ts). */
-const door = vi.hoisted(() => ({ open: true }))
-vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => (door.open ? 'open' : 'refused'), keyDoorOpen: () => door.open }))
+const door = vi.hoisted(() => ({ open: true, during: null as null | (() => void) }))
+vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => { door.during?.(); return door.open ? 'open' : 'refused' }, keyDoorOpen: () => door.open }))
 
 const { registerCodexWebHandlers, codexWebAccountRefusal } = await import('../../src/main/ipc/codex-web-handlers')
 const { IPC } = await import('../../src/shared/ipc-channels')
@@ -80,6 +80,7 @@ const TRUSTED = { sender: mainWin.webContents, senderFrame: MAIN_FRAME }
 
 beforeEach(() => {
   door.open = true
+  door.during = null
   for (const k of Object.keys(handlers)) delete handlers[k]
   for (const f of Object.values(acted)) f.mockClear()
   registry.missing = false
@@ -358,6 +359,15 @@ describe('[host] the key store is asked before the sign-in window', () => {
   it('a sign-in is refused when it gives no key', async () => {
     door.open = false
     expect(await call(IPC.CODEX_WEB_SIGN_IN, TRUSTED, ACCT)).toEqual({ ok: false, error: "This computer's key store did not answer, so the page stays closed." })
+    expect(acted.runCodexWebSignIn).not.toHaveBeenCalled()
+  })
+
+  it('looks at the account again after the wait: one archived or removed while the question stood gets no sign-in window', async () => {
+    door.during = () => { registry.accounts = registry.accounts.map((a) => (a.id === ACCT ? { ...a, lifecycle: 'archived' } : a)) }
+    expect(await call(IPC.CODEX_WEB_SIGN_IN, TRUSTED, ACCT)).toEqual({ ok: false, error: 'This account is archived.' })
+    registry.accounts = [{ id: ACCT, providerId: 'codex', lifecycle: 'inactive' }]
+    door.during = () => { registry.accounts = [] }
+    expect(await call(IPC.CODEX_WEB_SIGN_IN, TRUSTED, ACCT)).toEqual({ ok: false, error: 'unknown account' })
     expect(acted.runCodexWebSignIn).not.toHaveBeenCalled()
   })
 })
