@@ -40,7 +40,7 @@ const remoteEnds: string[] = []
 const persistence = await import('../../../src/renderer/session-persistence')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
-const { useSshCloseStore, requestCloseSession } = await import('../../../src/renderer/stores/sshCloseStore')
+const { useSshCloseStore, requestCloseSession, endRemoteAndClose } = await import('../../../src/renderer/stores/sshCloseStore')
 const { closeSessionBatch } = await import('../../../src/renderer/utils/closeSessionBatch')
 const { broadcastTargets } = await import('../../../src/renderer/lib/commandBroadcast')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
@@ -50,7 +50,7 @@ const { wouldAskTab, readTab } = await import('../../../src/renderer/lib/restore
 const { migrateColorRecords } = await import('../../../src/renderer/utils/migrateIdentityColors')
 const { configsToEnableMultiSpawn } = await import('../../../src/renderer/utils/multiSpawn')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
-const { matchDetachedRemotes } = await import('../../../src/renderer/utils/detachedRemotes')
+const { matchDetachedRemotes, pairDetachedEntry } = await import('../../../src/renderer/utils/detachedRemotes')
 const { launchableInGroup } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { keptRows } = await import('../../../src/renderer/utils/keptRows')
@@ -179,6 +179,30 @@ describe('a saved tab of an assistant this version does not have', () => {
   })
 })
 
+describe('the card a remote tab of it leaves, whichever way it is left', () => {
+  const claudeThere = { id: 'cfg-c', label: 'Other', sessionType: 'ssh', provider: 'claude', sshConfig: { host: 'host.example', port: 22, username: 'sam', remotePath: '~' } }
+  // Its own config is gone, so no config at the same place takes it.
+  const saysWhichAndNoOtherTakesIt = () => {
+    const left = useDetachedRemotesStore.getState().entries
+    expect(left.map((e: DetachedRemote) => e.assistant)).toEqual([FUTURE])
+    expect(matchDetachedRemotes(left, claudeThere as never)).toEqual([])
+    expect(pairDetachedEntry(left[0], [claudeThere] as never)).toEqual({ kind: 'deleted' })
+  }
+
+  it("the resume prompt's Don't open records its assistant", () => {
+    persistence.closeDeclinedTabs(state({ ...remoteTab(), configId: 'cfg-f' }), 1)
+    saysWhichAndNoOtherTakesIt()
+  })
+
+  it('End with no answer from its machine records it too', async () => {
+    ;(window as any).electronAPI.machines = { remote: { endTab: vi.fn(async () => ({ ok: false })) } }
+    await restore({ ...remoteTab(), configId: 'cfg-f' })
+    await endRemoteAndClose(REMOTE)
+    saysWhichAndNoOtherTakesIt()
+    delete (window as any).electronAPI.machines
+  })
+})
+
 describe('a saved config of an assistant this version does not have', () => {
   const cfg = () => ({ id: 'cfg-f', label: 'Parts bin', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local' as const, provider: FUTURE as never, futureOptions: { depth: 3 } })
   const settings = { claudeEnabled: true, codexEnabled: true }
@@ -212,11 +236,13 @@ describe('beside other saved work', () => {
     expect(targets.map((c) => gate.buildLaunchSession(c)?.provider ?? null)).toEqual(['claude', null])
   })
 
-  it('the card a closed remote tab of it leaves is offered under its own config only, never by where it is', () => {
-    const card = { sessionId: REMOTE, configId: 'gone', host: 'host.example', port: 22, username: 'sam', remotePath: '~', mux: 'helper', label: 'Far away', detachedAt: 1, assistant: FUTURE }
-    const claudeThere = { id: 'cfg-c', sessionType: 'ssh', sshConfig: { host: 'host.example', port: 22, username: 'sam', remotePath: '~' } }
-    expect(matchDetachedRemotes([card as never], claudeThere as never)).toEqual([])
-    expect(matchDetachedRemotes([card as never], { ...claudeThere, id: 'gone' } as never)).toHaveLength(1)
+  it("the card a closed remote tab of it leaves is its own config's alone, while that config names the same assistant", () => {
+    const card = { sessionId: REMOTE, configId: 'cfg-f', host: 'host.example', port: 22, username: 'sam', remotePath: '~', mux: 'helper', label: 'Far away', detachedAt: 1, assistant: FUTURE }
+    const own = { id: 'cfg-f', sessionType: 'ssh', provider: FUTURE, sshConfig: { host: 'host.example', port: 22, username: 'sam', remotePath: '~' } }
+    expect(matchDetachedRemotes([card as never], own as never)).toHaveLength(1)
+    expect(matchDetachedRemotes([card as never], { ...own, provider: 'claude' } as never)).toEqual([])
+    expect(matchDetachedRemotes([card as never], { ...own, provider: 'codex' } as never)).toEqual([])
+    expect(matchDetachedRemotes([card as never], { ...own, id: 'cfg-c', provider: 'claude' } as never)).toEqual([])
   })
 
   it('its kept session on a machine is listed with no Re-attach', () => {
