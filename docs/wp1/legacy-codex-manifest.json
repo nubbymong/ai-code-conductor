@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T20:23:51.200Z",
-  "head": "f83669d80490e88f2c556538394c22e62efde9f4",
-  "tree": "cc488c25d5e046dc766f16987fa21ee733d8bba1",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-24T22:18:12.869Z",
+  "head": "125501b8fe729c776894b097a1d1e7a521f8cacc",
+  "tree": "62135ec24d222d7e0eaaa89072bb7a6e20a86d95",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6520,
-  "excludedFileCount": 1207,
-  "scannedFileCount": 5313,
+  "trackedFileCount": 6523,
+  "excludedFileCount": 1208,
+  "scannedFileCount": 5315,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1446,
-  "pathDigest": "8342844bb9422a884d56d9467a2250987d56ee0d46c025cab600b65256aad995",
+  "pathDigest": "42eead75e1316a81be0710adc7d0daeaac6b73786488d46b799f31a4296b4d6a",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 259
+      "lineCount": 258
     },
     {
       "path": "docs/ci-notes.md",
@@ -3206,7 +3206,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 47
+      "lineCount": 45
     },
     {
       "path": "src/renderer/components/SetupDialog.tsx",
@@ -4010,7 +4010,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 37
+      "lineCount": 35
     },
     {
       "path": "src/renderer/stores/tipsStore.ts",
@@ -4048,7 +4048,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 129
+      "lineCount": 127
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4178,7 +4178,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 328
+      "lineCount": 324
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -4487,6 +4487,13 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/e2e/helper-not-started.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/e2e/helpers/boot-surfaces.ts",
@@ -7577,7 +7584,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 116
+      "lineCount": 111
     },
     {
       "path": "tests/unit/main/session-helper-not-held-line.test.ts",
@@ -9742,7 +9749,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
@@ -9788,13 +9795,6 @@
         "P13"
       ],
       "lineCount": 6
-    },
-    {
-      "path": "tests/unit/renderer/held-terminal-tab.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/hello-codex-usage-copy.test.ts",
@@ -11221,7 +11221,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 827,
+      "lineCount": 824,
       "truncated": true
     },
     {
