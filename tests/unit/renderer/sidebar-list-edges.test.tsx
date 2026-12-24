@@ -190,6 +190,26 @@ describe('the two chevrons of a list (ListEdges)', () => {
     expect(list().scrollTop).toBe(0)
   })
 
+  // The chevron lies over the list, not inside it, so the browser finds nothing to scroll under a wheel on it.
+  it('a wheel on a chevron moves the list by the same distance as over a card, up and down', () => {
+    draw(1400)
+    const wheel = (el: Element, deltaY: number, extra: WheelEventInit = {}) => act(() => { el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, ...extra })) })
+    wheel(down()!, 200)
+    expect(list().scrollTop).toBe(200)
+    wheel(down()!, 200)
+    expect(list().scrollTop).toBe(400)
+    wheel(up()!, -150)
+    expect(list().scrollTop).toBe(250)
+    // A wheel with Ctrl held zooms: it moves no list over a card either.
+    wheel(down()!, 200, { ctrlKey: true })
+    expect(list().scrollTop).toBe(250)
+    // Right after a press the chevron is still under the pointer.
+    press(down()!)
+    expect(list().scrollTop).toBe(604)
+    wheel(down()!, 100)
+    expect(list().scrollTop).toBe(704)
+  })
+
   it('a right button does not move it', () => {
     draw(1400)
     pointer(down()!, 'pointerdown', { button: 2 })

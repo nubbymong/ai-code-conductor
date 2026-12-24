@@ -129,12 +129,28 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24)
   })
 
-  test('the wheel moves the list, and Scroll up comes', async () => {
+  test('the wheel moves the list over a card and over each chevron alike, and right after a press on one; Scroll up comes', async () => {
+    const reaches = (want: number, message: string) =>
+      expect.poll(async () => Math.abs((await at(running())).top - want), { message }).toBeLessThanOrEqual(1)
     await scrollTo(running(), 0)
     await running().hover()
     await page().mouse.wheel(0, 200)
-    await expect.poll(async () => (await at(running())).top).toBeGreaterThan(0)
+    await reaches(200, 'over a card')
     await expect(up(running())).toHaveCount(1)
+    await down(running()).hover()
+    await page().mouse.wheel(0, 200)
+    await reaches(400, 'over Scroll down')
+    await up(running()).hover()
+    await page().mouse.wheel(0, -200)
+    await reaches(200, 'over Scroll up')
+    // A press leaves the pointer on the chevron: the wheel goes on from where the press took the list.
+    const { client, scroll } = await at(running())
+    const card = await running().locator('.session-card').first().evaluate((el) => (el as HTMLElement).offsetHeight)
+    const pressed = Math.min(200 + Math.max(client - card, Math.ceil(client / 2)), scroll - client)
+    await down(running()).click()
+    await reaches(pressed, 'the press')
+    await page().mouse.wheel(0, -200)
+    await reaches(pressed - 200, 'right after a press')
   })
 
   test('a press moves a page less a card, both ways; holding goes on to the end', async () => {
