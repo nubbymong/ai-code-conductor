@@ -14,15 +14,17 @@ import type { HelperLimitsReport } from '../../../src/shared/helper-limits'
 
 const MIN = 60_000
 const START = Date.UTC(2026, 11, 24, 12, 0, 0)
-/** The machine's clock is five hours behind this computer's: only its own two times are compared. */
+/** Unless a test says otherwise, the machine's clock is five hours behind this computer's. */
 const SKEW = -5 * 60 * MIN
 const MINIMUM = '2.1.278'
 
 interface Machine {
-  /** When the copy was taken, by this computer's clock; null: the machine has none. */
+  /** When the copy was taken, by this computer's clock (the machine writes its own, `skew` off); null: the machine has none. */
   takenAt: number | null
-  /** A window's reset, by this computer's clock; null: none. */
+  /** A window's reset, the usage service's own time (the clock this computer reads it against); null: none. */
   resetAt: number | null
+  /** How far the machine's clock is from this computer's. */
+  skew: number
   accountUuid: string
   signedOut: boolean
   /** Runs made here. */
@@ -34,16 +36,16 @@ interface Machine {
 }
 
 const machine = (o: Partial<Machine> = {}): Machine => ({
-  takenAt: START - 20 * MIN, resetAt: null, accountUuid: 'u1', signedOut: false, runs: 0, onRun: 'renews', held: [], ...o,
+  takenAt: START - 20 * MIN, resetAt: null, skew: SKEW, accountUuid: 'u1', signedOut: false, runs: 0, onRun: 'renews', held: [], ...o,
 })
 
 const report = (m: Machine): HelperLimitsReport => {
-  const there = (t: number) => t + SKEW
+  const there = (t: number) => t + m.skew
   return {
     now: there(Date.now()),
     copy: m.takenAt === null ? null : {
       at: there(m.takenAt), accountUuid: m.accountUuid, extra: null,
-      limits: [{ group: 'session', kind: 'session', percent: 40, resetsAt: m.resetAt === null ? null : new Date(there(m.resetAt)).toISOString(), severity: null, model: null }],
+      limits: [{ group: 'session', kind: 'session', percent: 40, resetsAt: m.resetAt === null ? null : new Date(m.resetAt).toISOString(), severity: null, model: null }],
     },
     account: m.signedOut ? null : { uuid: 'u1', email: 'a@example.com' },
   }
@@ -128,6 +130,17 @@ describe('the clocks, one table', () => {
     await after(1)
     expect(m.runs).toBe(1)
     await after(3 * 60 * MIN)
+    expect(m.runs).toBe(1)
+  })
+
+  it.each([
+    ['level with this computer', 0], ['five hours ahead', 5 * 60 * MIN], ['one hour ahead', 60 * MIN], ['five hours behind', -5 * 60 * MIN],
+  ])('reset: the window\'s time is the service\'s, read against this computer\'s clock; a machine %s', async (_name, skew) => {
+    const m = machine({ takenAt: START - MIN, resetAt: START + 2 * 60 * MIN, skew })
+    limitsTabUp(tab(m, session({ workedAt: null })))
+    await after(2 * 60 * MIN + 29_999)
+    expect(m.runs).toBe(0)
+    await after(1)
     expect(m.runs).toBe(1)
   })
 
