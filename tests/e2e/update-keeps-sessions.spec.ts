@@ -32,7 +32,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, lastOnScreen, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
+import { asksAboutSavedSessions, backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, lastOnScreen, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -279,7 +279,12 @@ type WindowRead = {
   front: string | null
 }
 
-const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: string[]) => {
+const readWindow = async (app: RunningApp): Promise<WindowRead> => {
+  const read = await readPage(app)
+  return { ...read, resumePrompt: asksAboutSavedSessions(read.dialogs) }
+}
+
+const readPage = (app: RunningApp): Promise<Omit<WindowRead, 'resumePrompt'>> => app.page((ids: string[]) => {
   const visible = (e: HTMLElement) => e.checkVisibility({ visibilityProperty: true })
   const shown = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)].find(visible)?.textContent ?? null
   const dialogs = [...document.querySelectorAll('[role="dialog"]')].map((d) => (d.textContent ?? '').slice(0, 300))
@@ -295,7 +300,6 @@ const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: stri
     })),
     screens: Object.fromEntries(ids.map((id) => [id, [...document.querySelectorAll(`[data-terminal-session="${id}"] .xterm-rows > div`)]
       .map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+$/, ''))])),
-    resumePrompt: dialogs.some((d) => /Resume previous sessions/i.test(d)),
     cover: !!document.querySelector('[data-testid="restoring-overlay"]'),
     notice: document.querySelector('[data-testid="update-handover-notice"]')?.textContent ?? null,
     strip: { model: shown('strip-model'), effort: shown('strip-effort'), mode: shown('strip-mode') },

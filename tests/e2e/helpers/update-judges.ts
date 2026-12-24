@@ -14,6 +14,11 @@ export function coverFaults(read: { cover: CoverSeen | null; coverStillUp: boole
   return faults
 }
 
+/** The question about saved sessions, among the texts of the dialogs that stand. */
+export function asksAboutSavedSessions(dialogs: readonly string[]): boolean {
+  return dialogs.some((d) => /Resume previous sessions/i.test(d))
+}
+
 export interface ProcRead { pid: number; ppid: number; name: string; started: string; cmd: string }
 export interface TabProcs {
   label: string

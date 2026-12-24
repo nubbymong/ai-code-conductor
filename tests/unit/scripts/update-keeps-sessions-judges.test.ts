@@ -32,6 +32,36 @@ describe('the Restoring cover and the pages a new version opens with', () => {
   })
 })
 
+describe('the question about saved sessions', () => {
+  const said = (component: string, key: string): string => {
+    const value = new RegExp(`^  ${key}: '([^']+)',$`, 'm').exec(read(`src/renderer/components/${component}.tsx`))?.[1]
+    if (!value) throw new Error(`${component}.tsx no longer words ${key} as this test reads it`)
+    return value
+  }
+  const WINDOW = () => said('ResumeWindow', 'title')
+  // The card of every version up to 2.1.3-beta.42, which an update can start from.
+  const CARD = 'Resume previous sessions?'
+
+  it('is known by the window, and by the card of the versions before it', () => {
+    expect(J.asksAboutSavedSessions([`${WINDOW()}2savedWeb ShopShellDon't openResume`])).toBe(true)
+    expect(J.asksAboutSavedSessions([`${CARD}2Web ShopShell`])).toBe(true)
+  })
+
+  it('is not the Keep running dialog, nor a page that speaks of the window', () => {
+    for (const title of [said('KeepRunningDialog', 'update'), said('KeepRunningDialog', 'close')]) {
+      expect(J.asksAboutSavedSessions([`${title}2runningCancelKeep runningClose all`]), title).toBe(false)
+    }
+    expect(J.asksAboutSavedSessions([`What's NewBuild: todayWhen the app opens again, a ${WINDOW()} window lists your saved sessions`])).toBe(false)
+    expect(J.asksAboutSavedSessions([])).toBe(false)
+  })
+
+  it('is read off the window by that one judge in the update spec', () => {
+    const spec = read('tests/e2e/update-keeps-sessions.spec.ts')
+    expect(spec).toContain('asksAboutSavedSessions(read.dialogs)')
+    expect(spec).not.toMatch(/\/Resume [^\n/]*sessions\/i/i)
+  })
+})
+
 describe('one process list after the update', () => {
   const at = (n: number) => `2026-12-24T00:00:0${n}.000Z`
   const proc = (pid: number, name: string, cmd = name, started = at(1), ppid = 1) => ({ pid, ppid, name, started, cmd })
