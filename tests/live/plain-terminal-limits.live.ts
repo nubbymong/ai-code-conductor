@@ -38,6 +38,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const plain = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g, '')
 
 let work = ''
+let made: (() => void) | undefined
 let manager: SessionHelperManager
 const said: string[] = []
 const readings: Array<{ item: string; way: Way; ms: number[]; note?: string }> = []
@@ -121,7 +122,10 @@ function assertWay(t: Term, way: Way): void {
 beforeAll(async () => {
   const bin = process.env.AICC_HELPER_BIN
   if (!bin || !fs.existsSync(bin)) throw new Error('AICC_HELPER_BIN does not name the built helper')
-  work = fs.realpathSync(fs.mkdtempSync(path.join(IS_WIN ? os.tmpdir() : '/tmp', 'lim-')))
+  // Under /tmp on macOS and Linux: the helper's sockets are unix sockets, whose path is short.
+  const scratch = fs.mkdtempSync(path.join(IS_WIN ? os.tmpdir() : '/tmp', 'lim-'))
+  made = () => fs.rmSync(scratch, { recursive: true, force: true })
+  work = fs.realpathSync(scratch)
   manager = new SessionHelperManager({ root: path.join(work, 'h'), bundled: path.resolve(bin), log: (m) => { said.push(m) }, conptySource: () => null })
   await manager.start({ atStartup: false })
   expect(manager.serviceState().state, said.join('\n')).toBe('ready')
@@ -150,7 +154,7 @@ afterAll(async () => {
     fs.writeFileSync(path.join(out, 'plain-terminal-limits.md'), table)
   }
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n`)
-  try { fs.rmSync(work, { recursive: true, force: true }) } catch { /* the runner goes */ }
+  try { made?.() } catch { /* the runner goes */ }
 }, 60_000)
 
 describe('a plain terminal, the usual way and through the session helper', () => {
