@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.
 - The usage history behind Tokenomics now takes about a fifth of the disk it did, and nothing of it is lost. A history you already have is made smaller once you have opened Tokenomics and left it again; after that, 2.1.3-beta.42 or earlier cannot show it.
 - The built-in browser keeps its sign-ins encrypted with this computer's own key store. If that key store does not answer, a page of the built-in browser stays closed and says so, and the sign-in is kept: press Try again, or restart the app where there is no button. On Linux, a page saved with another key store of this computer offers Start again, which empties that one page's sign-in, and if you have removed the key store for good, Sign out on the Accounts page frees an account. A Linux computer with no key store has none to use, and its sign-ins are protected only by a key built into the browser engine.
+- When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.
 
 ### Fixed
 - A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
