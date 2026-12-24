@@ -261,6 +261,7 @@ const codexLaunch = () => ({ lease: { release: vi.fn() }, executable: '/proven/c
 const EMOJI = String.fromCodePoint(0x1f680)
 const { markAskLaunch, _resetAskLaunchesForTest } = await import('../../../src/main/ask-conductor/ask-sessions')
 const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
+const { claudeWhyTag } = await import('../../../src/shared/claude-screen')
 const MARKER = 'Approved v2 on the canvas'
 const CANVAS = 'c1c2c3c4c5c6c7c8c9c0d1d2'
 
@@ -601,6 +602,18 @@ describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s q
     reading = answer
     expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(term.writes).toEqual([])
+  })
+
+  it('a question refused and asked again at once is typed once, not answered as sent while nothing went', async () => {
+    const term = await claudeAskSession()
+    reading = { ok: false, reason: `not at the prompt ${claudeWhyTag('blocking-words', { rows: 40, footerRows: 0 })}` }
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    reading = { ok: true, images: 0 }
+    vi.useFakeTimers()
+    const again = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
+    expect(await again).toEqual({ delivered: true })
+    expect(term.writes).toEqual(['what now', '\r'])
   })
 
   it('a tab with no run: the session gone', async () => {
