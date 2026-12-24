@@ -393,6 +393,74 @@ describe.each(VIEWS)('what is kept is drawn for a machine that is away, and no o
   })
 })
 
+/** Check now, from a card's menu. */
+async function checkNow(c: HTMLElement, did = BOX): Promise<void> {
+  await act(async () => { q(card(c, did), '.svc-top .svc-dots')!.click() })
+  await settle()
+  await act(async () => { (document.querySelector('[role="menuitem"]') as HTMLElement).click() })
+  await settle()
+}
+const unlinkedBox = (at: number) => snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), at)
+/** From here a machine's read is asked and never answers. */
+const stallReadOf = (api: Mock, did: string) => api.machineUsage.mockImplementation((key: string) => (key === did ? new Promise<MachineUsage>(() => {}) : Promise.resolve(USAGE[key])))
+
+describe.each(VIEWS)('a link that comes back while the page is open (%s)', (v) => {
+  it('a good read, a failed one, the link lost and back: what stood stays while the new read is under way, and the line counts no report from the old one', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    const drawn = () => [lines(block(c, 'helper')), lines(block(c, 'sessions')), text(block(c, 'time'))]
+    const good = drawn()
+    api.machineUsage.mockImplementation(async (key: string) => (key === BOX ? { machine: BOX, at: NOW + 60_000, helper: { cpu: null, mem: null }, sessions: [{ session: sidOfTab('tab-build'), cpu: null, mem: null }] } : USAGE[key]))
+    await checkNow(c)
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '-', '-']])
+    api.helpers.mockResolvedValue(unlinkedBox(NOW + HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    expect(drawn()).toEqual(good)
+    stallReadOf(api, BOX)
+    api.helpers.mockResolvedValue(snapshot(box(), NOW + 2 * HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    expect(card(c).getAttribute('data-tone')).toBe('ok')
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(3)
+    expect(drawn()).toEqual(good)
+    expect(stats(c).join(' | ')).not.toContain('no report')
+  })
+
+  it('its only tab closed and a new one opened: nothing of the closed tab comes back while the new read is under way', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '0.3%', '212 MB'], ['Build tab', '0.3%', '212 MB']])
+    const others = useSessionStore.getState().sessions.filter((s) => s.id !== 'tab-build')
+    useSessionStore.setState({ sessions: others })
+    api.helpers.mockResolvedValue(unlinkedBox(NOW + HELPER_HEALTH_READ_EVERY_MS))
+    ;(window as any).electronAPI.machines.remote.state.mockResolvedValue({ machines: [view({ inUse: 0 })] })
+    // The machines' list is read each third time: the closed tab is counted out of the machine then.
+    for (let i = 0; i < SERVICES_MACHINES_EVERY_READS; i++) await tick()
+    expectNothingThere(c, BOX, 'build-box')
+    stallReadOf(api, BOX)
+    useSessionStore.setState({ sessions: [...others, { id: 'tab-next', label: 'Next tab', color: '#34b39a', sessionType: 'ssh', remoteDid: BOX, sshConfig: { host: 'build-box', port: 22, username: 'dev' } }] as any })
+    api.helpers.mockResolvedValue(snapshot(box(), NOW + 2 * HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    expect(card(c).getAttribute('data-tone')).toBe('ok')
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '', '']])
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '', ''], ['Next tab', '', '']])
+    expect(text(block(c, 'time'))).toBe('')
+    expect(stats(c).join(' | ')).not.toMatch(/CPU|MB/)
+  })
+
+  it('this computer\'s link comes with its figures not yet read: blank until they are, and its line never the app alone', async () => {
+    const api = mockApi({ snap: { capturedAt: NOW, since: NOW - 86_400_000, machines: [machine({ id: 'this-computer' }), box()] }, status: { ...STATUS(), sessions: [] } as MachineStatus })
+    const c = await render(v)
+    expect(stats(c, 'this-computer').join(' | ')).toContain('CPU')
+    stallReadOf(api, 'this-computer')
+    api.helpers.mockResolvedValue(snapshot(box(), NOW + HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === 'this-computer')).toHaveLength(1)
+    expect(lines(block(c, 'helper', 'this-computer'))).toEqual([['Helper', '', '']])
+    expect(lines(block(c, 'app', 'this-computer'))[0]).toEqual(['AICC app', '3.0%', '300 MB'])
+    expect(stats(c, 'this-computer').join(' | ')).not.toMatch(/CPU|MB/)
+  })
+})
+
 describe.each(VIEWS)('this computer\'s helper stops while the page is open (%s)', (v) => {
   it('its card checked again keeps the helper\'s and sessions\' last figures, under their time', async () => {
     const api = mockApi()
