@@ -72,6 +72,7 @@ function session(d: Draft): LinePart[] {
   const out: LinePart[] = []
   // Persistent is the default on a machine: the line says it only when it is off.
   if (rows.has('session-persistent') && !persistent(d).on) out.push(['Persistent off'])
+  if (rows.has('session-new-conversation') && d.alwaysNew) out.push(['New conversation each time'])
   if (d.multi) out.push([`Multi spawn ×${copiesShown(d)}`])
   if (rows.has('session-logs') && v) out.push([v.logging ? 'transcripts indexed' : 'transcripts off'])
   if (rows.has('session-auto-memory') && v && !v.autoMemory) out.push(['auto memory off'])
@@ -110,7 +111,7 @@ export function holdsValue(d: Draft, g: GroupId, sudoSaved?: boolean): boolean {
     case 'permissions': return d.harness === 'terminal' ? d.termElevated : !!v && v.permission !== getRendererProvider(d.harness).configForm?.defaultPermission
     case 'secrets': return text(secrets(d, sudoSaved)) !== 'None'
     case 'startup': return text(startup(d)) !== 'Default'
-    case 'session': return d.multi || d.pinned || (!!v && (!v.logging || !v.autoMemory)) || (d.where === 'machine' && !persistent(d).on)
+    case 'session': return d.multi || d.pinned || (!!v && (d.alwaysNew || !v.logging || !v.autoMemory)) || (d.where === 'machine' && !persistent(d).on)
     case 'organise': return !!d.groupId
   }
 }

@@ -319,6 +319,11 @@ export function Groups(p: GroupsProps) {
             <Switch label="Persistent" checked={persist.on} disabled={persist.held} onChange={(on) => update((x) => ({ ...x, detachable: on }))} testId="session-persistent-switch" />
           </MoreRow>
         )}
+        {only('session-new-conversation') && (
+          <MoreRow name="New conversation each time" uxId="session-new-conversation" title={HINTS.newConversation}>
+            <Switch label="New conversation each time" checked={d.alwaysNew} onChange={(on) => update((x) => ({ ...x, alwaysNew: on }))} testId="session-new-conversation-switch" />
+          </MoreRow>
+        )}
         {only('session-multi-spawn') && (
           <MoreRow name="Multi spawn" uxId="session-multi-spawn" title={HINTS.multiSpawn}>
             <Switch label="Multi spawn" checked={d.multi} onChange={(on) => update((x) => ({ ...x, multi: on }))} testId="allow-multi-spawn" />
