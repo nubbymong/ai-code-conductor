@@ -510,6 +510,25 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   when the copy's account id is the folder's and the folder's address is the
   tab's account, never moves the tab's account by it, and checks every field
   again (`src/shared/helper-limits.ts`).
+- **The limits reading** (helper 0.6.0, 2.1.3-beta.43, capability `reading`).
+  A second program run under the machine's sign-in, beside the session, so the
+  saved copy stays young. The only line it can run is the one the app declared
+  at the launch (`term.launch` `reading`), built by the provider package from
+  the session's own program and sign-in folder with fixed arguments that turn
+  off every setting source, MCP server and tool and keep no conversation.
+  `reading.run` carries no argument, so no message can name what is run, and
+  nothing is run that a launch could not already run. Its input and output are
+  the null device: no byte of it reaches the app, a log or a file through the
+  holder. It is ended after 60 seconds, with the session and with the holder,
+  with what it started. For a tab with a post-connect command the line is built
+  as for a tab without one, so the command never runs again and neither it nor
+  its variables are in the line or its environment. The program renews its own
+  copy with its own sign-in, as any session does; the app never sees that
+  sign-in. A hostile machine can send any `reading.done`: it decides nothing
+  but that the copy is read again, and the copy is checked as above. Not read
+  on a real machine: a run at the very moment a working session renews the same
+  sign-in; hence one run at a time for a machine and sign-in folder, none in a
+  session's first 30 seconds and none while it says it is signed out.
 - **The Codex session file** (from 2.1.3-beta.25; from helper 0.5.0 on
   Windows too, and every 15 seconds of a turn and once after it). The holder
   reads the one session file a hook event named, under the Codex home folder, with no link below

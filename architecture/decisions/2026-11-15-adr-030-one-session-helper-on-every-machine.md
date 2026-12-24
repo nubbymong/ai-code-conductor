@@ -1605,6 +1605,36 @@ ended it.
   its life: the update to this version ends it and its tab resumes its
   conversation. Nothing moves a running session.
 
+## A machine renews its own saved limits (2.1.3-beta.43, PARI42 PR 9)
+
+The copy the limits read gives is written by the CLI itself, and nothing renewed
+it while a session sat idle or worked for hours without asking. The holder now
+runs one fixed line the app declares at the launch (capability `reading`): the
+session's own program and sign-in folder, run once with no terminal to renew its
+own copy. `machine-limits.ts` decides when, from one table of five clocks.
+
+Read from a real CLI before this was built (24 December 2026, Claude Code
+2.1.278 and 2.1.332 on Linux): `-p "/usage" --output-format json
+--no-session-persistence --setting-sources "" --strict-mcp-config --tools ""`
+exits 0, makes no model call and takes one to two seconds (18 once on Windows);
+it starts no hook, tool or MCP server, keeps no conversation and rewrites no
+synced skill or plugin. Without `--setting-sources ""` every run writes the
+synced skills and plugins again, so the flag stands and a test holds it.
+`--bare` answers with no figure, as it does not use the claude.ai sign-in. A
+run within half a minute of the last one did not move the copy's time (the CLI
+answers from its own copy while that is young), so a run counts by the copy's
+age after it (under 15 minutes), never by its exit code. Not read: a run at the
+very moment a working session renews the same sign-in. The oldest version tried
+is 2.1.278, the package's own floor, and no second number is kept.
+
+It runs in the launch's folder (the tab's own, or the home folder where a
+post-connect command ran first): with no setting source no project settings are
+read either way, and it needs no field of its own. Not chosen: the app asking
+the usage service itself (it would need the sign-in); a run over a new ssh
+connection (a Mac's Keychain is locked there); a run for every tab (there is one
+for each machine and sign-in folder). Protocol: helper-protocol.md section 15,
+"The limits reading".
+
 ## Consequences
 
 - A local session no longer dies with the app, and the app can be updated
