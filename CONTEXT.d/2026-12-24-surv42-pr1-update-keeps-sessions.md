@@ -35,6 +35,13 @@ question left open and a Codex tab at work during the update.
   version's keep-running dialog had said how many it keeps. The leg is red for
   that.
 
+From 2.1.3-beta.39 to 2.1.3-beta.42 both legs read the same. In that run the
+page the new version opens with stayed up (its button reads "Set it up"), so its
+cards and screens were read underneath it, and its update notice reading does
+not count; the 2.1.3-beta.41 runs give that one. The check presses every page's
+button now. No run has shown that change yet, nor the move of the per-assistant
+choices into one table made with it.
+
 **Not covered.**
 
 - No session on another machine (Linux, Mac or Windows) is updated here.

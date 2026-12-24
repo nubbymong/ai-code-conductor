@@ -66,18 +66,32 @@ const script = (held: Promise<unknown>): Record<string, ScriptedStep> => ({
   'hold-turn-1': { reply: 'uks held answer', wait: held },
 })
 
+/** What this check knows of each assistant it starts. Nothing else asks which one a tab is. */
+interface Assistant {
+  /** The saved tab's provider, and the word the app's take-over line uses. */
+  provider: 'codex' | 'claude'
+  /** The process its CLI is. */
+  program: RegExp
+  /** What its saved tab carries beyond the fields every tab has. */
+  saved: Record<string, unknown>
+  /** Its first screens answered, until it takes a message. */
+  ready(app: RunningApp, id: string, when: string): Promise<void>
+}
+const CODEX: Assistant = { provider: 'codex', program: /^codex\.exe$/i, saved: { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } }, ready: (app, id, when) => codexReady(app, id, when) }
+const CLAUDE: Assistant = { provider: 'claude', program: /^claude\.exe$/i, saved: {}, ready: (app, id) => claudeReady(app, id) }
+
 interface Tab {
   id: string
   label: string
-  assistant: 'codex' | 'claude'
+  assistant: Assistant
   /** The old app's turn: what is typed, and how it is left ('done': its answer is on the screen; 'asked': its question is left open; 'working': the model has not answered yet). */
   first: { prompt: string; leave: 'done'; answer: string } | { prompt: string; leave: 'asked' } | { prompt: string; leave: 'working'; run: string }
 }
 
-const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: 'codex', first: { prompt: 'p11 probe say-before-1', leave: 'done', answer: 'uks first answer' } }
-const CLAUDE_REST: Tab = { id: 'uks-claude-rest', label: 'Claude rest', assistant: 'claude', first: { prompt: 'qa say first-1', leave: 'done', answer: 'qa said first-1' } }
-const CODEX_ASK: Tab = { id: 'uks-codex-ask', label: 'Codex question', assistant: 'codex', first: { prompt: 'p11 probe approve-cmd-2', leave: 'asked' } }
-const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: 'codex', first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' } }
+const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: CODEX, first: { prompt: 'p11 probe say-before-1', leave: 'done', answer: 'uks first answer' } }
+const CLAUDE_REST: Tab = { id: 'uks-claude-rest', label: 'Claude rest', assistant: CLAUDE, first: { prompt: 'qa say first-1', leave: 'done', answer: 'qa said first-1' } }
+const CODEX_ASK: Tab = { id: 'uks-codex-ask', label: 'Codex question', assistant: CODEX, first: { prompt: 'p11 probe approve-cmd-2', leave: 'asked' } }
+const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: CODEX, first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' } }
 /** The first is the tab in front at the update; the one at work is started last, so its turn is still open then. */
 const TABS: readonly Tab[] = [CODEX_REST, CLAUDE_REST, CODEX_ASK, CODEX_WORK]
 
@@ -219,8 +233,8 @@ function seed(root: string, codexPort: number): void {
   codexSignIn(root, realm)
   fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST.id, label: CAST.label, kind: 'prompt', target: 'claude', prompt: CAST_PROMPT, color: '#89B4FA', scope: 'global', order: 0 }], null, 2))
   const sessions = TABS.map((t) => ({
-    id: t.id, label: t.label, workingDirectory: projectOf(root, t), color: '#89b4fa', sessionType: 'local', provider: t.assistant,
-    ...(t.assistant === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
+    id: t.id, label: t.label, workingDirectory: projectOf(root, t), color: '#89b4fa', sessionType: 'local', provider: t.assistant.provider,
+    ...t.assistant.saved,
   }))
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TABS[0].id, savedAt: Date.now() }, null, 2))
   seedClaude(projects)
@@ -377,7 +391,7 @@ async function claudeReady(app: RunningApp, id: string): Promise<void> {
   })
 }
 
-const ready = (app: RunningApp, t: Tab, when: string): Promise<void> => (t.assistant === 'codex' ? codexReady(app, t.id, when) : claudeReady(app, t.id))
+const ready = (app: RunningApp, t: Tab, when: string): Promise<void> => t.assistant.ready(app, t.id, when)
 
 /** Type a message into a session's composer and send it, the text and the Enter apart. */
 async function submit(app: RunningApp, id: string, text: string): Promise<void> {
@@ -470,9 +484,8 @@ async function held(appPid = 0): Promise<Held[]> {
 }
 
 /** The CLI process of a session, and whether cmd.exe stands between it and its holder. */
-function startedAs(h: Held, assistant: Tab['assistant']): { cli: Held['tree'][number] | null; throughCmd: boolean; chain: string[] } {
-  const name = assistant === 'codex' ? /^codex\.exe$/i : /^claude\.exe$/i
-  const cli = h.tree.find((p) => name.test(p.name)) ?? null
+function startedAs(h: Held, assistant: Assistant): { cli: Held['tree'][number] | null; throughCmd: boolean; chain: string[] } {
+  const cli = h.tree.find((p) => assistant.program.test(p.name)) ?? null
   const chain: string[] = []
   for (let p: Held['tree'][number] | undefined = cli ?? undefined; p; p = h.tree.find((q) => q.pid === p!.ppid)) chain.push(p.name)
   return { cli, throughCmd: chain.some((n) => /^cmd\.exe$/i.test(n)), chain }
@@ -668,10 +681,19 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       await next.screenshot(path.join(OUT, 'new-window.png'))
       // The pages the new version opens with (What's new) cover the window: closed
       // by their own buttons, which is not a click on a tab.
+      // Each page's primary button (button.cta: "Continue", "Set it up", "Next");
+      // never one that starts something else (the tour, an account to add).
       const closed: string[] = []
       for (let quietRounds = 0, rounds = 0; quietRounds < 4 && rounds < 40; rounds++) {
-        let pressed = ''
-        for (const words of ['Continue', 'Got it', 'Done']) if (!pressed && await click(next, 'button', words)) pressed = words
+        const pressed = await next.page(() => {
+          const button = [...document.querySelectorAll<HTMLElement>('button')].filter((e) => e.checkVisibility({ visibilityProperty: true }))
+            .find((e) => {
+              const words = (e.textContent ?? '').trim()
+              return e.classList.contains('cta') ? /^(Set it up|Continue|Next|Done|Finish)\b/.test(words) : /^(Continue|Got it|Done)$/.test(words)
+            })
+          button?.click()
+          return button ? (button.textContent ?? '').trim() : ''
+        }, null)
         if (pressed) closed.push(pressed)
         quietRounds = pressed ? 0 : quietRounds + 1
         await sleep(1_000)
@@ -692,7 +714,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         await sleep(3_000)
         quiet = await readWindow(next)
       }
-      const takeOvers = Object.fromEntries(TABS.map((t) => [t.id, sessionLines(root).filter((l) => l.includes(`tab ${t.id} takes over the ${t.assistant} session`)).length]))
+      const takeOvers = Object.fromEntries(TABS.map((t) => [t.id, sessionLines(root).filter((l) => l.includes(`tab ${t.id} takes over the ${t.assistant.provider} session`)).length]))
       record('after-60s-no-click', {
         cards: quiet.cards, screens: Object.fromEntries(Object.entries(quiet.screens).map(([k, v]) => [k, tail(v)])),
         resumePrompt: seenPrompt, coverSeen: seenCover, coverStill: quiet.cover, notice: quiet.notice, dialogs: quiet.dialogs, takeOvers, strip: quiet.strip,
@@ -759,13 +781,13 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         if (now.holder.pid !== was.holder.pid || now.holder.started !== was.holder.started) fault(`update: ${t.label} has another holder (${was.holder.pid} then, ${now.holder.pid} now)`)
         if (now.records !== 1) fault(`update: ${t.label} has ${now.records} holder records`)
         if (now.session !== was.session) fault(`update: ${t.label} has another session id`)
-        if (takeOvers[t.id] !== 1 || !tookOver(root, t.id, t.assistant)) fault(`update: ${t.label} was taken over ${takeOvers[t.id]} times before any click`)
+        if (takeOvers[t.id] !== 1 || !tookOver(root, t.id, t.assistant.provider)) fault(`update: ${t.label} was taken over ${takeOvers[t.id]} times before any click`)
       }
       const codexFiles = codexWrote(realm).length
-      const codexTabs = TABS.filter((t) => t.assistant === 'codex').length
+      const codexTabs = TABS.filter((t) => t.assistant === CODEX).length
       if (codexFiles !== codexTabs) fault(`update: ${codexFiles} Codex conversations are on disk for ${codexTabs} Codex tabs`)
       const claudeFiles = claudeWrote(project, 'qa say first-1').files
-      const claudeTabs = TABS.filter((t) => t.assistant === 'claude').length
+      const claudeTabs = TABS.filter((t) => t.assistant === CLAUDE).length
       if (claudeFiles !== claudeTabs) fault(`update: ${claudeFiles} Claude Code transcripts are on disk for ${claudeTabs} Claude Code tabs`)
 
       /* R7: the question left open shows Needs you, and its answer clears it. A
