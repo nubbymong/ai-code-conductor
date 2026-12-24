@@ -1041,8 +1041,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   holder's endpoint (the item above). A program of the same user that asks for
   the port on the endpoint before the app does is given it and the app is
   refused; such a program can already launch and end the session. The holder
-  writes neither the token nor the port in its record, its report, a log line
-  or a file (`helper/tests/hook_http.rs`). Owed to the one adversarial pass over
+  writes neither the token nor the address in its record, its report, a log
+  line or a file (`helper/tests/hook_http.rs` looks for the token and for
+  127.0.0.1). Owed to the one adversarial pass over
   the release candidate (ADR-009).
 - **Tool streams through a holder (capability `mcp`, from 2.1.3-beta.10).**
   The relay (`aicc-helper mcp`, protocol 15, "Tool streams") carries a

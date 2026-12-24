@@ -1068,8 +1068,15 @@ fn nothing_the_holder_writes_names_the_token_or_the_address() {
     let mut stored = Vec::new();
     all_bytes(&store_dir.0, &mut stored);
     assert!(!stored.is_empty(), "no record in the store");
-    end(&held.0);
-    let _ = child.wait();
+    // The holder is this test's own child: it is waited for as one. Looked
+    // for by its pid, on macOS it would still be there until it is reaped.
+    let id = app.id();
+    app.client.send(msg("term.end", id, vec![])).expect("send term.end");
+    let until = Instant::now() + WAIT;
+    while child.try_wait().expect("the holder's state").is_none() {
+        assert!(Instant::now() < until, "the holder outlived term.end");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     let written = [
         ("standard output", out.recv_timeout(WAIT).expect("its standard output ended")),
         ("standard error", err.recv_timeout(WAIT).expect("its standard error ended")),
