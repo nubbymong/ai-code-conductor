@@ -127,13 +127,21 @@ function without<T>(map: Record<string, T>, id: string): Record<string, T> {
   return next
 }
 
+/** 2.1.3-beta.44: a start's note with a time never covers a notice that needs
+ *  an answer, whichever of the two came first. From one giver, the newer word
+ *  is the answer and takes its place. */
+function waitsBehind(note: TabNotice, answer: TabNotice | undefined): boolean {
+  return !!answer && answer.ms === null && !!note.queue && note.ms !== null
+    && (note.origin === undefined || note.origin !== answer.origin)
+}
+
 export const usePasteHintStore = create<PasteHintState>((set, get) => {
   /** What comes on show when the notice up goes: the next start note that
    *  waits its turn (taken from the queue), else the one that waits for an
    *  answer, else nothing. #853: one that waits behind comes after that one. */
   const next = (sessionId: string, held: TabNotice | undefined): TabNotice | undefined => {
     const q = get().queued[sessionId]
-    if (!q || q.length === 0 || (q[0].behind && held)) return held
+    if (!q || q.length === 0 || (held && (q[0].behind || waitsBehind(q[0], held)))) return held
     set((s) => ({ queued: q.length > 1 ? { ...s.queued, [sessionId]: q.slice(1) } : without(s.queued, sessionId) }))
     // One that waited behind and needs an answer is held from here on.
     if (q[0].behind && q[0].ms === null) set((s) => ({ held: { ...s.held, [sessionId]: q[0] } }))
@@ -169,13 +177,19 @@ export const usePasteHintStore = create<PasteHintState>((set, get) => {
     notify: (sessionId, input) => {
       lastKey += 1
       const notice: TabNotice = { ...input, key: lastKey }
-      // A start note while another is up, or one to wait behind: it waits its turn.
       const up = get().notices[sessionId]
-      if (up && ((notice.queue && up.queue) || (notice.behind && up.origin !== notice.origin))) {
-        set((s) => ({ queued: { ...s.queued, [sessionId]: [...(s.queued[sessionId] ?? []), notice] } }))
+      const held = get().held[sessionId]
+      const line = () => get().queued[sessionId] ?? []
+      // A start note up when a notice that needs an answer arrives goes to the
+      // head of the line, and the answer is on show at once.
+      if (up && waitsBehind(up, notice)) {
+        set((s) => ({ queued: { ...s.queued, [sessionId]: [up, ...line()] } }))
+      } else if (waitsBehind(notice, held) || (up && ((notice.queue && up.queue) || (notice.behind && up.origin !== notice.origin)))) {
+        // A start note while such a notice waits, or while another note is up,
+        // or one to wait behind: it waits its turn.
+        set((s) => ({ queued: { ...s.queued, [sessionId]: [...line(), notice] } }))
         return
       }
-      const held = get().held[sessionId]
       if (notice.ms === null) set((s) => ({ held: { ...s.held, [sessionId]: notice } }))
       // A newer word from the giver of the one that waits answers it.
       else if (held && notice.origin !== undefined && held.origin === notice.origin) set((s) => ({ held: without(s.held, sessionId) }))
