@@ -98,9 +98,9 @@ afterEach(() => {
 })
 
 const six = (over: Record<string, Partial<Session>> = {}) => ['s1', 's2', 's3', 's4', 's5', 's6'].map((id) => makeSession(id, over[id]))
-const render = (sessions: Session[], active = 's1') => {
+const render = (sessions: Session[], active = 's1', view: 'sessions' | 'memory' = 'sessions') => {
   useSessionStore.setState({ sessions, activeSessionId: active, renamingSessionId: null })
-  act(() => { root.render(<TabBar activeView="sessions" openPageTabs={[]} onActivateSession={onActivateSession} onActivatePage={() => {}} onClosePage={() => {}} />) })
+  act(() => { root.render(<TabBar activeView={view} openPageTabs={[]} pinnedPages={[]} onActivateSession={onActivateSession} onActivatePage={() => {}} onClosePage={() => {}} onPinPage={() => {}} />) })
 }
 const over = () => container.querySelector('[data-testid="tab-over"]') as HTMLButtonElement
 const row = () => container.querySelector('[data-testid="tab-row"]') as HTMLElement
@@ -256,10 +256,12 @@ describe('the strip is measured when its tabs or their sizes change, not after e
     expect(measures).toBe(before)
   })
 
+  // With a page in front no tab is brought into view, so nothing but the strip's own measure of its tabs counts the new one
+  // before a frame; a frame later is one paint with the old count.
   it('counts a new tab in the draw that adds it, before any frame', () => {
-    render(six().slice(0, 2))
+    render(six().slice(0, 2), 's1', 'memory')
     expect(over().hasAttribute('data-off')).toBe(true)
-    render(six().slice(0, 3))
+    render(six().slice(0, 3), 's1', 'memory')
     expect(counted()).toBe('1')
   })
 
