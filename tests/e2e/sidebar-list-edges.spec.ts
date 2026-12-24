@@ -43,6 +43,11 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
   const sessions = NUMBERS.map((n) => ({ id: `edge-${two(n)}`, label: `Task ${two(n)}`, provider: 'example-assistant', ...shared(n) }))
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: 'edge-01', savedAt: Date.now() }, null, 2))
+  // Tips off: the first tip docks under the list two seconds after a start, which moves the bottom chevron away from a
+  // pointer that holds it, and a chevron dragged off lets go.
+  const settingsFile = path.join(config, 'settings.json')
+  const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, showTips: false }, null, 2))
   // The Allow Multi Spawn page a start with saved configs shows once: marked as offered, so the app opens on its own pages.
   const metaFile = path.join(config, 'app-meta.json')
   const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
@@ -144,8 +149,13 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
     await expect.poll(async () => (await at(running())).top).toBe(0)
     await expect(up(running())).toHaveCount(0)
     await down(running()).hover()
+    const held = await down(running()).boundingBox()
     await page().mouse.down()
-    await expect(down(running())).toHaveCount(0, { timeout: 15_000 })
+    await expect(down(running())).toHaveCount(0, { timeout: 15_000 }).catch(async (error: unknown) => {
+      // Where the chevron was pressed and where it is now, and how far the list got: what a stopped hold needs read.
+      record('hold-stopped', { held, now: await down(running()).boundingBox(), list: await at(running()) })
+      throw error
+    })
     await page().mouse.up()
     const end = await at(running())
     expect(Math.abs(end.top - (end.scroll - end.client)), JSON.stringify(end)).toBeLessThanOrEqual(1)
