@@ -137,6 +137,14 @@ describe('the user guide: the Machines page, notices, copying and pictures', () 
   })
 })
 
+describe('the PowerShell tip and the guide', () => {
+  it('the PowerShell tip says what the guide says', () => {
+    const words = 'in the environment still applies (on an account you added, not what decides which account signs in'
+    expect(read('docs/USER_GUIDE.md')).toContain(words)
+    expect(tipText('tip.claude-direct-start')).toContain(`what your profile sets ${words}).`)
+  })
+})
+
 describe('the tips, the cards and the Feature Guide', () => {
   it('a tip for each new thing a user would not find alone', () => {
     for (const id of ['tip.machines-rename', 'tip.copy-one-line', 'tip.helper-update-kept-session', 'tip.claude-direct-start', 'tip.tab-toast']) {

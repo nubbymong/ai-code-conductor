@@ -2248,7 +2248,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Claude Code tabs can start in PowerShell',
         title: 'When a tab misses your PowerShell setup',
-        body: 'On Windows a Claude Code tab starts without PowerShell when Claude Code is the native install, and what your profile sets in the environment still applies. If something else your profile sets up is missing, turn on **Start in PowerShell** in Settings, General, Terminal. Then restart the tab.',
+        body: 'On Windows a Claude Code tab starts without PowerShell when Claude Code is the native install, and what your profile sets in the environment still applies (on an account you added, not what decides which account signs in). If something else your profile sets up is missing, turn on **Start in PowerShell** in Settings, General, Terminal. Then restart the tab.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
