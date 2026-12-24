@@ -674,3 +674,82 @@ describe('Sidebar drop line (L9.5)', () => {
     expect(container.querySelector('[data-testid="saved-tab"] .border-t-2')).toBeNull()
   })
 })
+
+// 2.1.3-beta.44, lane SIDE44: the lists draw no scrollbar, so a card a key has ringed or moved must not stay out of sight
+// with nothing to say so. Every move of the ring, a closed card's neighbour and a card moved with Alt and an arrow are
+// brought into view: the nearest edge, at once.
+describe('the card a key rings or moves is brought into sight', () => {
+  let container: HTMLDivElement; let root: Root
+  let brought: Array<[string | null, unknown]> = []
+  const real = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    brought = []
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement, opts: unknown) { brought.push([this.getAttribute('data-session-id') ?? this.getAttribute('data-config-id'), opts]) },
+    })
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    useConfigStore.setState({
+      groups: [{ id: 'home', name: 'Home' }],
+      sections: [],
+      configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' })],
+    })
+    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: null })
+  })
+  afterEach(() => {
+    act(() => root.unmount()); container.remove()
+    if (real) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', real)
+    else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    vi.useRealTimers()
+  })
+
+  const render = () => act(() => root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
+  const list = () => container.querySelector('[data-testid="running-list"]') as HTMLElement
+  const press = (el: Element, k: string, mods: { altKey?: boolean } = {}) => { key(el, k, mods); act(() => { vi.advanceTimersByTime(1) }) }
+  /** What was brought into view since the last read, and how. */
+  const since = () => brought.splice(0)
+  const nearest = { block: 'nearest', inline: 'nearest' }
+
+  it('every move of the ring brings the ringed card in, at the ends too', () => {
+    render()
+    press(list(), 'ArrowDown')
+    expect(since()).toEqual([['s1', nearest]])
+    press(list(), 'ArrowDown')
+    expect(since()).toEqual([['s2', nearest]])
+    press(list(), 'ArrowUp')
+    expect(since()).toEqual([['s1', nearest]])
+    // Already on the first: the ring stays, and the card still comes in (the list may have been scrolled away from it).
+    press(list(), 'ArrowUp')
+    expect(since()).toEqual([['s1', nearest]])
+  })
+
+  it('Alt and an arrow bring the card it moved', () => {
+    render()
+    press(list(), 'ArrowDown')
+    since()
+    press(list(), 'ArrowDown', { altKey: true })
+    expect(since()).toEqual([['s1', nearest]])
+    press(container.querySelector('[data-session-id="s3"]')!, 'ArrowUp', { altKey: true })
+    expect(since()).toEqual([['s3', nearest]])
+  })
+
+  it('a card closed with Delete hands its place to the card next to it, which comes in', () => {
+    render()
+    press(list(), 'ArrowDown'); press(list(), 'ArrowDown')
+    since()
+    press(list(), 'Delete')
+    expect(since()).toEqual([['s3', nearest]])
+  })
+
+  it('a saved row moved with Alt and an arrow comes in', () => {
+    render()
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+    const row = () => container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]') as HTMLElement
+    act(() => row().focus())
+    since()
+    press(row(), 'ArrowDown', { altKey: true })
+    expect(since()).toEqual([['c1', nearest]])
+  })
+})
