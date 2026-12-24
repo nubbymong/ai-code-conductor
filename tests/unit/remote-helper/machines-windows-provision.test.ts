@@ -601,9 +601,9 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
   it('a connection line after a shell\'s own words or any output (ssh lost a connection it had): still no answer, the other probe is asked, and the machine is added', async () => {
     const closed = 'Connection to render.lan closed by remote host.\r\n'
     const sent = 'client_loop: send disconnect: Connection reset\r\n'
-    // cmd.exe's own words (the measured CMD_255_STDERR), then the line.
-    for (const line of [closed, sent]) {
-      const ssh = new Ssh(windowsHost({ ...WIN, ...LOST_255, shStderr: CMD_255_STDERR + line }))
+    // cmd.exe's own words (measured: CMD_255_STDERR up to beta.42, CMD_SH_STDERR now), then the line.
+    for (const [words, line] of [CMD_255_STDERR, CMD_SH_STDERR].flatMap((w) => [closed, sent].map((l) => [w, l]))) {
+      const ssh = new Ssh(windowsHost({ ...WIN, ...LOST_255, shStderr: words + line }))
       const m = machines(ssh)
       const { done } = await addFrom(m)
       expect(ssh.scripts(), line).toEqual(['probe', 'w:probe'])
@@ -719,6 +719,17 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
   // Fix round (review MINOR): "was reached" was concluded by elimination, so a Windows ssh that never
   // connected (a ProxyCommand that did not start) said the machine was reached. It is said only on
   // evidence that something ran there; otherwise nothing is said of whether it was reached.
+  // 2.1.3-beta.43: the first contact under cmd.exe leaves one line, for a path and naming no program. It is
+  // still cmd.exe's own, so the sentence names that shell as it did while cmd.exe ran pieces of the text.
+  it('a cmd.exe machine whose PowerShell gives no answer: it was reached, neither answered, and its ssh shell is named from what the first contact left (exit 1, one line)', async () => {
+    for (const windows of [{ code: 1, noStatus: true }, { code: 255, noStatus: true }]) {
+      const ssh = new Ssh(windowsHost({ ...WIN, shell: '' }, { probe: (c) => (c.windows ? windows : { code: 1, stderr: CMD_SH_STDERR }) }))
+      const { done } = await addFrom(machines(ssh))
+      expect(ssh.scripts()).toEqual(['probe', 'w:probe'])
+      expect(done, String(windows.code)).toEqual({ ok: false, message: MACHINE_TEXT.noAnswer('render.lan', false, 'cmd.exe') })
+    }
+  })
+
   it('nothing shows that anything ran there and ssh printed words the app does not know: no word of whether the machine was reached', async () => {
     const odd = { code: 255, stderr: 'CreateProcessW failed error:2\r\nposix_spawn: No such file or directory\r\n', noStatus: true }
     const ssh = new Ssh(failing('both', odd))
@@ -768,13 +779,18 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(answered.scripts()).toEqual(['probe', 'w:probe'])
   })
 
-  it('the ssh shell, read from what the probes printed: cmd.exe\'s and PowerShell\'s own words for a program not found; nothing else is guessed', () => {
+  it('the ssh shell, read from what the probes printed: cmd.exe\'s and PowerShell\'s own words for a program not found, and cmd.exe\'s line for a path it does not find; nothing else is guessed', () => {
     const r = (stderr: string, stdout = '') => [{ stdout, stderr }]
     expect(shellNamedBy(r("'powershell.exe' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"))).toBe('cmd.exe')
     expect(shellNamedBy(r('', "'/bin/sh' is not recognized as an internal or external command\r\n"))).toBe('cmd.exe')
     expect(shellNamedBy(r("/bin/sh : The term '/bin/sh' is not recognized as the name of a cmdlet, function, script file, or operable program.\r\n"))).toBe('PowerShell')
     expect(shellNamedBy(r("/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n"))).toBe('PowerShell')
     for (const text of ['', 'sh: 1: powershell.exe: not found\n', 'bash: powershell.exe: command not found\n', 'nothing here\n']) expect(shellNamedBy(r(text)), text).toBeNull()
+    // 2.1.3-beta.43: cmd.exe's line for a path, only as the whole line it is, never as a piece of another program's sentence.
+    for (const text of [CMD_SH_STDERR, 'The system cannot find the path specified.\n', 'Warning: something\r\n' + CMD_SH_STDERR]) expect(shellNamedBy(r(text)), text).toBe('cmd.exe')
+    for (const text of ['scp: The system cannot find the path specified.\r\n', 'The system cannot find the path specified. (os error 3)\r\n']) expect(shellNamedBy(r(text)), text).toBeNull()
+    // PowerShell's own words name their shell, whatever else was printed.
+    expect(shellNamedBy(r("/bin/sh: The term '/bin/sh' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n" + CMD_SH_STDERR))).toBe('PowerShell')
     expect(shellNamedBy([{ stdout: '', stderr: '' }, { stdout: '', stderr: "'x' is not recognized as an internal or external command\r\n" }])).toBe('cmd.exe')
   })
 })
