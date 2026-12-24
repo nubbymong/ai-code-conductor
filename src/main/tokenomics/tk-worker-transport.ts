@@ -44,9 +44,10 @@ export type FromTkWorker =
   | { type: 'ready'; firstIndexComplete: boolean; eventsTotal: number }
   | { type: 'health'; eventsTotal: number; filesTracked: number; dbBytes: number }
   /** TKST43: the worker cannot answer for a while (`away`, said before it
-   *  starts), and can again (`back`). */
+   *  starts), and can again (`back`). `again` on a `back`: another such step
+   *  follows at once, so whoever waits to stop the worker goes on waiting. */
   | { type: 'away' }
-  | { type: 'back' }
+  | { type: 'back'; again?: boolean }
   /** `accountReread` (MP9): the one-off account attribution, while it runs. */
   | { type: 'index-progress'; filesDone: number; filesTotal: number; eventsIngested: number; phase: 'initial' | 'incremental'; accountReread?: TkAccountReread | null }
   /** `drained` = every file this sweep visited that COULD be read was read to

@@ -293,8 +293,10 @@ export class TokenomicsSupervisor {
       }
       case 'back': {
         if (from !== this.worker) return
-        const waiting = this.endAway()
-        for (const then of waiting) then()
+        // With another long step to follow it answers in between, so the clocks
+        // run; what waits for it to be done goes on waiting.
+        if (m.again) { this.releaseClocks(); return }
+        for (const then of this.endAway()) then()
         return
       }
       // An answer is matched by its request id, and a restart or an exit rejects
@@ -380,23 +382,28 @@ export class TokenomicsSupervisor {
     this.holdTimer = timer
   }
 
+  /** The held query clocks run again, each the whole of its time. */
+  private releaseClocks(): void {
+    if (!this.holdTimer) return
+    clearTimeout(this.holdTimer)
+    this.holdTimer = null
+    for (const id of this.pending.keys()) this.startClock(id)
+  }
+
   /** The worker is back, or gone: the clocks run again. Returns what waited for
    *  it, for the caller to run. */
   private endAway(): Array<() => void> {
-    if (this.holdTimer) {
-      clearTimeout(this.holdTimer)
-      this.holdTimer = null
-      for (const id of this.pending.keys()) this.startClock(id)
-    }
+    this.releaseClocks()
     this.away = false
     const waiting = [...this.backWaiters]
     this.backWaiters.clear()
     return waiting
   }
 
-  /** TKST43: runs `then` now, or, while the worker is away, once it is back or
-   *  gone (the worker is not stopped in the middle of its step). Dropped when
-   *  the supervisor is shut down. */
+  /** TKST43: runs `then` now, or, while the worker is away, once it is back with
+   *  no long step to follow, or gone (the worker is not stopped in the middle of
+   *  a step, nor between two that go together). Dropped when the supervisor is
+   *  shut down. */
   whenBack(then: () => void): void {
     if (!this.away) { then(); return }
     this.backWaiters.add(then)

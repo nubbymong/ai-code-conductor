@@ -1191,6 +1191,9 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  starts (`away`) and when it has ended (`back`). */
   function compactStep(aside: boolean): 'more' | 'held' | 'over' {
     let away = false
+    /** After this long step another follows at once (the VACUUM, after the
+     *  switch): the app does not stop the worker between the two. */
+    let again = false
     try {
       if (aside && db!.compactSwitchOrVacuumNext()) {
         if (pageOnScreen) return 'held'
@@ -1198,13 +1201,16 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         away = true
       }
       const step = db!.compactStep((need) => hasDiskRoom(fs.statfsSync && ((dir) => fs.statfsSync(dir)), [dbDir, tmpdir()], need))
-      if (!step.finished) return 'more'
+      if (!step.finished) {
+        again = away && db!.compactSwitchOrVacuumNext()
+        return 'more'
+      }
       if (step.bytesAfter !== undefined && db!.eventCount() > 0) logw('info', `stored usage made smaller: ${step.bytesBefore} bytes to ${step.bytesAfter}`)
       else if (step.state === 'no-room') logw('warn', 'stored usage left as it is: not enough free disk space to make it smaller')
     } catch (err) {
       logw('warn', `stored usage not made smaller this time: ${String(err)}`)
     } finally {
-      if (away) post({ type: 'back' })
+      if (away) post(again ? { type: 'back', again } : { type: 'back' })
     }
     return 'over'
   }

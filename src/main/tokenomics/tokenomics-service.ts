@@ -247,8 +247,9 @@ function armGrace(): void {
   const timer = setTimeout(() => {
     _graceTimer = null
     if (_holds !== 0 || _leases !== 0) return
-    // TKST43: a worker in a long step is not stopped in the middle of it
-    // but after it, when still nothing wants it and no new grace runs.
+    // TKST43: a worker in a long step is not stopped in the middle of it, nor
+    // before one that follows at once, but after, when still nothing wants it
+    // and no new grace runs.
     const sup = _sup
     sup?.whenBack(() => { if (sup === _sup && !_graceTimer && _holds === 0 && _leases === 0) stopTokenomics() })
   }, TK_GRACE_MS)
