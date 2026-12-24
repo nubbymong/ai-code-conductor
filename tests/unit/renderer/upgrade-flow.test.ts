@@ -255,7 +255,7 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     // 2.1.3-beta.40 adds four (the release sweep before the cut): the
     // Statuses button, the one page tab and Logs by conversation (Across the
     // app), then the list before a close (Sessions).
-    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Usage on a press.', 'Sentinel beside Services.', 'A tray icon on Windows.', 'Agent tools.', 'One menu.', 'Orchestration preview.', 'Logs open at once.', 'One Statuses button.', 'One page tab.', 'Logs by conversation.', 'Switch Account by week.', 'One pie per account.', 'No reading since reset.', 'Sign-in in a private window.', 'Codex credits.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Broadcast.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.', 'A partner on This computer.', 'Buttons run where they say.', 'Drag a whole group.', 'A compact command bar.', 'Sessions through the helper.', 'Model and Effort menus.', 'One config editor.', 'Containers on the helper.', 'A list before you close.'])
+    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Usage by machine.', 'Sentinel beside Services.', 'A tray icon on Windows.', 'Agent tools.', 'One menu.', 'Orchestration preview.', 'Logs open at once.', 'One Statuses button.', 'One page tab.', 'Logs by conversation.', 'Switch Account by week.', 'One pie per account.', 'No reading since reset.', 'Sign-in in a private window.', 'Codex credits.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Broadcast.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.', 'A partner on This computer.', 'Buttons run where they say.', 'Drag a whole group.', 'A compact command bar.', 'Sessions through the helper.', 'Model and Effort menus.', 'One config editor.', 'Containers on the helper.', 'A list before you close.'])
   })
 
   it('nothing curated since the anchor gives nothing: the page then shows its fixes line, never an older set', () => {
@@ -285,7 +285,7 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     const B37_ACROSS = ['A tray icon on Windows.']
     const B37_ACCOUNTS = ['No reading since reset.', 'Sign-in in a private window.']
     const B37_SESSIONS = ['Drag a whole group.', 'A compact command bar.']
-    const B36_ACROSS = ['Usage on a press.', 'Sentinel beside Services.']
+    const B36_ACROSS = ['Usage by machine.', 'Sentinel beside Services.']
     const B36_SESSIONS = ['A partner on This computer.', 'Buttons run where they say.']
     const B34_ACROSS = ['Memory, as one tree.', 'Freezes are recorded.']
     const B34_SESSIONS = ['One Restart.', 'A notice after an update.', 'Tab name, session name.']

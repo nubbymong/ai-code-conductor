@@ -9,11 +9,12 @@
  * is judged "settled" by a clock. Focus goes to the line once, and never away
  * from what the user has focused since.
  *
- * jsdom lays nothing out, so the column is laid out here as a browser would:
- * the app's section, one card a machine, the line, the scroller's bottom
- * padding, in a box of BOX px. scrollIntoView honours the line's own scroll
- * margin as the stylesheet writes it, and growth is told by ResizeObserver,
- * as in a browser.
+ * jsdom lays nothing out, so the grid of cards is laid out here as a browser
+ * would in Advanced: this computer's card in two columns and two rows, the
+ * next two cards beside it, any further one in a row below; the line at the
+ * foot of this computer's card; the scroller's bottom padding; in a box of BOX
+ * px. scrollIntoView honours the line's own scroll margin as the stylesheet
+ * writes it, and growth is told by ResizeObserver, as in a browser.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import React from 'react'
@@ -30,13 +31,19 @@ import { SERVICES_CSS } from '../../../src/renderer/components/services/services
 
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
 
-const BOX = 300, APP = 100, CARD = 80, GAP = 12, LINE = 30, FOOT = 10
+const BOX = 300, LOCAL = 150, SIDE = 160, GAP = 6, PAD = 8, LINE = 30, FOOT = 10
 /** `top`: how far the box is scrolled. `extra`: a row unfolded above the line. `below`: what stands under the line. */
 const layout = { top: 0, extra: 0, below: 0 }
 const isScroller = (el: Element) => el.getAttribute('data-testid') === 'svc-main-scroll'
 const isLine = (el: Element) => el.getAttribute('data-testid') === 'services-week'
-const lineAt = () => APP + document.querySelectorAll('[data-helper]').length * CARD + layout.extra + GAP
-const contentHeight = () => lineAt() + LINE + FOOT + layout.below
+const cardCount = () => document.querySelectorAll('[data-helper]').length
+/** This computer's card takes two rows of the grid: as tall as the cards beside it, when they are taller. */
+const localHeight = () => {
+  const beside = Math.max(0, Math.min(cardCount() - 1, 2))
+  return Math.max(LOCAL + layout.extra, beside * SIDE + Math.max(0, beside - 1) * GAP)
+}
+const lineAt = () => localHeight() - PAD - LINE
+const contentHeight = () => localHeight() + Math.ceil(Math.max(0, cardCount() - 3) / 3) * (GAP + SIDE) + FOOT + layout.below
 const clamp = (v: number) => Math.max(0, Math.min(v, contentHeight() - BOX))
 const scrollMargin = () => Number(/\.svc-panel \.svc-wk \{[^}]*scroll-margin-bottom: (\d+)px/.exec(SERVICES_CSS)?.[1] ?? 0)
 const lineInBox = () => lineAt() - layout.top >= 0 && lineAt() + LINE - layout.top <= BOX
@@ -94,6 +101,7 @@ const view = (did: string): RemoteMachineView => ({
   checked: true, lastCheck: { at: 1, ok: true }, helperVersion: '0.4.0', inUse: 0,
 }) as RemoteMachineView
 const TWO = () => [view('build-box'), view('lab-box')]
+const THREE = () => [...TWO(), view('third-box')]
 
 /** The machines' list, answered when the test says: cards that arrive after the panel is shown. */
 let releaseMachines: (list: RemoteMachineView[]) => void = () => {}
@@ -182,6 +190,17 @@ describe('opened from Slow, the week line comes into sight and stays there while
     expect(lineInBox()).toBe(true)
     expect(fadeOff()).toBe(true)
     expect($('svc-main-scroll').hasAttribute('data-more')).toBe(false)
+    expect(document.activeElement).toBe(line())
+  })
+
+  it('a third machine, in a row below this computer\'s card, leaves the line whole in the box and clear of the fade, focused', async () => {
+    await mount()
+    await arrive(THREE())
+    expect(document.querySelectorAll('[data-helper]')).toHaveLength(4)
+    const fade = Number(/\.svc-scroll\[data-more\] \{[^}]*?#000 calc\(100% - (\d+)px\)/.exec(SERVICES_CSS)?.[1])
+    expect(lineInBox()).toBe(true)
+    expect(lineAt() + LINE - layout.top).toBeLessThanOrEqual(BOX - fade)
+    expect($('svc-main-scroll').hasAttribute('data-more')).toBe(true)
     expect(document.activeElement).toBe(line())
   })
 

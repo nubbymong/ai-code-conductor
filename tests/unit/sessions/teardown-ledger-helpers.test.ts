@@ -144,7 +144,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => {
   h.gateway = gw
   return { ...real, getGateway: () => gw, isExactBindSourceActive: () => true }
 })
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   const nodeFs = await import('node:fs')
   const nodePath = await import('node:path')
@@ -161,7 +161,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
     getLocalSessionStatusUrlPath: (sid: string) => file(`ccc-status-${sid}.url`),
     getLocalSessionSettingsPath: (sid: string) => file(`settings-${sid}.json`),
     getLocalSessionMcpConfigPath: (sid: string) => file(`mcp-${sid}.json`),
-    noteKeptLaunchStatusLine: () => {},
+    noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
   }
 })
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
@@ -711,7 +711,7 @@ const holesSeen = new Set<string>()
  *  is a launch here, and takes the same keys as one through node-pty). */
 const RUN_KEYS_HELD: Record<string, string[]> = {
   'helper-here terminal': [],
-  'helper-here Claude Code': ['accountCapture', 'accountWatch', 'launchFiles', 'gatewayToken'],
+  'helper-here Claude Code': ['accountCapture', 'accountWatch', 'launchFiles', 'gatewayToken', 'binderRun'],
   'helper-here second provider': ['gatewayToken'],
   'remote Claude Code': [], 'remote second provider': [], 'remote terminal': [],
 }

@@ -9,7 +9,7 @@ export const SERVICES_FEATURES = [
   {
     id: 'services.state',
     name: 'Services overlay',
-    files: [R + 'components/ConductorServicesPanel.tsx', R + 'components/services/ServicesParts.tsx'],
+    files: [R + 'components/ConductorServicesPanel.tsx', R + 'components/services/ServicesParts.tsx', R + 'components/services/MachineCard.tsx'],
     knowledge: ['services'],
     guide: [],
     tour: [],
@@ -22,6 +22,25 @@ export const SERVICES_FEATURES = [
         id: 'services.state.week-copy', name: 'Copy', anchor: { testid: 'services-week-copy' }, kinds: ['action'],
         does: "Copies the week's causes and today's freezes with their reports",
       },
+      {
+        id: 'services.state.card', name: 'Machine card', anchor: { testid: 'services-helper-*' }, kinds: ['context'],
+        does: 'Opens its menu at the pointer',
+      },
+      { id: 'services.state.card-name', name: 'Machine name', anchor: { testid: 'services-card-name-*' }, kinds: ['hover'], hover: '[data]' },
+      {
+        id: 'services.state.card-menu', name: 'Actions', anchor: { testid: 'services-card-menu-*' }, kinds: ['action'],
+        does: 'Opens the menu of this machine',
+      },
+      { id: 'services.state.card-system', name: 'System line', anchor: { testid: 'services-card-system-*' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'services.state.card-reason', name: 'Why it needs you', anchor: { testid: 'services-card-reason-*' }, kinds: ['hover'], hover: '[data]' },
+      {
+        id: 'services.state.card-action', name: 'Action', anchor: { testid: 'services-card-action-*' }, kinds: ['action'],
+        does: 'Starts or reconnects what needs you on this machine',
+      },
+      { id: 'services.state.card-kept', name: 'Kept', anchor: { testid: 'services-card-kept-*' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'services.state.usage-read', name: 'Read', anchor: { testid: 'services-usage-read-*' }, kinds: ['hover'], hover: 'Read at' },
+      { id: 'services.state.usage-name', name: 'Figure name', anchor: { testid: 'services-usage-name-*' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'services.state.history', name: 'Half hour', anchor: { testid: 'services-card-history-*' }, kinds: ['hover'], hover: 'The last 30 minutes' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

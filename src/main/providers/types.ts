@@ -885,6 +885,9 @@ export interface LocalLaunchStarted {
    *  neither, and the manager reads the folder it gave. */
   readonly launchCwd?: string
   readonly conversation?: string | null
+  /** Whether anything this start gave the run can report a move to another conversation (read from what was written
+   *  for the run, not from a setting). Read only for a provider the transcript binder records; absent: nothing. */
+  readonly reportsMoves?: boolean
   /** The launch line the manager types into that shell after its short wait, while the run is still the registered
    *  one (absent: the program was started directly, and nothing is typed). */
   readonly typedLine?: string
@@ -1036,6 +1039,9 @@ export interface ProviderLifecycle<Bind = unknown> {
   unbind(sessionId: string, core: LifecycleCore): void
   /** What it knows of the session, for its release by an app update. */
   describe(sessionId: string, core: LifecycleCore): LifecycleFacts
+  /** A take-over's answer to LocalLaunchStarted.reportsMoves, asked right after takeOver: the kept run's. Absent:
+   *  nothing. */
+  keptRunReportsMoves?(sessionId: string): boolean
   // S2.7: what pty-manager.ts and the launch bindings ask of the provider's own
   // run part, tab facts and records, each by a neutral name; a provider that
   // keeps none of them has none of these. pty-manager.ts's exports whose body

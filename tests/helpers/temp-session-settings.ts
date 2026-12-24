@@ -31,6 +31,8 @@ export function tempSessionSettings() {
       return write(settingsPath(sessionId), '{}\n')
     },
     sessionLaunchedWithoutAppStatusLine: (sessionId: string) => withoutStatusLine.has(sessionId),
+    /** The settings this stand-in writes turn no hook off. */
+    sessionHooksDisabled: () => false,
     /** A kept session taken over (2.1.3-beta.17): the settings this stand-in
      *  writes carry no status line, so it reads as launched without the app's. */
     noteKeptLaunchStatusLine: (sessionId: string) => { withoutStatusLine.add(sessionId) },

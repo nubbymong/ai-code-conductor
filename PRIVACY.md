@@ -72,12 +72,13 @@ each machine you added. On Windows a registry key keeps the app's settings.
   you give them, which of them you linked as one person, and which account is
   the default and which the reviewer
 - one folder for each Claude account, in which Claude Code keeps that account's
-  sign-in (the first account's is kept in step with this computer's own Claude
-  Code sign-in). In it the app also keeps a copy of the account's Claude Code
-  identity file (its email, name and Claude Code's own state), written without
-  its token fields, to show the account and to put it back after a sign-in to
-  another account inside one of its sessions. The app keeps no second copy of
-  the sign-in; one that an earlier version kept is removed when the app starts
+  sign-in (on a Mac it keeps it in the Keychain instead; the first account's is
+  kept in step with this computer's own Claude Code sign-in). In it the app also
+  keeps a copy of the account's Claude Code identity file (its email, name and
+  Claude Code's own state), written without its token fields, to show the account
+  and to put it back after a sign-in to another account inside one of its
+  sessions. The app keeps no second copy of the sign-in; one that an earlier
+  version kept is removed when the app starts
 - one snapshot of this computer's own Claude Code settings, taken once before
   the app sets up accounts: your Claude Code identity file, written without its
   token fields, and the files directly inside your `.claude` folder except the
@@ -311,6 +312,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
 | `status.claude.com` | Anthropic's public service-status page, for the title bar's Claude status pills | While Claude Code is on: when the app starts, every 5 minutes, and at once when Claude Code is turned on. Never while it is off, and not on a first launch until its settings are first saved |
 | `status.openai.com` | OpenAI's public service-status page, for the title bar's Codex status pill | While Codex is on: when the app starts, every 5 minutes, and at once when Codex is turned on. Never while it is off or not set up |
 | `api.github.com`, `github.com` | Checks for app updates and downloads them; powers the optional GitHub integration | On update checks, and when you use the GitHub features |
+| `api.github.com` | Reads Codex's newest published version (the latest release of the openai/codex repository), so the app can offer you the update. A plain read with no sign-in: nothing about you, your accounts or your sessions is sent | While Codex is on and set up: 30 seconds after the app starts, and every four hours |
 | `raw.githubusercontent.com` | Fetches a public model-pricing table (LiteLLM's open dataset) so cost figures are accurate | At most once every 24 hours, cached locally |
 | `raw.githubusercontent.com` | Reads the app's own list of models (the file `model-registry.v1.json` on the `model-data` branch of this app's public repository), so a newly released model can be picked without an app update. A plain read with no sign-in: nothing about you, your accounts or your sessions is sent | Once each time the app starts, in the background; the last good copy is kept in the app's config folder |
 | `platform.claude.com`, `raw.githubusercontent.com`, `api.github.com` | Sentinel (off by default), for the assistants in use: Anthropic's public list of Claude models (the model deprecations page of its documentation) and Claude Code's public changelog (the anthropics/claude-code repository), and Codex's public release notes (the openai/codex repository's releases, read one version at a time from GitHub's API), all read without any sign-in. Its analysis of an update is a run of the assistant in use (with both on, the one Ask Conductor runs on, Claude Code by default): Claude Code in its analysis account, or Codex in the Codex account chosen for it in Settings, Sentinel (when none is chosen, or the chosen one cannot run, the account Codex reviews run on), with that account's own sign-in, as any run of it. The analysis is sent only the changelog or release notes (Codex also reads the `AGENTS.md` in its account's folder, which on an account you added is a copy of yours unless the account has its own), in an empty folder of its own that is removed after: Claude Code's runs with no tools, keeps no transcript and loads none of your own settings or instruction files (their proxy and certificate settings alone are passed on, so it can connect as your sessions do); Codex's runs with no tool that runs a command, reads the web or connects an app (its file-editing tool is refused by its read-only sandbox) and loads no project instructions | Only while Sentinel is on: the model list when the app starts; the changelog or release notes, and the analysis, when the installed version has changed since Sentinel last checked, and when you press Re-run in its panel |

@@ -55,7 +55,8 @@ describe('Codex\'s own patterns', () => {
   })
 
   it('never Claude Code\'s: Claude\'s limit banner on a Codex pane is nothing, and a Codex limit is not Claude\'s', () => {
-    const claudeBanner = pane(["  \u26a0 You've hit your limit", '  \u00b7 resets 3pm (UTC)']).text
+    // As Claude Code 2.1.328 draws a subscription's limit (recorded by probe P19, CI run 51484706369).
+    const claudeBanner = pane(["  \u23bf  You've hit your 5-hour limit \u00b7 resets 2:53am (UTC)", '', '\u25cf Usage limit reached \u00b7 continuing automatically at 2:53am \u00b7 esc to cancel']).text
     expect(codexIsRateLimited(claudeBanner)).toBe(false)
     const codexLimit = pane([...LIMIT]).text
     expect(CLAUDE_DETECTORS.isRateLimited(codexLimit, 12)).toBe(isRateLimited(codexLimit, [], 12))

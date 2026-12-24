@@ -125,7 +125,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionStatusUrl: () => {},
   getLocalSessionStatusUrlPath: () => '/nonexistent/status.url',
   writeLocalSessionStatusUrl: () => {},
-  noteKeptLaunchStatusLine: () => {},
+  noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => null }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ getWatchdogManager: () => ({ startWatchdog: () => {}, stopWatchdog: () => {}, feedData: () => {}, noteRedrawTrigger: () => {}, noteResize: () => {} }) }))

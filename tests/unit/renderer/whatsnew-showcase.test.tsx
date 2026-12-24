@@ -683,7 +683,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / One Restart.': '2.1.3-beta.34',
     'Sessions / A notice after an update.': '2.1.3-beta.34',
     'Sessions / Tab name, session name.': '2.1.3-beta.34',
-    'Across the app / Usage on a press.': '2.1.3-beta.36',
+    'Across the app / Usage by machine.': '2.1.3-beta.36',
     'Across the app / Sentinel beside Services.': '2.1.3-beta.36',
     'Sessions / A partner on This computer.': '2.1.3-beta.36',
     'Sessions / Buttons run where they say.': '2.1.3-beta.36',
@@ -842,7 +842,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
-    const B36 = ['Usage on a press.', 'Sentinel beside Services.', 'A partner on This computer.', 'Buttons run where they say.']
+    const B36 = ['Usage by machine.', 'Sentinel beside Services.', 'A partner on This computer.', 'Buttons run where they say.']
     const at36 = titlesAt(view, '2.1.3-beta.36')
     const at35 = titlesAt(view, '2.1.3-beta.35')
     for (const t of B36) {

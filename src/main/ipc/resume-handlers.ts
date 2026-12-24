@@ -46,8 +46,9 @@ export function registerResumeHandlers(): void {
       // binds.
       path = getTranscriptBinder()?.getExactResumeTarget(sessionId) ?? null
       // Fall back to the durable record — the source after an app restart, when
-      // the in-memory bind is gone.
-      if (!path) {
+      // the in-memory bind is gone. Not while main cannot know which conversation
+      // this run is on: an earlier run's record would be a guess.
+      if (!path && getTranscriptBinder()?.conversationUnknown(sessionId) !== true) {
         try {
           const rows = await getLogSupervisor()?.query('session-conversation', { sessionId })
           const row = rows?.[0] as { path?: string } | undefined

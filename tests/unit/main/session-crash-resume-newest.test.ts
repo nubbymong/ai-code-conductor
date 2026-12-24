@@ -111,7 +111,6 @@ function rig() {
       getExactResumeTarget: (id: string) => binder.getExactResumeTarget(id),
       getLatestTranscriptPath: (id: string) => binder.getLatestTranscriptPath(id),
       isExactBindSourceActive: () => true,
-      isBinderAvailable: () => true,
       getLastExactResumeTarget: (id: string) => binder.getLastExactResumeTarget(id),
       resolveResumeTargetFromTranscript: resolve,
     },
@@ -805,7 +804,6 @@ describe('the bound mark at a save (session-resume-enrich.ts)', () => {
     getExactResumeTarget: (id: string) => bound[id] ?? null,
     getLatestTranscriptPath: () => null,
     isExactBindSourceActive: () => true,
-    isBinderAvailable: () => true,
     getLastExactResumeTarget: () => null,
     resolveResumeTargetFromTranscript: readable,
   })
