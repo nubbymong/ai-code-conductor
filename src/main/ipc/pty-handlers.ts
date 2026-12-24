@@ -5,7 +5,6 @@ import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
 import { partOf } from '../sessions/session-directory'
-import { dropHeldOutput, sendAfterOutput, setTerminalsOffScreen } from '../session-output'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
@@ -903,7 +902,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   setReplayAtHolderSizeNotice((sessionId, notice) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return false
-    sendAfterOutput(win, sessionId, ptyReplayAtHolderSizeChannel(sessionId), notice)
+    win.webContents.send(ptyReplayAtHolderSizeChannel(sessionId), notice)
     // #848: the copy draws that chunk at the holder's size too (the word that the old screen is over is no size).
     if (!('over' in notice)) copyHolderSize(sessionId, notice)
     return true
@@ -918,7 +917,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   setHeldTerminalLostNotice((sessionId) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    sendAfterOutput(win, sessionId, IPC.PTY_HELD_TERMINAL_LOST, sessionId)
+    win.webContents.send(IPC.PTY_HELD_TERMINAL_LOST, sessionId)
   })
 
   // 2.1.3-beta.34 (the approved "Restart session" mockup v2): a tab's own
@@ -928,7 +927,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   setHeldLinkNotice((sessionId, link, terminal) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    sendAfterOutput(win, sessionId, IPC.PTY_HELD_LINK, { sessionId, link, terminal })
+    win.webContents.send(IPC.PTY_HELD_LINK, { sessionId, link, terminal })
   })
 
   // 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a tab's own
@@ -940,17 +939,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   setLinkRetryNotice((sessionId, word, terminal) => {
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    sendAfterOutput(win, sessionId, IPC.PTY_LINK_RETRY, { sessionId, terminal, word })
+    win.webContents.send(IPC.PTY_LINK_RETRY, { sessionId, terminal, word })
   })
 
   // WP2 PR 4, P4.1 (row 51): whether a Codex session's launch carried the
   // canvas and vision skills' guidance with the tools, for the canvas page's
   // one line. A pure read of main's own launch record; the app's window only.
   const fromApp = appWindowSender(getWindow)
-  // 2.1.3-beta.43 (held output): the window's word on which terminals nobody sees. Ids only; the app's window only.
-  ipcMain.on(IPC.PTY_OFF_SCREEN, (event, ids: unknown) => {
-    if (fromApp(event)) setTerminalsOffScreen(ids)
-  })
   ipcMain.handle(IPC.CANVAS_SESSION_GUIDANCE, (e, args: unknown) => {
     if (!fromApp(e)) return null
     const parsed = sessionGuidanceSchema.safeParse(args)
@@ -1970,9 +1965,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // Only the exact string 'restart' is a Restart's. 'stop' (the sandbox
     // setup's Stop) is a close whose tab stays on screen: what the window showed
     // for it is kept (release-table.ts, staysWithTab).
-    // 2.1.3-beta.43: output still held for a terminal nobody sees goes with a kill the window asked for: the view it
-    // was held for is going, and the next run's must not get it. A Stop's tab stays, so its output is sent in turn.
-    if (reason !== 'stop') dropHeldOutput(sessionId)
     if (reason === 'restart') killPty(sessionId, { reason: 'restart' })
     else closeTab(sessionId, reason === 'stop')
     // 2.1.3-beta.17 A2: a remote tab whose start failed is over already, so killPty does not reach it.

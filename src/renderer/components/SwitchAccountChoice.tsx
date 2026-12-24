@@ -36,7 +36,6 @@ import { useFocusTrap } from '../hooks/useFocusTrap'
 import { PortalOnScreen } from '../stores/paneOcclusionStore'
 import { readSessionScreen } from './terminal/screenRegistry'
 import { HIDDEN_OUTPUT_FLUSH_MS, quietScreenRead } from './terminal/hiddenOutputQueue'
-import { HELD_OUTPUT_MS } from '../../shared/held-output'
 import { readClaudeScreen } from '../../shared/claude-screen'
 import {
   claudeAccountPromptEndNote,
@@ -57,19 +56,18 @@ import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, SWITCH_TO } from './accou
 export const ACCOUNT_PROMPT_POLL_MS = 1000
 export const ACCOUNT_PROMPT_FOUND_HIDDEN_MS = 3000
 
-/** The hidden tab's read period: the found-within bound less what its screen
- *  can lag by, and never below the front tab's period. The lag is the flush
- *  interval of the tab's queue (HIDDEN_OUTPUT_FLUSH_MS, hiddenOutputQueue.ts,
- *  #303) and the time main holds a hidden terminal's output (HELD_OUTPUT_MS,
- *  2.1.3-beta.43): raised to 2000 or more, the plain difference would be 1000
- *  or less, down to 0 or negative, and a setInterval at that period reads every hidden Claude Code
+/** The hidden tab's read period: the found-within bound less the flush
+ *  interval its screen can lag by, and never below the front tab's period.
+ *  HIDDEN_OUTPUT_FLUSH_MS lives in hiddenOutputQueue.ts (#303): raised to
+ *  2000 or more, the plain difference would be 1000 or less, down to 0 or
+ *  negative, and a setInterval at that period reads every hidden Claude Code
  *  tab almost continuously. The floor holds that cost at the front tab's; the
  *  found-within bound then no longer holds (the test pins the pair, so a
  *  change to the flush interval fails there, loudly). */
 export function accountPromptHiddenPollMs(foundMs: number, flushMs: number): number {
   return Math.max(ACCOUNT_PROMPT_POLL_MS, foundMs - flushMs)
 }
-export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, HIDDEN_OUTPUT_FLUSH_MS + HELD_OUTPUT_MS)
+export const ACCOUNT_PROMPT_POLL_HIDDEN_MS = accountPromptHiddenPollMs(ACCOUNT_PROMPT_FOUND_HIDDEN_MS, HIDDEN_OUTPUT_FLUSH_MS)
 /** How long after the prompt was last seen an end of Claude Code still counts
  *  as an end there, when the reads since found neither the prompt nor Claude
  *  Code going on (its last frame, a blank screen, the shell): an answer of

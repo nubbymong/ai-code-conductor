@@ -32,35 +32,30 @@
  *  7. the copy of what is sent (session-copy.ts, which registers its feed
  *     here: setSessionOutputCopy), the earlier lines a terminal no longer
  *     keeps (#848). Every chunk sent is in it, main's own lines included;
- *  8. the send, at once or held (below).
+ *  8. the send.
  * With step 6, one call of the registered screen watch (question-watch.ts,
  * #861): a look at whether the session is watched; its read happens later.
  *
  * A feed's throw (step 5, 6 or 7) is the feed's own: the chunk still reaches the
- * window. The bytes sent and their order are each caller's as before; this
- * module changes neither.
+ * window. The bytes sent, their order and their timing are each caller's as
+ * before; this module changes none of them.
  *
- * HELD OUTPUT (2.1.3-beta.43). A terminal the window says is off screen
- * (setTerminalsOffScreen) gets at most four sends a second: a chunk after a
- * quiet quarter second goes at once, and what follows within it is joined and
- * sent at its end, or at once past 64 KB. A terminal the window has not said
- * that of is on screen and gets every chunk at once, and so does one with no
- * record. Steps 1-7 stay per chunk: main's own readers see each chunk as it
- * comes, and the SSH flow reads the returned chunk at once. Every byte still
- * passes this send, in order, so what must send the held output first is a
- * word on another per-session channel that the window orders against it: the
- * exit, the replay-at-holder-size notice (the window knows the next chunk by
- * its length, so that chunk goes alone) and the word that ends it, the tab's
- * link, the usual-path and plan-mode notes, and the SSH flow state. Each of
- * them leaves through sendAfterOutput
- * (tests/unit/architecture/one-output-pipeline.test.ts). Main's own lines send
- * the held output first and go at once. A kill the window asked for drops
- * what is held (the view it was for is going); every other end sends it.
+ * Batching (planning read item 6, second half) is not here yet: it waits for
+ * the beta.32 baseline numbers. It lands inside emitSessionOutput and nowhere
+ * else: step 8 becomes an append to a per-session queue held in this module,
+ * flushed on setImmediate for the tab on screen and on a 100-250 ms timer for
+ * a hidden one, while steps 1-7 stay per chunk (main's own readers see each
+ * chunk as it comes, and the SSH flow reads the returned chunk at once).
+ * Because every send of the channel passes here, a session's chunks and
+ * main's own lines keep their order inside that queue. What must flush the
+ * session's queue first is a send on another per-session channel that the
+ * renderer orders against this output: the exit, the replay-at-holder-size
+ * notice (the renderer matches the next chunk by its length, so that chunk
+ * goes alone) and the word that ends it, the usual-path and plan-mode notes, and the SSH flow state.
  */
 import { ptyDataChannel } from '../shared/ipc-channels'
-import { HELD_OUTPUT_MAX_CHARS, HELD_OUTPUT_MS } from '../shared/held-output'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
-import { heldOutputIds, heldOutputOf, isOffScreen, setHeldOutput, setOffScreen, type HeldOutput, type Run } from './sessions/session-directory'
+import type { Run } from './sessions/session-directory'
 
 /** The Watchdog's feed (WatchdogManager.feedData for the session). */
 export type SessionOutputWatchdogFeed = (sessionId: string, data: string) => void
@@ -154,84 +149,6 @@ export interface SessionOutputRoute {
   readonly observed?: false
 }
 
-/** The one send of a session's output channel. */
-function send(win: SessionOutputWindow, sessionId: string, data: string): void {
-  win.webContents.send(ptyDataChannel(sessionId), data)
-}
-
-function sendHeld(sessionId: string, held: HeldOutput): void {
-  if (held.length === 0) return
-  const data = held.parts.join('')
-  held.parts = []
-  held.length = 0
-  // A timer's send has no caller to throw to; a window that is going takes nothing.
-  try { if (!held.window.isDestroyed()) send(held.window, sessionId, data) } catch { /* the window is going */ }
-}
-
-/** A quarter second is over: what came in it goes and the next one starts; nothing came, and the hold ends. */
-function quarterSecondOver(sessionId: string): void {
-  const held = heldOutputOf(sessionId)
-  if (!held) return
-  if (held.length === 0) { setHeldOutput(sessionId, null); return }
-  sendHeld(sessionId, held)
-  held.timer = setTimeout(() => quarterSecondOver(sessionId), HELD_OUTPUT_MS)
-}
-
-function endHold(sessionId: string): HeldOutput | null {
-  const held = heldOutputOf(sessionId)
-  if (!held) return null
-  if (held.timer !== null) clearTimeout(held.timer)
-  held.timer = null
-  setHeldOutput(sessionId, null)
-  return held
-}
-
-/** Sends what is held for a session now: its next chunk goes at once. */
-export function releaseHeldOutput(sessionId: string): void {
-  const held = endHold(sessionId)
-  if (held) sendHeld(sessionId, held)
-}
-
-/** Lets go of what is held for a session without sending it: the window has
- *  asked for the end of the run it came from, and the view it was for goes. */
-export function dropHeldOutput(sessionId: string): void { endHold(sessionId) }
-
-/** A word on another channel of this session that the window orders against
- *  its output: what is held goes first. */
-export function sendAfterOutput(win: SessionOutputWindow, sessionId: string, channel: string, ...args: unknown[]): void {
-  releaseHeldOutput(sessionId)
-  win.webContents.send(channel, ...args)
-}
-
-/** The window's word on which terminals nobody sees (ids only; anything else
- *  is not a list and changes nothing). A terminal no longer in it gets what is
- *  held for it at once. Called empty when the window loads again. */
-export function setTerminalsOffScreen(ids: unknown): void {
-  if (!Array.isArray(ids)) return
-  setOffScreen(ids.filter((id): id is string => typeof id === 'string' && id.length <= 256).slice(0, 1000))
-  for (const id of heldOutputIds()) if (!isOffScreen(id)) releaseHeldOutput(id)
-}
-
-/** Step 8: the send, or the hold. */
-function deliver(win: SessionOutputWindow, sessionId: string, data: string): void {
-  if (!isOffScreen(sessionId)) {
-    releaseHeldOutput(sessionId)
-    send(win, sessionId, data)
-    return
-  }
-  const held = heldOutputOf(sessionId)
-  if (held && held.window === win) {
-    held.parts.push(data)
-    held.length += data.length
-    if (held.length >= HELD_OUTPUT_MAX_CHARS) sendHeld(sessionId, held)
-    return
-  }
-  releaseHeldOutput(sessionId)
-  send(win, sessionId, data)
-  const fresh: HeldOutput = { window: win, parts: [], length: 0, timer: null }
-  if (setHeldOutput(sessionId, fresh)) fresh.timer = setTimeout(() => quarterSecondOver(sessionId), HELD_OUTPUT_MS)
-}
-
 /** A line main writes in a session's terminal itself (see `observed`). */
 export const MAIN_LINE: SessionOutputRoute = Object.freeze({ observed: false })
 
@@ -261,8 +178,7 @@ export function emitSessionOutput(
     try { screenWatch?.(sessionId) } catch { /* the watch's own; the chunk still goes */ }
   }
   try { outputCopy?.(sessionId, data) } catch { /* the copy's own; the chunk still goes */ }
-  // Main's own line, and a chunk that is nobody's process (observed false), go at once, after what is held.
-  if (route.observed === false) { releaseHeldOutput(sessionId); send(win, sessionId, data) } else deliver(win, sessionId, data)
+  win.webContents.send(ptyDataChannel(sessionId), data)
   return data
 }
 

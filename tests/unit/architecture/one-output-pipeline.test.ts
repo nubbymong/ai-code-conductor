@@ -18,9 +18,8 @@
 //  - the shared constant, IPC.PTY_DATA.
 // Only src/main/session-output.ts may, and it sends the channel exactly once.
 //
-// WHAT THE PIPELINE LOADS: only the shared channel names, the held output's two
-// figures, the integrity monitor and the session directory (none of the last
-// three loads anything). The remote helper's modules send through it
+// WHAT THE PIPELINE LOADS: only the shared channel names and the integrity
+// monitor (which loads nothing). The remote helper's modules send through it
 // and must load neither Electron nor the PTY manager, so the Watchdog's feed
 // (its module loads both, through the config manager) is registered by the
 // PTY manager as it loads, once, and the pipeline loads no Watchdog.
@@ -84,35 +83,18 @@ describe('a session\'s terminal output is sent to the window in one place', () =
     expect(offenders, `send a session's output through emitSessionOutput (${THE_PIPELINE}), never on the channel itself:\n${offenders.join('\n')}`).toEqual([])
   })
 
-  // 2.1.3-beta.43 (held output): a terminal nobody sees has up to a quarter second of its output held in the pipeline, so
-  // what the window orders against that output leaves through sendAfterOutput, which sends what is held first.
-  it('no file sends a word the window orders against the output but through sendAfterOutput', () => {
-    const ordered = /pty:exit:|ptyReplayAtHolderSizeChannel|PTY_HELD_TERMINAL_LOST|PTY_HELD_LINK|PTY_LINK_RETRY|ptyUsualPathNoteChannel|ptyPlanModeNoteChannel|SSH_FLOW_STATE/
-    const offenders: string[] = []
-    for (const f of files) {
-      const name = repoPath(f)
-      if (name === THE_PIPELINE) continue
-      readFileSync(f, 'utf8').split(/\r?\n/).forEach((line, i) => {
-        if (/webContents\.send\(|\bsender\.send\(/.test(line) && ordered.test(line)) offenders.push(`${name}:${i + 1}`)
-      })
-    }
-    expect(offenders, `send these through sendAfterOutput (${THE_PIPELINE}):\n${offenders.join('\n')}`).toEqual([])
-  })
-
   it('the pipeline sends the channel exactly once, through the shared helper', () => {
     const text = readFileSync(join(ROOT, THE_PIPELINE), 'utf8')
     expect(channelNamings(text)).toHaveLength(1)
     expect(text.match(/webContents\.send\(ptyDataChannel\(sessionId\), data\)/g)).toHaveLength(1)
   })
 
-  it('the pipeline loads only modules that load nothing; the PTY manager registers the Watchdog\'s feed as it loads, once', () => {
+  it('the pipeline loads only the channel names and the integrity monitor; the PTY manager registers the Watchdog\'s feed as it loads, once', () => {
     const pipeline = readFileSync(join(ROOT, THE_PIPELINE), 'utf8')
     const loads = [...pipeline.matchAll(/^import\s+(?!type\b)[^\n]*?from\s+'([^']+)'/gm)].map((m) => m[1])
-    expect(loads).toEqual(['../shared/ipc-channels', '../shared/held-output', './services/pty-integrity-monitor', './sessions/session-directory'])
-    for (const leaf of [['src', 'shared', 'held-output.ts'], ['src', 'main', 'services', 'pty-integrity-monitor.ts'], ['src', 'main', 'sessions', 'session-directory.ts']]) {
-      const text = readFileSync(join(ROOT, ...leaf), 'utf8')
-      expect([...text.matchAll(/^import\s+(?!type\b)/gm)], leaf.join('/')).toEqual([])
-    }
+    expect(loads).toEqual(['../shared/ipc-channels', './services/pty-integrity-monitor'])
+    const monitor = readFileSync(join(MAIN, 'services', 'pty-integrity-monitor.ts'), 'utf8')
+    expect([...monitor.matchAll(/^import\s+(?!type\b)/gm)]).toEqual([])
     const ptyManager = readFileSync(join(MAIN, 'pty-manager.ts'), 'utf8')
     expect(ptyManager.match(/\bsetSessionOutputWatchdog\(/g), 'one registration').toHaveLength(1)
     expect(ptyManager.match(/^setSessionOutputWatchdog\(\(sessionId, data\) => \{ getWatchdogManager\(\)\?\.feedData\(sessionId, data\) \}\)\r?$/gm), 'at load, the Watchdog manager\'s feed').toHaveLength(1)

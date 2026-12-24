@@ -1,5 +1,3 @@
-import { HELD_OUTPUT_MS } from '../../../shared/held-output'
-
 /**
  * Output for a terminal that is not on screen, written in
  * batches.
@@ -48,14 +46,6 @@ import { HELD_OUTPUT_MS } from '../../../shared/held-output'
  */
 export const HIDDEN_OUTPUT_FLUSH_MS = 1000
 
-/** How long after a piece arrives main can still be holding more of that terminal: its quarter second, and the time
- *  a late timer and the hand-over take. */
-const HELD_MAY_BE_MS = HELD_OUTPUT_MS + 100
-
-/** How long a size of a hidden terminal waits for what main was just asked for (#848: output made for one width is
- *  parsed at that width). */
-export const HELD_HANDOVER_MS = 50
-
 /** How long after a screen read a hidden terminal writes each chunk at once. */
 export const SCREEN_READ_LIVE_MS = 3000
 
@@ -85,9 +75,6 @@ export interface HiddenOutputQueueOptions {
   /** An empty write whose callback is xterm's word that it has parsed all it
    *  was given before; none: `write('', parsed)`. */
   mark?: (parsed: () => void) => void
-  /** 2.1.3-beta.43: asks main for what it holds of a terminal nobody sees (offScreenTerminals); true when that is not
-   *  here yet. */
-  wake?: () => boolean
 }
 
 export interface HiddenOutputQueue {
@@ -164,8 +151,6 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
    *  by when it was handed over (a steady clock). */
   const unparsed = new Map<object, number>()
   let disposed = false
-  /** When output last arrived, by the steady clock. */
-  let arrivedAt = Number.NEGATIVE_INFINITY
   /** A refused batch has been logged. */
   let warned = false
   /** A batch past PARSE_WAIT_MAX_MS has been logged. */
@@ -180,8 +165,6 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   /** The waiter writes a replay: all that is queued follows it. */
   let holding = false
   let waitTimer: ReturnType<typeof setTimeout> | null = null
-  /** A size that waits for what main was asked for (HELD_HANDOVER_MS). */
-  let handover: ReturnType<typeof setTimeout> | null = null
   /** A size that did not wait out its parse has been logged. */
   let warnedSettle = false
 
@@ -277,16 +260,6 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   }
   const settle = (then: () => void, replay = false): void => {
     if (disposed) return
-    if (handover !== null) { clearTimeout(handover); handover = null }
-    // 2.1.3-beta.43: main may hold the last of a hidden terminal's output; a size waits for it.
-    if (!replay && !opts.isVisible() && performance.now() - arrivedAt < HELD_MAY_BE_MS && opts.wake?.() === true) {
-      handover = setTimeout(() => { handover = null; take(then, false) }, HELD_HANDOVER_MS)
-      return
-    }
-    take(then, replay)
-  }
-  const take = (then: () => void, replay: boolean): void => {
-    if (disposed) return
     // A replay still waiting is not replaced: it goes now, in its place.
     if (holding) release()
     flush()
@@ -303,7 +276,6 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   return {
     push(chunk) {
       if (disposed) return
-      arrivedAt = performance.now()
       // Held while a size waits for the parse: written after it, on screen too.
       if (waiter !== null) {
         queued += chunk
@@ -328,20 +300,14 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       if (disposed) return { behind: false }
       // L5r: a quiet read writes nothing and opens no live window.
       if (quietReads > 0) return { behind: behind() || holding }
-      // 2.1.3-beta.43: main may hold up to a quarter second of a terminal nobody sees. It is asked for each piece at
-      // once; this read is behind only if what it held can still be on its way. A terminal that has been quiet holds
-      // nothing back, so a single read of it (a command typed into a tab nobody sees) is answered as before.
-      const asked = !opts.isVisible() && opts.wake?.() === true
-      const onItsWay = asked && performance.now() - arrivedAt < HELD_MAY_BE_MS
       // A steady clock: a wall clock set back or forward (time sync, a manual
       // change) must not stretch or cut the live window.
       liveUntil = performance.now() + SCREEN_READ_LIVE_MS
       flush()
-      return { behind: onItsWay || behind() || holding }
+      return { behind: behind() || holding }
     },
     dispose() {
       if (timer !== null) { clearTimeout(timer); timer = null }
-      if (handover !== null) { clearTimeout(handover); handover = null }
       stopWaiting()
       waiter = null
       holding = false

@@ -111,7 +111,7 @@ import { sendStartNote } from '../start-notes'
 import { conversationWord } from './conversation-word'
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
-import { emitSessionOutput, sendAfterOutput, type SessionOutputRoute } from '../session-output'
+import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts, sayLaunch } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
 import { createReachPush, type ReachPush } from './reach-push'
@@ -1040,7 +1040,7 @@ function helperUpdateWaitOf(win: OutputWindow, d: RemoteHelperDeps, sessionId: s
     letGoOf(sessionId, 'started', wait)
     kill()
   }
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   return wait
 }
 
@@ -1063,7 +1063,7 @@ function nothingReporter(win: OutputWindow, sessionId: string): (how: 'unreached
     if (how === last || win.isDestroyed()) return
     const did = keptOn.get(sessionId)
     const state = { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}) }
-    const send = (msg: RemoteHelperFlow): void => { sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, msg) }
+    const send = (msg: RemoteHelperFlow): void => { win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, msg) }
     if (last === 'unreached' && how === 'refused') send({ ...state, clear: true })
     last = how
     send(how === null ? { ...state, clear: true } : { ...state, nothing: true, ...(how === 'unreached' ? { unreached: true as const } : {}) })
@@ -1426,7 +1426,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // Its note reaches the tab as a helper tab's output does (counted the
     // same way), through the one output pipeline (noteOutput).
     noteOutput(win, sessionId, note)
-    if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+    if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
   /** Where the helper cannot take the tab for `why` (its launch could not be
@@ -1751,7 +1751,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // renderer marks its saved record at this start (a crash keeps the mark).
   // And how the helper holds it (its part's held).
   noteHeldAs(sessionId, { anchored, noReattach: route.noReattach })
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
   // Through the one output pipeline (session-output.ts), as every other
   // tab's output: counted, so the terminal watch's byte gap holds for this tab
@@ -1848,7 +1848,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // PARI42 PR 4, D4: `resumed` only for a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
     const resumed = resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept
     if ((answered || resumed) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
-      sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
+      win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
     }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in
     // the folder, and says so as a local start does: one word on the tab's start-note channel, at this start's first attach (also the
@@ -2061,7 +2061,7 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   keptOn.delete(sessionId)
   noteHeldAs(sessionId, { anchored })
   // Its SSH flow overlay hides now, also over a card an earlier start left on it.
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   // Through the one output pipeline (session-output.ts), as every other
   // tab's output: counted, for the terminal watch's byte gap, and fed to the
   // Watchdog as a local terminal tab's is (a no-op: a terminal's is never
@@ -2302,7 +2302,7 @@ function notStarted(win: OutputWindow, sessionId: string, why: string, step: str
   const note = new NoticePty(`This tab cannot start: ${why}. Next: ${step}.`, cols, rows)
   setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
 
@@ -2312,7 +2312,7 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
   const note = new NoticePty(`This tab runs on its machine through the session helper only, and it cannot start now: ${why}. Next: ${step}.`, cols, rows)
   setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
 
@@ -2342,7 +2342,7 @@ function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why
   sayRouteNote(win, sessionId, 'launch', `${ROUTE_WHY.launch}: ${why}`)
   setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
 
@@ -2361,7 +2361,7 @@ function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why
  */
 function sayRouteNote(win: OutputWindow, sessionId: string, reason: RouteReason, why: string): void {
   if (win.isDestroyed()) return
-  try { sendAfterOutput(win, sessionId, ptyUsualPathNoteChannel(sessionId), routeNoteOf(reason, why)) } catch { /* the window is going */ }
+  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), routeNoteOf(reason, why)) } catch { /* the window is going */ }
 }
 
 /** 2.1.3-beta.39 (lane LEG39, PR 1): tells the window whether tab `sessionId`'s session runs under tmux
@@ -2431,7 +2431,7 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
   if (mapped) sayRouteNote(win, sessionId, mapped, why)
   setTransport(sessionId, 'started', note)
   noteOutput(win, sessionId, note)
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
   return note
 }
 
@@ -2513,7 +2513,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   if (via.provider) signInTabs.delete(sessionId)
   else signInTabs.set(sessionId, profileId)
   noteHeldAs(sessionId, { anchored: route.anchored })
-  if (!win.isDestroyed()) sendAfterOutput(win, sessionId, `${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   // Through the one output pipeline (session-output.ts), as every other
   // tab's output: counted, and fed to the Watchdog as a local sign-in tab's
   // is (a no-op: a sign-in tab's is never armed). No run screen: a sign-in

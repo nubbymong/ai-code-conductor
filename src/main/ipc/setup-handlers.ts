@@ -31,7 +31,7 @@ import {
 } from '../data-paths'
 import { platformConfigUnreadable } from '../platform-config-store'
 import { SETTINGS_FILE_UNREADABLE, type FolderSaveAnswer } from '../../shared/setup-folder-save'
-import { emitSessionOutput, sendAfterOutput, type SessionOutputRoute } from '../session-output'
+import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 import { noteKilledOutside } from '../sessions/process-gone'
 
 export { getDataDirectory, getResourcesDirectory } from '../data-paths'
@@ -461,7 +461,7 @@ export function registerSetupHandlers(): void {
       // #870: a start that did not connect says why in this terminal, before its exit.
       sayStartFailure(term, (chunk) => emitSessionOutput(win, sessionId, chunk, setupOutput), 'Close the app and open it again to try again.')
       if (win && !win.isDestroyed()) {
-        sendAfterOutput(win, sessionId, `pty:exit:${sessionId}`, exitCode)
+        win.webContents.send(`pty:exit:${sessionId}`, exitCode)
       }
     })
 
