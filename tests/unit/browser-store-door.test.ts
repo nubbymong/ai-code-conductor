@@ -221,12 +221,60 @@ describe('Linux: the kind of key store, kept for each store', () => {
     expect(kept()).toEqual({ 'claude-web-profile-abc': 'kwallet' })
   })
 
-  it('opens a store used with no key store once one appears, and then keeps it closed without it', async () => {
+  it('opens a store used with no key store once one appears, and keeps it closed, sign-in and all, in a run that gets no key', async () => {
     onDisk(ONE)
     expect((await at('v10', 'basic_text')).stands).toBe('open')
     expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
-    expect((await at('v10', 'basic_text')).stands).toBe('other-kind')
+    state.lines = []
+    state.opened = []
+    const { door, stands } = await at('v10', 'basic_text')
+    expect(stands).toBe('refused')
+    expect(door.keyDoorOpen(ONE)).toBe(false)
+    expect(() => door.keptSession(ONE)).toThrow(CLOSED)
+    expect(() => door.keptPartition(ONE)).toThrow(CLOSED)
+    expect(state.opened).toEqual([])
+    expect(existsSync(folder(ONE))).toBe(true)
     expect(kept()).toEqual({ 'claude-web-profile-abc': 'secret_service' })
+    // A store with no record was never under a key store: it opens as before.
+    expect(await door.openKeyStore(TWO)).toBe('open')
+    await settle()
+    expect(state.lines).toHaveLength(1)
+    expect(state.lines[0]).toContain("no key from this computer's key store")
+    expect(state.lines[0]).toContain('stores left closed: 1')
+    expect(state.lines[0]).not.toContain('another key store')
+    expect(state.lines[0]).not.toMatch(/claude-web|profile-|aicc-door/)
+  })
+
+  it('opens that store again in the next run that has the key, as it was', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
+    expect((await at('v10', 'basic_text')).stands).toBe('refused')
+    const { door, stands } = await at('v11', 'gnome_libsecret')
+    expect(stands).toBe('open')
+    expect(door.keptSession(ONE)).toEqual({ of: ONE })
+    expect(readFileSync(join(folder(ONE), 'Network', 'Cookies'), 'utf8')).toBe('x')
+  })
+
+  it('offers Start again to a run that has a key of another kind, and says so in the log', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
+    state.lines = []
+    const { door, stands } = await at('v11', 'kwallet6')
+    expect(stands).toBe('other-kind')
+    expect(() => door.keptPartition(ONE)).toThrow(OTHER)
+    await settle()
+    expect(state.lines).toHaveLength(1)
+    expect(state.lines[0]).toContain('saved with another key store of this computer')
+    expect(state.lines[0]).not.toContain('no key from')
+  })
+
+  it('frees a store whose key store is gone for good: after a removal it opens with no key store', async () => {
+    onDisk(ONE)
+    expect((await at('v11', 'gnome_libsecret')).stands).toBe('open')
+    const { door } = await at('v10', 'basic_text')
+    await door.removeKeptStore(ONE)
+    expect(await door.openKeyStore(ONE)).toBe('open')
+    expect(kept()).toEqual({})
   })
 
   it('stays closed when the record cannot be read', async () => {
