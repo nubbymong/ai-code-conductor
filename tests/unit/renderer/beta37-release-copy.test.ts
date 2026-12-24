@@ -232,7 +232,7 @@ describe('the lines brought up to date', () => {
   })
 
   it('a newer version raises no finding by itself: the Sentinel tip and card', () => {
-    expect(tip('tip.sentinel')!.variants.primary.body).toContain('A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.')
+    expect(tip('tip.sentinel')!.variants.primary.body).toContain('a new version raises no warning by itself')
     expect(card('sentinel')).toContain('a version newer than the app was tested with raises no finding by itself')
   })
 

@@ -561,10 +561,10 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Snap on Windows: new overlay, or the earlier Snap',
-        title: 'Snap on Windows',
-        body: 'On Windows, **Snap > Rectangle** now uses the app\'s own overlay: drag an area and press **Enter**, or pick **Whole screen**; **Esc** cancels. Prefer the earlier Snap with its drawing tools? **Settings > Custom Commands > Snap**, **Snap on Windows: Previous**. If the new one ever cannot take a picture, the earlier one opens for that press by itself.',
-        focusHint: 'Session toolbar -- the Snap button',
+        shortText: 'Snap on Windows: new, or the earlier one',
+        title: 'Choose how Snap works on Windows',
+        body: "On Windows, **Snap** then Rectangle uses the app's own overlay: drag an area and press Enter, or pick Whole screen. To get the earlier Snap with drawing tools, choose Previous under Snap on Windows in Settings, Custom Commands.",
+        focusHint: 'Session toolbar: the Snap button',
       },
     },
   },
@@ -687,9 +687,9 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['productivity.statusline-config'],
     variants: {
       primary: {
-        shortText: 'Customize which metrics show in the status line',
-        title: 'Status Line Customization',
-        body: 'The status line at the bottom of the screen shows session metrics -- model, context %, tokens, cost, lines changed, duration, and rate limits. You can toggle each one individually.\n\nGo to **Settings > Status Line** and enable just the metrics you care about. Minimalists can hide everything but model + cost. Power users can show all seven fields.',
+        shortText: 'Choose what the status line shows',
+        title: 'Choose your status line figures',
+        body: 'In **Settings, Status Line** switch each figure on or off, such as model, context, cost and limits.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -906,9 +906,9 @@ export const TIPS_LIBRARY: Tip[] = [
     provider: 'claude',
     variants: {
       primary: {
-        shortText: 'Opus 4.8 can orchestrate hundreds of subagents',
-        title: 'Dynamic Workflows',
-        body: 'Opus 4.8 ships **dynamic workflows** -- Claude writes a JavaScript orchestration script on the fly and fans out up to 1,000 parallel subagents in the background while your session stays free.\n\n**Three ways to invoke:**\n- Include the word **workflow** in your prompt\n- Set effort to **Ultracode** in Session Config (auto-orchestrates every task)\n- Run **/deep-research <question>** -- the bundled example\n\nWatch with **/workflows**. Save a run with **s** -- it becomes /<name> in future sessions.\n\nConductor: if you want it off globally, toggle **Disable Claude Code dynamic workflows** in Settings > General > Security.',
+        shortText: 'Claude Code can run many helpers at once',
+        title: 'Claude Code dynamic workflows',
+        body: 'Ask Claude Code to use a **workflow**, or set Effort to ultracode, and it splits the work between helpers that run in the background. To turn this off for every session, use Disable Claude Code dynamic workflows in Settings, General, Security.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1049,12 +1049,12 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 43,
     variants: {
       primary: {
-        shortText: 'Let Sentinel check each new Claude Code or Codex version',
-        title: 'Sentinel',
-        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked. A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.\n\nPress **Sentinel** in the title bar, or in the **Statuses** list while the bar is folded, to open it beside Services: one row for each assistant, with its result. When the bar is folded, Sentinel slides out only for a new breaking finding or a check that could not run, and goes back once you have opened it.',
+        shortText: 'Have each new version checked for you',
+        title: 'Sentinel checks new versions',
+        body: "Turn on **Enable Sentinel** in Settings, General to have a new Claude Code or Codex version checked for changes that could affect your setup, which takes effect after a restart. It is off by default because it uses that assistant's allowance, and a new version raises no warning by itself. Open it from Sentinel in the title bar, or from the Statuses list while the bar is folded.",
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Title bar -- Sentinel; Settings > General -- under Sentinel',
+        focusHint: 'Title bar: Sentinel. Settings, General: Sentinel',
       },
     },
   },
@@ -1066,10 +1066,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 42,
     variants: {
       primary: {
-        shortText: 'A count on an assistant\'s logo is Sentinel\'s',
-        title: 'Sentinel\'s count',
-        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count (in its row of the **Statuses** list while that group is folded) when Sentinel found something for that assistant: **red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings. Info findings and the ones you muted or dismissed raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
-        focusHint: 'Title bar -- the count on an assistant\'s logo',
+        shortText: "A number on an assistant's logo is Sentinel's",
+        title: "The number on an assistant's logo",
+        body: "With Sentinel on, a **red** number on an assistant's logo in the title bar, or in the Statuses list while that group is folded, means something that breaks, and an amber one a warning. Press it to read the findings.",
+        focusHint: "Title bar: the number on an assistant's logo",
       },
     },
   },
@@ -1228,11 +1228,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Turn off an assistant you do not use',
-        title: 'Claude Code and Codex, On or Off',
-        body: 'The **Providers** card at the top of **Settings, Accounts** has a switch for Claude Code and one for Codex, and says whether each is installed and which version. When Claude Code or Codex is missing, or Codex is too old, its row lists the install or update commands, the publisher\'s own installer first, each with **Run it for me** and **Copy**. Run it for me checks again when the command ends; after a command you copied, press **Check again**.\n\nA provider that is off starts nowhere: its configs say why instead of launching, and a tab restored for it reads **Not started** until you turn it back on and **Restart** the tab. The tab and its conversation are kept.\n\nAt least one provider always stays on, and a provider cannot be turned off while anything of it is still running -- the row says how many things are using it.',
+        title: 'Turn Claude Code or Codex off',
+        body: 'The Providers card at the top of Settings, Accounts turns Claude Code or Codex on or off. If one is missing or too old, its row lists the install or update commands, each with **Run it for me** and Copy. An assistant that is off starts nothing, and one must stay on.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Settings, Accounts -- the Providers card',
+        focusHint: 'Settings, Accounts: the Providers card',
       },
     },
   },
@@ -1489,8 +1489,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Replay the Codex introduction',
-        title: 'Hello Codex, Again',
-        body: 'The five-page Codex introduction shows once, when you have said you use Codex and a Codex account you added in the app is signed in. To see it again, press **Show the Codex introduction**:\n\n• in the **Feature Guide**, under Integrations, on the Codex card\n• in **Settings, Accounts**, on the Codex row of the Providers card\n\nBoth appear once you have said you use Codex and a Codex account you added in the app is signed in.',
+        title: 'See the Codex introduction again',
+        body: 'Press **Show the Codex introduction** on the Codex card in the Feature Guide, or on the Codex row in Settings, Accounts. Both appear once a Codex account you added is signed in.',
         actionLabel: 'Open the Feature Guide',
         actionTarget: 'help',
       },
@@ -1539,9 +1539,9 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Claude Code in your PowerShell profile is found too',
-        title: 'Claude Code From Your PowerShell Profile',
-        body: 'Set up Node.js with fnm or another version manager in your PowerShell profile? The app finds Claude Code there too.\n\nAfter you change the profile, restart the app so it looks again (or press **Check again** on the Claude Code row in **Settings, Accounts** when it shows one).',
+        shortText: 'Claude Code in your profile is found',
+        title: 'Claude Code set up in your PowerShell profile',
+        body: 'The app also finds Claude Code that fnm or another version manager sets up in your PowerShell profile. After you change the profile, restart the app so it looks again (or press **Check again** on the Claude Code row in Settings, Accounts when it shows one).',
       },
     },
   },
@@ -1844,10 +1844,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 44,
     variants: {
       primary: {
-        shortText: 'One button holds the title bar\'s statuses',
+        shortText: 'One button holds the title bar statuses',
         title: 'The Statuses Button',
-        body: 'The **Statuses** button, just left of the theme toggle, holds the title bar\'s statuses: the app\'s own, and each assistant you use. Open it for a row and a **pin** on each; **Escape** closes it.\n\nA pinned group stays on the bar. A group that is not pinned is folded away, and one of its parts **slides out** beside the button only when it has news, and goes back when the news clears, never as a toast. The button\'s dot is the worst state that is not already on the bar. An update keeps every group pinned and a new install starts with none; the **Title bar statuses** setup page asks once, and **Settings**, **General**, **Defaults** has the same choice under **Theme**.',
-        focusHint: 'Title bar -- the Statuses button, left of the theme toggle',
+        body: 'Press **Statuses**, left of the theme button, to see every status and pin the ones you want on the bar. A status you did not pin slides out only when it has news. The same choice is in Settings, General, Defaults, under Theme.',
+        focusHint: 'Title bar: the Statuses button',
       },
     },
   },
@@ -2091,12 +2091,12 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 21,
     variants: {
       primary: {
-        shortText: 'Prompt buttons can type their text and leave it to you',
-        title: 'Prompt Buttons: Send or Type Only',
-        body: 'A command bar **prompt button** sends its prompt to the session\'s Claude Code or Codex, on this computer and over SSH: the text goes in, and Enter follows by itself.\n\nWant to check or finish the text first? In **Settings > Custom Commands**, set **Prompt buttons** to **Type it only**. Every prompt button then puts its text in the prompt and waits for you to press **Enter**, in every session. **Shell line** buttons always run.',
+        shortText: 'Check a prompt before it is sent',
+        title: 'Prompt buttons that wait for you',
+        body: 'Set **Prompt buttons** to Type it only in Settings, Custom Commands, and a button puts its text in the prompt for you to send with Enter. Shell line buttons always run.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Settings -- Custom Commands, the Commands card',
+        focusHint: 'Settings, Custom Commands: the Commands card',
       },
     },
   },
@@ -2249,10 +2249,10 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'A Claude Code session can load a channel',
-        title: 'Channels in a Claude Code Session',
-        body: 'A **channel** is an MCP server that can push messages into a Claude Code conversation: a chat bridge, an alert from your CI, or a program of your own. Messages can then arrive in the session that nobody typed, so load only channels you trust.\n\nPut it in the config\'s **Arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session\'s MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces: for example `--channels plugin:telegram@claude-plugins-official`, or `--dangerously-load-development-channels server:webhook` for a server of your own. **--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts. The app types nothing into that warning: open the tab and answer it.\n\nA tab that loads a channel, and its row in the sidebar, wear a small **inbound-arrow mark**. Point at it to see the channels it loads, with the reminder that messages can arrive there that nobody typed and that a channel that relays permission prompts can answer them.\n\nAn argument the app refuses says why under the field, and names the app\'s own control to use instead where it has one.',
+        title: 'Let a channel send messages to Claude Code',
+        body: "Put an argument such as `--channels plugin:telegram@claude-plugins-official` in a config's Arguments, under More, Startup, to let that channel send messages into the session. Load only channels you trust: messages can arrive that nobody typed, and a channel that relays permission prompts can answer them. A tab with a channel wears an **inbound-arrow mark**.",
         actionLabel: 'Got it',
-        focusHint: 'Edit config -- More, Startup, Arguments',
+        focusHint: 'Edit config: More, Startup, Arguments',
       },
     },
   },
@@ -2271,10 +2271,10 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Arguments take seven checked options',
-        title: 'Claude Code Options in a Config',
-        body: 'A Claude Code config\'s **Arguments** take, each spelled exactly and checked: `--mcp-config=<file>` (MCP servers beside the app\'s own), `--plugin-dir=<folder>` or `--plugin-dir-no-mcp=<folder>`, `--strict-mcp-config`, `--agent=<name>` (one of your agents), `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions` (Bypass in the Shift+Tab cycle). Give a file or folder as its full path on the machine the session runs on, after the = sign.\n\nAny other option of Claude Code\'s is either left to you, such as `--verbose`, or refused with its own reason under the field: the app\'s own control where it has one, such as **Model** for `--model`, or a **Terminal only** tab for one like `--print`. `--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.\n\nPoint at a Claude Code tab to see the options it takes that change what it reads or may do.',
+        title: 'Claude Code options in a config',
+        body: "Under More, Startup, a config's **Arguments** take `--mcp-config=<file>`, `--plugin-dir=<folder>`, `--plugin-dir-no-mcp=<folder>`, `--strict-mcp-config`, `--agent=<name>`, `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions`. Give a file or folder as its full path on the machine the session runs on, after the = sign. Any other option is taken as you type it, such as `--verbose`, or refused with the reason under the field.",
         actionLabel: 'Got it',
-        focusHint: 'Edit config -- More, Startup, Arguments',
+        focusHint: 'Edit config: More, Startup, Arguments',
       },
     },
   },
@@ -2339,9 +2339,9 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Claude Code tabs start without PowerShell',
-        title: 'Claude Code Starts Without PowerShell',
-        body: 'On Windows, a Claude Code tab starts without PowerShell when Claude Code is the native install, and opens faster. What your PowerShell profile sets in the environment still applies.\n\nMissing something your profile sets up? Turn on **Settings, General, Terminal, Start in PowerShell**, and restart the tab.',
+        shortText: 'Claude Code tabs can start in PowerShell',
+        title: 'When a tab misses your PowerShell setup',
+        body: 'On Windows a Claude Code tab starts without PowerShell when Claude Code is the native install, and what your profile sets in the environment still applies. If something else your profile sets up is missing, turn on **Start in PowerShell** in Settings, General, Terminal. Then restart the tab.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },

@@ -1345,7 +1345,7 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     expect(highlights).toMatch(/Its row lists the install or update commands, the publisher's own installer first, each with \*\*Run it for me\*\* and \*\*Copy\*\*/)
     expect(highlights).not.toMatch(/install or update commands to copy, then \*\*Check again\*\*/)
     const tips = JSON.stringify(TIPS_LIBRARY)
-    expect(tips).toMatch(/each with \*\*Run it for me\*\* and \*\*Copy\*\*\. Run it for me checks again when the command ends/)
+    expect(tips).toMatch(/each with \*\*Run it for me\*\* and Copy\./)
     expect(tips).not.toMatch(/install or update command to copy, then \*\*Check again\*\*/)
   })
 
@@ -1446,7 +1446,7 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
     expect(titled('Check Sign-in and Sign In Again').body).toMatch(/\*\*Sign in again\*\* is not offered on it\./)
-    expect(titled('Hello Codex, Again').body).not.toMatch(/does not count/)
+    expect(tip('tip.hello-codex-replay').body).not.toMatch(/does not count/)
   })
   it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
     const b = titled('Feature Guide').body
@@ -1531,7 +1531,7 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
   it('restart the app is the step where Claude Code is found, and Check again only where the row shows one', () => {
     const p = tip('tip.claude-powershell-profile').body
     expect(p).not.toMatch(/After you change the profile, press \*\*Check again\*\* in \*\*Settings, Accounts\*\*/)
-    expect(p).toMatch(/After you change the profile, restart the app so it looks again \(or press \*\*Check again\*\* on the Claude Code row in \*\*Settings, Accounts\*\* when it shows one\)\./)
+    expect(p).toMatch(/After you change the profile, restart the app so it looks again \(or press \*\*Check again\*\* on the Claude Code row in Settings, Accounts when it shows one\)\./)
     const n = tip('tip.resume-list-needs-node').body
     expect(n).not.toMatch(/press Check again on a setup page/)
     expect(n).toContain(`On Windows, restart the app after installing (or press Check again ${when}), then open a new session to get the list back.`)
@@ -2857,8 +2857,8 @@ describe('the 2.1.3-beta.10 sweep', () => {
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.prompt-buttons-type-only')!
     expect(t.provider).toBeUndefined()
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
-    expect(t.variants.primary.body).toContain('In **Settings > Custom Commands**, set **Prompt buttons** to **Type it only**.')
-    expect(t.variants.primary.body).toContain('**Shell line** buttons always run.')
+    expect(t.variants.primary.body).toContain('Set **Prompt buttons** to Type it only in Settings, Custom Commands')
+    expect(t.variants.primary.body).toContain('Shell line buttons always run.')
     expect((step('settings').highlights ?? []).join('\n')).toContain('Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**')
   })
 
@@ -4274,15 +4274,12 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     const p = t!.variants.primary
     for (const k of ['bodyMac', 'bodyWin', 'focusHintMac', 'focusHintWin'] as const) expect(p[k], k).toBeUndefined()
     for (const said of [
-      'A **channel** is an MCP server that can push messages into a Claude Code conversation',
-      'Messages can then arrive in the session that nobody typed, so load only channels you trust.',
-      "Put it in the config's **Arguments**, right after `--channels` or `--dangerously-load-development-channels`, as `server:<name>` (a server in the session's MCP settings) or `plugin:<name>@<marketplace>`, several separated by spaces",
-      '**--channels** loads channels on the approved list; the development option also loads ones that are not, and Claude Code shows its own warning when the session starts.',
-      "An argument the app refuses says why under the field, and names the app's own control to use instead where it has one.",
+      "in a config's Arguments, under More, Startup, to let that channel send messages into the session.",
+      'Load only channels you trust: messages can arrive that nobody typed, and a channel that relays permission prompts can answer them.',
     ]) expect(p.body).toContain(said)
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
     // Its focus hint names the dialog's own section and field.
-    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
+    expect(p.focusHint).toBe('Edit config: More, Startup, Arguments')
     const groups = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'groups.tsx'), 'utf8')
     const places = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'config-editor', 'places.ts'), 'utf8')
     expect(places).toMatch(/startup: 'Startup'/)
@@ -4291,7 +4288,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
 
   it('every channel the tip gives as an example is one the rule takes', () => {
     const examples = [...tip()!.variants.primary.body.matchAll(/`(--(?:channels|dangerously-load-development-channels) [^`]+)`/g)].map((m) => m[1])
-    expect(examples.length).toBeGreaterThanOrEqual(2)
+    expect(examples.length).toBeGreaterThanOrEqual(1)
     for (const v of examples) expect(claudeExtraArgsProblem(v), v).toBeNull()
   })
 })
@@ -4579,12 +4576,12 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
 
   it('the Sentinel tip names the title bar as well as Settings', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
-    expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
+    expect(tip.focusHint).toBe('Title bar: Sentinel. Settings, General: Sentinel')
   })
 
   it('the Sentinel count tip says amber is for warnings and names no one cause: the model checks raise amber too (SENT39)', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel-mark')!.variants.primary
-    expect(tip.body).toContain('**red** for breaking findings (the app\'s own checks, such as a version too old to run), **amber** for warnings.')
+    expect(tip.body).toContain('means something that breaks, and an amber one a warning.')
     expect(tip.body).not.toContain('what the analysis of a new version finds')
   })
 })

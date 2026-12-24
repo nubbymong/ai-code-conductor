@@ -362,11 +362,12 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(all).not.toMatch(/open line|Not in use\*\*|Resets soonest|a drive path is not taken yet/)
   })
 
-  it('the channels tip says what its mark means and that the app types nothing into the warning (#544 part 2)', () => {
+  it('the channels tip says what a channel may do and what its mark means (#544 part 2)', () => {
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.claude-channels')!
     const body = flat(t.variants.primary.body)
-    expect(body).toContain('The app types nothing into that warning: open the tab and answer it.')
-    expect(body).toContain('A tab that loads a channel, and its row in the sidebar, wear a small **inbound-arrow mark**. Point at it to see the channels it loads, with the reminder that messages can arrive there that nobody typed and that a channel that relays permission prompts can answer them.')
+    // 2.1.3-beta.43: the tip is three sentences; the guide holds the rest (the development option and its warning).
+    expect(body).toContain('Load only channels you trust: messages can arrive that nobody typed, and a channel that relays permission prompts can answer them.')
+    expect(body).toContain('A tab with a channel wears an **inbound-arrow mark**.')
     const mark = extraArgsMark(claudeExtraArgsMarks('--channels plugin:telegram@claude-plugins-official'))
     expect(mark?.kind).toBe('channel')
     expect(mark?.label).toBe('Channels: plugin:telegram@claude-plugins-official Messages can arrive in this session that nobody typed. A channel that relays permission prompts can answer them.')
@@ -382,7 +383,7 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(p.shortText).toBe('Arguments take seven checked options')
     expect(`${p.shortText} ${p.title}`).not.toMatch(/\bmore\b|\bnow\b/i)
     expect(flat(p.body)).not.toMatch(/\bnow take\b|\bnewly\b/)
-    expect(p.focusHint).toBe('Edit config -- More, Startup, Arguments')
+    expect(p.focusHint).toBe('Edit config: More, Startup, Arguments')
     const body = flat(p.body)
     const [taken] = p.body.split('\n\n')[0].split(' Give a file or folder')
     const named = new Set([...taken.matchAll(/`--([a-z-]+)/g)].map((m) => m[1]))
@@ -394,10 +395,9 @@ describe('the tips, the cards, the user guide and README', () => {
     }
     expect(body).toContain('Give a file or folder as its full path on the machine the session runs on, after the = sign.')
     expect(claudeExtraArgsProblem('--verbose')).toBeNull()
-    expect(body).toContain('such as **Model** for `--model`, or a **Terminal only** tab for one like `--print`.')
+    expect(body).toContain('Any other option is taken as you type it, such as `--verbose`, or refused with the reason under the field.')
     expect(claudeExtraArgsProblem('--model=x')).toContain('from Model')
     expect(claudeExtraArgsProblem('--print')).toContain('in a Terminal only tab')
-    expect(body).toContain('`--setting-sources` and `--restricted` are refused for now, because the settings file the app gives every session would still carry what they leave out.')
     for (const v of ['--setting-sources=project', '--restricted']) expect(claudeExtraArgsProblem(v), v).toContain('the settings file the app gives every session carries your user settings')
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
   })

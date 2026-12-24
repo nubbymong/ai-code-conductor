@@ -82,16 +82,15 @@ describe('the tips', () => {
     expect(t!.variants.primary.focusHint).toContain('Title bar')
   })
 
-  it('the Statuses tip names the setup page and the Settings row, where the choice is changed', () => {
+  it('the Statuses tip names the Settings row, where the choice is changed', () => {
     const text = tipText('tip.title-bar-statuses')
-    expect(text).toContain('the **Title bar statuses** setup page asks once')
-    expect(text).toContain('**Settings**, **General**, **Defaults** has the same choice under **Theme**')
+    expect(text).toContain('The same choice is in Settings, General, Defaults, under Theme.')
   })
 
   it('has one tip with that id, and the Services and Sentinel tips say where the parts are when folded', () => {
     expect(TIPS_LIBRARY.filter((x) => x.id === 'tip.title-bar-statuses')).toHaveLength(1)
     expect(tipText('tip.services-panel')).toContain('When the bar is folded, Services slides out only for Down, Degraded, Fallback, Not answering or Slow')
-    expect(tipText('tip.sentinel')).toContain('When the bar is folded, Sentinel slides out only for a new breaking finding or a check that could not run')
+    expect(tipText('tip.sentinel')).toContain('from the Statuses list while the bar is folded')
   })
 })
 
@@ -99,7 +98,7 @@ describe('the review round of the fold', () => {
   it('the tips that send a user to Services, Sentinel or its count say where they are while the bar is folded: the Statuses list', () => {
     for (const id of ['tip.services-panel', 'tip.sentinel', 'tip.sentinel-mark', 'tip.tokenomics-service']) {
       const text = tipText(id)
-      expect(text, id).toContain('**Statuses** list')
+      expect(text, id).toContain(id === 'tip.services-panel' || id === 'tip.tokenomics-service' ? '**Statuses** list' : 'Statuses list')
     }
     expect(tipText('tip.tokenomics-service')).not.toContain('the pill in the title bar')
     expect(tipText('tip.sentinel')).not.toContain('Press **Sentinel** in the title bar to open it')
