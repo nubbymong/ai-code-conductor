@@ -43,6 +43,11 @@ beforeEach(() => {
 afterEach(() => { act(() => { root.unmount() }); container.remove(); vi.useRealTimers() })
 
 describe('the Services page reads its picture while it is open', () => {
+  it('the first open asks once', async () => {
+    await render(true)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
   it('its counters move once a second, with no push from main', async () => {
     await render(true)
     const first = Number(events())
