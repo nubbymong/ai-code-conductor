@@ -16,6 +16,17 @@ import { beginRewriteTurn, yieldRewriteOf } from '../../src/main/browser-store/r
  * record of the app's own. Every value here is made up.
  */
 
+/** A stat that fails for a path holding 'denied-store', with this code. */
+const denied = vi.hoisted(() => ({ code: 'EACCES' }))
+vi.mock('node:fs/promises', async (orig) => {
+  const real = await orig<typeof import('node:fs/promises')>()
+  const stat = async (path: string) => {
+    if (String(path).includes('denied-store')) throw Object.assign(new Error(denied.code), { code: denied.code })
+    return real.stat(path)
+  }
+  return { ...real, default: { ...real, stat }, stat }
+})
+
 const NOW = 1_800_000_000
 const value = (over: Partial<StoredValue> = {}): StoredValue => ({
   name: 'sessionKey', value: 'made-up-1', domain: '.example.test', path: '/', expires: NOW + 1000,
@@ -298,6 +309,32 @@ describe('which stores there are', () => {
     file('elsewhere', 'Network', 'Cookies')
     expect((await storesUnder(data)).sort()).toEqual(['', 'account-a', 'webview-tab1'])
     expect(await storesUnder(join(dir, 'nothing'))).toEqual([])
+  })
+})
+
+describe('a store that cannot be looked at is not no store', () => {
+  it.each(['EACCES', 'EIO', 'EPERM'])('lets %s through, so the record stays incomplete and the next start tries again', async (code) => {
+    const data = join(dir, `looked-${code}`)
+    mkdirSync(join(data, 'Partitions', 'denied-store'), { recursive: true })
+    denied.code = code
+    await expect(storesUnder(data)).rejects.toMatchObject({ code })
+    const w = world({})
+    await expect(rewriteStores({ ...w.deps, stores: () => storesUnder(data) })).rejects.toMatchObject({ code })
+    expect(w.record()).toEqual({ done: [], complete: false })
+  })
+
+  it.each(['ENOENT', 'ENOTDIR'])('reads %s as no store', async (code) => {
+    const data = join(dir, `absent-${code}`)
+    mkdirSync(join(data, 'Partitions', 'denied-store'), { recursive: true })
+    denied.code = code
+    expect(await storesUnder(data)).toEqual([])
+  })
+
+  it('reads a Partitions that is a file as no partitions', async () => {
+    const data = join(dir, 'a-file-there')
+    mkdirSync(data, { recursive: true })
+    writeFileSync(join(data, 'Partitions'), 'x')
+    expect(await storesUnder(data)).toEqual([])
   })
 })
 
