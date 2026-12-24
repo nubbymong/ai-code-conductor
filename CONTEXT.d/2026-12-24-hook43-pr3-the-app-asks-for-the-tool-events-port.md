@@ -70,16 +70,18 @@ failed before their change; the take-over one was checked by changing the code
 so that it fails; the listener's three were not run against the old code (Rust
 builds in CI only).
 
-Measurements, run 51565353433 (before the head read was changed):
+Measurements (one event: Linux, 400 each way, the helper's side):
 
 | | By command | By http |
 |---|---|---|
 | Helper processes the CLI started, one conversation with 3 tool calls (Linux, macOS; not counted on Windows) | 11 | 5 |
-| Processor time of one event, Linux, 400 each way, the helper's side | 2.0 ms | 0.3 to 0.4 ms |
-| Wall time of one event, the same readings | 3.3 to 3.8 ms | 5.5 to 5.6 ms |
+| Processor time of one event (run 51565353433) | 2.0 ms | 0.3 to 0.4 ms |
+| Wall time of one event, with the head read as it now is (run 51584428681) | 3.7 to 4.3 ms | 0.7 ms |
 
-The wall time by http was not better: the listener looked for a request's head
-every 5 ms.
+Before the head read was changed the wall time by http was not better: 5.5 to
+5.6 ms against 3.3 to 3.8 ms by command (run 51565353433), because the listener
+looked for a request's head every 5 ms. The later run read 2.2 to 2.5 ms of
+processor by command and 0.4 ms by http.
 
 Processes started and processor time over an hour, this build against
 2.1.3-beta.42 (the perf job of the same run):
