@@ -1088,15 +1088,20 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     // exactly these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchWanted, panelTab, configs, sessions, groups, sections, theme, hostMachines])
-  const reducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  /** Bring an element of a list into view once the list has drawn it. */
+  /** Bring an element of a list into view once the list has drawn it: its nearest edge, at once. The lists draw no
+   *  scrollbar, so a card a key has ringed or moved must not be left out of sight (the styles keep it clear of a chevron). */
   const bringIntoView = (list: HTMLElement | null, selector: string, focus: boolean) => {
     setTimeout(() => {
       const el = list?.querySelector<HTMLElement>(selector)
       if (!el) return
-      el.scrollIntoView?.({ block: 'center', behavior: reducedMotion ? 'auto' : 'smooth' })
+      el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
       if (focus) el.focus?.({ preventScroll: true })
     }, 0)
+  }
+  /** The ring goes to a card (or to none), and the card comes into sight. */
+  const ringTo = (id: string | null) => {
+    setFocusedSessionId(id)
+    if (id !== null) bringIntoView(runningListRef.current, `[data-session-id="${id}"]`, false)
   }
   /** The search goes to one: in Saved the entry comes into view, lit for a
    *  moment, with the focus on it; in Running its session opens. A folded
@@ -1126,9 +1131,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     const looseKey = !gid || !groups.some((g) => g.id === gid) ? (sid && sections.some((x) => x.id === sid) ? sid : '') : null
     if (looseKey !== null && ungroupedSessionsCollapsed[looseKey]) setUngroupedSessionsCollapsed((p) => ({ ...p, [looseKey]: false }))
     setActiveSession(s.id)
-    setFocusedSessionId(s.id)
+    ringTo(s.id)
     onViewChange('sessions')
-    bringIntoView(runningListRef.current, `[data-session-id="${s.id}"]`, false)
   }
 
   // Collapsed mode: just show the icon rail
@@ -1223,7 +1227,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const moveConfig = (configId: string, step: -1 | 1) => {
     const scopeIds = configScopes.idsOf.get(configScopes.keyOf.get(configId) ?? '')
     const next = moveWithinScope(useConfigStore.getState().configs, scopeIds, configId, step)
-    if (next) reorderConfigs(next)
+    if (!next) return
+    reorderConfigs(next)
+    bringIntoView(savedListRef.current, `[data-config-id="${configId}"]`, false)
   }
 
   // Helper to render a config row with DnD props
@@ -1961,13 +1967,13 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             if (!id || !moveSession(id, e.key === 'ArrowUp' ? -1 : 1)) return
             // The ring follows the card it moved. A card that had the focus
             // keeps it (React puts the focus back on an element it moves).
-            setFocusedSessionId(id)
+            ringTo(id)
           } else if (e.key === 'ArrowDown') {
             e.preventDefault()
-            setFocusedSessionId(visibleSessions[Math.min(ringAt + 1, visibleSessions.length - 1)].id)
+            ringTo(visibleSessions[Math.min(ringAt + 1, visibleSessions.length - 1)].id)
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
-            setFocusedSessionId(visibleSessions[Math.max(ringAt - 1, 0)].id)
+            ringTo(visibleSessions[Math.max(ringAt - 1, 0)].id)
           } else if (e.key === 'Enter' && ringedSessionId !== null) {
             e.preventDefault()
             setActiveSession(ringedSessionId)
@@ -1980,7 +1986,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             requestCloseSession(ringedSessionId)
             // A card that waits for its close dialog (a persistent SSH session)
             // is still there, and keeps the ring.
-            if (!useSessionStore.getState().sessions.some((s) => s.id === ringedSessionId)) setFocusedSessionId(next)
+            if (!useSessionStore.getState().sessions.some((s) => s.id === ringedSessionId)) ringTo(next)
           }
         }}
       >
