@@ -32,6 +32,11 @@ const hintLine = (reason: PasteNotPastedReason): string => (PICTURE_ROWS[reason]
   .map((p) => (typeof p === 'string' ? p : 'code' in p ? p.code : 'kbd' in p ? p.kbd : 'Alt+V')).join('')
 
 describe('the rows, read by code', () => {
+  it('the table is the one list of the sentences: no module keeps a copy of it, or a time of its own for a note', async () => {
+    expect(await import('../../../src/shared/clipboard-paste')).not.toHaveProperty('PASTE_NOTES')
+    expect(await import('../../../src/renderer/lib/tab-toast-words')).not.toHaveProperty('noteMs')
+  })
+
   it('every reason main can answer has one', () => {
     expect(Object.keys(PICTURE_ROWS).sort()).toEqual([
       'busy', 'machine-busy', 'no-clipboard-tool', 'no-key', 'no-picture', 'no-placeholder', 'not-available', 'not-connected', 'not-written',
