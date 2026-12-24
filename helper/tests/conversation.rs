@@ -9,6 +9,7 @@
 //! read take on the runner.
 
 use aicc_helper::client::Client;
+use aicc_helper::conversation::{parse_word, Files};
 use aicc_helper::frame::{Body, Frame};
 use aicc_helper::hello;
 use aicc_helper::hook::{SESSION_ENV, STORE_ENV};
@@ -134,6 +135,26 @@ impl Listing {
     }
 }
 
+/// A `conversation.listing`: exactly its members and each entry's.
+fn listing_of(m: &Value) -> Listing {
+    assert_eq!(t_of(m), "conversation.listing", "{}", m.to_json());
+    assert_eq!(m.keys().expect("an object"), vec!["t", "re", "gen", "cut", "entries"], "{}", m.to_json());
+    let entries = m.get("entries").and_then(Value::as_array).expect("entries").iter().map(|e| {
+        let keys = e.keys().expect("an entry");
+        let want: &[&str] = if keys.len() == 5 { &["n", "kind", "size", "time", "id"] } else { &["n", "kind", "size", "time"] };
+        assert_eq!(keys, want.to_vec(), "{}", e.to_json());
+        assert!(num(e, "time").is_some_and(|t| t > 1_600_000_000_000), "{}", e.to_json());
+        Entry {
+            n: num(e, "n").expect("n"),
+            kind: e.get("kind").and_then(Value::as_str).expect("kind").to_string(),
+            size: num(e, "size").expect("size"),
+            id: e.get("id").and_then(Value::as_str).map(str::to_string),
+        }
+    });
+    let entries = entries.collect();
+    Listing { gen: num(m, "gen").expect("gen"), cut: m.get("cut").and_then(Value::as_bool).expect("cut"), entries }
+}
+
 /// A connection standing in for the app: the JSON messages not yet looked at,
 /// what the terminal sent, and the bytes of the conversation channel.
 struct App {
@@ -198,22 +219,12 @@ impl App {
     fn list(&mut self) -> Listing {
         let id = self.id();
         let m = self.call(msg("conversation.list", id, vec![]));
-        assert_eq!(t_of(&m), "conversation.listing", "{}", m.to_json());
-        assert_eq!(m.keys().expect("an object"), vec!["t", "re", "gen", "cut", "entries"], "{}", m.to_json());
-        let entries = m.get("entries").and_then(Value::as_array).expect("entries").iter().map(|e| {
-            let keys = e.keys().expect("an entry");
-            let want: &[&str] = if keys.len() == 5 { &["n", "kind", "size", "time", "id"] } else { &["n", "kind", "size", "time"] };
-            assert_eq!(keys, want.to_vec(), "{}", e.to_json());
-            assert!(num(e, "time").is_some_and(|t| t > 1_600_000_000_000), "{}", e.to_json());
-            Entry {
-                n: num(e, "n").expect("n"),
-                kind: e.get("kind").and_then(Value::as_str).expect("kind").to_string(),
-                size: num(e, "size").expect("size"),
-                id: e.get("id").and_then(Value::as_str).map(str::to_string),
-            }
-        });
-        let entries = entries.collect();
-        Listing { gen: num(&m, "gen").expect("gen"), cut: m.get("cut").and_then(Value::as_bool).expect("cut"), entries }
+        listing_of(&m)
+    }
+
+    /// Take what the holder still sends, until nothing comes for a moment.
+    fn quiet(&mut self) {
+        while self.pump(Instant::now() + Duration::from_millis(300)) {}
     }
 
     /// A list that holds `count` entries: an event is taken on its own thread.
@@ -655,8 +666,9 @@ fn one_read_at_a_time_and_the_terminal_still_answers() {
     let (gen, n) = (listing.gen, listing.entries[0].n);
     s.app.attach();
 
-    // Both asked before either is read, then a line typed: the first is still
-    // writing, so the second is refused, and the input is taken.
+    // Both asked before either is read: the first is still writing, so the
+    // second is refused. A line typed is echoed all the same (where the echo
+    // stands among the read's bytes is the next test's).
     let first = s.app.read_request(gen, n, 0, MIB as u64);
     let second = s.app.read_request(gen, n, 0, 16);
     let (first_id, second_id) = (num(&first, "id").expect("id"), num(&second, "id").expect("id"));
@@ -676,6 +688,107 @@ fn one_read_at_a_time_and_the_terminal_still_answers() {
     }
     // The slot is free again.
     assert_eq!(s.app.read(gen, n, MIB as u64, 4), Ok((content[MIB..MIB + 4].to_vec(), 2 * MIB as u64)));
+}
+
+/// Terminal output goes before the rest of a read: with a read blocked on a
+/// connection nobody takes from, a typed line's echo is written after the
+/// frame under way, not after the read.
+#[test]
+fn terminal_output_goes_before_the_rest_of_a_read() {
+    let _serial = one_at_a_time();
+    let mut s = served("order", Some(word_named()));
+    let content = bytes(MIB, 5);
+    let main = s.work.put("c/main.jsonl", &content);
+    by_hook(&s, &event("SessionStart", S, &[("transcript_path", &main)]));
+    let listing = s.app.list_of(1);
+    let (gen, n) = (listing.gen, listing.entries[0].n);
+    s.app.attach();
+    // Several rounds: with no rule, which writer takes the connection next is
+    // a race.
+    for round in 0..8 {
+        s.app.quiet();
+        s.app.screen.clear();
+        s.app.data.clear();
+        let request = s.app.read_request(gen, n, 0, MIB as u64);
+        let id = num(&request, "id").expect("id");
+        s.app.client.send(request).expect("the read");
+        s.app.client.send_raw(1, format!("line{round}\r").as_bytes()).expect("type a line");
+        // Nothing is taken from the connection: the read blocks in a write,
+        // and the echo waits to be written.
+        std::thread::sleep(Duration::from_millis(500));
+        let echo = format!("echo: line{round}");
+        let until = Instant::now() + WAIT;
+        while !String::from_utf8_lossy(&s.app.screen).contains(&echo) {
+            assert!(s.app.pump(until), "round {round}: the terminal never echoed");
+        }
+        // The echo stands before the read's closing message, with half of the
+        // read or more still to come (no system's connection holds that much).
+        assert!(s.app.got.iter().all(|m| num(m, "re") != Some(id)), "round {round}: the read ended before the echo");
+        let before = s.app.data.len();
+        assert!(before < MIB / 2, "round {round}: {before} bytes of the read came before the echo");
+        let done = s.app.answer(id);
+        let (got, _) = s.app.chunk(&done, gen, n, 0);
+        assert!(got == content, "round {round}: {} bytes", got.len());
+    }
+}
+
+/// A session's files with no holder: the word its launch said.
+fn noted(word: Value) -> Files {
+    let mut files = Files::default();
+    files.start(parse_word(&word));
+    files
+}
+
+/// One event, noted as the holder notes it.
+fn note(files: &mut Files, event: &str) {
+    files.note(&json::parse(event.as_bytes()).expect("an event"));
+}
+
+/// One list, as the holder makes and answers it.
+fn list_files(files: &mut Files) -> Listing {
+    let walked = files.begin().run();
+    listing_of(&files.finish(walked, 2))
+}
+
+#[test]
+fn the_conversation_keeps_its_place_past_the_bound_of_names() {
+    let _serial = one_at_a_time();
+    let work = Folder::new("names");
+    let main = work.put("c/main.jsonl", b"the conversation\n");
+    let mut files = noted(word_named());
+    note(&mut files, &event("SessionStart", S, &[("transcript_path", &main)]));
+    let first = list_files(&mut files).entries;
+    assert_eq!(first.len(), 1);
+    // One agent file more than the names a session keeps (512), each event
+    // naming both.
+    for i in 0..513 {
+        let agent = work.put(&format!("c/agent-{i:04}.jsonl"), b"x\n");
+        note(&mut files, &event("SubagentStop", S, &[("transcript_path", &main), ("agent_transcript_path", &agent), ("agent_id", A)]));
+    }
+    let after = list_files(&mut files).entries;
+    assert_eq!(after.len(), 512);
+    assert_eq!(after[0], first[0], "the conversation is first still, its kind and number as they were");
+    assert!(after[1..].iter().all(|e| e.kind == "agent"));
+}
+
+#[test]
+fn a_file_that_leaves_a_list_and_comes_back_has_its_number() {
+    let _serial = one_at_a_time();
+    let work = Folder::new("numbers");
+    let main = work.put("c/main.jsonl", b"m\n");
+    // Written first, so no file beside it is older, and named to sort last
+    // among files of one time: the one a full list leaves out.
+    work.put("c/main/zz-old.jsonl", b"the oldest one\n");
+    let mut files = noted(word_beside());
+    note(&mut files, &event("SessionStart", S, &[("transcript_path", &main)]));
+    let old = |listing: &Listing| listing.entries.iter().find(|e| e.size == 15).map(|e| e.n);
+    let number = old(&list_files(&mut files)).expect("listed");
+    let newer: Vec<String> = (0..511).map(|i| work.put(&format!("c/main/new-{i:04}.jsonl"), b"x\n")).collect();
+    let cut = list_files(&mut files);
+    assert_eq!((cut.entries.len(), cut.cut, old(&cut)), (512, true, None));
+    fs::remove_file(&newer[0]).expect("one goes");
+    let back = list_files(&mut files);
+    assert_eq!((back.cut, old(&back)), (false, Some(number)));
 }
 
 #[test]
