@@ -57,7 +57,7 @@ the two share one home folder (3.4). Each claim holds from its step in 2.1.
 | Payloads filtered; host paths and CLI session ids typed remote-only; remote resume runs on the host | app | R6 (status), R7 (events) |
 | A session's identity comes from its connection alone | app | R6, kept through R8 and after |
 | One closed named edit outside `~/.aicc`; no CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
-| The helper opens no TCP or UDP socket | dependency review; build checks; seccomp on Linux | R5 (checks, helper dark), R6 (shipped roles), R9 (holder) |
+| The helper opens no TCP or UDP socket (one exception, on the app's own computer only: the tool events port, 3.13) | dependency review; build checks; seccomp on Linux | R5 (checks, helper dark), R6 (shipped roles), R9 (holder) |
 | Nothing typed into a shell; no tmux; the terminal is not parsed | app | R3 (setup), R9 (no tmux), R10 (launch), R11 (sudo, no parsing) |
 | sudo release rules (3.7); shared homes found from the host side (3.4) | app, helper | R11 |
 
@@ -231,7 +231,8 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   What it opens is a same-user concern (section 2): the app starts the helper
   with a short, fixed environment (`HELPER_ENV_NAMES` in
   `src/main/session-helper/manager.ts`), and the helper's own source has no
-  network code (checked by the Helper job).
+  network code but the tool events port's listener (3.13; checked by the
+  Helper job).
 
 ### 3.2 Downgrade
 
@@ -474,7 +475,9 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   group is exempt, since another account can be a member, even of a group named
   like the user. The only file outside the home is the node id, in a user-owned
   0700 folder checked the same way, holding nothing secret (protocol 13).
-- The helper listens on no port, network or loopback. The session socket sits
+- On a machine that is not the app's own, the helper listens on no port,
+  network or loopback (on the app's own computer a holder may open one loopback
+  port for a session's tool events, 3.13). The session socket sits
   in its 0700 folder; its owner checks the peer's user id on every connection.
   The holder marks the socket and its folder as used every hour and binds the
   socket again at the same name if a cleaner of /tmp takes it, the folder's
@@ -924,6 +927,13 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   (2.1.3-beta.17) opens no network socket: it connects to the holder's local
   Unix socket with the same checks as any client and copies bytes between it
   and its own standard input and output.
+- **One file may use the network (from helper 0.6.0, ADR-061).** The source
+  lint (the Helper job's "No networking in the helper source" step) fails for
+  any file that names the standard library's networking but
+  `helper/src/hook_http.rs` and its test, and fails when that file names an
+  address other than 127.0.0.1, looks a name up, makes a connection, sends
+  datagrams or binds anything but 127.0.0.1 on a port the system picks. It is
+  a lint of the source text, not an enforcement at run time.
 - Reproducible builds: Linux built twice and compared; macOS compared before
   signing, with the post-signing hash in the manifest. Decoders are fuzzed on
   both sides. Rust gets a separate reviewer with a Rust brief.
@@ -994,6 +1004,38 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   character, and the hook mode builds the object with the helper's own JSON
   writer (`helper/src/hook.rs`, `helper/src/inbox.rs`). Owed to the
   adversarial round before stable (#320).
+- **The tool events port (capability `hook-http`, from helper 0.6.0,
+  ADR-061; protocol 15).** A holder on the app's own computer, started with
+  `hold --hook-port`, opens one port on 127.0.0.1 when the app asks, before the
+  launch, and the session's CLI posts its `PreToolUse` and `PostToolUse`
+  events there. A holder on another machine is never started with the flag. The
+  app does not ask for it yet. A loopback port, unlike the pipe or socket, can
+  be reached by every account of the computer, so a request must show a token
+  of 32 random bytes, checked before one byte of the event is read and compared
+  in constant time. The port answers nothing but a status: no answer can allow,
+  refuse or change a tool call, and the session's canvas decisions are never
+  offered there. A request with an `Origin` header or another `Host` is
+  refused, so a web page in a browser adds nothing. All of one request has 2 s,
+  at most 32 connections and 8 MiB of bodies are held at once, and with no
+  place free a connection that has not shown the token gives its place up
+  first. The port stays bound as long as the holder runs, so that it is not let
+  go while the CLI might still ask it.
+
+  What is left, written down on purpose. Another account of the same computer
+  can fill the port's places and so make a tool call wait, up to the two
+  seconds its hook is given, and by a flood heavy enough to fill the system's
+  own queue of waiting connections it can also make a tool's event be lost; it
+  reads nothing and adds nothing. Another program of the same user can read the
+  file the app writes the address and token into for the CLI (the session's
+  settings file, when the app asks for the port), and so the token: with it
+  that program can add events of those two kinds to that one session's list,
+  and nothing else. It could already post a hook event of any kind to the
+  holder's endpoint (the item above). A program of the same user that asks for
+  the port on the endpoint before the app does is given it and the app is
+  refused; such a program can already launch and end the session. The holder
+  writes neither the token nor the port in its record, its report, a log line
+  or a file (`helper/tests/hook_http.rs`). Owed to the adversarial round before
+  stable (#320).
 - **Tool streams through a holder (capability `mcp`, from 2.1.3-beta.10).**
   The relay (`aicc-helper mcp`, protocol 15, "Tool streams") carries a
   session's tool calls between its CLI and the connection attached to the
