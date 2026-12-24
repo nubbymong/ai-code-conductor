@@ -227,17 +227,6 @@ describe('what the window is told about services', () => {
   it('has what main calls and nothing else', () => {
     expect(Object.keys(build().publisher).sort()).toEqual(['changed', 'resend'])
   })
-
-  it('dispose drops a held send', () => {
-    const h = started()
-    h.w.rows.logging = { state: 'crashed' }
-    h.publisher.changed()
-    h.w.rows.logging = { state: 'restarting' }
-    h.publisher.changed()
-    h.publisher.dispose()
-    vi.advanceTimersByTime(10_000)
-    expect(h.sent).toHaveLength(1)
-  })
 })
 
 describe('main pushes only through the publisher', () => {

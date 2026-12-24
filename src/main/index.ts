@@ -1264,9 +1264,9 @@ if (!gotTheLock) {
       week: () => freezeWeekNow(),
     })
     // The one publisher (2.1.3-beta.43): every part that changes something a row is read from calls pushDiagnostics
-    // (the supervisors through emitWithMerge below). It sends the picture only when something seen outside the open
-    // Services page flips, which the page's own read covers while it is open. app.log says each service's change of
-    // state, once (2.1.3-beta.40): id and the two state words only.
+    // (the supervisors through emitWithMerge below). It sends the picture only when something seen outside the Services
+    // page flips; the open page reads the rest itself. app.log says each service's change of state, once
+    // (2.1.3-beta.40): id and the two state words only.
     const servicesPublisher = createServicesPublisher({
       picture: () => serviceRegistry.snapshot(),
       send: (snap) => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap),

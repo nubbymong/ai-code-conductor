@@ -245,8 +245,6 @@ export interface ServicesPublisher {
   /** Send the picture as it is now, though nothing flipped: the window's timers may not have run (the PC slept), and it
    *  judges what it last had by the clock. */
   resend: () => void
-  /** Drops a held send. */
-  dispose: () => void
 }
 
 /**
@@ -264,11 +262,6 @@ export function createServicesPublisher(deps: {
   let sent: string | null = null
   let sentAt = 0
   let held: ReturnType<typeof setTimeout> | null = null
-
-  const drop = (): void => {
-    if (held !== null) clearTimeout(held)
-    held = null
-  }
 
   const look = (due: boolean): void => {
     let snap: DiagnosticsSnapshot
@@ -290,7 +283,7 @@ export function createServicesPublisher(deps: {
   }
 
   // Forgetting what was sent makes the next look a flip: it goes under the same hold, and a held send takes it with it.
-  return { changed: () => look(false), resend: () => { sent = null; look(false) }, dispose: drop }
+  return { changed: () => look(false), resend: () => { sent = null; look(false) } }
 }
 
 export function createServiceRegistry(sources: ServiceRegistrySources): ServiceRegistry {
