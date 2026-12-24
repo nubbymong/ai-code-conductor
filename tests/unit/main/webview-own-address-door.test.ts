@@ -42,6 +42,7 @@ const manager = {
   navForwardWebview: vi.fn(),
   goHomeWebview: vi.fn(),
   navigateWebview: vi.fn(() => true),
+  sweepLeftoverWebviewProfiles: vi.fn(() => Promise.resolve(0)),
 }
 vi.mock('../../../src/main/webview-manager', () => manager)
 vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPane: vi.fn(), closeAllAccountPanes: vi.fn() }))

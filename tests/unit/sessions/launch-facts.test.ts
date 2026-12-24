@@ -76,7 +76,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
 }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => null,
-  getTranscriptBinder: () => (h.transcriptCwd ? { getExactResumeTarget: () => path.join(h.root, 't', '11111111-2222-3333-4444-555555555555.jsonl'), getLatestTranscriptPath: () => null } : null),
+  getTranscriptBinder: () => (h.transcriptCwd ? { registerRun() {}, notifyTranscriptPath() {}, endRun() {}, getExactResumeTarget: () => path.join(h.root, 't', '11111111-2222-3333-4444-555555555555.jsonl'), getLatestTranscriptPath: () => null } : null),
 }))
 vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/logging/transcript-discovery')>()),
@@ -106,7 +106,7 @@ vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindS
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {},
-  removeLocalSessionStatusUrl: () => {}, getLocalSessionStatusUrlPath: () => path.join(h.root, 'no-status-url'), writeLocalSessionStatusUrl: () => {}, noteKeptLaunchStatusLine: () => {},
+  removeLocalSessionStatusUrl: () => {}, getLocalSessionStatusUrlPath: () => path.join(h.root, 'no-status-url'), writeLocalSessionStatusUrl: () => {}, noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {},

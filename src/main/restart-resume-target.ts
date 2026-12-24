@@ -40,9 +40,9 @@ export interface ResumeTarget { uuid: string; cwd: string }
  * conversation with /resume, and nothing else stops it. The launch then
  * starts without it, in the tab's own folder, and the log says why. The
  * tab's own conversation, or one no live tab is on, passes as it is; so does
- * every target when the binder cannot say (logging off, or its answer
- * fails). The binder only ever owns conversations it records, so another
- * provider's target passes.
+ * every target when the binder cannot say (its answer fails). The binder is
+ * there with Logging on or off, and only ever owns conversations it records,
+ * so another provider's target passes.
  */
 export function resumableTarget<T extends ResumeTarget>(sessionId: string, target: T | undefined): T | undefined {
   if (!target) return target

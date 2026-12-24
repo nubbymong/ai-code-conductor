@@ -62,12 +62,11 @@ export function createAppSessionDurability(): SessionDurability {
       getExactResumeTarget: (id) => getTranscriptBinder()?.getExactResumeTarget(id) ?? null,
       getLatestTranscriptPath: (id) => getTranscriptBinder()?.getLatestTranscriptPath(id) ?? null,
       isExactBindSourceActive,
-      // No binder (logging off at start): a session with no
-      // bind is never given the target it was last saved with.
-      isBinderAvailable: () => getTranscriptBinder() !== null,
       // A session's last exact bind this run, kept after
       // its CLI exits or while a Restart's next run has not bound yet.
       getLastExactResumeTarget: (id) => getTranscriptBinder()?.getLastExactResumeTarget(id) ?? null,
+      // A run that was given nothing that reports a move, with no report since.
+      isConversationUnknown: (id) => getTranscriptBinder()?.conversationUnknown(id) === true,
       resolveResumeTargetFromTranscript,
       // P3.5: the conversation a Codex session is on, as main keeps it
       // (pty-manager); 2.1.3-beta.25 phase 2: for a tab on another machine,

@@ -309,7 +309,7 @@ describe('a local Codex session\'s logs (P3.12, row 31)', () => {
   it('a local Claude session is unchanged: its run, and Claude\'s own transcript discovery', () => {
     spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir(), provider: 'claude' } as never)
     expect(h.sup[0]).toEqual(['runStart', expect.objectContaining({ sessionId: CLAUDE_SID, provider: 'claude' })])
-    expect(h.claudeBinder[0]).toEqual(['registerRun', CLAUDE_SID, os.tmpdir(), expect.any(Number)])
+    expect(h.claudeBinder[0]).toEqual(['registerRun', CLAUDE_SID, os.tmpdir(), expect.any(Number), expect.any(Boolean)])
   })
 })
 
@@ -1108,7 +1108,7 @@ describe('P3.16 (M1, round 1): a Claude session not indexed marks what it writes
       const S = fresh()
       resumeAs.next = { resumeUuid: CL_B, claudeCwd: cwd }
       startClaude(S, { cwd, resume: { uuid: CL_B, cwd } })
-      expect(h.claudeBinder.filter((c) => c[0] === 'notify' && c[1] === S)).toEqual([['notify', S, path.join(claudeCodeFolder(cwd), `${CL_B}.jsonl`)]])
+      expect(h.claudeBinder.filter((c) => c[0] === 'notify' && c[1] === S)).toEqual([['notify', S, path.join(claudeCodeFolder(cwd), `${CL_B}.jsonl`), 'launch']])
       killPty(S)
       const R = fresh()
       h.settings = { ...CONSENT, loggingEnabled: false }

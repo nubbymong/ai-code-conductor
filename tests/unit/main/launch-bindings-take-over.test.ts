@@ -41,6 +41,13 @@ const h = vi.hoisted(() => ({
   logOn: false,
   runStarts: [] as Array<Record<string, unknown>>,
   registered: [] as Array<[string, string]>,
+  /** What each registration said of the run: whether anything it was given can report a move to another conversation. */
+  reportsMoves: [] as Array<boolean | undefined>,
+  /** Whether the kept launch's settings file carried the app's status line, and whether the Hooks Gateway is switched on. */
+  keptStatusLine: false,
+  /** Whether the kept launch's settings file turns every hook off. */
+  keptHooksOff: false,
+  gwEnabled: true,
   bound: [] as Array<[string, string]>,
   rewrites: [] as Array<[string, string, number, string]>,
   disposed: [] as string[],
@@ -130,7 +137,7 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => (h.logOn ? { runStart: (r: Record<string, unknown>) => { h.runStarts.push(r) }, runEnd: () => {} } : null),
   getTranscriptBinder: () => (h.logOn
     ? {
-      registerRun: (sid: string, cwd: string) => { h.registered.push([sid, cwd]) },
+      registerRun: (sid: string, cwd: string, _at: number, reportsMoves?: boolean) => { h.registered.push([sid, cwd]); h.reportsMoves.push(reportsMoves) },
       notifyTranscriptPath: (sid: string, p: string) => { h.bound.push([sid, p]) },
       endRun: () => {},
       getExactResumeTarget: () => null,
@@ -176,7 +183,7 @@ vi.mock('../../../src/main/vision-manager', () => ({ isGlobalVisionRunning: () =
 vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: () => null }))
 vi.mock('../../../src/main/hooks', () => ({
   getGateway: () => ({
-    status: () => ({ enabled: true, listening: h.gwListening, port: 51234 }),
+    status: () => ({ enabled: h.gwEnabled, listening: h.gwListening, port: 51234 }),
     registerSession: () => { h.journal.push('gatewaySecret'); return '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60' },
     // Unregistering a token is also what drops the events the gateway holds for that session (hooks-gateway.ts and hooks-gateway-proxy.ts unregisterSession).
     unregisterSession: (sid: string) => { h.unregistered.push(sid); h.journal.push('gatewayUnregister') },
@@ -200,7 +207,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   return { ...real, logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')); real.logWarn(...a) }, logInfo: (...a: unknown[]) => { h.infos.push(a.map(String).join(' ')); real.logInfo(...a) } }
 })
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks') } }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks'); return true } }))
 // The set of token files a start set
 // aside, recorded as the session's end, a failed launch and a take-over
 // reach it; the real functions still run (nothing is set aside here).
@@ -221,6 +228,8 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   getLocalSessionStatusUrlPath: (sid: string) => path.join(h.urlDir, `ccc-status-${sid}.url`),
   writeLocalSessionStatusUrl: (sid: string, url: string) => { h.urlWrites.push([sid, url]); return path.join(h.urlDir, `ccc-status-${sid}.url`) },
   noteKeptLaunchStatusLine: () => { h.journal.push('noteKeptLaunchStatusLine') },
+  sessionLaunchedWithoutAppStatusLine: () => !h.keptStatusLine,
+  sessionHooksDisabled: () => h.keptHooksOff,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, profile: string | undefined) => { if (h.captureThrows) throw new Error('the stand-in capture failed'); h.journal.push(`captureClaudeAccount:${profile ?? 'default'}`) },
@@ -337,6 +346,10 @@ beforeEach(() => {
   h.mcpPort = 0
   h.runStarts.length = 0
   h.registered.length = 0
+  h.reportsMoves.length = 0
+  h.keptStatusLine = false
+  h.keptHooksOff = false
+  h.gwEnabled = true
   h.bound.length = 0
   h.rewrites.length = 0
   h.disposed.length = 0
@@ -483,6 +496,21 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.bound[0][0]).toBe(CLAUDE_SID)
     expect(path.basename(h.bound[0][1])).toBe(`${CONV}.jsonl`)
   })
+
+  // 2.1.3-beta.43: a kept run holds its hooks through its holder, taken while the Hooks Gateway is switched on; its status line is
+  // the one its launch wrote. With neither, the conversation it was kept on is not saved (transcript-binder.ts). A settings file
+  // that turns every hook off leaves it with neither.
+  for (const [what, gateway, statusLine, hooksOff, reports] of [['neither', false, false, false, false], ['the Hooks Gateway on', true, false, false, true], ['the app\'s status line', false, true, false, true], ['the Hooks Gateway on and every hook turned off', true, false, true, false]] as const) {
+    it(`what can report a move, said at its registration: ${what}`, () => {
+      h.logOn = true
+      h.gwEnabled = gateway
+      h.keptStatusLine = statusLine
+      h.keptHooksOff = hooksOff
+      keepFor(CLAUDE_SID)
+      spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+      expect(h.reportsMoves).toEqual([reports])
+    })
+  }
 
   it('a record with no folder (an earlier version\'s): the configured folder', () => {
     h.logOn = true

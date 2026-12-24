@@ -254,11 +254,41 @@ function hasNearbyMatch(lines: string[], idx: number, patterns: RegExp[], mask: 
 const TOOL_ECHO_HEADER = /^\s*[●⏺∙]\s*\S+\(/ // "● Bash(grep …", "⏺ Read(file …"
 const TOOL_ECHO_RESULT = /^\s*[⎿└]/ // "  ⎿  3"
 
+//
+// A message you sent, or are typing (2.1.3-beta.43, FLT43 PR 6): your text, never a notice. An error or a limit notice
+// pasted into a prompt was taken for the real thing and its retry typed later. Claude Code draws a sent message as the
+// prompt glyph and its text at column 0, with the rest of it, and any further paragraph, indented (recorded by probe
+// P19); the draft in the input box is drawn the same way, under the box's top rule. The message ends at a row with a
+// result marker, at a flush-left row, and at a blank row unless the row after it is indented and carries no marker: a
+// real notice printed right under a message is drawn with a marker or flush left, and is still read. Recorded on
+// Linux, macOS and Windows (both ConPTYs), CI run 51484706369: with an API key a limit is a flush-left row of Claude
+// Code's own under a blank one; on a subscription it has the result marker, directly under the message; no indented
+// form without a marker was seen directly under a sent message. The indented two-row warning-sign notice of a limit
+// stands under the input box, below its bottom rule, which is flush left: it is no part of your draft, and is read.
+// A row with the pointer and a numbered answer is a menu, never a message. A screen reader's screen has no such rows
+// (see canSendNow).
+const startsOwnText = (lines: readonly string[], i: number): boolean =>
+  !MENU_NUMBER_ROW.test(lines[i]) &&
+  (USER_MESSAGE_ROW.test(lines[i]) || (i > 0 && isTopRuleRow(lines[i - 1]) && PROMPT_AT_MARGIN.test(lines[i])))
+/** A further row of your own text: indented, with no result marker. */
+const isOwnTextRow = (l: string | undefined): boolean => l !== undefined && /^\s+\S/.test(l) && !TOOL_ECHO_RESULT.test(l)
+
 export function toolEchoMask(lines: string[]): boolean[] {
   const mask = new Array<boolean>(lines.length).fill(false)
   let inBlock = false
+  let inOwnText = false
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]
+    if (inOwnText) {
+      if (isOwnTextRow(l) || (l.trim() === '' && isOwnTextRow(lines[i + 1]))) { mask[i] = true; continue }
+      inOwnText = false
+    }
+    if (startsOwnText(lines, i)) {
+      inOwnText = true
+      inBlock = false // a flush-left row ends a tool call's render
+      mask[i] = true
+      continue
+    }
     if (TOOL_ECHO_HEADER.test(l)) {
       inBlock = true
       mask[i] = true
@@ -493,6 +523,9 @@ function tail(text: string): WindowedLines {
 // text after it ("> task", or U+276F and the task in the versions with the unboxed input). The
 // input's own row (a typed draft) sits directly under the input's top rule, and is not one.
 const USER_MESSAGE_ROW = new RegExp(`^[>${String.fromCharCode(0x276f)}] \\S`)
+/** The input box's own prompt row, at the margin: the glyph, then a space, a no-break space (as Claude Code draws a
+ *  draft) or nothing. */
+const PROMPT_AT_MARGIN = new RegExp(`^[>${String.fromCharCode(0x276f)}](?:[ \\u00a0]|$)`)
 const RULE_ROW = /^\s*[\u2500-\u257f]+\s*$/
 /** The input box's TOP rule: a rule row, or (2.1.3-beta.31 lane L16g
  *  part 2) the top border Claude Code 2.1.332 draws for a session started with --agent,
@@ -873,7 +906,33 @@ export function canSendNow(text: string, nonDimText?: string): SendGateResult {
       return { ok: false, reason: 'draft' }
     }
   }
-  return { ok: true }
+  return screenReaderGate(tail, nonDimTail)
+}
+
+// 2.1.3-beta.43 (FLT43 PR 6): the screen Claude Code draws for a screen reader: flat text with no input box, the input
+// row "$" and a no-break space with the draft after it (recorded by probe P19), and a question answered by letter
+// ("y. Yes", "n. No", "Enter y/n:"). Both are read only where no input row or rule follows: a question takes the
+// input's place, and on an ordinary screen the input box and its rules are below anything that looks like either.
+const READER_PROMPT_ROW = /^\$(?:\u00a0|$)/
+const LETTER_ANSWER_ROW = /^[a-z]\. \S/
+const YES_NO_ROW = /^(?:[yn]\. \S|Enter y\/n\b)/
+
+function screenReaderGate(tail: readonly string[], nonDimTail: readonly string[] | null): SendGateResult {
+  const last = (test: (l: string) => boolean): number => {
+    for (let i = tail.length - 1; i >= 0; i--) if (test(tail[i])) return i
+    return -1
+  }
+  const answered = last((l) => YES_NO_ROW.test(l))
+  const lettered = tail.filter((l) => LETTER_ANSWER_ROW.test(l)).length >= 2
+  const question = answered >= 0 ? answered : lettered ? last((l) => LETTER_ANSWER_ROW.test(l)) : -1
+  const after = (i: number) => tail.slice(i + 1)
+  if (question >= 0 && !after(question).some((l) => READER_PROMPT_ROW.test(l) || isTopRuleRow(l))) return { ok: false, reason: 'menu' }
+  const prompt = last((l) => READER_PROMPT_ROW.test(l))
+  if (prompt < 0 || after(prompt).some(isTopRuleRow)) return { ok: true }
+  // What is typed: the prompt's row after its "$", and the rows under it. With the styled read, a placeholder is dim.
+  const styled = nonDimTail ?? tail
+  const typed = [(styled[prompt] ?? '').slice(1), ...styled.slice(prompt + 1)]
+  return typed.some((l) => /\S/.test(l)) ? { ok: false, reason: 'draft' } : { ok: true }
 }
 
 // Claude Code pins its FOOTER as the bottom-most line of the pane in every

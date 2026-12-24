@@ -167,7 +167,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   getLocalSessionMcpConfigPath: (sid: string) => path.join(h.root, 'sessions', `mcp-${sid}.json`),
   writeLocalSessionStatusUrl: (sid: string, url: string) => { rec('write status-url file', { sid, url }) },
   noteKeptLaunchStatusLine: (sid: string) => { rec('noteKeptLaunchStatusLine', sid) },
-  sessionLaunchedWithoutAppStatusLine: () => false,
+  sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, profile?: string) => { rec('captureClaudeAccount', { sid, profile: profile ?? null }) },
