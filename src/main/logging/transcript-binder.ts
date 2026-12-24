@@ -359,7 +359,7 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
     // (A heuristic-confidence prior bind to the same path is still upgraded to
     // exact below, so we only short-circuit when confidence also matches.) The
     // first report of the conversation a run was started on is not a repeat.
-    if (s.boundPath === canonical && s.boundConfidence === 'exact' && (!unknown || startedOnly)) return
+    if (s.boundPath === canonical && s.boundConfidence === 'exact' && !unknown) return
 
     // Release a different uuid this session previously owned (e.g. /clear rotated
     // the conversation) before claiming the new one.
