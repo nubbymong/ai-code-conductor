@@ -205,6 +205,26 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(1)
   })
 
+  it('a read fails just before its link goes: the last figures that were read stand, under their time, then and when opened again', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    const drawn = (at: HTMLElement) => [lines(block(at, 'helper')), lines(block(at, 'sessions')), text(block(at, 'time'))]
+    const good = drawn(c)
+    expect(good[0]).toEqual([['Helper', '0.1%', '13 MB']])
+    api.machineUsage.mockImplementation(async (key: string) => (key === BOX ? { machine: BOX, at: NOW + 60_000, helper: { cpu: null, mem: null }, sessions: [{ session: sidOfTab('tab-build'), cpu: null, mem: null }], unread: 1 } : USAGE[key]))
+    await act(async () => { q(card(c), '.svc-top .svc-dots')!.click() })
+    await settle()
+    await act(async () => { (document.querySelector('[role="menuitem"]') as HTMLElement).click() })
+    await settle()
+    // While the link is up, what was read last is what is drawn: the failed read, as dashes.
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '-', '-']])
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), NOW + HELPER_HEALTH_READ_EVERY_MS))
+    await tick()
+    expect(drawn(c)).toEqual(good)
+    await shutPage()
+    expect(drawn(await render(v))).toEqual(good)
+  })
+
   it('what was kept of a machine goes when the machine is removed', async () => {
     mockApi()
     await render(v)
