@@ -299,10 +299,13 @@ describe('beside other saved work', () => {
   })
 })
 
-describe('the resume prompt', () => {
-  it('tags a saved tab of it Not available, never Claude off', async () => {
-    const { default: Prompt } = await import('../../../src/renderer/components/ResumeSessionsPrompt')
-    render(<Prompt sessions={[localTab() as never]} onResume={() => {}} onDontOpen={() => {}} />)
-    expect(byTestId('resume-session-launch-blocked').textContent).toBe('Not available')
+describe('the Resume sessions window', () => {
+  it('tags a saved tab of it Not available and names it by its own name, never Claude', async () => {
+    const { default: ResumeWindow } = await import('../../../src/renderer/components/ResumeWindow')
+    render(<ResumeWindow sessions={[localTab() as never]} standing={{ answers: {}, done: true, slow: false }} onResume={() => {}} onDontOpen={() => {}} />)
+    expect(byTestId('resume-chip-state').textContent).toBe('Not available')
+    expect(byTestId('harness-pill').getAttribute('aria-label')).toBe(FUTURE)
+    expect(byTestId('resume-chip').getAttribute('aria-label')).toBe(`Gearbox, ${FUTURE}, This computer, Not started. ${SENTENCE}`)
+    expect(document.querySelector('[data-testid^="provider-mark-claude"]')).toBeNull()
   })
 })
