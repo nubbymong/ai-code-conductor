@@ -2434,7 +2434,9 @@ stream messages carry no id: a refusal of one has no `re`.
   is added, except `TERM=xterm-256color` on macOS and Linux when `env` has no
   `TERM`. It has at most 1024 entries; a name is 1 to 255 characters with no
   `=` or NUL character, a value at most 32767 characters with no NUL
-  character, and two names that differ only in case are refused on every OS.
+  character. On Windows, where a name is read without case, two names that
+  differ only in case are refused; on macOS and Linux they are two variables
+  (from 2.1.3-beta.44; an earlier holder refuses them on every OS).
   `cols` and `rows` are whole numbers from 1 to 1000.
 - **Launch on Windows: `line` and `conpty`.** A launch may carry two more
   fields, on Windows only; on macOS and Linux either is `bad-field`, and a

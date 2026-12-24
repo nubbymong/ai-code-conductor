@@ -384,11 +384,13 @@ fn env_of(v: &Value, re: Option<u64>) -> Result<(Vec<(String, String)>, Vec<Stri
         if value.contains('\0') {
             return refuse(CODE_BAD_FIELD, re, "an environment value holds a NUL character");
         }
-        // Names differing only in case are one variable on Windows, so they
-        // are refused on every OS: a launch means the same thing everywhere.
+        // Windows reads names without case, so two that differ only in case
+        // are one variable there; macOS and Linux have both. A name given
+        // twice in one spelling is refused everywhere.
         let key = name.to_uppercase();
-        if folded.contains(&key) {
-            return refuse(CODE_BAD_FIELD, re, "an environment name is given twice (case ignored)");
+        let twice = if cfg!(windows) { folded.contains(&key) } else { env.iter().any(|(n, _)| n == name) };
+        if twice {
+            return refuse(CODE_BAD_FIELD, re, "an environment name is given twice");
         }
         folded.push(key);
         env.push((name.clone(), value.to_string()));
@@ -921,7 +923,8 @@ mod tests {
         assert_eq!(code(&launch(&p, "{\"A=B\":\"x\"}")), CODE_BAD_FIELD);
         assert_eq!(code(&launch(&p, "{\"\":\"x\"}")), CODE_BAD_FIELD);
         assert_eq!(code(&launch(&p, "{\"A\":1}")), CODE_BAD_FIELD);
-        assert_eq!(code(&launch(&p, "{\"Path\":\"a\",\"PATH\":\"b\"}")), CODE_BAD_FIELD);
+        // Two names that differ only in case are one variable on Windows alone.
+        assert_eq!(code_or_ok(&launch(&p, "{\"Path\":\"a\",\"PATH\":\"b\"}")), cfg!(windows).then_some(CODE_BAD_FIELD));
         assert_eq!(code(&launch(&p, "{\"A\":\"a\",\"A\":\"b\"}")), CODE_BAD_FIELD, "a repeated JSON key");
         assert_eq!(code(&launch(&p, "[]")), CODE_BAD_FIELD);
         let text = launch(&p, "{}").replace("\"cols\":80", "\"cols\":0");

@@ -1215,8 +1215,10 @@ export function checkLaunch(spec: LaunchSpec, os: HelperOs): { code: 'bad-field'
     if (typeof value !== 'string') return bad('a variable value that is not text')
     if (chars(value) > LAUNCH_LIMITS.envValueChars) return big('a variable value over 32767 characters')
     if (value.includes('\0')) return bad('a variable value with a NUL character')
+    // Windows reads names without case, so two that differ only in case are
+    // one variable there; macOS and Linux have both (the helper's env_of).
     const upper = name.toUpperCase()
-    if (folded.has(upper)) return bad(`two variable names that differ only in case (${name})`)
+    if (os === 'windows' && folded.has(upper)) return bad(`two variable names that differ only in case (${name})`)
     folded.add(upper)
   }
   if (!isCells(spec.cols) || !isCells(spec.rows)) return bad('a terminal size out of range')
