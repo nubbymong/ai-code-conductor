@@ -509,6 +509,10 @@ refused). It runs the probes' load at 1 and at 10 busy tabs and reads:
   each. A build without the part is said to have none, and that switch is not read; a switch that could not be put on is an
   error of its run, and the run goes on with the next.
 
+Each window also gives what reached it: the terminal output messages a second a tab and, of those, how many came within
+1, 4 and 17 ms of the one before (the parts of one piece of output come close together), and the console hosts of the
+tabs (`conhost.exe` or `OpenConsole.exe`): their private memory a tab and their processor.
+
 A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
 on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
 at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and

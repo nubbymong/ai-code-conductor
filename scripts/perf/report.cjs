@@ -530,15 +530,21 @@ function analyseFolder(dir, serviceMap, { functions = [] } = {}) {
 }
 
 /** The figures a drawing reading is judged by (lib/drawing.cjs FIGURES): the window's and the GPU process's processor, which
- *  together are the one a switch is judged on (draw), the window's counters, and the counts of its short trace. A window some
- *  of whose tabs had no live terminal gives no processor figure, as in the table for stable. */
-function drawingFigures(c, counts) {
+ *  together are the one a switch is judged on (draw), the window's counters, the counts of its short trace, the terminal
+ *  output messages that reached the window (`rates`: lib/probes.cjs bridgeRates of the window's two readings) and the
+ *  console hosts of the tabs. A window some of whose tabs had no live terminal gives no processor or memory figure, as in
+ *  the table for stable. */
+function drawingFigures(c, counts, rates = null) {
   const cpu = (role) => (tabsAllLive(c) ? cpuOf(c, role).value : null)
+  const host = (c.roles || []).find((r) => r.role === 'pty-host')
+  const rate = (key) => (rates && Number.isFinite(rates[key]) ? rates[key] : null)
   const [renderer, gpu] = [cpu('renderer'), cpu('gpu')]
   return {
     draw: Number.isFinite(renderer) && Number.isFinite(gpu) ? renderer + gpu : null, renderer, gpu, main: cpu('main'), app: appCpuValue(c),
     layouts: c.renderer ? c.renderer.layoutsPerSec : null, styles: c.renderer ? c.renderer.recalcStylesPerSec : null,
     commits: counts && counts.kinds ? counts.kinds.commit.perSec : null, frames: counts && counts.kinds ? counts.kinds.frames.perSec : null,
+    arrivals: rate('dataCallsPerSessionPerSec'), gap1: rate('dataUnder1PerSessionPerSec'), gap4: rate('dataUnder4PerSessionPerSec'), gap17: rate('dataUnder17PerSessionPerSec'),
+    hostMb: tabsAllLive(c) && c.n > 0 && host && Number.isFinite(host.privateMb) ? host.privateMb / c.n : null, hostCpu: cpu('pty-host'),
   }
 }
 
@@ -548,10 +554,11 @@ function analyseDrawing(record, json, raw) {
   return (record.runs || []).filter((r) => r.kind === 'drawing').map((runRec) => {
     const cells = json.windows.filter((c) => c.kind === 'drawing' && c.n === runRec.n)
     const drawOf = (c) => (raw.get(c.tag) || {}).draw || {}
+    const ratesOf = (c) => { const r = (raw.get(c.tag) || {}).renderer; return r && r.start && r.end ? P.bridgeRates(r.start.probes, r.end.probes) : null }
     const first = cells.length ? drawOf(cells[0]) : {}
     return {
       build: json.label || json.appVersion || 'this build', n: runRec.n,
-      readings: cells.map((c) => ({ tag: c.tag, switch: drawOf(c).switch || null, figures: drawingFigures(c, drawOf(c).counts) })),
+      readings: cells.map((c) => ({ tag: c.tag, switch: drawOf(c).switch || null, figures: drawingFigures(c, drawOf(c).counts, ratesOf(c)) })),
       notApplied: runRec.notApplied || [], trace: first.trace || null, causes: first.causes || null, layers: first.layers || null,
       errors: [...(runRec.errors || []), ...cells.map((c) => drawOf(c).error).filter(Boolean)],
     }

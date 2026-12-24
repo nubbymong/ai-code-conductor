@@ -16,12 +16,13 @@
  * The app window: one more listener on each stream of the preload bridge (window.electronAPI) the
  * probes count. Services health pushes (serviceHealth.onUpdate: count, and the size of each as JSON
  * text), status-line updates (statusline.onUpdate, per session) and terminal data (pty.onData, per
- * session in `sessionIds`: calls and characters). Installed once per page; a later call adds the
- * sessions it has not seen. Returns what is counted.
+ * session in `sessionIds`: calls and characters, and in `gaps` how many calls came within 1, 4 and
+ * 17 ms of the one before in their session: parts of one piece of output come close together).
+ * Installed once per page; a later call adds the sessions it has not seen. Returns what is counted.
  */
 function installBridgeProbe(win, sessionIds) {
   const api = win.electronAPI || {}
-  const p = win.__cccPerfBridge || (win.__cccPerfBridge = { installedAt: Date.now(), health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: {}, on: {} })
+  const p = win.__cccPerfBridge || (win.__cccPerfBridge = { installedAt: Date.now(), health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: {}, gaps: {}, on: {} })
   if (!p.on.health && api.serviceHealth && typeof api.serviceHealth.onUpdate === 'function') {
     api.serviceHealth.onUpdate((snap) => {
       let c = 0
@@ -44,7 +45,15 @@ function installBridgeProbe(win, sessionIds) {
     for (const id of sessionIds || []) {
       if (typeof id !== 'string' || p.data[id]) continue
       const s = (p.data[id] = { n: 0, chars: 0 })
+      const g = (p.gaps[id] = { under1: 0, under4: 0, under17: 0 })
+      let at = null
       api.pty.onData(id, (data) => {
+        const now = (win.performance || Date).now()
+        const since = at === null ? Infinity : now - at
+        at = now
+        if (since < 17) g.under17++
+        if (since < 4) g.under4++
+        if (since < 1) g.under1++
         s.n++
         s.chars += typeof data === 'string' ? data.length : (data && data.byteLength) || 0
       })
@@ -106,10 +115,12 @@ function readPageProbes(win) {
   const p = win.__cccPerfBridge
   const r = win.__cccReact
   const data = {}
+  const gaps = {}
   if (p) for (const [id, s] of Object.entries(p.data)) data[id] = { n: s.n, chars: s.chars }
+  if (p) for (const [id, g] of Object.entries(p.gaps)) gaps[id] = { ...g }
   return {
     t: Date.now(),
-    bridge: p ? { installedAt: p.installedAt, health: { ...p.health }, status: { n: p.status.n, bySession: { ...p.status.bySession } }, data } : null,
+    bridge: p ? { installedAt: p.installedAt, health: { ...p.health }, status: { n: p.status.n, bySession: { ...p.status.bySession } }, data, gaps } : null,
     react: r ? { ...r } : null,
   }
 }
