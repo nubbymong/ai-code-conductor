@@ -29,7 +29,17 @@ is planted, then section 15's numbers). CI run 51500585894
 (head b921d58c0) failed at the No networking step, which saw the new test
 file. CI run 51501121778 (head e2fff8bc3, the step amended) built and then
 failed all 26 tests of `helper/tests/hook_http.rs` on Linux and Windows: no
-capability, and `unknown option --hook-port`.
+capability, and `unknown option --hook-port`. The review round's own red run is
+51519916801 (head 681e028d5): `a_body_with_no_room_in_its_time_gets_the_same_200_and_is_counted`,
+`a_body_that_never_comes_whole_gets_the_same_200_and_is_counted` and
+`a_connection_whose_event_panics_gives_its_place_back` red in all six Helper jobs.
+Each mutant of that round turned a test red: a token taken from after the body,
+`without_the_token_it_is_401_and_the_body_is_neither_waited_for_nor_kept`; bound
+to every address, `it_listens_on_127_0_0_1_only_with_a_token_of_its_own`;
+answered only once handed to the app,
+`the_answer_comes_while_the_attached_app_reads_nothing`; asked for without
+`local`, `hook_http_is_offered_last_and_is_asked_for_only_beside_local`; answered
+before the event is queued, `the_answer_is_sent_only_once_the_event_is_queued`.
 
 Each promise, and the test that holds it on the new way in (in
 `helper/tests/hook_http.rs` unless a file is named):
