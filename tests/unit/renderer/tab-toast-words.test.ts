@@ -28,6 +28,7 @@ import { PICTURE_ROWS } from '../../../src/shared/picture-words'
 import { SNAP_NO_DESKTOP_TEXT } from '../../../src/shared/snap-engine'
 import { carryNote } from '../../../src/renderer/utils/launchNote'
 import { LEFT_OUT_LEAD } from '../../../src/shared/extra-args-marks'
+import { NOT_HELD_LEAD } from '../../../src/shared/not-held-note'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -114,8 +115,8 @@ describe('every sentence the paste hint store is handed is a state and at most t
       'The session helper lost this session, so the app restarted it.',
       'The session helper lost this terminal, so the app started it again.',
     ]) expect(wordsOfNote(note), note).toEqual({ text: note })
-    // The states of a start's notes are the three that something still gives (the usual SSH path's is gone with the path).
-    expect(Object.keys(LAUNCH_WORDS)).toEqual(['notCarried', 'argsLeftOut', 'planModeOff'])
+    // The states of a start's notes are the four that something still gives (the usual SSH path's is gone with the path).
+    expect(Object.keys(LAUNCH_WORDS)).toEqual(['notCarried', 'argsLeftOut', 'planModeOff', 'notHeld'])
     for (const text of Object.values(LAUNCH_WORDS)) expectState({ text })
     expect(read('src', 'renderer', 'lib', 'tab-toast-words.ts')).not.toMatch(/lost this (session|terminal)|lostSession|lostTerminal/)
   })
@@ -143,6 +144,20 @@ describe('every sentence the paste hint store is handed is a state and at most t
     expect(plain(w)).toEqual({ text: 'CLI arguments left out', hint: 'edit the config' })
     expect(w.title).toBe(note)
     expectState(plain(w))
+  })
+
+  // 2.1.3-beta.44: main's two sentences for a terminal the session helper did
+  // not take (session-helper/helper-pty.ts notHeldSentence), with a reason and
+  // without one. The hint's words are the main session's.
+  it('a start\'s notes: a terminal the session helper did not take is Not held, with the sentence as its hover', () => {
+    const ends = 'This tab runs the usual way and ends when the app closes.'
+    expect(read('src', 'main', 'session-helper', 'helper-pty.ts')).toContain(`\${NOT_HELD_LEAD}\${reason ? \`: \${reason}\` : ''}. ${ends}`)
+    for (const note of [`${NOT_HELD_LEAD}: the session helper could not be set up. ${ends}`, `${NOT_HELD_LEAD}. ${ends}`]) {
+      const w = wordsOfNote(note)
+      expect(plain(w), note).toEqual({ text: 'Not held', hint: 'Ends with the app' })
+      expect(w.title).toBe(note)
+      expectState(plain(w), 4)
+    }
   })
 
   // 2.1.3-beta.38 (the remote cutover, ADR-046): the usual SSH path's note
