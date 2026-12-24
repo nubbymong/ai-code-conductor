@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T06:15:12.668Z",
-  "head": "fc7831b2b29b73d21e1ac0cf7ece0aa5d880da4d",
-  "tree": "0bb43a99c1771045c7364530387ee5637e810f0b",
+  "generatedAt": "2026-12-24T06:32:18.816Z",
+  "head": "92849f11e98fedbb35e3a7fcc0ef8d9f4166f0df",
+  "tree": "419bb2adba6e1e5f246f84ff3821393fc485a3e2",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6406,
+  "trackedFileCount": 6410,
   "excludedFileCount": 1186,
-  "scannedFileCount": 5220,
+  "scannedFileCount": 5224,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1420,
-  "pathDigest": "add44096b4f31c01362e9082dab7c8963e02ba2b01d195e324f757a448f445c2",
+  "matchedPathCount": 1423,
+  "pathDigest": "6c9236144856a2c4ccf04305d26bbb48ceb1decf733d454f8726e49c583232cc",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4504,7 +4504,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 15
     },
     {
       "path": "tests/e2e/helpers/codex-mode.ts",
@@ -4514,7 +4514,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 57
     },
     {
       "path": "tests/e2e/helpers/config-editor.ts",
@@ -4549,6 +4549,13 @@
       "lineCount": 4
     },
     {
+      "path": "tests/e2e/helpers/update-judges.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/e2e/onboarding-provider-select.spec.ts",
       "predicates": [
         "P04",
@@ -4563,7 +4570,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 70
+      "lineCount": 69
     },
     {
       "path": "tests/e2e/remote-app-machine.spec.ts",
@@ -4585,7 +4592,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 259
+      "lineCount": 261
     },
     {
       "path": "tests/e2e/update-keeps-sessions.spec.ts",
@@ -4594,7 +4601,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 75
+      "lineCount": 76
     },
     {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
@@ -10931,6 +10938,20 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-judges.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 35
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-shared.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 14
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",

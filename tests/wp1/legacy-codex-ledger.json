@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "add44096b4f31c01362e9082dab7c8963e02ba2b01d195e324f757a448f445c2",
-  "manifestHead": "fc7831b2b29b73d21e1ac0cf7ece0aa5d880da4d",
+  "manifestPathDigest": "6c9236144856a2c4ccf04305d26bbb48ceb1decf733d454f8726e49c583232cc",
+  "manifestHead": "92849f11e98fedbb35e3a7fcc0ef8d9f4166f0df",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7078,6 +7078,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.16a (main track, M7) e2e helper (tests/e2e/helpers/isolated-env.ts): every e2e app instance runs with a home inside its own data dir (USERPROFILE and HOME), the runner's CLAUDE_CONFIG_DIR and CODEX_HOME removed, a spec's own entries set whatever their case (WP1.68); tests/unit/e2e-isolated-env.test.ts",
       "note": "created by WP2 PR 3 P3.16a; no Playwright import, read by the unit suite"
+    },
+    {
+      "path": "tests/e2e/helpers/update-judges.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): what the update check judges, readings in and fault sentences out, pure so it runs without the app (WP1.67); tests/unit/scripts/update-keeps-sessions-judges.test.ts",
+      "note": "names a Codex tab and program only as data in comments and test shapes"
     },
     {
       "path": "tests/e2e/onboarding-provider-select.spec.ts",
@@ -16150,6 +16160,26 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.43 (issue 871): the Update keeps sessions job installs a pinned Codex and Claude Code into prefixes of its own and runs only on its dispatch input (WP1.67); tests/unit/scripts/update-keeps-sessions-job.test.ts",
       "note": "reads ci.yml and the spec only"
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-judges.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): the update check's judges on the shapes a run can give them (WP1.67); tests/e2e/helpers/update-judges.ts",
+      "note": "pure lists and texts in, sentences out"
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-shared.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): the specs that start a real CLI take one set of its readings (the Codex stand-in config, a run outside the app, Codex at rest) (WP1.60, WP1.67); tests/e2e/helpers/codex-first-screens.ts",
+      "note": "reads the specs' source and the pure helpers only"
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",
