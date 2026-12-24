@@ -8,6 +8,9 @@
  * (the first time it is asked for), moved by the rows a committed transaction
  * inserted, and counted again only after a delete or a write that rolled back.
  *
+ * Every case over both shapes of the store (TKST43): the old table and the
+ * compact one.
+ *
  * Host-safe: an in-memory or temp-folder database, no process, no real folder
  * outside the temp one. The COUNT statement is observed by wrapping the one
  * prepared statement, so the test counts its runs without changing the query.
@@ -31,14 +34,24 @@ const ev = (i: number, over: Partial<TkEvent & { configId: string }> = {}): TkEv
 const otherEv = (i: number): TkEvent & { configId: string } => ev(i, { dedupKey: `o:m${i}:r${i}`, sessionId: 'other' })
 const cursor = (p: string) => ({ path: p, size: 10, mtime: T0, lastOffset: 10, lastIngestedAt: T0, scannedTo: 10 })
 
-/** How many times the one COUNT statement over tk_events ran. */
+/** How many times the one COUNT statement over the stored turns ran: the old
+ *  table's, or the compact one's. */
 const countRuns = { n: 0 }
-const isTheCount = (sql: string): boolean => /SELECT COUNT\(\*\) AS n FROM tk_events\b/.test(sql)
+const isTheCount = (sql: string): boolean => /SELECT COUNT\(\*\) AS n FROM tk_(events|turns)\b/.test(sql)
 
-describe('tk-db keeps the event count', () => {
+describe.each(['old', 'compact'])('tk-db keeps the event count (%s shape)', (which) => {
   let tmp: string
   let opened: ReturnType<typeof openTkDbRaw>[]
-  const openTkDb = (p: string) => { const db = openTkDbRaw(p); opened.push(db); return db }
+  const openTkDb = (p: string) => {
+    const db = openTkDbRaw(p)
+    opened.push(db)
+    if (which === 'compact') while (!db.compactStep(() => true).finished) { /* to the end */ }
+    return db
+  }
+  /** Takes a session's turns out of the table they are stored in. */
+  const deleteSql = which === 'compact'
+    ? "DELETE FROM tk_turns WHERE sessionId = (SELECT id FROM tk_text WHERE s = 'other')"
+    : "DELETE FROM tk_events WHERE sessionId = 'other'"
   /** A COUNT the test makes itself, phrased so the wrapper does not take it for the app's own. */
   const realCount = (db: ReturnType<typeof openTkDbRaw>): number => Number((db.raw.prepare('SELECT count(1) AS c FROM tk_events').get() as { c: number | bigint }).c)
 
@@ -120,7 +133,7 @@ describe('tk-db keeps the event count', () => {
     db.insertEvents([ev(1), ev(2), ev(3), otherEv(4)])
     expect(db.eventCount()).toBe(4)
     expect(countRuns.n).toBe(1)
-    db.raw.prepare("DELETE FROM tk_events WHERE sessionId = 'other'").run()
+    db.raw.prepare(deleteSql).run()
     expect(db.eventCount()).toBe(3)
     expect(db.eventCount()).toBe(realCount(db))
     expect(countRuns.n).toBe(2)
