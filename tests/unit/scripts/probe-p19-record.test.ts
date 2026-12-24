@@ -354,6 +354,17 @@ describe('P19 sent messages: how a limit notice stands right under a sent messag
     }
   })
 
+  // Claude Code may put messages of its own after the typed one (seen on a first turn), so the stand-in reads every
+  // message since the model's last answer to find what a turn asks of it.
+  it('the stand-in reads the whole of the new turn, and nothing before the last answer', () => {
+    const { newTurn } = req('./p19-model-stand-in.cjs') as { newTurn: (messages: unknown) => string }
+    const user = (text: string) => ({ role: 'user', content: [{ type: 'text', text }] })
+    const answer = { role: 'assistant', content: [{ type: 'text', text: 'ok' }] }
+    expect(newTurn([user('p19 error 429 say anything'), user('a note of the CLI\'s own')])).toContain('p19 error 429')
+    expect(newTurn([user('p19 error 529 say anything'), answer, user('go on')])).not.toContain('p19 error')
+    expect(newTurn(undefined)).toBe('[]')
+  })
+
   it('a run signed in with a token is given no API key, and keeps every request on this machine but the model\'s own', () => {
     const sub = programs.find((p) => p.id === 'claude-sent-sub')!
     const ctx = { port: 4000, scenario: { apiKey: 'made-up-key' } }
