@@ -189,8 +189,8 @@ function takenHere(held: { report: HelperLimitsReport; at: number }, copy: Helpe
 }
 
 /** When a run is due for the key on what it holds, and the reset it is for; null: not on what is known now. A window's `resetsAt` is
- *  the usage service's own time and is read against this computer's clock, as the rest of the app reads it (usage-age.ts); only the
- *  copy's time is the machine's. So a machine whose clock is off moves neither. */
+ *  the usage service's own time and is read against this computer's clock, as the rest of the app reads it (usage-labels.ts
+ *  bucketPastReset); only the copy's time is the machine's. So a machine whose clock is off moves neither. */
 function dueFor(st: KeyState, set: ReadonlySet<LimitsTab>, now: number): { at: number; reset?: number } | null {
   const held = st.answer
   if (!held || !held.report.account) return null
