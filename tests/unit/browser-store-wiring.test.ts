@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   tag: 'v10',
   signingIn: false,
   lines: [] as string[],
+  followed: [] as string[],
   data: '',
   quit: [] as Array<() => void>,
   /** While set, a folder's removal waits for it. */
@@ -83,6 +84,7 @@ vi.mock('node:fs/promises', async (original) => {
 })
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: (l: string) => { state.lines.push(l) }, logError: (l: string) => { state.lines.push(l) } }))
 vi.mock('../../src/main/account-web/sign-in-flight', () => ({ signInInFlight: () => state.signingIn }))
+vi.mock('../../src/main/account-web/web-session-expiry', () => ({ refreshClaudeWebExpiry: async (id: string) => { state.followed.push(id) } }))
 
 let { startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring')
 
@@ -107,7 +109,7 @@ beforeEach(async () => {
   // A new run of the app: the door has not opened.
   vi.resetModules()
   ;({ startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring'))
-  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], quit: [], removal: null })
+  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], followed: [], quit: [], removal: null })
   runOn('win32')
   state.sessions.clear()
   seed()
@@ -136,6 +138,14 @@ describe('the save of the stores, in the app', () => {
     await start()
     expect((state.pages as Page[]).map((p) => p.partition)).toEqual([undefined, 'persist:account-a'])
     expect(record()).toEqual({ version: 1, done: ['', 'account-a'], complete: true })
+  })
+
+  it("brings the saved end of a claude.ai session up once it has read that account's store", async () => {
+    mkdirSync(join(state.data, 'Partitions', 'claude-web-profile-abc', 'Network'), { recursive: true })
+    writeFileSync(join(state.data, 'Partitions', 'claude-web-profile-abc', 'Network', 'Cookies'), 'x')
+    await start()
+    await vi.waitFor(() => expect(record().complete).toBe(true))
+    expect(state.followed).toEqual(['profile-abc'])
   })
 
   it('leaves a store of another key store unopened, and saves the others', async () => {

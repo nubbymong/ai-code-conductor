@@ -86,6 +86,9 @@ vi.mock('electron', () => ({
   session: { fromPartition: (p: string) => fakeSession(p) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+/** The accounts whose saved session end was brought up to the live one. */
+const followed: string[] = []
+vi.mock('../../src/main/account-web/web-session-expiry', () => ({ refreshClaudeWebExpiry: async (id: string) => { followed.push(id) } }))
 import * as logErrorOf from '../../src/main/debug-logger'
 
 /** In-memory session-store file so recording is observable without disk. */
@@ -99,6 +102,7 @@ vi.mock('../../src/main/channel-storage', () => ({
 
 const {
   openAccountPane,
+  openCodexAccountPane,
   closeAccountPane,
   closeAccountPanesForProfile,
   closeAllAccountPanes,
@@ -706,5 +710,21 @@ describe('a load that was replaced is not logged as an error', () => {
     expect(loadLines()).toEqual(['[account-pane] the account view could not load claude.ai (ERR_CONNECTION_REFUSED -102)'])
     closeAccountPane('sess-first2')
     FakeWebContentsViewLoad.next = original
+  })
+})
+
+// 2.1.3-beta.43 (lane WEBS43): a status read asks the key store nothing, so the
+// record of a claude.ai session's end is brought up while the door is open.
+describe('the saved end of a claude.ai session', () => {
+  it("follows the live one when the account's page closes; another assistant's page has no such record", () => {
+    followed.length = 0
+    const win = new FakeParentWindow()
+    openAccountPane(win as never, 'sess-end', 'profile-end1', BOUNDS)
+    openCodexAccountPane(win as never, 'sess-cdx', `acct-${'b'.repeat(32)}`, BOUNDS)
+    expect(followed).toEqual([])
+    closeAccountPane('sess-cdx')
+    expect(followed).toEqual([])
+    closeAccountPane('sess-end')
+    expect(followed).toEqual(['profile-end1'])
   })
 })
