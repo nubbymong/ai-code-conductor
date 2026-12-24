@@ -130,4 +130,10 @@ describe('ci.yml: the Update keeps sessions job only reads, installs what is pub
     expect(spec).toMatch(/test\.skip\(\s*REFUSED !== null/)
     expect(spec).not.toMatch(/electron\.launch\(/)
   })
+
+  it('the spec checks the old app is the version named, and that each approved command wrote its file', () => {
+    const spec = read(SPEC)
+    expect(spec).toMatch(/if \(oldVersion !== FROM\) fault\(/)
+    for (const file of ['uks-asked-1.txt', 'uks-asked-2.txt']) expect(spec, file).toMatch(new RegExp(`existsSync\\(path\\.join\\(projectOf\\(root, [A-Za-z_]+\\), '${file.replace('.', '\\.')}'\\)\\)`))
+  })
 })
