@@ -216,7 +216,7 @@ describe('a sign-in tab starts the Claude Code a Claude tab would start, so the 
       expect(line).toContain(LAUNCHER_PROGRAM_LOOKUP)
       expect(line).not.toMatch(/claude\.ps1/i)
     } else {
-      expect(line).toBe(`cd '${folder}' && 'claude'; exit`)
+      expect(line).toBe(`cd '${folder}' && eval "unset CCC_LEFT_OUT $CCC_LEFT_OUT" && 'claude'; exit`)
     }
   })
 
