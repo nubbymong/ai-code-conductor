@@ -283,9 +283,10 @@ const readRows = (): Promise<Rows> => page().evaluate(() => (window as never as 
 
 /** The app's own service rows, as it reads them once they have settled, with
  *  the session helper's row in this state: that row decides This computer's
- *  card. Answered for the panel's first read, and kept in every update main
- *  sends after it (main sends the rows again whenever a figure moves, so the
- *  other rows stay live); one is sent at once. */
+ *  card. They answer every read of the open page (it reads serviceHealth:get
+ *  once a second, so it gets these same rows each time), and the helper's row
+ *  keeps this state in every update main sends after it (main sends only when
+ *  something seen outside the page flips); one is sent at once. */
 async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
   await expect.poll(async () => (await readRows()).services.filter((r) => r.id !== 'helper' && (r.state === 'starting' || r.state === 'restarting')).map((r) => r.id), { timeout: 45_000 }).toEqual([])
   const snap = await readRows()
