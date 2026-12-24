@@ -250,7 +250,7 @@ export function codexHomeEnv(o: Pick<RemoteLaunchOptions, 'configDir' | 'cliConf
   // #862: the one rule for both packages; core gives Codex no other name, as it declares none.
   const dir = o.cliConfigDir ?? o.configDir
   // 2.1.3-beta.30 (lane L8 part 2): or a Windows machine's, a drive path.
-  if (!(o.configDir.startsWith('/') || /^[A-Za-z]:\\/.test(o.configDir)) || CONTROL_RE.test(o.configDir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
+  if (!(dir.startsWith('/') || /^[A-Za-z]:\\/.test(dir)) || CONTROL_RE.test(dir)) throw new Error('the account\'s folder on the host cannot be named to Codex safely')
   return { [CODEX_HOME_VAR]: dir }
 }
 
