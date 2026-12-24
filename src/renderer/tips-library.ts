@@ -1207,9 +1207,9 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Run OpenAI Codex sessions beside Claude',
-        title: 'Codex Sessions',
-        body: 'A saved config does not have to run Claude Code. Turn Codex on in **Settings, Accounts** and add a Codex account on the **Accounts** page, and the config editor lets a config pick the **Codex** tab instead of **Claude Code**, with the Codex account it runs under and that account\'s own sign-in.\n\nA Codex session opens as a tab and sits in the sidebar next to a Claude one, with the same notes and command buttons. **Tokenomics counts Codex too**, so the spend comparison is in one place rather than two, and the Transcripts page indexes Codex conversations as it does Claude\'s. The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too. On another machine, a Codex config runs through the session helper only (a preview), on a Linux or Windows machine you added (on a Mac it is taken but has not been tried), on its Codex account signed in on that machine (the Accounts page, the account\'s **Machines** row), or on that machine\'s own Codex sign-in for a config with no account.',
+        shortText: 'Run Codex sessions beside Claude Code',
+        title: 'Run Codex too',
+        body: 'Turn Codex on in **Settings, Accounts**, add a Codex account on the Accounts page, then pick Codex in a config. Codex sessions sit in the sidebar with the same notes and command buttons, and Tokenomics and Transcripts include them.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1261,12 +1261,12 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'More than one Codex account, and one for reviews',
-        title: 'Codex Accounts and the Reviewer',
-        body: 'You can add more than one Codex account on the **Accounts** page -- each one signs in inside its own folder, so sessions never mix identities.\n\n• **Default** -- what a new Codex session uses unless its config picks another\n• **Reviewer** -- what a Codex review uses. With none set, reviews use the default\n\nSet either from the menu on the account\'s line (**Make default**, **Make reviewer**).\n\nCodex accounts are always added here, in the app, each with its own sign-in.',
+        shortText: 'Choose the Codex account that reviews',
+        title: 'Pick the Codex account for reviews',
+        body: "Add more than one Codex account on the **Accounts** page, then use the menu in an account's details to make it the default or the reviewer. Reviews use the default when no reviewer is set.",
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- the menu on each account line',
+        focusHint: 'The Accounts page: the menu on each account line',
       },
     },
   },
@@ -1351,11 +1351,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Is that Codex account still signed in?',
-        title: 'Check Sign-in and Sign In Again',
-        body: 'Each Codex account\'s details on the **Accounts** page (click its card) offer:\n\n• **Check sign-in** asks Codex right now and shows the answer there, such as **Checked: signed in**\n• **Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account. An account that is still signed in signs in inside a new folder and moves there only once that sign-in works, with its earlier conversations carried over, so a sign-in that fails or is cancelled leaves it as it was, and one as another ChatGPT account becomes a new account to name, or is refused when it is already another account here (for an account set up before this version, see Known issues in the Feature Guide)\n\nA check also notices when an account is now signed in a different way than before (an API key where it had a ChatGPT sign-in, for example), or as another ChatGPT account: its sign-in reads **Needs attention** (point at it for why), and nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).\n\nFor the Codex sign-in already on this computer (chosen in 2.1.1-beta.2), run `codex login` in a terminal, then **Check sign-in**. **Sign in again** is not offered on it.',
+        title: 'Check a Codex sign-in',
+        body: 'Click a Codex account on the **Accounts** page and press Check sign-in to ask Codex now. If it has been signed in in another way, it reads Needs attention and nothing runs on it until you confirm it with Still my account.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- a Codex account\'s details',
+        focusHint: "The Accounts page: a Codex account's details",
       },
     },
   },
@@ -1370,12 +1370,12 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Sign a Codex account in to chatgpt.com, in the app',
-        title: 'chatgpt.com for a Codex Account',
-        body: 'A Codex account can be signed in to **chatgpt.com** inside the app, as a Claude account can be to claude.ai:\n\n\u2022 **Sign in**, in the Sign-in part of the account\'s details on the **Accounts** page, or **Sign in to chatgpt.com** in a Codex session\'s right-click menu, opens a sign-in window on that account\'s own browser storage\n\u2022 The window closes once the sign-in and your email are confirmed, and the line says who is signed in\n\u2022 The browser pane\'s start page in that account\'s Codex sessions offers **chatgpt.com**, and you can sign in there too\n\u2022 **Sign out** on that row clears it, and archiving the account clears it first. The account\'s own **Sign out of Codex** leaves it alone',
+        shortText: 'Sign a Codex account in to chatgpt.com',
+        title: 'chatgpt.com for a Codex account',
+        body: "Open a Codex account on the **Accounts** page and press Sign in under chatgpt.com, or use Sign in to chatgpt.com in a Codex session's right-click menu. Sign out on that row clears it and leaves the Codex sign-in alone.",
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- a Codex account\'s details',
+        focusHint: "The Accounts page: a Codex account's details",
       },
     },
   },
@@ -1391,12 +1391,12 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 50,
     variants: {
       primary: {
-        shortText: 'Name, colour and link an account in its details',
-        title: 'Name, Colour and Link an Account',
-        body: 'On the **Accounts** page, click an account\'s line, Claude or Codex, to open its details in the right bar. Change its **Name** and **Colour** there: the colour follows the account onto its chips everywhere, and each colour says its name when you point at it.\n\n**Group and links** opens its editor: its **Group**, and **Link another account**, which ties it to another of your accounts, Claude or Codex, so both show one name, colour and group; **Unlink** undoes it.\n\nThe details\' **Running** part lists the tabs on the account, and when it cannot be made inactive or archived because tabs use it, the details name each one with **Go to**.',
+        shortText: 'Name, colour and link your accounts',
+        title: 'Name and link your accounts',
+        body: 'Click an account on the **Accounts** page to change its name and colour in the right bar. Use Group and links there to give two accounts one name, colour and group.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- an account\'s details, in the right bar',
+        focusHint: "The Accounts page: an account's details, in the right bar",
       },
     },
   },
@@ -1410,10 +1410,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Move a Codex session to another Codex account',
-        title: 'Switch a Codex Session\'s Account',
-        body: 'With two or more Codex accounts, a running Codex session can move to another one and keep its conversation, as a Claude session can: click the **account pill** at the far left of its status line, or right-click the session and choose **Switch Account**.\n\nThe session restarts on that account, and the app copies the conversation into that account\'s folder and carries on in it. When the conversation cannot come along whole, its tab\'s toast says **Conversation not carried**; point at it for why, and for whether the session carries on from a copy already in that account or starts a new conversation. An account that is inactive, or signed in a different way or as another account, is greyed in the list.',
-        focusHint: 'A Codex session\'s status line -- the account pill at the far left',
+        shortText: 'Move a Codex session to another account',
+        title: "Switch a Codex session's account",
+        body: "Click the **account** on a Codex session's status line, or right-click it and choose Switch account, and it keeps its conversation. If the conversation cannot come along, the tab says Conversation not carried.",
+        focusHint: "A Codex session's status line, at the far left",
       },
     },
   },
@@ -1478,14 +1478,13 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'intermediate',
     priority: 68,
-    provider: 'claude',
     excludes: ['accounts.switch-session-account'],
     variants: {
       primary: {
-        shortText: 'Run more than one Claude account, session by session',
-        title: 'Multi-Account',
-        body: 'Each session runs as **one account**, and different sessions can run as different ones -- work on one, personal on another, a spare for when the first hits its weekly limit.\n\n**Right-click a session** and choose **Switch account**: its accounts open beside the menu; pick one to move the session to it. The footer strip shows every live account with its usage, one pill per person grouped by provider, so you can see which one has room before you choose.\n\nEach account keeps its own credentials, its own browser session and its own limits -- switching a session is not switching your whole app.\n\nA Codex session moves between your Codex accounts the same way, from the account pill on its status line or **Switch account** in its right-click menu, and keeps its conversation.\n\nAfter a restart, **Settings, Accounts, Resuming sessions** decides whether each session just comes back on its own account or asks first. After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.\n\nA saved config remembers the account it last ran on, here and on each machine you added, and starts on it again, after **Don\'t open** or a crash too.',
-        focusHint: 'Right-click a session in the sidebar -- Switch account opens the account list beside the menu',
+        shortText: 'Move a session to another account',
+        title: 'Use more than one account',
+        body: "Click the **account** at the left of a session's status line, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        focusHint: 'Right-click a session in the sidebar',
       },
     },
   },
@@ -1544,9 +1543,9 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['accounts.switch-session-account'],
     variants: {
       primary: {
-        shortText: 'Turn the account strip into traffic lights',
-        title: 'A Minimal Account Strip',
-        body: 'With several accounts live the footer strip gets busy. **Settings > Status Line > "Multi-account footer style"** turns the bars into dots: one for usage -- the worse of your time windows -- and one per model.\n\nGreen under 50%, amber from 50%, red from 90%: a dot turns amber where its bar turns yellow, and red where its bar turns red. The exact figures move into the tooltip.\n\nWhichever buckets you switched off above stay off here -- it is the same list, drawn smaller.',
+        shortText: 'Show account limits as small dots',
+        title: 'A smaller account strip',
+        body: 'Turn on **Minimal dots instead of bars** under Multi-account footer style in Settings, Status Line. A dot is green under 50%, amber from 50% and red from 90%.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
       },
@@ -1676,9 +1675,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 40,
     variants: {
       primary: {
-        shortText: 'The Accounts page reuses what your sessions already know',
+        shortText: 'What the Accounts page figures are',
         title: 'Account Usage, Without the Extra Calls',
-        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits of every account. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%; **Refresh** on it reads that one account now. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown under the page\'s contexts. Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%, and a red **5h** mark beside it when the 5-hour window is used up and the week is not; its details show each limit as a pie with the hours to its reset (the 5-hour one only while it is the blocker). The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits in its details, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. An account says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
+        body: 'The **Accounts** page asks Anthropic nothing when you open it: it shows what open sessions report, and a slow check reads idle accounts. Press Refresh on a card to read that account now. A figure marked ~ is an estimate, because that sign-in has lapsed.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1694,9 +1693,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 45,
     variants: {
       primary: {
-        shortText: 'Click an account\'s card for its details',
-        title: 'The Accounts Page',
-        body: 'The **Accounts** page shows each account as a card, grouped **In use**, **Available** and **Not usable now**, and in each group in the order of its week. A card has its sessions, one pie of its week with the share used beside it (a red **5h** mark only while the 5-hour window is used up and the week is not), the hours to its reset (**Resets 100 h**) and its sign-in.\n\n**Click a card** for its details in the right bar: its name and colour, the **Active** switch, **Group and links**, its usage, how it signs in, with **Sign in again**, its claude.ai or chatgpt.com sign-in, the **Machines** it is signed in on, the tabs **Running** on it, and **Throwaway**. **Right-click a card** (or press **Shift+F10** on it) for **Open details**, **Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**. **Escape** closes the bar.\n\nThe **...** menu in the details holds the rest: **Sign in again**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.\n\n**Settings, Accounts** keeps what is not about one account: the assistants\' switches, archived accounts and setups that did not finish.',
+        shortText: "Click an account's card for its details",
+        title: 'What an account card shows',
+        body: "Click a card on the **Accounts** page for its details, or right-click it to rename it or make it inactive. A card's pie shows how much of the week is used, and a red 5h mark means the 5-hour limit is used up.",
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1712,8 +1711,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Save a view of your accounts',
-        title: 'Saved Views of Your Accounts',
-        body: 'Above the list on the **Accounts** page, **Availability** shows the accounts in use and the ones available (turn on **Hide in use** to see only the free ones), and **All** shows every account. While you have accounts of both, the chips **Claude** and **Codex** list only that assistant\'s; press the pressed one again for both.\n\n**New view** keeps a list of your own: give it a name and rules, such as **Weekly left**, **Provider**, **Throwaway** or **Expires within**, then **Save view**. It sits beside Availability and All. Press a view that is showing again to change it, or to **Delete view**.',
+        title: 'Saved views of your accounts',
+        body: 'Press **New view** on the Accounts page, add rules such as Weekly left or Expires within, then press Save view. It sits beside Availability and All.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1729,8 +1728,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Mark an account that drops to the free plan',
-        title: 'Throwaway Accounts',
-        body: 'An account you only pay for until a day, a trial or a month you will not renew, can be marked **throwaway**: right-click its card on the **Accounts** page and choose **Mark as throwaway**, then enter **the date it drops to the free plan** in its details. The app cannot detect that day, so it asks you.\n\nFrom 7 days out its card counts the days left, such as **5d left**, and on the day it says **Free plan** and becomes inactive (never the primary or your last active account; a running session runs on); make it active again in its details and it stays active. A saved view with the **Throwaway** or **Expires within** rule lists them together.',
+        title: 'Mark an account you will not renew',
+        body: 'Right-click an account card, choose **Mark as throwaway** and enter the date it drops to the free plan in its details. The card counts the days left, and on that day the account turns inactive, unless it is your primary or your last active one.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1940,11 +1939,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Sign an account in on another machine',
-        title: 'Accounts on a Machine',
-        body: 'With a machine added on the **Machines** page, sign an account in there from the **Accounts** page: open the account, then choose **Sign in on** the machine in its **Machines** row\'s menu. A tab on the machine runs that assistant\'s own sign-in: Claude Code\'s, which you approve as you would here, or Codex\'s device sign-in, which shows a code to enter in your browser. It closes itself once the machine reads the account as signed in. The sign-in stays **on that machine**, in a folder of its own for the account that only your user there can read. Nothing is copied from this computer.\n\nThe **Machines** row counts the machines an account is signed in on. On the **Machines** page a machine\'s bar lists the accounts signed in there, with **Sign out**, and **Remove** signs them out first. A tab through the helper then starts on its config\'s account (a Codex config with no account, on the machine\'s own Codex sign-in). If that account is not signed in there, a notice offers to sign in on the machine, use another account, or cancel.',
+        title: 'Accounts on a machine',
+        body: "Open an account on the **Accounts** page, then choose Sign in on the machine in its Machines row's menu. The sign-in happens in a tab there and stays on that machine. A machine's bar on the Machines page lists the accounts signed in there, with Sign out.",
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
-        focusHint: 'The Accounts page -- an account\'s details, Machines',
+        focusHint: 'Accounts: a card, then Machines',
       },
     },
   },
@@ -1956,11 +1955,11 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 22,
     variants: {
       primary: {
-        shortText: 'Switch Account works on a helper tab too',
-        title: 'Switch Account on a Machine',
-        body: 'A Claude Code tab or a Codex session on a machine you added has **Switch Account**, as a local tab does: right-click the session in the sidebar. The list shows the accounts signed in **on that machine** (a Codex session lists its Codex accounts), and **Other accounts** adds the rest, each with **Sign in** there. Pick one and the conversation carries on under the new account, because every account\'s folder there shares its conversations.\n\nA Terminal only tab has no account to switch.',
+        shortText: 'Switch account works on a machine too',
+        title: 'Switch account on a machine',
+        body: 'Right-click a session on another machine and choose **Switch account** to pick an account signed in there. Other accounts lists the rest, each with Sign in there.',
         actionLabel: 'Got it',
-        focusHint: 'Right-click a Claude Code or Codex session on another machine -- Switch Account',
+        focusHint: 'Right-click a session on another machine',
       },
     },
   },
@@ -2013,8 +2012,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Sign-in links open in a private window',
-        title: 'Signing In Through a Private Window',
-        body: 'A sign-in link the app opens for you goes to a **private window** of your default browser, so the sign-in does not start from the account your browser is already signed in as: an incognito window in Chrome, Chromium or Brave, an InPrivate window in Edge, a private window in Firefox.\n\nTwo sign-ins open elsewhere. In a sign-in tab on another machine, a Claude account\'s own sign-in link opens in that account\'s own window in the app, when this computer holds the account and it does not sign in with SSO. A Codex browser sign-in on this computer opens your normal browser on Windows and macOS, because Codex opens it itself; the device sign-in\'s address, clicked in **Accounts**, opens in a private window.\n\nPrivate windows of one browser share one session while any of them is open, so **close the others first**. Where no private window can open, the link opens in your normal browser and the tab or dialog says **Normal window**; point at it for why.',
+        title: 'Signing in through a private window',
+        body: 'Most sign-in links the app opens go to a **private window** of your default browser, so it does not start from the account you are already signed in as. Close your other private windows first, because they share one sign-in. If none can open, it says Normal window.',
         focusHint: 'A sign-in tab, or a sign-in on the Accounts page',
       },
     },
@@ -2170,26 +2169,9 @@ export const TIPS_LIBRARY: Tip[] = [
     provider: 'claude',
     variants: {
       primary: {
-        shortText: 'Switch Account asks: carry the conversation, or start anew',
-        title: 'Carry a Conversation to Another Account',
-        body: 'Claude Code keeps each conversation with the account that started it. So **Switch Account** on a Claude Code tab with a conversation open asks first: **Carry conversation**, and Claude Code then asks whether to copy it to the other account (copying shares its history, including the files Claude read, with that account), or **New conversation**. **Cancel** changes nothing.\n\nWhile Claude Code\'s own question is on screen, a note in the tab says what each answer does. If Claude Code ends at it, the tab offers **Start a new conversation**, and **Switch back** when the account it came from can still be used.',
-      },
-    },
-  },
-
-  {
-    // 2.1.3-beta.33 (the surface sweep): Switch Account v3
-    // and the status line's account opening it (lane V1).
-    id: 'tip.switch-account-list',
-    category: 'sessions',
-    complexity: 'simple',
-    priority: 25,
-    variants: {
-      primary: {
-        shortText: 'Switch a session\'s account from its status line',
-        title: 'Switch Account, Least Used First',
-        body: 'Click the **account** at the far left of a session\'s status line, or right-click the session and choose **Switch account**, whose accounts open beside the menu. The accounts not in use come first, the least used of the week at the top, each with its share of the week and the hours until it resets.\n\n**Other accounts** shows every account, with **Sign in** where one is not signed in on that session\'s machine. The dialog that asks which account a session starts on lists the accounts the same way.',
-        focusHint: 'A session\'s status line -- the account at the far left',
+        shortText: 'Switch account: carry on, or start anew',
+        title: 'Take a conversation to another account',
+        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation. Carrying copies its history, including files Claude read, to that account. Cancel changes nothing.',
       },
     },
   },
@@ -2487,12 +2469,12 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Your Codex settings reach the accounts you add',
-        title: 'Your Own Codex Settings, in Every Account',
-        body: 'Your own **config.toml** and **AGENTS.md** (in your Codex folder) reach each Codex account you add, from its next start; on another machine, that machine\'s own. A value the account has of its own wins. Your tool connections and **notify** come along: a tool runs with that account, and a token written in your settings is copied with it. Hooks, profiles and whatever decides who signs in are left out.\n\nTo keep the tools out of one account, open it on the **Accounts** page and turn off **Use the tools from your own Codex settings**: they go from its next start, except a tool you changed there.',
+        shortText: 'Your Codex settings reach added accounts',
+        title: 'Your own Codex settings, in every account',
+        body: "Your own **config.toml** and AGENTS.md reach each Codex account you add, from its next start. Your tool connections come too, and a token written in your settings is copied with it. Turn off Use the tools from your own Codex settings in one account's details to drop them from its next start, except a tool you changed there.",
         actionLabel: 'Open Accounts',
         actionTarget: 'accounts',
-        focusHint: 'Accounts -- a Codex account\'s details',
+        focusHint: "Accounts: a Codex account's details",
       },
     },
   },

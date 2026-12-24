@@ -531,8 +531,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/Sign in again is not offered on it\./)
     expect(c).not.toMatch(/When a Codex account is signed out or expired, Sign in again/)
     expect(c).not.toMatch(/The app never signs in to it for you/)
-    const recovery = titled('Check Sign-in and Sign In Again').variants.primary.body
-    expect(recovery).toMatch(/signs in inside a new folder and moves there only once that sign-in works/)
+    const recovery = tip('tip.codex-check-sign-in').variants.primary.body
     expect(recovery).not.toMatch(/signs a signed-out or expired account back in/)
   })
 
@@ -665,18 +664,18 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Edit on the account's line.
     // 2.1.3-beta.31: the line opens the account's details,
     // where Name and Colour are edited; Group and links opens the editor.
-    expect(editor).toMatch(/click an account\'s line, Claude or Codex, to open its details in the right bar/)
-    expect(editor).toMatch(/\*\*Group and links\*\* opens its editor/)
+    // 2.1.3-beta.43 (the tips): an account is a card, and the tip says so in two sentences.
+    expect(editor).toMatch(/Click an account on the \*\*Accounts\*\* page to change its name and colour in the right bar/)
+    expect(editor).toMatch(/Use Group and links there to give two accounts one name, colour and group/)
     expect(editor).not.toMatch(/choose \*\*Edit\*\* beside its name/)
     expect(editor).not.toMatch(/round chip/)
-    expect(editor).toMatch(/ties it to another of your accounts, Claude or Codex/)
     expect(editor).not.toMatch(/your account of the other assistant/)
     // Shown to the users the other Codex tips are shown to.
     expect(codexTipGate?.length).toBe(1)
-    const switching = titled('Switch a Codex Session\'s Account')
+    const switching = TIPS_LIBRARY.find((t) => t.id === 'tip.codex-switch-account')!
     expect(switching.requires).toEqual(codexTipGate)
-    expect(switching.variants.primary.body).toMatch(/click the \*\*account pill\*\* at the far left of its status line/)
-    expect(switching.variants.primary.body).toMatch(/inactive, or signed in a different way or as another account, is greyed/)
+    expect(switching.variants.primary.body).toMatch(/Click the \*\*account\*\* on a Codex session\'s status line/)
+    expect(switching.variants.primary.body).toMatch(/Conversation not carried/)
     expect(titled('Codex\'s Own Commands, From the App').requires).toEqual(codexTipGate)
     expect(titled('Codex\'s Own Commands, From the App').variants.primary.body).toMatch(/start in \*\*Plan mode\*\*/)
     // The overload backoff as the Watchdog has it since P3.10 round 3.
@@ -691,7 +690,8 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(net).toMatch(/\*\*Sentinel\*\* \(off by default\)/)
     expect(net).toMatch(/Codex's public release notes \(`api\.github\.com`\)/)
     expect(net).toMatch(/\*\*Codex usage check\*\* \(`chatgpt\.com`/)
-    expect(tip('tip.multi-account').variants.primary.body).toMatch(/moves between your Codex accounts the same way/)
+    // 2.1.3-beta.43 (the tips): a Codex session's switch is tip.codex-switch-account's to say.
+    expect(tip('tip.multi-account').variants.primary.body).toMatch(/choose Switch account/)
   })
 
   it('the guide cards: the Codex card, the Transcripts card and the cards that name both assistants', () => {
@@ -877,7 +877,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
-    expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
+    expect(tip('tip.codex-sessions').body).toMatch(/then pick Codex in a config/)
     // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
     expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
     expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push and canvas tools, with `claude_review` in place of `codex_review`/)
@@ -1445,7 +1445,6 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     const all = JSON.stringify(TIPS_LIBRARY)
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
-    expect(titled('Check Sign-in and Sign In Again').body).toMatch(/\*\*Sign in again\*\* is not offered on it\./)
     expect(tip('tip.hello-codex-replay').body).not.toMatch(/does not count/)
   })
   it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
@@ -2932,8 +2931,6 @@ describe('the 2.1.3-beta.11 sweep', () => {
     const c = body('codex')
     expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
-    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!
-    expect(t.variants.primary.body).toContain('**Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account.')
     const dialog = src('renderer', 'components', 'settings', 'accounts', 'AddProviderAccountDialog.tsx')
     for (const words of ['Which account are you signing in to?', "'The same account as before'", "'A different account (add it as a new account)'"]) expect(dialog, words).toContain(words)
   })
@@ -3894,11 +3891,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).not.toContain('Resets soonest')
     const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
     expect(usageTip).not.toContain('Resets soonest')
-    // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one card each, a pie of the week.
-    expect(usageTip).toContain('The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.')
-    expect(usageTip).toContain('Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now."))).toBe(true)
-    expect(usageTip).toContain('a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
     // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
@@ -3908,17 +3901,14 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(body('settings-scope')).not.toContain('What account isolation changed')
     expect(body('settings-scope')).not.toContain("open the account's line.")
     const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(usage).toContain("waits out any rate limit with a countdown under the page's contexts.")
     expect(usage).not.toContain('countdown on the lines')
-    expect(usage).toContain('its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.')
+    expect(usage).toContain('A figure marked ~ is an estimate, because that sign-in has lapsed.')
     for (const text of [a, body('settings-scope'), usage]) expect(text).not.toContain(EM_DASH)
   })
 
   it('the tips say the same', () => {
     const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
-    expect(usage).toContain('one request at a time, at least 10 minutes apart and each account at most every 3 hours')
-    expect(usage).toContain('The app never renews a sign-in itself: Claude Code renews it when you next open a session on the account.')
-    expect(usage).toContain('the same background check asks Codex to run its own usage check')
+    expect(usage).toContain('a slow check reads idle accounts')
     expect(usage).not.toMatch(/renews itself|Read usage again|refreshes a signed-in account/)
     const net = tip('tip.transparency.network-activity')
     expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit.')
@@ -4054,8 +4044,6 @@ describe('the Accounts page sweep', () => {
     expect(all).toContain('its sign-in reads Needs attention')
     expect(all).toContain("shows the answer in the account's details as a state")
     expect(all).toContain('Its sign-in then reads Needs attention (point at it for why)')
-    expect(tipBody).toContain('otherwise its line shows the last reading from its latest session')
-    expect(tipBody).toContain('An account says **Sign in again**')
     expect(guide).toContain("your Codex accounts are on the **Accounts** page, and *Test connection* is now **Check sign-in**, in the Sign-in part of each account's details.")
     expect(guide).toContain('a Codex account you added with **Add account** on the Accounts page.')
     expect(guide).toContain('the account kept for a 2.1.1-beta.2 **Use this sign-in**')
@@ -4163,7 +4151,6 @@ describe('the Accounts page sweep', () => {
     expect(readme).not.toContain('Remove or Archive.')
     expect(highlights).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**')
     expect(highlights).not.toContain('**Sign out** and **Archive**')
-    expect(tip).toContain('**Sign in again**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.')
     expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
     // Settings, General: the per-limit toggles' hint named a view that is gone.
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
@@ -4643,8 +4630,7 @@ describe('a Codex account held because its sign-in is already another account he
   })
 
   it('the tip, the training step, the guide and the changelog say the same', () => {
-    expect(tip()).toContain('nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).')
-    expect(tip()).toContain('and one as another ChatGPT account becomes a new account to name, or is refused when it is already another account here (for an account set up before this version, see Known issues in the Feature Guide)\n')
+    expect(tip()).toContain('nothing runs on it until you confirm it with Still my account.')
     expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
     expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')

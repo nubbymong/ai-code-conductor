@@ -163,11 +163,11 @@ describe('the tips, the cards and the Feature Guide', () => {
 describe('the Machines and Accounts pages as merged, in the tips, the cards and the Feature Guide', () => {
   it('no tip signs an account in from a machine\'s card, and no hint points at a card for what is in its bar', () => {
     expect(tips).not.toMatch(/on its card, press \*\*Sign in\*\*/)
-    const signIn = TIPS_LIBRARY.filter((t) => flat(JSON.stringify(t.variants)).includes('choose **Sign in on** the machine in its **Machines** row\'s menu'))
+    const signIn = TIPS_LIBRARY.filter((t) => flat(JSON.stringify(t.variants)).includes('choose Sign in on the machine in its Machines row\'s menu'))
     expect(signIn.length).toBeGreaterThanOrEqual(1)
     const hints = TIPS_LIBRARY.flatMap((t) => Object.values(t.variants).map((v) => v?.focusHint ?? ''))
     for (const h of hints) expect(h).not.toMatch(/machine's card, (Check|Accounts)/)
-    expect(hints).toContain('The Accounts page -- an account\'s details, Machines')
+    expect(hints).toContain('Accounts: a card, then Machines')
   })
 
   it('a Running row is said as the bar draws it: its name, a dot, its account or its connection', () => {

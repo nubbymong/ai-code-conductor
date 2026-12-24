@@ -54,7 +54,7 @@ const CEILINGS = {
   guideCards: 25,
   tourSteps: 7,
   knowledgeSections: 19,
-  tips: 134,
+  tips: 133,
 } satisfies Record<ListName, number>
 
 /** Action names longer than three words that exist today, each with its element: a counted list that only shrinks. */

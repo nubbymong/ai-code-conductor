@@ -179,21 +179,16 @@ describe('the tray icon on Windows', () => {
 describe('a sign-in link in a private window', () => {
   it('has a tip that says to close the browser\'s other private windows, and the Normal window word', () => {
     const body = tip('tip.sign-in-private-window')!.variants.primary.body
-    expect(body).toContain('goes to a **private window** of your default browser')
-    expect(body).toContain('**close the others first**')
+    expect(body).toContain('go to a **private window** of your default browser')
+    expect(body).toContain('Close your other private windows first')
     expect(source('src/renderer/components/accounts/words.ts')).toContain('export const NORMAL_WINDOW_WORD = \'Normal window\'')
-    expect(body).toContain('**Normal window**')
+    expect(body).toContain('Normal window')
   })
 
-  it('says, in the tip, the two sign-ins that open elsewhere', () => {
-    // src/main/account-web/sign-in-link.ts: a Claude account's own address
-    // from a sign-in tab on another machine takes that account's window in
-    // the app, unless SSO or an account this computer does not hold; and the
-    // Feature Guide's known issue for the browser sign-in the CLI opens itself.
+  it('says, in the tip, that not every sign-in link opens there', () => {
+    // src/main/account-web/sign-in-link.ts: two sign-ins open elsewhere; the Feature Guide names them, the tip says "Most".
     const body = tip('tip.sign-in-private-window')!.variants.primary.body
-    expect(body).toContain('In a sign-in tab on another machine, a Claude account\'s own sign-in link opens in that account\'s own window in the app, when this computer holds the account and it does not sign in with SSO.')
-    expect(body).toContain('browser sign-in on this computer opens your normal browser on Windows and macOS, because')
-    expect(body).toContain('the device sign-in\'s address, clicked in **Accounts**, opens in a private window.')
+    expect(body).toContain('Most sign-in links the app opens go to a **private window**')
   })
 
   it('is in the README\'s Account isolation row, with the account window exception', () => {
@@ -250,7 +245,7 @@ describe('the lines brought up to date', () => {
   it('a throwaway account becomes inactive on its day, with the exceptions: the tip', () => {
     // src/main/throwaway-expiry.ts: never the primary or the last active
     // account of its store, and a running session is left alone.
-    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on the day it says **Free plan** and becomes inactive (never the primary or your last active account; a running session runs on); make it active again in its details and it stays active.')
+    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on that day the account turns inactive, unless it is your primary or your last active one.')
   })
 
   it('the freeze the app never comes back from and Compact view: the README', () => {

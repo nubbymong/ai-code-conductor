@@ -29,7 +29,7 @@ const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer
 
 const CLAUDE_ONLY = [
   'tip.effort-level', 'tip.ssh-account-tools', 'tip.artifacts-button',
-  'tip.transparency.statusline-injection', 'tip.dynamic-workflows', 'tip.multi-account',
+  'tip.transparency.statusline-injection', 'tip.dynamic-workflows',
   // 2.1.1-beta.3: Claude Code found through the PowerShell profile.
   'tip.claude-powershell-profile',
   // Since 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine,
