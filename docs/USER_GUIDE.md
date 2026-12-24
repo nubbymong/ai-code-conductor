@@ -85,9 +85,9 @@ instance of it. You can run many sessions from the same config.
   `/resume` while the first tab's Claude Code has ended on it, the tab you
   opened it in keeps it and the first tab comes back on the resume list. A tab
   that would resume a conversation another tab's Claude Code is still running
-  on starts a new conversation instead. CCC sees a `/resume` only while
-  indexing is on, which is the default; with it off, a saved tab list
-  that already holds two tabs on one conversation is still put right at the
+  on starts a new conversation instead. CCC sees a `/resume` through the
+  HTTP Hooks Gateway or its own status line, with indexing on or off; a saved
+  tab list that already holds two tabs on one conversation is put right at the
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
@@ -1490,7 +1490,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   sandbox. Do not run CCC as administrator. The Feature Guide's known issues
   say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
-  snapshot and review: the Agent Canvas render and its other tools, Vision, the
+  snapshot, review and inbox: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser and the Claude review.
   Auto starts Codex with no prompts, so it cannot ask before them. Use
   *Standard*, where Codex asks before each one, or *Unrestricted*.
@@ -1887,8 +1887,3 @@ until the system clears it.
   `%LOCALAPPDATA%\Claude Command Center`) — the installer reads the existing
   path from the registry and never moves your data. A dev build uses a `dev`
   sub-folder under whichever data root applies.
-- **Configs, accounts and sessions look missing after a start (Windows):** if
-  the full path of the data or resources folder holds a character other than a
-  plain English letter, a digit or ordinary punctuation (an accented letter in
-  your Windows user name, for example), CCC does not find that folder. The
-  workaround is under *Known issues and workarounds* in the Feature Guide.

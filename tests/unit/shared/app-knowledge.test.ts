@@ -804,18 +804,18 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
 describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
   it('says Codex on Auto cannot ask before the canvas render, the Vision tools or the in-app browser, and names Standard or Unrestricted', () => {
     const k = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
-    expect(k).toMatch(/On the Auto preset, Codex cannot use the app's built-in tools other than the canvas snapshot and review: the Agent Canvas render, [^.]*the Vision tools, the push to the in-app browser/)
+    expect(k).toMatch(/On the Auto preset, Codex cannot use the app's built-in tools other than the canvas snapshot, the canvas review and the canvas inbox \(canvas_inbox\): the Agent Canvas render, [^.]*the Vision tools, the push to the in-app browser/)
     expect(k).toMatch(/Auto starts Codex with no prompts at all, so it cannot ask before these tools and refuses each call instead/)
-    expect(k).toMatch(/The canvas snapshot and review tools still run on Auto/)
+    expect(k).toMatch(/The canvas snapshot, review and inbox tools still run on Auto, because the app lets those three run without asking/)
     expect(k).toMatch(/The workaround: use the Standard preset, where Codex asks before each of these tools, or Unrestricted, where they run without asking/)
   })
 
   // [host] PR 4 review (RVMFIX-1): every tool a Codex connection may be
-  // offered is refused on Auto but the two the app lets run on every preset
-  // (canvas_snapshot and canvas_review: CODEX_PREALLOWED_TOOLS, pinned in
-  // spawn-canvas.test.ts), so the line names each of the others. A tool added
+  // offered is refused on Auto but the three the app lets run on every preset
+  // (canvas_snapshot, canvas_review and canvas_inbox: CODEX_PREALLOWED_TOOLS,
+  // pinned in spawn-canvas.test.ts), so the line names each of the others. A tool added
   // to the Codex list without a phrase here fails.
-  it('the Auto line names every tool offered to Codex that Auto refuses: all but the canvas snapshot and review', () => {
+  it('the Auto line names every tool offered to Codex that Auto refuses: all but the canvas snapshot, review and inbox', () => {
     const k = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
     const line = /On the Auto preset, Codex cannot use [^.]*\./.exec(k)?.[0] ?? ''
     const named: Record<string, RegExp> = {
@@ -832,7 +832,8 @@ describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
     const refused = offered.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
     expect(refused.length).toBeGreaterThan(20)
     for (const tool of refused) expect(line, tool).toMatch(named[tool] ?? (tool.startsWith('vision_') ? /the Vision tools/ : /a phrase for this tool/))
-    expect(line).toMatch(/other than the canvas snapshot and review/)
+    expect(line).toMatch(/other than the canvas snapshot, the canvas review and the canvas inbox \(canvas_inbox\)/)
+    for (const tool of CODEX_PREALLOWED_TOOLS) expect(['canvas_snapshot', 'canvas_review', 'canvas_inbox']).toContain(tool)
   })
 })
 
@@ -1225,8 +1226,6 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
       /With Claude Code on Windows installed as claude\.cmd \(npm's launcher\) or claude\.bat, a session that opens the resume list cannot pass an option that holds a % sign or a control character/,
       /holds a % sign or a control character: it starts nothing, and names the option where it can\. Workaround: remove the % sign, or install the native Claude Code\./,
       /other variables set only in that shell's own configuration are not passed on\. Workaround: set them in \.zshenv \(macOS\) or \.bashrc \(Linux\) in your home folder as well\./,
-      /a folder added to PATH only in interactive fish shells, such as nvm\.fish's default node version, is not seen, and a Claude Code installed with npm under that node reads as not found\./,
-      /Workaround: add the line nvm use --silent \$nvm_default_version to your config\.fish outside any is-interactive block\./,
       /also add Claude Code's folder to PATH in \.zprofile \(macOS\) or \.profile \(Linux; \.bash_profile if you have one\) in your home folder; until then the app may report Claude Code as not found/,
       /add the folder that holds it \(for Claude Code, the folder with claude\.exe, claude\.cmd or claude\.bat\) to your PATH as a full path, then restart the app\./,
       /only when you name it with \.\\ in front \(\.\\build\.cmd rather than build\.cmd\)\. Terminal tabs you open are unchanged\./,
@@ -1331,8 +1330,9 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
 
   it('Known issues carries the live workarounds this ships with', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/On a Mac or Linux, an npm install command can say Node\.js was not found when Node\.js is set up only in your interactive shell file/)
-    expect(k).toMatch(/Workaround: press Copy and run the command in a terminal, or use the installer listed first, which does not need Node\.js\./)
+    // 2.1.3-beta.43: a shell file's Node.js is found; a function or an alias on no PATH still is not.
+    expect(k).toMatch(/When your shell file has Node\.js, Claude Code or Codex only as a function \(a lazy nvm loader\) or an alias, it is still not found on a Mac or Linux\. Workaround: load nvm fully, or put the program's folder on your PATH\./)
+    expect(k).not.toMatch(/an npm install command can say Node\.js was not found|opens without the resume list when Node\.js is set up only in your interactive shell file|nvm use --silent/)
     expect(k).toMatch(/On a Mac or Linux, pressing Ctrl\+C in an install tab can leave that tab at a shell prompt, so the app does not check again by itself\. Workaround: press Check again, or type exit in the tab\./)
   })
 
@@ -1396,11 +1396,14 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
 
   it('these known issues ship with their workarounds', () => {
     const k = body('known-issues')
-    expect(k).toMatch(/With indexing turned off, a restored tab can come back to the resume picker instead of its own conversation\. Pick the conversation there, or run \/resume in the tab\./)
+    // 2.1.3-beta.43: indexing no longer decides it; the Hooks Gateway and the status line do.
+    expect(k).toMatch(/With the HTTP Hooks Gateway switched off, a Claude Code tab that moved to another conversation with \/clear or \/resume, and was closed before its status line reported the move, can come back on the conversation it was on before\./)
+    expect(k).toMatch(/a tab opens on the resume list instead of its conversation\. Pick the conversation with \/resume\./)
+    expect(k).not.toMatch(/With indexing turned off, a restored tab|This needs Indexing on/)
     // 2.1.3-beta.39: a partner through the session helper is waited for by its start, never by its prompt, so the banner with a box is no issue.
     expect(k).not.toMatch(/partner command buttons type nothing/)
-    expect(k).toMatch(/After a crash, the app's Something went wrong page has no minimize, maximize or close buttons on Windows and Linux/)
-    expect(k).toMatch(/Press Try to recover to go back to the app, or close the window with Alt\+F4 or from the taskbar\./)
+    // 2.1.3-beta.43: the crash page has its window buttons (crash-page-close.test.tsx).
+    expect(k).not.toMatch(/Something went wrong page has no minimize/)
   })
 
   it('the other beta.3 known issues carry their workarounds', () => {
@@ -1929,7 +1932,7 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
 
   it('the scripts folder known issues and the reviewer menu read as the app behaves', () => {
     for (const exact of [
-      'Status line, resume list or Codex hooks missing when the resources folder is on a FAT drive or a network share that cannot keep file permissions. At each start the app makes the scripts folder inside your resources folder private to your account, and it runs session scripts only from there. A FAT or exFAT drive cannot keep those permissions, and some network shares cannot either. Then the app does not use its status line, the resume list or the Codex hooks, and sessions start without them. The app log has a line starting "[scripts] the scripts folder in the resources folder could not be made this user\'s alone". If the reason in that line is a time limit rather than the drive, restart the app first: the check runs again at each start. Workaround: choose a resources folder on a local drive that keeps file permissions (NTFS on Windows), for example one inside your user folder, then restart the app. On Windows, if the name of your user folder holds a character other than a plain English letter, a digit or ordinary punctuation, choose a folder outside it instead (see the entry above about such folder paths).',
+      'Status line, resume list or Codex hooks missing when the resources folder is on a FAT drive or a network share that cannot keep file permissions. At each start the app makes the scripts folder inside your resources folder private to your account, and it runs session scripts only from there. A FAT or exFAT drive cannot keep those permissions, and some network shares cannot either. Then the app does not use its status line, the resume list or the Codex hooks, and sessions start without them. The app log has a line starting "[scripts] the scripts folder in the resources folder could not be made this user\'s alone". If the reason in that line is a time limit rather than the drive, restart the app first: the check runs again at each start. Workaround: choose a resources folder on a local drive that keeps file permissions (NTFS on Windows), for example one inside your user folder, then restart the app.',
       'A tab restored at start opened without the status line or the resume list. At each start the app checks its scripts folder before sessions use it, and a session that starts meanwhile waits up to 5 seconds for that check. On a slow or busy computer the check can take longer. A tab restored at start then runs that session without the app\'s status line, the resume list or the Codex hooks, and the app log has a line saying the scripts folder is still being checked. Workaround: restart the tab once the app has finished starting. If restarting the tab does not bring them back, restart the app.',
       "A resources folder chosen in the app's first-run setup gets its scripts folder checked, and the app's session scripts put in it, only at the app's next start. Until then, new sessions start without the app's status line, the resume list and the Codex hooks. Workaround: once setup is done, quit the app and start it again.",
     ]) expect(entries, exact.slice(0, 60)).toContain(exact)
@@ -2029,111 +2032,6 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
     const card = JSON.stringify(trainingSteps.find((st) => st.id === 'combined-mode')!)
     expect(card).toContain("Opens in the working directory locally; on an SSH session it runs on the host, in the config's folder there")
     expect(card).not.toContain('if you have not typed in it first')
-  })
-})
-
-// VM row 4.10 (2.1.1-beta.3 qualification): on Windows, a data or resources
-// folder whose full path holds a character outside plain English letters,
-// digits and ordinary punctuation is not found at start, and the app starts
-// without what it holds. Until the fix ships, the known issue says who is hit
-// (the default folders too, under a user folder with such a name), what they
-// see, and the way out, in the words the app and the installer show. The
-// entry is pinned whole, so any change to it is made here on purpose too.
-describe('known issue: a Windows data or resources folder path outside plain English letters (VM row 4.10)', () => {
-  const root = path.resolve(__dirname, '..', '..', '..')
-  const read = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8')
-  const k = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
-  const ENTRY = "On Windows, the app does not find its data or resources folder when the full path of that folder holds a character other than a plain English letter, a digit or ordinary punctuation, such as an accented letter (an e with an acute accent, for example), a curly apostrophe, or Chinese or Japanese characters. That includes the default folders, which the installer puts inside your Windows user folder, when the name of that folder (usually your Windows user name) holds such a character. macOS and Linux are not affected. It happens at every start. The app does not ask for its folders again, but your saved configs, accounts and sessions can look missing: the app either says Your configuration could not be loaded or starts as if it were new, and it can show the Claude CLI Setup screen and the onboarding pages that follow setup on a new install. Everything in the folder you chose is still there, and setting the app up again while it starts this way does not bring it back. Workaround: note the version that Settings, About shows, then close the app and make a new folder whose full path holds only plain English letters, digits, spaces, dots, hyphens and underscores, on this computer's own disk (not a USB drive, a FAT or exFAT drive or a network share). If the name of your Windows user folder holds none of those other characters, a folder inside it will do; if it holds one, make the new folder outside it, for example a folder named AICC-data at the top of your C: drive. Move what is inside the affected folder into the new one (with the default folders, what is inside the data folder, which holds the resources folder); the app does not move anything for you. Then download the installer for that version, or a newer one, from the Releases page on GitHub (the release marked Latest there can be older than yours), run it, and on its Data folder and Resources folder pages choose the folders in their new place. This is being fixed in a later release."
-  // The paragraph as Known issues and workarounds holds it, found by its
-  // opening words, so the cases after the first read the text the app ships
-  // and not ENTRY: they still hold if the exact match is ever loosened.
-  const para = () => {
-    const p = k().split('\n').find((x) => x.startsWith('On Windows, the app does not find its data or resources folder '))
-    expect(p, 'the entry is in Known issues and workarounds').toBeDefined()
-    return p!
-  }
-  // The body of one NSIS Function, up to its FunctionEnd.
-  const nsisFunction = (nsh: string, name: string) => {
-    const from = nsh.indexOf(`\nFunction ${name}\n`)
-    expect(from, `Function ${name} is in the installer script`).toBeGreaterThan(-1)
-    return nsh.slice(from, nsh.indexOf('\nFunctionEnd', from))
-  }
-
-  it('is one known-issues paragraph, read exactly as written, in plain ASCII, right after the entry for a folder setup cannot save', () => {
-    const paras = k().split('\n')
-    const at = paras.indexOf(ENTRY)
-    expect(at, 'the entry is in Known issues and workarounds').toBeGreaterThan(-1)
-    expect(paras[at - 1]).toBe('')
-    expect(paras[at - 2]).toMatch(/^Setup can say a folder could not be saved\./)
-    expect(ENTRY).toMatch(/^[\x20-\x7E]+$/)
-  })
-
-  it('names the notice, the setup screen, the version to download and the installer pages by the words the app and the installer show', () => {
-    const p = para()
-    expect(p).toContain('the app either says Your configuration could not be loaded or starts as if it were new')
-    expect(read('src', 'renderer', 'components', 'ConfigLoadFailedNotice.tsx')).toContain('>Your configuration could not be loaded<')
-    expect(p).toContain('it can show the Claude CLI Setup screen')
-    expect(read('src', 'renderer', 'components', 'SetupDialog.tsx')).toContain('title="Claude CLI Setup"')
-    const settings = read('src', 'renderer', 'components', 'SettingsPage.tsx')
-    expect(settings).toContain("{ id: 'about', label: 'About' }")
-    expect(settings).toContain('<span className="text-sm text-text">Version</span>')
-    const nsh = read('build', 'installer.nsh').replace(/\r\n/g, '\n')
-    expect(nsh).toContain('MUI_HEADER_TEXT "Data folder"')
-    expect(nsh).toContain('MUI_HEADER_TEXT "Resources folder"')
-    // Both pages show on every run of the installer by hand, an install over
-    // the same version included. Each skips itself only for an update the app
-    // started (--ccc-update, recorded by preInit as $cccIsUpdated) whose folder
-    // is already recorded: its one Abort sits under that answer, ahead of
-    // anything the page draws, and nothing a person starts Setup with reaches it.
-    expect(nsh).toContain('\nPage custom DataDirPage DataDirPageLeave\n')
-    expect(nsh).toContain('\nPage custom ResourcesDirPage ResourcesDirPageLeave\n')
-    for (const page of ['DataDirPage', 'ResourcesDirPage']) {
-      const body = nsisFunction(nsh, page)
-      expect(body.match(/\bAbort\b/g), page).toHaveLength(1)
-      expect(body, page).toMatch(/\$\{If\} \$cccIsUpdated == 1\n[^\n]*ReadUserPath[^\n]*\n[^\n]*\$\{If\} \$1 != ""\n\s*Abort\n/)
-      expect(body.indexOf('Abort'), page).toBeLessThan(body.indexOf('nsDialogs::Create'))
-    }
-    // The installer's fresh-install defaults sit in the user's own local app
-    // data folder, which is why the default folders are named as affected.
-    expect(nsh).toContain('StrCpy $1 "$LOCALAPPDATA\\AI Code Conductor"')
-    expect(nsh).toContain('StrCpy $1 "$LOCALAPPDATA\\AI Code Conductor\\resources"')
-  })
-
-  // What a start into an empty folder can show: the setup screen for Claude
-  // Code, then the onboarding pages (the guide's own name for them). Not the
-  // setup's first page (its folder step, which does not come back), and not
-  // the Welcome tour, which opens only when asked for.
-  it('says the onboarding pages can show, by the name the guide gives them, and not a welcome page or the Welcome tour', () => {
-    const p = para()
-    expect(p).toContain('it can show the Claude CLI Setup screen and the onboarding pages that follow setup on a new install')
-    expect(p).not.toMatch(/welcome (page|tour)/i)
-    expect(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'troubleshooting')!.body).toContain('(the onboarding pages, ')
-  })
-
-  // The workaround closes the app, so the version is read from it first.
-  it('has the version read in Settings, About before the app is closed, and the installer downloaded for that version', () => {
-    const p = para()
-    const w = p.slice(p.indexOf('Workaround: '))
-    expect(w).toMatch(/^Workaround: note the version that Settings, About shows, then close the app and make a new folder /)
-    expect(w).toContain('Then download the installer for that version, or a newer one, from the Releases page on GitHub')
-    expect(w.match(/Settings, About/g)).toHaveLength(1)
-  })
-
-  // Who is hit is decided by the name of the user FOLDER, and the workaround
-  // decides where the new folder goes by that same name: a Windows user
-  // renamed later keeps the old folder name, and with a Microsoft sign-in the
-  // folder is named from the email address, so the two names can differ.
-  it('decides where the new folder goes by the name of the Windows user folder, the same name that sets the issue off', () => {
-    const p = para()
-    expect(p).toContain('when the name of that folder (usually your Windows user name) holds such a character')
-    expect(p).toContain('If the name of your Windows user folder holds none of those other characters, a folder inside it will do; if it holds one, make the new folder outside it, ')
-    expect(p).not.toMatch(/If your Windows user name holds/)
-  })
-
-  it("puts the new folder on this computer's own disk, as the entries for the scripts folder and the sign-in folders need", () => {
-    expect(para()).toContain("on this computer's own disk (not a USB drive, a FAT or exFAT drive or a network share)")
-    expect(k()).toContain('A FAT or exFAT drive cannot keep those permissions, and some network shares cannot either.')
-    expect(k()).toContain('A resources folder on a network share that cannot be made owner-only is refused the same way.')
   })
 })
 
@@ -2260,17 +2158,6 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(paraStarting('This release is tested with Codex up to version')).toContain('Workaround, if anything misbehaves with it: install Codex')
   })
 
-  it('the FAT or share entry does not send a user whose user folder name is affected into that folder', () => {
-    const k = knownIssues()
-    const fat = k.indexOf('Status line, resume list or Codex hooks missing when the resources folder is on a FAT drive')
-    const nonAscii = k.indexOf('On Windows, the app does not find its data or resources folder when the full path of that folder holds')
-    expect(fat).toBeGreaterThan(-1)
-    expect(nonAscii).toBeGreaterThan(-1)
-    // "the entry above" in the FAT or share entry points at the non-ASCII one.
-    expect(nonAscii).toBeLessThan(fat)
-    expect(paraStarting('Status line, resume list or Codex hooks missing when the resources folder is on a FAT drive')).toContain('choose a folder outside it instead (see the entry above about such folder paths)')
-  })
-
   it('every line that names the macOS 13 floor says what a Mac on macOS 12 does', () => {
     const texts = [stable().highlights ?? '', ...rows()].filter((t) => /macOS 13/.test(t))
     expect(texts.length).toBeGreaterThanOrEqual(3)
@@ -2288,7 +2175,6 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const row = rows().find((d) => d.startsWith('Known issue: on Windows, the app does not find its data or resources folder'))
     expect(row).toBeDefined()
     expect(row).toContain(`a new folder ${disk} whose full path holds only plain English letters`)
-    expect(paraStarting('On Windows, the app does not find its data or resources folder')).toContain(disk)
   })
 
   it('the 2.1.0 Codex line says to turn Codex on before Add Codex account, which only shows while Codex is on', () => {
@@ -5365,5 +5251,22 @@ describe('the startup warning of Codex 0.179.0 about the effort and the permissi
     expect(sentinel).not.toContain('there is nothing to do')
     expect(sentinel).toContain('raises no warning, and a warning already listed closes at the next start')
     expect(sentinel).not.toContain('raises no finding, and one already listed closes')
+  })
+})
+
+// 2.1.3-beta.43 (FLT43 PR 7): the known issues follow the lane's mends.
+describe('2.1.3-beta.43: known issues after the fault fixes', () => {
+  const k = () => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
+
+  it('no longer tells anyone to move a folder whose path holds accents: it is found', () => {
+    expect(k()).not.toContain('the app does not find its data or resources folder')
+    expect(k()).not.toContain('see the entry above about such folder paths')
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8')
+    expect(guide).not.toContain('look missing after a start (Windows)')
+  })
+
+  it('says what to do when a Codex sign-in cannot save its file', () => {
+    expect(k()).toContain("If a Codex sign-in ends with credentials could not be saved locally, Codex's sign-in file is read-only or another program has it open.")
+    expect(k()).toContain('choose Sign out on that account, then sign in again.')
   })
 })
