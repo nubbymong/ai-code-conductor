@@ -297,4 +297,27 @@ describe('one read of an account\'s identity file for each change', () => {
     await going
     expect(emails(['s0'])).toEqual(['two@x.test'])
   })
+
+  it('a session closed while the same poll is on another one is not looked at and gets no account back', async () => {
+    write('p1', 'one@x.test', 1_000_000)
+    write('p2', 'two@x.test', 1_000_000)
+    run('s0', 'p1')
+    run('s1', 'p2')
+    await poll()
+    forget()   // the first poll's reads are not the one waited for below
+    write('p1', 'late@x.test', 2_000_000)
+    write('p2', 'gone@x.test', 2_000_000)
+    let release!: () => void
+    seen.hold = new Promise<void>((r) => { release = r })
+    const going = poll()
+    for (let i = 0; i < 2000 && !seen.async.includes(fileOf('p1')); i++) await new Promise((r) => setTimeout(r, 1))
+    expect(seen.async, 'the poll is inside its first read').toEqual([fileOf('p1')])
+    identity.stopWatchingAccountIdentity('s1')
+    identity.clearClaudeAccount('s1')   // the tab is closed: its account is let go of
+    seen.hold = null
+    release()
+    await going
+    expect(emails(['s0', 's1'])).toEqual(['late@x.test', null])
+    expect(seen.async).toEqual([fileOf('p1')])
+  })
 })
