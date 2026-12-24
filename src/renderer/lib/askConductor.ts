@@ -8,6 +8,7 @@ import { ASK_CLAUDE_OFF, askConductorProviderNow, askProviderIsOn, askTabProvide
 import { ASK_HELP_FOLDER_FAILED, type AskConductorProvider } from '../../shared/ask-conductor-provider'
 import { TOAST_WORDS } from './tab-toast-words'
 import type { AskConductorNotice, CodexOptions, SubmitNotDeliveredReason } from '../../shared/types'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 /**
  * Ask Conductor — the in-app help session.
@@ -81,9 +82,10 @@ export function normaliseQuestion(raw: string | undefined): string | undefined {
   return one.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_QUESTION - 1 : MAX_QUESTION)
 }
 
-/** The live Ask session, if one is open. */
-export function findAskSession(sessions: Session[]): Session | undefined {
-  return sessions.find((s) => s.kind === 'ask')
+/** The Ask session, if one is open: the one find the launch, the hand-over and the sidebar all use. One of an assistant this version does not
+ *  have is left as it is and is not it (2.1.3-beta.43). */
+export function findAskSession(sessions: readonly Session[]): Session | undefined {
+  return sessions.find((s) => s.kind === 'ask' && unavailableAssistantOf(s) === undefined)
 }
 
 /**
@@ -102,7 +104,8 @@ export function findAskSession(sessions: Session[]): Session | undefined {
 // argument the predicate narrows the false branch to `never`, which is exactly
 // the branch the revive lives in.
 export function askSessionIsLive(session: Session | undefined): boolean {
-  return !!session && !session.ptyExited
+  // One whose start was refused never had a process.
+  return !!session && !session.ptyExited && !session.neverStarted
 }
 
 /**

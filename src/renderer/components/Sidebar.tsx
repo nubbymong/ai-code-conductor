@@ -72,6 +72,7 @@ import { ItemMenu, type MenuAt } from './ui/ItemMenu'
 import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { findAskSession } from '../lib/askConductor'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -143,7 +144,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // loose): missing any one of them would show it twice or lose it. Everything
   // downstream — the "Active Sessions" count, the arrow-key list, the
   // empty-state — reads `sessions` and so agrees with what is rendered.
-  const askSession = allSessions.find((s) => s.kind === 'ask')
+  const askSession = findAskSession(allSessions)
   const sessions = allSessions.filter((s) => s.kind !== 'ask')
   const { configs, groups, sections, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, addSection, renameSection, removeSection, toggleSectionCollapsed, moveGroupToSection, moveConfigToSection, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
   const appMeta = useAppMetaStore((s) => s.meta)
