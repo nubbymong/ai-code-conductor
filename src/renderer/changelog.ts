@@ -47,6 +47,7 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-23',
     highlights: 'The window gives back the memory a terminal took while it was wider.',
     changes: [
+      { type: 'fix', description: 'After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app\'s key, the bar of that machine on the Machines page now names the setting to look at there and where it is, as a tab that did not start already did.' },
       { type: 'fix', description: 'A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.' },
       { type: 'fix', description: 'A tab you are not looking at now takes the window\'s new width by itself, a second after the width stops changing. Before, it kept the old width, and the memory its wider lines held, until you clicked it, and was then resized and drawn again. After you widen or narrow the window, showing a tab no longer changes its width. A terminal takes a new width once the output made for the old one is in.' },
       { type: 'fix', description: 'When you leave a tab, or close the earlier lines, the app now gives back the graphics memory that terminal was using straight away. Before, the graphics process could keep it until the window next tidied its memory, so switching between tabs could leave several terminals\' worth held. A tab you go back to draws as before.' },
