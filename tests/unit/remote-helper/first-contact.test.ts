@@ -31,8 +31,8 @@ const LINE = `${scriptText('probe')}\n`
 interface Exec { args: string[]; env: Record<string, string> | undefined; input: Buffer[]; ended: boolean }
 /** An ssh that starts nothing: it keeps each exec's arguments, environment and
  *  the bytes written on its input, and ends with `code` and `stderr` once the
- *  input is closed. */
-function capture(code = 0, stderr = '') {
+ *  input is closed; `onWrite`, at its first bytes (a long exec keeps the input open). */
+function capture(code = 0, stderr = '', onWrite = false) {
   const execs: Exec[] = []
   const runner = {
     sshPath: () => 'ssh',
@@ -42,7 +42,7 @@ function capture(code = 0, stderr = '') {
       const child = new FakeChild(50000 + execs.length)
       const exec: Exec = { args: [...args], env: opts?.env, input: [], ended: false }
       execs.push(exec)
-      child.stdin.on('data', (b: Buffer) => exec.input.push(b))
+      child.stdin.on('data', (b: Buffer) => { exec.input.push(b); if (onWrite) setImmediate(() => child.finish(code)) })
       child.stdin.on('finish', () => { exec.ended = true; if (stderr) child.stderr.write(stderr); child.finish(code) })
       return child as unknown as ChildProcess
     },
@@ -79,9 +79,9 @@ describe('the first contact with a container reached with the saved sudo passwor
   })
 
   it('the same order on a long exec', async () => {
-    const ssh = capture()
-    // Never answered: the open times out, as for any exec that says no hash line; both lines were written at spawn.
-    await openScriptStream(ssh.runner, TARGET, 'probe', [N, D, I], N, 50, host).catch(() => undefined)
+    // The exec ends once its input is written, with no hash line, so the open fails: nothing waits on a clock.
+    const ssh = capture(255, '', true)
+    await expect(openScriptStream(ssh.runner, TARGET, 'probe', [N, D, I], N, 60_000, host)).rejects.toThrow('ssh could not connect to it')
     expect(inputOf(ssh.execs[0])).toBe(`${PASSWORD}\n${LINE}`)
   })
 
