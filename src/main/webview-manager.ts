@@ -526,7 +526,7 @@ export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<st
         if (paneOpen(id)) continue
         await fs.promises.rm(dir, { recursive: true, force: true })
         removed++
-        await forgetKeptKind(webviewPartition(id))
+        forgetKeptKind(webviewPartition(id)).catch(() => { /* the record is read again against the folder */ })
       } catch (err) {
         logError(`[webview] a leftover browser profile could not be removed (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`)
       }

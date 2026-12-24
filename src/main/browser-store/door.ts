@@ -223,7 +223,8 @@ export function removeKeptStore(partition: string): Promise<void> {
   let removal = removing.get(name)
   if (!removal) {
     removal = rm(folder(name), { recursive: true, force: true })
-      .then(() => forgetKeptKind(partition))
+      // The record is read again against the folder, so a record not written now is no harm.
+      .then(() => forgetKeptKind(partition).catch(() => {}))
       .finally(() => { removing.delete(name) })
     removing.set(name, removal)
   }
