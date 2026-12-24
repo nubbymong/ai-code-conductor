@@ -224,6 +224,10 @@ describe('what the window is told about services', () => {
     expect(h.sent.map((s) => s.services.find((r) => r.id === 'logging')?.state)).toEqual(['crashed', 'restarting'])
   })
 
+  it('has what main calls and nothing else', () => {
+    expect(Object.keys(build().publisher).sort()).toEqual(['changed', 'resend'])
+  })
+
   it('dispose drops a held send', () => {
     const h = started()
     h.w.rows.logging = { state: 'crashed' }
