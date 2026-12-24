@@ -53,6 +53,8 @@ pub const MAX_DEPTH: usize = 4;
 pub const MAX_WALKED: usize = 8192;
 /// The most named files a holder keeps.
 pub const MAX_NAMED: usize = 512;
+/// The most listed files a holder remembers the number of.
+pub const MAX_NUMBERED: usize = 2048;
 /// The most bytes one read answers.
 pub const MAX_READ: u64 = 1024 * 1024;
 /// The longest first line read.
@@ -526,8 +528,10 @@ fn by_first_line(all: &mut Collected, first: &FirstLine, named: &[Named], lines:
 pub struct Files {
     word: Option<Word>,
     named: Vec<Named>,
-    /// The number each listed path has while it stays the same file.
-    numbers: HashMap<PathBuf, (Identity, u64)>,
+    /// For the `MAX_NUMBERED` files listed last: the file a path was, its
+    /// number, and the newest list it was in. A file that leaves a list and
+    /// comes back has its number.
+    numbers: HashMap<PathBuf, (Identity, u64, u64)>,
     listed: HashMap<u64, (PathBuf, Identity)>,
     lines: Lines,
     next: u64,
@@ -567,9 +571,11 @@ impl Files {
             }
             return;
         }
-        // The oldest goes: the newest are the ones still written.
+        // Full: the oldest name that is not a conversation's own goes, and a
+        // conversation's own only when nothing else is left.
         if self.named.len() >= MAX_NAMED {
-            self.named.remove(0);
+            let oldest = self.named.iter().position(|n| n.kind != Kind::Conversation).unwrap_or(0);
+            self.named.remove(oldest);
         }
         self.named.push(Named { path, kind, id });
     }
@@ -584,17 +590,16 @@ impl Files {
         self.lines = walked.lines;
         self.gen += 1;
         self.listed.clear();
-        let mut numbers = HashMap::new();
         let mut entries = Vec::with_capacity(walked.found.len());
         for f in walked.found {
             let n = match self.numbers.get(&f.path) {
-                Some((identity, n)) if *identity == f.identity => *n,
+                Some((identity, n, _)) if *identity == f.identity => *n,
                 _ => {
                     self.next += 1;
                     self.next
                 }
             };
-            numbers.insert(f.path.clone(), (f.identity, n));
+            self.numbers.insert(f.path.clone(), (f.identity, n, self.gen));
             let mut members = vec![("n", Value::uint(n)), ("kind", Value::str(f.kind.word())), ("size", Value::uint(f.len.min(MAX_NUMBER))), ("time", Value::uint(f.time))];
             if let Some(id) = &f.id {
                 members.push(("id", Value::str(id)));
@@ -602,8 +607,22 @@ impl Files {
             entries.push(Value::obj(members));
             self.listed.insert(n, (f.path, f.identity));
         }
-        self.numbers = numbers;
+        self.forget_numbers();
         Value::obj(vec![("t", Value::str(LISTING)), ("re", Value::uint(re)), ("gen", Value::uint(self.gen)), ("cut", Value::Bool(walked.cut)), ("entries", Value::Arr(entries))])
+    }
+
+    /// Past `MAX_NUMBERED`, the numbers of the files listed longest ago go;
+    /// the newest list's are never among them.
+    fn forget_numbers(&mut self) {
+        let over = self.numbers.len().saturating_sub(MAX_NUMBERED);
+        if over == 0 {
+            return;
+        }
+        let mut oldest: Vec<(u64, u64, PathBuf)> = self.numbers.iter().map(|(path, (_, n, gen))| (*gen, *n, path.clone())).collect();
+        oldest.sort_unstable();
+        for (_, _, path) in oldest.into_iter().take(over) {
+            self.numbers.remove(&path);
+        }
     }
 
     /// Entry `n` of the newest list, when `gen` is its generation.
@@ -680,22 +699,60 @@ mod tests {
 
     #[test]
     fn the_limits_are_the_documented_ones() {
-        assert_eq!((MAX_ENTRIES, MAX_DEPTH, MAX_WALKED, MAX_NAMED), (512, 4, 8192, 512));
+        assert_eq!((MAX_ENTRIES, MAX_DEPTH, MAX_WALKED, MAX_NAMED, MAX_NUMBERED), (512, 4, 8192, 512, 2048));
         assert_eq!((MAX_READ, MAX_FIRST_LINE, CHANNEL), (1024 * 1024, 256 * 1024, 3));
     }
 
     #[test]
-    fn nothing_is_kept_without_the_word_and_the_oldest_name_goes_first() {
+    fn nothing_is_kept_without_the_word_and_a_conversation_goes_only_when_nothing_else_is_left() {
         let mut files = Files::default();
-        let event = |path: &str| value(&format!("{{\"session_id\":\"0b7c5f1e-6a3d-4c8e-9f21-5d4e3c2b1a00\",\"transcript_path\":\"{path}\"}}"));
+        // An event naming `path`, of the session itself or of one of its agents.
+        let event = |path: &str, agent: bool| {
+            let agent = if agent { ",\"agent_id\":\"a1\"" } else { "" };
+            value(&format!("{{\"session_id\":\"0b7c5f1e-6a3d-4c8e-9f21-5d4e3c2b1a00\",\"transcript_path\":\"{path}\"{agent}}}"))
+        };
         let path = |i: usize| if cfg!(unix) { format!("/a/{i}.jsonl") } else { format!("C:/a/{i}.jsonl") };
-        files.note(&event(&path(0)));
+        let named = |files: &Files, i: usize| files.named.iter().find(|n| n.path == named_path(&path(i)).expect("a path")).map(|n| n.kind);
+        files.note(&event(&path(0), false));
         assert!(files.named.is_empty());
         files.start(parse_word(&value("{\"named\":[\"transcript_path\"]}")));
+        // A conversation's own file, then agents' past the bound: theirs go,
+        // oldest first, and an agent's event naming it again leaves its kind.
+        files.note(&event(&path(0), false));
+        for i in 1..MAX_NAMED + 2 {
+            files.note(&event(&path(i), true));
+        }
+        files.note(&event(&path(0), true));
+        assert_eq!(files.named.len(), MAX_NAMED);
+        assert_eq!([named(&files, 0), named(&files, 1), named(&files, 2)], [Some(Kind::Conversation), None, None]);
+        assert_eq!(named(&files, 3), Some(Kind::Agent));
+        // Conversations only: the oldest of them goes.
+        files.start(parse_word(&value("{\"named\":[\"transcript_path\"]}")));
         for i in 0..MAX_NAMED + 2 {
-            files.note(&event(&path(i)));
+            files.note(&event(&path(i), false));
         }
         assert_eq!(files.named.len(), MAX_NAMED);
         assert_eq!(files.named[0].path, named_path(&path(2)).expect("a path"));
+    }
+
+    #[test]
+    fn the_numbers_of_the_files_listed_last_are_kept_and_no_more() {
+        let found = |i: u64| Found { path: PathBuf::from(format!("{i}")), kind: Kind::Beside, id: None, identity: Identity(0, i), len: 0, time: 0 };
+        let mut files = Files::default();
+        // The number each file of a list of `at` has.
+        let mut list = |at: std::ops::Range<u64>| {
+            files.finish(Walked { found: at.clone().map(&found).collect(), cut: false, lines: Lines::new() }, 2);
+            assert!(files.numbers.len() <= MAX_NUMBERED, "{} numbers", files.numbers.len());
+            at.map(|i| files.numbers[&PathBuf::from(format!("{i}"))].1).collect::<Vec<u64>>()
+        };
+        let firsts: Vec<Vec<u64>> = (0..4).map(|batch| list(batch * 512..(batch + 1) * 512)).collect();
+        // 2048 files: each has its number still.
+        assert_eq!(list(0..512), firsts[0]);
+        // 512 more: the batch listed longest ago (the second) is forgotten,
+        // the one listed again is not.
+        list(2048..2560);
+        assert_eq!(list(0..512), firsts[0]);
+        assert_eq!(list(1536..2048), firsts[3]);
+        assert!(list(512..1024).iter().zip(&firsts[1]).all(|(new, old)| new > old), "forgotten files are numbered anew");
     }
 }

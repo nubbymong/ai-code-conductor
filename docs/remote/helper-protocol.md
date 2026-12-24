@@ -4085,8 +4085,10 @@ in a request and never answered, in an error text either.
   keeps an event: the string at each `named` member that is an absolute path of
   plain parts ending in `.jsonl` (on Windows a drive path: no share, device or
   reserved name), at most 4096 bytes and no control character. The holder keeps
-  the newest 512. The event's `session_id`, when a UUID, is the file's
-  conversation id; an `agent_id` on the event makes the file an agent's.
+  512 names: past that the oldest that is not a conversation's own goes, and a
+  conversation's own only when nothing else is left. The event's `session_id`,
+  when a UUID, is the file's conversation id; an `agent_id` on the event makes
+  the file an agent's.
 - **What is listed.** A regular file of the user's own that is no link, pipe or
   device (on Windows no reparse point, and the owner is not read): each named
   file; with `beside`, each `.jsonl` file of the folder of the same name
@@ -4099,11 +4101,13 @@ in a request and never answered, in an error text either.
 - **`conversation.list`** `{t, id}` is answered `conversation.listing`
   `{t, re, gen, cut, entries}`: `gen` is one more for each list; `cut` is true
   when more than 512 files were found or the walk stopped at its bound; each
-  entry is `{n, kind, size, time, id}`: `n` the file's number, kept while it
-  stays the same file under the same name; `kind` `conversation`, `agent` or
-  `beside`; `size` in bytes; `time` its last change in milliseconds since 1970;
-  `id`, only where an event gave one. The named files come first, the others
-  newest first.
+  entry is `{n, kind, size, time, id}`: `n` the file's number; `kind`
+  `conversation`, `agent` or `beside`; `size` in bytes; `time` its last change
+  in milliseconds since 1970; `id`, only where an event gave one. The named
+  files come first, the others newest first. A file keeps its number while it
+  stays the same file under the same name and the holder remembers it: it
+  remembers the numbers of the 2048 files it listed last, those of the newest
+  list always among them.
 - **`conversation.read`** `{t, id, gen, n, from, max}`: entry `n` of list
   `gen`, which must be the newest list; `gen` and `n` from 1, `from` from 0,
   `max` 1 to 1048576, anything else `bad-field`. An entry of no such list, or a
