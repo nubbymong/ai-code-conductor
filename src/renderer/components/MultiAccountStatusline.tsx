@@ -50,7 +50,8 @@ export interface LiveAccount {
 }
 
 /** What the footer reads of a session (liveIdentityUsage, sessionUsageBuckets): who it is, the account it counts under and its
- *  allowance. A field the footer reads and this list misses is a change it does not draw (sessions-on.test.ts holds them). */
+ *  allowance. A field the footer reads and this list misses is a change it does not draw
+ *  (status-tick-render-count.test.tsx holds them). */
 export const FOOTER_SESSION_FIELDS = [
   'id', 'status', 'provider', 'sessionType', 'accountEmail', 'sshRemoteAccount', 'profileId', 'accountColour', 'providerAccountId',
   'usageUnavailable', 'allowanceReported', 'allowanceCredits', 'usageBuckets',
