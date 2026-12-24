@@ -516,7 +516,7 @@ fn the_port_and_token_outlive_the_apps_connection() {
 }
 
 #[test]
-fn without_the_token_it_is_401_before_one_byte_of_the_body_is_read() {
+fn without_the_token_it_is_401_and_the_body_is_neither_waited_for_nor_kept() {
     let _one = one_at_a_time();
     let mut s = served("token");
     let right = s.token.as_str();
@@ -538,6 +538,11 @@ fn without_the_token_it_is_401_before_one_byte_of_the_body_is_read() {
         assert_eq!(status(&answer), Some(401), "{what}: {:?}", String::from_utf8_lossy(&answer));
         assert!(started.elapsed() < Duration::from_millis(1500), "{what}: answered after {:?}, so the body was waited for", started.elapsed());
     }
+    // A whole tool event that comes in the same write as a head with a wrong
+    // token is answered the same, and nothing of it is queued.
+    let body = tool_event("PreToolUse", "");
+    let answer = ask(s.port, &request(&head(s.port, &wrong, body.len()), body.as_bytes()));
+    assert_eq!(status(&answer), Some(401), "{:?}", String::from_utf8_lossy(&answer));
     assert_eq!(next_seq(&mut s.app), 1);
 }
 

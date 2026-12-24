@@ -10,9 +10,10 @@
 //! taken by another program, which the CLI would then ask before a tool call.
 //!
 //! One request a connection, answered with a status and no body. The token is
-//! checked from the head, before a byte of the body is taken. This does its
-//! own framing and nothing else: the event in a body is read by the holder,
-//! with `hook::event_from`, as the hook mode's is.
+//! checked from the head, before any of the body is looked at or waited for;
+//! what of a refused request's body came in the same read as the head is
+//! thrown away. This does its own framing and nothing else: the event in a
+//! body is read by the holder, with `hook::event_from`, as the hook mode's is.
 
 use crate::random;
 use std::io::{self, Read, Write};

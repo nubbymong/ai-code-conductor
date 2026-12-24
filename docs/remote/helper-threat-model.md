@@ -1011,8 +1011,10 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   events there. A holder on another machine is never started with the flag. The
   app does not ask for it yet. A loopback port, unlike the pipe or socket, can
   be reached by every account of the computer, so a request must show a token
-  of 32 random bytes, checked before one byte of the event is read and compared
-  in constant time. The port answers nothing but a status: no answer can allow,
+  of 32 random bytes, checked from the head, before any of the event is looked
+  at or waited for (bytes of it that came in the same read as the head of a
+  refused request are thrown away), and compared in constant time. The port
+  answers nothing but a status: no answer can allow,
   refuse or change a tool call, and the session's canvas decisions are never
   offered there. A request with an `Origin` header or another `Host` is
   refused, so a web page in a browser adds nothing. All of one request has 2 s,

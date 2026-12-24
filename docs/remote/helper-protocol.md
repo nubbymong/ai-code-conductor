@@ -2851,7 +2851,9 @@ app does not ask for it yet. Fixtures: the `hook_listen` part of
 - **A request.** One request a connection, answered `Connection: close`; a
   second one on the same connection is not read. Only `POST /event`, HTTP/1.x.
   The head is at most 8 KiB; one `Content-Length` is needed, and the body at
-  most 4 MiB. All is checked from the head, before a byte of the body is taken,
+  most 4 MiB. All is checked from the head, before any of the body is looked at
+  or waited for (what of a refused request's body came in the same read as the
+  head is thrown away),
   in this order: its size (431); exactly one `X-CCC-Hook-Token` header equal to
   the token, compared in constant time (401); the request line (400), the
   method (405) and the path (404); a `Host` of exactly `127.0.0.1:<port>` and

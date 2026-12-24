@@ -75,7 +75,7 @@ Each promise, and the test that holds it on the new way in (in
 - P13 Codex's hook command text: not touched; "the hook command is the same
   text for every session", `tests/unit/providers/codex/spawn-hooks.test.ts`.
 - P14 who can reach it, and what is trusted:
-  `without_the_token_it_is_401_before_one_byte_of_the_body_is_read`,
+  `without_the_token_it_is_401_and_the_body_is_neither_waited_for_nor_kept`,
   `an_origin_or_another_host_is_refused`,
   `it_listens_on_127_0_0_1_only_with_a_token_of_its_own`,
   `a_relays_and_a_hook_modes_connection_are_refused`.
