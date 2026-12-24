@@ -36,6 +36,7 @@ pub mod picture;
 pub mod pids;
 pub mod pty;
 pub mod random;
+pub mod reading;
 pub mod relay;
 pub mod request;
 pub mod ring;
