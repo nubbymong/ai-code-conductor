@@ -719,9 +719,6 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     expect(done).toEqual({ ok: false, message: 'render.lan was reached, but neither /bin/sh nor PowerShell answered the session helper\'s questions there (its ssh shell is cmd.exe).' })
   })
 
-  // Fix round (review MINOR): "was reached" was concluded by elimination, so a Windows ssh that never
-  // connected (a ProxyCommand that did not start) said the machine was reached. It is said only on
-  // evidence that something ran there; otherwise nothing is said of whether it was reached.
   // 2.1.3-beta.43: the first contact under cmd.exe leaves one line, for a path and naming no program. It is
   // still cmd.exe's own, so the sentence names that shell as it did while cmd.exe ran pieces of the text.
   it('a cmd.exe machine whose PowerShell gives no answer: it was reached, neither answered, and its ssh shell is named from what the first contact left (exit 1, one line)', async () => {
@@ -733,6 +730,9 @@ describe('lane L18 (beta.31): an unexplained ssh 255 on the first probe, and eac
     }
   })
 
+  // Fix round (review MINOR): "was reached" was concluded by elimination, so a Windows ssh that never
+  // connected (a ProxyCommand that did not start) said the machine was reached. It is said only on
+  // evidence that something ran there; otherwise nothing is said of whether it was reached.
   it('nothing shows that anything ran there and ssh printed words the app does not know: no word of whether the machine was reached', async () => {
     const odd = { code: 255, stderr: 'CreateProcessW failed error:2\r\nposix_spawn: No such file or directory\r\n', noStatus: true }
     const ssh = new Ssh(failing('both', odd))
