@@ -22,6 +22,9 @@ const h = vi.hoisted(() => ({
   /** Whether the launch's settings file, and the hooks in it, are written. */
   settingsWritten: true,
   hooksWritten: true,
+  /** Whether the write sets up the app's status line when the launch asks for it, and the sessions launched without it. */
+  statusLineSet: true,
+  withoutStatusLine: new Set<string>(),
   forked: 0,
   /** Where the launch's settings files go (each test's own folder). */
   settingsDir: '',
@@ -95,12 +98,14 @@ vi.mock('../../../src/main/hooks', () => ({
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => h.hooksWritten }))
 // The launch's settings file, written; it carries the app's status line when the launch gave it the folder of the app's scripts.
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
-  writeLocalSessionSettings: (sid: string, o: { resourcesDir?: string; onAppStatusLine?: () => void }) => {
+  writeLocalSessionSettings: (sid: string, o: { resourcesDir?: string }) => {
     const file = path.join(h.settingsDir, `settings-${sid}.json`)
     if (h.settingsWritten) fs.writeFileSync(file, '{}')
-    if (o.resourcesDir && h.settingsWritten) o.onAppStatusLine?.()
+    if (o.resourcesDir && h.settingsWritten && h.statusLineSet) h.withoutStatusLine.delete(sid)
+    else h.withoutStatusLine.add(sid)
     return file
   },
+  sessionLaunchedWithoutAppStatusLine: (sid: string) => h.withoutStatusLine.has(sid),
   removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {}, removeLocalSessionStatusUrl: () => {},
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
@@ -194,6 +199,8 @@ beforeEach(() => {
   h.found = ''
   h.settingsWritten = true
   h.hooksWritten = true
+  h.statusLineSet = true
+  h.withoutStatusLine.clear()
   h.forked = 0
   durability = createAppSessionDurability()
 })
@@ -341,6 +348,15 @@ describe('a Claude Code tab whose run has nothing to report a move', () => {
       none(save(id))
     })
   }
+
+  it('the status line switched on and not set up by the write, the Hooks Gateway off: it is saved with none', () => {
+    h.gatewayOn = false
+    h.statusLineSet = false
+    start()
+    const id = newId()
+    spawn(id, X)
+    none(save(id))
+  })
 
   it('a report that does come is taken', () => {
     h.gatewayOn = false

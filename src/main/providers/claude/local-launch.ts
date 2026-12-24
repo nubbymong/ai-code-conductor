@@ -9,7 +9,7 @@ import { ensureCanvasPlugin } from '../../canvas/canvas-plugin'
 import { getGateway } from '../../hooks'
 import { injectHooks } from '../../hooks/session-hooks-writer'
 import { peekClaudeCliVersion } from '../../claude-cli-version'
-import { writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
+import { sessionLaunchedWithoutAppStatusLine, writeLocalSessionMcpConfig, writeLocalSessionSettings } from '../../hooks/per-session-settings'
 import { takeKey } from '../../sessions/session-directory'
 import { resumableTarget } from '../../restart-resume-target'
 import { resumeUnlessFresh } from '../../fresh-conversation'
@@ -292,7 +292,6 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // What this run is given that can report a move to another conversation, read from what was written for it: the
   // Hooks Gateway's hooks in its settings file, or the app's status line there; only where the file is passed.
   let hooksGiven = false
-  let statusLineGiven = false
   let reportsMoves = false
 
   // P7.7.2: seed a per-session settings file for hooks/statusLine
@@ -319,7 +318,6 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
       disableWorkflows,
       resourcesDir: statusLineOn ? resourcesDirectory() : undefined,
-      onAppStatusLine: () => { statusLineGiven = true },
       // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
       // the render->review loop doesn't stall in approval prompts (the VM
       // transcript lost 11 minutes to one). Additive allow only — a user
@@ -349,7 +347,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // path. Omit the flag instead so the session still launches on defaults.
     if (fs.existsSync(sesPath)) {
       extraFlags += ` --settings ${quoteArgForShell(sesPath, os.platform() === 'win32')}`
-      reportsMoves = hooksGiven || statusLineGiven
+      reportsMoves = hooksGiven || !sessionLaunchedWithoutAppStatusLine(sessionId)
     } else {
       logWarn(`[pty] per-session settings not written for ${sessionId}; launching without --settings`)
     }
