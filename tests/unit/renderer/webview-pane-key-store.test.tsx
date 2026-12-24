@@ -33,7 +33,8 @@ api.askKeyStore = askKeyStore
 const forget = vi.fn(async () => true)
 api.forget = forget
 const codexOut = vi.fn(async (_accountId: string) => ({ ok: true }))
-;(window as any).electronAPI.codexWeb = { signOut: codexOut, paneOpen: vi.fn(async () => ({ ok: true })), status: vi.fn(async () => ({ ok: false })) }
+const codexOpen = vi.fn(async () => ({ ok: true }))
+;(window as any).electronAPI.codexWeb = { signOut: codexOut, paneOpen: codexOpen, status: vi.fn(async () => ({ ok: false })) }
 const CODEX = `acct-${'a'.repeat(32)}`
 
 const { default: WebviewPane } = await import('../../../src/renderer/components/WebviewPane')
@@ -54,6 +55,7 @@ beforeEach(() => {
   acct.signOut.mockClear()
   forget.mockClear()
   codexOut.mockClear()
+  codexOpen.mockClear()
   askKeyStore.mockReset().mockResolvedValue('waiting')
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -133,10 +135,10 @@ describe('the browser pane where the key store does not answer', () => {
   })
 
   it.each([
-    ["a tab's browser", () => { navigate() }, () => { expect(forget.mock.calls).toEqual([['s1']]) }],
-    ["a claude.ai page", () => { useWebviewStore.getState().openAccountPane('s1', 'profile-aaa111') }, () => { expect(acct.signOut.mock.calls).toEqual([['profile-aaa111']]) }],
-    ["a chatgpt.com page", () => { useWebviewStore.getState().openCodexAccountPane('s1', CODEX) }, () => { expect(codexOut.mock.calls).toEqual([[CODEX]]) }],
-  ] as const)('%s saved with another key store says so; Start again empties that one store and opens the page', async (_name, show, emptied) => {
+    ["a tab's browser", () => { navigate() }, () => { expect(forget.mock.calls).toEqual([['s1']]) }, () => api.open],
+    ["a claude.ai page", () => { useWebviewStore.getState().openAccountPane('s1', 'profile-aaa111') }, () => { expect(acct.signOut.mock.calls).toEqual([['profile-aaa111']]) }, () => acct.paneOpen],
+    ["a chatgpt.com page", () => { useWebviewStore.getState().openCodexAccountPane('s1', CODEX) }, () => { expect(codexOut.mock.calls).toEqual([[CODEX]]) }, () => codexOpen],
+  ] as const)('%s saved with another key store says so; Start again empties that one store and opens the page', async (_name, show, emptied, opens) => {
     askKeyStore.mockResolvedValue('other-kind')
     act(() => { show() })
     render()
@@ -146,12 +148,14 @@ describe('the browser pane where the key store does not answer', () => {
     // Nothing is removed without the press.
     const removals = () => forget.mock.calls.length + acct.signOut.mock.calls.length + codexOut.mock.calls.length
     expect(removals()).toBe(0)
+    expect(opens()).not.toHaveBeenCalled()
 
     askKeyStore.mockResolvedValue('open')
     await startAgain()
     emptied()
     expect(removals()).toBe(1)
     expect(byTest('browser-store-closed')).toBeNull()
+    expect(opens()).toHaveBeenCalledTimes(1)
   })
 
   it('asks nothing before a page is needed', async () => {
