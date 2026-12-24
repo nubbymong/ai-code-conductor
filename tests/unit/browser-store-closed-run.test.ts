@@ -13,7 +13,7 @@ import { join } from 'node:path'
 const dir = mkdtempSync(join(tmpdir(), 'aicc-closed-run-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-const state = vi.hoisted(() => ({ data: '', asked: 0, opened: [] as string[], saved: 0 }))
+const state = vi.hoisted(() => ({ data: '', asked: 0, opened: [] as string[], saved: 0, errors: [] as string[] }))
 
 vi.mock('electron', () => ({
   app: { isPackaged: true, getPath: () => state.data, on: () => {}, once: () => {} },
@@ -25,7 +25,7 @@ vi.mock('electron', () => ({
   shell: {},
   webContents: { getAllWebContents: () => [] },
 }))
-vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: (l: string) => { state.errors.push(l) } }))
 vi.mock('../../src/main/account-web/session-store', () => ({
   getWebSession: () => ({ profileId: 'profile-abc', expiresAt: 1 }),
   refreshWebSessionExpiry: () => { state.saved++; return true },
@@ -46,7 +46,7 @@ function store(name: string): string {
 }
 
 beforeEach(() => {
-  Object.assign(state, { data: join(dir, `run-${++n}`), asked: 0, opened: [], saved: 0 })
+  Object.assign(state, { data: join(dir, `run-${++n}`), asked: 0, opened: [], saved: 0, errors: [] })
   mkdirSync(state.data, { recursive: true })
 })
 
@@ -81,5 +81,6 @@ describe('a run whose door has not opened', () => {
     expect(state.opened).toEqual([])
     expect(state.asked).toBe(0)
     expect(state.saved).toBe(0)
+    expect(state.errors).toEqual([])
   })
 })
