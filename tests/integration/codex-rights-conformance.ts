@@ -38,7 +38,7 @@ import { Terminal } from '@xterm/headless'
 import { spawn as spawnProcess } from 'node:child_process'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast, CODEX_C_WARNING_FROM } from '../../src/main/providers/codex/cli-contract'
 import { applyCodexRunRights, codexRightsEvent, codexRightsReport, newCodexRunRights } from '../../src/main/providers/codex/rights'
@@ -357,7 +357,9 @@ export function describeCodexRights(suite: RightsSuite): void {
       term.onData((data) => { if (exit === null) child.write(data) })
       // The last bytes it wrote, for a failure's message: a Codex that ends before its composer can leave the screen empty.
       let wrote = ''
-      child.onData((data) => { wrote = (wrote + data).slice(-600); term.write(data) })
+      // The title as the app reads it for a wait (codex-screen.ts): a spinner frame left standing is no turn.
+      const titles = createCodexTitleWatch()
+      child.onData((data) => { wrote = (wrote + data).slice(-600); term.write(data); titles.feed(data) })
       child.onExit(({ exitCode }) => { exit = exitCode })
 
       const lines = async (): Promise<ScreenLine[]> => { await new Promise<void>((r) => term.write('', r)); return readXtermScreen(term) }
@@ -399,10 +401,10 @@ export function describeCodexRights(suite: RightsSuite): void {
             continue
           }
           if (/[Pp]ress [Ee]nter to continue/.test(text)) { await answer('enter', '\r'); continue }
-          const r = readCodexScreen(shown, null, { title })
+          const r = readCodexScreen(shown, null, { title: titles.read(title) })
           if (r.screen === 'ready' && r.text === '') {
             await sleep(500)
-            const again = readCodexScreen(await lines(), null, { title })
+            const again = readCodexScreen(await lines(), null, { title: titles.read(title) })
             if (again.screen === 'ready' && again.text === '') return true
           }
         }
