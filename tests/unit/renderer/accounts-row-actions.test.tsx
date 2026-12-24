@@ -890,12 +890,16 @@ describe('a failed save, add and delete: the real actions, drawn with no sentenc
 // quietly, and nothing opens.
 describe('the key store does not answer', () => {
   const SENTENCE = "This computer's key store did not answer, so the page stays closed."
-  beforeEach(() => { (api as Record<string, unknown>).webview = { askKeyStore: vi.fn(async () => false) } })
+  const stands = { value: 'refused' }
+  beforeEach(() => { stands.value = 'refused'; (api as Record<string, unknown>).webview = { askKeyStore: vi.fn(async () => stands.value) } })
   afterEach(() => { delete (api as Record<string, unknown>).webview })
 
   it('a claude.ai or chatgpt.com sign-in and Open my artifacts answer with the sentence and start nothing', async () => {
-    for (const ask of [() => A().webSignIn(profile('res3arch')), () => A().webSignIn(registry(1)), () => A().openArtifacts(profile('w0rk'))]) {
-      expect(await ask()).toEqual({ ok: true, note: SENTENCE })
+    for (const answer of ['refused', 'waiting']) {
+      stands.value = answer
+      for (const ask of [() => A().webSignIn(profile('res3arch')), () => A().webSignIn(registry(1)), () => A().openArtifacts(profile('w0rk'))]) {
+        expect(await ask()).toEqual({ ok: true, note: SENTENCE })
+      }
     }
     expect(api.accountWeb.signIn).not.toHaveBeenCalled()
     expect(api.codexWeb.signIn).not.toHaveBeenCalled()

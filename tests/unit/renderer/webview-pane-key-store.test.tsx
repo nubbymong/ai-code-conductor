@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * 2.1.3-beta.43 (lane WEBS43): the browser pane asks for this computer's key
- * store before it shows a page. Where it gives no key, the two sentences and
- * Try again stand where the page would be, and no view is made.
+ * store before it shows a page. Where it gives no key, the words for that stand
+ * where the page would be, and no view is made: a refusal holds for the run and
+ * has no button, a question still standing has Try again.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -26,7 +27,7 @@ const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnV
 
 const api = (window as any).electronAPI.webview
 const acct = (window as any).electronAPI.accountWeb
-const askKeyStore = vi.fn(async (): Promise<boolean> => false)
+const askKeyStore = vi.fn(async (): Promise<string> => 'waiting')
 api.askKeyStore = askKeyStore
 
 const { default: WebviewPane } = await import('../../../src/renderer/components/WebviewPane')
@@ -34,6 +35,7 @@ const { useWebviewStore } = await import('../../../src/renderer/stores/webviewSt
 const { useBrowserStore } = await import('../../../src/renderer/stores/browserStore')
 
 const BOTH = "This computer's key store did not answer, so the page stays closed. Your sign-in is kept."
+const RESTART = 'Restart the app to try again.'
 
 let container: HTMLDivElement
 let root: Root
@@ -42,7 +44,7 @@ beforeEach(() => {
   useBrowserStore.setState({ favourites: [], homeByConfig: {}, isLoaded: true })
   api.open.mockClear()
   acct.paneOpen.mockClear()
-  askKeyStore.mockReset().mockResolvedValue(false)
+  askKeyStore.mockReset().mockResolvedValue('waiting')
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -75,10 +77,21 @@ describe('the browser pane where the key store does not answer', () => {
     expect(askKeyStore).toHaveBeenCalledTimes(2)
     expect(byTest('browser-store-closed')).not.toBeNull()
 
-    askKeyStore.mockResolvedValue(true)
+    askKeyStore.mockResolvedValue('open')
     await retry()
     expect(byTest('browser-store-closed')).toBeNull()
     expect(api.open).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refusal says to restart the app, and offers no button', async () => {
+    askKeyStore.mockResolvedValue('refused')
+    navigate()
+    render()
+    await flush()
+    expect(byTest('browser-store-closed')!.textContent).toBe(`${BOTH} ${RESTART}`)
+    expect(byTest('browser-store-retry')).toBeNull()
+    expect(api.open).not.toHaveBeenCalled()
+    expect(askKeyStore).toHaveBeenCalledTimes(1)
   })
 
   it('says the same for an account page, and keeps the pane on the account', async () => {
@@ -90,7 +103,7 @@ describe('the browser pane where the key store does not answer', () => {
     expect(byTest('account-pane-checking-wait')).toBeNull()
     expect(useWebviewStore.getState().bySessionId['s1'].accountPane).not.toBeNull()
 
-    askKeyStore.mockResolvedValue(true)
+    askKeyStore.mockResolvedValue('open')
     await retry()
     expect(acct.paneOpen).toHaveBeenCalledTimes(1)
   })

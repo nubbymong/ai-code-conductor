@@ -69,8 +69,8 @@ describe('the door to the kept stores', () => {
 
   it('asks once for callers at the same time, and a yes holds for the run', async () => {
     const door = await run()
-    expect(await Promise.all([door.openKeyDoor(), door.openKeyDoor()])).toEqual([true, true])
-    expect(await door.openKeyDoor()).toBe(true)
+    expect(await Promise.all([door.openKeyStore(), door.openKeyStore()])).toEqual(['open', 'open'])
+    expect(await door.openKeyStore()).toBe('open')
     expect(state.asked).toBe(1)
     expect(door.keyDoorOpen(PARTITION)).toBe(true)
     expect(door.keptSession(PARTITION)).toEqual({ of: PARTITION })
@@ -79,42 +79,49 @@ describe('the door to the kept stores', () => {
     expect(state.lines).toEqual([])
   })
 
-  it('stays closed when the key store gives no key, asks again each time, and logs one line of counts and a code', async () => {
+  it('a refusal holds for the run; a question still standing is asked again, and a yes given late opens', async () => {
     mkdirSync(join(state.data, 'Partitions', 'claude-web-profile-abc', 'Network'), { recursive: true })
     writeFileSync(join(state.data, 'Partitions', 'claude-web-profile-abc', 'Network', 'Cookies'), 'x')
-    const door = await run()
+    // Refused: this run gets no other answer.
+    let door = await run()
     state.answer = refuse
-    expect(await door.openKeyDoor()).toBe(false)
-    expect(await door.openKeyDoor()).toBe(false)
-    await settle()
-    expect(state.asked).toBe(2)
+    expect(await door.openKeyStore()).toBe('refused')
+    state.answer = says('v10')
+    expect(await door.openKeyStore()).toBe('refused')
+    expect(state.asked).toBe(1)
     expect(() => door.keptSession(PARTITION)).toThrow(CLOSED)
     expect(state.opened).toEqual([])
+    await settle()
     expect(state.lines).toHaveLength(1)
     expect(state.lines[0]).toContain('stores left closed: 1')
     expect(state.lines[0]).not.toMatch(/claude-web|profile-abc|aicc-door|Encryption is not/)
-    state.answer = says('v10')
-    expect(await door.openKeyDoor()).toBe(true)
-  })
 
-  it('takes no answer within its time as a no', async () => {
-    const door = await run()
+    // Nothing came in time: the question stands, and the next call asks it again.
+    door = await run()
+    state.asked = 0
     vi.useFakeTimers()
-    state.answer = () => new Promise<Buffer>(() => {})
-    let answer: boolean | undefined
-    void door.openKeyDoor().then((open) => { answer = open })
+    let yes!: (cipher: Buffer) => void
+    const question = new Promise<Buffer>((done) => { yes = done })
+    state.answer = () => question
+    let first: string | undefined
+    void door.openKeyStore().then((s) => { first = s })
     await vi.advanceTimersByTimeAsync(door.KEY_MS - 1)
-    expect(answer).toBeUndefined()
+    expect(first).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1)
-    expect(answer).toBe(false)
+    expect(first).toBe('waiting')
     expect(door.keyDoorOpen(PARTITION)).toBe(false)
+    vi.useRealTimers()
+    yes(Buffer.from('v10cipher'))
+    expect(await door.openKeyStore()).toBe('open')
+    expect(state.asked).toBe(2)
+    expect(door.keyDoorOpen(PARTITION)).toBe(true)
   })
 
   it('is open without asking in the development app, whose program does not encrypt', async () => {
     state.packaged = false
     const door = await run()
     expect(door.keyDoorOpen(PARTITION)).toBe(true)
-    expect(await door.openKeyDoor()).toBe(true)
+    expect(await door.openKeyStore()).toBe('open')
     door.keptSession(PARTITION)
     expect(state.asked).toBe(0)
   })
@@ -124,7 +131,7 @@ describe('Linux: the kind of key store', () => {
   const answered = async (tag: string, backend = 'gnome_libsecret'): Promise<boolean> => {
     state.answer = says(tag)
     state.backend = backend
-    return (await run('linux')).openKeyDoor()
+    return (await (await run('linux')).openKeyStore()) === 'open'
   }
   const kept = () => (existsSync(join(state.data, 'browser-store-key')) ? readFileSync(join(state.data, 'browser-store-key'), 'utf8') : null)
 
@@ -160,7 +167,7 @@ describe('Linux: the kind of key store', () => {
 
   it('records nothing and compares nothing elsewhere', async () => {
     writeFileSync(join(state.data, 'browser-store-key'), 'gnome_libsecret')
-    expect(await (await run('darwin')).openKeyDoor()).toBe(true)
+    expect(await (await run('darwin')).openKeyStore()).toBe('open')
   })
 })
 
@@ -179,7 +186,7 @@ describe('a clear in a run whose door has not opened', () => {
 
   it('opens nothing on a store until its removal has ended', async () => {
     const door = await run()
-    expect(await door.openKeyDoor()).toBe(true)
+    expect(await door.openKeyStore()).toBe('open')
     const removal = door.removeKeptStore(PARTITION)
     expect(door.keyDoorOpen(PARTITION)).toBe(false)
     expect(() => door.keptSession(PARTITION)).toThrow()

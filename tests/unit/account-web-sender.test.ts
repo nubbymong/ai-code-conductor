@@ -92,7 +92,7 @@ vi.mock('../../src/main/account-web/account-pane', () => ({
 vi.mock('../../src/main/account-profiles', () => ({ listProfiles: acted.listProfiles }))
 /** Whether the computer's key store answers (browser-store/door.ts). */
 const door = vi.hoisted(() => ({ open: true }))
-vi.mock('../../src/main/browser-store/door', () => ({ openKeyDoor: async () => door.open, keyDoorOpen: () => door.open }))
+vi.mock('../../src/main/browser-store/door', () => ({ openKeyStore: async () => (door.open ? 'open' : 'refused'), keyDoorOpen: () => door.open }))
 vi.mock('../../src/main/webview-manager', () => ({ closeWebview: acted.closeWebview }))
 
 const { registerAccountWebHandlers } = await import('../../src/main/ipc/account-web-handlers')
