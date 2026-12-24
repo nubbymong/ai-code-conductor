@@ -155,6 +155,38 @@ describe('a refused Check names its setting in the bar', () => {
     expect(line.startsWith(`${KEY}. `)).toBe(true)
   })
 
+  // The bar is narrow: the line that holds a place wraps, so the place is read with no hover. Every other line is cut to one
+  // line in a row of the same height, as it was (a layout this DOM cannot measure, so the classes are read).
+  const dataOf = (): HTMLElement => $('machines-bar-needs-check-line')!.querySelector('[data-reason="data"]') as HTMLElement
+  const rowOf = (): HTMLElement => $('machines-bar-needs-check-line')!.parentElement as HTMLElement
+
+  it.each([
+    ['a Mac that answered before', { lastSeen: T0 - 60_000 }, false],
+    ['a Mac never seen', {}, false],
+    ['the owner\'s word with a place', { reachable: true }, true],
+  ] as const)('%s: the line with a place is not cut', async (_name, over, owned) => {
+    install({ remote: remoteState([failed('d', over, { how: owned ? 'sign-in' : 'refused' })]) })
+    await mount(page())
+    if (owned) await say([needsCheck(did('d'), 'sign-in')])
+    await click(card('mac-box'))
+    expect(dataOf().textContent?.startsWith(LOGIN)).toBe(true)
+    expect(dataOf().className).not.toMatch(/truncate|overflow-hidden|whitespace-nowrap|line-clamp/)
+    expect(dataOf().className).toMatch(/\bbreak-words\b/)
+    expect(rowOf().className).toContain('items-start')
+  })
+
+  it('a line with no place is cut to one line, its row as it was', async () => {
+    await lineFor(failed('d', { kind: 'linux', os: 'Linux' }, { how: 'refused' }))
+    expect(dataOf().className).toBe('min-w-0 truncate')
+    expect(rowOf().className).toBe('flex items-center gap-2 min-w-0')
+  })
+
+  it('a line that says only Last seen is as it was', async () => {
+    await lineFor(failed('d', { kind: 'linux', os: 'Linux', lastSeen: T0 - 60_000 }, { how: 'refused' }))
+    expect($('machines-bar-needs-check-line')!.className).toBe('min-w-0 truncate text-[12px] leading-5')
+    expect(rowOf().className).toBe('flex items-center gap-2 min-w-0')
+  })
+
   it.each([
     ['a Linux machine', { kind: 'linux', os: 'Linux' }, { how: 'refused' }],
     ['a sign-in that was not given', {}, { how: 'sign-in', missed: 'not-given' }],
