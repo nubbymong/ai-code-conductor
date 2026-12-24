@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 
 /**
  * 2.1.3-beta.43 (lane WEBS43): how the one save of the browser's stores of an
@@ -39,7 +41,22 @@ const state = vi.hoisted(() => ({
   /** While set, a folder's removal waits for it. */
   removal: null as Promise<void> | null,
   sessions: new Map<string, { partition: string; cookies: { flushStore: () => Promise<void> } }>(),
+  /** Each view made, known only weakly, so the test holds none of them. */
+  views: [] as Array<WeakRef<object>>,
+  /** While set, a page's load and each reading of its values clean up memory and note whether its view is there. */
+  cleanUp: null as null | ((view: WeakRef<object>) => Promise<void>),
+  alive: [] as boolean[],
 }))
+
+setFlagsFromString('--expose-gc')
+const collectGarbage = runInNewContext('gc') as () => void
+/** The real one: the fake timers take over the global. */
+const realImmediate = setImmediate
+/** A clean-up of memory, after the queue has turned once (a WeakRef keeps its object for the rest of the job that made or read it). */
+async function cleanUpMemory(): Promise<void> {
+  await new Promise<void>((done) => { realImmediate(done) })
+  collectGarbage()
+}
 
 const sessionOf = (partition: string) => {
   let s = state.sessions.get(partition)
@@ -59,16 +76,19 @@ vi.mock('electron', () => ({
     webContents: Page
     constructor(options: { webPreferences: Record<string, unknown> }) {
       const partition = options.webPreferences.partition as string | undefined
+      const self = new WeakRef<object>(this)
+      state.views.push(self)
       this.webContents = {
         partition,
         session: sessionOf(partition ?? ''),
         isDestroyed: () => false,
-        loadURL: vi.fn(async () => {}),
+        loadURL: vi.fn(async () => { await state.cleanUp?.(self) }),
         close: vi.fn(),
         debugger: {
           attach: vi.fn(), detach: vi.fn(),
           sendCommand: vi.fn(async (method: string, params?: unknown) => {
             state.sent.push([partition ?? '', method, params])
+            if (method === 'Network.getAllCookies') await state.cleanUp?.(self)
             return method === 'Network.getAllCookies' ? { cookies: [held] } : { success: true }
           }),
         },
@@ -109,7 +129,7 @@ beforeEach(async () => {
   // A new run of the app: the door has not opened.
   vi.resetModules()
   ;({ startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring'))
-  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], followed: [], quit: [], removal: null })
+  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], followed: [], quit: [], removal: null, views: [], cleanUp: null, alive: [] })
   runOn('win32')
   state.sessions.clear()
   seed()
@@ -130,6 +150,20 @@ describe('the save of the stores, in the app', () => {
     expect(state.sent).toContainEqual(['persist:account-a', 'Network.setCookie', written])
     expect(state.sessions.get('persist:account-a')!.cookies.flushStore).toHaveBeenCalled()
     expect(record()).toEqual({ version: 1, done: ['', 'account-a'], complete: true })
+  })
+
+  it('holds each hidden page until it has closed it, through a clean-up of memory', async () => {
+    state.cleanUp = async (view) => {
+      await cleanUpMemory()
+      state.alive.push(view.deref() !== undefined)
+    }
+    await start()
+    expect(record().complete).toBe(true)
+    // Two stores, each cleaned up at its load, its reading and its reading back.
+    expect(state.alive).toEqual([true, true, true, true, true, true])
+    // Once closed, a view is held no longer.
+    await cleanUpMemory()
+    expect(state.views.map((view) => view.deref())).toEqual([undefined, undefined])
   })
 
   it('saves the stores on Linux under a key store of its own', async () => {
