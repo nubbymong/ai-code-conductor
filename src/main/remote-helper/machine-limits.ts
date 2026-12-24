@@ -51,9 +51,6 @@ export interface LimitsSessionFacts {
   version?: string
   /** When the session last did work: a status that moved its token, cost or line figures; null: none seen. */
   workedAt: number | null
-  /** The CLI signs in with an API key, so there are no limits a run could read. (Signed out is what the machine's own answer says:
-   *  no account in its limits report.) */
-  apiKey: boolean
 }
 
 /** What makes a tab's machine able to renew its own copy (PARI42 PR 9): a holder that offers `reading`, and a provider with a run
@@ -218,12 +215,12 @@ function dueFor(st: KeyState, set: ReadonlySet<LimitsTab>, now: number): { at: n
   return due
 }
 
-/** Whether this tab's session could run one now: it has started, its status says a version that answers, and it signs in with an
- *  account. */
+/** Whether this tab's session could run one now: it has started and its status says a version that answers. (Signed out is what the
+ *  machine's own answer says: no account in its limits report.) */
 function canRun(t: LimitsTab): t is LimitsTab & { reading: LimitsReading } {
   if (!t.reading || unable.has(t)) return false
   const f = t.reading.facts()
-  return f.since !== null && !f.apiKey && f.version !== undefined && compareVersions(f.version, t.reading.minimumVersion) >= 0
+  return f.since !== null && f.version !== undefined && compareVersions(f.version, t.reading.minimumVersion) >= 0
 }
 
 /** Runs the key's reading where it is due now; else the time it may be, or null where nothing on hand says it ever will. */

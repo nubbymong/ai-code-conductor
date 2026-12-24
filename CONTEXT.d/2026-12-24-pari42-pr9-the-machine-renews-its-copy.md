@@ -10,7 +10,7 @@ included. `machine-limits.ts` decides when, from one table: a copy 15 minutes ol
 and work since, or a reset passed (also when idle); one run at a time for a
 machine and sign-in folder, two machines at once, 15 minutes between runs, then
 15, 30 and 60 minutes after a run that renewed nothing, none in a session's first
-30 seconds, while the machine's answer names no account, with an API key sign-in,
+30 seconds, while the machine's answer names no account,
 while this computer's usage reads are paused, or before the session's status says
 a version from 2.1.278 on. Success is read from the copy's age, not the exit code.
 Whether a run is offered is asked of the provider package; no name is tested.

@@ -168,7 +168,6 @@ export class RemoteSignals {
   private said: Readonly<Record<string, unknown>> | undefined
   private figures: string | undefined
   private workedAt: number | null = null
-  private apiKey = false
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -226,7 +225,6 @@ export class RemoteSignals {
 
   /** PARI42 PR 8 (D15): how the machine's CLI is signed in, as a start read it. */
   signInMethod(method: 'apiKey' | 'account'): void {
-    this.apiKey = method === 'apiKey'
     this.o.deps.signInMethod?.(this.o.appPtyId, method)
   }
 
@@ -314,7 +312,6 @@ export class RemoteSignals {
     this.said = undefined
     this.figures = undefined
     this.workedAt = null
-    this.apiKey = false
     this.asker?.gone()
     this.asker = null
   }
@@ -337,7 +334,7 @@ export class RemoteSignals {
   /** PARI42 PR 9: what the tab's session has said of itself in this run (machine-limits.ts reads it at each look). */
   facts(versionOf: (status: Readonly<Record<string, unknown>>) => string | null): LimitsSessionFacts {
     const version = this.said ? versionOf(this.said) : null
-    return { since: this.since, ...(version !== null ? { version } : {}), workedAt: this.workedAt, apiKey: this.apiKey }
+    return { since: this.since, ...(version !== null ? { version } : {}), workedAt: this.workedAt }
   }
 
   /** PARI42 PR 9: a status is what the session says of itself (`said`, its kept fields, where the provider reads the version) and,
