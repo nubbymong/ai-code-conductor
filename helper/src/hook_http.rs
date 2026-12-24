@@ -58,7 +58,8 @@ const LINGER: Duration = Duration::from_millis(100);
 pub trait Events: Send + Sync {
     /// A whole body, and how long since its connection was taken.
     fn event(&self, body: &[u8], spent: Duration);
-    /// A body that is not kept: it is over `BODY_MAX`.
+    /// A body that is not kept: it is over `BODY_MAX`, found no room in its
+    /// time, or did not come whole.
     fn refused(&self);
 }
 
@@ -213,6 +214,8 @@ impl Server {
             return;
         }
         let mut chunk = vec![0u8; 64 * 1024];
+        // From here the token was right and the head was this port's: the
+        // answer is the empty 200, and a body that is not kept is counted.
         if length > BODY_MAX {
             // Read and thrown away, so the answer reaches the caller.
             let mut left = length.saturating_sub(body.len());
@@ -220,13 +223,14 @@ impl Server {
                 let Some(n) = read_by(stream, &mut chunk, until) else { break };
                 left = left.saturating_sub(n);
             }
-            self.events.refused();
-            return answer(stream, 200);
+            return self.not_kept(stream);
         }
-        let Some(room) = self.bodies.room(length, until) else { return };
+        // No room for it before its time was up.
+        let Some(room) = self.bodies.room(length, until) else { return self.not_kept(stream) };
         body.reserve(length.saturating_sub(body.len()));
         while body.len() < length {
-            let Some(n) = read_by(stream, &mut chunk, until) else { return };
+            // It did not come whole: its time is up, or the caller has gone.
+            let Some(n) = read_by(stream, &mut chunk, until) else { return self.not_kept(stream) };
             body.extend_from_slice(&chunk[..n]);
         }
         // What came after the body is another request, and is not read.
@@ -234,6 +238,12 @@ impl Server {
         self.events.event(&body, place.since.elapsed());
         drop(body);
         drop(room);
+        answer(stream, 200);
+    }
+
+    /// A body that is not kept: counted, and answered as one that was.
+    fn not_kept(&self, stream: &TcpStream) {
+        self.events.refused();
         answer(stream, 200);
     }
 

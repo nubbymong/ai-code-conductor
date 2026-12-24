@@ -2859,14 +2859,17 @@ app does not ask for it yet. Fixtures: the `hook_listen` part of
   and no second `Content-Length` (400), one `Content-Length` (411) of digits
   only (400). A head that is not UTF-8 gets 400.
 - **Time and room.** The whole request has 2 s from the moment its connection
-  is taken; a caller that has not sent all of it by then is cut, with no
+  is taken; a caller that has not sent its head by then is cut, with no
   answer. At most 32 connections and 8 MiB of bodies at once. With no place
   free, the oldest connection that has not shown the token gives its own up
   once it is 100 ms old; with all 32 shown, a new one waits. A body waits for
   room until its 2 s are up.
 - **The answer.** Once the token was right and the head was this port's, the
   answer is an empty 200, whether the event is kept or not. No answer has a
-  body, none carries a decision, and the inbox is never offered here.
+  body, none carries a decision, and the inbox is never offered here. So a
+  body that found no room before its time was up, and one that had not come
+  whole by then, is not kept, is counted in `refused` and gets that same 200,
+  as the 2 s end.
 - **The event.** The body is the payload the CLI would give its hook command,
   read exactly as the hook mode reads it (above): a name given twice refuses
   it, broken text is mended, and a large event is cut to its kept fields. Only
