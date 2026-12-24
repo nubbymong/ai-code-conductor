@@ -202,6 +202,28 @@ describe('what the window is told about services', () => {
     expect(h.said.slice(-1)).toEqual(['[services] logging: crashed -> restarting'])
   })
 
+  it('asked to send again (the PC woke), it sends the picture once though nothing flipped, and no more after it', () => {
+    const h = started()
+    h.publisher.resend()
+    expect(h.sent).toHaveLength(1)
+    vi.advanceTimersByTime(10_000)
+    h.publisher.changed()
+    vi.advanceTimersByTime(10_000)
+    expect(h.sent).toHaveLength(1)
+  })
+
+  it('asked to send again while a flip is held, it goes with that flip, once', () => {
+    const h = started()
+    h.w.rows.logging = { state: 'crashed' }
+    h.publisher.changed()
+    h.w.rows.logging = { state: 'restarting' }
+    h.publisher.changed()
+    h.publisher.resend()
+    expect(h.sent).toHaveLength(1)
+    vi.advanceTimersByTime(10_000)
+    expect(h.sent.map((s) => s.services.find((r) => r.id === 'logging')?.state)).toEqual(['crashed', 'restarting'])
+  })
+
   it('dispose drops a held send', () => {
     const h = started()
     h.w.rows.logging = { state: 'crashed' }
@@ -216,6 +238,11 @@ describe('what the window is told about services', () => {
 
 describe('main pushes only through the publisher', () => {
   const flat = indexSource.replace(/\s+/g, ' ')
+  // The title bar judges Slow by the clock of the last picture it had, and a window's timers may not run through a sleep.
+  it('the resume of the PC sends the picture again, from the listener that notes the sleep', () => {
+    expect(flat).toMatch(/powerMonitor\.on\('resume', \(\) => \{ try \{ noteSystemSleep\(\) \}(?:(?!powerMonitor).)*?servicesPublisher\.resend\(\)/)
+  })
+
   it('every part calls pushDiagnostics, which tells the publisher, and only the publisher sends', () => {
     expect(flat.includes('const pushDiagnostics = () => servicesPublisher.changed()')).toBe(true)
     expect(indexSource.split('emitToWindow(IPC.SERVICE_HEALTH_UPDATE').length - 1).toBe(1)
