@@ -877,7 +877,8 @@ fn open_session(home: &Path, path: &Path, shared: Option<&Path>, me: u32) -> Opt
     }
     // The file by its name in the folder walked, opened as every file a
     // session names is, and within the bound.
-    let (file, md) = crate::conversation::open_own(&folder.join(parts[3]), me)?;
+    let path = folder.join(parts[3]);
+    let (file, md) = crate::conversation::open_own(&path, me)?;
     (md.len() <= MAX_FILE_BYTES).then(|| (file, md.len()))
 }
 
