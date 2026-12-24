@@ -330,7 +330,7 @@ export function noteSessionHelperTabs(state: { sessions?: ReadonlyArray<{ id: st
  * update with no tab open, which shows no dialog) those kept terminals run
  * on. The choice is never read from the saved file: "Close sessions" with a
  * remote left running writes a file with no tab in it instead of clearing
- * it, and "Don't open" on the resume prompt clears it with no choice made at
+ * it, and "Don't open" on the Resume sessions window clears it with no choice made at
  * the update (section B3). What the manager ends is waited for,
  * UPDATE_END_WAIT_MS at most, since the app exits next. Nothing is done when
  * the helper was never switched on this run. Answers how many were let go of.

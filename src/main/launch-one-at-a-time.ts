@@ -425,8 +425,7 @@ export function discardConfigLaunch(ticket: ConfigLaunchTicket): void {
  * Seed the sessions restored at this start from the saved session state main
  * read at the first load of this run (app-session-durability's read-back): the
  * sessions it saved, and the remotes it recorded as left running, each for the
- * config it was saved with. Only the first load seeds, so a later load (the
- * resume prompt's Refresh, which can list tabs opened in this run) adds
+ * config it was saved with. Only the first load seeds, so a later load adds
  * nothing. A restored copy that comes back Not started keeps its right until it
  * starts.
  */

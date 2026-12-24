@@ -277,7 +277,7 @@ function previousClaudeTargets(previous: SessionState | null | undefined): Map<s
  * so a save of the tab list before the first message no longer hides it. A
  * bind that decides the target any other way removes it; a session with no
  * bind this run keeps what its record carries (a restored record offered
- * again while the resume prompt is unanswered).
+ * again while the Resume sessions window is unanswered).
  *
  * A session with no exact bind this run (a restored session before its first
  * bind) is saved with what it carries: its own target, else the one it was
