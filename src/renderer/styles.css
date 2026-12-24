@@ -901,6 +901,11 @@ input[type="range"] {
 .ledge-fade { position: absolute; left: 0; right: 0; z-index: 1; height: 28px; pointer-events: none; }
 .ledge-fade[data-edge="above"] { top: 0; background: linear-gradient(to bottom, var(--surface-panel), transparent); }
 .ledge-fade[data-edge="below"] { bottom: 0; background: linear-gradient(to top, var(--surface-panel), transparent); }
+/* The list the keys are on: the app's focus colour, thin, inside its box, and the fades leave it in sight. */
+.slist:focus-visible, .lr-cards:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.slist:focus-visible ~ .ledge-fade { left: 1px; right: 1px; }
+.slist:focus-visible ~ .ledge-fade[data-edge="above"] { top: 1px; }
+.slist:focus-visible ~ .ledge-fade[data-edge="below"] { bottom: 1px; }
 .tab {
   --sc: 154 140 240;
   --lamp: 0; --a-on: .2; --l-off: .7;
