@@ -27,6 +27,10 @@ Whether a run is offered is asked of the provider package; no name is tested.
   Windows host check (command-file install), each with a stand-in CLI and made-up
   sign-ins. The Mac legs sit there rather than in `remote-keychain.live.ts`, so no
   workflow step was added.
+- What the strip draws (Not read, then the figure, and Not read on the locked
+  Keychain tab) is read in the device check. The Windows host check reads only the
+  report a tab is given, not what is drawn from it. The end of a run at its 60
+  second limit is held by the Rust test only.
 - A holder of a released version is never asked: unit tests only.
 
 **Limit, not tried.** The reading of a real CLI (Linux, 2.1.278 and 2.1.332) did

@@ -146,6 +146,7 @@ import { listKept, untilEnded } from '../../src/main/remote-helper/kept'
 import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src/main/remote-helper/host-reads'
 import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
 import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
+import { windowShown } from '../../src/shared/usage-labels'
 import { drawnFromLimits } from './drawn-limits'
 import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { accountFolder, accountLaunchFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
@@ -2054,6 +2055,12 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       return { plan, pty }
     }
     const renewed = (id: string) => got.limits.some((l) => l.id === id && l.report.copy?.limits[0]?.percent === 5)
+    const reports = (id: string) => got.limits.filter((l) => l.id === id).map((l) => l.report)
+    /** What the strip draws of one of a tab's reports, each window as the strip reads it: `not-read` (Not read) past its reset with
+     *  no reading since, else its figure. */
+    const shown = async (id: string, report: HelperLimitsReport) =>
+      ((await drawnFromLimits(id, report, email)).usageBuckets as Array<Parameters<typeof windowShown>[0]>).map((b) => windowShown(b, Date.now()))
+    const notRead = [expect.objectContaining({ kind: 'not-read' })]
     const close = async (t: { plan: RemoteLaunchPlan; pty: RemoteHelperPty }) => {
       expect(await t.pty.end()).toEqual({ ok: true })
       t.pty.kill()
@@ -2065,8 +2072,11 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       // A sign-in in a file.
       const one = await open('e2e-reading-file')
+      // Before the run: the window is past its reset.
+      expect(await shown('e2e-reading-file', reports('e2e-reading-file')[0])).toEqual(notRead)
       await until('the run', () => lines('runs').length === 1, 150_000)
       await until('the renewed figure', () => renewed('e2e-reading-file'), 60_000)
+      expect(await shown('e2e-reading-file', reports('e2e-reading-file').at(-1)!)).toEqual([{ kind: 'current', percent: 5 }])
       expect(lines('runs')).toEqual([fileToken])
       expect(lines('args')).toEqual([runArgs.join(' ')])
       await close(one)
@@ -2106,6 +2116,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
         await new Promise((r) => setTimeout(r, 5_000))
         expect(lines('runs').at(-1)).toBe('locked')
         expect(renewed('e2e-reading-locked')).toBe(false)
+        expect(await shown('e2e-reading-locked', reports('e2e-reading-locked').at(-1)!)).toEqual(notRead)
         await close(locked)
         note('reading-keychain', { runs: lines('runs').length })
       }

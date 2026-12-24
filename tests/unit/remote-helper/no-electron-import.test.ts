@@ -101,6 +101,8 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/shared/helper-limits'),
       // 2.1.3-beta.43 (PARI42 PR 9): the clocks of a machine's own reading, which the live file starts afresh for each of its tabs.
       import('../../../src/main/remote-helper/machine-limits'),
+      // And the strip's rule for one window, by which it reads what a tab of that check is drawn.
+      import('../../../src/shared/usage-labels'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
     // The account each helper tab was launched on (owner, 12 Dec 2026):
@@ -132,6 +134,7 @@ describe('the modules the remote helper device check imports', () => {
     expect(typeof modules[28].codexImagePlaceholderShown).toBe('function')
     expect(typeof modules[29].readLimitsObject).toBe('function')
     expect(typeof modules[30]._resetMachineLimitsForTest).toBe('function')
+    expect(typeof modules[31].windowShown).toBe('function')
   })
 
   it('the paste check\'s live file imports no other module of the app', async () => {
@@ -215,6 +218,8 @@ describe('the modules the remote helper device check imports', () => {
       '../../src/main/session-helper/protocol',
       // 2.1.3-beta.42 (PARI42 PR 8): the limits read's answer, read by the app's own reader (it imports nothing of Electron).
       '../../src/shared/helper-limits',
+      // 2.1.3-beta.43 (PARI42 PR 9): the strip's rule for one window (it imports nothing of Electron).
+      '../../src/shared/usage-labels',
     ])
   })
 })
