@@ -348,8 +348,8 @@ describe('the tips, the cards, the user guide and README', () => {
     expect(tipBody('tip.announce')).toContain('**Send announcement to**')
     expect(tipBody('tip.accounts-saved-views')).toContain('**New view**')
     expect(tipBody('tip.accounts-throwaway')).toContain('**Mark as throwaway**')
-    expect(tipBody('tip.sidebar-reorder')).toContain('**Alt+Up** or **Alt+Down**')
-    expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('**Option+Up** or **Option+Down**')
+    expect(tipBody('tip.sidebar-reorder')).toContain('Alt+Up or Alt+Down')
+    expect(flat(TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!.variants.primary.bodyMac!)).toContain('Option+Up or Option+Down')
     expect(tipBody('tip.remote-windows-drive-path')).toContain('a working folder that is a **drive path**')
     // 2.1.3-beta.33 (the surface sweep): the carry question's answers are Carry conversation and New conversation (D48).
     expect(tipBody('tip.switch-account-carry')).toContain('**Carry conversation**')

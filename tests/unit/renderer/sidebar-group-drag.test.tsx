@@ -583,10 +583,11 @@ describe('the user-facing surfaces say it (2.1.3-beta.37)', () => {
     const guide = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'shortcuts')!.body
     expect(guide).toContain('Drag a group by its header to move it, with everything in it, above or below another group (a group of one included), or press Alt+Up or Alt+Down with the focus on its header')
     expect(guide).toContain('The tab bar always shows the sessions in the sidebar\'s order, top to bottom as left to right')
-    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-group-drag')!
-    expect(tip.variants.primary.body).toContain('**drag a group by its header**')
-    expect(tip.variants.primary.body).toContain('**Alt+Up** or **Alt+Down**')
-    expect(tip.variants.primary.bodyMac).toContain('**Option+Up** or **Option+Down**')
+    // 2.1.3-beta.43: one tip for moving rows and group headers.
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-reorder')!
+    expect(tip.variants.primary.body).toContain('a group\'s header')
+    expect(tip.variants.primary.body).toContain('Alt+Up or Alt+Down')
+    expect(tip.variants.primary.bodyMac).toContain('Option+Up or Option+Down')
     expect(tip.variants.primary.shortText.length).toBeLessThan(60)
   })
 

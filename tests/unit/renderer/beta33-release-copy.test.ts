@@ -236,7 +236,7 @@ describe('the tips', () => {
     const t = tipText('tip.switch-account-list')
     expect(t).toContain('Click the **account** at the far left of a session\'s status line')
     expect(t).toContain('**Other accounts** shows every account, with **Sign in**')
-    expect(tipText('tip.sidebar-search')).toContain('**Search** appears beside **New** and **Select**')
+    expect(tipText('tip.sidebar-search')).toContain('press **Search** and type part of a name')
     expect(tipText('tip.sidebar-compact')).toContain('Right-click the sidebar and tick **Compact view**')
   })
 

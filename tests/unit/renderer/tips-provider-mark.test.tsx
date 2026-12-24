@@ -30,7 +30,7 @@ const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer
 const CLAUDE_ONLY = [
   'tip.effort-level', 'tip.ssh-config', 'tip.ssh-account-tools', 'tip.artifacts-button',
   'tip.transparency.statusline-injection', 'tip.dynamic-workflows', 'tip.ssh-persistence', 'tip.remote-resumable',
-  'tip.container-runtime', 'tip.multi-account', 'tip.config-edit-guard',
+  'tip.container-runtime', 'tip.multi-account',
   // 2.1.1-beta.3: Claude Code found through the PowerShell profile; SSH (Claude only) attention.
   'tip.claude-powershell-profile', 'tip.remote-attention',
   // Since 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine,

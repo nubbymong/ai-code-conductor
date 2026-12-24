@@ -236,7 +236,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(knowledge).not.toContain('Its three dots hold Copy line and Dismiss.')
     expect(knowledge).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with Copy line and Dismiss')
     expect(tips).not.toContain('its **three dots** copy the line')
-    expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have **three dots** with **Copy line**.')
+    expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
 
   it('the VMs and containers known issue says what helps when Refresh does not', () => {

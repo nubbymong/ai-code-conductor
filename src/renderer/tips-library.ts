@@ -332,9 +332,9 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['sessions.pin-config'],
     variants: {
       primary: {
-        shortText: 'Pin your most-used configs to Quick Start',
-        title: 'Quick Start',
-        body: 'Right-click any config — or any running session — and choose **Pin to Quick Start**. Pinned configs appear in the Quick Start strip at the top of the **Running** tab, and a click on one starts it, so your daily drivers are always one click away.\n\nA pinned config **stays** in the strip while its session runs, wearing a count pill -- a config is a template, not the session it started -- and a click on it then opens its session. **Start another**, in its menu, is the config\'s call: one with **Multi spawn** on starts its copy count, and any other one tells you it is already running rather than quietly starting a duplicate. Collapse the strip from its header if you want it out of the way.',
+        shortText: 'Pin the configs you start often',
+        title: 'Pin your most used configs',
+        body: 'Right-click a config and choose **Pin to Quick Start** to keep it in a strip at the top of the Running tab. One click there starts it, or opens its session when it is already running.',
       },
     },
   },
@@ -424,9 +424,9 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['sessions.duplicate-config'],
     variants: {
       primary: {
-        shortText: 'Duplicate a config instead of recreating it',
-        title: 'Duplicate Config',
-        body: 'Right-click any config in the sidebar and choose **Duplicate** to create a copy with its settings, but not its saved passwords or secret. Useful for:\n\n• Creating a "Quick" + "Deep" pair of the same project\n• Testing a config change without losing the original\n• Making dev/staging/prod variants\n\nThe duplicate gets `(copy)` appended to the label -- rename it from the context menu.',
+        shortText: 'Copy a config instead of making it again',
+        title: 'Copy a config',
+        body: 'Right-click a config in the sidebar and choose **Duplicate** to copy its settings. Saved passwords and secrets are not copied.',
       },
     },
   },
@@ -515,10 +515,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.create-config'],
     variants: {
       primary: {
-        shortText: 'Ctrl+Tab to flip between sessions',
-        title: 'Session Shortcuts',
-        body: 'Fast switching between sessions:\n\n• **Ctrl+Tab** -- next session\n• **Ctrl+Shift+Tab** -- previous session\n• **Ctrl+1** through **Ctrl+9** -- jump directly to session N\n• **Ctrl+T** -- new config\n• **Ctrl+W** -- close current session\n• **Ctrl+B** -- toggle sidebar\n\nAll customizable in Settings > Shortcuts. Learn Ctrl+Tab and Ctrl+1-9 and you\'ll rarely touch the mouse.',
-        bodyMac: 'Fast switching between sessions (note: on Mac, these still use **Ctrl**, not Cmd -- the app keeps the same bindings on both platforms):\n\n• **Ctrl+Tab** -- next session\n• **Ctrl+Shift+Tab** -- previous session\n• **Ctrl+1** through **Ctrl+9** -- jump directly to session N\n• **Ctrl+T** -- new config\n• **Ctrl+W** -- close current session\n• **Ctrl+B** -- toggle sidebar\n\nAll customizable in Settings > Shortcuts.',
+        shortText: 'Ctrl+Tab moves to the next session',
+        title: 'Move between sessions with the keyboard',
+        body: 'Press **Ctrl+Tab** for the next tab, Ctrl+Shift+Tab for the one before, and Ctrl+1 to Ctrl+9 to jump to one. Ctrl+T opens a new config, Ctrl+W closes the tab in front and Ctrl+B hides the sidebar. Change the named keys in Settings, Shortcuts.',
+        bodyMac: 'Press **Ctrl+Tab** for the next tab, Ctrl+Shift+Tab for the one before, and Ctrl+1 to Ctrl+9 to jump to one (Ctrl on a Mac too, not Cmd). Ctrl+T opens a new config, Ctrl+W closes the tab in front and Ctrl+B hides the sidebar. Change the named keys in Settings, Shortcuts.',
       },
     },
   },
@@ -627,8 +627,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Teach every session about this app',
-        title: 'The Ask Conductor Helper Skill',
-        body: 'Your ordinary sessions can\'t answer questions about this app -- why a setting didn\'t apply, which settings file wins, how accounts share settings. **Ask Conductor** can fix that: open it and say **"install the helper skill"**.\n\nIt copies one ready-made skill file into your Claude configuration, or on Codex into the skills folder of the Codex account it runs as (you approve the write), and from then on **your sessions of that assistant on this machine** (on Codex, those of that account) can answer Conductor questions themselves -- no need to switch to the Ask tab.\n\n• Always current: the skill reads the app\'s own regenerated docs.\n• Working over SSH? Ask about the **portable copy** for the remote machine.\n• Say "remove the helper skill" to uninstall it.',
+        title: 'Let your sessions answer about this app',
+        body: 'Open **Ask Conductor** and say install the helper skill, then approve the file it writes. Your sessions of that assistant on this computer can then answer questions about the app (on Codex, the sessions of that account).',
         actionLabel: 'Open Ask Conductor',
         actionTarget: 'ask-conductor',
       },
@@ -1016,10 +1016,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 84,
     variants: {
       primary: {
-        shortText: 'Ask the Conductor how this app works',
+        shortText: 'Ask the app how it works',
         title: 'Ask Conductor',
-        body: '**Ask Conductor** sits at the foot of the sidebar. It opens a real session -- its own tab, its own history, resumable like any other -- whose subject is this app rather than your code.\n\nIt is the right place for "how do I...", "what does this button do" and "why did that happen". It is not a saved config and it does not clutter your project list: it is docked below the divider, apart from your work.\n\nThe same session is what **Discuss** opens from any tip, and what the Feature Guide links to -- one conversation, not three.',
-        focusHint: 'Bottom of the sidebar -- the Ask Conductor card, under the session list',
+        body: 'Press **Ask Conductor** at the foot of the sidebar to open a session whose subject is this app. Ask it how to do something or why something happened; Discuss on a tip opens the same session.',
+        focusHint: 'Bottom of the sidebar: the Ask Conductor card',
       },
     },
   },
@@ -1034,10 +1034,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Choose which assistant answers Ask Conductor',
-        title: 'Ask Conductor on Codex',
-        body: 'Ask Conductor runs on the assistant you use. With Claude Code and Codex both on, **Settings > General** has **Ask Conductor runs on**: Claude Code (the default) or Codex. It decides which assistant answers your Ask Conductor questions, and so whose allowance they use; turning an assistant off never changes it.\n\nWhile both are on, the **Ask Conductor** card at the foot of the sidebar wears the mark of the assistant it runs on. A tab that is already open keeps its assistant; the choice applies the next time Ask Conductor starts.',
-        focusHint: 'Settings > General -- under Show Ask Conductor',
+        shortText: 'Choose which assistant answers you',
+        title: 'Choose who answers Ask Conductor',
+        body: "With Claude Code and Codex both on, pick one under **Ask Conductor runs on** in Settings, General. The Ask Conductor card at the foot of the sidebar shows that assistant's mark, and the choice applies the next time it starts.",
+        focusHint: 'Settings, General: under Show Ask Conductor',
       },
     },
   },
@@ -1081,10 +1081,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 44,
     variants: {
       primary: {
-        shortText: 'Right-click the dock to hide tips or Ask Conductor',
-        title: 'Hiding a Dock Row',
-        body: 'The two cards at the foot of the sidebar -- **Ask Conductor** and the **tip of the day** -- can each be sent away. Right-click either one and choose **Hide Ask Conductor…** or **Hide tips…**.\n\nIt is worth knowing what that does: it switches the FEATURE off, not just its row. With tips hidden nothing is picked at launch and no tip is raised anywhere; with Ask Conductor hidden there is no way to start one. A dialog asks first, with **Hide** and **Cancel**.\n\nBoth come back in **Settings > General** -- "Show intelligent tips" and "Show Ask Conductor".',
-        focusHint: 'Bottom of the sidebar -- right-click either card',
+        shortText: 'Right-click a card at the foot to hide it',
+        title: 'Hide the tips or Ask Conductor card',
+        body: 'Right-click either card at the foot of the sidebar and choose **Hide tips** or Hide Ask Conductor, which turns that feature off. Turn it back on in Settings, General.',
+        focusHint: 'Bottom of the sidebar: right-click either card',
       },
     },
   },
@@ -1097,9 +1097,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 66,
     variants: {
       primary: {
-        shortText: 'Pages open in one page tab; pin the ones you keep',
-        title: 'One Page Tab',
-        body: 'Opening Tokenomics, Transcripts, Memory or Settings does not take the window away from your sessions -- the page opens in the **page tab**, at the right end of the tab strip. Open another page and it takes the page tab\'s place, so the strip never fills up with pages.\n\nA page the next one replaces is closed, so to keep one, right-click its tab and choose **Pin tab**: it becomes a tab of its own and the page tab is free for the next one. A page with a form half filled or a sign-in running is kept for you as a pinned tab, so opening another page never loses it; close it with its **x** when you are done.\n\n**Ctrl+Tab** cycles the whole strip -- sessions and pages together -- and **Ctrl+W** closes whichever tab is in front: a page goes back to your sessions, and a session tab routes through the usual close question first.',
+        shortText: 'Keep a page open in its own tab',
+        title: 'One tab for pages, pin the ones you keep',
+        body: 'Pages such as Settings or Tokenomics open in one page tab at the right of the tab strip, and the next one takes its place. Right-click its tab and choose **Pin tab** to keep it.',
       },
     },
   },
@@ -1147,9 +1147,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'More in a config holds everything else',
-        title: 'The Config Editor',
-        body: 'A config\'s first screen is what you set every time: the **tab** (Claude Code, Codex or Terminal), the **name** and its colour, the **Machine**, the **Folder**, and **Model** and **Effort**.\n\nEverything else is under **More**, in five groups: **Permissions**, **Secrets**, **Startup**, **Session behaviour** and **Organise**. A group that is shut says what is set in it (for example `2 arguments`, `Multi spawn x3 · transcripts indexed`, `SSH password`), and the More line names the groups that hold a value, so nothing is hidden.\n\nTo run on another machine, pick it in the **Machine** row: its address, port and user come from the machine you added, so none of them is typed. A machine you have not added yet has **Add machine** beside the row. **Browse** picks a folder on this computer only; on a machine, type the folder.',
-        focusHint: 'New config -- the More line',
+        title: 'Where a config keeps its other settings',
+        body: 'A new config first shows the tab, name, machine, folder, model and effort. Everything else, from permissions to startup, is under **More**.',
+        focusHint: 'New config: the More line',
       },
     },
   },
@@ -1161,10 +1161,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.create-config'],
     variants: {
       primary: {
-        shortText: 'Run several copies of one config at once',
-        title: 'Multi spawn',
-        body: 'A saved config runs **one session at a time** unless you say otherwise, so a stray second click cannot start another Claude or Codex session on the same project by accident.\n\nTurn on **Multi spawn** in the config\'s **Session behaviour** group, and its row gains a **copy count**: set it to 3, click the row once, and three sessions start together. It remembers the number for next time.\n\nWithout it, a click on a config that is already running opens its session, and **Start another** in its menu does not launch a second one. A small note says exactly that, and offers **Enable Multi Spawn & launch** if that is what you meant.\n\nAfter an update the app turns Multi Spawn on by itself for any config it already finds several copies of -- sessions left running on a remote host included -- and shows a one-time page so you can change any of it. A config you switch off stays off.',
-        focusHint: 'Edit config -- More, Session behaviour, Multi spawn',
+        shortText: 'Run several copies of one config',
+        title: 'Run several copies at once',
+        body: 'Turn on **Multi spawn** under More, Session behaviour, and set how many copies one click starts. Without it, a click on a running config opens its session instead of starting a second one.',
+        focusHint: 'Edit config: More, Session behaviour, Multi spawn',
       },
     },
   },
@@ -1177,10 +1177,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.create-config'],
     variants: {
       primary: {
-        shortText: 'Start several configs in one go with Select',
-        title: 'Select and Launch',
-        body: 'Press **Select**, in the row under **Saved** and **Running**, and each row\'s logo becomes a tick box. Choose what you want: **Select** counts your selection (**Start 3**, for example) and launches the lot in one press.\n\nIt is the quickest way back to a working set after a restart: the repo you are mid-change on, the one you are reviewing, the log tailer beside them.\n\nA config that is already running and is **not** a Multi Spawn one shows a padlock instead of a tick box. Click it and it says why, and offers to enable Multi Spawn. **Escape** puts every row back the way it was.',
-        focusHint: 'The sidebar -- Select, in the row under Saved and Running',
+        shortText: 'Start several configs in one go',
+        title: 'Start several configs at once',
+        body: 'Press **Select** under Saved and Running, tick the configs you want, then press Start. A running config that does not allow copies shows a lock; click it to allow them.',
+        focusHint: 'The sidebar: Select, in the row under Saved and Running',
       },
     },
   },
@@ -1521,11 +1521,11 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 40,
     variants: {
       primary: {
-        shortText: 'The resume list runs on Node.js',
-        title: 'Where is the resume list?',
-        body: 'A new session normally opens a list of your earlier conversations to pick from. That list runs on Node.js.\n\nWithout Node.js the session starts Claude Code or Codex directly instead, and nothing else changes. In a Claude Code session, type /resume to pick an earlier conversation, or install Node.js 22 or later. On Windows, restart the app after installing (or press Check again on the Claude Code row in Settings, Accounts when it shows one), then open a new session to get the list back.',
+        shortText: 'The list of conversations needs Node.js',
+        title: 'Where is the list of earlier conversations?',
+        body: 'Without Node.js the session starts Claude Code or Codex directly instead of listing your earlier conversations. Install **Node.js** 22 or later, or type /resume in Claude Code to pick one. On Windows, restart the app after installing (or press Check again on the Claude Code row in Settings, Accounts when it shows one), then open a new session to get the list back.',
         actionLabel: 'Got it',
-        focusHint: 'Open a new session -- the resume list appears first when Node.js is installed',
+        focusHint: 'A new session shows the list first when Node.js is installed',
       },
     },
   },
@@ -1585,9 +1585,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 62,
     variants: {
       primary: {
-        shortText: 'The Feature Guide is the map of this app',
+        shortText: 'The Feature Guide says what features are for',
         title: 'Feature Guide',
-        body: 'Tips arrive one at a time and in no particular order. The **Feature Guide** is the same material laid out properly: Getting started, Integrations, Admin & data and Productivity, each with what the feature is for rather than only where it lives.\n\nIt also carries **What\'s New**: every version\'s full notes, newest first. After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release\'s whole story; the full notes stay here, any time. A release can open with **warnings**, a risk or a step you must take; they come first, here and on that summary.\n\nWorth ten minutes on a quiet afternoon; most of what people ask Ask Conductor is answered there.',
+        body: "Open the **Feature Guide** to read what the app's features are for, grouped by topic. After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release's whole story. What's New, in the guide, keeps the full notes of each version.",
         actionLabel: 'Open Feature Guide',
         actionTarget: 'help',
       },
@@ -1767,13 +1767,12 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'simple',
     priority: 38,
-    provider: 'claude',
     variants: {
       primary: {
-        shortText: 'Editing a running SSH config warns you first',
-        title: 'Edit a Config While It Runs',
-        body: 'Opening the editor for an SSH config that has a **live** or **left-running** session shows a short warning first: it lists what is affected, reminds you that changes apply on the **next launch** rather than to the running session, and that changing **where it connects** (host, port, user, path or container) can break resuming the one you left running.\n\nIt never blocks -- Cancel, or **Edit anyway**. If you do move a config, the session you left on the old host shows as retargeted in Left running, with Remove as its only action and the command to end it where it really is.',
-        focusHint: 'Sidebar -- Edit, under More on a saved SSH config row or in its right-click menu',
+        shortText: 'Editing a running SSH config warns you',
+        title: 'Editing a config while it runs',
+        body: 'Editing an SSH config with a running or left-running session shows a warning first, and your changes apply at the next start. If you change where it connects, the session in Left running may not be reachable again. Choose **Edit anyway** to go on.',
+        focusHint: 'Sidebar: Edit, under More on a saved SSH config row or in its right-click menu',
       },
     },
   },
@@ -2145,28 +2144,10 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Drag, or Alt+Up and Alt+Down, to reorder',
-        title: 'Put Sessions and Configs in Your Order',
-        body: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Alt+Up** or **Alt+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to group** or **Move to section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
-        bodyMac: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Option+Up** or **Option+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to group** or **Move to section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
-        focusHint: 'The sidebar -- a session card or a saved config',
-      },
-    },
-  },
-
-  {
-    // 2.1.3-beta.37 lane DR37: a whole group moves by its header, and the
-    // tab bar follows.
-    id: 'tip.sidebar-group-drag',
-    category: 'sessions',
-    complexity: 'simple',
-    priority: 24,
-    variants: {
-      primary: {
-        shortText: 'Drag a group by its header to move it',
-        title: 'Move a Whole Group',
-        body: 'In the sidebar, **drag a group by its header** to move it, with everything in it, above or below another group; a line shows where it will land. A group of one moves too. Or give its header the focus and press **Alt+Up** or **Alt+Down**.\n\nThe tab bar follows the same order.',
-        bodyMac: 'In the sidebar, **drag a group by its header** to move it, with everything in it, above or below another group; a line shows where it will land. A group of one moves too. Or give its header the focus and press **Option+Up** or **Option+Down**.\n\nThe tab bar follows the same order.',
-        focusHint: 'The sidebar -- a group\'s header',
+        title: 'Put sessions and configs in your order',
+        body: "**Drag** a session, a saved config or a group's header to a new place in its own list. Or give it the focus and press Alt+Up or Alt+Down; the tab strip follows the same order.",
+        bodyMac: "**Drag** a session, a saved config or a group's header to a new place in its own list. Or give it the focus and press Option+Up or Option+Down; the tab strip follows the same order.",
+        focusHint: 'The sidebar: a session, a saved config or a group header',
       },
     },
   },
@@ -2181,9 +2162,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'A long list gets a Search',
-        title: 'Search the Sidebar',
-        body: 'When the sidebar\'s list holds more than the panel shows, **Search** appears beside **New** and **Select**. Type part of a name: up to six matches show under it, best first, and the rows that do not match step back, so nothing moves.\n\n**Up** and **Down** walk the matches; **Enter** or a click goes to one. In **Saved** the config comes into view, lit; in **Running** the session opens. **Escape** clears it.',
-        focusHint: 'The sidebar -- Search, in the row under Saved and Running, while the list is longer than the panel',
+        title: 'Search the sidebar',
+        body: 'When the sidebar list is longer than the panel, press **Search** and type part of a name. Up and Down move through the matches, Enter opens one and Escape clears.',
+        focusHint: 'The sidebar: Search, in the row under Saved and Running, while the list is longer than the panel',
       },
     },
   },
@@ -2196,10 +2177,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 22,
     variants: {
       primary: {
-        shortText: 'Compact view fits twice the sessions',
-        title: 'Compact View',
-        body: 'Right-click the sidebar and tick **Compact view**, or switch on **Compact sidebar** in **Settings > General**. Every part of the sidebar, the session cards, the saved rows, the headings and the cards at its foot, is drawn at about half the height, with smaller text.\n\nBoth are the same one setting, and it is kept between runs.',
-        focusHint: 'Right-click the sidebar -- Compact view',
+        shortText: 'Compact view fits more in the sidebar',
+        title: 'Compact sidebar',
+        body: 'Right-click the sidebar and tick **Compact view**, or turn on Compact sidebar in Settings, General. Everything there is drawn about half as tall.',
+        focusHint: 'Right-click the sidebar: Compact view',
       },
     },
   },
@@ -2375,9 +2356,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 42,
     variants: {
       primary: {
-        shortText: 'A tab\'s notices rise from its status line',
-        title: 'Notices Out of the Status Line',
-        body: 'A tab\'s notices rise as a toast out of the top-left of its status line, so the terminal never moves. A notice stays while the pointer is on it; point at it for the whole sentence. A prompt or announcement that was not sent, and a canvas decision, have **three dots** with **Copy line**. One that needs you stays with its action, such as **Send again** for a canvas decision that did not reach the agent, or **Reconnect**. A tab with a notice waiting for you wears an amber dot.',
+        shortText: "A tab's notices rise from its status line",
+        title: 'Where a tab shows its notices',
+        body: "A tab's notices rise from the left of its status line and stay while you point at them. A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**. A tab with a notice waiting for you wears an amber dot.",
         actionLabel: 'Got it',
       },
     },
@@ -2425,8 +2406,8 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Leave a session out when the app opens',
-        title: 'Choose What Comes Back',
-        body: 'When the app opens again, **Resume sessions** lists every saved session as a chip, all ticked. **Press a chip** to leave that session out, then **Resume**.\n\nOne under **Running** that you leave out keeps running on its machine and stands under **Left running**. One under **Saved** is not opened: a conversation of this computer is on the **Transcripts** page (while Indexing is on), one of another machine stays there (start its config and type /resume), and a Terminal only one stays closed. **Don\'t open** opens none of them, and nothing is ended or deleted.',
+        title: 'Choose what comes back',
+        body: "When the app opens again, **Resume sessions** lists your saved sessions, all ticked; press one to leave it out, then Resume. Don't open opens none of them. Nothing is ended or deleted either way.",
         actionLabel: 'Got it',
       },
     },
@@ -2442,9 +2423,9 @@ export const TIPS_LIBRARY: Tip[] = [
     provider: 'claude',
     variants: {
       primary: {
-        shortText: 'The tab\'s name is Claude Code\'s session name',
-        title: 'One Name for the Tab and the Session',
-        body: 'Claude Code starts with the **tab\'s name** as its session name, on every kind of tab, and keeps it through **Restart**, resume and an account switch.\n\nType **/rename** in Claude Code and the **tab takes the new name** too, on this computer, over SSH and on a machine through its session helper. A name you give the tab in the app reaches Claude Code at its next start.',
+        shortText: "The tab's name is Claude Code's session name",
+        title: 'One name for the tab and the session',
+        body: "Claude Code takes the **tab's name** as its session name and keeps it through Restart, resume and an account switch. Type /rename in Claude Code and the tab takes the new name too, while a name you give the tab here reaches Claude Code at its next start.",
         actionLabel: 'Got it',
       },
     },
@@ -2459,9 +2440,9 @@ export const TIPS_LIBRARY: Tip[] = [
     provider: 'claude',
     variants: {
       primary: {
-        shortText: 'Ask Conductor shows your machines and accounts live',
-        title: 'The Ask Conductor Band',
-        body: 'On Claude Code 2.1.337 or later, **Ask Conductor** has a look of its own: the app\'s mark in its welcome, **Conducting** while it works, and a **band above its prompt** with your machines online, their session helpers healthy or needing a check, and your accounts by their week (green under 50%, amber from 50%, red from 90%), live from the app.\n\nType **/machines** or **/accounts** for the same figures as a pane; **Esc**, or the same command again, closes it. Both only read. An older Claude Code starts Ask Conductor without them.',
+        shortText: 'Ask Conductor shows your machines live',
+        title: 'Your machines and accounts in Ask Conductor',
+        body: 'On Claude Code 2.1.337 or later, Ask Conductor shows your machines and accounts in a band above its prompt. Type **/machines** or /accounts for the same as a panel, and press Esc to close it.',
         actionLabel: 'Open Ask Conductor',
         actionTarget: 'ask-conductor',
       },
@@ -2478,9 +2459,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 45,
     variants: {
       primary: {
-        shortText: 'Every menu in the app takes the same keys',
-        title: 'One Menu, One Set of Keys',
-        body: 'Every right-click and **...** menu in the app works the same way, and always opens inside the window. The **arrow keys** walk its items, **Enter** or **Space** picks one, and **Escape** or **Tab** closes it. On a row with a right-click menu, the **menu key** or **Shift+F10** opens it.\n\n\u2022 An item that cannot be used now stays in the menu and says why on a line under it\n\u2022 An item that ends in an arrow, such as **Switch account**, opens its own menu beside it: **Right** opens it, **Left** goes back\n\u2022 An item that asks something first ends in an ellipsis, and **End**, **Delete** and **Remove** are red\n\u2022 A click outside a menu only closes it, so a right-click there never pastes into a terminal',
+        shortText: 'Every menu takes the same keys',
+        title: 'Use menus with the keyboard',
+        body: 'On a row with a right-click menu, press **Shift+F10** or the menu key to open it. Move with the arrow keys and press Enter; Escape or Tab closes it.',
         focusHint: 'Right-click a session in the sidebar',
       },
     },
@@ -2562,10 +2543,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 26,
     variants: {
       primary: {
-        shortText: 'The Orchestration preview walks an orchestrated project',
-        title: 'The Orchestration Preview',
-        body: 'The **Orchestration preview**, first on the left rail, is a guided walkthrough of an orchestrated project in **eight chapters**, from **Plan** to **Status**, drawn from **sample data**. Nothing in it is real and nothing starts. Walk the chapters with the arrow keys, press a card to inspect it, and **Close** goes back to your sessions.',
-        focusHint: 'Left rail -- the Orchestration preview, first in the group',
+        shortText: 'The Orchestration preview is a guided walk',
+        title: 'Walk through an orchestrated project',
+        body: 'The **Orchestration preview**, first on the left rail, walks through an orchestrated project in eight chapters, drawn from sample data. Nothing in it is real and nothing starts.',
+        focusHint: 'Left rail: the first icon of the group',
       },
     },
   },

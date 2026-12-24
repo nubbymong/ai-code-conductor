@@ -162,7 +162,7 @@ describe('the surfaces say the group as it is drawn', () => {
     const body = (id: string): string => { const t = TIPS_LIBRARY.find((x) => x.id === id)!; return Object.values(t.variants).filter(Boolean).map((v) => (v as { body: string }).body).join('\n') }
     const all = TIPS_LIBRARY.map((t) => Object.values(t.variants).filter(Boolean).map((v) => (v as { body: string }).body).join('\n')).join('\n')
     expect(all).toContain('**Left running** section at the foot of the Running tab')
-    expect(all).toContain('retargeted in Left running')
+    expect(all).toContain('the session in Left running may not be reachable again')
     expect(all).toContain('**All**, **Reachable**, **Needs Check** and **Unreachable** choose which machines are listed')
     expect(all).toContain('or that it is **Unreachable**')
     expect(all).toContain('while a tab is open on it or a session you left running waits for it')
