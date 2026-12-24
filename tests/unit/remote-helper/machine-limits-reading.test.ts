@@ -164,6 +164,39 @@ describe('the clocks, one table', () => {
     expect(m.runs).toBe(2)
   })
 
+  it('reset: and it is tried once more on a machine whose clock is five hours ahead', async () => {
+    const m = machine({ takenAt: START - 2 * MIN, resetAt: START - MIN, onRun: 'leaves', skew: 5 * 60 * MIN })
+    limitsTabUp(tab(m, session({ workedAt: null })))
+    await after(MIN)
+    expect(m.runs).toBe(1)
+    await after(15 * MIN)
+    expect(m.runs).toBe(2)
+  })
+
+  it('the copy of another account counts as none: with work, one run at once', async () => {
+    const m = machine({ takenAt: START - MIN, accountUuid: 'u2' })
+    limitsTabUp(tab(m, session({ workedAt: START - 5 * MIN })))
+    await after(0)
+    expect(m.runs).toBe(1)
+  })
+
+  it('a copy whose time is ahead of the answer counts as taken at the answer: asked for again 15 minutes after it', async () => {
+    const m = machine({ takenAt: START + 60 * MIN })
+    const s = session({ workedAt: null })
+    const t = tab(m, s)
+    const ask = t.ask
+    const asked: number[] = []
+    t.ask = async () => { asked.push((Date.now() - START) / MIN); return ask() }
+    const asker = limitsTabUp(t)
+    await after(MIN)
+    s.facts = { ...s.facts, workedAt: Date.now() }
+    asker.look()
+    await after(14 * MIN - 1)
+    expect(asked).toEqual([0])
+    await after(1)
+    expect(asked).toEqual([0, 15])
+  })
+
   it('between runs: not within 15 minutes of the last one, even for a reset', async () => {
     const m = machine({ takenAt: START - 20 * MIN })
     limitsTabUp(tab(m))
@@ -216,6 +249,18 @@ describe('the clocks, one table', () => {
     await after(29_999)
     expect(m.runs).toBe(0)
     await after(1)
+    expect(m.runs).toBe(1)
+  })
+})
+
+describe('a session that has just started beside one that has run a while', () => {
+  it('holds the run of its machine and sign-in for its first 30 seconds', async () => {
+    const m = machine({ takenAt: START - 14 * MIN })
+    limitsTabUp(tab(m, session({ since: START + 50_000, workedAt: START })))
+    limitsTabUp(tab(m, session({ workedAt: START })))
+    await after(MIN)
+    expect(m.runs).toBe(0)
+    await after(20_000)
     expect(m.runs).toBe(1)
   })
 })
@@ -296,6 +341,19 @@ describe('when none is run', () => {
     expect(m.runs).toBe(0)
   })
 
+  it('a session that goes on working after it renewed the copy itself: none is run before that copy is 15 minutes old', async () => {
+    const m = machine({ takenAt: START - 14 * MIN })
+    const s = session({ workedAt: START })
+    limitsTabUp(tab(m, s))
+    await after(0)
+    m.takenAt = START + 30_000
+    s.facts = { ...s.facts, workedAt: START + 45_000 }
+    await after(10 * MIN)
+    expect(m.runs).toBe(0)
+    await after(6 * MIN)
+    expect(m.runs).toBe(1)
+  })
+
   it('a tab with no reading, or whose asker is gone, runs none, and none is left armed', async () => {
     const m = machine({ takenAt: START - 10 * MIN })
     const plain: LimitsTab = { key: 'd1|.claude.json', ask: async () => report(m), take: () => {} }
@@ -349,6 +407,16 @@ describe('one at a time', () => {
     const t = tab(other)
     limitsTabUp(t)
     await after(MIN)
+    expect(other.runs).toBe(1)
+  })
+
+  it('a not-found leaves no wait behind: another tab of the key runs at once', async () => {
+    const none = machine({ onRun: 'not-found' })
+    limitsTabUp(tab(none))
+    await after(0)
+    const other = machine()
+    limitsTabUp(tab(other))
+    await after(0)
     expect(other.runs).toBe(1)
   })
 })
