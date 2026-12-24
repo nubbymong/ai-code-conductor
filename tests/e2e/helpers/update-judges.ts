@@ -53,20 +53,30 @@ export function processFaults(all: readonly ProcRead[], tabs: readonly TabProcs[
 }
 
 export interface CardRead { percent: string | null; pill: string | null; needGlow: boolean }
-export interface NoClickTab { label: string; before: CardRead | null; after: CardRead | null; drawn: boolean; questionOpen: boolean }
+export interface NoClickTab { label: string; before: CardRead | null; after: CardRead | null; inFront: boolean; rows: number; lastShown: boolean; questionOpen: boolean }
+
+/** What stands last on a tab's screen after the update: the answer of a turn that was done, or given while no app
+ *  ran; the question of one left open. A session the update ended is started again on its conversation, which
+ *  holds its answer, or else only the message. */
+export function lastOnScreen(first: { prompt: string; leave: 'done' | 'asked' | 'working'; answer?: string }, ended: boolean): string {
+  if (first.leave === 'done' || (!ended && first.leave === 'working')) return first.answer ?? first.prompt
+  return ended ? first.prompt : 'Would you like to run the following command?'
+}
 
 /** What the window shows 60 seconds after it is back with no click on a tab, judged for a version that promises
- *  it: each card its status (and the percentage it showed before the update), each terminal its last screen, and a
- *  question left open its Needs you. */
+ *  it: each card its status (and the percentage it showed before the update), a question left open its Needs you,
+ *  and the terminal of the tab in front its own last answer. A hidden tab's terminal does not paint while it is
+ *  off screen: its rows are written down, and judged at its first show. */
 export function noClickFaults(tabs: readonly NoClickTab[], promised: boolean): string[] {
   if (!promised) return []
   const faults: string[] = []
   for (const t of tabs) {
     if (!t.after || !(t.after.pill || t.after.percent)) faults.push(`update: the card of ${t.label} shows no status 60 s after the window is back, with no click`)
     if (t.before?.percent && !t.after?.percent) faults.push(`update: the card of ${t.label} showed ${t.before.percent} before the update and no percentage after it, with no click`)
-    if (!t.drawn) faults.push(`update: the terminal of ${t.label} shows no screen 60 s after the window is back, with no click`)
+    if (t.inFront && !t.lastShown) faults.push(`update: the terminal of ${t.label}, in front, does not show its last answer 60 s after the window is back, with no click`)
     if (t.questionOpen && !t.after?.needGlow) faults.push('R7: the question left open shows no Needs you 60 s after the update, with no click')
   }
+  if (!tabs.some((t) => t.inFront)) faults.push('update: no session\'s terminal is in front 60 s after the window is back, so no screen was judged (not proven)')
   return faults
 }
 

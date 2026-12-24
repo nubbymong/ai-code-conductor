@@ -32,7 +32,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
+import { backFaults, coverFaults, dialogFaults, firstShowFaults, heldTurnFaults, lastOnScreen, noClickFaults, noticeFaults, processFaults, restFaults, type DialogRead, type Release, type Rollout } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -94,7 +94,7 @@ interface Tab {
   label: string
   assistant: Assistant
   /** The old app's turn: what is typed, and how it is left ('done': its answer is on the screen; 'asked': its question is left open; 'working': the model has not answered yet). */
-  first: { prompt: string; leave: 'done'; answer: string } | { prompt: string; leave: 'asked' } | { prompt: string; leave: 'working'; run: string }
+  first: { prompt: string; leave: 'done'; answer: string } | { prompt: string; leave: 'asked' } | { prompt: string; leave: 'working'; run: string; answer: string }
   /** What it is sent when the update ended it and the new version brought it back (the tabs the later steps do not send to). */
   back?: { prompt: string; answer: string }
 }
@@ -102,7 +102,7 @@ interface Tab {
 const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: CODEX, first: { prompt: 'p11 probe say-before-1', leave: 'done', answer: 'uks first answer' } }
 const CLAUDE_REST: Tab = { id: 'uks-claude-rest', label: 'Claude rest', assistant: CLAUDE, first: { prompt: 'qa say first-1', leave: 'done', answer: 'qa said first-1' } }
 const CODEX_ASK: Tab = { id: 'uks-codex-ask', label: 'Codex question', assistant: CODEX, first: { prompt: 'p11 probe approve-cmd-2', leave: 'asked' }, back: { prompt: 'p11 probe back-ask-1', answer: 'uks back ask done' } }
-const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: CODEX, first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' }, back: { prompt: 'p11 probe back-work-1', answer: 'uks back work done' } }
+const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: CODEX, first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1', answer: 'uks held answer' }, back: { prompt: 'p11 probe back-work-1', answer: 'uks back work done' } }
 /** The first is the tab in front at the update; the one at work is started last, so its turn is still open then. */
 const TABS: readonly Tab[] = [CODEX_REST, CLAUDE_REST, CODEX_ASK, CODEX_WORK]
 
@@ -269,6 +269,8 @@ type WindowRead = {
   dialogs: string[]
   buttons: string[]
   terminals: number
+  /** The tab whose terminal is on screen. */
+  front: string | null
 }
 
 const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: string[]) => {
@@ -294,6 +296,7 @@ const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: stri
     dialogs,
     buttons: [...document.querySelectorAll<HTMLElement>('button')].filter(visible).map((b) => (b.textContent ?? '').trim()).filter(Boolean).slice(0, 60),
     terminals: ids.filter((id) => document.querySelector(`[data-terminal-session="${id}"]`)).length,
+    front: ids.find((id) => [...document.querySelectorAll<HTMLElement>(`[data-terminal-session="${id}"] .xterm-rows`)].some(visible)) ?? null,
   }
 }, TABS.map((t) => t.id))
 
@@ -739,10 +742,11 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       if (seenPrompt) fault('update: the new version asked whether to resume before it brought the tabs back')
       for (const why of noticeFaults([...notices, quiet.notice ?? ''], ending)) fault(why)
       const promised = order(EXPECT, '2.1.3-beta.43') >= 0
-      // Each tab's card against its own card before the update, its terminal, and the question left open.
+      // Each tab's card against its own card before the update, the screen of the tab in front, and the question left open.
       const cardsBefore = (readings.before as { cards: WindowRead['cards'] }).cards
       const noClick = TABS.map((t) => ({
-        label: t.label, before: cardsBefore[t.id], after: quiet.cards[t.id], drawn: screenText(quiet, t.id).trim() !== '',
+        label: t.label, before: cardsBefore[t.id], after: quiet.cards[t.id], inFront: quiet.front === t.id,
+        rows: tail(quiet.screens[t.id] ?? []).length, lastShown: screenText(quiet, t.id).includes(lastOnScreen(t.first, launched[t.id].throughCmd)),
         // A session the update ended has no question left to show.
         questionOpen: t === CODEX_ASK && !launched[t.id].throughCmd,
       }))
@@ -756,7 +760,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
 
       // A hidden tab's rows are painted when it is shown. Showing it is the only
       // click: its screen is to be there without the session being told a size.
-      for (const t of TABS.slice(1)) {
+      for (const t of TABS.filter((x) => x.id !== (quiet.front ?? TABS[0].id))) {
         await step(`first show of ${t.label}`, next, async () => {
           const told = await sizesTold(t.id)
           await show(next, t.id)
