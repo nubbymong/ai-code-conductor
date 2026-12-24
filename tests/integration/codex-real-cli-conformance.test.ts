@@ -1994,14 +1994,19 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   }, 60_000)
 
   afterAll(async () => {
+    const began = Date.now()
     await stand?.close().catch(() => undefined)
+    const closed = Date.now()
     if (OUT) {
       fs.mkdirSync(OUT, { recursive: true })
       fs.writeFileSync(path.join(OUT, 'turn.json'), JSON.stringify({ version: VERSION, kind: KIND, os: OS_TAG, readings, screens }, null, 2))
       if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Typing into a working Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
     }
+    const wrote = Date.now()
     for (const d of [base, dirs.short]) if (d) try { fs.rmSync(d, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
-  }, 30_000)
+    note(`turn end: the stand-in closed in ${closed - began} ms, the report was written in ${wrote - closed} ms, the temp folders were removed in ${Date.now() - wrote} ms`)
+    // Windows runners have taken 20 s and more here, past the 30 s this had (run 51579145208); the line above says on what.
+  }, 120_000)
 
   /** One Codex for `body`, stopped after it; in `folder` where one is named. */
   async function withTui(body: (tui: Tui) => Promise<void>, folder?: 'short' | 'long'): Promise<void> {
