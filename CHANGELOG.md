@@ -69,7 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sentinel's model check reads the page where Anthropic lists every model. When it cannot, it says so.
 - A tab, config or account saved by a newer version, for an assistant this version does not have, is named and left alone, never started as Claude Code.
 - Browser data left behind by closed tabs is removed when the app starts.
-- A terminal draws the parts of one piece of output together: when a line and the line break after it reach the app at the same time, they are drawn once, not one after the other.
 
 ## [2.1.3-beta.42] - 2026-12-23
 
