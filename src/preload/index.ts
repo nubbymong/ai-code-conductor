@@ -161,8 +161,8 @@ export interface ElectronAPI {
     on: (cb: (step: AppStep) => void) => () => void
     forget: () => void
   }
-  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. Only the
-   *  splash reads it; a value that is not a boolean is not sent. */
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. The splash
+   *  and the save of the browser's stores read it; a value that is not a boolean is not sent. */
   appReady: (restoring: boolean) => void
   /** The splash (WAIT42 PR 6): `gone` is true once main has said the splash's window is destroyed (a latch, never false again in this page);
    *  `onGone` calls back once at that word, at once when it has been said already, and hands back a way to stop listening. */

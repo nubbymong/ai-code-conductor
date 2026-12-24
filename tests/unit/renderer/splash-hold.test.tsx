@@ -295,6 +295,17 @@ describe('AppReady says the word, when it changes, while a splash is up', () => 
     expect(appReady.mock.calls).toEqual([[false]])
   })
 
+  // 2.1.3-beta.43 (lane WEBS43): the splash hands over while a restore is still under way, and main waits for the restore's end.
+  it('says the end of a restore it said was under way, after the splash is gone too, once', async () => {
+    await kit.draw(React.createElement(AppReady, { word: true }))
+    await splashGone()
+    await kit.draw(React.createElement(AppReady, { word: false }))
+    expect(appReady.mock.calls).toEqual([[true], [false]])
+    await kit.draw(React.createElement(AppReady, { word: true }))
+    await kit.draw(React.createElement(AppReady, { word: false }))
+    expect(appReady.mock.calls).toEqual([[true], [false]])
+  })
+
   it('draws nothing of its own', async () => {
     await kit.draw(React.createElement(AppReady, { word: false }))
     expect(kit.host.innerHTML).toBe('')
