@@ -783,3 +783,13 @@ Linux job) and FAILS, saying to commit it. Once it is committed, every build
 and test runs with --locked.
 
 Actions are pinned by commit (threat model 3.10); the comment names the tag.
+
+## plain-terminal-limits: a plain terminal through the session helper, read both ways
+
+A dispatch with `helper` runs it on Windows, macOS and Linux (`tests/live/plain-terminal-limits.live.ts`).
+It builds the helper in release and runs the same programs in a plain terminal the usual way (node-pty
+alone) and through the helper: a key to its echo, a paste of 1 MiB sent in the app's slices, 20,000
+lines at once, a full-screen editor, Ctrl+C in a build and a program that ends at once. It fails when
+the helper loses output or changes an exit code, or a program or shell is not left as expected; never
+for a time. The readings, with their spread, are in the job summary and the `plain-terminal-limits-*`
+artifact.
