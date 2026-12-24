@@ -289,6 +289,12 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // The user's extra CLI args are placed LAST, after the app's own options
   // (below, after --plugin-dir).
 
+  // What this run is given that can report a move to another conversation, read from what was written for it: the
+  // Hooks Gateway's hooks in its settings file, or the app's status line there; only where the file is passed.
+  let hooksGiven = false
+  let statusLineGiven = false
+  let reportsMoves = false
+
   // P7.7.2: seed a per-session settings file for hooks/statusLine
   // overrides. P7.7.3: also seed a per-session MCP config file
   // (--mcp-config), because claude.exe ignores mcpServers in --settings
@@ -313,6 +319,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
       disableWorkflows,
       resourcesDir: statusLineOn ? resourcesDirectory() : undefined,
+      onAppStatusLine: () => { statusLineGiven = true },
       // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
       // the render->review loop doesn't stall in approval prompts (the VM
       // transcript lost 11 minutes to one). Additive allow only — a user
@@ -331,7 +338,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
         // P3.10 round 1 (B1): this token is a Claude launch's.
         noteGatewayToken(sessionId, false)
-        injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() })
+        hooksGiven = injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() }) !== false
       } catch (err) {
         logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
       }
@@ -342,6 +349,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     // path. Omit the flag instead so the session still launches on defaults.
     if (fs.existsSync(sesPath)) {
       extraFlags += ` --settings ${quoteArgForShell(sesPath, os.platform() === 'win32')}`
+      reportsMoves = hooksGiven || statusLineGiven
     } else {
       logWarn(`[pty] per-session settings not written for ${sessionId}; launching without --settings`)
     }
@@ -458,7 +466,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // conversation). macOS and Linux: the session's shell finds node itself and says so in the terminal when it cannot.
   const notFound = resumeTargetDropped && listAnswer ? resumeNotFoundWord({ asked: listAsked, answer: listAnswer }) : null
   if (notFound) tell(notFound)
-  return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, typedLine }
+  return { ptyProcess, launchedAt: claudeLaunchedAt, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, reportsMoves, typedLine }
 }
 
 /** Claude Code's local launch group (SessionProvider.localLaunch). */

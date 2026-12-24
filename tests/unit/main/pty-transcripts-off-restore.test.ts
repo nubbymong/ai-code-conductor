@@ -253,7 +253,8 @@ describe('a Claude Code tab with Transcripts off', () => {
 // started on is no proof of where it is now: the tab is saved with none, and the next start shows the resume list.
 describe('a Claude Code tab whose run has nothing to report a move', () => {
   const nothing = { statusLineEnabled: false }
-  const noTarget = { resumeUuid: undefined, resumeCwd: undefined }
+  /** The saved tab names no conversation at all. */
+  const none = (t: { resumeUuid?: string; resumeCwd?: string }): void => { expect([t.resumeUuid, t.resumeCwd]).toEqual([undefined, undefined]) }
 
   for (const [transcripts, settings] of [['off', { loggingEnabled: false, ...nothing }], ['on', nothing]] as const) {
     it(`started on a conversation, with nothing reported, it is saved with none and a Restart starts on none (Transcripts ${transcripts})`, () => {
@@ -263,10 +264,10 @@ describe('a Claude Code tab whose run has nothing to report a move', () => {
       const id = newId()
       spawn(id, X)
       expect(lastResume()).toBe(X)
-      expect(save(id)).toMatchObject(noTarget)
+      none(save(id))
       // Nor with the target its own record still holds (a restored tab's).
       durability.saveEnriched({ sessions: [{ id, provider: 'claude', configId: 'c1', resumeUuid: X, resumeCwd: project }], activeSessionId: id, savedAt: 2 } as never)
-      expect(h.saved.at(-1)!.sessions[0]).toMatchObject(noTarget)
+      none(h.saved.at(-1)!.sessions[0])
       expect(h.recorded).toEqual([])
       killPty(id, { reason: 'restart' })
       spawn(id)
@@ -304,7 +305,7 @@ describe('a Claude Code tab whose run has nothing to report a move', () => {
     killPty(id, { reason: 'restart' })
     spawn(id)
     expect(lastResume()).toBe(Y)
-    expect(save(id)).toMatchObject(noTarget)
+    none(save(id))
   })
 
   it('the Hooks Gateway on and the status line off: the tab comes back on its conversation', () => {
@@ -322,7 +323,7 @@ describe('a Claude Code tab whose run has nothing to report a move', () => {
     const id = newId()
     spawn(id, X)
     h.settings = { loggingEnabled: false }
-    expect(save(id)).toMatchObject(noTarget)
+    none(save(id))
   })
 
   it('what the run was given decides, not the setting at the save: the status line switched off after the launch', () => {

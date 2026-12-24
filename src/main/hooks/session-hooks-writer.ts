@@ -454,14 +454,14 @@ export function resolveInheritedHooks(cwd: string, homeDir: string = os.homedir(
 // own gateway hooks — so CCC sessions behave like a plain `claude` in the same
 // folder, plus the CCC hooks (#137). Per-session settings files are ours to
 // manage; a user hand-editing hooks in one is overwritten on next spawn.
-export function injectHooks(a: InjectArgs): void {
+export function injectHooks(a: InjectArgs): boolean {
   const settings = readJsonSafe(a.settingsPath)
   const inherited = resolveInheritedHooks(a.cwd, a.homeDir)
   const ccc = buildHooksBlock(a.sessionId, a.port, a.secret, a.claudeVersion)
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)
-  writeJson(a.settingsPath, settings, true, a.sessionId)
+  return writeJson(a.settingsPath, settings, true, a.sessionId)
 }
 
 export function removeHooks(a: RemoveArgs): void {

@@ -152,7 +152,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
     getLocalSessionStatusUrlPath: (sid: string) => file(`ccc-status-${sid}.url`),
     getLocalSessionSettingsPath: (sid: string) => file(`settings-${sid}.json`),
     getLocalSessionMcpConfigPath: (sid: string) => file(`mcp-${sid}.json`),
-    noteKeptLaunchStatusLine: () => {},
+    noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false,
   }
 })
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({

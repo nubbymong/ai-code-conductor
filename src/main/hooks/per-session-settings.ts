@@ -73,6 +73,8 @@ export interface WriteSessionSettingsOptions {
    *  exactly as when no resourcesDir is given (the app's status line switched
    *  off). */
   resourcesDir?: string
+  /** Told when this launch's file was written with the app's status line in it. */
+  onAppStatusLine?: () => void
   /** 2026-08-14 (SEC-BATCH FLAG): union CCC's own Agent Canvas tools into
    *  permissions.allow so the render->review loop doesn't stall in approval
    *  prompts. Additive only — the user's deny/ask lists are never touched and
@@ -201,7 +203,10 @@ export function writeLocalSessionSettings(sessionId: string, opts: WriteSessionS
   // It carries no secret until injectHooks writes the hooks into it (the
   // status line's command names the address file, never the address), so it
   // is written straight to its path (session-token-files.ts).
-  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine) launchedWithoutAppStatusLine.delete(sessionId)
+  if (writeJsonSecurely(sesPath, sesCfg, false, sessionId) === 'written' && appStatusLine) {
+    launchedWithoutAppStatusLine.delete(sessionId)
+    opts.onAppStatusLine?.()
+  }
   return sesPath
 }
 

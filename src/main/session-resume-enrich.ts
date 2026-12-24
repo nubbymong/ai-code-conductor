@@ -46,6 +46,12 @@ export interface ResumeEnrichDeps {
    * live bind. Absent: treated as none.
    */
   getLastExactResumeTarget?: (sessionId: string) => string | null
+  /**
+   * True while main cannot know which conversation the session is on
+   * (transcript-binder.ts conversationUnknown): such a session is saved with
+   * none. Absent: treated as false.
+   */
+  isConversationUnknown?: (sessionId: string) => boolean
   /** Derive {uuid, cwd} from a transcript path, or null on any failure. */
   resolveResumeTargetFromTranscript: (transcriptPath: string) => { uuid: string; cwd: string } | null
   /**
@@ -361,6 +367,15 @@ export function enrichSessionStateWithResumeTargets(
       // the target it was last saved with can bring back a conversation the
       // session left with /clear or /resume for one main saw it bind.
       if (!latest) latest = deps.getLastExactResumeTarget?.(s.id) ?? null
+      // Its run was given nothing that reports a move, and nothing has: the
+      // session is saved with no conversation, neither its record's own nor the
+      // one it was last saved with, and the next start shows the resume list.
+      if (!latest && deps.isConversationUnknown?.(s.id)) {
+        delete s.resumeUuid
+        delete s.resumeCwd
+        delete s.pendingResumeUuid
+        continue
+      }
       if (latest) {
         const target = deps.resolveResumeTargetFromTranscript(latest)
         if (target && target.uuid && target.cwd) {

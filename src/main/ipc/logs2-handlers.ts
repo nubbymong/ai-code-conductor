@@ -283,7 +283,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     // The bind is kept with Logging off too (it says which conversation a tab is
     // on). A name file is a Logging write, so it is asked only while there is a
     // log service; else the name is remembered.
-    const exactPath = getLogSupervisor() ? getTranscriptBinder()?.getExactResumeTarget(sessionId) : null
+    const exactPath = getLogSupervisor() ? getTranscriptBinder()?.getExactResumeTarget(sessionId, 'name') : null
     if (exactPath) {
       // Already bound: write directly and DO NOT keep a pending entry — a lingering
       // one would bleed this name onto the next conversation this session binds

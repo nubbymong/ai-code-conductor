@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
     getLatestTranscriptPath: (id: string) => string | null
     getLastExactResumeTarget: (id: string) => string | null
     retainLastExact: (open: ReadonlySet<string>) => void
+    conversationUnknown: (id: string) => boolean
   },
   /** The logging worker's supervisor, null when logging is off. */
   supervisor: null as null | { query: (kind: string, args: Record<string, unknown>) => Promise<unknown[]> },
@@ -222,7 +223,7 @@ describe("the app core carries a session's conversation only while the Hooks Gat
   }
 
   it('the gateway on, the session not bound yet: the restored target is kept', () => {
-    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {} }
+    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {}, conversationUnknown: () => false }
     const d = createAppSessionDurability()
     d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     d.saveEnriched(spawned())
@@ -238,10 +239,18 @@ describe("the app core carries a session's conversation only while the Hooks Gat
 
   it('the gateway off and no bind: none is carried', () => {
     h.gateway = false
-    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {} }
+    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {}, conversationUnknown: () => false }
     const d = createAppSessionDurability()
     d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     d.saveEnriched(spawned())
+    expect(lastTarget()).toEqual({ uuid: undefined, cwd: undefined })
+  })
+
+  // 2.1.3-beta.43: the core asks the binder whether main can know the conversation at all.
+  it('a session the binder cannot know is saved with none, whatever it carried', () => {
+    h.binder = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, getLastExactResumeTarget: () => null, retainLastExact: () => {}, conversationUnknown: (id) => id === 'rune' }
+    const d = createAppSessionDurability()
+    d.saveEnriched(structuredClone(restored) as unknown as SessionState)
     expect(lastTarget()).toEqual({ uuid: undefined, cwd: undefined })
   })
 
@@ -254,6 +263,7 @@ describe("the app core carries a session's conversation only while the Hooks Gat
       getExactResumeTarget: () => null,
       getLatestTranscriptPath: () => null,
       getLastExactResumeTarget: (id) => (id === 'rune' ? `C:/Users/u/.claude/projects/F--platform-v9/${T2}.jsonl` : null),
+      conversationUnknown: () => false,
       retainLastExact: (open) => { retained.push([...open]) },
     }
     const d = createAppSessionDurability()
@@ -280,6 +290,7 @@ describe('the app core keeps one conversation on one tab at a save, and says so 
       getExactResumeTarget: (id) => (id === 'B' ? pathX : null),
       getLatestTranscriptPath: () => null,
       getLastExactResumeTarget: () => null,
+      conversationUnknown: () => false,
       retainLastExact: () => {},
     }
     const d = createAppSessionDurability()

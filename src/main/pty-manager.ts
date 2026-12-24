@@ -1505,6 +1505,9 @@ function spawnPtyResolved(
   // deterministic resume-bind at the registerRun site below can see it). Null
   // unless the Claude branch resolved an exact-resume launch.
   let resumeUuidForBind: string | null = null
+  // Whether anything the run was given can report a move to another conversation (the run's own answer, from what
+  // was written for it): the resume-bind below is all main ever hears of a run that cannot.
+  let reportsMoves = false
   let resolvedProfileId: string | undefined = undefined
   // A sign-in tab on this computer whose Claude Code line was built (the
   // shell-only branch below): the provider it
@@ -1549,7 +1552,7 @@ function spawnPtyResolved(
     // 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path that stood here is deleted.
     ptyProcess = remoteHelperPty(win, sessionId, options, cols, rows)
   } else if (localLaunch && (takenOver = takeOverKeptLaunch({ win, sessionId, launch: localLaunch, resolvedCwd, cols, rows, codexLaunch: options?.codexLaunch, profileId: options?.profileId, isAsk: options?.isAsk === true }))) {
-    ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
+    ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, reportsMoves, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
     sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
     if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
@@ -1922,6 +1925,7 @@ function spawnPtyResolved(
       claudeLaunchedAt = started.launchedAt
       effectiveLaunchCwd = started.launchCwd ?? effectiveLaunchCwd
       resumeUuidForBind = started.conversation ?? null
+      reportsMoves = started.reportsMoves === true
       if (started.typedLine !== undefined) {
         const escapedCmd = started.typedLine
         launchWriteScheduled = true
@@ -2036,7 +2040,8 @@ function spawnPtyResolved(
       // FIX 4: the effective launch cwd (the resume override when active), the
       // folder the conversation runs in.
       const binder = getTranscriptBinder()
-      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, logSup ? effectiveLaunchCwd : null, Date.now()), () => endBinderRun(sessionId))
+      // A run with nothing to report a move keeps no conversation it was only started on (transcript-binder.ts).
+      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, logSup ? effectiveLaunchCwd : null, Date.now(), reportsMoves), () => endBinderRun(sessionId))
       // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
       // know the conversation's uuid + the real launch cwd, so we can bind that
       // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
@@ -2048,7 +2053,7 @@ function spawnPtyResolved(
         const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
         if (resumePath) {
           logInfo(`[binder] resume-bind sid=${sessionId} conversation=${resumeUuidForBind}`)
-          binder.notifyTranscriptPath(sessionId, resumePath)
+          binder.notifyTranscriptPath(sessionId, resumePath, 'launch')
         }
       }
     }

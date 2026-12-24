@@ -66,7 +66,7 @@ const claudeLocalLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, 
 const OPTIONAL_MEMBERS = [
   'partLease', 'takePartLease', 'holdLease', 'holdHooks', 'forgetHooks', 'gatewayTokenMinted', 'gatewayTokenDropped', 'holdsGatewayToken',
   'hookTranscript', 'hookEvent', 'unbindTelemetry', 'isAsk', 'dropAsk', 'keptConversation', 'keptConversationSource', 'contextRollout',
-  'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest',
+  'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest', 'keptRunReportsMoves',
   // S2.7, second part: the Claude Code run part's and tab slot's.
   'noteRunFolder', 'noteTranscript', 'openNotIndexedWindows', 'keepResumeTarget', 'resumeTarget', 'dropResumeTarget', 'takeResumeTarget',
 ] as const satisfies ReadonlyArray<keyof ProviderLifecycle>

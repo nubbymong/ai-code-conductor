@@ -106,7 +106,7 @@ vi.mock('../../../src/main/hooks', () => ({ getGateway: () => null, isExactBindS
 vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => null, removeLocalSessionSettings: () => {}, writeLocalSessionMcpConfig: () => null, removeLocalSessionMcpConfig: () => {},
-  removeLocalSessionStatusUrl: () => {}, getLocalSessionStatusUrlPath: () => path.join(h.root, 'no-status-url'), writeLocalSessionStatusUrl: () => {}, noteKeptLaunchStatusLine: () => {},
+  removeLocalSessionStatusUrl: () => {}, getLocalSessionStatusUrlPath: () => path.join(h.root, 'no-status-url'), writeLocalSessionStatusUrl: () => {}, noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: () => {}, clearClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {},
