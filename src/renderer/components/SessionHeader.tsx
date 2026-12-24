@@ -1,6 +1,7 @@
 import React from 'react'
 import { Session, useSessionStore } from '../stores/sessionStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -921,8 +922,9 @@ function HeaderGroups({ session }: { session: Session }) {
           the session: one header serves every tab, so a Configure dialog
           left open closes when the tab changes or closes, and can never save
           one session's GitHub settings into another's (the review round,
-          MINOR 2; GitHubPanel cleared it on a session change before). */}
-      {!isAsk && <GitHubGroup key={session.id} session={session} />}
+          MINOR 2; GitHubPanel cleared it on a session change before). Nor on a
+          tab that cannot open here: it goes back as it was read. */}
+      {!isAsk && unavailableAssistantOf(session) === undefined && <GitHubGroup key={session.id} session={session} />}
     </span>
   )
 }

@@ -16,6 +16,19 @@ import { tryGetRendererProvider } from './providers/core'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
 
+/**
+ * An entry of an assistant this version does not have goes back as it was read. A tab of it that cannot open changes only its name and
+ * colour here. A Terminal only one is a terminal, so what this version writes of it goes over the entry, and what it does not know stays.
+ */
+function asWritten(s: Session, own: SavedSession): SavedSession {
+  const read = s.savedAsRead
+  if (!read) return own
+  if (unavailableAssistantOf(s) !== undefined) return { ...read, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, legacyColor: s.legacyColor }
+  // The assistant's own fields are never written by a version that does not have it.
+  const { claudeOptions: _options, providerAccountId: _account, ...rest } = own
+  return { ...read, ...rest, ...(rest.sshConfig ? { sshConfig: { ...read.sshConfig, ...rest.sshConfig } } : {}) }
+}
+
 // Serialize the current sessionStore into the shape the main process persists.
 // Previously lived inline in App.tsx but the GitHub per-session config save
 // path needs it too: main's GITHUB_SESSION_CONFIG_UPDATE handler looks sessions
@@ -29,8 +42,7 @@ export function buildSessionState(): SessionState {
   // nobody asked. Nor is it saved as the active session.
   const kept = state.sessions.filter((s) => !s.transient)
   const activeKept = kept.some((s) => s.id === state.activeSessionId)
-  // An entry of an assistant this version does not have goes back as it was read; only the name and colour are this version's to change.
-  const sessions: SavedSession[] = kept.map((s) => s.savedAsRead ? { ...s.savedAsRead, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, legacyColor: s.legacyColor } : ({
+  const sessions: SavedSession[] = kept.map((s) => asWritten(s, {
     id: s.id,
     configId: s.configId,
     kind: s.kind,
