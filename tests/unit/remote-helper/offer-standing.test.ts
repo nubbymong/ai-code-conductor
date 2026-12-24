@@ -182,6 +182,31 @@ describe('one look a machine', () => {
   })
 })
 
+describe('a machine that answered and refused', () => {
+  const REFUSALS: ReadonlyArray<readonly [string, string]> = [
+    ['the sign-in', 'dev@ridge.lan: Permission denied (publickey,password).\r\n'],
+    ['the host key', 'Host key verification failed.\r\n'],
+    ['the connection', 'ssh: connect to host ridge.lan port 22: Connection refused\r\n'],
+  ]
+  for (const [what, stderr] of REFUSALS) {
+    it(`refusing ${what} is final until the app starts again, while the silent one beside it is looked at each minute`, async () => {
+      answers['ridge.lan'] = { code: 255, stderr }
+      savedState = { sessions: [tab('a', RIDGE), tab('h', HARBOR)] }
+      const listing = vi.fn(listingOfMachine)
+      const read = createOfferStanding(sources({ listing }))
+      expect((await all(read)).answers).toEqual({ h: 'no-answer' })
+      for (let minute = 0; minute < 5; minute++) {
+        time += OFFER_RETRY_MS
+        read()
+        await all(read)
+      }
+      const looks = (did: string): number => listing.mock.calls.filter((c) => c[0] === did).length
+      expect(looks(RIDGE.did), 'a refusal is not tried again: a server may ban after failed sign-ins').toBe(1)
+      expect(looks(HARBOR.did)).toBe(6)
+    })
+  }
+})
+
 describe('session:offerStanding', () => {
   const webContents = { mainFrame: { name: 'main-frame' }, isDestroyed: () => false }
   const appWindow = { webContents, isDestroyed: () => false }
