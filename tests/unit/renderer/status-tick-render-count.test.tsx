@@ -74,6 +74,8 @@ const ANSWERS: Record<string, () => unknown> = {
   'api.machines.remote.state': () => remoteState(),
   'api.machines.remote.sessions': () => ({ machines: [] }),
   'api.machines.remote.accounts': () => ({ machines: [] }),
+  // Settings, Custom Commands: the pictures an earlier build kept.
+  'api.pictures.summary': () => ({ ok: true, count: 0, bytes: 0 }),
 }
 
 /** The bridge the parts read at mount: every call answers nothing, every subscription takes its handler and returns a release.
@@ -123,6 +125,12 @@ const { default: ConductorServicesPanel } = await import('../../../src/renderer/
 const { SwitchAccountDialog } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 const { AnnounceBox } = await import('../../../src/renderer/components/command-bar/AnnounceBox')
 const { default: BroadcastChooser } = await import('../../../src/renderer/components/command-bar/BroadcastChooser')
+// The parts of Settings that read a session's record.
+const { CustomCommandsTab } = await import('../../../src/renderer/components/settings/CustomCommandsTab')
+const { default: AccountPanel } = await import('../../../src/renderer/components/github/config/AccountPanel')
+const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
+const { useCommandBarStore } = await import('../../../src/renderer/stores/commandBarStore')
+const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 
 const IDS = ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']
 /** Eight sessions on two accounts (A: s0 to s3, B: s4 to s7), and Ask Conductor's own tab, which turns the publisher on.
@@ -316,6 +324,9 @@ describe.each(SHAPES)('a status tick that changes only figures: $name', ({ repor
   })
 })
 
+/** A GitHub account that the first session's repo is linked to, so its panel in Settings names that session. */
+const GH_PROFILE = { id: 'gh-a', kind: 'oauth', label: 'Work', username: 'work-user', scopes: [], capabilities: [], createdAt: 0, lastVerifiedAt: 0, expiryObservable: false } as any
+
 describe('an open page or pane that shows no figure draws nothing on a tick of figures', () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
@@ -327,12 +338,16 @@ describe('an open page or pane that shows no figure draws nothing on a tick of f
     useAccountProfilesStore.setState({ profiles: [] })
     useConfigStore.setState({ configs: [], groups: [], sections: [] })
     useSessionStore.setState({ sessions: tabs(SHAPES[0].first), activeSessionId: 's0', renamingSessionId: null })
+    // A tool hidden in the first session and a GitHub account linked to it, so Settings names that session.
+    useCommandBarStore.setState((st) => ({ state: { ...st.state, hiddenCoreTools: { everywhere: [], bySession: { s0: ['notes'] } } } }))
+    useGitHubStore.setState({ config: { featureDefaults: {}, authProfiles: { [GH_PROFILE.id]: GH_PROFILE } } as any, profiles: [GH_PROFILE] })
+    useSessionStore.getState().updateSession('s0', { githubIntegration: { enabled: true, authProfileId: GH_PROFILE.id, autoDetected: false } })
     mount(createElement(Hooks))
     send(claudeReport('s0', 0))
     await flush()
   })
 
-  it('the Transcripts pane, the four pages, the services panel, the account dialog, the announce box and the chooser', async () => {
+  it('the Transcripts pane, the four pages, the services panel, the account dialog, the announce box, the chooser and three parts of Settings', async () => {
     const Accounts = () => { useAccountsPageData(); return null }
     const open: Record<string, React.ReactElement> = {
       transcriptsPane: createElement(LogsPane, { sessionId: 's0' }),
@@ -344,8 +359,12 @@ describe('an open page or pane that shows no figure draws nothing on a tick of f
       switchDialog: createElement(SwitchAccountDialog, { sessionId: 's0', notice: null }),
       announceBox: createElement(AnnounceBox, { rect: { left: 0, top: 0, bottom: 0 } as DOMRect, draft: '', typeOnly: false, side: 'all', onSide: () => {}, onDraft: () => {}, onSend: () => {}, onChoose: () => {}, onClose: () => {} } as any),
       broadcastChooser: createElement(BroadcastChooser, { label: 'go', listed: IDS, pressedId: 's0', onAnswer: () => {} }),
+      commandsTab: createElement(CustomCommandsTab),
+      githubAccountPanel: createElement(AccountPanel, { profile: GH_PROFILE, index: 0 }),
+      statusLineTab: createElement(SettingsPage, { initialTab: 'statusline' }),
     }
-    for (const [name, node] of Object.entries(open)) mount(counted(name, node))
+    const shown: Record<string, HTMLDivElement> = {}
+    for (const [name, node] of Object.entries(open)) shown[name] = mount(counted(name, node))
     await flush()
     reset()
 
@@ -353,6 +372,16 @@ describe('an open page or pane that shows no figure draws nothing on a tick of f
     await flush()
 
     expect(Object.fromEntries(Object.keys(open).map((n) => [n, h.parts[n] ?? 0]))).toEqual(Object.fromEntries(Object.keys(open).map((n) => [n, 0])))
+
+    // The parts of Settings are not stale: each reads what a fresh mount of the same record reads.
+    expect(shown.commandsTab.textContent).toContain('Hidden in 1 session (session s0)')
+    expect(shown.githubAccountPanel.textContent).toContain('1 live session: session s0')
+    const settings = ['commandsTab', 'githubAccountPanel', 'statusLineTab']
+    const live = settings.map((n) => readable(shown[n]))
+    unmountAll()
+    const again = settings.map((n) => mount(open[n]))
+    await flush()
+    expect(again.map(readable)).toEqual(live)
   })
 })
 
