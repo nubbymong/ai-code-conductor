@@ -1978,8 +1978,10 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', '',
       '[model_providers.p11probe]', 'name = "p11 probe"', `base_url = "http://127.0.0.1:${port}/v1"`, 'env_key = "P11_PROBE_KEY"',
       'wire_api = "responses"', 'request_max_retries = 0', 'stream_max_retries = 0', '',
-      // Codex keeps its goal tools behind a tool search by default; a model whose tools are listed then lists them.
-      ...(codexVersionAtLeast(VERSION, '0.179.0') ? ['[features]', 'defer_goal_tools = false', ''] : []),
+      // No plugin sync: a start would clone openai/plugins (thousands of files) into this home, and no case needs one; removing
+      // them at the end took 25 s on Windows. Codex also keeps its goal tools behind a tool search by default; a model whose
+      // tools are listed then lists them.
+      '[features]', 'plugins = false', ...(codexVersionAtLeast(VERSION, '0.179.0') ? ['defer_goal_tools = false'] : []), '',
       ...[dirs.work, dirs.short, dirs.long].flatMap((d) => [`[projects.'${d}']`, 'trust_level = "trusted"', '']),
       '[mcp_servers.p11tool]', `command = '${process.execPath}'`, `args = ['${server}']`,
       `env = { P11_TOOL_MARK = '${path.join(dirs.work, 'p11-tool-ran.txt')}' }`, '',
@@ -2003,10 +2005,10 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, [`## Typing into a working Codex ${VERSION} (${KIND}) on ${OS_TAG}`, '', ...readings.map((r) => `- ${JSON.stringify(r)}`), ''].join('\n'))
     }
     const wrote = Date.now()
+    const clone = !!dirs.codex && fs.existsSync(path.join(dirs.codex, '.tmp', 'plugins'))
     for (const d of [base, dirs.short]) if (d) try { fs.rmSync(d, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
-    note(`turn end: the stand-in closed in ${closed - began} ms, the report was written in ${wrote - closed} ms, the temp folders were removed in ${Date.now() - wrote} ms`)
-    // Windows runners have taken 20 s and more here, past the 30 s this had (run 51579145208); the line above says on what.
-  }, 120_000)
+    note(`turn end: the stand-in closed in ${closed - began} ms, the report was written in ${wrote - closed} ms, the temp folders were removed in ${Date.now() - wrote} ms, plugin clone ${clone ? 'yes' : 'no'}`)
+  }, 30_000)
 
   /** One Codex for `body`, stopped after it; in `folder` where one is named. */
   async function withTui(body: (tui: Tui) => Promise<void>, folder?: 'short' | 'long'): Promise<void> {

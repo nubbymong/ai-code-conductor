@@ -20,4 +20,7 @@ failed say the raw title if they fail again. Test files only.
 
 A later run then failed one rc job with every case passed, on the typing
 block's 30 s teardown hook, which the log shows was near that limit in passing
-runs too. It has two minutes now and writes what each part of it took.
+runs too. The hook was given two minutes and a line of what each part of it
+took. The line showed the temp folders taking up to 24.7 s on Windows: each
+Codex start of that block cloned openai/plugins into its home. The block turns
+plugin sync off now, as the rights cases do, and the hook has 30 s again.
