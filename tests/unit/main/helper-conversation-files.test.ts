@@ -193,6 +193,15 @@ describe('readConversation', () => {
     expect(c.conn.isClosed).toBe(true)
   })
 
+  it('an empty piece closes the connection: the holder never sends one', async () => {
+    const c = await connected(OFFERS, (m, send) => {
+      send.bytes(Buffer.alloc(0))
+      send.json({ t: 'conversation.chunk', re: m.id, gen: 3, n: 1, from: 0, len: 0, size: 0 })
+    })
+    expect(await code(c.conn.readConversation(ASK))).toBe('io')
+    expect(c.conn.isClosed).toBe(true)
+  })
+
   it('bytes after the end close the connection', async () => {
     const c = await connected(OFFERS, reads(Buffer.from('abc')))
     await c.conn.readConversation(ASK)
