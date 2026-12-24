@@ -26,6 +26,7 @@ import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
 import { registerAppReadyHandlers } from './ipc/app-ready-handlers'
 import { registerOfferStandingHandlers } from './ipc/offer-standing-handlers'
+import { startBrowserStoreRewrite } from './browser-store/wiring'
 import { registerAgentToolsHandlers } from './ipc/agent-tools-handlers'
 import { sayStep, setStepWindow } from './app-steps'
 import { buildAndSetAppMenu } from './app-menu'
@@ -393,6 +394,8 @@ function registerMainWindowIpc(): void {
   setStepWindow(() => mainWindow)
   // 2.1.3-beta.42 (WAIT42 PR 6, #825): the one word the app's window says to the splash (app:ready, one boolean), from the window's main frame only.
   registerAppReadyHandlers(() => mainWindow, splashWord)
+  // 2.1.3-beta.43 (lane WEBS43): the same word starts, once the sessions are back, the one save of the browser's stores of an earlier version.
+  registerAppReadyHandlers(() => mainWindow, startBrowserStoreRewrite())
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the

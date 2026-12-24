@@ -1,8 +1,11 @@
-import { app, BrowserWindow, WebContentsView, net, session } from 'electron'
+import { app, BrowserWindow, WebContentsView, net } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import type { Session as ElectronSession } from 'electron'
 import { logInfo, logError } from './debug-logger'
+import { yieldRewriteOf } from './browser-store/rewrite-yield'
+import { forgetKeptKind, keptPartition, keptSession, keyDoorOpen, removeKeptStore } from './browser-store/door'
+import { webviewPartition } from '../shared/browser-store'
 import { IPC } from '../shared/ipc-channels'
 import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } from '../shared/browser-url'
 import { attachPaneView, detachPaneView } from './pane-slot'
@@ -174,14 +177,14 @@ export async function openWebview(
   try {
     // Per-partition session so each webview has its own cookie jar +
     // cache, but shared across reloads of the same sessionId.
-    const partition = `persist:webview-${sessionId}`
-    hardenPartitionSession(session.fromPartition(partition))
+    const partition = webviewPartition(sessionId)
+    hardenPartitionSession(keptSession(partition))
     const view = new WebContentsView({
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        partition,
+        ...keptPartition(partition),
         // Browser-style consecutive-dialog protection. Electron's default is
         // OFF, and every alert()/confirm()/prompt() from the page is a native
         // dialog parented to the MAIN window: a page that loops alert() blocks
@@ -455,9 +458,18 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
       logError(`[webview] view for ${sessionId} did not confirm destruction; clearing regardless`)
     }
   }
-  const partition = `persist:webview-${sessionId}`
+  const partition = webviewPartition(sessionId)
   try {
-    const ses = session.fromPartition(partition)
+    // No session of it can exist while the door has not opened: the store goes unopened.
+    if (!keyDoorOpen(partition)) {
+      await removeKeptStore(partition)
+      logInfo(`[webview] removed the browser profile of closed session ${sessionId}`)
+      return true
+    }
+    const ses = keptSession(partition)
+    // A save of this store under way stops first, so nothing comes back after.
+    const saving = yieldRewriteOf(ses)
+    if (saving) await saving
     // Storage first (cookies, localStorage, IndexedDB, service workers), then
     // the HTTP cache — a wipe that left the cache holds page content.
     await withClearTimeout(Promise.resolve(ses.clearStorageData()), 'clearStorageData')
@@ -512,7 +524,8 @@ export async function sweepLeftoverWebviewProfiles(savedTabIds: () => Promise<st
         if (!(await fs.promises.lstat(dir)).isDirectory()) continue
         // Looked at just before the folder goes: a pane can open while the folders before it are removed.
         if (paneOpen(id)) continue
-        await fs.promises.rm(dir, { recursive: true, force: true })
+        // Through the door, which opens nothing on a store while it is removed, and drops its record.
+        await removeKeptStore(webviewPartition(id))
         removed++
       } catch (err) {
         logError(`[webview] a leftover browser profile could not be removed (${(err as NodeJS.ErrnoException)?.code ?? 'no code'})`)
@@ -545,6 +558,7 @@ function partitionDirExists(sessionId: string): boolean {
 function removePartitionDir(sessionId: string): void {
   try {
     fs.rmSync(path.join(partitionsRoot(), `${WEBVIEW_PARTITION_PREFIX}${sessionId}`), { recursive: true, force: true })
+    forgetKeptKind(webviewPartition(sessionId)).catch(() => { /* the record is read again against the folder */ })
   } catch {
     /* the clear is what matters; the directory is scaffolding */
   }

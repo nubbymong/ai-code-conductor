@@ -10,7 +10,7 @@
  * An ask, never a condition: the caller does not wait for it, and a flush that
  * fails or never ends changes nothing about the sign-in, which is recorded.
  */
-import { session as electronSession } from 'electron'
+import { keptSession } from '../browser-store/door'
 import { logError } from '../debug-logger'
 
 export function flushPartitionCookies(partition: string, ownerId: string): void {
@@ -18,7 +18,7 @@ export function flushPartitionCookies(partition: string, ownerId: string): void 
     logError(`[account-web] ${ownerId}: the sign-in's cookies could not be written to the disk at once (${(err as Error)?.message ?? err})`)
   }
   try {
-    electronSession.fromPartition(partition).cookies.flushStore().catch(failed)
+    keptSession(partition).cookies.flushStore().catch(failed)
   } catch (err) {
     failed(err)
   }

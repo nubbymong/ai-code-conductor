@@ -8,11 +8,14 @@ import { tabToastBand, useTabToastUp } from './TabToast'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
+import { useAccountAuthStore } from '../stores/accountAuthStore'
 import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
 import { tabOwnAddressOnAMachine } from '../utils/ownAddress'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
 import heroUrl from '../assets/aicc-browser-http.svg'
 import { WaitEdge } from './ui/Waiting'
+import { askKeyStore } from '../lib/key-store'
+import { CLOSED_PAGE_WORDS, type KeptPage, type KeyStoreState } from '../../shared/browser-store'
 
 const ExcalidrawModal = lazy(() => import('./ExcalidrawModal'))
 
@@ -269,6 +272,22 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     }
   }, [sessionId])
 
+  // This computer's key store is asked before the pane shows a page (never for the start page, nor for a
+  // session that is not on screen). The view effects below wait for its answer.
+  const asked = state?.accountPane
+  const keptPage: KeptPage = !asked ? { sessionId } : asked.accountId !== undefined ? { accountId: asked.accountId } : { profileId: asked.profileId }
+  const keyStore = useKeyStore(keptPage, !!state?.isOpen && shown && (!!asked || !!currentUrl))
+  const storeOpenRef = useRef(keyStore.answer === 'open')
+  storeOpenRef.current = keyStore.answer === 'open'
+  const keyClosed = keyStore.answer === null || keyStore.answer === 'open' ? null : keyStore.answer
+  const emptyingRef = useRef(false)
+  // Start again empties this one page's store, unopened, then asks about the page anew.
+  const startAgain = (): void => {
+    if (emptyingRef.current) return
+    emptyingRef.current = true
+    void emptyStore(keptPage).finally(() => { emptyingRef.current = false; keyStore.retry() })
+  }
+
   // ── View lifecycle ────────────────────────────────────────────────────
   // ONE WebContentsView per pane mount, created lazily the first time there
   // is a URL to show and destroyed on unmount. Navigation after that goes
@@ -281,7 +300,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     let openInFlight = false
 
     const tryOpen = () => {
-      if (cancelled || viewReadyRef.current || openInFlight) return
+      if (cancelled || viewReadyRef.current || openInFlight || !storeOpenRef.current) return
       const st = useWebviewStore.getState().bySessionId[sessionId]
       // The account surface owns the rectangle (#439): the ordinary view must
       // not be (re)created underneath it. Exit restores via this same path.
@@ -415,7 +434,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     let rafId: number | null = null
     let inFlight = false
     const tryOpenAccount = () => {
-      if (cancelled || accountReadyRef.current || inFlight) return
+      if (cancelled || accountReadyRef.current || inFlight || !storeOpenRef.current) return
       if (!shownRef.current) return // parked; retried when the pane may show
       const b = measure()
       if (!b || b.width < 1 || b.height < 1) {
@@ -468,6 +487,13 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     // accountModeId are derived from it within this render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, accountModeKey, measure, closeAccountPaneStore, setAccountPaneState])
+
+  // Parked opens go ahead once the key store has answered.
+  useEffect(() => {
+    if (keyStore.answer !== 'open') return
+    tryOpenRef.current?.()
+    accountTryOpenRef.current?.()
+  }, [keyStore.answer])
 
   // Parked account open retries when the pane may show again.
   useEffect(() => {
@@ -670,7 +696,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
           <span className="text-xs font-medium text-[var(--text-primary)] shrink-0" data-testid="account-pane-service">{serviceLabel}</span>
           <span className="flex items-center gap-1.5 min-w-0 flex-1">
             <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: authDot }} aria-hidden />
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? <WaitEdge word="checking" appearAfterMs={0} testId="account-pane-checking-wait" />}</span>
+            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? (keyClosed ? null : <WaitEdge word="checking" appearAfterMs={0} testId="account-pane-checking-wait" />)}</span>
             {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" testId="account-pane-loading-wait" /></span>}
           </span>
           <button onClick={() => { void window.electronAPI.accountWeb?.paneReload?.(sessionId) }} className={`${toolBtn} ${toolBtnIdle}`} title="Reload" aria-label="Reload" data-testid="account-pane-reload">{Icon.reload}</button>
@@ -695,6 +721,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             view's still image while a menu is over it (#501). */}
         <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="account-pane-viewport">
           {still?.mode === 'account' && <PaneStill src={still.image} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} onStartAgain={startAgain} />}
         </div>
         {/* Same always-reachable escape hatch as the ordinary view. */}
         <button
@@ -893,6 +920,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         // the view's still image while a menu is over it (#501).
         <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-viewport">
           {still?.mode === 'page' && <PaneStill src={still.image} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} onStartAgain={startAgain} />}
         </div>
       ) : (
         <StartPage
@@ -949,6 +977,51 @@ function PaneStill({ src }: { src: string }) {
       className="absolute inset-0 w-full h-full pointer-events-none select-none"
       data-testid="browser-pane-still"
     />
+  )
+}
+
+/**
+ * The key store's answer for the page on show: asked when it is first needed,
+ * and again at Try again. null until the first answer; a yes is not asked again
+ * for the same page.
+ */
+function useKeyStore(page: KeptPage, needed: boolean): { answer: KeyStoreState | null; retry: () => void } {
+  const key = JSON.stringify(page)
+  const [held, setHeld] = useState<{ key: string; stands: KeyStoreState } | null>(null)
+  const answer = typeof window.electronAPI.webview?.askKeyStore !== 'function' ? 'open' : held?.key === key ? held.stands : null
+  const [asks, setAsks] = useState(0)
+  useEffect(() => {
+    if (!needed || answer === 'open') return
+    let live = true
+    void askKeyStore(page).then((stands) => { if (live) setHeld({ key, stands }) })
+    return () => { live = false }
+    // `answer` is not a reason to ask: a closed door is asked again only when the page is needed anew, or at Try again.
+    // `page` is `key`'s own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needed, asks, key])
+  return { answer, retry: () => setAsks((n) => n + 1) }
+}
+
+/** Empty one page's store: the account's sign-out, or the tab's own profile. */
+async function emptyStore(page: KeptPage): Promise<void> {
+  try {
+    if ('sessionId' in page) await window.electronAPI.webview.forget(page.sessionId)
+    else if ('profileId' in page) {
+      await window.electronAPI.accountWeb.signOut(page.profileId)
+      await useAccountAuthStore.getState().refreshWeb(page.profileId)
+    } else await useCodexWebStore.getState().signOut(page.accountId)
+  } catch { /* the page is asked about again, and says how it stands */ }
+}
+
+/** In the place where the page would be, while the door is closed. A refusal holds for the run: no button. */
+function KeyStoreClosed({ stands, onRetry, onStartAgain }: { stands: Exclude<KeyStoreState, 'open'>; onRetry: () => void; onStartAgain: () => void }) {
+  const button = "px-3 py-1 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors"
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="browser-store-closed">
+      <p className="text-[12px] leading-5 max-w-[420px] text-[var(--text-secondary)]">{CLOSED_PAGE_WORDS[stands]}</p>
+      {stands === 'waiting' && <button type="button" onClick={onRetry} className={button} data-testid="browser-store-retry">Try again</button>}
+      {stands === 'other-kind' && <button type="button" onClick={onStartAgain} className={button} data-testid="browser-store-start-again">Start again</button>}
+    </div>
   )
 }
 

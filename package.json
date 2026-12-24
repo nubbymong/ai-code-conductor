@@ -59,6 +59,7 @@
     "@babel/parser": "^7.29.7",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
+    "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "^4.2.1",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/vite": "^4.3.3",
@@ -123,6 +124,10 @@
   "build": {
     "appId": "com.claudeconductor.app",
     "productName": "AI Code Conductor",
+    "electronFuses": {
+      "enableCookieEncryption": true,
+      "resetAdHocDarwinSignature": true
+    },
     "afterPack": "./scripts/win-exe-version.cjs",
     "afterSign": "./scripts/win-exe-version.cjs",
     "files": [

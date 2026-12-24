@@ -31,6 +31,7 @@ vi.mock('electron', () => ({
     setBounds(): void {}
   },
   net: { request: vi.fn() },
+  safeStorage: { encryptStringAsync: () => Promise.resolve(Buffer.from('v10x')) },
   session: { fromPartition: () => ({ setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {}, on: () => {} }) },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -40,8 +41,15 @@ vi.mock('../../../src/main/config-manager', () => ({
   migrateConfigToProviderShape: (s: unknown) => s,
 }))
 vi.mock('../../../src/main/account-profiles', () => ({ forgetHardenedDir: vi.fn() }))
+/** The stores the door to the kept stores was asked to remove, and what a test does before one goes: the real door does the work. */
+const removals = vi.hoisted(() => ({ asked: [] as string[], before: null as null | ((partition: string) => Promise<void>) }))
+vi.mock('../../../src/main/browser-store/door', async (importOriginal) => {
+  const door = await importOriginal<typeof import('../../../src/main/browser-store/door')>()
+  return { ...door, removeKeptStore: async (partition: string) => { removals.asked.push(partition); await removals.before?.(partition); return door.removeKeptStore(partition) } }
+})
 
 import { sweepLeftoverWebviewProfiles, openWebview, closeWebview } from '../../../src/main/webview-manager'
+import { openKeyStore } from '../../../src/main/browser-store/door'
 import { readSavedTabIds } from '../../../src/main/session-state'
 import { logInfo } from '../../../src/main/debug-logger'
 
@@ -72,6 +80,8 @@ const opened: string[] = []
 async function openPane(id: string): Promise<void> {
   const window = { isDestroyed: () => false, contentView: { addChildView: () => {}, removeChildView: () => {}, children: [] }, webContents: { send: () => {} } }
   opened.push(id)
+  // The pane asks for the key store before it opens anything.
+  await openKeyStore()
   expect(await openWebview(window as never, id, 'https://example.com/', { x: 0, y: 0, width: 10, height: 10 })).toBe(true)
 }
 
@@ -84,6 +94,7 @@ beforeEach(() => {
   fs.mkdirSync(partitions(), { recursive: true })
   fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
   vi.mocked(logInfo).mockClear()
+  Object.assign(removals, { asked: [], before: null })
 })
 
 afterEach(() => {
@@ -106,6 +117,15 @@ describe('the start removes the browser profiles of tabs that are gone', () => {
     expect(fs.existsSync(folder('webview-dead2'))).toBe(false)
     // A count, never an id of a path and never a folder's place.
     expect(vi.mocked(logInfo).mock.calls.map((c) => c[0])).toEqual(['[webview] removed 2 browser profile(s) of tabs that are gone'])
+  })
+
+  it('removes each of them through the door to the kept stores, which opens none until its removal has ended', async () => {
+    save({ sessions: [tab('aaaa')], detachedRemotes: [], savedAt: 1 })
+    for (const n of ['webview-aaaa', 'webview-dead1', 'webview-dead2']) profile(n)
+
+    expect(await sweep()).toBe(2)
+
+    expect([...removals.asked].sort()).toEqual(['persist:webview-dead1', 'persist:webview-dead2'])
   })
 
   it('keeps a profile whose folder name Chromium wrote in lower case', async () => {
@@ -216,12 +236,9 @@ describe('the start never removes from a folder that may not be its own', () => 
   it('looks at the open panes again before each folder goes: one opened while another folder was removed stays', async () => {
     profile('webview-dead1')
     profile('webview-dead2')
-    const rm = fs.promises.rm.bind(fs.promises)
-    let asked = 0
-    vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
-      if (asked++ === 0) await openPane(String(target).endsWith('dead1') ? 'dead2' : 'dead1')
-      return rm(target, options)
-    })
+    removals.before = async (partition) => {
+      if (removals.asked.length === 1) await openPane(partition.endsWith('dead1') ? 'dead2' : 'dead1')
+    }
 
     expect(await sweep()).toBe(1)
     expect([fs.existsSync(folder('webview-dead1')), fs.existsSync(folder('webview-dead2'))].filter(Boolean)).toHaveLength(1)

@@ -901,6 +901,8 @@ export interface ElectronAPI {
     /** Hand an http/https URL to the OS browser (main re-validates). */
     openExternal: (url: string) => Promise<boolean>
     closeAll: () => Promise<boolean>
+    /** Ask this computer's key store before a page is shown; answers how the door stands for it (KeyStoreState). */
+    askKeyStore: (page: import('../../shared/browser-store').KeptPage) => Promise<import('../../shared/browser-store').KeyStoreState>
     onEscapePressed: (handler: (sessionId: string) => void) => () => void
     /** Navigation state from the session's view: real URL, title, history flags, loading. */
     onNavigated: (handler: (state: { sessionId: string; url: string; title: string; canGoBack: boolean; canGoForward: boolean; loading: boolean }) => void) => () => void

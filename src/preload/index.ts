@@ -18,6 +18,7 @@ import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
+import type { KeptPage, KeyStoreState } from '../shared/browser-store'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
@@ -161,8 +162,8 @@ export interface ElectronAPI {
     on: (cb: (step: AppStep) => void) => () => void
     forget: () => void
   }
-  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. Only the
-   *  splash reads it; a value that is not a boolean is not sent. */
+  /** The window says it is ready (2.1.3-beta.42, WAIT42 PR 6): one boolean, one way, whether a restore of the sessions is under way. The splash
+   *  and the save of the browser's stores read it; a value that is not a boolean is not sent. */
   appReady: (restoring: boolean) => void
   /** The splash (WAIT42 PR 6): `gone` is true once main has said the splash's window is destroyed (a latch, never false again in this page);
    *  `onGone` calls back once at that word, at once when it has been said already, and hands back a way to stop listening. */
@@ -874,6 +875,8 @@ export interface ElectronAPI {
     openExternal: (url: string) => Promise<boolean>
     /** Emergency: destroy every WebContentsView. Used by the global Esc / "Close webview" pill. */
     closeAll: () => Promise<boolean>
+    /** Ask this computer's key store before a page is shown; answers how the door stands for it (KeyStoreState). */
+    askKeyStore: (page: KeptPage) => Promise<KeyStoreState>
     /**
      * Subscribe to "user pressed Esc inside a WebContentsView". Without
      * this, key events go to the embedded webContents and never reach
@@ -1765,6 +1768,7 @@ const electronAPI: ElectronAPI = {
     navigate: (sessionId: string, url: string) => ipcRenderer.invoke(IPC.WEBVIEW_NAVIGATE, sessionId, url),
     openExternal: (url: string) => ipcRenderer.invoke(IPC.WEBVIEW_OPEN_EXTERNAL, url),
     closeAll: () => ipcRenderer.invoke(IPC.WEBVIEW_CLOSE_ALL),
+    askKeyStore: (page) => ipcRenderer.invoke(IPC.BROWSER_STORE_ASK, page),
     onEscapePressed: (handler: (sessionId: string) => void) =>
       onChannel(IPC.WEBVIEW_ESCAPE_PRESSED, handler),
     onNavigated: (handler: (state: WebviewNavState) => void) =>

@@ -21,6 +21,10 @@ import {
 import { readSavedTabIds } from '../session-state'
 import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
 import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
+import { openKeyStore } from '../browser-store/door'
+import { webviewPartition } from '../../shared/browser-store'
+import { webPartitionForCodexAccount, webPartitionForProfile } from '../../shared/account-web-session'
+import { appWindowSender } from './trusted-sender'
 
 // Restrict to plain web schemes — without this the user could
 // (intentionally or via a typo) load file://, chrome://, javascript:,
@@ -43,6 +47,18 @@ const urlSchema = z
 // pass, beta.16; a compromised renderer was required, but the renderer is the
 // boundary). Same strict charset pty-handlers and canvas-handlers use.
 const sessionIdSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/)
+/** Whose page a window asks the key store for. */
+const keptPageSchema = z.union([
+  z.object({ sessionId: sessionIdSchema }).strict(),
+  z.object({ profileId: z.string() }).strict(),
+  z.object({ accountId: z.string() }).strict(),
+])
+/** Its partition; throws for a page it cannot name (each builder refuses an id of the other's class). */
+function partitionOfPage(page: unknown): string {
+  const asked = keptPageSchema.parse(page)
+  if ('sessionId' in asked) return webviewPartition(asked.sessionId)
+  return 'profileId' in asked ? webPartitionForProfile(asked.profileId) : webPartitionForCodexAccount(asked.accountId)
+}
 const boundsSchema = z.object({
   x: z.number().int().min(0).max(20000),
   y: z.number().int().min(0).max(20000),
@@ -53,6 +69,14 @@ const boundsSchema = z.object({
 export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): void {
   // 2.1.3-beta.43 (FLT43 PR 6): the profiles of tabs that are gone, once, not waited on. It never throws.
   void sweepLeftoverWebviewProfiles(() => readSavedTabIds())
+  // The window asks before it shows a page (browser-store/door.ts); the app window only.
+  const fromAppWindow = appWindowSender(getWindow)
+  ipcMain.handle(IPC.BROWSER_STORE_ASK, async (e, page: unknown) => {
+    if (!fromAppWindow(e)) return 'refused'
+    let partition: string
+    try { partition = partitionOfPage(page) } catch { return 'refused' }
+    return openKeyStore(partition)
+  })
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {
       urlSchema.parse(url)

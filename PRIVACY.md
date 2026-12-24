@@ -131,7 +131,11 @@ each machine you added. On Windows a registry key keeps the app's settings.
   read, the address this computer reached it from, and a password you saved for
   it, encrypted by your system's credential store
 - the sign-ins you make to claude.ai and chatgpt.com inside the app, kept as
-  each account's own browser storage
+  each account's own browser storage. The built-in browser keeps its sign-ins
+  encrypted with this computer's own key store (Windows data protection, the
+  Keychain on a Mac, or the desktop's keyring on Linux); a Linux computer with
+  no key store has none to use, and they are then protected only by a key built
+  into the browser engine, which is much weaker
 
 The app uploads none of these files anywhere. What a Codex Insights report and
 Sentinel send is set out below. To delete them, uninstall and choose Remove

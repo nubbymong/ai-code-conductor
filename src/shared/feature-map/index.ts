@@ -5,6 +5,7 @@
 // ADR-065 says why it is shaped so.
 import { ACCOUNTS_FEATURES } from './accounts'
 import { APP_FEATURES } from './app'
+import { BROWSER_FEATURES } from './browser'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
@@ -25,6 +26,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[6], features: TERMINAL_FEATURES },
   { ...LAYERS[7], features: SERVICES_FEATURES },
   { ...LAYERS[8], features: APP_FEATURES },
+  { ...LAYERS[9], features: BROWSER_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,

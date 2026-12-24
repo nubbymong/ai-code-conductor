@@ -95,6 +95,7 @@ import {
 } from '../../shared/account-web-session'
 import { webSessionFromElectronCookies, type ElectronReadCookie } from './cookie-harvest'
 import { denyPartitionPermissions } from './partition-permissions'
+import { keptPartition, keptSession } from '../browser-store/door'
 import { readAccountEmail, readServiceAccountEmail, readServiceIdentityShape, type IdentityAnswerShape, type IdentityShapeRead } from './account-email-read'
 
 /** Upper bound on any single Electron call here, mirroring sign-in.ts. */
@@ -374,7 +375,7 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     } catch { /* already gone */ }
   }
   try {
-    const s = electronSession.fromPartition(partition)
+    const s = keptSession(partition)
     ses = s
     try { s.setUserAgent(toChromeUserAgent(s.getUserAgent())) } catch { /* non-fatal */ }
 
@@ -384,7 +385,7 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
       title: policy.title,
       autoHideMenuBar: true,
       webPreferences: {
-        partition,
+        ...keptPartition(partition),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,

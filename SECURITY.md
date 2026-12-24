@@ -172,7 +172,9 @@ accumulate. Where a property is conditional, it says so.
   example the loopback MCP token) that are persisted in the resources directory and passed
   to child processes, because a spawned session has to be able to read them. Those are
   local-trust values rather than account credentials, and they are only as protected as the
-  user's own file permissions.
+  user's own file permissions. The built-in browser keeps its sign-ins encrypted with this
+  computer's own key store; a Linux computer with no key store has none to use, and they are
+  then protected only by a key built into the browser engine.
 - **IPC validation — enforced at the preload bridge.** Renderer↔main channels are typed
   and schema-validated. Data arriving over *other* paths is not uniformly held to the same
   standard, and hardening those paths is ongoing. Treat them as in scope for reports.

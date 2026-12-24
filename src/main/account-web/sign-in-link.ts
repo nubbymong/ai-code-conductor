@@ -61,6 +61,7 @@ import { blockPartitionDownloads, diagHost, toChromeUserAgent } from './in-app-s
 import { allowPartitionPermissions, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { openPrivateWindow, PRIVATE_WINDOW_REASONS } from './private-window'
+import { keptPartition, keyDoorOpen, openKeyStore } from '../browser-store/door'
 
 /** The hosts the CLI's sign-in address is on (fact F11: `claude.ai`). */
 const SIGN_IN_HOSTS = new Set(['claude.ai', 'www.claude.ai'])
@@ -164,7 +165,7 @@ export function openSignInLinkWindow(profileId: string, href: string, parent?: B
       autoHideMenuBar: true,
       ...(parent && !parent.isDestroyed() ? { parent } : {}),
       webPreferences: {
-        partition,
+        ...keptPartition(partition),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -277,6 +278,10 @@ export async function openSignInLink(accountId: string, url: unknown, opts: Sign
     if (!signInLinkFitsAccountWindow(opts.method)) {
       logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its account signs in with SSO`)
     } else {
+      // The account's own window opens its kept store; closed, the link goes on to a private window.
+      let partition = ''
+      try { partition = webPartitionForProfile(accountId) } catch { /* the window says why */ }
+      if (!keyDoorOpen(partition)) await openKeyStore(partition || undefined)
       const r = openSignInLinkWindow(accountId, href, opts.parent)
       if (r.ok) return { ok: true, via: 'account' }
       logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its own window did not open (${r.error})`)
