@@ -69,6 +69,8 @@ interface Options {
   backspaceTakes?: number
   /** #885: how Codex draws a long text it took in parts. */
   drawsLong?: (composer: string) => string
+  /** Codex on Windows drops every character outside the BMP from a paste. */
+  pasteDropsAstral?: boolean
   /** The row Codex draws in the footer's place once a draft stands in a turn (a narrow pane, 0.155.1). */
   queueRow?: string
   /** The rows of sent messages stand above the composer, wrapped at this many
@@ -162,7 +164,8 @@ function codex(o: Options = {}) {
     while (i < data.length) {
       if (data.startsWith(PASTE_START, i)) {
         const end = data.indexOf(PASTE_END, i)
-        out.push(data.slice(i + PASTE_START.length, end))
+        const pasted = data.slice(i + PASTE_START.length, end)
+        out.push(o.pasteDropsAstral ? pasted.replace(/[\ud800-\udbff][\udc00-\udfff]/g, '') : pasted)
         i = end + PASTE_END.length
       } else if (data.startsWith(DELETE, i)) { out.push(DELETE); i += DELETE.length }
       else if (data[i] === ENTER || data[i] === TAKE_BACK_KEY || data[i] === TAKE_BACK_JOIN_KEY) { out.push(data[i]); i++ }
@@ -982,6 +985,16 @@ describe('a text written into a reply the screen does not show (macOS)', () => {
     const s = codex({ unseen: true, turnEndsAt: 600_000, history: { ...history, earlier: [HELD], earlierGoneAt: 1_000 } })
     expect(await held(s, {}, then(s, [2_000, () => s.userPressesNow(ENTER)]))).toEqual({ delivered: true })
     expect(s.writes).toEqual([HELD])
+  })
+
+  it('and so where the composer drops a character of it: delivered, saying how many were left out', async () => {
+    // The earlier message reads as this one does once the character is gone.
+    const text = `${HELD}${String.fromCodePoint(0x1f389)}`
+    const s = codex({ unseen: true, turnEndsAt: 600_000, pasteDropsAstral: true, history: { ...history, earlier: [HELD], earlierGoneAt: 1_000 } })
+    const sentByUser = then(s, [2_000, () => s.userPressesNow(ENTER)])
+    expect(await submitToCodexComposer(text, { ...s.deps, ...sentByUser }, { readyWaitMs: 5_000, whileWorking: 'after', paste: true })).toEqual({ delivered: true, leftOut: 1 })
+    expect(s.writes).toEqual([paste(text)])
+    expect(s.sent).toEqual([{ text: HELD, inTurn: true }])
   })
 
   it('sent by the user into the running turn, drawn in the list of messages waiting: delivered', async () => {
