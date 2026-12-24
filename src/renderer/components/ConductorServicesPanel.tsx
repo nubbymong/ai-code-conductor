@@ -11,7 +11,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, cardSum, endedTabsByMachine, figuresOf, helperCards, helperKey, machineAway, machineUsageGroups, pageStanding, reachStatesOf, restartOf, serviceKey, serviceState, servicesViewOf, terminalName, terminalRank, uniqueSlugs, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, cardSum, endedTabsByMachine, figuresOf, helperCards, helperKey, isTabOn, machineAway, machineUsageGroups, pageStanding, reachStatesOf, restartOf, serviceKey, serviceState, servicesViewOf, terminalName, terminalRank, uniqueSlugs, usageSlug, waitStarts,
   type CardRead, type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { ServiceRow, StatePill, WeekLine } from './services/ServicesParts'
@@ -26,7 +26,6 @@ import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useConfigStore } from '../stores/configStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
-import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
 import { takeWeekFocus } from '../lib/week-raise'
@@ -360,7 +359,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       }
     } else {
       for (const s of sessions) {
-        if (s.sessionType !== 'ssh' || s.ptyExited === true || sessionMachine(s, machines)?.did !== c.key) continue
+        // With no link a tab that has ended is named too (it is still open there); with one, it holds no session.
+        if (!isTabOn(s, c.key, machines) || (c.running && s.ptyExited === true)) continue
         const n = named(s.id)
         if (!n) continue
         // The tab, then its partner terminal when that runs: a partner is started when the user first opens it
