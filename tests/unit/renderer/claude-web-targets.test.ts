@@ -12,6 +12,7 @@ import {
   resolveSignInOpenTarget,
   paneHostSession,
   openArtifactsPerSetting,
+  showClosedSignIn,
   claudeWebActionProfileId,
   codexWebActionAccountId,
 } from '../../../src/renderer/lib/claude-web-targets'
@@ -188,5 +189,39 @@ describe('codexWebActionAccountId', () => {
     expect(codexWebActionAccountId({ provider: 'codex', sessionType: 'local', providerAccountId: 'acct-ffffffffffffffff' }, snap())).toBeUndefined()
     const odd = { accounts: [{ id: 'profile-own', providerId: 'codex', lifecycle: 'active', isProviderDefault: true }] } as never
     expect(codexWebActionAccountId({ provider: 'codex', sessionType: 'local' }, odd)).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.43 (lane WEBS43): where the computer's key store gives no key the
+// app window says so in the pane itself, never in a dialog of its own.
+describe('the key store does not answer', () => {
+  const SENTENCE = "This computer's key store did not answer, so the page stays closed."
+  const openAccountPane = vi.fn()
+
+  beforeEach(() => {
+    openAccountPane.mockClear()
+    useWebviewStore.setState({ openAccountPane } as never)
+    useSessionStore.setState({ sessions: [{ id: 's-local', shellOnly: false, sessionType: 'local' }], activeSessionId: 's-local' } as never)
+    useSettingsStore.setState((st) => ({ settings: { ...st.settings, artifactsOpenTarget: undefined } }))
+  })
+
+  it("Open artifacts shows the session's pane, which says so, and raises no dialog", async () => {
+    const alerted = vi.fn()
+    vi.stubGlobal('alert', alerted)
+    ;(window as any).electronAPI = { accountWeb: { openArtifacts: vi.fn().mockResolvedValue({ ok: false, error: SENTENCE }) } }
+    openArtifactsPerSetting('profile-1', 's-local')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(openAccountPane).toHaveBeenCalledWith('s-local', 'profile-1')
+    expect(alerted).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it("a sign-in from a session's menu shows the pane only for that answer", () => {
+    showClosedSignIn({ ok: false, error: SENTENCE }, 's-local', 'profile-1')
+    expect(openAccountPane).toHaveBeenCalledWith('s-local', 'profile-1')
+    openAccountPane.mockClear()
+    showClosedSignIn({ ok: false, error: 'another reason' }, 's-local', 'profile-1')
+    showClosedSignIn({ ok: true }, 's-local', 'profile-1')
+    expect(openAccountPane).not.toHaveBeenCalled()
   })
 })

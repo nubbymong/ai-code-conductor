@@ -884,3 +884,22 @@ describe('a failed save, add and delete: the real actions, drawn with no sentenc
     } finally { source.data = before; update.mockRestore() }
   })
 })
+
+// 2.1.3-beta.43 (lane WEBS43): a web sign-in starts only once this computer's
+// key store has answered. Where it does not, the row says the first sentence,
+// quietly, and nothing opens.
+describe('the key store does not answer', () => {
+  const SENTENCE = "This computer's key store did not answer, so the page stays closed."
+  beforeEach(() => { (api as Record<string, unknown>).webview = { askKeyStore: vi.fn(async () => false) } })
+  afterEach(() => { delete (api as Record<string, unknown>).webview })
+
+  it('a claude.ai or chatgpt.com sign-in and Open my artifacts answer with the sentence and start nothing', async () => {
+    for (const ask of [() => A().webSignIn(profile('res3arch')), () => A().webSignIn(registry(1)), () => A().openArtifacts(profile('w0rk'))]) {
+      expect(await ask()).toEqual({ ok: true, note: SENTENCE })
+    }
+    expect(api.accountWeb.signIn).not.toHaveBeenCalled()
+    expect(api.codexWeb.signIn).not.toHaveBeenCalled()
+    expect(api.accountWeb.openArtifacts).not.toHaveBeenCalled()
+    expect(source.trackWebSignIn).not.toHaveBeenCalled()
+  })
+})
