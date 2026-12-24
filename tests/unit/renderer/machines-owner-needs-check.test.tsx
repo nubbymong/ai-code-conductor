@@ -208,6 +208,15 @@ describe('a refused Check names its setting in the bar', () => {
     expect(visible($('machines-bar-needs-check-line')).startsWith(starts)).toBe(true)
   })
 
+  // The owner says Ping only where the machine answers a ping and nothing else; a Check has no ping and says silent for the same.
+  it.each(['silent', 'ping'] as const)('the owner says the machine is out as %s, the Check heard nothing: both settings, then when it last answered', async (how) => {
+    install({ remote: remoteState([failed('d', { reachable: true, lastSeen: T0 - 60_000 }, { how: 'silent' })]) })
+    await mount(page())
+    await say([{ did: did('d'), state: 'unreachable', since: 1, how }])
+    await click(card('mac-box'))
+    expect(visible($('machines-bar-needs-check-line'))).toMatch(/^Check Remote Login: .*Check the firewall: .*Last seen /)
+  })
+
   it('the owner\'s word names it too where the Check stopped at the same, and only there', async () => {
     install({ remote: remoteState([failed('d', { reachable: true }, { how: 'sign-in' })]) })
     await mount(page())
