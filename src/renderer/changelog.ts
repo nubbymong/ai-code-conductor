@@ -70,6 +70,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'What a terminal prints together is now drawn together, so a busy tab redraws less often than in 2.1.3-beta.42 and the window does less work for it.' },
       { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
       { type: 'improvement', description: 'When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.' },
+      { type: 'improvement', description: 'A Claude Code session on another machine keeps its usage figure up to date by itself: the Claude Code there asks for it, and the app never sees its sign-in. A session kept running from before this update does so after a Restart.' },
       { type: 'fix', description: 'After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app\'s key, the bar of that machine on the Machines page now names the setting to look at there and where it is, as a tab that did not start already did.' },
       { type: 'fix', description: 'Selected text in a terminal is much easier to see, in both themes.' },
       { type: 'fix', description: 'The Something went wrong page has minimize, maximize and close buttons on Windows and Linux, and closing from it asks about your running sessions as usual.' },

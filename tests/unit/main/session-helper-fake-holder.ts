@@ -330,6 +330,10 @@ export class FakeHolder {
   endedAway = false
   /** What its hello offers. */
   caps: string[] = ['core', 'local', 'hooks', 'mcp']
+  /** PARI42 PR 8/9: what `limits.read` answers (null: a type it does not know), and how many `reading.run` it took. */
+  limitsAnswer: (() => Json) | null = null
+  readingRuns = 0
+  private statusSeq = 0
   /** 2.1.3-beta.31: the session's canvas decisions it keeps, by key. */
   readonly inbox = new Map<string, { line: string; state: 'held' | 'offered' | 'handed'; offers: number }>()
   /** 2.1.3-beta.31: set, every inbox frame is refused with this code. */
@@ -610,6 +614,17 @@ export class FakeHolder {
         else pong()
         return
       }
+      case 'limits.read': {
+        if (!conn.ackedCaps.includes('limits') || !this.limitsAnswer) return err('unknown-type', 'limits.read')
+        conn.sendJson({ t: 'limits.report', re, ...this.limitsAnswer() })
+        return
+      }
+      case 'reading.run': {
+        if (!conn.ackedCaps.includes('reading')) return err('unknown-type', 'reading.run')
+        this.readingRuns++
+        conn.sendJson({ t: 'reading.done', re, code: 0 })
+        return
+      }
       case 'hook.listen': {
         this.listenAsked++
         if (!conn.ackedCaps.includes('hook-http')) return err('unknown-type', 'hook.listen')
@@ -790,6 +805,11 @@ export class FakeHolder {
       default:
         err('unknown-type', String(m.t))
     }
+  }
+
+  /** A status the CLI posted, handed to the attached connection. */
+  statusEvent(payload: Json): void {
+    this.attached?.sendJson({ t: 'status', seq: ++this.statusSeq, payload })
   }
 
   /**

@@ -1067,8 +1067,10 @@ session found by `session.list` is ended by a one-shot `end`.
 questions the app may refuse; none makes the app run, open or write anything.
 It starts only its spec's `argv`, on `session.start`; from 2.1.3-beta.21 also
 the `argv` of a `run` exec the app started (section 4) and, in the clipboard
-stand-in, the real tool its script names (section 15). No general exec or
-file-read request exists. `argv[0]` is a CLI path from the probe report or login
+stand-in, the real tool its script names (section 15); and from helper 0.6.0
+(2.1.3-beta.43) one more fixed line the app declared at the launch, on
+`reading.run`, which carries no argument and returns no output (section 15,
+the limits reading). No general exec or file-read request exists. `argv[0]` is a CLI path from the probe report or login
 shell; `cwd` is absolute; `env` names come from the provider's fixed list, none
 secret-named (section 2); `files` go only into the session folder by declared
 names; `edits` name rows of the closed list below; `mode` is `external` or `held`.
@@ -2330,7 +2332,8 @@ report, below), and from helper 0.4.0 (2.1.3-beta.36) the same with `usage`
 after `health`, last (the usage read, below), and from helper 0.5.0
 (2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
 below), and from helper 0.6.0 (2.1.3-beta.43) the same with `hook-http` after
-`limits`, last (the tool events port, below),
+`limits` (the tool events port, below), and from helper 0.6.0 too the same
+with `reading` after `hook-http`, last (the limits reading, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2351,7 +2354,8 @@ beside `local`, the sudo asks passed to the app, or, without `local`, an
 asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
 `local`, the usage read, and `limits`, with or without `local`, the limits
-read, and `hook-http`, beside `local`, the tool events port (all below). A
+read, and `hook-http`, beside `local`, the tool events port, and `reading`,
+beside `local`, the limits reading (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2383,12 +2387,12 @@ the last column of section 8's table):
 | `timeout` | yes: no `hello.ack` in 10 s, or no frame in 60 s |
 | `bad-field` | yes for the first frame; otherwise no, within the budget of 20 in 60 s |
 | `too-large` | no, within that budget |
-| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), or a put of a new key into a full inbox (from 2.1.3-beta.31) |
+| `busy` | yes when 16 connections are served already, the connection fell 256 chunks behind, or no thread could be started to carry its live output; no for typed input not taken, a second launch, a limits reading while one runs (from helper 0.6.0), a ninth tool stream, a second picture while one is being sent, a sudo ask past the four open (from 2.1.3-beta.26), or a put of a new key into a full inbox (from 2.1.3-beta.31) |
 | `not-found`, `not-connected`, `io`, `declined` (from 2.1.3-beta.26, to an asker) | no |
 
 | Type | Reply | Fields and rules |
 | --- | --- | --- |
-| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
+| `term.launch` | `term.launched` `{re, pid}`, and `wayland` for a launch that asked for it (from 2.1.3-beta.25) | `{id, argv, cwd, env, cols, rows}`, `hookKinds` if wanted (from 2.1.3-beta.18), `appPid` if wanted (from 2.1.3-beta.24), on Windows `line` and `conpty` if wanted, on Linux `wayland` if wanted (from 2.1.3-beta.25), and `inbox` if wanted (from 2.1.3-beta.31), and `reading` if wanted (from helper 0.6.0; the limits reading) (below); once per holder, then `busy`; a program that does not start gets `io`, and a later launch may try again; while the session is ending, `not-found` |
 | `term.attach` | `term.attached` `{re, from, ring_start, ring_end, truncated, running, code?}` | `{id, from}`, `appPid` if wanted (from 2.1.3-beta.24, below); then the output from `from` on channel 1, then live output; before a launch, or while the session is ending, `not-found` |
 | `term.resize` | `term.resized` `{re}` | `{id, cols, rows}`; only the attached connection, else `not-connected` |
 | `term.detach` | `term.detached` `{re}` | `{id}`; only the attached connection, else `not-connected`; the holder then closes the connection and the session keeps running |
@@ -2417,6 +2421,7 @@ the last column of section 8's table):
 | `usage.read` | `usage.report` `{re, at, own, session}` | from helper 0.4.0, `usage` (the usage read, below): `{id}`; on any connection that acked `usage`, with or without `local`, attached or not, before a launch and after; read-only |
 | `limits.read` | `limits.report` `{re, now, copy, account}` | from helper 0.5.0, `limits` (the limits read, below): `{id, file}`; on any connection that acked `limits`, with or without `local`, attached or not, before a launch and after; read-only |
 | `hook.listen` | `hook.listening` `{re, port, token}` | from helper 0.6.0, `hook-http` (the tool events port, below): `{id}`; only on a connection that acked `hook-http` beside `local`, in a holder started with `--hook-port`, once, before the launch |
+| `reading.run` | `reading.done` `{re, code}` | from helper 0.6.0, `reading` (the limits reading, below): `{id}`; only on a connection that acked `reading` beside `local`; one at a time, else `busy`; with none declared, before a launch, while launching or ending, or once the program has exited, `not-found`; a program that does not start, `io` |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -4051,6 +4056,44 @@ tests: the cases in `helper/src/limits.rs`, the capability in
 `helper/src/serve.rs`, the vectors in `helper/fixtures/local.json` `limits_read`,
 read by `helper/tests/fixtures.rs` and by the app. The app's contract:
 `src/shared/helper-limits.ts`; who asks: `src/main/remote-helper/machine-limits.ts`.
+
+**The limits reading (capability `reading`, from helper 0.6.0; 2.1.3-beta.43,
+PARI42 PR 9).** A machine renews its own saved copy of its limits: the holder
+runs one fixed line the app declared at the launch, and keeps and sends nothing
+of its output.
+
+- **The launch field.** `term.launch` takes one more optional field,
+  `reading`: an object with exactly `argv` and `env`, and on Windows `line` if
+  wanted, each by the launch's own rules (`argv` 1 to 256 strings with
+  `argv[0]` absolute, `env` at most 1024 entries, `line` only with `argv`
+  holding the program alone). Any other member is `bad-field`. A holder from
+  before 0.6.0 refuses the field with `bad-field`, so the app sends it only to
+  a holder whose hello offers `reading`. The holder keeps it in memory for the
+  session's life and writes it nowhere; a launch without it is the launch as
+  before. It runs in the launch's `cwd`, and its environment is made as the
+  launch's is: on macOS and Linux `env` is all of it; on Windows with
+  `envBase`, the holder's own with `env` over it and `pathFirst` first.
+- **The request.** `reading.run` `{t, id}`, on a connection that acked
+  `reading` beside `local`. It carries no argument. The holder answers an
+  error (`busy`, `not-found` or `io`, the table above), or starts the declared
+  line and, once it is over, sends `reading.done` `{re, code}`: its exit code,
+  or `null` when it was ended.
+- **The run.** Its standard input, output and error are the null device. The
+  holder runs one at a time and ends it after 60 seconds (10 in a debug build,
+  for the tests), when the session ends, when the session's program has exited
+  and at the holder's own end, with everything it started (its process session
+  on macOS and Linux, a job on Windows). It runs none while it launches or
+  ends.
+- **What is run and when is the app's.** The provider package names the line:
+  the session's own program and sign-in folder with fixed arguments.
+  `machine-limits.ts` decides when: one at a time for a machine and sign-in
+  folder, at most two machines at once, and at most four an hour. The holder
+  reads no credential and nothing of the run: the program writes its own copy,
+  and the limits read gives it.
+
+Code: `helper/src/reading.rs`, `helper/src/serve.rs`, `helper/src/request.rs`;
+tests: `helper/tests/reading.rs`. The app's side: the provider package's
+`limitsReading` and `src/main/remote-helper/machine-limits.ts`.
 
 **The session's picture (capability `picture`, from helper 0.5.0; lane
 MACP41, issue #813; ADR-032 amended).** One request for every system:

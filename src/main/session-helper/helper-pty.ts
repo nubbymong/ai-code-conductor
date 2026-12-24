@@ -941,6 +941,8 @@ export class HelperPty implements IPty {
         // holder to keep the session's canvas decisions, on a connection that
         // acked `inbox`.
         ...(inbox ? { inbox: true } : {}),
+        // PARI42 PR 9: the line that renews the CLI's saved limits, only to a holder that offers `reading`.
+        ...(conn.reading && this.spec.reading ? { reading: this.spec.reading } : {}),
       })
       if (typeof launched.pid === 'number') this.childPid = launched.pid
     } catch (err) {

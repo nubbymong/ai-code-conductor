@@ -237,6 +237,7 @@ use crate::paste::{self, Upload};
 use crate::picture;
 use crate::pids;
 use crate::pty::SpawnOptions;
+use crate::reading;
 use crate::request::{self, Allowed, Launch, Refusal, Request, MAX_MCP_TO_APP};
 use crate::ring::RingError;
 use crate::screen;
@@ -341,6 +342,8 @@ pub const LIMITS_CAP: &str = limits::CAP;
 /// `hook_http.rs`): acked beside `local` by the app's connection, which asks
 /// for the port before the launch. No helper mode acks it.
 pub const HOOK_HTTP_CAP: &str = hook_http::CAP;
+/// The limits reading (from helper 0.6.0; `reading.rs`).
+pub const READING_CAP: &str = reading::CAP;
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -375,8 +378,10 @@ pub const HOOK_HTTP_CAP: &str = hook_http::CAP;
 /// before `sudo`, and it offers `limits` last, the limits read
 /// (`LIMITS_CAP`); no helper mode acks it. From helper 0.6.0 it offers
 /// `hook-http` last: the loopback port for the session's tool events
-/// (`HOOK_HTTP_CAP`); no helper mode acks it.
-pub const HOLDER_CAPS: [&str; 17] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP];
+/// (`HOOK_HTTP_CAP`); no helper mode acks it. From helper 0.6.0 it offers
+/// last that it runs the line a launch declares for the limits reading
+/// (`READING_CAP`); no helper mode acks it.
+pub const HOLDER_CAPS: [&str; 18] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, READING_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -962,6 +967,9 @@ struct Serve {
     /// `picture.rs`, from helper 0.5.0): its lock is in the run folder, and
     /// its clock step is the clock thread's.
     turn: Arc<picture::Turn>,
+    /// The launch's line for the limits reading, and the one run of it
+    /// (`reading.rs`). Its lock is taken alone, never with another lock held.
+    reading: Arc<reading::Reading>,
     /// What the system made for the session's reader at launch (`prepare`):
     /// the closed word `no-reader` carries when it could not be made. Taken
     /// alone, never with another lock held.
@@ -1321,6 +1329,8 @@ struct Asked {
     limits: bool,
     /// `hook-http` beside `local` (from helper 0.6.0): `hook.listen`.
     listen: bool,
+    /// `reading` beside `local` (from helper 0.6.0): `reading.run`.
+    reading: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1368,6 +1378,7 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
             usage: seen.contains(&USAGE_CAP),
             limits: seen.contains(&LIMITS_CAP),
             listen: allowed.local && seen.contains(&HOOK_HTTP_CAP),
+            reading: allowed.local && seen.contains(&READING_CAP),
         },
     ))
 }
@@ -2212,7 +2223,12 @@ impl Serve {
         // process goes, so the turn the system frees at its end is never
         // freed under a writer that could still write (`picture.rs`).
         self.turn.end_writers(Duration::from_secs(2));
+        // The limits reading, with what it started (`reading.rs`): told to end
+        // before the session's program and waited for after it, so a run that
+        // takes its time to go holds the session's end no longer than that.
+        self.reading.close();
         let code = self.holder().and_then(|h| h.end());
+        self.reading.wait_over();
         // The output the program gave up before its end goes out first. A
         // connection too slow for that loses the rest of it.
         let deadline = Instant::now() + transport::WRITE_TIMEOUT + Duration::from_secs(1);
@@ -2352,7 +2368,10 @@ impl Serve {
             // runs, a stream a race left kept beside a connection that takes
             // tool streams goes to that connection.
             match self.holder().map(|h| h.exit_code().is_some()) {
-                Some(true) => self.end_kept(),
+                Some(true) => {
+                    self.end_kept();
+                    self.reading.stop();
+                }
                 Some(false) => self.give_stranded(),
                 None => {}
             }
@@ -2767,7 +2786,7 @@ impl Serve {
             Some(f) => f,
             None => return,
         };
-        let (allowed, pictures, asks_sudo, asks_health, asks_usage, asks_limits, asks_listen) = match &first.body {
+        let (allowed, pictures, asks_sudo, asks_health, asks_usage, asks_limits, asks_listen, asks_reading) = match &first.body {
             Body::Json(v) if first.channel == 0 => match check_ack(v) {
                 Ok((allowed, asked)) => {
                     conn.away.store(asked.away, Ordering::SeqCst);
@@ -2778,7 +2797,7 @@ impl Serve {
                     // `inbox` beside `local`: the inbox frames, while it is
                     // the attached connection (`inbox_app`).
                     conn.inbox.store(asked.inbox && allowed.local, Ordering::SeqCst);
-                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health, asked.usage, asked.limits, asked.listen)
+                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health, asked.usage, asked.limits, asked.listen, asked.reading)
                 }
                 Err(r) => {
                     let _ = conn.refuse(&r);
@@ -2931,6 +2950,21 @@ impl Serve {
                                     let _ = conn.send_error(Some(id), code, text);
                                 }
                             },
+                            Err(r) => {
+                                let _ = conn.refuse(&r);
+                                if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                    return;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    // The limits reading (`reading`, from helper 0.6.0): only
+                    // on a connection that acked it beside `local`. It carries
+                    // no argument, and its answer comes when the run is over.
+                    if asks_reading && t == Some(reading::RUN) {
+                        match request::parse_id_only(&v) {
+                            Ok(id) => self.reading_run(conn, id),
                             Err(r) => {
                                 let _ = conn.refuse(&r);
                                 if counts_toward_budget(&r) && over_budget(&mut refusals) {
@@ -3224,6 +3258,28 @@ impl Serve {
         }
     }
 
+    /// `reading.run`: the launch's line, run once, answered by `reading.done`
+    /// when it is over. None before a launch, while launching or ending, or
+    /// once the session's program has exited.
+    fn reading_run(&self, conn: &Arc<Conn>, id: u64) {
+        let ready = {
+            let st = lock(&self.state);
+            !st.ending && !st.launching && st.holder.as_ref().map_or(false, |h| h.exit_code().is_none())
+        };
+        if !ready {
+            let _ = conn.send_error(Some(id), request::CODE_NOT_FOUND, "no reading runs before the session's program does, while it ends or once it has exited");
+            return;
+        }
+        let to = Arc::clone(conn);
+        let started = self.reading.start(move |code| {
+            let code = code.map_or(Value::Null, |c| Value::Num(c.to_string()));
+            let _ = to.send_json(reply(reading::DONE, id, vec![("code", code)]));
+        });
+        if let Err((code, why)) = started {
+            let _ = conn.send_error(Some(id), code, &why);
+        }
+    }
+
     fn launch(&self, conn: &Conn, l: Launch) {
         {
             let mut st = lock(&self.state);
@@ -3243,6 +3299,8 @@ impl Serve {
             st.hook_kinds = l.hook_kinds.clone();
             st.inbox = l.inbox;
         }
+        // A build with debug assertions only: a test holds a launch here.
+        debug_gate("AICC_HELPER_LAUNCH_GATE");
         // What this system makes for the session's reader (`pictures`): on
         // Linux, for a program reader, the stand-in's scripts (and with
         // `programs-path` `bin` first on the program's PATH).
@@ -3290,6 +3348,11 @@ impl Serve {
         match Holder::start_with(&opts, self.opts.ring_bytes) {
             Ok(h) => {
                 let pid = h.child_pid();
+                // Before the holder is in place: a `reading.run` is refused
+                // until it is, and from then finds the line.
+                if let Some(line) = l.reading.clone() {
+                    self.reading.declare(reading::Declared { line, cwd: l.cwd.clone(), own_env: l.own_env.clone() });
+                }
                 {
                     // Put in place even if an end has begun: that end waits
                     // for this and ends it.
@@ -3750,6 +3813,7 @@ pub fn run(opts: Options) -> io::Result<()> {
         paste_dir,
         paste_slot: paste::Slot::new(),
         turn: picture::Turn::new(turn_dir),
+        reading: Arc::default(),
         picture_why: Mutex::new(None),
         picture_reader: Mutex::new(None),
         app: Mutex::new(None),
@@ -3821,14 +3885,14 @@ mod tests {
         // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
         // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
         // `health` after that, from helper 0.4.0 `usage` and from helper
-        // 0.5.0 `limits` last.
+        // 0.5.0 `limits`, from helper 0.6.0 `hook-http` and `reading` last.
         // From helper 0.5.0, stage 6, Linux offers `picture` there too.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
         #[cfg(target_os = "macos")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -3889,7 +3953,7 @@ mod tests {
         // Everything a holder offered before the status line.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: false }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false }))
         );
         // Without `screen` the title is not asked for: no read can be made.
         assert_eq!(acked_title("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"title\"]}"), Ok((Allowed { local: true, hooks: false, mcp: false, screen: false, status: false }, false)));
@@ -3909,7 +3973,7 @@ mod tests {
         // Everything a holder offered before the session's pictures.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false }))
         );
         // Every ack from before it: no status.
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}").map(|a| a.status), Ok(false));
@@ -3931,7 +3995,7 @@ mod tests {
         // A helper tab on a remote machine: everything a holder offers.
         assert_eq!(
             acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"mcp\",\"away\",\"screen\",\"title\",\"status\",\"paste\"]}"),
-            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false }))
+            Ok((Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }, Asked { away: true, title: true, paste: true, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false }))
         );
         assert_eq!(asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"paste\"]}"), Ok(true));
         // Every ack from before it, and a session on this computer's: none.
@@ -4259,11 +4323,11 @@ mod tests {
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
         #[cfg(target_os = "macos")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, READING_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false })));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&APP_CAP));
         }
@@ -4280,7 +4344,7 @@ mod tests {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
         #[cfg(target_os = "linux")]
         assert_eq!(WAYLAND_CAP, "wayland");
-        assert_eq!(HOLDER_CAPS.len(), 17);
+        assert_eq!(HOLDER_CAPS.len(), 18);
         assert!(!HOLDER_CAPS.contains(&"wayland"), "a holder still offers wayland: {HOLDER_CAPS:?}");
         assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
@@ -4316,13 +4380,13 @@ mod tests {
     fn picture_is_offered_on_every_system_in_its_place_and_an_ack_of_it_changes_nothing() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
         assert_eq!(PICTURE_CAP, "picture");
-        assert_eq!(HOLDER_CAPS.len(), 17);
+        assert_eq!(HOLDER_CAPS.len(), 18);
         assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
             let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
             assert_eq!(HOLDER_CAPS[10], PICTURE_CAP);
-            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false })));
+            assert_eq!(ack, Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false })));
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
@@ -4341,12 +4405,12 @@ mod tests {
     /// type, and no other helper mode acks it.
     #[test]
     fn sudo_is_offered_before_inbox_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 6], SUDO_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 7], SUDO_CAP);
         assert_eq!(SUDO_CAP, "sudo");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false, limits: false, listen: false })));
-        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false, limits: false, listen: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"sudo\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false })));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"sudo\"]}"), Ok((none, Asked { away: false, title: false, paste: false, sudo: true, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false })));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&SUDO_CAP));
@@ -4362,11 +4426,11 @@ mod tests {
     /// client sees no change. No other helper mode acks it.
     #[test]
     fn inbox_is_offered_before_health_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 5], INBOX_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 6], INBOX_CAP);
         assert_eq!(INBOX_CAP, "inbox");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
-        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true, health: false, usage: false, limits: false, listen: false };
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: true, health: false, usage: false, limits: false, listen: false, reading: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"inbox\"]}"), Ok((local, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\",\"inbox\"]}"), Ok((both, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok((both, Asked::default())));
@@ -4384,11 +4448,11 @@ mod tests {
     /// for nothing, so an older app sees no change. No helper mode acks it.
     #[test]
     fn health_is_offered_before_usage_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 4], HEALTH_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 5], HEALTH_CAP);
         assert_eq!(HEALTH_CAP, "health");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
-        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: true, usage: false, limits: false, listen: false };
+        let asked = Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: true, usage: false, limits: false, listen: false, reading: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"health\"]}"), Ok((local, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"health\"]}"), Ok((none, asked)));
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
@@ -4411,7 +4475,7 @@ mod tests {
     /// connection does not allow (a close). No helper mode acks it.
     #[test]
     fn usage_is_offered_before_limits_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], USAGE_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 4], USAGE_CAP);
         assert_eq!(USAGE_CAP, "usage");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4436,7 +4500,7 @@ mod tests {
     /// allow (a close). No helper mode acks it.
     #[test]
     fn limits_is_offered_before_hook_http_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], LIMITS_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], LIMITS_CAP);
         assert_eq!(LIMITS_CAP, "limits");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4453,13 +4517,36 @@ mod tests {
         }
     }
 
-    /// `hook-http` (helper 0.6.0, ADR-061) is offered last, on every system:
-    /// the ask for the tool events port. Only an ack of it beside `local` asks
+    /// `reading` (helper 0.6.0, PARI42 PR 9) is offered last, on every system:
+    /// the limits reading. Only an ack of it beside `local` asks for anything,
+    /// so for a connection without `local` `reading.run` is a type it does not
+    /// allow (a close). No helper mode acks it.
+    #[test]
+    fn reading_is_offered_last_and_is_asked_for_only_beside_local() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&READING_CAP));
+        assert_eq!(READING_CAP, "reading");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let none = Allowed::default();
+        let asked = Asked { reading: true, ..Asked::default() };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"reading\"]}"), Ok((local, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"reading\"]}"), Ok((none, Asked::default())));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"reading\",\"reading\"]}"), Err(request::CODE_BAD_FIELD));
+        let run = crate::json::parse(b"{\"t\":\"reading.run\",\"id\":2}").unwrap();
+        for allowed in [none, local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
+            assert_eq!(request::parse_allowed(&run, allowed).unwrap_err().code, request::CODE_UNKNOWN_TYPE);
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&READING_CAP));
+        }
+    }
+
+    /// `hook-http` (helper 0.6.0, ADR-061) is offered on every system, last
+    /// until `reading` came after it: the ask for the tool events port. Only an ack of it beside `local` asks
     /// for anything, so for a connection without `local` `hook.listen` is a
     /// type it does not allow (a close). No helper mode acks it.
     #[test]
-    fn hook_http_is_offered_last_and_is_asked_for_only_beside_local() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&HOOK_HTTP_CAP));
+    fn hook_http_is_offered_before_reading_and_is_asked_for_only_beside_local() {
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], HOOK_HTTP_CAP);
         assert_eq!(HOOK_HTTP_CAP, "hook-http");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();

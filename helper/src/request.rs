@@ -139,6 +139,17 @@ fn refuse<T>(code: &'static str, re: Option<u64>, text: &str) -> Result<T, Refus
     Err(Refusal { code, re, text: text.to_string(), why: None })
 }
 
+/// The line a launch declares for the limits reading (`reading`, from helper
+/// 0.6.0; `reading.rs`): run only on `reading.run`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadingLine {
+    pub argv: Vec<String>,
+    /// The program's environment, as `Launch::env` is the session's.
+    pub env: Vec<(String, String)>,
+    /// Windows only: the exact command line `argv[0]` is given.
+    pub line: Option<String>,
+}
+
 /// A launch, checked: `env` is the child's whole environment, unless
 /// `own_env` lays it over the holder's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +183,9 @@ pub struct Launch {
     /// How the session's assistant reads a picture (`pictures`, from helper
     /// 0.5.0; `picture.rs`), on every system; None: not given.
     pub pictures: Option<crate::picture::Reader>,
+    /// The line of the limits reading (`reading`, from helper 0.6.0); None:
+    /// not given.
+    pub reading: Option<ReadingLine>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -225,7 +239,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -306,9 +320,9 @@ fn size(v: &Value, re: Option<u64>) -> Result<PtySize, Refusal> {
     Ok(PtySize { cols, rows })
 }
 
-/// Check a `term.launch` (its keys already checked).
-pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
-    let re = Some(id);
+/// The `argv` of a launch (and of its reading): 1 to 256 strings of at most
+/// 8192 characters with no NUL, the first an absolute path.
+fn argv_of(v: &Value, re: Option<u64>) -> Result<Vec<String>, Refusal> {
     let items = match v.get("argv").and_then(Value::as_array) {
         Some(items) => items,
         None => return refuse(CODE_BAD_FIELD, re, "argv must be an array of strings"),
@@ -336,18 +350,11 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
     if !is_absolute(&argv[0]) {
         return refuse(CODE_BAD_FIELD, re, "argv[0] must be an absolute path");
     }
+    Ok(argv)
+}
 
-    let cwd = match v.get("cwd").and_then(Value::as_str) {
-        Some(s) => s,
-        None => return refuse(CODE_BAD_FIELD, re, "cwd must be a string"),
-    };
-    if cwd.chars().count() > MAX_CWD_CHARS {
-        return refuse(CODE_TOO_LARGE, re, "cwd is over 4096 characters");
-    }
-    if cwd.contains('\0') || !is_absolute(cwd) {
-        return refuse(CODE_BAD_FIELD, re, "cwd must be an absolute path with no NUL character");
-    }
-
+/// The `env` of a launch (and of its reading), and its names in capitals.
+fn env_of(v: &Value, re: Option<u64>) -> Result<(Vec<(String, String)>, Vec<String>), Refusal> {
     let members = match v.get("env") {
         Some(Value::Obj(members)) => members,
         _ => return refuse(CODE_BAD_FIELD, re, "env must be an object of strings"),
@@ -386,6 +393,41 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         folded.push(key);
         env.push((name.clone(), value.to_string()));
     }
+    Ok((env, folded))
+}
+
+/// `reading` (from helper 0.6.0): `argv` and `env`, and on Windows `line`,
+/// each by the launch's own rules, and nothing else.
+fn parse_reading(v: &Value, re: Option<u64>) -> Result<ReadingLine, Refusal> {
+    if !matches!(v, Value::Obj(_)) || !keys_fit(v, &["argv", "env"], &["line"]) {
+        return refuse(CODE_BAD_FIELD, re, "reading must be an object of argv and env, with line on Windows if wanted");
+    }
+    let argv = argv_of(v, re)?;
+    let (env, _) = env_of(v, re)?;
+    let line = match v.get("line") {
+        Some(value) => Some(parse_line(value, &argv, re)?),
+        None => None,
+    };
+    Ok(ReadingLine { argv, env, line })
+}
+
+/// Check a `term.launch` (its keys already checked).
+pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
+    let re = Some(id);
+    let argv = argv_of(v, re)?;
+
+    let cwd = match v.get("cwd").and_then(Value::as_str) {
+        Some(s) => s,
+        None => return refuse(CODE_BAD_FIELD, re, "cwd must be a string"),
+    };
+    if cwd.chars().count() > MAX_CWD_CHARS {
+        return refuse(CODE_TOO_LARGE, re, "cwd is over 4096 characters");
+    }
+    if cwd.contains('\0') || !is_absolute(cwd) {
+        return refuse(CODE_BAD_FIELD, re, "cwd must be an absolute path with no NUL character");
+    }
+
+    let (env, folded) = env_of(v, re)?;
 
     let size = size(v, re)?;
     let line = match v.get("line") {
@@ -427,7 +469,11 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
     if cfg!(target_os = "linux") && pictures == Some(crate::picture::Reader::Clipboard) && folded.iter().any(|name| WAYLAND_SETS.contains(&name.as_str())) {
         return refuse(CODE_BAD_FIELD, re, "with a clipboard reader, env names neither WAYLAND_DISPLAY nor DBUS_SESSION_BUS_ADDRESS: the holder sets them");
     }
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures })
+    let reading = match v.get("reading") {
+        Some(value) => Some(parse_reading(value, re)?),
+        None => None,
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030

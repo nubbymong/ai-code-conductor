@@ -4482,7 +4482,8 @@
         "health",
         "usage",
         "limits",
-        "hook-http"
+        "hook-http",
+        "reading"
       ],
       "windows": [
         "core",
@@ -4501,7 +4502,8 @@
         "health",
         "usage",
         "limits",
-        "hook-http"
+        "hook-http",
+        "reading"
       ],
       "macos": [
         "core",
@@ -4520,7 +4522,8 @@
         "health",
         "usage",
         "limits",
-        "hook-http"
+        "hook-http",
+        "reading"
       ]
     },
     "offered_picture": [
@@ -5048,6 +5051,28 @@
       "port": 49152,
       "token": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
       "json": "{\"t\":\"hook.listening\",\"re\":8,\"port\":49152,\"token\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\"}"
+    }
+  },
+  "reading": {
+    "_doc": "The limits reading (capability reading, from helper 0.6.0; PARI42 PR 9; protocol section 15, \"The limits reading\"). `requests` are reading.run frames a holder takes or refuses; `reply` is a made-up reading.done. Read by helper/tests/fixtures.rs and tests/unit/scripts/helper-fixtures.test.ts.",
+    "cap": "reading",
+    "run": "reading.run",
+    "done": "reading.done",
+    "limit_ms": 60000,
+    "requests": {
+      "valid": [
+        { "name": "the request", "json": "{\"t\":\"reading.run\",\"id\":8}" }
+      ],
+      "invalid": [
+        { "name": "an argument", "code": "bad-field", "json": "{\"t\":\"reading.run\",\"id\":2,\"argv\":[\"/bin/sh\"]}" },
+        { "name": "no id", "code": "bad-field", "json": "{\"t\":\"reading.run\"}" },
+        { "name": "an odd id", "code": "bad-field", "json": "{\"t\":\"reading.run\",\"id\":5}" }
+      ]
+    },
+    "reply": {
+      "re": 8,
+      "code": 0,
+      "json": "{\"t\":\"reading.done\",\"re\":8,\"code\":0}"
     }
   }
 }

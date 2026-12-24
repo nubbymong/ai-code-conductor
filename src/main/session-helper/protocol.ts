@@ -27,6 +27,12 @@ export const HOOKS_CAP = 'hooks'
 export const HOOK_HTTP_CAP = 'hook-http'
 export const HOOK_LISTEN = 'hook.listen'
 export const HOOK_LISTENING = 'hook.listening'
+/** PARI42 PR 9 (section 15, "The limits reading"): the capability, the request and its reply, and how long the app waits for the
+ *  reply (the holder ends a run after 60 s, and answers then). */
+export const READING_CAP = 'reading'
+export const READING_RUN = 'reading.run'
+export const READING_DONE = 'reading.done'
+export const READING_WAIT_MS = 75_000
 /** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
 export const HOOK_HTTP_PATH = '/event'
 /** The kinds a holder takes from that port (helper/src/hook_http.rs). */
@@ -1140,6 +1146,12 @@ export interface LaunchSpec {
    *  folders the holder puts, in order, in front of its own Path; none
    *  holds `;` (Path's separator), `"` or NUL. */
   pathFirst?: string[]
+  /**
+   * PARI42 PR 9: the one line by which the launched CLI renews the copy it saves of its limits, told to the session helper in
+   * `term.launch` when it offers `reading`. Its environment is made as the launch's is, with the launch's `envBase` and
+   * `pathFirst`; it runs in the launch's folder.
+   */
+  reading?: { argv: string[]; env: Record<string, string>; line?: string }
 }
 
 /** The most folders a launch may put in front of Path (`pathFirst`; the

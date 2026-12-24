@@ -1292,7 +1292,15 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
   const spec = remoteLaunchSpec(m, first, remoteTerminalEnv(settings, systemPrefersDark), remotePath, cols, rows, helper.folder, preLaunch, sudo, tmuxName)
   // 2.1.3-beta.39 (lane LEG39, PR 3): the file a Windows machine's post-connect command runs from.
   const ownFiles = postConnectFilesOf(m, preLaunch?.command, false)
-  return { provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first, spec, ...(ownFiles.length > 0 ? { ownFiles } : {}) }
+  // PARI42 PR 9 (scope 5.8): the run that renews the tab's saved limits, declared with the launch and built as the line of a tab with
+  // no post-connect command and no tmux step, so neither the command, its variables nor the sudo ones are in it.
+  const limitsReading = via.limitsReading?.(launchOptions, m, helper) ?? undefined
+  const reading = limitsReading ? remoteLaunchSpec(m, limitsReading, remoteTerminalEnv(settings, systemPrefersDark), undefined, cols, rows) : undefined
+  return {
+    provider, ...(name ? { name } : {}), via, options: launchOptions, helper, reads, first,
+    spec: reading ? { ...spec, reading: { argv: reading.argv, env: reading.env, ...(reading.line !== undefined ? { line: reading.line } : {}) } } : spec,
+    ...(ownFiles.length > 0 ? { ownFiles } : {}), ...(limitsReading ? { limitsReading } : {}),
+  }
 }
 
 /**

@@ -562,6 +562,22 @@ export interface RemoteRunFacts {
   readonly rights?: RunRightsReport
 }
 
+/** 2.1.3-beta.43 (PARI42 PR 9, scope 5.6 and 5.8): the one run by which a machine renews the saved copy of its limits: the
+ *  session's own program, sign-in folder and variables, with fixed arguments. The session helper is given it in the launch and runs
+ *  it itself, with no argument from any later message and no output kept. */
+export interface RemoteLimitsReading {
+  program: string
+  args: string[]
+  env: Record<string, string>
+  /** The oldest version of the CLI on the machine that answers it; the session's own status says which one is there. */
+  minimumVersion: string
+  /** The CLI's version as its status payload says it (the kept fields of one status); null: it says none. A field of the status
+   *  the machine posts, not of the strip's: main reads it for this run alone. */
+  versionOf(status: Readonly<Record<string, unknown>>): string | null
+  /** True while this computer's own reads of the service the run asks are paused by a rate limit: nothing is run then. Absent: never. */
+  paused?(): Promise<boolean>
+}
+
 /** A provider's launch of a session on another machine through the session
  *  helper there, in two steps. Core (src/main/remote-helper) asks it by the
  *  tab's provider id through the registry and keeps ssh, the upload, routing,
@@ -671,6 +687,9 @@ export interface ProviderRemoteLaunch {
    *  limits and the account it belongs to, in the shape the helper's limits read takes (`limits.read`, and the field name
    *  `usageLimits` of an older holder): the same file as the account field's. Absent: the CLI keeps none, and nothing asks. */
   limitsCopyFile?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): string | null
+  /** 2.1.3-beta.43 (PARI42 PR 9, scope 5.8): how the CLI renews that copy by itself, for a session's launch. Null for a start that
+   *  has none (a sign-in). Absent: the CLI has no such run, and its saved copy is only read. */
+  limitsReading?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine, helper: RemoteHelperCommands): RemoteLimitsReading | null
   /** 2.1.3-beta.42 (PARI42 PR 8, D15): the field of the CLI's sign-in file on the machine whose value is one of two words,
    *  `apiKey` or `account`, read at each start by an installed helper that knows the name. Absent or null: not read. */
   signInMethodField?(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): RemoteHostField | null

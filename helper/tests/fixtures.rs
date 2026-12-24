@@ -1179,11 +1179,12 @@ fn the_inbox_limits_match_the_constants() {
     assert_eq!(serve::INBOX_CAP, inbox::CAP);
     // A holder offers it on every system, last until `health` came after it
     // (helper 0.3.0, the holder's own report), and `usage` after that
-    // (helper 0.4.0, the usage read), then `limits` and `hook-http`.
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 5], inbox::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::HEALTH_CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::USAGE_CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 2], serve::LIMITS_CAP);
+    // (helper 0.4.0, the usage read), then `limits`, `hook-http` and
+    // `reading`.
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 6], inbox::CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 5], serve::HEALTH_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::LIMITS_CAP);
     assert_eq!(strings(part, "ack"), vec!["core", "local", inbox::CAP]);
     assert_eq!(strings(part, "hook_ack"), hook::INBOX_ACK_CAPS.to_vec());
     let l = part.get("limits").expect("limits");
@@ -1327,7 +1328,7 @@ fn the_usage_limits_match_the_constants_and_its_frames_read() {
     assert_eq!(text(u, "read"), aicc_helper::usage::READ);
     assert_eq!(text(u, "report"), aicc_helper::usage::REPORT);
     assert_eq!(serve::USAGE_CAP, aicc_helper::usage::CAP);
-    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 3], serve::USAGE_CAP);
+    assert_eq!(serve::HOLDER_CAPS[serve::HOLDER_CAPS.len() - 4], serve::USAGE_CAP);
     assert_eq!(serve::LIMITS_CAP, aicc_helper::limits::CAP);
     assert_eq!(n("report_bytes"), aicc_helper::usage::MAX_REPORT_BYTES as u64);
     assert_eq!(n("number_max"), aicc_helper::usage::MAX_NUMBER);
@@ -1396,5 +1397,30 @@ fn the_limits_vectors_read_and_answer_as_the_fixtures_say() {
         };
         let message = aicc_helper::limits::report_message(number(case, "re"), number(case, "now"), &answer);
         assert_eq!(message.to_json(), text(case, "report"), "{name}");
+    }
+}
+
+// ── local.json `reading`: the limits reading (capability `reading`, from
+// helper 0.6.0, PARI42 PR 9). The app reads the same vectors in
+// tests/unit/scripts/helper-fixtures.test.ts ──────────────────────────────────
+
+#[test]
+fn the_reading_vectors_read_as_the_fixtures_say() {
+    let doc = load("local.json");
+    let part = doc.get("reading").expect("reading");
+    assert_eq!(text(part, "cap"), aicc_helper::reading::CAP);
+    assert_eq!(serve::READING_CAP, aicc_helper::reading::CAP);
+    assert_eq!(text(part, "run"), aicc_helper::reading::RUN);
+    assert_eq!(text(part, "done"), aicc_helper::reading::DONE);
+    assert_eq!(part.get("limit_ms").and_then(Value::as_u64), Some(aicc_helper::reading::LIMIT_RELEASE.as_millis() as u64));
+    let requests = part.get("requests").expect("requests");
+    for case in requests.get("valid").and_then(Value::as_array).expect("valid") {
+        let v = json::parse(text(case, "json").as_bytes()).expect("a frame");
+        assert!(request::parse_id_only(&v).is_ok(), "{}", case.to_json());
+    }
+    for case in requests.get("invalid").and_then(Value::as_array).expect("invalid") {
+        let v = json::parse(text(case, "json").as_bytes()).expect("a frame");
+        let refused = request::parse_id_only(&v).expect_err("refused");
+        assert_eq!(refused.code, text(case, "code"), "{}", case.to_json());
     }
 }

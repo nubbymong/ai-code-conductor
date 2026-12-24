@@ -499,6 +499,11 @@ fn output_done_by(events: &Receiver<Event>, deadline: Instant, closed: &mut bool
     }
 }
 
+/// The process bounds of this mode, for the limits reading too (`reading.rs`):
+/// the program in a session of its own on macOS and Linux, in a job of its own
+/// on Windows, and ended with everything it started.
+pub(crate) use sys::{start_quiet, ExitWait, Program};
+
 /// The program on macOS and Linux: a child leading its own session.
 #[cfg(unix)]
 mod sys {
@@ -511,7 +516,7 @@ mod sys {
     use std::time::{Duration, Instant};
 
     /// The started program, and how it ended once it is reaped.
-    pub(super) struct Program {
+    pub(crate) struct Program {
         child: Child,
         status: Option<ExitStatus>,
     }
@@ -524,12 +529,12 @@ mod sys {
     }
 
     /// What the exit watch thread waits on: the program's id.
-    pub(super) struct ExitWait(libc::pid_t);
+    pub(crate) struct ExitWait(libc::pid_t);
 
     impl ExitWait {
         /// Block until the program has exited, leaving it unreaped (as
         /// `pty::unix::ExitWatch::wait`), so its id still names its session.
-        pub(super) fn wait(self) {
+        pub(crate) fn wait(self) {
             loop {
                 // SAFETY: siginfo_t is plain data; all zero bytes is a value it can hold.
                 let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
@@ -547,9 +552,8 @@ mod sys {
         }
     }
 
-    /// Start the program with only the request's environment, in a session
-    /// of its own; on a failure, the line to say.
-    pub(super) fn start(request: &Request) -> Result<(Program, Pipes, ExitWait), String> {
+    /// The program with only the request's environment, in its folder.
+    fn command(request: &Request) -> Command {
         // The program alone is waited for, through `waitid` and `try_wait`, so
         // SIGCHLD must not be ignored (a starter may leave it so).
         // SAFETY: a plain call that sets one signal's action to the default; no
@@ -561,10 +565,7 @@ mod sys {
         cmd.args(&request.argv[1..])
             .env_clear()
             .envs(request.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .current_dir(&request.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .current_dir(&request.cwd);
         // A new session, and with it a new process group whose id is the
         // program's: the whole of what it starts can be ended at once.
         // SAFETY: the closure runs between fork and exec and calls only `setsid`,
@@ -573,16 +574,43 @@ mod sys {
         unsafe {
             cmd.pre_exec(|| if libc::setsid() == -1 { Err(io::Error::last_os_error()) } else { Ok(()) });
         }
-        let mut child = cmd.spawn().map_err(|e| format!("the program could not be started: {e}"))?;
-        let pipes = Pipes { input: child.stdin.take(), output: child.stdout.take(), errors: child.stderr.take() };
+        cmd
+    }
+
+    /// The started program and its exit watch.
+    fn spawn(mut cmd: Command) -> Result<(Child, ExitWait), String> {
+        // Never while a bind on another thread of a holder has the umask
+        // changed: the program would keep that mask for its whole life
+        // (`umask.rs`).
+        let _steady = crate::umask::steady();
+        let child = cmd.spawn().map_err(|e| format!("the program could not be started: {e}"))?;
         let wait = ExitWait(child.id() as libc::pid_t);
+        Ok((child, wait))
+    }
+
+    /// Start the program with only the request's environment, in a session
+    /// of its own; on a failure, the line to say.
+    pub(super) fn start(request: &Request) -> Result<(Program, Pipes, ExitWait), String> {
+        let mut cmd = command(request);
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let (mut child, wait) = spawn(cmd)?;
+        let pipes = Pipes { input: child.stdin.take(), output: child.stdout.take(), errors: child.stderr.take() };
         Ok((Program { child, status: None }, pipes, wait))
+    }
+
+    /// As `start`, with its standard input, output and error the null device:
+    /// nothing is written to it and nothing of it is read.
+    pub(crate) fn start_quiet(request: &Request) -> Result<(Program, ExitWait), String> {
+        let mut cmd = command(request);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let (child, wait) = spawn(cmd)?;
+        Ok((Program { child, status: None }, wait))
     }
 
     impl Program {
         /// End the program's whole session (`end_session`); its exit code and
         /// the signal that ended it, as far as it was reaped.
-        pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
+        pub(crate) fn end(&mut self) -> (Option<i64>, Option<i32>) {
             end_session(&mut self.child, &mut self.status);
             (self.status.and_then(|s| s.code()).map(i64::from), self.status.and_then(|s| s.signal()))
         }
@@ -653,7 +681,7 @@ mod sys {
     use crate::winproc::{self, close, create_process_env, os_error, wide, AttrList, EXTENDED_STARTUPINFO_PRESENT, STARTF_USESTDHANDLES};
     use std::fs::File;
     use std::io;
-    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use std::os::windows::io::{FromRawHandle, IntoRawHandle, RawHandle};
     use windows_sys::Win32::Foundation::{DuplicateHandle, SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
     use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, TerminateJobObject};
     use windows_sys::Win32::System::Pipes::CreatePipe;
@@ -692,7 +720,7 @@ mod sys {
 
     /// The started program and its job. Dropped, the job's last handle
     /// closes, which ends whatever is still in it.
-    pub(super) struct Program {
+    pub(crate) struct Program {
         process: Owned,
         job: Owned,
     }
@@ -706,11 +734,11 @@ mod sys {
 
     /// What the exit watch thread waits on: a handle to the program that
     /// can only wait (`SYNCHRONIZE`), its own, closed when it is dropped.
-    pub(super) struct ExitWait(Owned);
+    pub(crate) struct ExitWait(Owned);
 
     impl ExitWait {
         /// Block until the program has exited.
-        pub(super) fn wait(self) {
+        pub(crate) fn wait(self) {
             // SAFETY: the handle is the SYNCHRONIZE-only copy this value owns; it
             // stays open until `self` drops, after the wait.
             unsafe { WaitForSingleObject(self.0 .0 as HANDLE, INFINITE) };
@@ -729,17 +757,46 @@ mod sys {
         Ok((Owned(read as usize), Owned(write as usize)))
     }
 
+    /// What a start that failed says.
+    fn failed(e: io::Error) -> String {
+        format!("the program could not be started: {e}")
+    }
+
     /// Start the program with the request's environment over this mode's
     /// own, held in a new job before it runs; on a failure, the line to say,
     /// and nothing runs.
     pub(super) fn start(request: &Request) -> Result<(Program, Pipes, ExitWait), String> {
-        let failed = |e: io::Error| format!("the program could not be started: {e}");
         // The request's variables laid over this mode's own, as a launch on
         // the holder's own environment is (plan step L4.7), with no folder put
-        // in front of Path; checked again before a block is made of them.
+        // in front of Path.
         let env = merge_env(&own_vars(), &request.env, &[]);
-        check_env(&env).map_err(failed)?;
-        let block = env_block(&env);
+        let (child_in, input) = pipe("CreatePipe (standard input)").map_err(failed)?;
+        let (output, child_out) = pipe("CreatePipe (standard output)").map_err(failed)?;
+        let (errors, child_err) = pipe("CreatePipe (standard error)").map_err(failed)?;
+        let (program, watch) = in_a_job(request, &env, [child_in, child_out, child_err])?;
+        // SAFETY: each is an open pipe end this mode owns; `take` gives up the
+        // Owned's close, so the File closes it, once.
+        let file = |end: Owned| Some(unsafe { File::from_raw_handle(end.take() as RawHandle) });
+        Ok((program, Pipes { input: file(input), output: file(output), errors: file(errors) }, watch))
+    }
+
+    /// As `start`, with `request.env` the whole environment and the program's
+    /// standard input, output and error the null device: nothing is written to
+    /// it and nothing of it is read.
+    pub(crate) fn start_quiet(request: &Request) -> Result<(Program, ExitWait), String> {
+        let nul = || std::fs::OpenOptions::new().read(true).write(true).open("NUL").map_err(failed);
+        // Three handles of their own: a handle list may not name one twice.
+        let ends = [nul()?, nul()?, nul()?].map(|file| Owned(file.into_raw_handle() as usize));
+        in_a_job(request, &request.env, ends)
+    }
+
+    /// Start the program with `env` as its environment and `ends` as its
+    /// standard input, output and error, which are closed here once it holds
+    /// them, held in a new job before it runs.
+    fn in_a_job(request: &Request, env: &[(String, String)], ends: [Owned; 3]) -> Result<(Program, ExitWait), String> {
+        // Checked before a block is made of them.
+        check_env(env).map_err(failed)?;
+        let block = env_block(env);
         let app = wide(&request.argv[0]);
         // The request's exact line (cmd.exe from the system folder alone,
         // plan step L4.10), else one built from argv as the holder builds one.
@@ -748,27 +805,25 @@ mod sys {
         // SAFETY: `new_job` has no precondition; the handle it returns is owned
         // by the `Owned` made here.
         let job = Owned(unsafe { new_job() }.map_err(failed)?);
-        let (child_in, input) = pipe("CreatePipe (standard input)").map_err(failed)?;
-        let (output, child_out) = pipe("CreatePipe (standard output)").map_err(failed)?;
-        let (errors, child_err) = pipe("CreatePipe (standard error)").map_err(failed)?;
-        let ends = [child_in.0, child_out.0, child_err.0];
+        let handles = [ends[0].0, ends[1].0, ends[2].0];
         // A handle in the list must be inheritable; only the program's ends
-        // are, and only until they are closed below. This mode starts nothing
-        // else meanwhile.
-        for end in ends {
-            // SAFETY: `end` is the open handle of a pipe end held by `child_in`,
-            // `child_out` or `child_err`, which are alive until after this loop.
+        // are, and only until they are closed below. The run mode starts
+        // nothing else meanwhile; a holder, which may, hands the reading three
+        // handles of the null device alone.
+        for end in handles {
+            // SAFETY: `end` is the open handle of a value held in `ends`, which
+            // is alive until after this loop.
             if unsafe { SetHandleInformation(end as HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
                 return Err(failed(os_error("SetHandleInformation")));
             }
         }
         // SAFETY: `app`, `cwd` and `block` are NUL-ended UTF-16 and `cmdline` is a
-        // string, all alive through the call; `ends` are the three open,
-        // inheritable pipe ends, held by the Owned values above.
-        let started = unsafe { create(&app, &cmdline, &cwd, &block, ends) };
+        // string, all alive through the call; `handles` are three open,
+        // inheritable handles, held by `ends`.
+        let started = unsafe { create(&app, &cmdline, &cwd, &block, handles) };
         // The program holds its own ends now, or nothing started: ours close
         // either way, so each pipe ends when the program's end does.
-        drop((child_in, child_out, child_err));
+        drop(ends);
         let (process, thread) = started.map_err(failed)?;
         // In the job before it runs, so everything it starts is in it too. A
         // program that is in no job is ended before it ran.
@@ -801,10 +856,7 @@ mod sys {
             return Err(failed(e));
         }
         drop(thread);
-        // SAFETY: each is an open pipe end this mode owns; `take` gives up the
-        // Owned's close, so the File closes it, once.
-        let file = |end: Owned| Some(unsafe { File::from_raw_handle(end.take() as RawHandle) });
-        Ok((Program { process, job }, Pipes { input: file(input), output: file(output), errors: file(errors) }, watch))
+        Ok((Program { process, job }, watch))
     }
 
     /// Create the program suspended, with `ends` as its standard input,
@@ -839,7 +891,7 @@ mod sys {
         /// (`pty::Pty::end_tree`): with no console of this mode's, there is no
         /// hangup to send first. Its exit code when it had exited by itself
         /// before the end, else none; never a signal.
-        pub(super) fn end(&mut self) -> (Option<i64>, Option<i32>) {
+        pub(crate) fn end(&mut self) -> (Option<i64>, Option<i32>) {
             let code = winproc::exit_code(self.process.0).ok().flatten().map(i64::from);
             // SAFETY: the job handle is open and owned by `self`.
             unsafe { TerminateJobObject(self.job.0 as HANDLE, ENDED_CODE) };
@@ -1172,6 +1224,30 @@ mod tests {
         assert_eq!(read_request(&mut &at[..]).unwrap().1.len(), MAX_INPUT_BYTES);
         at.push(b'x');
         assert!(read_request(&mut &at[..]).unwrap_err().contains("over 2 MiB"));
+    }
+
+    /// The limits reading starts its program on a connection's thread of a holder whose clock may bind its endpoint again with the
+    /// umask changed (`umask.rs`): the start waits while the umask is not the process's own, as the start of a terminal's child
+    /// does. A program started then would keep that mask, and every folder it made would have no search bit.
+    #[cfg(unix)]
+    #[test]
+    fn a_quiet_start_waits_while_the_umask_is_not_the_processs_own() {
+        let held = crate::umask::steady();
+        let (tx, rx) = mpsc::channel();
+        let start = thread::spawn(move || {
+            let request = Request { argv: vec!["/bin/sh".to_string(), "-c".to_string(), "exit 0".to_string()], cwd: "/".to_string(), env: Vec::new(), line: None };
+            let started = start_quiet(&request);
+            let _ = tx.send(());
+            started.map(|(mut program, exit)| {
+                exit.wait();
+                program.end()
+            })
+        });
+        let early = rx.recv_timeout(Duration::from_millis(300)).is_ok();
+        drop(held);
+        let ended = start.join().expect("the start").expect("the program");
+        assert!(!early, "the program was started while the umask could be another's");
+        assert_eq!(ended.0, Some(0));
     }
 
     #[test]
