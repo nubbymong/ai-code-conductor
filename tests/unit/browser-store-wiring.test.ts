@@ -65,7 +65,7 @@ vi.mock('electron', () => ({
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: (l: string) => { state.lines.push(l) }, logError: (l: string) => { state.lines.push(l) } }))
 vi.mock('../../src/main/account-web/sign-in-flight', () => ({ signInInFlight: () => state.signingIn }))
 
-const { startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring')
+let { startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring')
 
 let n = 0
 function seed(): void {
@@ -84,7 +84,10 @@ async function start(): Promise<void> {
   await vi.waitFor(() => expect(state.lines.length).toBeGreaterThan(0))
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  // A new run of the app: the door has not opened.
+  vi.resetModules()
+  ;({ startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring'))
   Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, signingIn: false, lines: [], quit: [] })
   state.sessions.clear()
   seed()
@@ -120,10 +123,12 @@ describe('the save of the stores, in the app', () => {
     expect(state.pages).toEqual([])
   })
 
-  it('opens nothing when no key can be had', async () => {
+  it('opens nothing when no key can be had, and says so in one line', async () => {
     state.key = false
     await start()
     expect(state.pages).toEqual([])
+    expect(state.sessions.has('persist:account-a')).toBe(false)
+    expect(state.lines).toHaveLength(1)
     expect(() => record()).toThrow()
   })
 

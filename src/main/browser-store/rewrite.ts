@@ -152,10 +152,8 @@ export async function rewriteStores(deps: RewriteDeps): Promise<void> {
     await deps.record.write({ done, complete: true })
     return
   }
-  if (!(await deps.keyReady())) {
-    deps.log(`[account-web] browser sign-ins: the key store gave no key; ${todo.length} store(s) left for the next start`)
-    return
-  }
+  // A run with no key saves nothing and marks nothing; the door says so in the log.
+  if (!(await deps.keyReady())) return
   let saved = 0
   for (const store of todo) {
     if (deps.stopping()) break

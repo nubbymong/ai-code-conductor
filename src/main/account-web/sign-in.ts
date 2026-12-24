@@ -60,6 +60,7 @@ import { notifyPartitionRevoked } from './partition-revocation'
 // sign-in (codex-web-session.ts) and this one never run together (P4.6).
 import { registerSignInFlight, signInInFlightElsewhere } from './sign-in-flight'
 import { yieldRewriteOf } from '../browser-store/rewrite-yield'
+import { keptSession, keyDoorOpen, removeKeptStore } from '../browser-store/door'
 
 /** Lazy require so a missing optional dep never crashes boot (mirrors vision-manager). */
 let CDP: any = null
@@ -922,7 +923,7 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
 
         if (revoked()) { await closeQuietly(client); break }
 
-        const store = electronSession.fromPartition(partition)
+        const store = keptSession(partition)
         let aborted = false
         for (const c of harvest.cookies) {
           if (revoked()) { aborted = true; break }
@@ -1065,7 +1066,12 @@ async function clearStorageBarred(profileId: string, store: PartitionStore): Pro
  * when its bounded wait gives up first.
  */
 async function wipeClaudePartition(partition: string, profileId: string, unbar: ClearingShare): Promise<void> {
-  const store = electronSession.fromPartition(partition)
+  // No session of it can exist while the door has not opened: the store goes unopened.
+  if (!keyDoorOpen()) {
+    await removeKeptStore(partition)
+    return
+  }
+  const store = keptSession(partition)
   await clearPartitionStorage(store, unbar)
   await clearPartitionCaches(store, profileId)
 }
@@ -1117,7 +1123,7 @@ async function wipeAfterIncompleteRun(profileId: string, partition: string): Pro
     notifyClosing(profileId)
     let store: PartitionStore
     try {
-      store = electronSession.fromPartition(partition)
+      store = keptSession(partition)
       await clearPartitionStorage(store, unbar)
     } catch (err) {
       logError(`[account-web] could not clear a cancelled in-app session for ${profileId}: ${(err as Error)?.message ?? err}`)

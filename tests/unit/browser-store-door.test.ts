@@ -91,7 +91,7 @@ describe('the door to the kept stores', () => {
     expect(() => door.keptSession(PARTITION)).toThrow(CLOSED)
     expect(state.opened).toEqual([])
     expect(state.lines).toHaveLength(1)
-    expect(state.lines[0]).toContain('1 store(s)')
+    expect(state.lines[0]).toContain('stores left closed: 1')
     expect(state.lines[0]).not.toMatch(/claude-web|profile-abc|aicc-door|Encryption is not/)
     state.answer = says('v10')
     expect(await door.openKeyDoor()).toBe(true)

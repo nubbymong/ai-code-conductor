@@ -31,6 +31,7 @@ vi.mock('electron', () => ({
     setBounds(): void {}
   },
   net: { request: vi.fn() },
+  safeStorage: { encryptStringAsync: () => Promise.resolve(Buffer.from('v10x')) },
   session: { fromPartition: () => ({ setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, setDevicePermissionHandler: () => {}, on: () => {} }) },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
@@ -42,6 +43,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 vi.mock('../../../src/main/account-profiles', () => ({ forgetHardenedDir: vi.fn() }))
 
 import { sweepLeftoverWebviewProfiles, openWebview, closeWebview } from '../../../src/main/webview-manager'
+import { openKeyDoor } from '../../../src/main/browser-store/door'
 import { readSavedTabIds } from '../../../src/main/session-state'
 import { logInfo } from '../../../src/main/debug-logger'
 
@@ -72,6 +74,8 @@ const opened: string[] = []
 async function openPane(id: string): Promise<void> {
   const window = { isDestroyed: () => false, contentView: { addChildView: () => {}, removeChildView: () => {}, children: [] }, webContents: { send: () => {} } }
   opened.push(id)
+  // The pane asks for the key store before it opens anything.
+  await openKeyDoor()
   expect(await openWebview(window as never, id, 'https://example.com/', { x: 0, y: 0, width: 10, height: 10 })).toBe(true)
 }
 

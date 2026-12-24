@@ -9,24 +9,22 @@
  * not in the development program. It starts once the sessions are back, and
  * nothing waits for it. No default export.
  */
-import { app, safeStorage, session, webContents, WebContentsView } from 'electron'
+import { app, session, webContents, WebContentsView } from 'electron'
 import { join } from 'node:path'
 import { signInInFlight } from '../account-web/sign-in-flight'
 import { logError, logInfo } from '../debug-logger'
+import { keptPartition, keptSession, openKeyDoor } from './door'
 import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
 
 /** How long after the sessions are back it starts. */
 export const SETTLE_MS = 15_000
 /** When it starts in a run whose window said no word (no splash). */
 export const SILENT_MS = 90_000
-/** How long the key store may take to answer: a Mac may be asking the user. */
-const KEY_MS = 120_000
-
-const sessionOf = (store: string) => (store === '' ? session.defaultSession : session.fromPartition(`persist:${store}`))
+const sessionOf = (store: string) => (store === '' ? session.defaultSession : keptSession(`persist:${store}`))
 
 async function open(store: string): Promise<StorePage> {
   const view = new WebContentsView({
-    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, ...(store === '' ? {} : { partition: `persist:${store}` }) },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, ...(store === '' ? {} : keptPartition(`persist:${store}`)) },
   })
   const contents = view.webContents
   const close = (): void => {
@@ -57,21 +55,6 @@ function busy(store: string, own: StorePage | null): boolean {
   return webContents.getAllWebContents().some((w) => !w.isDestroyed() && w !== own?.page && w.session === target)
 }
 
-async function keyReady(): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      safeStorage.encryptStringAsync('probe'),
-      new Promise((_, failed) => { timer = setTimeout(() => failed(new Error('no answer')), KEY_MS); timer.unref?.() }),
-    ])
-    return true
-  } catch {
-    return false
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /** The listener for the window's word on a restore; it does nothing in the development app. */
 export function startBrowserStoreRewrite(): (restoring: boolean) => void {
   if (!app.isPackaged) return () => {}
@@ -83,7 +66,7 @@ export function startBrowserStoreRewrite(): (restoring: boolean) => void {
     const deps: RewriteDeps = {
       stores: () => storesUnder(sessionData),
       record: recordAt(join(sessionData, 'browser-store.json')),
-      keyReady,
+      keyReady: openKeyDoor,
       sessionOf,
       open,
       busy,

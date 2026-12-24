@@ -1,9 +1,10 @@
-import { app, BrowserWindow, WebContentsView, net, session } from 'electron'
+import { app, BrowserWindow, WebContentsView, net } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 import type { Session as ElectronSession } from 'electron'
 import { logInfo, logError } from './debug-logger'
 import { yieldRewriteOf } from './browser-store/rewrite-yield'
+import { keptPartition, keptSession, keyDoorOpen, removeKeptStore } from './browser-store/door'
 import { IPC } from '../shared/ipc-channels'
 import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } from '../shared/browser-url'
 import { attachPaneView, detachPaneView } from './pane-slot'
@@ -176,13 +177,13 @@ export async function openWebview(
     // Per-partition session so each webview has its own cookie jar +
     // cache, but shared across reloads of the same sessionId.
     const partition = `persist:webview-${sessionId}`
-    hardenPartitionSession(session.fromPartition(partition))
+    hardenPartitionSession(keptSession(partition))
     const view = new WebContentsView({
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        partition,
+        ...keptPartition(partition),
         // Browser-style consecutive-dialog protection. Electron's default is
         // OFF, and every alert()/confirm()/prompt() from the page is a native
         // dialog parented to the MAIN window: a page that loops alert() blocks
@@ -458,7 +459,13 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
   }
   const partition = `persist:webview-${sessionId}`
   try {
-    const ses = session.fromPartition(partition)
+    // No session of it can exist while the door has not opened: the store goes unopened.
+    if (!keyDoorOpen()) {
+      await removeKeptStore(partition)
+      logInfo(`[webview] removed the browser profile of closed session ${sessionId}`)
+      return true
+    }
+    const ses = keptSession(partition)
     // A save of this store under way stops first, so nothing comes back after.
     const saving = yieldRewriteOf(ses)
     if (saving) await saving

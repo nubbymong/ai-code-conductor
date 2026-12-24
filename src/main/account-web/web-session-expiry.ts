@@ -49,6 +49,7 @@ import { logError, logInfo } from '../debug-logger'
 import { webSessionFromElectronCookies } from './cookie-harvest'
 import { getWebSession, refreshWebSessionExpiry, statusOf } from './session-store'
 import { isClaudeWebClearing } from './sign-in'
+import { keptSession, keyDoorOpen } from '../browser-store/door'
 
 /** How long a status read on an expired record waits for the partition's
  *  cookie store. */
@@ -68,7 +69,9 @@ const DONE: Promise<void> = Promise.resolve()
 /** The partition's session cookie, as metadata only; null when the read did
  *  not land within the bound or failed. */
 function readLiveSession(profileId: string): Promise<LiveSession | null> {
-  const ses = electronSession.fromPartition(webPartitionForProfile(profileId))
+  // A status read asks the key store nothing: until a page has, the record stands.
+  if (!keyDoorOpen()) return Promise.resolve(null)
+  const ses = keptSession(webPartitionForProfile(profileId))
   // Mapped to metadata in the same step: the cookie objects (which carry the
   // value) go no further than this callback.
   const read = ses.cookies

@@ -70,6 +70,7 @@ import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } fro
 import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
 import { flushPartitionCookies } from './flush-cookies'
+import { keptPartition, keptSession } from '../browser-store/door'
 
 /** Where the account surface starts: the account's artifacts. claude.ai
  *  redirects an unauthenticated visit to its login page by itself. */
@@ -621,7 +622,7 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
     if (entry.closed) return
     let still: boolean
     try {
-      const ses = electronSession.fromPartition(entry.svc.partition(entry.ownerId))
+      const ses = keptSession(entry.svc.partition(entry.ownerId))
       still = await entry.svc.recheck(ses)
     } catch {
       return
@@ -700,7 +701,7 @@ async function refreshAuthed(sessionId: string): Promise<void> {
   const seq = ++entry.authSeq
   let auth: { hasSessionCookie: boolean; expiresAt: number | null }
   try {
-    const ses = electronSession.fromPartition(entry.svc.partition(entry.ownerId))
+    const ses = keptSession(entry.svc.partition(entry.ownerId))
     auth = await entry.svc.readAuth(ses)
   } catch {
     // A read we could not complete leaves the cookie state UNKNOWN, not "as it
@@ -841,7 +842,7 @@ function openPane(
   let unsubscribe: (() => void) | null = null
   let forgetGrant: (() => void) | null = null
   try {
-    const ses = electronSession.fromPartition(partition)
+    const ses = keptSession(partition)
     // The same plain-Chrome UA the in-app sign-in sets: the service's
     // bot-detection flags an "Electron" token.
     try { ses.setUserAgent(toChromeUserAgent(ses.getUserAgent())) } catch { /* non-fatal */ }
@@ -873,7 +874,7 @@ function openPane(
 
     const view = new WebContentsView({
       webPreferences: {
-        partition,
+        ...keptPartition(partition),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,

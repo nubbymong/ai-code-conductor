@@ -21,6 +21,8 @@ import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost } from './in-app-sign-in'
 import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
+import { keptPartition, keyDoorOpen } from '../browser-store/door'
+import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 
 /** An Electron load error's code (`ERR_ABORTED -3`), never its message. */
 function loadErrorCode(err: unknown): string {
@@ -83,6 +85,7 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
   // Not while the account's web session is being cleared, until that clear
   // has itself ended, so nothing on the partition writes to it mid-clear.
   if (isClaudeWebClearing(profileId)) return { ok: false, error: WEB_SESSION_CLEARING_REASON }
+  if (!keyDoorOpen()) return { ok: false, error: KEY_STORE_CLOSED }
 
   const existing = windows.get(profileId)
   if (existing && !existing.isDestroyed()) {
@@ -97,7 +100,7 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
     title: 'Artifacts — claude.ai',
     autoHideMenuBar: true,
     webPreferences: {
-      partition,
+      ...keptPartition(partition),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
