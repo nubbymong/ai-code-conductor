@@ -363,6 +363,8 @@ async function recheckAllAsyncInner(): Promise<void> {
   }
   const round = new Map<string, IdentityRead | null>()
   for (const [sessionId, profileId] of [...watched]) {
+    // Closed, or moved to another account, while this poll was on an earlier session: the next poll sees it as it is.
+    if (!watched.has(sessionId) || watched.get(sessionId) !== profileId) continue
     // Guard the WHOLE per-session body (not just the stat) so a throw in
     // pushAccountIdentity/listProfiles/classify/broadcast can never abort the poll
     // or reject this promise (it's void'd in a setInterval -> would be an unhandled
