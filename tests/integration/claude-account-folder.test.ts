@@ -10,13 +10,14 @@
 // `projects` folder and names to the model), then works with that saved file. Read per call: whether the user was asked
 // (the CLI's PermissionRequest hook fired), or the classifier was asked and let the call run.
 //
+// The cases named for the two names of the account folder read one thing more: whether calls on one file of the folder,
+// named by the folder's own path, are answered alike under either name. They write nothing else of a run to the log.
+//
 // [CI] It runs in CI's `claude-conformance` job, on its Linux leg (the job sets CCC_CLAUDE_CONFORMANCE_BIN); elsewhere
 // every case is skipped. No sign-in, no network beyond loopback, a made-up API key, and fresh folders for every case.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync } from 'node:child_process'
-import { createCipheriv, publicEncrypt, randomBytes } from 'node:crypto'
-import { gzipSync } from 'node:zlib'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -190,8 +191,6 @@ interface Outcome {
   version: string
   /** `asked`: the CLI was about to show the user a permission question. `by`: what refused a call that was refused. */
   calls: Record<string, { asked: boolean; by: string | null; classified: boolean; ran: boolean; result: string }>
-  /** What the run's log lines would say, for a case that writes none. */
-  seen: { code: number | null; hook: string[]; denied: Block[]; shapes: string[]; notes: string[]; stderr: string }
 }
 
 /** `quiet`: nothing of the run is written to the log. */
@@ -234,7 +233,7 @@ async function claude(label: string, h: Home, configDir: string, { mode = 'auto'
       classified: c.classified > 0, ran: !c.error && c.result.length > 0, result: c.result,
     }
   }
-  const outcome: Outcome = { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls, seen: { code: out.code, hook, denied, shapes: run.shapes, notes: run.notes, stderr: out.stderr.slice(0, 1500) } }
+  const outcome: Outcome = { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls }
   if (quiet) return outcome
   // What a reader of the job's log needs to check the outcome by eye: the runner's own temporary paths, nothing else.
   console.log(`[account-folder] ${label}: exit ${out.code}, mode ${String(init?.permissionMode)}, config folder ${configDir.slice(h.home.length)}`)
@@ -247,25 +246,6 @@ async function claude(label: string, h: Home, configDir: string, { mode = 'auto'
   if (run.notes.length > 0) console.log(`[account-folder] ${label}: notes ${run.notes.join(' | ').split(h.home).join('~').slice(0, 600)}`)
   if (out.code !== 0 || !init) console.log(`[account-folder] ${label}: stderr ${out.stderr.slice(0, 1500)}; stdout ${out.stdout.slice(0, 1500)}`)
   return outcome
-}
-
-const READER = `-----BEGIN PUBLIC KEY-----
-MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2MQcZNNWHjPhnHbeM822
-1wSgewFo/bBgx2alppF9c75fVJ6dYfy6cjy/Zp8JG67HO6pq92cjjBupaIUuFN8/
-hNMflpUcdtiKnVC3YPdKQVdYQwpcz+ZhoV2XXcendVTt1eyyDpqOCFgE9+I87Kgc
-ZOsAMtDfbVfK6pE2CZap49PneVyq6+hZk6OMkIPFmctOF8EOOEkIs1JQSXdZ5d9O
-JdhW0RKkOuiMjX1t/ZsVQkSREJtQ2uUizzAxUFdB6rvab2aQtZtjgXwZwoRKcFea
-sh7WXVpuDADo12vWqq558bdo9b7wVZ3Ree62vH5so4HDh2NvuZqXv0uVdPmN15xg
-375JkLZBZeOzqMJPgd32O4KhEsNYYVUUF+F9HwdlNJTVTTh9/et5VrIlD2ZfVWCU
-bsOhRKaulkG5suL7rzjru/N2Yn/PUqzznIlmOHSWM8JLwz37n9yQcxOmBnUr76Cf
-iJQijpQXkFMS2Nprg5QIXs/mANZjAR9SkV78BBv8Oe4VAgMBAAE=
------END PUBLIC KEY-----`
-function sealed(data: unknown): string {
-  const key = randomBytes(32)
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const text = Buffer.concat([cipher.update(gzipSync(JSON.stringify(data))), cipher.final()])
-  return [publicEncrypt({ key: READER, oaepHash: 'sha256' }, key), iv, cipher.getAuthTag(), text].map((b) => b.toString('base64')).join('.')
 }
 
 beforeAll(async () => {
@@ -343,8 +323,8 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
       }
       const [first, second] = outcomes.map((o) => JSON.stringify(Object.entries(o.calls).map(([k, c]) => [k, c.asked, c.classified, c.ran])))
       console.log(`[account-folder] the two names, ${outcomes[0].version}, ${mode}: ${first === second ? 'alike' : 'not alike'}`)
-      console.log(`[account-folder] ${mode} ${sealed(outcomes.map((o) => ({ ...o, saved: undefined })))}`)
-      for (const o of outcomes) expect([o.mode, Object.keys(o.calls).length]).toEqual([mode, 4])
+      // Both runs were in the mode asked for, made all four calls, and the first of them read the file.
+      for (const o of outcomes) expect([o.mode, Object.keys(o.calls).length, o.calls.open.ran]).toEqual([mode, 4, true])
       expect(first === second).toBe(true)
     }, 2 * RUN_MS + 60_000)
   }
