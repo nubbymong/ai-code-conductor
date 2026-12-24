@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T02:21:38.736Z",
-  "head": "9e10b8986c621dec059bc71164b9f6be1e7efe3d",
-  "tree": "0e79a4371b92aac894191eabaf72b646ee7bf345",
+  "generatedAt": "2026-12-24T02:25:34.626Z",
+  "head": "a86804e17d8f90b720345be5ebb602ba669ddec4",
+  "tree": "36e2da12521246276ad66f48d71538bb89ae36ad",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -9097,7 +9097,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 18
     },
     {
       "path": "tests/unit/renderer/ai-usage-popover-weekly-only.test.tsx",
