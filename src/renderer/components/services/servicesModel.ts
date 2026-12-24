@@ -913,7 +913,8 @@ export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'session
   // With no link the machine's part of the last reading is old: it stays in its blocks, under their read time.
   const machine = c.running ? read.machine : null
   const noReport = machine ? Math.max(0, c.sessions - machine.sessions.filter((s) => s.cpu !== null && s.mem !== null).length) : 0
-  if (c.remote && !machine) return { cpu: null, mem: null, noReport }
+  // A linked helper not read yet says nothing: the app alone would look like the whole of it.
+  if ((c.remote || c.running) && !machine) return { cpu: null, mem: null, noReport }
   // Nothing of it read and its sessions said to have given no figure: the words say it, with no dashes beside them.
   if (c.remote && noReport > 0 && !machine!.helper.cpu && machine!.helper.mem === null && machine!.sessions.every((s) => s.cpu === null && s.mem === null)) return { cpu: null, mem: null, noReport }
   const app = c.remote ? null : addUsage([read.app?.main, read.app?.window, read.app?.gpu])

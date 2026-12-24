@@ -328,7 +328,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   }, [])
   const asks = useMemo(() => cards.map((c) => ({ key: c.key, app: !c.remote, linked: c.running })), [cards])
   // Each read that is drawn is kept as it arrives (one that was dropped is not), and never kept again from the page's memory.
-  const { reads, reread } = useCardReads(open, answered, asks, readCard, (c, d) => { if (d.machine) keepRead(c.key, d.machine) })
+  // Once a card has no link the machine's part of its read goes: what is kept stands for it (below), and only that.
+  const { reads, reread } = useCardReads(open, answered, asks, readCard, (c, d) => { if (d.machine) keepRead(c.key, d.machine) }, (d): CardRead | null => (d.app ? { app: d.app, machine: null } : null))
   // A machine here again keeps nothing. Not before the first reads answered: until then the cards are guesses.
   useEffect(() => { if (answered) dropPresent(cards, { status, sessions, machines }) }, [answered, cards, status, sessions, machines])
 
@@ -383,8 +384,10 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const figures = (card.running ? data?.machine : undefined) ?? stood.current.get(card.key)
     // Another machine with a kept read has nothing to wait for; this computer still reads the app's own.
     const reading = data === null && !(card.remote && figures) && (!answered || (read ? read.pending : !card.remote || card.running))
+    // A link whose first read is under way has no figure of the machine yet (this computer's card draws the app's beside it).
+    const underWay = card.running && read?.pending === true && !figures
     // Nothing read and nothing to wait for: every figure is a dash, its sessions still named. It has no time of its own (0).
-    const machine: MachineUsage | null = figures ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
+    const machine: MachineUsage | null = figures ?? (reading || underWay ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
     const named = usageNames(card, machine)
     const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)
     return {

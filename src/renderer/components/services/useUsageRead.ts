@@ -7,11 +7,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  * A card is read as the page opens; a card whose machine gets its link while
  * the page is open is read then; Check now reads a card again (`reread`).
  * Nothing polls: no interval, no timeout, no frame callback. The figures shown
- * stay while a new read is under way, and a machine whose link goes keeps what
- * it read last. A read under way when the page closes, or when its card goes or
- * loses its link, is dropped: its answer, when it comes, is not drawn. What was
- * drawn stays until the panel is unmounted, so nothing blanks as it fades out.
- * The reads of one machine asked together share one in main (helper-usage.ts).
+ * stay while a new read is under way. What was read over a link goes from the
+ * page with it (`unlinked`; the page keeps its own copy for a machine that is
+ * away), so a link that comes back never brings an older read with it. A read
+ * under way when the page closes, or when its card goes or loses its link, is
+ * dropped: its answer, when it comes, is not drawn (this computer's card goes
+ * on reading the app's own figures). What was drawn stays until the panel is
+ * unmounted, so nothing blanks as it fades out. The reads of one machine asked
+ * together share one in main (helper-usage.ts).
  */
 export interface CardAsk {
   key: string
@@ -29,8 +32,9 @@ export interface CardReadState<T> {
 }
 
 /** `read` answers every ask (it never rejects). `ready`: the cards are the
- *  page's own, not yet guesses. `drawn` is told each answer that is drawn. */
-export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean, cards: readonly A[], read: (card: A) => Promise<T>, drawn?: (card: A, data: T) => void): {
+ *  page's own, not yet guesses. `drawn` is told each answer that is drawn.
+ *  `unlinked`: what stays of a read once its card has no link (null: nothing). */
+export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean, cards: readonly A[], read: (card: A) => Promise<T>, drawn?: (card: A, data: T) => void, unlinked?: (data: T) => T | null): {
   reads: ReadonlyMap<string, CardReadState<T>>
   reread: (key: string) => void
 } {
@@ -39,8 +43,8 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
   const turns = useRef(new Map<string, number>())
   // Each card seen, with whether it was linked then.
   const linked = useRef(new Map<string, boolean>())
-  const latest = useRef({ cards, read, open, drawn })
-  latest.current = { cards, read, open, drawn }
+  const latest = useRef({ cards, read, open, drawn, unlinked })
+  latest.current = { cards, read, open, drawn, unlinked }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -55,7 +59,9 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
     void latest.current.read(card).then((data) => {
       if (!alive.current || turns.current.get(card.key) !== turn) return
       latest.current.drawn?.(card, data)
-      setReads((m) => new Map(m).set(card.key, { data, pending: false }))
+      // Its link went while this computer's card was being read: what was read over the link does not stay.
+      const cut = linked.current.get(card.key) === false && latest.current.unlinked ? latest.current.unlinked(data) : data
+      setReads((m) => new Map(m).set(card.key, { data: cut, pending: false }))
     })
   }, [drop])
 
@@ -74,10 +80,15 @@ export function useCardReads<A extends CardAsk, T>(open: boolean, ready: boolean
       const was = linked.current.get(card.key)
       linked.current.set(card.key, card.linked)
       if (was === undefined ? card.app || card.linked : card.linked && !was) ask(card)
-      else if (was && !card.linked && !card.app) {
-        // Its link went: a read under way is dropped, what it read before stays.
-        drop(card.key)
-        setReads((m) => (m.get(card.key)?.pending ? new Map(m).set(card.key, { data: m.get(card.key)!.data, pending: false }) : m))
+      else if (was && !card.linked) {
+        // Its link went: a read of a machine alone is dropped, and what was read over the link goes from the page.
+        if (!card.app) drop(card.key)
+        setReads((m) => {
+          const had = m.get(card.key)
+          if (!had) return m
+          const data = had.data !== null && latest.current.unlinked ? latest.current.unlinked(had.data) : had.data
+          return new Map(m).set(card.key, { data, pending: card.app && had.pending })
+        })
       }
     }
     for (const key of [...linked.current.keys()]) {
