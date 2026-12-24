@@ -119,7 +119,12 @@ async function saveAgain(deps: RewriteDeps, store: string): Promise<boolean> {
   const turn = beginRewriteTurn(deps.sessionOf(store))
   let open: StorePage | null = null
   try {
-    open = await within(deps.open(store))
+    const opening = deps.open(store)
+    open = await within(opening).catch((err) => {
+      // A page that arrives after its store was given up on is closed here: nothing else would.
+      opening.then((late) => late.close(), () => {})
+      throw err
+    })
     const halt = (): boolean => turn.stopped() || deps.stopping() || deps.busy(store, open)
     if (halt()) return false
     const before = await within(open.values())
