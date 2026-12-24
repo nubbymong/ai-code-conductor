@@ -129,6 +129,16 @@ impl Places {
     }
 }
 
+/// A connection's place, given back when dropped: whatever ends its thread, a
+/// panic included.
+struct Seat(Arc<Server>, Arc<Place>);
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.0.places.free(&self.1);
+    }
+}
+
 /// The bytes of the bodies held, at most `BODIES_MAX`.
 #[derive(Default)]
 struct Bodies {
@@ -184,15 +194,13 @@ impl Server {
                     continue;
                 }
             };
-            let place = self.places.take();
-            let (server, mine) = (Arc::clone(&self), Arc::clone(&place));
+            let seat = Seat(Arc::clone(&self), self.places.take());
             let served = thread::Builder::new().spawn(move || {
-                server.serve(&stream, &mine);
-                server.places.free(&mine);
+                let seat = seat;
+                seat.0.serve(&stream, &seat.1);
             });
             if served.is_err() {
-                // The connection went with the closure.
-                self.places.free(&place);
+                // The connection and its place went with the closure.
                 thread::sleep(Duration::from_millis(50));
             }
         }
