@@ -8,6 +8,8 @@
  * identity (the equal sshConfig of a status line); a changed length or order read as equal.
  */
 import { describe, it, expect } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { sessionsEqualOn, MACHINE_PART_SESSION_FIELDS, ENDED_TAB_SESSION_FIELDS, FIGURE_SESSION_FIELDS, sameBesidesFigures, sameListBesidesFigures } from '../../../src/renderer/lib/sessionsOn'
 
 const base = (id: string, extra: Record<string, unknown> = {}): any => ({
@@ -86,5 +88,18 @@ describe('two records alike besides their figures (2.1.3-beta.43: what every par
     expect(sameBesidesFigures(undefined, undefined)).toBe(true)
     expect(sameListBesidesFigures([base('t0')], [base('t0'), base('t1')])).toBe(false)
     expect(sameListBesidesFigures([base('t0'), base('t1')], [base('t1'), base('t0')])).toBe(false)
+  })
+})
+
+// 2.1.3-beta.43: one way to read the session list by a rule. zustand's useStoreWithEqualityFn over the store was a second one.
+describe('the session list is read by a rule with useSessionsKept, and no other way', () => {
+  const root = join(__dirname, '../../../src/renderer')
+  const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? sources(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : [])
+
+  it('no file of the window reads a store through zustand/traditional', () => {
+    const all = sources(root)
+    expect(all.length).toBeGreaterThan(100)
+    expect(all.filter((f) => /from 'zustand\/traditional'/.test(readFileSync(f, 'utf8'))).map((f) => relative(root, f).replace(/\\/g, '/'))).toEqual([])
   })
 })
