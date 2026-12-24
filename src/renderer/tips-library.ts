@@ -918,7 +918,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Test a build and keep what you saw',
         title: 'Note a fault while you test',
-        body: 'Ask your assistant to serve the build on the canvas, click through it and start a **note** when something is wrong. The note keeps a screenshot, the state of the page and the steps you took, but never what you typed.',
+        body: 'Ask your assistant to serve the build on the canvas, click through it and start a **note** when something is wrong. The note keeps a screenshot, the state of the page and your steps. The state and the steps never hold the text you typed, but the screenshot shows what was on screen.',
         focusHint: 'Canvas: TESTING MODE in the title',
       },
     },
@@ -1000,7 +1000,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Have each new version checked for you',
         title: 'Sentinel checks new versions',
-        body: "Turn on **Enable Sentinel** in Settings, General to have a new Claude Code or Codex version checked for changes that could affect your setup, which takes effect after a restart. It is off by default because it uses that assistant's allowance, and a new version raises no warning by itself. Open it from Sentinel in the title bar, or from the Statuses list while the bar is folded.",
+        body: "Turn on **Enable Sentinel** in Settings, General and restart to have each new Claude Code or Codex version checked for changes that could affect your setup, on that assistant's allowance. It is off by default, and a new version raises no warning by itself: the check reads its release notes. Open it from Sentinel in the title bar, or from the Statuses list while the bar is folded.",
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Title bar: Sentinel. Settings, General: Sentinel',
