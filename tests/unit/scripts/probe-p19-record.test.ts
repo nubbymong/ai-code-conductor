@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
+import { spawn } from 'child_process'
 import { createHash } from 'crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -47,6 +48,7 @@ const P = req('./p19-record.cjs') as {
   CONSOLE_HOST_TIMES: number[]
   modeVerdicts: (prog: { verdict: boolean }, readings: Reading[], runs: number) => Array<{ mode: string; verdict: string; alreadyEqualBeforeAnyResize: string[] }> | null
   turnVerdict: (readings: Reading[]) => string
+  extraEnv: (ctx: unknown, prog: unknown, launch: unknown) => Record<string, string | undefined>
 }
 
 describe('P19 recorder: the clean-up stops only processes the probe started', () => {
@@ -329,5 +331,65 @@ describe('P19 recorder, second run: the verdicts', () => {
     expect(P.turnVerdict([ok])).toBe('RUNS A TURN (1 of 1 runs)')
     const failed = { id: 'b', requests: [], states: [{ state: 'ready', reached: false, why: 'the ready composer was not shown within 60000 ms', screen: 'Error: the background server\n\nis refused', steps: [] }], exit: { code: 1 } }
     expect(P.turnVerdict([ok, failed])).toBe('FAILS - the ready composer was not shown within 60000 ms; the screen: Error: the background server | is refused; exit code 1')
+  })
+})
+
+describe('P19 sent messages: how a limit notice stands right under a sent message', () => {
+  type Step = { do: string; keys?: string | string[]; state?: string }
+  type Program = { id: string; cli?: string; env?: Record<string, string>; launches: Array<{ id: string; steps: Step[] }> }
+  const programs = (JSON.parse(readFileSync(join(PROBES, 'p19-scenarios.json'), 'utf8')) as { programs: Program[] }).programs
+  const sentPrograms = programs.filter((p) => p.id.startsWith('claude-sent'))
+  /** The messages a launch types: its key steps that are more than the Enter. */
+  const messages = (steps: Step[]) => steps.filter((s) => s.do === 'keys').map((s) => [s.keys ?? ''].flat().join('')).filter((k) => k !== '\r')
+
+  // Claude Code carries a message that got no answer into its next request, and the
+  // stand-in refuses by what a request says: a 429 asked for after an unanswered 529
+  // is answered as the 529 again.
+  it('every program of sent messages asks for the 429 in a launch that types nothing else', () => {
+    expect(sentPrograms.map((p) => p.id)).toEqual(['claude-sent', 'claude-sent-ax', 'claude-sent-sub'])
+    for (const p of sentPrograms) {
+      const asking = p.launches.filter((l) => messages(l.steps).some((m) => m.includes('p19 error 429')))
+      expect({ program: p.id, launches: asking.length }).toEqual({ program: p.id, launches: 1 })
+      expect({ program: p.id, typed: messages(asking[0]!.steps).length }).toEqual({ program: p.id, typed: 1 })
+      expect(asking[0]!.steps.filter((s) => s.do === 'mark').map((s) => s.state)).toContain('sent-then-limit')
+    }
+  })
+
+  it('a run signed in with a token is given no API key, and keeps every request on this machine but the model\'s own', () => {
+    const sub = programs.find((p) => p.id === 'claude-sent-sub')!
+    const ctx = { port: 4000, scenario: { apiKey: 'made-up-key' } }
+    const env = P.extraEnv(ctx, sub, { seed: 'claude' })
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeTruthy()
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:9')
+    expect(P.extraEnv(ctx, { id: 'claude' }, { seed: 'claude' }).ANTHROPIC_API_KEY).toBe('made-up-key')
+  })
+
+  it('the stand-in says a limit was reached to a request signed in with a token, and not to one with an API key', async () => {
+    const child = spawn(process.execPath, [join(PROBES, 'p19-model-stand-in.cjs'), join(PROBES, 'p19-scenarios.json')], { stdio: ['pipe', 'pipe', 'inherit'] })
+    try {
+      const port = await new Promise<number>((done, failed) => {
+        let out = ''
+        child.stdout!.on('data', (c: Buffer) => {
+          out += c.toString('utf8')
+          const line = out.split('\n').find((l) => l.includes('"listening"'))
+          if (line && out.includes('\n')) done((JSON.parse(line) as { port: number }).port)
+        })
+        child.on('exit', () => failed(new Error('the stand-in ended before it listened')))
+      })
+      const ask = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/v1/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ model: 'p19', stream: true, tools: [{}], messages: [{ role: 'user', content: 'p19 error 429 say anything' }] }),
+      })
+      const token = await ask({ authorization: 'Bearer made-up-token' })
+      const key = await ask({ 'x-api-key': 'made-up-key' })
+      expect([token.status, token.headers.get('anthropic-ratelimit-unified-status')]).toEqual([429, 'rejected'])
+      expect(Number(token.headers.get('anthropic-ratelimit-unified-reset'))).toBeGreaterThan(Date.now() / 1000)
+      expect([key.status, key.headers.get('anthropic-ratelimit-unified-status')]).toEqual([429, null])
+      await Promise.all([token.arrayBuffer(), key.arrayBuffer()])
+    } finally {
+      child.stdin!.end()
+    }
   })
 })
