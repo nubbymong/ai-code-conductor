@@ -193,13 +193,31 @@ interface Outcome {
   calls: Record<string, { asked: boolean; by: string | null; classified: boolean; ran: boolean; result: string }>
 }
 
-/** `quiet`: nothing of the run is written to the log. */
-async function claude(label: string, h: Home, configDir: string, { mode = 'auto', steps = SAVED_OUTPUT, quiet = false }: { mode?: string; steps?: readonly Step[]; quiet?: boolean } = {}): Promise<Outcome> {
+/** A hook that keeps each question and answers it yes, keeping what the CLI itself offers to allow for the project
+ *  (the dialog's "Yes, and always allow ... from this project"). */
+const ANSWER_ALWAYS = `const fs = require('fs')
+let text = ''
+process.stdin.on('data', (d) => { text += d })
+process.stdin.on('end', () => {
+  fs.appendFileSync(process.argv[2], text.split('\\n').join(' ') + '\\n')
+  const offered = (JSON.parse(text).permission_suggestions || []).map((s) => ({ ...s, destination: 'localSettings' }))
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedPermissions: offered } } }))
+})
+`
+
+/** `quiet`: nothing of the run is written to the log. `always`: each question is answered yes, always for the project. */
+async function claude(label: string, h: Home, configDir: string, { mode = 'auto', steps = SAVED_OUTPUT, quiet = false, always = false }: { mode?: string; steps?: readonly Step[]; quiet?: boolean; always?: boolean } = {}): Promise<Outcome> {
   run = { saved: '', waiting: null, steps, calls: new Map(), notes: [], shapes: [] }
-  const asked = path.join(h.home, 'asked.jsonl')
+  const asked = path.join(h.home, `asked-${++count}.jsonl`)
   const settings = path.join(h.home, 'rc-settings.json')
   // The CLI's own hook for "about to show a permission question"; it answers nothing, so the CLI does as it would.
-  fs.writeFileSync(settings, JSON.stringify({ hooks: { PermissionRequest: [{ matcher: '', hooks: [{ type: 'command', command: `cat >> '${asked}'; echo >> '${asked}'` }] }] } }))
+  let command = `cat >> '${asked}'; echo >> '${asked}'`
+  if (always) {
+    const script = path.join(h.home, 'rc-answer.cjs')
+    fs.writeFileSync(script, ANSWER_ALWAYS)
+    command = `node '${script}' '${asked}'`
+  }
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { PermissionRequest: [{ matcher: '', hooks: [{ type: 'command', command }] }] } }))
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h.home, LANG: 'C.UTF-8', SHELL: '/bin/bash', TERM: 'dumb',
     CLAUDE_CONFIG_DIR: configDir, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: API_KEY,
@@ -328,6 +346,18 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
       expect(first === second).toBe(true)
     }, 2 * RUN_MS + 60_000)
   }
+
+  // The known issue's workaround, on the folder's own name (what a Mac's CLI is given): the question answered yes, always
+  // for the project, and then the next session in that project.
+  it('answered yes, always for the project: what the next session there is asked', async () => {
+    const h = remoteHome()
+    const first = await claude('the folder itself, answered always', h, h.account, { always: true })
+    const next = await claude('the folder itself, the next session', h, h.account)
+    const kept = path.join(h.work, '.claude', 'settings.local.json')
+    console.log(`[account-folder] answered always: kept for the project ${fs.existsSync(kept) ? fs.readFileSync(kept, 'utf8').split(h.home).join('~').replace(/\s+/g, ' ').slice(0, 600) : 'nothing'}`)
+    expect(first.calls.write).toBeDefined()
+    expect(next.calls.write).toBeDefined()
+  }, 2 * RUN_MS + 30_000)
 
   it('the CLI finds the same sign-in under either name, so no account signs in again', () => {
     const h = remoteHome('.claude')
