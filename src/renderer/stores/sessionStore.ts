@@ -14,8 +14,6 @@ import { useConfigStore } from './configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { sameStatusValue } from '../lib/sameValue'
 
-export { sameStatusValue }
-
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
 
 /** 2.1.3-beta.38 (lane PICKM38; ADR-053): a harness's model and effort

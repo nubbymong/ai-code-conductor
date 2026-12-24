@@ -115,7 +115,7 @@ function meterClass(pct: number): string {
 export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine, dim }: SessionRowProps) {
   const theme = useResolvedTheme()
   // The card's one figure, read from its own record: the sidebar's list is not told of a status tick (lib/sessionsOn.ts).
-  const contextPercent = useSessionStore((s) => (s.sessions?.find((x) => x.id === session.id) ?? session).contextPercent)
+  const contextPercent = useSessionStore((s) => (s.sessions.find((x) => x.id === session.id) ?? session).contextPercent)
   const identity = identityOf(session, theme)
   // The share used, the one the status strip shows: the tokens over Claude
   // Code's auto-compact level where the session has one below its window,
