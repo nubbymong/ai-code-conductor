@@ -1274,6 +1274,14 @@ export interface AttentionHookTraits {
   readonly promptIsItsOwn?: (text: string) => boolean
 }
 
+/** 2.1.3-beta.43 (ADR-061): see SessionProvider.heldToolPost. `refusal`
+ *  answers why one launch's tool events stay commands, a short sentence for
+ *  the app's log with no address, token or path in it, or null when they may
+ *  go by http. It only reads files. */
+export interface HeldToolPost {
+  refusal(launch: { settingsPath: string; cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
+}
+
 export interface SessionProvider {
   readonly id: ProviderId
   readonly displayName: string
@@ -1366,6 +1374,10 @@ export interface SessionProvider {
    *  letters and digits) of at most 64 characters, none twice. Absent, a
    *  session switched by its launch keeps its hooks as they are. */
   readonly heldHookKinds?: readonly string[]
+  /** Optional -- Claude only (2.1.3-beta.43, ADR-061): a CLI that can send a
+   *  held session's two tool events to its holder by http, with no process
+   *  started for them. Absent: every hook of its held sessions is a command. */
+  readonly heldToolPost?: HeldToolPost
   /** Optional -- #855: the tools by which the CLI asks the user a question and
    *  waits for the answer, as its hook events name them (Codex:
    *  request_user_input). The start of such a call raises Needs you
