@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync, readFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -33,7 +33,7 @@ import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, A
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, setHeldTerminalLostNotice } from '../../../src/main/session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, setHeldTerminalLostNotice, setNotHeldNotice } from '../../../src/main/session-helper/helper-pty'
 import { heldAgentSessionId, heldIdKind, heldSessionId } from '../../../src/main/session-helper/protocol'
 import { versionFolderName } from '../../../src/main/session-helper/install'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
@@ -1819,6 +1819,9 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
     setSessionHelper(second)
     void second.start(ON)
     await until(() => oldClaude.endsAsked === 1, 'the end to be asked')
+    const told: string[] = []
+    setNotHeldNotice((_id, sentence) => told.push(sentence))
+    onTestFinished(() => setNotHeldNotice(undefined))
     const p = spawnAgentPty(claudeTab('abcdef0123456789abcdef71'), SHELL, [], agentOpts({ env: { ...AGENT_ENV, ...TWICE } }))
     const seen: string[] = []
     p.onData((d) => seen.push(d))
@@ -1832,7 +1835,8 @@ describe('agent sessions after a crash (plan s11, Q1): ended, never shown again'
       expect(g.kill).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
       expect(g.kill).toHaveBeenCalledTimes(1)
-      expect(seen.join('')).toContain('Not held by the session helper: the helper would refuse ')
+      expect(told).toEqual([expect.stringContaining('Not held by the session helper: the helper would refuse ')])
+      expect(seen.join('')).not.toContain('Not held by the session helper')
       expect(seen.join('').endsWith(PTY_IO_FAILED_TEXT)).toBe(true)
     } finally {
       vi.useRealTimers()

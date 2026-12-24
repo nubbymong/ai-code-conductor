@@ -19,7 +19,7 @@ vi.mock('node-pty', () => ({ spawn: () => { throw new Error('the usual way is th
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { SessionHelperManager, type ExecResult } from '../../../src/main/session-helper/manager'
-import { notHeldLine, takeNotHeldNote } from '../../../src/main/session-helper/helper-pty'
+import { notHeldSentence, takeNotHeldNote } from '../../../src/main/session-helper/helper-pty'
 
 function usualTerminal(): IPty & { said: (d: string) => void } {
   const data: Array<(d: string) => void> = []
@@ -106,8 +106,8 @@ describe('a helper that cannot start: every terminal opens the usual way and say
     }
   }
 
-  it('the note has the words of the line that a terminal the helper took and could not hold shows', () => {
-    expect(notHeldLine('The session helper is not part of this installation.')).toBe(`\r\n[${NOT_INSTALLED}]\r\n`)
+  it('the note has the words a terminal the helper took and could not hold is told', () => {
+    expect(notHeldSentence('The session helper is not part of this installation.')).toBe(NOT_INSTALLED)
   })
 
   it('a run of the app\'s own says nothing: its output is read', async () => {
