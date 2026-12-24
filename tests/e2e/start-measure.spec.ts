@@ -162,7 +162,8 @@ async function paneFileGone(): Promise<void> {
     fs.renameSync(gone, file)
     // As a string: the test's own compiler would turn an import() in a function into a require.
     const again = await ctx.page.evaluate(`import(new URL(${JSON.stringify(`./assets/${chunks[0]}`)}, document.baseURI).href).then(() => 'loaded', () => 'failed')`)
-    expect(again, 'the window still will not load the file it failed to load').toBe('failed')
+    // True of the Chromium of this Electron (152); later releases fetch such a file again, and then a Retry can work.
+    expect(again, 'the window now loads a file it failed to load before: a pane could offer Retry again (components/latePanes.tsx)').toBe('failed')
   } finally {
     if (fs.existsSync(gone)) fs.renameSync(gone, file)
     await closeIsolatedApp(ctx)

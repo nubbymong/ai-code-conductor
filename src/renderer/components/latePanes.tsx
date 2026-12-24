@@ -6,8 +6,9 @@ import React, { useEffect, useState, type ComponentType } from 'react'
  *
  * The pane asks for its own file and draws a quiet box in the stage colour until it has it. Not React.lazy with Suspense: React holds a
  * fallback on screen for 300 ms before it shows what replaces it, whatever the load took. A pane whose file will not load says so in its own
- * place, with nothing to press: the window keeps a failed import of its file for its life, so only a restart loads it
- * (tests/e2e/start-measure.spec.ts). Anything a pane throws while it draws goes on to the app's error screen, as before.
+ * place, with nothing to press: the Chromium of this Electron keeps a failed import of the file for the window's life, so only a restart
+ * loads it (tests/e2e/start-measure.spec.ts turns red on an Electron whose Chromium fetches it again). Anything a pane throws while it
+ * draws goes on to the app's error screen, as before.
  */
 export function latePane<P extends object>(what: string, load: () => Promise<{ default: ComponentType<P> }>): (props: P) => React.ReactElement {
   /** The pane, or null when its file did not load. */

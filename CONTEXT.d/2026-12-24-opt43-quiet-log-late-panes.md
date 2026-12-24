@@ -18,9 +18,11 @@ What changed:
   an empty box that long (337 ms from the press to the first frame on the
   runner, against 48 ms before). Nothing is loaded ahead of the press: that
   would bring the memory back. A part that will not load says to restart the
-  app, with no Retry: the window keeps a failed import of its file for its
-  life, so a retry could load nothing (tests/e2e/start-measure.spec.ts holds
-  that against the built files).
+  app, with no Retry: the Chromium of this Electron keeps a failed import of
+  the file for the window's life, so a retry could load nothing. Newer
+  Chromium releases fetch such a file again; the built-app test
+  (tests/e2e/start-measure.spec.ts) turns red at that Electron upgrade, and a
+  Retry can come back then.
 - The saved drawings are read at a canvas's first open. Nothing is written over
   them before that read, and a read that fails locks saves.
 - The ledger's clean-up runs when the first line of a new day is written (no
