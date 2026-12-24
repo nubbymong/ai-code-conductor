@@ -233,12 +233,13 @@ describe('one read of an account\'s identity file for each change', () => {
     write('p2', 'two@x.test', 1_000_000)
     run('s0', 'p1')
     await poll()
+    forget()   // the first poll's read is not the one waited for below
     write('p1', 'late@x.test', 2_000_000)
     let release!: () => void
     seen.hold = new Promise<void>((r) => { release = r })
     const going = poll()
-    for (let i = 0; i < 200 && !seen.async.some((f) => f.includes('p1')); i++) await new Promise((r) => setTimeout(r, 1))
-    expect(seen.async.some((f) => f.includes('p1')), 'the poll is inside its read').toBe(true)
+    for (let i = 0; i < 2000 && !seen.async.includes(fileOf('p1')); i++) await new Promise((r) => setTimeout(r, 1))
+    expect(seen.async, 'the poll is inside its read').toContain(fileOf('p1'))
     // Switch account: the same session id, restarted on the other account.
     identity.stopWatchingAccountIdentity('s0')
     run('s0', 'p2')
