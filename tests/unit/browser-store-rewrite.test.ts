@@ -281,7 +281,7 @@ describe('the log line says why a store was left', () => {
 
   it.each<[string, string, (store: FakeStore) => Partial<RewriteDeps>]>([
     ['the page could not be opened', 'an open that fails', () => ({ open: async () => { throw new Error('private-detail') } })],
-    ['the page could not be opened', 'a store the key door keeps shut', () => ({ busy: () => 'shut' })],
+    ['the key store did not answer', 'a store the key door keeps shut', () => ({ busy: () => 'shut' })],
     ['the engine did not answer', 'a page never opened', () => ({ open: () => new Promise<StorePage>(() => {}) })],
     ['the engine did not answer', 'a write never answered', (s) => { s.onWrite = () => new Promise<void>(() => {}); return {} }],
     ['a sign-in or an open page of that store', 'one before it starts', () => ({ busy: () => true })],
