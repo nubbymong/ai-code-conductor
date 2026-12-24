@@ -51,6 +51,15 @@ describe('the grouping', () => {
     expect(got.main.cpu).toBe(100)
   })
 
+  it('a process id used again by a new process is not the same process: memory, and no CPU of the two', () => {
+    // The first reading may be up to a minute old: an id can pass to another process of the same kind in that time.
+    const first = [{ ...m(1, 'Browser', 1, 100), creationTime: 1_000 }, { ...m(5, 'Tab', 3, 40), creationTime: 2_000 }]
+    const second = [{ ...m(1, 'Browser', 1.004, 100), creationTime: 1_000 }, { ...m(5, 'Tab', 9, 60), creationTime: 3_000 }]
+    const got = groupAppUsage(first, second, 400, 1)
+    expect(got.window).toEqual({ cpu: null, mem: 60 * 1024 })
+    expect(got.main.cpu).toBe(100)
+  })
+
   it('a group with no process reads null, never 0; a CPU time that fell or no time between reads none', () => {
     const got = groupAppUsage([m(1, 'Browser', 3, 1)], [m(1, 'Browser', 2, 1)], 400, 1)
     expect(got.main.cpu).toBeNull()
