@@ -219,6 +219,51 @@
         }
       },
       {
+        "name": "a plain terminal's launch, which asks for the usual end",
+        "os": "unix",
+        "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"/bin/bash\",\"-l\"],\"cwd\":\"/home/user\",\"env\":{\"HOME\":\"/home/user\"},\"cols\":80,\"rows\":24,\"usualEnd\":true}",
+        "expect": {
+          "type": "term.launch",
+          "id": 8,
+          "argv": [
+            "/bin/bash",
+            "-l"
+          ],
+          "cwd": "/home/user",
+          "env": [
+            [
+              "HOME",
+              "/home/user"
+            ]
+          ],
+          "cols": 80,
+          "rows": 24,
+          "usualEnd": true
+        }
+      },
+      {
+        "name": "a plain terminal's launch on Windows, which asks for the usual end",
+        "os": "windows",
+        "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\",\"env\":{\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":80,\"rows\":24,\"usualEnd\":true}",
+        "expect": {
+          "type": "term.launch",
+          "id": 8,
+          "argv": [
+            "C:\\Windows\\System32\\cmd.exe"
+          ],
+          "cwd": "C:\\Users\\user",
+          "env": [
+            [
+              "SystemRoot",
+              "C:\\Windows"
+            ]
+          ],
+          "cols": 80,
+          "rows": 24,
+          "usualEnd": true
+        }
+      },
+      {
         "name": "launch with an empty environment",
         "os": "unix",
         "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"/usr/bin/env\"],\"cwd\":\"/\",\"env\":{},\"cols\":1,\"rows\":1000}",
@@ -968,6 +1013,18 @@
         "name": "launch with a NUL in the exact command line",
         "os": "windows",
         "json": "{\"t\":\"term.launch\",\"id\":4,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\\\\project\",\"env\":{\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":80,\"rows\":24,\"line\":\"C:\\\\Windows\\\\System32\\\\cmd.exe /c a\\u0000b\"}",
+        "error": "bad-field"
+      },
+      {
+        "name": "launch with usualEnd false, which is left out instead",
+        "os": "unix",
+        "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"/bin/bash\",\"-l\"],\"cwd\":\"/home/user\",\"env\":{\"HOME\":\"/home/user\"},\"cols\":80,\"rows\":24,\"usualEnd\":false}",
+        "error": "bad-field"
+      },
+      {
+        "name": "launch with usualEnd as a word",
+        "os": "windows",
+        "json": "{\"t\":\"term.launch\",\"id\":8,\"argv\":[\"C:\\\\Windows\\\\System32\\\\cmd.exe\"],\"cwd\":\"C:\\\\Users\\\\user\",\"env\":{\"SystemRoot\":\"C:\\\\Windows\"},\"cols\":80,\"rows\":24,\"usualEnd\":\"yes\"}",
         "error": "bad-field"
       },
       {
@@ -4508,7 +4565,8 @@
         "usage",
         "limits",
         "hook-http",
-        "reading"
+        "reading",
+        "usual-end"
       ],
       "windows": [
         "core",
@@ -4528,7 +4586,8 @@
         "usage",
         "limits",
         "hook-http",
-        "reading"
+        "reading",
+        "usual-end"
       ],
       "macos": [
         "core",
@@ -4548,7 +4607,8 @@
         "usage",
         "limits",
         "hook-http",
-        "reading"
+        "reading",
+        "usual-end"
       ]
     },
     "offered_picture": [

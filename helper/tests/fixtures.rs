@@ -220,6 +220,10 @@ fn described(req: &Request) -> Value {
             if let Some(reader) = l.pictures {
                 m.push(("pictures", Value::str(reader.word())));
             }
+            // A plain terminal's end (2.1.3-beta.44), only when the launch asked for it.
+            if l.usual_end {
+                m.push(("usualEnd", Value::Bool(true)));
+            }
             Value::obj(m)
         }
         Request::Attach { id, from, app_pid } => {

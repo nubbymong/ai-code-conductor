@@ -292,6 +292,99 @@ fn when_the_first_process_exits_the_rest_of_its_tree_goes_with_it() {
     assert!(gone(grandchild, WAIT), "the grandchild outlived the first process");
 }
 
+// A plain terminal's end (`usualEnd`, 2.1.3-beta.44): what closing it the
+// usual way ends is ended, and what that leaves running runs on.
+
+/// What leaves a terminal: on Windows a program with no console of this
+/// terminal's, elsewhere one in a process group of its own that ignores the
+/// hangup (as `nohup`, or a job that left the terminal).
+#[cfg(unix)]
+const LEFT: &str = "spawn-own-group";
+#[cfg(windows)]
+const LEFT: &str = "spawn-own-console";
+
+/// `argv` held with the usual end.
+fn start_usual(argv: &[String]) -> Holder {
+    let opts = SpawnOptions { argv, cwd: None, env: None, size: PtySize::default(), line: None, conpty: Conpty::System, own_env: None, usual_end: true };
+    Holder::start_with(&opts, 64 * 1024).expect("it starts on a terminal")
+}
+
+/// Ends a process a usual end left running.
+fn end_left(pid: u32) {
+    #[cfg(unix)]
+    let _ = std::process::Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
+    assert!(gone(pid, WAIT), "the program left running could not be ended");
+}
+
+#[test]
+fn a_usual_end_ends_what_is_on_the_terminal() {
+    let h = start_usual(&[FAKE.to_string()]);
+    assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
+    let held = start_grandchild(&h);
+    let child = h.child_pid();
+    assert!(h.end().is_some(), "no exit code after the end");
+    assert!(gone(child, WAIT), "the first process outlived the end");
+    assert!(gone(held, WAIT), "a program on the terminal outlived its end");
+}
+
+#[test]
+fn a_usual_end_leaves_what_left_the_terminal() {
+    let h = start_usual(&[FAKE.to_string()]);
+    assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
+    let left = start_grandchild_with(&h, LEFT);
+    let child = h.child_pid();
+    assert!(h.end().is_some(), "no exit code after the end");
+    assert!(gone(child, WAIT), "the first process outlived the end");
+    drop(h);
+    assert!(pids::alive(left), "a program that had left the terminal was ended with it");
+    end_left(left);
+}
+
+#[test]
+fn a_usual_end_at_the_programs_exit_leaves_what_left_the_terminal() {
+    let h = start_usual(&[FAKE.to_string()]);
+    assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
+    let left = start_grandchild_with(&h, LEFT);
+    h.write_input(b"exit 4\r").expect("type");
+    assert_eq!(h.wait_exit(WAIT), Some(4));
+    assert!(pids::alive(left), "a program that had left the terminal was ended with the program's exit");
+    let _ = h.end();
+    drop(h);
+    assert!(pids::alive(left), "a program that had left the terminal was ended with it");
+    end_left(left);
+}
+
+/// A program on the terminal when its first one exits: the console closes
+/// with it (Windows), or the system hangs it up (macOS and Linux), as the
+/// terminal's end does.
+#[test]
+fn a_usual_end_at_the_programs_exit_ends_what_is_on_the_terminal() {
+    let h = start_usual(&[FAKE.to_string()]);
+    assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
+    let held = start_grandchild(&h);
+    h.write_input(b"exit 4\r").expect("type");
+    assert_eq!(h.wait_exit(WAIT), Some(4));
+    assert!(gone(held, WAIT), "a program on the terminal outlived its end");
+}
+
+/// The usual way sends a hangup and no kill: a program that ignores it runs
+/// on, and the end does not wait for an exit that is not coming.
+#[cfg(unix)]
+#[test]
+fn a_usual_end_sends_no_kill_to_a_program_that_ignores_the_hangup() {
+    let argv = ["/bin/sh".to_string(), "-c".to_string(), "trap '' HUP; echo deaf-ready; exec sleep 600".to_string()];
+    let h = start_usual(&argv);
+    assert!(h.wait_for_text("deaf-ready", WAIT));
+    let child = h.child_pid();
+    assert_eq!(h.end(), None, "an exit was reported for a program that runs on");
+    assert!(pids::alive(child), "a usual end killed a program that ignores the hangup");
+    drop(h);
+    assert!(pids::alive(child), "dropping the holder killed it");
+    end_left(child);
+}
+
 #[test]
 fn a_launch_gets_its_folder_and_exactly_its_own_environment() {
     let dir = std::env::temp_dir().join(format!("aicc-hold-cwd-{}", std::process::id()));
@@ -306,7 +399,7 @@ fn a_launch_gets_its_folder_and_exactly_its_own_environment() {
     env.push(("AICC_TEST_VALUE".to_string(), "hello-env".to_string()));
     let argv = vec![FAKE.to_string()];
     let dir_text = dir.to_string_lossy().into_owned();
-    let opts = SpawnOptions { argv: argv.as_slice(), cwd: Some(dir_text.as_str()), env: Some(env.as_slice()), size: PtySize { cols: 250, rows: 24 }, line: None, conpty: Conpty::System, own_env: None };
+    let opts = SpawnOptions { argv: argv.as_slice(), cwd: Some(dir_text.as_str()), env: Some(env.as_slice()), size: PtySize { cols: 250, rows: 24 }, line: None, conpty: Conpty::System, own_env: None, usual_end: false };
     let h = Holder::start_with(&opts, 64 * 1024).expect("the fake CLI starts with a folder and an environment");
     assert!(h.wait_for_text("FAKE-CLI READY", WAIT));
     h.write_input(b"pwd\r").expect("type");
@@ -333,7 +426,7 @@ fn the_windows_launch_fields_are_checked_again_before_anything_starts() {
     let marker = dir.join("started.txt");
     // The refusal's text, once it is known to be a refusal.
     let refused = |argv: &[String], line: Option<&str>, conpty: Conpty, what: &str| -> String {
-        let opts = SpawnOptions { argv, cwd: Some(dir_text.as_str()), env: None, size: PtySize::default(), line, conpty, own_env: None };
+        let opts = SpawnOptions { argv, cwd: Some(dir_text.as_str()), env: None, size: PtySize::default(), line, conpty, own_env: None, usual_end: false };
         match Holder::start_with(&opts, 64 * 1024) {
             Ok(h) => {
                 h.kill();

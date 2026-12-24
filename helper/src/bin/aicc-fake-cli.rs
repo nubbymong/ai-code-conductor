@@ -11,6 +11,8 @@
 //!                         grandchild: <its process id>
 //! spawn-own-group     ->  (Unix) the same, in a process group of its own
 //!                         and deaf to hangups, as a shell job can be
+//! spawn-own-console   ->  (Windows) the same, with no console of this
+//!                         terminal's, as a program with its own window has
 //! flood <n>           ->  line 000001 .. line <n>, in one write, then
 //!                         flood done
 //! title <text>        ->  the window title set to <text> (OSC 0), then
@@ -157,6 +159,15 @@ fn main() {
             }
             all.push_str("flood done");
             let _ = writeln!(out, "{all}");
+        } else if text == "spawn-own-console" {
+            match spawn_own_console() {
+                Ok(pid) => {
+                    let _ = writeln!(out, "grandchild: {pid}");
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "grandchild error: {e}");
+                }
+            }
         } else if text == "spawn-own-group" {
             match spawn_own_group() {
                 Ok(pid) => {
@@ -302,6 +313,28 @@ fn spawn_own_group() -> io::Result<u32> {
 #[cfg(not(unix))]
 fn spawn_own_group() -> io::Result<u32> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "process groups are a Unix idea; the job object holds every process on Windows"))
+}
+
+/// A sleeping copy with no console of this terminal's (`DETACHED_PROCESS`):
+/// closing the terminal's pseudoconsole does not reach it. Its process id.
+#[cfg(windows)]
+fn spawn_own_console() -> io::Result<u32> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let child = Command::new(std::env::current_exe()?)
+        .args(["--sleep", "600"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS)
+        .spawn()?;
+    // Not waited for: it is meant to outlive this line.
+    Ok(child.id())
+}
+
+#[cfg(not(windows))]
+fn spawn_own_console() -> io::Result<u32> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "consoles are a Windows idea; a process group leaves a terminal elsewhere"))
 }
 
 /// The Claude Code stand-in (the module comment above; 2.1.3-beta.31, lane
