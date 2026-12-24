@@ -1330,8 +1330,11 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
 
   it('Known issues carries the live workarounds this ships with', () => {
     const k = body('known-issues')
-    // 2.1.3-beta.43: a shell file's Node.js is found; a function or an alias on no PATH still is not.
-    expect(k).toMatch(/When your shell file has Node\.js, Claude Code or Codex only as a function \(a lazy nvm loader\) or an alias, it is still not found on a Mac or Linux\. Workaround: load nvm fully, or put the program's folder on your PATH\./)
+    // 2.1.3-beta.43: a shell file's Node.js is found. A function or an alias on no PATH still is not, but for one case the
+    // code makes: a Claude Code session's launch line runs a function named node for its resume list (spawn-claude-command.ts,
+    // `unalias node` then `command -v node`; spawn-claude-no-node.test.ts). Troubleshooting basics says the same.
+    expect(k).toMatch(/When your shell file has Node\.js, Claude Code or Codex only as a function \(a lazy nvm loader\) or an alias, it is still not found on a Mac or Linux, except that a Claude Code session's resume list does find a function named node\. Workaround: load nvm fully, or put the program's folder on your PATH\./)
+    expect(body('troubleshooting')).toContain('On macOS and Linux a Claude Code session asks your own shell for node, so a Node.js set up by nvm or Homebrew in your shell files is found, a lazy nvm loader included; a node that is only a shell alias does not count.')
     expect(k).not.toMatch(/an npm install command can say Node\.js was not found|opens without the resume list when Node\.js is set up only in your interactive shell file|nvm use --silent/)
     expect(k).toMatch(/On a Mac or Linux, pressing Ctrl\+C in an install tab can leave that tab at a shell prompt, so the app does not check again by itself\. Workaround: press Check again, or type exit in the tab\./)
   })
