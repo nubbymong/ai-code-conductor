@@ -425,11 +425,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Tokenomics can be switched off, and rescanned',
-        title: 'Tokenomics Is a Service You Control',
-        body: '**Settings, General, Tokenomics** has a switch for the usage index behind the Tokenomics page. It is on by default. Switch it **off** and nothing is read and its background worker does not run; what was recorded stays, and the page says **Tokenomics is off** with a **Turn on** button. Switch it on again and it catches up from where it stopped.\n\nTwo more controls. **Rescan** on the Tokenomics page reads every transcript again from the start, after you confirm; nothing is removed and the totals do not double, so it can only fill in what was missed. And in the same Settings section you can **leave accounts out** of the figures. That hides their usage from the totals, charts and session list, but it saves no disk work, because their transcripts are still read.\n\nThe **Services** overlay (the Services part of the title bar, or **Services** in the **Statuses** list while the bar is folded) lists Tokenomics beside the other services. It reads **asleep** while the page is closed, and its Restart says **Wakes on open**.',
+        title: 'Turn Tokenomics off or rebuild it',
+        body: 'The switch in **Settings, General, Tokenomics** stops the app reading transcripts for Tokenomics, and what it recorded stays. Rescan on the Tokenomics page reads them all again. The same settings can leave accounts out of the figures.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Settings -- General, Tokenomics',
+        focusHint: 'Settings, General: Tokenomics',
       },
     },
   },
@@ -1737,9 +1737,9 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Services shows what runs in the background',
-        title: 'The Services Overlay',
-        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. When the bar is folded, Services slides out only for Down, Degraded, Fallback, Not answering or Slow, and otherwise it is in the **Statuses** list. Click it, or press **Services** in that list, for the overlay: **one card for each machine**, This computer first, with everything that runs there. This computer\'s card has the app, its session helper, your sessions and a row each for the **Hooks gateway**, **Transcripts**, **Tokenomics**, the **Watchdog** and the **MCP server**; a machine you added has its session helper and its sessions. The CPU and memory are read once, as the page opens.\n\nA machine you added that is unreachable shows in the title bar, with its session and **Reconnect**, only while a tab is open on it or a session you left running waits for it; the overlay shows which card. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced opens each card (the app\'s main, window and GPU, each helper\'s last half hour and each session) and ends This computer\'s with **This week**, how many freezes and for how long; what the services did is in the app log (**Open logs folder**, at the top of the overlay).\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app. Its menu has **Start browser** and **Stop browser** for Vision\'s browser, and Advanced shows its **Port**, **Up** and **Restarts**.',
-        focusHint: 'Title bar -- Services, in the first group',
+        title: 'See what runs behind the app',
+        body: "Press **Services** in the title bar, or in the Statuses list while the bar is folded, for one card for each machine, This computer first, with everything that runs there. A service that could not start says why, and the MCP server row has Relaunch, which starts it again without restarting the app. A card's menu has Open machine, which shows that machine on the Machines page.",
+        focusHint: 'Title bar: Services, in the first group',
       },
     },
   },
@@ -2261,9 +2261,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 24,
     variants: {
       primary: {
-        shortText: 'The app records each freeze; Slow says when it is slow now',
-        title: 'When the App Freezes',
-        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze, nor is an error box waiting for you.\n\nA freeze that lasts is written down while it lasts, with the file and the drive the app was waiting on. If the app had to be ended during one, the next start says **Not responding 9 min from 01:54** (for example) on the tab you are in, with **Copy report**.\n\nOn every build, **Services, Advanced** ends with one line, **This week**: how many freezes the last seven days had and how long they held the app. A freeze that is slow now (**20 s or more**, or three of **5 s or more** within 10 minutes) makes **Services** in the title bar say **Slow**; press it to open that line. To report one, press **Copy** on the line, or send the lines of **freezes.jsonl** from that time (**Open logs folder**, at the top of Services). Copy gives each cause with its times and length, **New** on one the week before did not have, then each of today\'s freezes with its report.\n\nOn a **beta**, a cause that keeps coming back makes **Services** say **Slow** too.',
+        shortText: 'The app records each freeze',
+        title: 'When the app freezes',
+        body: 'The app notes each freeze of 2 seconds or more, and Services in the title bar says Slow when it is slow now; press it to open that line. To report one, press **Copy** on the This week line in Services, Advanced, which covers the last seven days.',
         actionLabel: 'Got it',
       },
     },

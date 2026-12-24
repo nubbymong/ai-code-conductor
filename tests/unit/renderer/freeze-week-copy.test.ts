@@ -80,9 +80,9 @@ describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
     for (const w of ['the programs the app started', 'hidden, unfocused and in front']) expect(t).not.toContain(w)
   })
 
-  it('the freeze tip names This week, New, Copy and Slow, and keeps its id', () => {
+  it('the freeze tip names This week, Copy and Slow, and keeps its id', () => {
     const tip = tipText('tip.freeze-report')
-    for (const w of ['This week', 'New', 'Copy', 'Slow', 'last seven days']) expect(tip).toContain(w)
+    for (const w of ['This week', 'Copy', 'Slow', 'last seven days']) expect(tip).toContain(w)
   })
 
   it('the user guide names This week in the Services overlay and in the freeze entry', () => {

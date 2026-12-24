@@ -89,17 +89,15 @@ describe('the tips', () => {
 
   it('has one tip with that id, and the Services and Sentinel tips say where the parts are when folded', () => {
     expect(TIPS_LIBRARY.filter((x) => x.id === 'tip.title-bar-statuses')).toHaveLength(1)
-    expect(tipText('tip.services-panel')).toContain('When the bar is folded, Services slides out only for Down, Degraded, Fallback, Not answering or Slow')
+    expect(tipText('tip.services-panel')).toContain('or in the Statuses list while the bar is folded')
     expect(tipText('tip.sentinel')).toContain('from the Statuses list while the bar is folded')
   })
 })
 
 describe('the review round of the fold', () => {
   it('the tips that send a user to Services, Sentinel or its count say where they are while the bar is folded: the Statuses list', () => {
-    for (const id of ['tip.services-panel', 'tip.sentinel', 'tip.sentinel-mark', 'tip.tokenomics-service']) {
-      const text = tipText(id)
-      expect(text, id).toContain(id === 'tip.services-panel' || id === 'tip.tokenomics-service' ? '**Statuses** list' : 'Statuses list')
-    }
+    // 2.1.3-beta.43 (the tips): the Tokenomics tip is about its switch, and sends nobody to Services.
+    for (const id of ['tip.services-panel', 'tip.sentinel', 'tip.sentinel-mark']) expect(tipText(id), id).toContain('Statuses list')
     expect(tipText('tip.tokenomics-service')).not.toContain('the pill in the title bar')
     expect(tipText('tip.sentinel')).not.toContain('Press **Sentinel** in the title bar to open it')
   })

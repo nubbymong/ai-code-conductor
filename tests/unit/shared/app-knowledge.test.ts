@@ -2337,7 +2337,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the tips name the Session helper card and what the setting does', () => {
     // 2.1.3-beta.43 (#850): the overlay is one card for each machine; its session helper is one of its blocks.
-    expect(tip('tip.services-panel')).toContain('**one card for each machine**, This computer first, with everything that runs there')
+    expect(tip('tip.services-panel')).toContain('one card for each machine, This computer first, with everything that runs there')
     expect(tip('tip.services-panel')).not.toContain('holder')
   })
 

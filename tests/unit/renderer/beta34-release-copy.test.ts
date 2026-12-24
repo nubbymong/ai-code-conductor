@@ -167,16 +167,13 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
 })
 
 describe('the tips (beta.34)', () => {
-  it('the freeze tip says the log, Slow, Copy report and Services, and what a stable build shows', () => {
+  it('the freeze tip says Slow, This week and Copy', () => {
     const t = tipText('tip.freeze-report')
-    expect(t).toContain('freezes.jsonl')
-    // Moved (STAT40, 2.1.3-beta.40): Slow in place of the Froze toast.
-    expect(t).toContain('say **Slow**; press it to open that line')
+    // Moved (STAT40, 2.1.3-beta.40): Slow in place of the Froze toast. 2.1.3-beta.43 (the tips): the log, the report of a freeze
+    // the app had to be ended in, and the beta's repeat rule are the guide's to say.
+    expect(t).toContain('says Slow when it is slow now; press it to open that line')
     expect(t).not.toContain('Froze 8 s')
-    expect(t).toContain('Copy report')
-    expect(t).toContain('On every build, **Services, Advanced** ends with one line, **This week**')
-    expect(t).toContain('On a **beta**, a cause that keeps coming back makes **Services** say **Slow** too.')
-    expect(t).toContain('Not responding 9 min from 01:54')
+    expect(t).toContain('press **Copy** on the This week line in Services, Advanced')
   })
 
   // 2.1.3-beta.42 (#825): the notice names only what stopped; every other tab comes back behind the Restoring cover, so Start the rest is gone.
@@ -206,7 +203,7 @@ describe('the tips (beta.34)', () => {
   })
 
   it('the Services tip says Relaunch, the Restart tip says the one Restart, and no tip names the old menu or pill', () => {
-    expect(tipText('tip.services-panel')).toContain('**Relaunch**, which starts it again without restarting the app')
+    expect(tipText('tip.services-panel')).toContain('Relaunch, which starts it again without restarting the app')
     expect(tipText('tip.restart-on-machine')).toContain('Reconnect only attaches to a session the machine kept.')
     const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
     expect(tips.replace(/\*\*|\*|`/g, '')).not.toMatch(/Restart\W*menu|update pill|Restart and pick a conversation|Restart Claude Code on/i)

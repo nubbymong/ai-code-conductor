@@ -257,8 +257,6 @@ describe('the tips', () => {
     expect(tipText('tip.switch-account-carry')).toContain('New conversation')
     expect(tipText('tip.switch-account-helper-tab')).not.toContain('a notice offers')
     expect(tipText('tip.services-panel')).not.toContain('point at it for which')
-    // Moved (STAT40, 2.1.3-beta.40): the tip says the title bar's lost-machine part in place of an amber dot.
-    expect(tipText('tip.services-panel')).toContain('A machine you added that is unreachable shows in the title bar')
     expect(tipText('tip.github.session-enable')).not.toContain('collapsed rail')
     expect(tipText('tip.github.session-enable')).toContain('**GitHub** group in its tab header')
   })

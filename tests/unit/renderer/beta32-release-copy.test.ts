@@ -364,15 +364,12 @@ describe('pass 2: the Services overlay v3', () => {
     expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
   })
 
-  it('the tip names the amber pill and Open machine, and the cards say the overlay', () => {
+  it('the tip names Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')
-    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('The Services Overlay')
+    expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('See what runs behind the app')
     // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
-    // Moved (STAT40, 2.1.3-beta.40): a lost machine shows in the title bar only while a tab is open on it; the dot no longer beats.
-    expect(tip).toContain('A machine you added that is unreachable shows in the title bar, with its session and **Reconnect**, only while a tab is open on it')
     expect(tip).not.toContain('beats a few times')
-    expect(tip).toContain('A card\'s menu has **Open machine**')
-    expect(tip).toContain('**Simple** or **Advanced** stays as you left it')
+    expect(tip).toContain('A card\'s menu has Open machine')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
     expect(card('settings')).toContain('and one card for each machine, with everything that runs there and **Open machine** in its menu.')
     // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's unreachable-machine part, not an amber dot.
