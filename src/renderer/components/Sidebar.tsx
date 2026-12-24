@@ -28,7 +28,7 @@ import SessionRow from './sidebar/SessionRow'
 import SessionContextMenu from './sidebar/SessionContextMenu'
 import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
-import { openArtifactsPerSetting, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
+import { openArtifactsPerSetting, showClosedSignIn, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import SectionHeader from './sidebar/SectionHeader'
 import GroupHeader from './sidebar/GroupHeader'
@@ -212,8 +212,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   }, [])
 
   /** Acquire this account's claude.ai web session, then refresh the menu state. */
-  const authenticateWebForSession = React.useCallback(async (profileId: string) => {
-    await window.electronAPI.accountWeb.signIn(profileId)
+  const authenticateWebForSession = React.useCallback(async (profileId: string, sessionId: string) => {
+    showClosedSignIn(await window.electronAPI.accountWeb.signIn(profileId), sessionId, profileId)
     await refreshWebSessions(profileId, true)
   }, [refreshWebSessions])
   const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null)
@@ -2255,7 +2255,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             }
             onAuthenticateWeb={
               actionProfileId
-                ? () => { void authenticateWebForSession(actionProfileId) }
+                ? () => { void authenticateWebForSession(actionProfileId, s.id) }
                 : undefined
             }
             onSignInCode={

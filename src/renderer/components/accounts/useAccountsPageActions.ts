@@ -41,6 +41,8 @@ import {
   NOT_READ, REFRESH_PAUSED, REFRESH_TOO_SOON, SIGN_IN_LAPSED,
 } from './words'
 import type { UsageRefreshResult } from '../../../shared/usage-types'
+import { askKeyStore } from '../../lib/key-store'
+import { KEY_STORE_CLOSED } from '../../../shared/browser-store'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -448,6 +450,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       },
 
       webSignIn: (key) => guard(async () => {
+        // The account's store opens only once this computer's key store has answered.
+        if (!(await askKeyStore())) return { ok: true, note: KEY_STORE_CLOSED }
         if (key.source === 'registry') {
           await useCodexWebStore.getState().signIn(key.id)
           const error = useCodexWebStore.getState().errors[key.id]
@@ -497,6 +501,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       }),
 
       openArtifacts: (key) => guard(async () => {
+        if (!(await askKeyStore())) return { ok: true, note: KEY_STORE_CLOSED }
         const r = await window.electronAPI.accountWeb.openArtifacts(key.id)
         return r.ok ? OK : failed(r.error)
       }),

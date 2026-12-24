@@ -5,6 +5,7 @@ import { trackUsage } from '../stores/tipsStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { isOpaqueId } from '../../shared/providers/ids'
+import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 import type { ProviderId } from '../../shared/types'
 import type { AccountsSnapshot } from '../../shared/providers'
 
@@ -113,6 +114,14 @@ export function codexWebActionAccountId(
   return isOpaqueId(account.id, 'account') ? account.id : undefined
 }
 
+/** A sign-in or Open artifacts that found the key store closed: the session's pane says so where the page would be.
+ *  True when that was the answer and a session took it. */
+export function showClosedSignIn(r: { ok: boolean; error?: string } | undefined, sessionId: string | null, profileId: string): boolean {
+  if (!r || r.ok || r.error !== KEY_STORE_CLOSED || !sessionId) return false
+  useWebviewStore.getState().openAccountPane(sessionId, profileId)
+  return true
+}
+
 /**
  * Open an account's artifacts per the global setting. 'window' (default) is
  * exactly today's IPC path; 'pane' hosts #475's claude.ai account surface in a
@@ -133,6 +142,6 @@ export function openArtifactsPerSetting(profileId: string, preferredSessionId?: 
   }
   void window.electronAPI.accountWeb
     ?.openArtifacts?.(profileId)
-    .then((r) => { if (r && !r.ok) alert(`Could not open artifacts for this account: ${r.error}`) })
+    .then((r) => { if (r && !r.ok && !showClosedSignIn(r, paneHostSession(preferredSessionId, true), profileId)) alert(`Could not open artifacts for this account: ${r.error}`) })
     .catch(() => alert('Could not open artifacts — the app could not reach the account window.'))
 }
