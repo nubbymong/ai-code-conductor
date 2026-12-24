@@ -169,15 +169,53 @@ describe('pasteHintStore: a start\'s notes', () => {
     expect(st().notices.s1).toBeUndefined()
   })
 
-  it('another notice takes its place as any does; one that needs an answer comes back after the queue', () => {
+  it('a start note with a time never covers a notice that needs an answer: it waits until that is answered', () => {
     st().notify('s1', NEEDS)
     st().notify('s1', START('one'))
     st().notify('s1', START('two'))
+    expect(st().notices.s1!.text).toBe('Review 1 not delivered')
+    vi.advanceTimersByTime(60_000)
+    expect(st().notices.s1!.text).toBe('Review 1 not delivered')
+    st().dismiss('s1', st().notices.s1!.key)
     expect(st().notices.s1!.text).toBe('one')
     st().clear('s1')
     expect(st().notices.s1!.text).toBe('two')
     st().clear('s1')
+    expect(st().notices.s1).toBeUndefined()
+  })
+
+  it('one that needs an answer, arriving second, is on show at once; the start note waits, and then has its time', () => {
+    st().notify('s1', START('one'))
+    st().seen('s1', st().notices.s1!.key)
+    vi.advanceTimersByTime(3000)
+    st().notify('s1', NEEDS)
     expect(st().notices.s1!.text).toBe('Review 1 not delivered')
+    vi.advanceTimersByTime(60_000)
+    expect(st().notices.s1!.text).toBe('Review 1 not delivered')
+    st().dismiss('s1', st().notices.s1!.key)
+    expect(st().notices.s1!.text).toBe('one')
+    vi.advanceTimersByTime(6999)
+    expect(st().notices.s1!.text).toBe('one')
+    vi.advanceTimersByTime(1)
+    expect(st().notices.s1).toBeUndefined()
+  })
+
+  it('one that needs an answer and asks to wait behind (an older count) still goes before a start note that is up', () => {
+    st().notify('s1', START('one'))
+    st().notify('s1', { ...NEEDS, behind: true })
+    expect(st().notices.s1!.text).toBe('Review 1 not delivered')
+    st().dismiss('s1', st().notices.s1!.key)
+    expect(st().notices.s1!.text).toBe('one')
+  })
+
+  it('a short note shown over one that needs an answer gives way to it, not to a start note that waits', () => {
+    st().notify('s1', NEEDS)
+    st().notify('s1', START('one'))
+    st().show('s1', 'no image')
+    expect(st().notices.s1!.text).toBe('no image')
+    vi.advanceTimersByTime(5000)
+    expect(st().notices.s1!.text).toBe('Review 1 not delivered')
+    expect(st().queued.s1!.map((n) => n.text)).toEqual(['one'])
   })
 
   it('resolve of its giver takes it from the queue too; dismiss of a queued key takes that one only', () => {
