@@ -523,6 +523,23 @@ export function splitRestoreOffer(offer: SessionState, live: ReadonlySet<string>
   return { live: { ...offer, sessions: offer.sessions.filter((s) => live.has(s.id)) }, rest: rest.length > 0 ? { ...offer, sessions: rest } : null }
 }
 
+/**
+ * 2.1.3-beta.43 (WAIT42 PR 8, #825): what the Resume sessions window's answer leaves. Each session of the offer that is not chosen goes by its own
+ * rule (closeDeclinedTabs: a tab of this computer is closed in main, one its machine keeps gets a left-running entry); one in `ended`, which its
+ * machine answered it no longer holds, gets no entry. Returns the state to restore, the chosen sessions alone with the left-running list as it now
+ * stands, so the restore keeps the entries made here; null when none is chosen (Don't open). The front tab falls to the first chosen one, unless the
+ * saved front is chosen or open already. The caller clears the offer first (setUnansweredRestore(null)). Nothing here saves.
+ */
+export function applyResumeChoice(offer: SessionState, chosen: ReadonlySet<string>, ended: ReadonlySet<string>, now: number = Date.now()): SessionState | null {
+  hydrateDetachedFromSavedState(offer)
+  const { live: kept, rest } = splitRestoreOffer(offer, chosen)
+  if (rest) closeDeclinedTabs({ ...rest, sessions: rest.sessions.filter((s) => !ended.has(s.id)) }, now)
+  if (kept.sessions.length === 0) return null
+  const front = offer.activeSessionId
+  const stands = front === null || chosen.has(front) || useSessionStore.getState().sessions.some((s) => s.id === front)
+  return { ...kept, activeSessionId: stands ? front : kept.sessions[0].id, detachedRemotes: useDetachedRemotesStore.getState().entries }
+}
+
 /** The saved local agent tabs main answers `kept`, and those it answers
  *  `stopped` (restorePlanAtStart). Only an agent session is kept after a
  *  crash, an Ask Conductor tab's too, so a Terminal only tab and an SSH tab
@@ -662,6 +679,17 @@ export async function closeWithNoSessions(deps: {
   return outcome
 }
 
+/** What a Close all leaves in the file: the left-running registry, and, while the Resume sessions window is unanswered (a tab can be open under it
+ *  after a crash), the sessions it offers that are not open: the Close all ends none of them, so the next start asks again (2.1.3-beta.43, #825). */
+async function persistAfterDiscard(): Promise<'saved' | 'cleared'> {
+  const offer = unansweredRestore
+  const open = new Set(useSessionStore.getState().sessions.map((s) => s.id))
+  const offered = offer ? offer.sessions.filter((s) => !open.has(s.id)) : []
+  if (!offer || offered.length === 0) return persistDetachedOnlyOrClear()
+  await window.electronAPI?.session?.save({ ...offer, sessions: offered, savedAt: Date.now(), detachedRemotes: useDetachedRemotesStore.getState().entries })
+  return 'saved'
+}
+
 /**
  * The close dialog's "Close sessions" / "Don't save" path. rc.15 review R6:
  * the dialog says the sessions will be closed, and
@@ -687,9 +715,10 @@ export async function discardAndClose(deps: {
     // after the clear and rewrite the set the user just chose to discard.
     deps.cancelAutosave()
     // rc.14 review F9: "Don't save" discards the cards, not the remotes left
-    // running on their hosts -- those stay in the file on their own.
-    await persistDetachedOnlyOrClear()
-    console.log('[App] Session state cleared (left-running registry kept if any)')
+    // running on their hosts -- those stay in the file on their own; and what
+    // the Resume sessions window still offers was not answered, so it stays.
+    await persistAfterDiscard()
+    console.log('[App] Open sessions discarded (left-running registry and an unanswered offer kept)')
     if (deps.isUpdate) {
       await deps.installAndRestart()
       return true
