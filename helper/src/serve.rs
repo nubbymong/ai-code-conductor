@@ -3882,14 +3882,14 @@ mod tests {
         // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
         // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
         // `health` after that, from helper 0.4.0 `usage` and from helper
-        // 0.5.0 `limits` last.
+        // 0.5.0 `limits`, from helper 0.6.0 `hook-http` and `reading` last.
         // From helper 0.5.0, stage 6, Linux offers `picture` there too.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
         #[cfg(target_os = "macos")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
