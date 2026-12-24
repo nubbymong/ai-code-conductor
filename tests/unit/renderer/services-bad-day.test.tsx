@@ -616,6 +616,15 @@ describe.each(VIEWS)('"no report" counts only the sessions the line counts (%s)'
   })
 })
 
+describe.each(VIEWS)('a tab of an assistant this version does not have, on a machine\'s card (%s)', (v) => {
+  it('is in no list of what runs there, started or not: it runs nothing', async () => {
+    useSessionStore.setState({ sessions: [...useSessionStore.getState().sessions, { id: 'tab-theirs', label: 'Theirs', color: '#34b39a', sessionType: 'ssh', remoteDid: BOX, sshConfig: { host: 'build-box', port: 22, username: 'dev' }, provider: 'futureai' }] as any })
+    mockApi()
+    const c = await render(v)
+    expect(lines(block(c, 'sessions')).map((line) => line[0])).toEqual(['Sessions', 'Build tab'])
+  })
+})
+
 describe.each(VIEWS)('a service that needs the user (%s)', (v) => {
   it('its reason and its one action in its row, and the head says the word; no card says it', async () => {
     const api = mockApi({ diag: diag({ state: 'crashed', lastError: { message: 'exited with code 1', ts: NOW - 1000 }, pid: undefined, startedAt: undefined }) })
