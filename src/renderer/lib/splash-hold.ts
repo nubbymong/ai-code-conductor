@@ -91,7 +91,7 @@ export function shownGate(gate: BootGate | null, splashUp: boolean): BootGate | 
   return splashUp && gate !== 'restoring' ? null : gate
 }
 
-/** Whether the launch dialogs wait: behind a splash as behind a gate (the Resume offer still lets them through, as before). */
+/** Whether the launch dialogs wait: behind a splash as behind a gate. */
 export function launchDialogsHeld(turnGate: BootGate | null, splashUp: boolean): boolean {
   return splashUp || launchDialogsSuppressed(turnGate)
 }

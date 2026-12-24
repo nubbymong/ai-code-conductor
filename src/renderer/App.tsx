@@ -1959,9 +1959,9 @@ export default function App() {
             timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
             restore painted its per-session account pickers over the Multi Spawn
-            startup page, which by design comes AFTER resume. The resume offer
-            itself does not suppress it: a session launched while the offer is
-            up shows its dialog (launchDialogsHeld, P3.5 VM finding V1). */}
+            startup page, which by design comes AFTER resume. The Resume
+            sessions window suppresses it too: it covers the whole app, so a
+            dialog drawn then could not be seen (launchDialogsSuppressed). */}
         <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.20 section 5 (frame 2): a helper tab whose account is
             not signed in on its machine asks how it signs in there. Same
