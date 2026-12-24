@@ -23,6 +23,7 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { plantStandInInstaller, savedByAnOlderVersion, updateAsTheAppDoes } from './helpers/as-an-update'
+import { holderPids } from './helpers/kept-sessions'
 
 const OUT = process.env.BACK_E2E_OUT ?? path.resolve(__dirname, '../../test-results/back-after-update')
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -68,12 +69,6 @@ const resizesOf = (log: string, pids: Record<string, { pid: number } | null>) =>
   return Object.fromEntries(TABS.map((id) => [id, lines.filter((l) => l.t === 'resize' && l.pid === pids[id]?.pid).length]))
 }
 
-const holderPids = (dataDir: string): number[] => {
-  const dir = path.join(dataDir, 'helper', 'store')
-  let names: string[] = []
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')) } catch { return [] }
-  return names.map((n) => { try { return Number((JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) as { pid?: number }).pid) } catch { return 0 } }).filter((p) => p > 0)
-}
 const kill = (pid: number) => { spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 }) }
 const keepLog = (dataDir: string, tag: string): void => {
   fs.mkdirSync(OUT, { recursive: true })
@@ -141,7 +136,7 @@ let current: { ctx?: IsolatedApp; next?: ElectronApplication; unplant?: () => vo
 test.afterEach(async () => {
   const dataDir = current.ctx?.dataDir
   if (dataDir) keepLog(dataDir, 'at-end')
-  for (const pid of dataDir ? holderPids(dataDir) : []) kill(pid)
+  for (const pid of dataDir ? holderPids(path.join(dataDir, 'helper')) : []) kill(pid)
   if (current.next && current.ctx) await closeIsolatedApp({ app: current.next, dataDir: current.ctx.dataDir }).catch(() => undefined)
   else await closeIsolatedApp(current.ctx).catch(() => undefined)
   current.unplant?.()
