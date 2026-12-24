@@ -143,7 +143,9 @@ export function tkCompactTurnWriter(sqlite: Database.Database): TkTurnWriter {
   // batch begins with none.
   const ids = new Map<string, number | bigint>()
   const idOf = (text: unknown): number | bigint | null => {
-    if (typeof text !== 'string') return null
+    // Only no config at all is no text; anything else would be lost in silence.
+    if (text === null) return null
+    if (typeof text !== 'string') throw new TypeError(`a stored turn's text is not a text: ${typeof text}`)
     let id = ids.get(text)
     if (id === undefined) {
       id = (textId.get(text) as { id: number } | undefined)?.id ?? addText.run(text).lastInsertRowid
@@ -154,7 +156,11 @@ export function tkCompactTurnWriter(sqlite: Database.Database): TkTurnWriter {
   return {
     begin: () => ids.clear(),
     insert: (row) => {
-      const k = turnKey(String(row.dedupKey))
+      // As the old shape's named parameters: a field the row does not hold
+      // throws, and its batch is taken back.
+      for (const c of COLUMNS) if (!(c in row)) throw new RangeError(`Missing named parameter "${c}"`)
+      if (typeof row.dedupKey !== 'string') throw new RangeError('Missing named parameter "dedupKey"')
+      const k = turnKey(row.dedupKey)
       if (stored.get(k)) return { changes: 0, lastInsertRowid: 0 }
       const info = turn.run(...COLUMNS.map((c) => (TEXTS.has(c) ? idOf(row[c]) : row[c])))
       if (info.changes) key.run(k, info.lastInsertRowid)
