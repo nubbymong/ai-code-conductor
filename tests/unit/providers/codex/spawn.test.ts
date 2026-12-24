@@ -381,6 +381,26 @@ describe('CodexProvider', () => {
       expect(asked).toHaveLength(1)
     })
 
+    // The lookup's own `which`, for a shell whose PATH question got an answer with no PATH in it: a line a profile
+    // printed before the program is not the program, and a `which` that ended with a status names nothing.
+    it.each([
+      ['takes the last absolute line, past one the profile printed', null, '/usr/bin/codex'],
+      ['names nothing when it ends with a status, whatever it printed', Object.assign(new Error('exit 1'), { code: 1, killed: false, signal: null }), null],
+    ])('a shell whose PATH question gave none asks `which`, which %s', async (_what, whichFailure, expected) => {
+      const { LOGIN_SHELL_PATH_COMMAND, _resetKeptLoginShellPathForTest } = await import('../../../../src/main/login-shell')
+      _resetKeptLoginShellPathForTest()
+      const asked: string[] = []
+      vi.mocked(execFile).mockImplementation(((_f: string, args: string[], _o: unknown, done: Done) => {
+        asked.push(args[2])
+        setImmediate(() => args[2].startsWith('which ')
+          ? done(whichFailure as never, '/a/line/a/profile/printed\n/usr/bin/codex\n', '')
+          : done(Object.assign(new Error('exit 1'), { code: 1, killed: false, signal: null }) as never, '', ''))
+        return { stdin: { end: () => {} } }
+      }) as never)
+      expect(await resolveCodexBinaryAsync({ env: { ...SHELL_ENV, SHELL: '/usr/bin/nu' } })).toEqual(expected ? { cmd: expected, args: [] } : null)
+      expect(asked).toEqual([LOGIN_SHELL_PATH_COMMAND, 'which codex'])
+    })
+
     it('a `which` that never answers is given up at the limit, and its shell killed with SIGKILL', async () => {
       // The PATH search answers at once: a real stat does not end under fake timers.
       const { promises } = await import('fs')

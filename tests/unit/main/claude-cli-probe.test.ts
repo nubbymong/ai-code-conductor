@@ -21,7 +21,7 @@ import * as path from 'node:path'
 /** One recorded spawn, with its completion under the test's control. */
 interface Call { bin: string; args: string[]; done: (err: unknown, stdout: string) => void }
 
-const exec = vi.hoisted(() => ({ calls: [] as Array<{ bin: string; args: string[]; done: (err: unknown, stdout: string) => void }> }))
+const exec = vi.hoisted(() => ({ calls: [] as Array<{ bin: string; args: string[]; done: (err: unknown, stdout: string) => void }>, kills: [] as string[] }))
 const platform = vi.hoisted(() => ({ value: 'win32' as NodeJS.Platform }))
 
 /** The interactive question (spawn, a session of its own): what it prints, or
@@ -35,7 +35,7 @@ vi.mock('child_process', async () => {
   return {
     execFile: (bin: string, args: string[], _opts: unknown, cb: (err: unknown, stdout: string) => void) => {
       exec.calls.push({ bin, args, done: cb })
-      return { unref() {} }
+      return { unref() {}, kill: (signal: string) => { exec.kills.push(signal); return true } }
     },
     spawn: (bin: string, args: string[]) => {
       rc.calls.push({ bin, args })
@@ -106,6 +106,7 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 const savedShell = process.env.SHELL
 beforeEach(() => {
   exec.calls.length = 0
+  exec.kills.length = 0
   walk.calls.length = 0
   walk.answer = null
   profile.calls.length = 0
@@ -607,11 +608,52 @@ describe('a login shell whose profile prints (POSIX)', () => {
     answer(2, null)
     await second
     expect(await kept()).toBe('/a')
+    expect(rc.calls, 'found, or no answer at all: no interactive question').toEqual([])
     const third = probeClaudeCli()
     answer(3, 'only a line the profile printed\n')
     await vi.waitFor(() => expect(calls()).toHaveLength(5))
     answer(4, null)
     expect(await third).toMatchObject({ installed: false })
+    // Status 0 with no marked answer is no answer to go by: the interactive question follows it.
+    expect(rc.calls).toHaveLength(1)
     expect(await kept()).toBe('/a')
+  })
+
+  // One rule with the CLI check: found means the marked answer names something, so a program that is only an alias or
+  // a function starts no interactive shell.
+  it('a program the shell names by its name alone (an alias or a function) is found, and no interactive shell is asked', async () => {
+    const p = probeClaudeCli()
+    answer(0, marked('claude', '/ccc-none/usr'))
+    expect(await p).toEqual({ installed: true, path: 'claude', probe: "/bin/zsh -lc 'command -v claude'" })
+    expect(rc.calls).toEqual([])
+    expect(calls()).toHaveLength(1)
+  })
+
+  it('a `which` that ends with a status names nothing, whatever it printed', async () => {
+    const p = probeClaudeCli()
+    miss(marked('', ''))
+    await vi.waitFor(() => expect(calls()).toHaveLength(2))
+    expect(calls()[1].bin).toBe('which')
+    calls()[1].done(Object.assign(new Error('exit 1'), { code: 1 }), '/a/line/it/printed/claude\n')
+    expect(await p).toMatchObject({ installed: false })
+  })
+
+  it('a `which` that never answers is given up one second past its 8 s, and its process killed with SIGKILL', async () => {
+    vi.useFakeTimers()
+    try {
+      let settled: unknown = 'still waiting'
+      void probeClaudeCli().then((r) => { settled = r })
+      miss(marked('', ''))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls()[1]?.bin).toBe('which')
+      await vi.advanceTimersByTimeAsync(8_999)
+      expect(settled).toBe('still waiting')
+      expect(exec.kills).toEqual([])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toMatchObject({ installed: false })
+      expect(exec.kills).toEqual(['SIGKILL'])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

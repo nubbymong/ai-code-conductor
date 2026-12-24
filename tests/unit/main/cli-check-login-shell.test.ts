@@ -24,7 +24,7 @@ const h = vi.hoisted(() => ({
   /** What the interactive question prints (nothing: no answer to go by). */
   interactive: '',
   /** What the plain question does in the sh-family login shell. */
-  which: 'found' as 'found' | 'exit1' | 'exit1-named' | 'unmarked' | 'timeout' | 'missing-shell',
+  which: 'found' as 'found' | 'exit1' | 'exit1-named' | 'unmarked' | 'alias' | 'timeout' | 'missing-shell',
   /** What a login shell outside the sh family answered, when the case has one: null is no answer (it timed out or did not start); a path of null is an answer with no PATH in it. */
   ownPath: null as { path: string | null; claude: string | null } | null,
   ownPathShell: false,
@@ -54,6 +54,8 @@ vi.mock('child_process', async (importOriginal) => {
         if (h.which === 'found') cb(null, marked('/usr/local/bin/claude', '/usr/local/bin'))
         else if (h.which === 'exit1') cb(failed({ code: 1, killed: false, signal: null }), marked('', '/usr/bin'))
         else if (h.which === 'exit1-named') cb(failed({ code: 1, killed: false, signal: null }), marked('/ccc-none/bin/claude', '/usr/bin'))
+        // A program that is only an alias or a function: the shell names it by its name, with no path.
+        else if (h.which === 'alias') cb(null, marked('claude', '/ccc-none/usr'))
         // Status 0 and no marked answer: a profile that hands over to another shell.
         else if (h.which === 'unmarked') cb(null, 'only what a profile printed\n')
         else if (h.which === 'timeout') cb(failed({ code: null, killed: true, signal: 'SIGKILL' }), '')
@@ -249,6 +251,12 @@ describe('the CLI check on macOS and Linux (IPC.CLI_CHECK)', () => {
     h.which = 'unmarked'
     expect(await cliCheck()).toBe(null)
     expect(h.asked).toEqual(['plain', 'interactive'])
+  })
+
+  it('a program the shell names by its name alone (an alias or a function): true, and no interactive shell is asked', async () => {
+    h.which = 'alias'
+    expect(await cliCheck()).toBe(true)
+    expect(h.asked).toEqual(['plain'])
   })
 
   it('a program named between the markers is found, whatever the exit status, and no second question', async () => {
