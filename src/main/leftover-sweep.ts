@@ -2,8 +2,8 @@
  * WHAT THE START REMOVES (2.1.3-beta.43, SWEP43), so that what the app leaves on the disk stops growing. Each place by an exact
  * name and an age, through leftover-files.ts, after the window has drawn:
  *
- *   - in each account home the app made (its two roots): the unfinished writes a provider's program left there, a day old
- *     (ProviderPackage.homeLeftovers names them);
+ *   - in each account home the app made (its two roots): the unfinished writes a provider's program left there
+ *     (ProviderPackage.homeLeftovers names them), 30 days old;
  *   - in CONFIG and the channels folder: the copies set aside because they could not be read, 30 days old by the time in the name;
  *   - the `skills` folder of the resources folder, which older builds and installers made and nothing reads, only when empty.
  *
@@ -20,9 +20,9 @@ import { getResourcesDirectory } from './ipc/setup-handlers'
 import { isRealFolder, removeEmptyFolder, removeLeftoverFiles, type LeftoverRule } from './leftover-files'
 import { homeLeftoverNames } from './providers'
 
-const DAY_MS = 86_400_000
-const HOME_LEFT_AFTER_MS = DAY_MS
-const SET_ASIDE_KEPT_MS = 30 * DAY_MS
+/** How long every file this module removes is kept. A copy set aside and an unfinished write can each be the only copy of
+ *  something (ProviderPackage.homeLeftovers), so there is one age for both. */
+const KEPT_MS = 30 * 86_400_000
 /** No copy of this app's was set aside before this: a smaller number in a name is not a time. */
 const FIRST_PLAUSIBLE_MS = Date.UTC(2020, 0, 1)
 
@@ -32,7 +32,7 @@ function setAside(name: RegExp): LeftoverRule {
     const at = Number(name.exec(file)?.[1])
     return at >= FIRST_PLAUSIBLE_MS ? at : null
   }
-  return { name, olderThanMs: SET_ASIDE_KEPT_MS, leftAt }
+  return { name, olderThanMs: KEPT_MS, leftAt }
 }
 
 /** `<saved file>.json.corrupt-<ms>` (config-manager.ts, session-state.ts). */
@@ -60,7 +60,7 @@ export async function sweepLeftovers(now: number = Date.now()): Promise<SweepRes
     }
   }
 
-  const homeRules = homeLeftoverNames().map((name) => ({ name, olderThanMs: HOME_LEFT_AFTER_MS }))
+  const homeRules = homeLeftoverNames().map((name) => ({ name, olderThanMs: KEPT_MS }))
   for (const root of [getProfilesRoot(), getSessionHomesRoot()]) {
     if (!(await isRealFolder(root))) continue
     const homes = await readdir(root, { withFileTypes: true }).catch(() => { sum.failed++; return [] })
