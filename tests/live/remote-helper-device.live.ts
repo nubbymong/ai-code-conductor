@@ -133,7 +133,8 @@ import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remote
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
 import { createMachineUsageReader } from '../../src/main/helper-usage'
-import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
+import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeJsonFrame, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
+import { askHookListen } from './hook-port'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_FLAT_NAMES, PLUGIN_TREE } from '../../src/main/canvas/canvas-plugin-text'
@@ -2568,6 +2569,46 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
     }
     await untilHost('PH5\'s session folder to go', `test -e "${own.folder}" && echo there || echo gone`, 'gone')
+  })
+
+  // 2.1.3-beta.43 (ADR-061; helper protocol section 15, capability hook-http).
+  // The tool events port is for the app's own computer: a holder on this host
+  // is started by the app's script without --hook-port, so it refuses
+  // hook.listen and listens on no TCP port.
+  it('a holder on this host refuses hook.listen and opens no TCP port (2.1.3-beta.43, ADR-061)', async () => {
+    const list = current ?? machines
+    const rec = list.get(machine.did)!
+    const sid = remoteSessionId('e2e-port')
+    const values = (n: string, ...rest: string[]) => [n, rec.did, list.installId(), rec.helper.folder, rec.helper.sha256, ...rest]
+    const holdNonce = newNonce()
+    const held = await runScript(runner, target, 'hold', values(holdNonce, sid, holderLabel('e2e-port'), 'away'))
+    const line = afterHashLine(held.stdout, holdNonce).split(/\r?\n/).find((l) => l.startsWith('{'))
+    expect(line, held.stderr).toBeDefined()
+    const record = readRecord(JSON.parse(line!), 'unix')!
+    const pid = Number(record.pid)
+    expect(pid).toBeGreaterThan(1)
+    const bridgeNonce = newNonce()
+    const opened = await openScriptStream(runner, target, 'bridge', values(bridgeNonce, sid), bridgeNonce, 30_000)
+    try {
+      const asked = await askHookListen(opened.stream)
+      expect(asked.caps).toContain('hook-http')
+      expect(asked.answer).toMatchObject({ t: 'error', re: 2, code: 'bad-field' })
+      // The holder's own sockets, and how many of them are listening on TCP.
+      // The first number is the control: the listing does see its sockets.
+      const counted = LEG.os === 'Darwin'
+        ? sshRun(`/usr/sbin/lsof -nP -a -p ${pid} -U 2>/dev/null | wc -l; /usr/sbin/lsof -nP -a -p ${pid} -iTCP -sTCP:LISTEN 2>/dev/null | wc -l`)
+        : sshRun(`ls -l /proc/${pid}/fd | grep -c 'socket:'; for i in $(ls -l /proc/${pid}/fd | sed -n 's/.*socket:\\[\\([0-9]*\\)\\].*/\\1/p'); do awk -v i="$i" '$4=="0A" && $10==i' /proc/net/tcp /proc/net/tcp6; done | wc -l`)
+      const [sockets, listening] = counted.out.trim().split('\n').map((n) => Number(n.trim()))
+      note('hook-port', { answer: asked.answer, sockets, listening })
+      expect(sockets, counted.err).toBeGreaterThan(0)
+      expect(listening).toBe(0)
+    } finally {
+      opened.stream.write(encodeJsonFrame({ t: 'term.end', id: 4 }))
+      await untilHost('the holder to end', `kill -0 ${pid} 2>/dev/null && echo there || echo gone`, 'gone')
+      opened.stream.destroy()
+      const un = newNonce()
+      await runScript(runner, target, 'unsession', [un, rec.did, list.installId(), sid]).catch(() => undefined)
+    }
   })
 
   it('Remove takes it away: nothing of the run is left under ~/.aicc, and no helper process', async () => {

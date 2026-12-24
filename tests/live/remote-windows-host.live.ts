@@ -118,15 +118,16 @@ import * as os from 'os'
 import * as path from 'path'
 import { hostActions, readWindowsAnswer, windowsCommand, windowsLegOf, windowsTools } from './host-tools'
 import { drawnFromLimits } from './drawn-limits'
+import { askHookListen } from './hook-port'
 import { readHostForStart, readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
 import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
 import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { checkTarget } from './never-hosts'
-import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
+import { RemoteMachines, launchHash, scriptHostOf, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
-import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { newNonce, nodeSshRunner, openScriptStream, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
 import { scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
@@ -1546,6 +1547,8 @@ async function parityOn(r: Round): Promise<void> {
     post(r, cmd.hook('Stop'), { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl', prompt: 'never kept', stop_hook_active: false })
     await until('the hook event', () => eventsOf(id).length === 1)
     expect([eventsOf(id)[0].kind, eventsOf(id)[0].payload]).toEqual(['Stop', { hook_event_name: 'Stop', session_id: 'not-this-tab', transcript_path: 'C:\\Users\\someone\\t.jsonl' }])
+    // 2.1.3-beta.43 (ADR-061): this tab's holder refuses the tool events port.
+    seen.hookPort = await noHookPortOn(r, m, remoteSessionId(id))
     // The names the program sees (C11): each of the required set, set.
     // Read before the tool call, so a tool call that fails leaves them read.
     const names: Record<string, string> = {}
@@ -1632,6 +1635,42 @@ function holderFamilyOf(r: Round, m: RemoteMachineRecord, sid: string): string[]
   const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
   expect(under.status, under.err).toBe(0)
   return TOOLS.readTree(under.out, Number(rec!.pid)).map((p) => p.name.toLowerCase())
+}
+
+/** 2.1.3-beta.43 (ADR-061): a holder on this machine was started without
+ *  --hook-port, so over a second connection of the check's own it refuses
+ *  hook.listen, and its process listens on no TCP port. */
+async function noHookPortOn(r: Round, m: RemoteMachineRecord, sid: string): Promise<unknown> {
+  const nonce = newNonce()
+  const values = [nonce, m.did, r.machines.installId(), m.helper.folder, launchHash(m), sid]
+  const opened = await openScriptStream(runner, { host: hosts.host, port: hosts.port, user: r.a.user }, 'bridge', values, nonce, 30_000, scriptHostOf(m))
+  let answer: Record<string, unknown>
+  try {
+    const asked = await askHookListen(opened.stream)
+    expect(asked.caps).toContain('hook-http')
+    answer = asked.answer
+    expect(answer).toMatchObject({ t: 'error', re: 2, code: 'bad-field' })
+  } finally {
+    opened.stream.destroy()
+  }
+  const recText = onHost(r.a, TOOLS.text([`${deviceOf(m).dev}\\store\\${sid}.json`]))
+  expect(recText.status, recText.err).toBe(0)
+  const rec = JSON.parse([...TOOLS.readText(recText.out).values()][0] ?? 'null') as { pid?: unknown } | null
+  const pid = Number(rec?.pid)
+  expect(Number.isInteger(pid) && pid > 0, JSON.stringify(rec)).toBe(true)
+  // netstat prints one line for each TCP port and the process that holds it.
+  // The count of all listening ones is the control: the listing was read.
+  const read = onHost(account('administrator'), [
+    '$all = @(netstat.exe -ano | Where-Object { $_ -match \'\\sLISTENING\\s\' })',
+    `$own = @($all | Where-Object { $_ -match '\\sLISTENING\\s+${pid}\\s*$' })`,
+    "[Console]::Out.WriteLine('AICC-LISTEN ' + $all.Count + ' ' + $own.Count)",
+  ])
+  expect(read.status, read.err).toBe(0)
+  const counts = /AICC-LISTEN (\d+) (\d+)/.exec(read.out.toString('utf8'))
+  expect(counts, read.out.toString('utf8')).not.toBeNull()
+  expect(Number(counts![1])).toBeGreaterThan(0)
+  expect(Number(counts![2])).toBe(0)
+  return { code: answer.code, listening: Number(counts![2]) }
 }
 
 /** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
