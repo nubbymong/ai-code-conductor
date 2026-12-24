@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "a2a9ddfd58d01e7399ef88bd207674957f325d872a37b4240285d517faf02b26",
-  "manifestHead": "e0b60f492c26518c9163f4d4db6c2704cf93628d",
+  "manifestPathDigest": "2e02f6367bf14e2af861cc7be113bd761add0ede8b3e037379fc9475ef53513e",
+  "manifestHead": "bfdbd81473b286798abebfb35e654e19d04256c3",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3181,6 +3181,16 @@
       "category": "TOKENOMICS",
       "disposition": "replace",
       "evidence": "WP2 P3 usage track MP9 (owner decision 2026-09-26, Q1.4 and Q1.10/U3: Codex attributed from the realm folder, ~/.codex as this computer's sign-in): the strict filter gains provider and account key (an account key is '' or provider:id), and a new accounts query that takes nothing; still reached only through the supervisor (WP1.2); tests/unit/tokenomics/tokenomics2-handlers.test.ts",
+      "note": ""
+    },
+    {
+      "path": "src/main/ipc/webview-handlers.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: the window's key store question now names whose page, and an account's page of the second assistant is turned into its store's name by the existing builder; no provider is compared and no Codex run or read is changed (WP1.68); tests/unit/browser-store-ask.test.ts",
       "note": ""
     },
     {
@@ -6678,6 +6688,16 @@
       "note": "created by WP2 PR 3 P3.11 round 1; moved out of sanitize-restored-spawn-options.ts, which re-exports it"
     },
     {
+      "path": "src/shared/feature-map/browser.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: the Start again button's row names the second assistant's web sign-out channel as one it may call; a table only, no Codex code path (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/shared/feature-map/index.ts",
       "predicates": [
         "P14"
@@ -8602,6 +8622,16 @@
       "note": "P02 and P13: the codexWeb sign-in channel and a Codex account's partition"
     },
     {
+      "path": "tests/unit/account-web-pane-view.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: one case opens a chatgpt.com account view beside a claude.ai one to show only the latter has a saved session end; no provider is compared (WP1.68); tests/unit/account-web-pane-view.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/architecture/codex-one-typing-door.test.ts",
       "predicates": [
         "P01",
@@ -8673,6 +8703,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 (WAIT42 PR 3): the list of exceptions of the net under the one waiting part names the two onboarding pages whose buttons keep their own busy word (the Codex setup and reconfirm pages); the guard reads source and draws nothing, with no legacy Codex code path (WP1.68); tests/unit/architecture/waiting-part.test.ts",
       "note": "created with the net under the one waiting part"
+    },
+    {
+      "path": "tests/unit/browser-store-ask.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: the key store question is asked for a tab's page and for an account's page of either assistant, by its store's name (WP1.68); tests/unit/browser-store-ask.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/browser-store-closed-run.test.ts",
@@ -15810,6 +15850,16 @@
       "note": "created with the named places of the one waiting part"
     },
     {
+      "path": "tests/unit/renderer/web-sign-in-closed.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: one table over every assistant with web pages, the second among them: a sign-in that finds the page closed opens that account's own page, from the menu and the header (WP1.68); tests/unit/renderer/web-sign-in-closed.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/webview-pane-browser.test.tsx",
       "predicates": [
         "P13"
@@ -15817,6 +15867,16 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "existing test retained; WP2 PR 4 P4.6 (row 58): a local Codex session never carries the claude.ai entry (WP1.33); tests/unit/renderer/webview-pane-browser.test.tsx; WP2 PR 4 P4.6 second half (row 58; ba13d06b): the chatgpt.com entry and account surface for a Codex session (WP1.33); tests/unit/renderer/webview-pane-browser.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/webview-pane-key-store.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane WEBS43: a chatgpt.com account's page is one case of the closed page and of Start again, which calls its own sign-out (WP1.68); tests/unit/renderer/webview-pane-key-store.test.tsx",
       "note": ""
     },
     {
