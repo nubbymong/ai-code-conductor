@@ -358,6 +358,20 @@ describe('session helper protocol: records, listings and endpoints (section 15)'
     expect(checkLaunch({ ...spec, argv: ['C:\\Windows\\System32\\cmd.exe'], cwd: 'C:\\Users\\u' }, 'windows')?.code).toBe('bad-field')
     expect(checkLaunch({ ...spec, env: { PATH: '/bin' } }, 'unix')).toBeNull()
   })
+
+  it('a refusal about a variable names no variable: the reason goes into the app\'s log', () => {
+    const spec = { argv: ['C:\\Windows\\System32\\cmd.exe'], cwd: 'C:\\Users\\u', cols: 80, rows: 24 }
+    const envs: Array<Record<string, string>> = [
+      { made_up_name: 'a', MADE_UP_NAME: 'b' },
+      { MADE_UP_NAME: 'a\0' },
+      { 'MADE_UP_NAME=': 'a' },
+    ]
+    for (const env of envs) {
+      const refused = checkLaunch({ ...spec, env }, 'windows')
+      expect(refused?.code).toBe('bad-field')
+      expect(refused?.why.toLowerCase()).not.toContain('made_up_name')
+    }
+  })
 })
 
 describe('session helper protocol: ids and one-shot output', () => {
