@@ -15,7 +15,7 @@ import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useContainFocus, laterTopmostOpen } from '../onboarding/contain-focus'
 import { SessionTray, ChipGrid, ChipBody, EndMark, SummaryCapsule, chipMachine, tabName, ownColour, readTheme, useChipMachines, type CapsulePart } from './SessionChips'
 import { KeepRunningButton } from './KeepRunningDialog'
-import { harnessName, tabHarness } from '../utils/tabWhere'
+import { harnessName, tabHarness, tabMachine } from '../utils/tabWhere'
 import { launchBlockedTag, launchBlockedTabText, useLaunchGateSettings, type LaunchGateConfig } from '../hooks/useLaunchConfig'
 import { keptOnMachine } from '../../shared/ssh-persistent'
 import { markResumeWindowUp } from '../lib/resume-window-up'
@@ -118,7 +118,8 @@ export default function ResumeWindow({ sessions, standing, onResume, onDontOpen 
         <ChipBody
           tab={s}
           // Beside a word, the words This computer are dropped: they say the least, and the name would be cut for them (the hover keeps them).
-          machine={word !== null && s.sessionType === 'local' ? '' : machine}
+          // Another machine's name stays: the one naming rule, with nothing for what this computer is called.
+          machine={word === null ? machine : tabMachine(s, machines, '')}
           part="resume-chip"
           wholeMachine={word !== null}
           after={word !== null ? <span className={`sc-state${answer === 'no-answer' && notStarted === undefined ? ' sc-state--warn' : ''}`} data-testid="resume-chip-state">{word}</span> : undefined}
