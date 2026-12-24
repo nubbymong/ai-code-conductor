@@ -19,6 +19,7 @@ import * as path from 'path'
 import { compareVersions } from '../../../shared/version-order'
 import { claudeConfigDirOfLaunch } from '../../account-profiles'
 import { posixCanonicalLocalSettingsRoot } from '../../git-local-settings-root'
+import { decodeSettingsText } from '../../settings-text'
 import type { HeldToolPost } from '../types'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION } from './managed-launch'
 
@@ -42,7 +43,9 @@ async function read(file: string): Promise<Held> {
   try {
     const info = await stat(file)
     if (!info.isFile() || info.size > TOOL_POST_SETTINGS_MAX) return 'unread'
-    text = await readFile(file, 'utf8')
+    // As Claude Code decodes it (settings-text.ts): UTF-16 by its mark, else UTF-8.
+    const bytes = await readFile(file)
+    text = decodeSettingsText(bytes, bytes.length)
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     return code === 'ENOENT' || code === 'ENOTDIR' ? 'none' : 'unread'
@@ -50,7 +53,7 @@ async function read(file: string): Promise<Held> {
   if (text.trim() === '') return 'none'
   let parsed: unknown
   try {
-    parsed = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+    parsed = JSON.parse(text)
   } catch {
     return 'unread'
   }
