@@ -67,8 +67,8 @@
 //      At the floor and at the newest the leg runs (both are at HOOK_ARGS_MIN_CLAUDE or later).
 //   8. 2.1.3-beta.43: a session on an added account starts from the account's copy of the user's settings. A settings file
 //      made by the app's own functions (accountUserSettings, sessionSettings) from a made-up user file whose `env`
-//      holds one name the account's copy leaves out and one it keeps, handed to the CLI with --settings: a hook of
-//      one tool call against the stand-in model sees the kept name and not the other.
+//      holds two names the account's copy leaves out and one it keeps, handed to the CLI with --settings: a hook of
+//      one tool call against the stand-in model sees the kept name and not the others.
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
@@ -169,8 +169,9 @@ const standIn = createRequire(path.join(__dirname, 'x.cjs'))('../../helper/probe
 const STAND_IN_API_KEY = 'sk-ant-p20-probe-made-up-not-a-real-key-0000'
 
 const BROWSER_PREFIX = 'ccc-claude-conformance-browser-'
-/** The two names of the settings case: one the account's copy leaves out, one it keeps. */
-const LEFT_OUT_NAME = 'CCR_SESSION_PROFILE'
+/** The names of the settings case: two the account's copy leaves out, one it keeps. The CLI itself hands the first to no
+ *  program it starts, so the second is the one a prove-red dispatch sees. */
+const LEFT_OUT_NAMES = ['CCR_SESSION_PROFILE', 'ANTHROPIC_BEDROCK_BASE_URL'] as const
 const KEPT_NAME = 'CCC_CONFORMANCE_KEPT'
 /** How long the sign-in may take to reach its browser launch. */
 const BROWSER_BOUND_MS = 20_000
@@ -395,7 +396,7 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
     }
   }, CASE_MS + 60_000)
 
-  it('a settings file the app makes for an added account\'s session: a hook of it sees the env name the account\'s copy keeps, and not the one it leaves out', async () => {
+  it('a settings file the app makes for an added account\'s session: a hook of it sees the env name the account\'s copy keeps, and not the ones it leaves out', async () => {
     const version = parseClaudeVersion(printed.version.stdout)
     const tmp = fs.realpathSync.native(os.tmpdir())
     const root = fs.mkdtempSync(path.join(tmp, HOOK_PREFIX))
@@ -406,14 +407,14 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       for (const d of [work, claudeHome]) fs.mkdirSync(d)
       const file = path.join(work, standIn.FILE_NAME)
       fs.writeFileSync(file, `${standIn.FILE_MARKER}\n`)
-      // Two made-up values in the user's own settings: under a name the account's copy leaves out (a cloud session's
-      // profile pin, which nothing reads here) and under one of this case's own.
-      const userText = JSON.stringify({ env: { [LEFT_OUT_NAME]: 'made-up', [KEPT_NAME]: 'made-up' } })
+      // Made-up values in the user's own settings: under two names the account's copy leaves out (nothing reads either
+      // here) and under one of this case's own.
+      const userText = JSON.stringify({ env: Object.fromEntries([...LEFT_OUT_NAMES, KEPT_NAME].map((n) => [n, 'made-up'])) })
       // As the app makes an added account session's file. A prove-red dispatch takes the user's text as it is, so the case goes red.
       const user = PROVE_RED ? JSON.parse(userText) as Record<string, unknown> : accountUserSettings(CLAUDE_SETTINGS, userText)
       const seen = path.join(root, 'seen.json')
       const script = path.join(root, 'seen.cjs')
-      fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(${JSON.stringify([LEFT_OUT_NAME, KEPT_NAME])}.filter((n) => process.env[n] !== undefined)))\n`)
+      fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(${JSON.stringify([...LEFT_OUT_NAMES, KEPT_NAME])}.filter((n) => process.env[n] !== undefined)))\n`)
       const slashed = (p: string): string => p.replace(/\\/g, '/')
       const settingsFile = path.join(root, 'settings.json')
       fs.writeFileSync(settingsFile, JSON.stringify({
