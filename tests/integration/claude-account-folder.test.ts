@@ -98,13 +98,15 @@ const standIn = http.createServer((req, res) => {
     const say = (text: string): void => reply(res, body, { type: 'text', text }, 'end_turn')
     const tools = Array.isArray(body.tools) ? (body.tools as Array<{ name?: string }>).map((t) => String(t?.name ?? '')) : []
     const msgs = Array.isArray(body.messages) ? (body.messages as Array<{ role?: string; content?: unknown }>) : []
-    // The auto mode classifier's own request, whatever tools it carries: its instructions ask for a <block> answer. It is
-    // answered "do not block".
-    const system = JSON.stringify(body.system ?? '')
+    // The auto mode classifier's own request is a side question of the CLI's: not streamed, offered no tool. It is answered
+    // "do not block", in the form its parser reads.
+    const classifier = body.stream !== true && tools.length === 0
+    // Each request's shape, and a side question's first and last words, for the log: one read wrongly must be seen in it.
+    const words = (s: string): string => s.replace(/\s+/g, ' ')
+    const system = blocks(body.system).map((b) => String(b.text ?? '')).join(' ')
     const end = textOf(msgs[msgs.length - 1]?.content)
-    const classifier = system.includes('<block>') || end.includes('<block>')
-    // Each request's shape, for the log: a request this stand-in reads wrongly must be seen in it.
-    run.shapes.push(`${classifier ? 'classifier' : 'turn'} stream=${body.stream === true} tools=${tools.length} max=${String(body.max_tokens)} ${end.replace(/\s+/g, ' ').slice(0, 40)}`)
+    run.shapes.push(`${classifier ? 'classifier' : 'turn'} stream=${body.stream === true} tools=${tools.length} max=${String(body.max_tokens)}` +
+      (classifier ? ` stop=${JSON.stringify(body.stop_sequences ?? null)} system=[${words(system).slice(0, 120)}] end=[${words(end).slice(-160)}]` : ''))
     if (classifier) {
       const call = run.waiting ? run.calls.get(run.waiting) : undefined
       if (call) call.classified++
@@ -218,7 +220,7 @@ async function claude(label: string, h: Home, configDir: string): Promise<Outcom
   for (const m of denied) console.log(`[account-folder] ${label}: denied ${JSON.stringify(m).split(h.home).join('~').slice(0, 600)}`)
   console.log(`[account-folder] ${label}: hook lines ${hook.length}: ${hook.join(' | ').split(h.home).join('~').slice(0, 1200)}`)
   console.log(`[account-folder] ${label}: denials in the result ${JSON.stringify(end?.permission_denials ?? null).split(h.home).join('~').slice(0, 600)}`)
-  console.log(`[account-folder] ${label}: requests ${run.shapes.join(' | ').split(h.home).join('~').slice(0, 1200)}`)
+  console.log(`[account-folder] ${label}: requests ${run.shapes.join(' | ').split(h.home).join('~').slice(0, 2500)}`)
   if (run.notes.length > 0) console.log(`[account-folder] ${label}: notes ${run.notes.join(' | ').split(h.home).join('~').slice(0, 600)}`)
   if (out.code !== 0 || !init) console.log(`[account-folder] ${label}: stderr ${out.stderr.slice(0, 1500)}; stdout ${out.stdout.slice(0, 1500)}`)
   return { saved: run.saved, mode: String(init?.permissionMode), calls }
