@@ -320,7 +320,7 @@ On another machine, in a Claude Code tab on an account you added, Claude Code ma
 
 Going back to an earlier version: 2.1.3-beta.42 keeps the list of your accounts in a newer form. Once it has saved that list, an earlier version says The account list is not available right now, and starts no session on your Codex accounts; your Claude Code accounts still work. Nothing is lost: update the app again and they are back.
 
-Going back to 2.1.3-beta.42 or earlier: 2.1.3-beta.43 keeps the Tokenomics usage history in a smaller form. Once it has made yours smaller (it does so after you open Tokenomics), an earlier version cannot open it: its Tokenomics page shows a database error and no usage history, and records nothing. Nothing is lost: on 2.1.3-beta.43 or later again, the history is there.
+Going back to 2.1.3-beta.42 or earlier: 2.1.3-beta.43 keeps the Tokenomics usage history in a smaller form. Once it has made yours smaller (it does so once you have opened Tokenomics and left it again), an earlier version cannot open it: its Tokenomics page shows a database error and no usage history, and records nothing. Nothing is lost: on 2.1.3-beta.43 or later again, the history is there.
 
 On a Mac or Linux, an npm install command can say Node.js was not found when Node.js is set up only in your interactive shell file (.zshrc or .bashrc, as nvm does), because the app asks your login shell, which does not read that file. Its Run it for me is then off. Workaround: press Copy and run the command in a terminal, or use the installer listed first, which does not need Node.js. Without Node.js the app still starts sessions, but without the resume list or a Claude Code session's status line (see Node.js under Troubleshooting basics).
 
