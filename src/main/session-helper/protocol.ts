@@ -273,7 +273,9 @@ export class HelloError extends Error {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
-const isWhole = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+/** A whole number from `least` to `most`. */
+const whole = (v: unknown, least: number, most: number = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= least && v <= most
+const isWhole = (v: unknown): v is number => whole(v, 0)
 
 function shortText(v: unknown, max: number): string | null {
   if (typeof v !== 'string' || v.length === 0 || chars(v) > max) return null
@@ -450,8 +452,6 @@ export interface ConversationEntry { n: number; kind: ConversationKind; size: nu
 export interface ConversationListing { gen: number; cut: boolean; entries: ConversationEntry[] }
 /** What one read asks: entry `n` of list generation `gen`, at most `max` bytes from `from`. */
 export interface ConversationAsk { gen: number; n: number; from: number; max: number }
-
-const whole = (v: unknown, least: number, most: number = Number.MAX_SAFE_INTEGER): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= least && v <= most
 
 /** True when `ask` is one a holder would read. */
 export function conversationAskFits(ask: ConversationAsk): boolean {

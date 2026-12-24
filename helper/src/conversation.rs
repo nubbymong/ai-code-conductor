@@ -185,11 +185,16 @@ pub fn plain_unix_path(s: &str) -> bool {
     s.strip_prefix('/').is_some_and(|rest| rest.split('/').all(|p| !p.is_empty() && p != "." && p != ".."))
 }
 
+/// A `\\?\` prefix dropped (a resolved path carries one).
+pub(crate) fn verbatim_off(path: &str) -> &str {
+    path.strip_prefix("\\\\?\\").unwrap_or(path)
+}
+
 /// A drive path of plain Windows names (`C:\a\b`), `/` read as `\` and a
 /// leading `\\?\` taken off; None for anything else, a share and a device
 /// among them.
 pub fn plain_windows_path(s: &str) -> Option<String> {
-    let s = s.strip_prefix("\\\\?\\").unwrap_or(s).replace('/', "\\");
+    let s = verbatim_off(s).replace('/', "\\");
     let b = s.as_bytes();
     let drive = b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
     (drive && s[3..].split('\\').all(crate::field::plain_windows_name)).then_some(s)
@@ -261,12 +266,13 @@ fn modified_ms(md: &std::fs::Metadata) -> u64 {
     md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| (d.as_millis() as u64).min(MAX_NUMBER))
 }
 
-/// The file at `path`, opened: a regular file of this user's own, not a link,
-/// and the one looked at. No pipe or device is opened.
+/// The file at `path`, opened, and what it is: a regular file of user `me`'s
+/// own, not a link, and the one looked at. No pipe or device is opened. The
+/// one rule for opening a file a session names (`codex_status.rs` reads with
+/// it too).
 #[cfg(unix)]
-fn open_listed(path: &Path) -> Option<Opened> {
+pub(crate) fn open_own(path: &Path, me: u32) -> Option<(File, std::fs::Metadata)> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let me = crate::store::euid();
     let seen = std::fs::symlink_metadata(path).ok()?;
     if !seen.file_type().is_file() || seen.uid() != me {
         return None;
@@ -277,16 +283,13 @@ fn open_listed(path: &Path) -> Option<Opened> {
         .open(path)
         .ok()?;
     let md = file.metadata().ok()?;
-    if !md.is_file() || (md.dev(), md.ino()) != (seen.dev(), seen.ino()) || md.uid() != me {
-        return None;
-    }
-    Some(Opened { identity: Identity(md.dev(), md.ino()), len: md.len(), time: modified_ms(&md), file })
+    (md.is_file() && (md.dev(), md.ino()) == (seen.dev(), seen.ino()) && md.uid() == me).then(|| (file, md))
 }
 
 /// The same on Windows: a regular file that is no reparse point, opened as
 /// itself. Its owner is not read.
 #[cfg(not(unix))]
-fn open_listed(path: &Path) -> Option<Opened> {
+pub(crate) fn open_own(path: &Path) -> Option<(File, std::fs::Metadata)> {
     use std::os::windows::fs::OpenOptionsExt;
     /// Open a reparse point itself, never what it leads to.
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -296,15 +299,26 @@ fn open_listed(path: &Path) -> Option<Opened> {
     }
     let file = std::fs::OpenOptions::new().read(true).custom_flags(OPEN_REPARSE_POINT).open(path).ok()?;
     let md = file.metadata().ok()?;
-    if !md.is_file() || linked(&md) {
-        return None;
-    }
+    (md.is_file() && !linked(&md)).then(|| (file, md))
+}
+
+/// The file at `path`, opened by `open_own`, with its identity.
+#[cfg(unix)]
+fn open_listed(path: &Path) -> Option<Opened> {
+    use std::os::unix::fs::MetadataExt;
+    let (file, md) = open_own(path, crate::store::euid())?;
+    Some(Opened { identity: Identity(md.dev(), md.ino()), len: md.len(), time: modified_ms(&md), file })
+}
+
+#[cfg(not(unix))]
+fn open_listed(path: &Path) -> Option<Opened> {
+    let (file, md) = open_own(path)?;
     Some(Opened { identity: identity_of(&file)?, len: md.len(), time: modified_ms(&md), file })
 }
 
 /// A link, a junction and every other reparse point.
 #[cfg(not(unix))]
-fn linked(md: &std::fs::Metadata) -> bool {
+pub(crate) fn linked(md: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     md.file_attributes() & 0x400 != 0
 }
