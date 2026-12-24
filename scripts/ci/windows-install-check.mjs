@@ -905,7 +905,7 @@ async function update(args, log) {
     problems.push(...countsLineProblems(seeded.counts))
     rmSync(seeded.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   }
-  log('kept session: NOT SHOWN. This job holds no session across the update: no terminal is kept by the session helper while the installer runs, so whether one survives is not read here.')
+  log('kept session: NOT SHOWN here. This job holds no session across the update; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.')
   return problems
 }
 
