@@ -4429,11 +4429,11 @@ mod tests {
         }
     }
 
-    /// `limits` (helper 0.5.0, PARI42 PR 8) is offered last, on every system:
-    /// the limits read. An ack of it, with `local` or without, is asked for
-    /// and allows nothing else; an ack without it asks for nothing, and its
-    /// read is then a type the connection does not allow (a close). No helper
-    /// mode acks it.
+    /// `limits` (helper 0.5.0, PARI42 PR 8) is offered on every system, last
+    /// until `hook-http` came after it: the limits read. An ack of it, with
+    /// `local` or without, is asked for and allows nothing else; an ack without
+    /// it asks for nothing, and its read is then a type the connection does not
+    /// allow (a close). No helper mode acks it.
     #[test]
     fn limits_is_offered_before_hook_http_and_its_ack_is_asked_for() {
         assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], LIMITS_CAP);
@@ -4450,6 +4450,30 @@ mod tests {
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&LIMITS_CAP));
+        }
+    }
+
+    /// `hook-http` (helper 0.6.0, ADR-061) is offered last, on every system:
+    /// the ask for the tool events port. Only an ack of it beside `local` asks
+    /// for anything, so for a connection without `local` `hook.listen` is a
+    /// type it does not allow (a close). No helper mode acks it.
+    #[test]
+    fn hook_http_is_offered_last_and_is_asked_for_only_beside_local() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&HOOK_HTTP_CAP));
+        assert_eq!(HOOK_HTTP_CAP, "hook-http");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let none = Allowed::default();
+        let asked = Asked { listen: true, ..Asked::default() };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hook-http\"]}"), Ok((local, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hook-http\"]}"), Ok((none, Asked::default())));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\"]}"), Ok((local, Asked::default())));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hook-http\",\"hook-http\"]}"), Err(request::CODE_BAD_FIELD));
+        let ask = crate::json::parse(b"{\"t\":\"hook.listen\",\"id\":2}").unwrap();
+        for allowed in [local, Allowed { local: true, hooks: true, mcp: true, screen: true, status: true }] {
+            assert_eq!(request::parse_allowed(&ask, allowed).unwrap_err().code, request::CODE_UNKNOWN_TYPE);
+        }
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&HOOK_HTTP_CAP));
         }
     }
 
