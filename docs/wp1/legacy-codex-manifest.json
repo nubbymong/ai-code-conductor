@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T08:00:23.886Z",
-  "head": "8d1b5f1e42e563d138ba786476449dea27d6116c",
-  "tree": "793438de5138b35e44b65d433de9af828ce9f357",
+  "generatedAt": "2026-12-24T09:13:47.404Z",
+  "head": "ee6a2fd19f5f45df77be0ed3e6ce3d10d39204c3",
+  "tree": "a5c9c6746d7c59f674282293ec4b0c7d90378bd0",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6413,
-  "excludedFileCount": 1189,
-  "scannedFileCount": 5224,
+  "trackedFileCount": 6440,
+  "excludedFileCount": 1192,
+  "scannedFileCount": 5248,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1422,
-  "pathDigest": "28003315a1787de7a307a3518a890711c6fdf750d8c229cf53b8bc6df5a53591",
+  "matchedPathCount": 1428,
+  "pathDigest": "857c1e3731a4b3ac62d71b497d6bf06b0e8fef97fcae9a5b1573a0e0f91d8105",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 290
+      "lineCount": 284
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -207,6 +207,13 @@
         "P12"
       ],
       "lineCount": 259
+    },
+    {
+      "path": "docs/ci-notes.md",
+      "predicates": [
+        "P12"
+      ],
+      "lineCount": 22
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3171,14 +3178,6 @@
       "lineCount": 1
     },
     {
-      "path": "src/renderer/components/ResumeSessionsPrompt.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "lineCount": 6
-    },
-    {
       "path": "src/renderer/components/SessionHeader.tsx",
       "predicates": [
         "P05",
@@ -4495,7 +4494,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 15
     },
     {
       "path": "tests/e2e/helpers/codex-mode.ts",
@@ -4505,7 +4504,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 57
     },
     {
       "path": "tests/e2e/helpers/config-editor.ts",
@@ -4540,6 +4539,13 @@
       "lineCount": 4
     },
     {
+      "path": "tests/e2e/helpers/update-judges.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/e2e/onboarding-provider-select.spec.ts",
       "predicates": [
         "P04",
@@ -4554,7 +4560,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 70
+      "lineCount": 69
     },
     {
       "path": "tests/e2e/remote-app-machine.spec.ts",
@@ -4576,7 +4582,16 @@
         "P04",
         "P13"
       ],
-      "lineCount": 259
+      "lineCount": 261
+    },
+    {
+      "path": "tests/e2e/update-keeps-sessions.spec.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 76
     },
     {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
@@ -9164,7 +9179,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 6
     },
     {
       "path": "tests/unit/renderer/ask-conductor-codex-handoff.test.ts",
@@ -9792,9 +9807,10 @@
     {
       "path": "tests/unit/renderer/launch-dialogs-during-resume-offer.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 3
     },
     {
       "path": "tests/unit/renderer/left-running-cards.test.tsx",
@@ -10153,12 +10169,21 @@
       "lineCount": 3
     },
     {
-      "path": "tests/unit/renderer/resume-sessions-prompt.test.tsx",
+      "path": "tests/unit/renderer/resume-choice.test.ts",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "tests/unit/renderer/resume-window.test.tsx",
       "predicates": [
         "P05",
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 19
     },
     {
       "path": "tests/unit/renderer/screen-registry.test.ts",
@@ -10945,6 +10970,27 @@
         "P13"
       ],
       "lineCount": 29
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-judges.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 35
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-shared.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 14
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",
