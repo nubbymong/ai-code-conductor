@@ -82,7 +82,8 @@ function main(argv) {
     if (!Array.isArray(releases)) throw new Error('the releases file does not hold a list')
     output({ expect: newestFor(releases, from).version })
   } else if (what === 'order') {
-    console.log(compareTags(argOf(argv, '--a'), argOf(argv, '--b')))
+    // As text: a number through console.log is coloured where the caller forces colours.
+    process.stdout.write(`${compareTags(argOf(argv, '--a'), argOf(argv, '--b'))}\n`)
   } else if (what === 'checksums') {
     const version = argOf(argv, '--version')
     const pins = JSON.parse(readFileSync(join(ROOT, 'scripts', 'perf', 'builds.json'), 'utf8')).builds
