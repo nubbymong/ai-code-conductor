@@ -579,6 +579,10 @@ mod sys {
 
     /// The started program and its exit watch.
     fn spawn(mut cmd: Command) -> Result<(Child, ExitWait), String> {
+        // Never while a bind on another thread of a holder has the umask
+        // changed: the program would keep that mask for its whole life
+        // (`umask.rs`).
+        let _steady = crate::umask::steady();
         let child = cmd.spawn().map_err(|e| format!("the program could not be started: {e}"))?;
         let wait = ExitWait(child.id() as libc::pid_t);
         Ok((child, wait))

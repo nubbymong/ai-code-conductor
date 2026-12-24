@@ -17,8 +17,9 @@
 //! its put-back (`with`). Two changes never overlap, and each puts back the
 //! process's own umask. What must never run under another mask takes the same
 //! lock while it runs (`steady`): the start of a terminal's child
-//! (pty/unix.rs), which a holder can make on a connection's thread while its
-//! clock's thread binds its endpoint again (`serve.rs`), and the making of
+//! (pty/unix.rs) and of a program with no terminal (run.rs: the run mode and
+//! the limits reading), which a holder can make on a connection's thread while
+//! its clock's thread binds its endpoint again (`serve.rs`), and the making of
 //! the store folder (store.rs). Nothing is done under the lock but the change,
 //! the one call it is for and the put-back, so it waits on no other lock. A
 //! lock that a panic poisoned is taken as it is: the mask was put back as the
