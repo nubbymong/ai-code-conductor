@@ -19,4 +19,19 @@ export const APP_FEATURES = [
       },
     ],
   },
+  {
+    id: 'app.close',
+    name: 'Close the app, and Update and restart',
+    files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx'],
+    knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'app.close.session-chip', name: '[data]', anchor: { testid: 'keep-running-chip' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'app.close.assistant-mark', name: 'Assistant mark', anchor: { testid: 'harness-pill' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'app.close.session-row', name: '[data]', anchor: { testid: 'keep-running-row' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'app.close.tell', name: 'Tell session', anchor: { testid: 'keep-running-row-tell' }, kinds: ['action'], does: 'Types the closing heads-up into the session' },
+      { id: 'app.close.go-to-tab', name: 'Go to tab', anchor: { testid: 'keep-running-row-goto' }, kinds: ['action'], does: 'Puts the dialog away and shows the tab' },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

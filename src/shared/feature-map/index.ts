@@ -132,7 +132,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/insights/CodexRunConfirm.tsx': 4,
     'src/renderer/components/insights/CrossAccountReport.tsx': 4,
     'src/renderer/components/InsightsPage.tsx': 13,
-    'src/renderer/components/KeepRunningDialog.tsx': 8,
+    'src/renderer/components/KeepRunningDialog.tsx': 3,
     'src/renderer/components/KpiSidebar.tsx': 3,
     'src/renderer/components/LaunchAckConfirm.tsx': 3,
     'src/renderer/components/logs/ChatTranscriptView.tsx': 5,

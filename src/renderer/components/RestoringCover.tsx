@@ -14,7 +14,7 @@
 import React, { useState } from 'react'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { WaitCover } from './ui/Waiting'
-import { HarnessPill, TickMark, ownColour, readTheme, tabName } from './KeepRunningDialog'
+import { HarnessPill, TickMark, ownColour, readTheme, tabName } from './SessionChips'
 import { useSessionStore } from '../stores/sessionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
