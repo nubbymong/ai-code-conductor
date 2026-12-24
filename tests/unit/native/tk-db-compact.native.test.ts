@@ -438,6 +438,20 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect(sums(db)).toEqual(before)
   })
 
+  it('the totals kept for builds from before MP9 are left as they are on a compact store, which none of them can open', () => {
+    const db = tk()
+    seed(db)
+    compactAll(db)
+    const old = () => ['tk_daily', 'tk_heatmap'].map((t) => db.raw.prepare(`SELECT * FROM ${t} ORDER BY 1, 2, 3, 4, 5`).all())
+    const before = old()
+    expect(before.map((rows) => rows.length > 0)).toEqual([true, true])
+    db.insertEvents(turns(100, 130))
+    expect(old()).toEqual(before)
+    // This build's own totals take them.
+    expect(db.querySummary(PRICING, {}, NOW).kpis.lifeToDateCostUsd).toBeGreaterThan(0)
+    expect((db.raw.prepare('SELECT SUM(msgCount) AS n FROM tk_daily2').get() as { n: number }).n).toBe(db.eventCount())
+  })
+
   it('a build from before it cannot open a compact store, and writes nothing', () => {
     const db = tk()
     seed(db)
