@@ -122,7 +122,7 @@ import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-hand
 import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
-import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
+import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
@@ -1269,14 +1269,16 @@ if (!gotTheLock) {
       // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build, raised on betas.
       week: () => freezeWeekNow(),
     })
-    // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
-    // says each service's change of state, once (2.1.3-beta.40): id and the two state words only.
-    const logServiceStates = createServiceStateLog((line) => logInfo(line))
-    const pushDiagnostics = () => {
-      const snap = serviceRegistry.snapshot()
-      try { logServiceStates(snap.services) } catch { /* the push goes on */ }
-      emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
-    }
+    // The one publisher (2.1.3-beta.43): every part that changes something a row is read from calls pushDiagnostics
+    // (the supervisors through emitWithMerge below). It sends the picture only when something seen outside the Services
+    // page flips; the open page reads the rest itself. app.log says each service's change of state, once
+    // (2.1.3-beta.40): id and the two state words only.
+    const servicesPublisher = createServicesPublisher({
+      picture: () => serviceRegistry.snapshot(),
+      send: (snap) => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap),
+      states: createServiceStateLog((line) => logInfo(line)),
+    })
+    const pushDiagnostics = () => servicesPublisher.changed()
     // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
     onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
     const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })
@@ -1640,7 +1642,7 @@ if (!gotTheLock) {
       // A sleep of the PC is no freeze: on Windows the clocks run on through
       // it, so a wake would look like one as long as the sleep.
       powerMonitor.on('suspend', () => { try { noteSystemSleep() } catch { /* never stops the suspend */ } })
-      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } })
+      powerMonitor.on('resume', () => { try { noteSystemSleep() } catch { /* never stops the resume */ } try { servicesPublisher.resend() } catch { /* never stops the resume */ } })
     } catch (err) { logWarn('[freeze] the freeze record did not start:', err) }
     // 2.1.3-beta.42 (lane REACH41, PR 2): the one owner of trying a machine again follows the PC's sleep: a suspend aborts the
     // tries in flight (its timer stays), a resume starts the quick tries afresh. Its own guard, after the freeze record's: a
@@ -1769,8 +1771,8 @@ if (!gotTheLock) {
     // Dev mode: run the local update server + source watcher for live-reload workflow
     // Production mode: no local polling — updates are checked exclusively against
     //   GitHub releases via the check-for-updates button (see github-update.ts).
-    const projectRoot = getProjectRootPath()
     if (!isPackagedApp()) {
+      const projectRoot = getProjectRootPath()
       logInfo('[main] Dev mode: starting update server and local watcher')
       if (projectRoot) {
         startUpdateServer(projectRoot)

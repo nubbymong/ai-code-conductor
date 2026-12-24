@@ -63,7 +63,8 @@ function makeHarness(opts?: { maxRestarts?: number; bufferCapBytes?: number; not
   const sup = new LogSupervisor({
     forkChild: forkSpy as unknown as () => ForkedTranscriptsWorker,
     dbPath: '/tmp/fake-transcripts.db',
-    emit: (channel, payload) => emitted.push({ channel, payload }),
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel, payload) => emitted.push({ channel, payload: channel === IPC.SERVICE_HEALTH_UPDATE ? sup.getDiagnosticsSnapshot() : payload }),
     now: () => clock,
     maxRestarts: opts?.maxRestarts,
     bufferCapBytes: opts?.bufferCapBytes,

@@ -66,6 +66,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.' },
       { type: 'improvement', description: 'The app\'s own record of the notes it sends to sessions, with their pictures, is now removed after 30 days.' },
       { type: 'improvement', description: 'The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.' },
+      { type: 'improvement', description: 'The app does less work while it runs. It tells the window about Services only when something shown there changes, reads each account\'s identity file once for each change however many sessions use it, and on Windows asks the registry for each of its keys once at start.' },
       { type: 'improvement', description: 'Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.' },
       { type: 'fix', description: 'Selected text in a terminal is much easier to see, in both themes.' },
       { type: 'fix', description: 'The Something went wrong page has minimize, maximize and close buttons on Windows and Linux, and closing from it asks about your running sessions as usual.' },

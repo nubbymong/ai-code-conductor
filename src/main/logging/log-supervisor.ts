@@ -220,11 +220,12 @@ export class LogSupervisor {
     logAt(level, `[logs] ${message}`)
   }
 
-  // Push the live snapshot to the renderer after every health mutation so the
-  // Conductor services pill reflects reality without polling. Guarded: the window
-  // may be gone during teardown.
+  // Says the row changed, after every health mutation. The app's one publisher
+  // builds the picture and decides whether the window hears it
+  // (services/service-registry.ts), so nothing is built here. Guarded: the
+  // window may be gone during teardown.
   private pushHealth(): void {
-    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, this.getDiagnosticsSnapshot()) } catch { /* window gone */ }
+    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, null) } catch { /* window gone */ }
   }
 
   private isListening(): boolean {

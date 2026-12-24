@@ -390,7 +390,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
     // configured resolvedCwd) — not the bare resolvedCwd.
     projectCwd: effectiveLaunchCwd,
     // accountEmail is typically undefined here: identity is captured asynchronously
-    // AFTER spawn (recheckSessionIdentity / startWatchingAccountIdentity wired in
+    // AFTER spawn (recheckSessionIdentityAsync / startWatchingAccountIdentity wired in
     // Claude Code's lifecycle bind). The run row therefore stamps a null email; configId and
     // profileId ARE stamped correctly at spawn. runAccount() back-fills the email
     // once the identity poll resolves (wired in a later task).

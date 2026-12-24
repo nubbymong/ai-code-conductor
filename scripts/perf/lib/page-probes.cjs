@@ -117,9 +117,10 @@ function readPageProbes(win) {
 /**
  * Main, over its inspector: what it does, counted from outside. g.__cccPerfMain holds the counts;
  * installed once. Three counters, none of which changes what a call does, returns or throws:
- *  - `.claude.json` reads: a wrapper round fs.readFileSync that counts the reads of any
- *    `.claude.json` (the account identity poll reads a profile's whole file there when it moved),
- *    their bytes and the time the read took (not the parse after it: the CPU profile has that).
+ *  - `.claude.json` reads: wrappers round fs.readFileSync and fs.promises.readFile that count the
+ *    reads of any `.claude.json` (the account identity poll reads a profile's whole file when it
+ *    moved: off the thread since 2.1.3-beta.43, `offThread` of the reads), their bytes and the time
+ *    the synchronous ones held the thread (not the parse after it: the CPU profile has that).
  *  - every file call, by file name (OPT40 PR 1): the synchronous forms (they hold main's thread:
  *    their time is kept), the callback forms and the promises' forms of the fs functions below.
  *    All 31 synchronous forms the app times itself (main-thread-timing.ts FS_SYNC) are wrapped, and
@@ -144,7 +145,7 @@ function installMainProbe(fsMod, g, clock, electron) {
   const MESSAGE_KINDS = 300
   const c = {
     installedAt: Date.now(),
-    claudeJson: { reads: 0, bytes: 0, ms: 0 },
+    claudeJson: { reads: 0, bytes: 0, ms: 0, offThread: 0 },
     files: { calls: 0, sync: 0, async: 0, promise: 0, syncMs: 0, byName: {}, fd: 0, fdByName: {} },
     messages: { total: 0, byChannel: {}, wrapped: 0 },
   }
@@ -238,6 +239,19 @@ function installMainProbe(fsMod, g, clock, electron) {
     c.claudeJson.ms += now() - t
     c.claudeJson.bytes += (out && out.length) || 0
     return out
+  }
+  const promiseRead = fsMod.promises && fsMod.promises.readFile
+  if (typeof promiseRead === 'function') {
+    fsMod.promises.readFile = keep(function readFileCounted(file, ...rest) {
+      const out = promiseRead.call(this, file, ...rest)
+      if (typeof file !== 'string' || !IDENTITY.test(file)) return out
+      return out.then((read) => {
+        c.claudeJson.reads++
+        c.claudeJson.offThread++
+        c.claudeJson.bytes += (read && read.length) || 0
+        return read
+      })
+    }, promiseRead)
   }
   // The 31 synchronous forms main-thread-timing.ts FS_SYNC times (24 by a path, 7 on a descriptor), and the callback and promise forms of them.
   const SYNC = ['readFileSync', 'writeFileSync', 'appendFileSync', 'statSync', 'lstatSync', 'existsSync', 'openSync', 'readdirSync', 'accessSync', 'mkdirSync', 'unlinkSync', 'renameSync', 'copyFileSync', 'rmSync', 'readlinkSync', 'realpathSync', 'opendirSync', 'truncateSync', 'utimesSync', 'chmodSync', 'cpSync', 'mkdtempSync', 'rmdirSync', 'symlinkSync']

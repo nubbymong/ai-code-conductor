@@ -81,15 +81,13 @@ describe('createServiceStateLog: the one that is kept between pushes', () => {
 
 describe('main logs the changes from the one push', () => {
   const flat = (s: string) => s.replace(/\s+/g, ' ')
-  it('pushDiagnostics reads the registry once, logs its states, then sends that same snapshot', () => {
+  // Moved (2.1.3-beta.43): the publisher holds the log, and says a change when it happens, sent or not
+  // (tests/unit/main/service-publisher.test.ts).
+  it('the one publisher is given the one state log', () => {
     const src = flat(indexSource)
-    const at = src.indexOf('const pushDiagnostics = ')
-    expect(at).toBeGreaterThan(-1)
-    const body = src.slice(at, at + 400)
-    expect(body).toContain('const snap = serviceRegistry.snapshot()')
-    expect(body).toContain('logServiceStates(snap.services)')
-    expect(body).toContain('emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)')
+    expect(src.includes('states: createServiceStateLog((line) => logInfo(line)),')).toBe(true)
     expect(src.split('createServiceStateLog(').length - 1).toBe(1)
+    expect(src.split('createServicesPublisher(').length - 1).toBe(1)
   })
 
   it('a supervisor\'s own push goes through that same push, so there is one place that logs', () => {

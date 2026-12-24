@@ -185,6 +185,8 @@ describe('a value read back is its whole line', () => {
     for (const sep of [LS, PS]) {
       const value = `D:\\src${sep}more`
       h.calls.length = 0
+      // The value is set outside the app between the two: this run's read is forgotten.
+      _registryKeyForTest.forgetMissing()
       h.keys.set(BRAND, new Map([['SourcePath', value]]))
       h.answer = (args) => (args[1] === BRAND ? `\r\n${BRAND}\r\n    SourcePath    REG_SZ    ${value}\r\n\r\n` : (() => { throw new Error('not there') })())
       expect(readRegistry('SourcePath')).toBe(value)

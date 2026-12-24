@@ -240,7 +240,7 @@ const STABLE_MS = 5 * 60_000
 interface Kid { t: FakeTkWorkerTransport; got: ToTkWorker[]; exit: () => void; kills: number }
 
 function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady?: boolean; watching?: boolean; now?: () => number; queryTimeoutMs?: number; emit?: (channel: string, payload: unknown) => void } = {}) {
-  const { autoReady = true, ...supOpts } = opts
+  const { autoReady = true, emit: heard, ...supOpts } = opts
   const kids: Kid[] = []
   const fork = vi.fn((): ForkedTkWorker => {
     const t = new FakeTkWorkerTransport()
@@ -252,9 +252,10 @@ function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady
     kids.push(kid)
     return { transport: t, kill: () => { kid.kills++ }, onExit: (cb: () => void) => { kid.exit = cb } }
   })
-  const sup = new TokenomicsSupervisor({
+  // The supervisor says only that its row changed (null); a test that listens gets the row as it is at that moment.
+  const sup: TokenomicsSupervisor = new TokenomicsSupervisor({
     forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
-    emit: () => {}, ...supOpts,
+    emit: (channel: string) => heard?.(channel, sup.getDiagnosticsSnapshot()), ...supOpts,
   })
   sup.start()
   const last = () => kids[kids.length - 1]
@@ -756,74 +757,49 @@ describe('usage index: its row follows the counters', () => {
   beforeEach(() => { vi.useFakeTimers(); pushed = [] })
   afterEach(() => { h?.sup.shutdown(); h = undefined; vi.useRealTimers() })
 
-  it('a changed Events count from health or a completed sweep is pushed, an unchanged one is not', () => {
-    h = harness({ emit })
-    vi.advanceTimersByTime(1000)
-    pushed.length = 0
-    h.last().t.emitToMain({ type: 'health', eventsTotal: 50, filesTracked: 1, dbBytes: 1 })
-    expect(pushed).toHaveLength(1)
-    expect(lastRow().eventsTotal).toBe(50)
-    vi.advanceTimersByTime(1000)
-    h.last().t.emitToMain({ type: 'health', eventsTotal: 50, filesTracked: 1, dbBytes: 1 })
-    expect(pushed).toHaveLength(1)                  // same count: nothing to say
-    h.last().t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 80 })
-    expect(pushed).toHaveLength(2)
-    expect(lastRow().eventsTotal).toBe(80)
-  })
-
-  it('a burst of queries is one push now and one trailing push with the last value, and the answers likewise', () => {
+  it('a counter moving pushes nothing: Events and In flight are on the row for the next read of it', async () => {
     h = harness({ emit })
     h.last().t.onWorker(() => {})                   // from here the worker answers nothing
-    vi.advanceTimersByTime(1000)
     pushed.length = 0
-    for (let i = 0; i < 5; i++) h.sup.query('summary', {}).catch(() => {})
-    expect(pushed).toHaveLength(1)
-    expect(lastRow().inFlight).toBe(1)
-    vi.advanceTimersByTime(249)
-    expect(pushed).toHaveLength(1)
-    vi.advanceTimersByTime(1)
-    expect(pushed).toHaveLength(2)                  // the trailing push carries the last value
-    expect(lastRow().inFlight).toBe(5)
+    h.last().t.emitToMain({ type: 'health', eventsTotal: 50, filesTracked: 1, dbBytes: 1 })
+    expect(rowOf(h.sup).eventsTotal).toBe(50)
+    h.last().t.emitToMain({ type: 'index-complete', firstIndex: false, drained: true, filesFailed: 0, eventsTotal: 80 })
+    expect(rowOf(h.sup).eventsTotal).toBe(80)
+    const asked = [0, 1, 2, 3, 4].map(() => h!.sup.query('summary', {}))
+    expect(rowOf(h.sup).inFlight).toBe(5)
     for (let id = 1; id <= 5; id++) h.last().t.emitToMain({ type: 'query-result', id, rows: [] })
-    expect(pushed).toHaveLength(2)                  // inside the window: held
-    vi.advanceTimersByTime(250)
-    expect(pushed).toHaveLength(3)
-    expect(lastRow().inFlight).toBe(0)
+    await Promise.all(asked)
+    expect(rowOf(h.sup).inFlight).toBe(0)
     vi.advanceTimersByTime(5000)
-    expect(pushed).toHaveLength(3)                  // nothing more to say, nothing pushed
+    expect(pushed).toEqual([])
   })
 
-  it('a query that fails or times out is pushed too', async () => {
+  it('a query that fails or times out is no longer in flight, and neither is pushed', async () => {
     h = harness({ emit, queryTimeoutMs: 30 })
     h.last().t.onWorker(() => {})
-    vi.advanceTimersByTime(1000)
+    pushed.length = 0
     const failing = h.sup.query('summary', {}).catch(() => {})
-    expect(lastRow().inFlight).toBe(1)
-    vi.advanceTimersByTime(20)                      // inside the query's timeout
+    expect(rowOf(h.sup).inFlight).toBe(1)
     h.last().t.emitToMain({ type: 'error', id: 1, message: 'boom' })
     await failing
-    vi.advanceTimersByTime(250)
-    expect(lastRow().inFlight).toBe(0)
-    vi.advanceTimersByTime(1000)
+    expect(rowOf(h.sup).inFlight).toBe(0)
     const timing = h.sup.query('summary', {}).catch(() => {})
-    expect(lastRow().inFlight).toBe(1)
+    expect(rowOf(h.sup).inFlight).toBe(1)
     vi.advanceTimersByTime(30)                      // timed out
     await timing
-    vi.advanceTimersByTime(250)
-    expect(lastRow().inFlight).toBe(0)
+    expect(rowOf(h.sup).inFlight).toBe(0)
+    expect(pushed).toEqual([])
   })
 
-  it('shutdown clears the pending push, and nothing is pushed after it', () => {
+  it('shutdown leaves no timer behind, and pushes the stopped row and nothing after it', () => {
     h = harness({ emit })
     h.last().t.onWorker(() => {})
-    vi.advanceTimersByTime(1000)
     h.sup.query('summary', {}).catch(() => {})
-    h.sup.query('summary', {}).catch(() => {})      // a trailing push is waiting
+    pushed.length = 0
     h.sup.shutdown()
-    const n = pushed.length
-    expect(lastRow().state).toBe('stopped')
+    expect(pushed.map((s) => s.services[0].state)).toEqual(['stopped'])
     vi.advanceTimersByTime(STABLE_MS)
-    expect(pushed).toHaveLength(n)
+    expect(pushed).toHaveLength(1)
     expect(vi.getTimerCount()).toBe(0)
   })
 

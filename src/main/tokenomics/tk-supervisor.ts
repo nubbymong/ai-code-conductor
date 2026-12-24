@@ -62,8 +62,6 @@ const DEFAULT_QUERY_TIMEOUT_MS = 15_000
 /** TKST43: the most the query clocks are held for a worker that is away; past
  *  it they run again and the usual error stands. */
 export const TK_AWAY_MAX_MS = 10 * 60_000
-/** Counter changes (Events, In-flight) reach the Services view at most this often. */
-const COALESCE_MS = 250
 
 /** A walk's counts as the worker reports them: whole numbers, none negative. */
 function walkCountOk(v: unknown): v is TkWalkCount {
@@ -144,9 +142,6 @@ export class TokenomicsSupervisor {
   private readyAt: number | null = null
   private lastHeardAt = 0
   private lastExit: { message: string; ts: number } | null = null
-  /** The window that coalesces counter-driven row pushes (schedulePush). */
-  private coalesceTimer: ReturnType<typeof setTimeout> | null = null
-  private coalesceDirty = false
   /** 2.1.3-beta.4: the current worker's CPU share, sampled for its row. A
    *  new one for each worker, so a sample is never of the one before. */
   private cpu: ProcessCpuSampler | null = null
@@ -262,28 +257,22 @@ export class TokenomicsSupervisor {
         // called it complete. `drained` is the worker saying every file it
         // visited was actually read to the end.
         if (m.drained) this.firstIndexComplete = true
-        const eventsChanged = this.lastEventsTotal !== m.eventsTotal
         this.lastEventsTotal = m.eventsTotal
         this.lastFilesFailed = m.filesFailed
         this.lastIndexAt = this.now()
         // 2.1.3-beta.4: a full pass says what its walks touched; a pass over
         // the reported transcripts alone says nothing and changes nothing. (A
-        // replaced worker's pass was turned away above.)
-        // The row shows those figures, so an accepted report is pushed (coalesced)
-        // even when the event count did not move: a panel opened before the pass
-        // finished would otherwise never learn its Files/scan.
+        // replaced worker's pass was turned away above.) The row's figures and
+        // counters are the open Services page's to read; nothing is pushed for them.
         const walk = m.walk !== undefined ? walkStatsOf(m.walk) : null
         if (walk) this.lastWalk = walk
         for (const cb of this.completeSubs) { try { cb({ firstIndex: m.firstIndex, drained: m.drained, filesFailed: m.filesFailed, eventsTotal: m.eventsTotal }) } catch { /* ignore */ } }
-        if (eventsChanged || walk) this.schedulePush()
         return
       }
       case 'health': {
         // Only the current worker's counters are the row's.
         if (from !== this.worker) return
-        const eventsChanged = this.lastEventsTotal !== m.eventsTotal
         this.lastEventsTotal = m.eventsTotal
-        if (eventsChanged) this.schedulePush()
         return
       }
       case 'away': {
@@ -304,13 +293,13 @@ export class TokenomicsSupervisor {
       // can settle nothing that is still pending: no identity check is needed.
       case 'query-result': {
         const p = this.pending.get(m.id)
-        if (p) { this.pending.delete(m.id); clearTimeout(p.timer); p.resolve(m.rows); this.schedulePush() }
+        if (p) { this.pending.delete(m.id); clearTimeout(p.timer); p.resolve(m.rows) }
         return
       }
       case 'error': {
         if (m.id !== undefined) {
           const p = this.pending.get(m.id)
-          if (p) { this.pending.delete(m.id); clearTimeout(p.timer); p.reject(new Error(m.message)); this.schedulePush() }
+          if (p) { this.pending.delete(m.id); clearTimeout(p.timer); p.reject(new Error(m.message)) }
           return
         }
         // Uncorrelated error: the worker stays alive (e.g. a failed DB open never
@@ -348,7 +337,6 @@ export class TokenomicsSupervisor {
       this.pending.set(id, { kind, resolve, reject })
       // Asked while the clocks are held, it gets its own when they run again.
       if (!this.holdTimer) this.startClock(id)
-      this.schedulePush()
       this.worker!.transport.post({ type: 'query', id, kind, args })
     })
   }
@@ -359,10 +347,7 @@ export class TokenomicsSupervisor {
     if (!p) return
     const timeoutMs = this.opts.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS
     const timer = setTimeout(() => {
-      if (this.pending.delete(id)) {
-        p.reject(new Error(`tokenomics query timed out after ${timeoutMs}ms (kind=${p.kind})`))
-        this.schedulePush()
-      }
+      if (this.pending.delete(id)) p.reject(new Error(`tokenomics query timed out after ${timeoutMs}ms (kind=${p.kind})`))
     }, timeoutMs)
     ;(timer as unknown as { unref?: () => void }).unref?.()
     p.timer = timer
@@ -625,34 +610,11 @@ export class TokenomicsSupervisor {
     return this.sup.getRestarts() > 0 ? 'restarting' : 'starting'
   }
 
-  /** Tell the Services view the row changed. Goes through the same channel as
-   *  the hooks and logging rows; the window may be gone during teardown. */
+  /** Tell the Services view the row's state may have changed. Goes through the same
+   *  channel as the hooks and logging rows; the window may be gone during teardown.
+   *  A counter moving is not told: the open page reads the row itself. */
   private pushHealth(): void {
-    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, this.getDiagnosticsSnapshot()) } catch { /* window gone */ }
-  }
-
-  /** Tell the Services view the row changed because a counter did (Events, In-flight),
-   *  at most once per COALESCE_MS. The first change goes out at once; changes inside
-   *  the window are held and sent together when it ends, so the last value always
-   *  lands and a burst of queries is two pushes, not one per query. */
-  private schedulePush(): void {
-    if (this.sup.isShuttingDown()) return
-    if (this.coalesceTimer) { this.coalesceDirty = true; return }
-    this.pushHealth()
-    this.openCoalesceWindow()
-  }
-
-  private openCoalesceWindow(): void {
-    const timer = setTimeout(() => {
-      this.coalesceTimer = null
-      if (!this.coalesceDirty) return
-      this.coalesceDirty = false
-      if (this.sup.isShuttingDown()) return
-      this.pushHealth()
-      this.openCoalesceWindow()
-    }, COALESCE_MS)
-    ;(timer as unknown as { unref?: () => void }).unref?.()
-    this.coalesceTimer = timer
+    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, null) } catch { /* window gone */ }
   }
 
   /** A restart asked for from the Services panel. The restart budget and the
@@ -712,8 +674,6 @@ export class TokenomicsSupervisor {
     // The supervisor's shutdown suppresses the exit callback that clears this,
     // so clear it here: a stopped row shows no uptime.
     this.readyAt = null
-    if (this.coalesceTimer) { clearTimeout(this.coalesceTimer); this.coalesceTimer = null }
-    this.coalesceDirty = false
     // The row reads stopped from here. Say so: nothing else would tell the
     // Services view when the service is shut down while the app keeps running.
     this.pushHealth()
