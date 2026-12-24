@@ -24,6 +24,7 @@ import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/ident
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { hasSpawned } from '../ptyTracker'
 import { takeWeekFocus } from '../lib/week-raise'
 import { setWeekDrawn } from '../stores/titleStatusStore'
@@ -353,7 +354,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
       }
     } else {
       for (const s of sessions) {
-        if (s.sessionType !== 'ssh' || s.ptyExited === true || sessionMachine(s, machines)?.did !== c.key) continue
+        // A tab of an assistant this version does not have runs nothing there, so it is in no list of what runs.
+        if (s.sessionType !== 'ssh' || s.ptyExited === true || unavailableAssistantOf(s) !== undefined || sessionMachine(s, machines)?.did !== c.key) continue
         const n = named(s.id)
         if (!n) continue
         // The tab, then its partner terminal when that runs: a partner is started when the user first opens it
