@@ -388,12 +388,12 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['vision.toggle-vision'],
     variants: {
       primary: {
-        shortText: 'Give your agent a browser to drive',
-        title: 'Agent tools',
-        body: '**Vision** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen. The app starts its headless Chrome/Edge at the first vision call, not when it starts, ends it 15 minutes after the last one once no session holding a page in it is working, and stops it when **Vision** or **Agent tools** goes off (the **MCP server** row in **Services** reads Idle until then); **Start browser** and **Stop browser** are in the **MCP server** row\'s menu in **Services**, and Start browser says why while a switch is off.\n\nClick the **spanner** in the sidebar for **Agent tools**: a master switch at the top, then one row each for Vision, the Agent Canvas, Codex review and Claude review. Each row shows the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup).',
+        shortText: 'Give your assistant a browser to use',
+        title: 'Give your assistant a real browser',
+        body: 'Open **Agent tools**, the spanner on the sidebar, and turn on Vision so Claude Code and Codex can open pages, click and take screenshots. The app starts its own Chrome or Edge at the first use and closes it 15 minutes after the last one, once no session with a page in it is working.',
         actionLabel: 'Open Agent tools',
         actionTarget: 'vision',
-        focusHint: 'Sidebar -- Agent tools (the spanner)',
+        focusHint: 'Sidebar: Agent tools, the spanner',
       },
     },
   },
@@ -514,9 +514,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 55,
     variants: {
       primary: {
-        shortText: 'A browser pane beside every session',
-        title: 'The Browser Pane',
-        body: 'Every session has a **Browser** button next to Snap, Canvas and Transcripts. It opens a real Chrome view in place of the terminal, with an address bar, back/forward, a home page, saved **favourites** (the star) and **open in your real browser** for anything that needs more than a sandbox.\n\nA command button can point it at a page too:\n• Turn on **Page watch** (under **More** in the button\'s dialog) on a command that starts a server and give it the URL. The poll starts the moment the command is sent and runs for up to 30 s -- the Browser button pulses **blue** while waiting, turns **green** the moment the page answers, **red** on timeout. Any other command press re-checks the URL, so a stopped server goes red without background polling.\n• Make a **Page** button -- the one kind that types nothing. Click it and the browser goes there.\n\nPages load in a sandbox with every permission off (no camera, microphone, location or notifications). The **Freeze** button snapshots the page into Excalidraw for annotation.',
+        shortText: 'A browser beside every session',
+        title: 'The browser beside a session',
+        body: 'Press **Browser** on the command bar to open a web page in place of the terminal, with favourites and a button to open it in your own browser. A command button with Page watch turns the Browser button green when its page answers.',
       },
     },
   },
@@ -574,9 +574,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 48,
     variants: {
       primary: {
-        shortText: 'Your agent can hand you a page to look at',
-        title: 'Agent Pushes to Your Browser',
-        body: 'Your agent can send you a link worth seeing -- a dev-server preview, a PR, a built site -- straight to the session\'s **Browser** pane. A small pill appears on the **Browser** button; nothing loads until you act.\n\n• Button closed? Click it and the pane opens straight onto the waiting page.\n• Pane already open on your own page? The pushed page waits behind the pill -- it never yanks what you\'re viewing.\n\nThis is your visible browser, not the Vision browser only the agent sees. Try: "show me the preview in my browser". Needs **Agent tools** on (the Agent tools page, the spanner on the rail).',
+        shortText: 'Your assistant can hand you a web page',
+        title: 'Your assistant can show you a page',
+        body: 'Ask your assistant to show a page in your browser and a small pill appears on the **Browser** button. Nothing loads until you click it, and it needs Agent tools on, on the Agent tools page (the spanner on the sidebar).',
       },
     },
   },
@@ -589,9 +589,9 @@ export const TIPS_LIBRARY: Tip[] = [
     provider: 'claude',
     variants: {
       primary: {
-        shortText: 'Open your account artifacts from the command bar',
-        title: 'The Artifacts Button',
-        body: 'Next to **Browser** in the command bar, the **Artifacts** button opens this account\'s artifacts on claude.ai in one click -- no digging through the sidebar menu.\n\n• Shows for a local session signed into an account; a terminal-only session hides it.\n• Uses the session\'s account (or your primary), so each account opens its own artifacts.\n• Right-click it to open artifacts or hide the button, like the other core tools.\n\nCodex has no artifacts of its own: in a Codex session, Codex\'s `/export` saves the conversation as Markdown.',
+        shortText: 'Open your artifacts from the command bar',
+        title: 'Your claude.ai artifacts',
+        body: "Press **Artifacts** on the command bar to open this account's artifacts on claude.ai. It shows on a local session signed in to an account, and right-click lets you hide it. Codex has no artifacts of its own: in a Codex session, Codex's `/export` saves the conversation as Markdown.",
       },
     },
   },
@@ -604,9 +604,26 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['webview.opened'],
     variants: {
       primary: {
-        shortText: 'Freeze + annotate a browser page for screenshots',
-        title: 'Freeze the Browser + Annotate',
-        body: 'Inside the browser pane, the **Freeze** button captures the current page as an image and opens it in Excalidraw. Draw arrows, circle bugs, redact PII -- then **Copy to clipboard** and paste into Claude with **Alt+V**.\n\nFaster than a separate screenshot tool because the snapshot bypasses the OS clipboard until you\'re ready.',
+        shortText: 'Draw on a web page before you share it',
+        title: 'Draw on a page and share it',
+        body: 'In the browser beside a session press **Freeze** to take a picture of the page and draw on it. Copy to clipboard, then paste it into a session with Alt+V.',
+      },
+    },
+  },
+
+  // 2.1.3-beta.43: what the built-in browser keeps.
+  {
+    id: 'tip.browser-sign-ins',
+    map: 'browser.page',
+    category: 'transparency',
+    complexity: 'simple',
+    priority: 12,
+    platforms: ['win32', 'darwin'],
+    variants: {
+      primary: {
+        shortText: 'How the built-in browser keeps sign-ins',
+        title: 'Sign-ins of the built-in browser',
+        body: "The built-in browser keeps its sign-ins encrypted with this computer's own key store.",
       },
     },
   },
@@ -1693,7 +1710,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'What the app sends over the network',
         title: 'Network Activity',
-        body: 'In the interest of transparency, here\'s every network call the app makes:\n\n• **Rate limits** (`api.anthropic.com/api/oauth/usage`) -- at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit. Uses YOUR Claude OAuth token (read from `~/.claude/.credentials.json`).\n\n• **Idle account check** (`api.anthropic.com/api/oauth/usage`) -- only in the app\'s slow background check of Claude Code accounts no session is open on and whose sign-in is still valid: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, and none while Anthropic is rate limiting it. The app itself never renews a sign-in. Opening the Accounts page sends nothing to Anthropic.\n\n• **Update check** (`api.github.com`) -- asks GitHub\'s public address for new releases, with no sign-in: when the app starts, every 30 minutes, when you come back to its window, and when you press Check for Updates. When you install an update, it is downloaded from GitHub (`github.com`). The optional GitHub integration talks to GitHub too, when you use it.\n\n• **Model pricing** (`raw.githubusercontent.com/BerriAI/litellm`) -- once per 24 hours, to get current Claude and Codex model pricing for cost calculations. Cached locally.\n\n\u2022 **Model list** (`raw.githubusercontent.com`, the project\'s model-data branch) -- once at start-up, in the background, to pick up new models and corrected labels and prices, with no sign-in. The app keeps the last good copy and falls back to the list that shipped with it.\n\n• **Service status** (`status.claude.com` while Claude Code is on, `status.openai.com` while Codex is on) -- the public status pages behind the title bar\'s status pills.\n\n\u2022 **Sentinel** (off by default) -- while it is on, Anthropic\'s public list of Claude models (`platform.claude.com`), Claude Code\'s public changelog (`raw.githubusercontent.com`) and Codex\'s public release notes (`api.github.com`), read without any sign-in. Its analysis of a new version is a run of the assistant you use, on the account chosen for it.\n\n\u2022 **Codex usage check** (`chatgpt.com`, and with some Codex versions OpenAI\'s content storage) -- only in the app\'s slow background check of idle accounts, at most once every 3 hours for each: for a Codex account you added, signed in with ChatGPT, with no session or review on it, Codex checks that account\'s usage, with its own sign-in. Opening the Accounts page sends nothing.\n\n\u2022 **chatgpt.com sign-in** (`chatgpt.com`, and the sign-in pages it sends you to) -- only when you sign a Codex account in to chatgpt.com in the app, or open chatgpt.com in its browser pane, with that account\'s own sign-in in its own browser storage here. Nothing is copied from your own browser.\n\n• **claude.ai** -- only when you sign an account in to claude.ai in the app, or open its page there, with that account\'s own sign-in.\n\n• **Your machines** -- SSH to each machine you add, and one ping to it when it stops answering.\n\n• **Vision MCP server** -- listens on `127.0.0.1:19333` only. Localhost-only, never exposed to the network.\n\n**The app sends NO telemetry, analytics, or usage data.**',
+        body: "In the interest of transparency, here's every network call the app makes:\n\n• **Rate limits** (`api.anthropic.com/api/oauth/usage`): at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit. Uses YOUR Claude OAuth token (read from `~/.claude/.credentials.json`).\n\n• **Idle account check** (`api.anthropic.com/api/oauth/usage`): only in the app's slow background check of Claude Code accounts no session is open on and whose sign-in is still valid: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, and none while Anthropic is rate limiting it. The app itself never renews a sign-in. Opening the Accounts page sends nothing to Anthropic.\n\n• **Update check** (`api.github.com`): asks GitHub's public address for new releases, with no sign-in: when the app starts, every 30 minutes, when you come back to its window, and when you press Check for Updates. When you install an update, it is downloaded from GitHub (`github.com`). The optional GitHub integration talks to GitHub too, when you use it.\n\n• **Model pricing** (`raw.githubusercontent.com/BerriAI/litellm`): once per 24 hours, to get current Claude and Codex model pricing for cost calculations. Cached locally.\n\n• **Model list** (`raw.githubusercontent.com`, the project's model-data branch): once at start-up, in the background, to pick up new models and corrected labels and prices, with no sign-in. The app keeps the last good copy and falls back to the list that shipped with it.\n\n• **Service status** (`status.claude.com` while Claude Code is on, `status.openai.com` while Codex is on): the public status pages behind the title bar's status pills.\n\n• **Sentinel** (off by default): while it is on, Anthropic's public list of Claude models (`platform.claude.com`), Claude Code's public changelog (`raw.githubusercontent.com`) and Codex's public release notes (`api.github.com`), read without any sign-in. Its analysis of a new version is a run of the assistant you use, on the account chosen for it.\n\n• **Codex usage check** (`chatgpt.com`, and with some Codex versions OpenAI's content storage): only in the app's slow background check of idle accounts, at most once every 3 hours for each: for a Codex account you added, signed in with ChatGPT, with no session or review on it, Codex checks that account's usage, with its own sign-in. Opening the Accounts page sends nothing.\n\n• **chatgpt.com sign-in** (`chatgpt.com`, and the sign-in pages it sends you to): only when you sign a Codex account in to chatgpt.com in the app, or open chatgpt.com in its browser pane, with that account's own sign-in in its own browser storage here. Nothing is copied from your own browser.\n\n• **claude.ai**: only when you sign an account in to claude.ai in the app, or open its page there, with that account's own sign-in.\n\n• **Your machines**: SSH to each machine you add, and one ping to it when it stops answering.\n\n• **Vision MCP server**: listens on `127.0.0.1:19333` only. Localhost-only, never exposed to the network.\n\n**The app sends NO telemetry, analytics, or usage data.**",
       },
     },
   },

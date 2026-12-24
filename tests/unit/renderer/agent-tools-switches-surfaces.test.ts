@@ -30,10 +30,10 @@ const FIRST_REVIEW = `${cap(SECOND)} review`
 const SECOND_REVIEW = `${cap(DEFAULT_PROVIDER_ID)} review`
 
 describe('the Vision browser follows its switch: what every surface says', () => {
-  it('the tip: the browser starts at the first vision call and ends after 15 minutes, and stops when either switch goes off', () => {
-    const tip = TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Agent tools')!.variants.primary.body
-    expect(tip).toContain('The app starts its headless Chrome/Edge at the first vision call, not when it starts, ends it 15 minutes after the last one once no session holding a page in it is working, and stops it when **Vision** or **Agent tools** goes off')
-    expect(tip).toContain('Start browser says why while a switch is off')
+  it('the tip: the browser starts at the first use and ends after 15 minutes', () => {
+    // 2.1.3-beta.43 (the tips): three sentences; what stops the browser and what Start browser says are the guide's.
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.vision-system')!.variants.primary.body
+    expect(tip).toContain('The app starts its own Chrome or Edge at the first use and closes it 15 minutes after the last one, once no session with a page in it is working.')
     expect(tip).not.toContain('starts its headless Chrome/Edge when it starts')
     expect(tip).not.toContain('runs its headless Chrome/Edge while')
   })
@@ -157,8 +157,8 @@ describe('the tips name the Agent tools page, not Settings, General', () => {
   }
 
   it('the push-to-browser tip needs Agent tools on, on the Agent tools page', () => {
-    const tip = body('Agent Pushes to Your Browser')
-    expect(tip).toContain('Needs **Agent tools** on (the Agent tools page, the spanner on the rail).')
+    const tip = body('Your assistant can show you a page')
+    expect(tip).toContain('it needs Agent tools on, on the Agent tools page (the spanner on the sidebar).')
     expect(tip).not.toContain('Settings, General')
   })
 

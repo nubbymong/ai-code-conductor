@@ -866,8 +866,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   })
 
   it('the tips for features that now work for both say so (P4.1, P4.2, P4.4, P4.5)', () => {
-    expect(tip('tip.vision-system').shortText).toBe('Give your agent a browser to drive')
-    expect(tip('tip.vision-system').body).toMatch(/gives your Claude and Codex sessions a real browser they can control/)
+    expect(tip('tip.vision-system').shortText).toBe('Give your assistant a browser to use')
+    expect(tip('tip.vision-system').body).toMatch(/turn on Vision so Claude Code and Codex can open pages, click and take screenshots/)
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
