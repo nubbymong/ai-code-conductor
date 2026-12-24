@@ -2035,6 +2035,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/claude`, check: { at: Date.now(), ok: true } }
     const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
     const runArgs = claudeRemoteLaunch.limitsReading!({ reconnect: false, cwd: d, settings: null, tools: true }, m, remoteHelperCommands(m, remoteSessionId('e2e-reading')))!.args
+    /** The tab that is open, ended in the finally whatever failed: a holder left running would make the checks after this one red for
+     *  what they are not. */
+    const left: { tab?: { plan: RemoteLaunchPlan; pty: RemoteHelperPty } } = {}
     const open = async (id: string, extra: { postCommand?: string } = {}) => {
       seed()
       // The clocks are kept by machine and folder; a new tab of the run starts them afresh, with no wait after a reset.
@@ -2043,6 +2046,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       const plan = remoteLaunchOf(via, m, { model: 'e2e-model', ssh: { host: target.host, port: target.port, username: target.user, remotePath: d, ...extra } }, null, () => true, remoteSessionId(id), 100, 30, true)
       expect(plan.spec.reading?.argv.slice(-runArgs.length)).toEqual(runArgs)
       const pty = new RemoteHelperPty({ appPtyId: id, machine: m, installId: machines.installId(), runner, spec: plan.spec, plan, signals, log: sessionLog })
+      left.tab = { plan, pty }
       await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id), 60_000)
       // The session's status says its version, as Claude Code's does: a status always names its model too, and one with nothing to
       // show is not read at all.
@@ -2054,6 +2058,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(await t.pty.end()).toEqual({ ok: true })
       t.pty.kill()
       await t.pty.ended
+      delete left.tab
       inUse = 0
       await untilHost('the reading tab\'s holder to end', `pgrep -f -- "--session [r]${t.plan.helper.sid.slice(1)}" | wc -l`, '0')
     }
@@ -2105,6 +2110,13 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
         note('reading-keychain', { runs: lines('runs').length })
       }
     } finally {
+      if (left.tab) {
+        const still = left.tab.pty
+        const bounded = (p: Promise<unknown>) => Promise.race([p, new Promise((r) => setTimeout(r, 30_000))])
+        // Its own faults are caught: the one above is the one to see.
+        try { await bounded(still.end()) } catch { /* ended below */ }
+        try { still.kill(); await bounded(still.ended) } catch { /* the files go all the same */ }
+      }
       inUse = 0
       _resetMachineLimitsForTest()
       if (mac) sshRun(`security delete-keychain '${keychain}' 2>/dev/null; true`)

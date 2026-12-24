@@ -1436,6 +1436,9 @@ async function readingOn(r: Round): Promise<void> {
   expect(made.status, made.err).toBe(0)
   const m: RemoteMachineRecord = { ...r.m, claudePath: `${dir}\\claude.cmd`, check: { at: Date.now(), ok: true } }
   const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
+  /** The tab that is open, closed in the finally whatever failed: a holder left there would make the checks after this one red for
+   *  what they are not. */
+  const left: { tab?: { id: string; t: Tab } } = {}
   const openTab = async (id: string) => {
     put(copyPath, copyText(Date.now() - 3_600_000, 80, new Date(Date.now() - 1_800_000).toISOString()))
     // The clocks are kept by machine and folder; a new tab of the run starts them afresh, with no wait after a reset.
@@ -1445,6 +1448,7 @@ async function readingOn(r: Round): Promise<void> {
     expect(plan.spec.reading?.line).toContain('/usage')
     inUse = 1
     const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    left.tab = { id, t }
     await until(`${id}: the copy of the limits`, () => got.limits.some((l) => l.id === id))
     // The session's status says its version, as Claude Code's does: a status always names its model too, and one with nothing to
     // show is not read at all.
@@ -1453,6 +1457,7 @@ async function readingOn(r: Round): Promise<void> {
   }
   const shut = async (o: Awaited<ReturnType<typeof openTab>>, id: string) => {
     await closeTab(o.t, id)
+    delete left.tab
     await untilHost(`${id}'s holder to end`, () => processesWith(o.plan.helper.sid), (v) => v.length === 0)
   }
   try {
@@ -1479,6 +1484,10 @@ async function readingOn(r: Round): Promise<void> {
     await shut(hung, id2)
     await untilHost('the run\'s child to end with the session', () => alive(child), (v) => v === 'gone')
   } finally {
+    if (left.tab) {
+      // Its own fault is caught: the one above is the one to see.
+      try { await closeTab(left.tab.t, left.tab.id) } catch { /* the files go all the same */ }
+    }
     inUse = 0
     _resetMachineLimitsForTest()
     onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(dir)})) { [IO.Directory]::Delete(${psLiteral(dir)}, $true) }`, actions.removeFromHome(file)])
