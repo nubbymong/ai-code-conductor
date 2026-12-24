@@ -472,7 +472,8 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  * A press types only into the terminal process the session had when it was
  * pressed: none, or one replaced while the press waited, takes nothing
  * (`session-gone`). The same text pressed again for the session within
- * PROMPT_REPEAT_WINDOW_MS is dropped. A session's presses go one at a time in
+ * PROMPT_REPEAT_WINDOW_MS is dropped, unless the press before it was refused
+ * with nothing typed. A session's presses go one at a time in
  * the order pressed: a second waits for the first one's Enter (or its answer,
  * on Codex), and for a typed one's text to settle. A press in the first
  * 300 ms of a local Claude Code launch, while writePty holds writes for the
@@ -512,7 +513,9 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, stillWanted)
   const next = (before ? before.then(go, go) : go()).then((result) => {
     press.waiting = false
-    if (Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()
+    // A refusal that typed nothing leaves nothing a new press could repeat.
+    const nothingWent = result.outcome === 'not-sent' && result.typed !== true
+    if (nothingWent || Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()
     logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords(result)}`)
     return result
   })
