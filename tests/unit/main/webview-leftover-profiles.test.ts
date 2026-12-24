@@ -41,11 +41,11 @@ vi.mock('../../../src/main/config-manager', () => ({
   migrateConfigToProviderShape: (s: unknown) => s,
 }))
 vi.mock('../../../src/main/account-profiles', () => ({ forgetHardenedDir: vi.fn() }))
-/** The stores the door to the kept stores was asked to remove: the real door does the work. */
-const throughDoor = vi.hoisted(() => [] as string[])
+/** The stores the door to the kept stores was asked to remove, and what a test does before one goes: the real door does the work. */
+const removals = vi.hoisted(() => ({ asked: [] as string[], before: null as null | ((partition: string) => Promise<void>) }))
 vi.mock('../../../src/main/browser-store/door', async (importOriginal) => {
   const door = await importOriginal<typeof import('../../../src/main/browser-store/door')>()
-  return { ...door, removeKeptStore: (partition: string) => { throughDoor.push(partition); return door.removeKeptStore(partition) } }
+  return { ...door, removeKeptStore: async (partition: string) => { removals.asked.push(partition); await removals.before?.(partition); return door.removeKeptStore(partition) } }
 })
 
 import { sweepLeftoverWebviewProfiles, openWebview, closeWebview } from '../../../src/main/webview-manager'
@@ -94,7 +94,7 @@ beforeEach(() => {
   fs.mkdirSync(partitions(), { recursive: true })
   fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
   vi.mocked(logInfo).mockClear()
-  throughDoor.length = 0
+  Object.assign(removals, { asked: [], before: null })
 })
 
 afterEach(() => {
@@ -125,7 +125,7 @@ describe('the start removes the browser profiles of tabs that are gone', () => {
 
     expect(await sweep()).toBe(2)
 
-    expect([...throughDoor].sort()).toEqual(['persist:webview-dead1', 'persist:webview-dead2'])
+    expect([...removals.asked].sort()).toEqual(['persist:webview-dead1', 'persist:webview-dead2'])
   })
 
   it('keeps a profile whose folder name Chromium wrote in lower case', async () => {
@@ -236,12 +236,9 @@ describe('the start never removes from a folder that may not be its own', () => 
   it('looks at the open panes again before each folder goes: one opened while another folder was removed stays', async () => {
     profile('webview-dead1')
     profile('webview-dead2')
-    const rm = fs.promises.rm.bind(fs.promises)
-    let asked = 0
-    vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
-      if (asked++ === 0) await openPane(String(target).endsWith('dead1') ? 'dead2' : 'dead1')
-      return rm(target, options)
-    })
+    removals.before = async (partition) => {
+      if (removals.asked.length === 1) await openPane(partition.endsWith('dead1') ? 'dead2' : 'dead1')
+    }
 
     expect(await sweep()).toBe(1)
     expect([fs.existsSync(folder('webview-dead1')), fs.existsSync(folder('webview-dead2'))].filter(Boolean)).toHaveLength(1)
