@@ -14347,7 +14347,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.43 test (tests/unit/renderer/crash-page-close.test.tsx): the crash page has its window buttons and a close asks its question over it; it names the Hello Codex takeover only among the surfaces the close layers stand after, and reads no provider (WP1.6)",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/renderer/crash-page-close.test.tsx): the crash page has its window buttons and a close asks its question over it; it names the Hello Codex takeover only among the surfaces the close layers stand after; it composes the renderer's providers and gives one tab the provider claude, so the close question reads that tab's screen for background tasks (WP1.6)",
       "note": "created by 2.1.3-beta.43 (the last fault fixes of the lane)"
     },
     {
