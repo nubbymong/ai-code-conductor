@@ -216,7 +216,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Shift+click an All configs prompt for many sessions',
         title: 'Send one prompt to many sessions',
-        body: '**Shift+click** a prompt button that shows in All configs, or right-click one that is not set to send to every session and choose Broadcast. The app asks where to send that press: All, Local or Remote, or Choose sessions to tick them, and the button does not change. To make every press ask, turn on Broadcast under More in its edit dialog.',
+        body: '**Shift+click** a prompt button with no arguments that shows in All configs, or right-click one that is not set to send to every session and choose Broadcast. The app asks where to send that press: All, Local or Remote, or Choose sessions to tick them, and the button does not change. To make every press ask, turn on Broadcast under More in its edit dialog.',
         focusHint: 'Command bar: a prompt button',
       },
     },
