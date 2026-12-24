@@ -5,7 +5,7 @@
  * never shows a count that is not a whole number.
  */
 import { describe, it, expect } from 'vitest'
-import { NOTHING_KEPT, UPDATE_KEEP_MAX_TABS, updateKeepCountsFrom, updateKeepTabsFrom } from '../../../src/shared/update-keep'
+import { NOTHING_KEPT, UPDATE_KEEP_MAX_TABS, updateKeepCountsFrom, updateKeepTabsFrom, updateKeptFrom } from '../../../src/shared/update-keep'
 
 const A = 'abcdef0123456789abcdef01'
 const B = 'abcdef0123456789abcdef02'
@@ -53,5 +53,26 @@ describe("updateKeepCountsFrom: the renderer's read of main's answer", () => {
   it('NOTHING_KEPT is none of either, and cannot be changed', () => {
     expect(NOTHING_KEPT).toEqual({ agents: 0, terminals: 0 })
     expect(Object.isFrozen(NOTHING_KEPT)).toBe(true)
+  })
+})
+
+describe('updateKeptFrom: the ids main answers, read against what was asked (2.1.3-beta.43, FLT43 PR 7)', () => {
+  const asked = { agents: [A, B], terminals: [C] }
+  const read = (raw: unknown): string[] => [...updateKeptFrom(raw, asked)].sort()
+
+  it('the ids of the answer, each under the kind it was asked as', () => {
+    expect(read({ agents: [A], terminals: [C] })).toEqual([A, C])
+    expect(read({ agents: [B, A, B], terminals: [] })).toEqual([A, B])
+  })
+
+  it('an id that was not asked is dropped, and so is one answered as the other kind', () => {
+    expect(read({ agents: [A, 'never-asked'], terminals: ['also-never'] })).toEqual([A])
+    expect(read({ agents: [C], terminals: [A, B] })).toEqual([])
+  })
+
+  it('a malformed answer keeps none: not two lists, or the two counts of an older main', () => {
+    for (const raw of [undefined, null, 'x', 5, [], [A], { agents: A }, { agents: { 0: A } }, { agents: 2, terminals: 1 }]) {
+      expect(read(raw), JSON.stringify(raw)).toEqual([])
+    }
   })
 })

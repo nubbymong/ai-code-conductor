@@ -711,6 +711,37 @@ describe('only sessions the close would end are rows', () => {
   })
 })
 
+describe('Update and restart: the tabs main names, and only those, are marked kept (2.1.3-beta.43, FLT43 PR 7)', () => {
+  const marked = () => ['a', 'b', 'c'].filter((id) => part(id, 'kept') !== null)
+  const ofThree = async (answer: unknown): Promise<void> => {
+    calls.sessionsKept.mockResolvedValue(answer)
+    for (const id of ['a', 'b', 'c']) show(id, S.BUSY)
+    await open('update', [A, B, C])
+  }
+
+  it('three agent tabs with one not kept: two are marked and the capsule says 2, as its ticks', async () => {
+    await ofThree({ agents: ['a', 'b'], terminals: [] })
+    expect(marked()).toEqual(['a', 'b'])
+    expect(byTest('keep-running-kept')!.textContent).toBe('2 kept')
+    // Keep running ends the third, which works: it takes the danger colour, as Close all does.
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(true)
+  })
+
+  it('an id the dialog did not ask about is not counted and marks nothing', async () => {
+    await ofThree({ agents: ['a', 'never-asked'], terminals: ['b'] })
+    expect(marked()).toEqual(['a'])
+    expect(byTest('keep-running-kept')!.textContent).toBe('1 kept')
+  })
+
+  it('a malformed answer (the two counts an older main sent) marks none', async () => {
+    await ofThree({ agents: 3, terminals: 0 })
+    expect(marked()).toEqual([])
+    expect(byTest('keep-running-kept')).toBeNull()
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+  })
+})
+
 describe('its words', () => {
   it('the row\'s words are the approved ones: RESTART_WORDS and the Machines page\'s Go to tab, by identity', async () => {
     show('a', S.BUSY)
