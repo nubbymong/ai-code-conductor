@@ -784,10 +784,10 @@ pub fn parse_in_session(v: &Value, allowed: Allowed, declared: Option<&[String]>
     }
 }
 
-/// Check a `hook.listen` (capability `hook-http`, ADR-061): exactly `t` and an
-/// even `id`, each once; its id. The holder reads it only on a connection that
-/// acked `hook-http` beside `local`.
-pub fn parse_listen(v: &Value) -> Result<u64, Refusal> {
+/// Check a request that holds its type and its id and nothing else
+/// (`health.read`, `usage.read`, `hook.listen`): exactly `t` and an even `id`,
+/// each once; its id. Which connections may send which is the holder's rule.
+pub fn parse_id_only(v: &Value) -> Result<u64, Refusal> {
     let id = match request_id(v) {
         Some(id) => id,
         None => return refuse(CODE_BAD_FIELD, None, "id must be an even whole number up to 2^53 - 1"),

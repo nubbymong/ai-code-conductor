@@ -2921,7 +2921,7 @@ impl Serve {
                     // (`hook-http`, ADR-061): asked only on a connection
                     // that acked it beside `local`.
                     if asks_listen && t == Some(hook_http::LISTEN) {
-                        match request::parse_listen(&v) {
+                        match request::parse_id_only(&v) {
                             Ok(id) => match self.listen() {
                                 Ok(l) => {
                                     let more = vec![("port", Value::uint(u64::from(l.port))), ("token", Value::str(&l.token))];

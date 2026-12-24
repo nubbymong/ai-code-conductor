@@ -38,7 +38,6 @@
 
 use crate::health::Usage;
 use crate::json::Value;
-use crate::request::{keys_fit, request_id, Refusal, CODE_BAD_FIELD};
 
 /// The capability that allows the usage read.
 pub const CAP: &str = "usage";
@@ -130,17 +129,9 @@ pub fn report_message(re: u64, at: u64, own: Usage, session: Session) -> Value {
     ])
 }
 
-/// Check a `usage.read`: exactly `t` and an even `id`, each once.
-pub fn parse_read(v: &Value) -> Result<u64, Refusal> {
-    let id = match request_id(v) {
-        Some(id) => id,
-        None => return Err(Refusal { code: CODE_BAD_FIELD, re: None, text: "id must be an even whole number up to 2^53 - 1".to_string(), why: None }),
-    };
-    if !keys_fit(v, &["t", "id"], &[]) {
-        return Err(Refusal { code: CODE_BAD_FIELD, re: Some(id), text: "a field is unknown, missing or given twice".to_string(), why: None });
-    }
-    Ok(id)
-}
+/// Check a `usage.read`: exactly `t` and an even `id`, each once
+/// (`request::parse_id_only`); its id.
+pub use crate::request::parse_id_only as parse_read;
 
 /// From one /proc/<pid>/stat line: the process's session id (field 6), its
 /// CPU time in clock ticks (fields 14 to 17: its user and system time, and
@@ -412,6 +403,7 @@ mod tests {
     use super::*;
     use crate::frame::{self, Direction, Frame};
     use crate::json;
+    use crate::request::CODE_BAD_FIELD;
 
     /// The pinned report: the TS contract test parses this line
     /// (tests/unit/scripts/helper-usage-line.test.ts), and the protocol shows it.
