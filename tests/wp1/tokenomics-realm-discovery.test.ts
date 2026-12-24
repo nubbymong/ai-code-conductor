@@ -143,6 +143,9 @@ vi.mock('../../src/main/tokenomics/tk-supervisor', () => ({
     setConfigs() {}
     setCodexRealmSessionsDirs(d: Array<{ dir: string; accountKey: string }>) { tk.dirs.push(d.map((x) => ({ ...x }))) }
     keptSessionAccounts() { return [] }
+    setWatching() {}
+    setOnScreen() {}
+    whenBack(then: () => void) { then() }
   },
 }))
 vi.mock('../../src/main/tokenomics/fork-tokenomics-worker', () => ({ forkTokenomicsWorker: () => null }))
