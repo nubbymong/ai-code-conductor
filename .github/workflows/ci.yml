@@ -7576,6 +7576,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # DRAW43: how many parts one piece of terminal output reaches its reader in, and how far apart, through this
+      # build's holder and through node-pty, on each console engine (scripts/perf/README.md, "The parts of a piece").
+      # A dispatch only, on the x64 Windows leg; the table is printed in the job summary.
+      - name: Measure the parts of a piece of output
+        if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true' && github.event_name == 'workflow_dispatch' && matrix.os == 'windows-2025'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/parts/npm"
+          version=$(node -p "require('./package.json').dependencies['node-pty']")
+          (cd "$RUNNER_TEMP/parts/npm" && npm install --no-save --no-package-lock --ignore-scripts "node-pty@$version")
+          code=0
+          node scripts/perf/output-parts.cjs --work "$RUNNER_TEMP/parts/work" --node-pty "$RUNNER_TEMP/parts/npm/node_modules/node-pty" --helper helper/target/release/aicc-helper.exe --md parts.md || code=$?
+          cat parts.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+
       # A static Linux helper (plan 2.1.3-beta.13 C2): probes
       # P3 and P6 (ADR-030) run the helper on remote Linux hosts, and the build
       # above links this runner's glibc 2.39, newer than some hosts have. On Unix
