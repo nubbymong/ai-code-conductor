@@ -98,6 +98,8 @@ let untold: Set<string>
 let untoldExit = 1
 /** Final review round 3 (F3-1): Remove's list stops after this many folders (null: it does not). */
 let stopListAfter: number | null
+/** #862: what the `account` script says of the folder's second name, when one was asked for (null: nothing). */
+let linkAnswer: string | null
 /** Plan 2.1.3-beta.32 L9: the accounts whose sign-in here ended signed in
  *  (remote-sign-in-done.ts: their sign-in window closes). */
 let signInDone: string[]
@@ -147,7 +149,8 @@ function answer(c: ExecCall): FakeAnswer {
         folders.set(id, {})
         owners.set(id, install)
       }
-      return { stdout: result(n, adopted ? { adopted } : {}) }
+      const link = c.values[11] !== '-' && mode !== 'adopt' && linkAnswer !== null ? { 'config-link': linkAnswer } : {}
+      return { stdout: result(n, { ...(adopted ? { adopted } : {}), ...link }) }
     }
     case 'signout': {
       const [, , , kind, id] = c.values
@@ -231,6 +234,7 @@ beforeEach(() => {
   untold = new Set()
   untoldExit = 1
   stopListAfter = null
+  linkAnswer = 'ok'
   extraProfiles = []
   aliases = undefined
   sent = []
@@ -266,6 +270,49 @@ describe('a launch on an account (3.1.7): the config\'s account decides', () => 
     const files = (ssh.calls.find((c) => c.script === 'files') as ExecCall).stdin.toString()
     expect(files).toContain('"theme": "dark"')
     expect(files).not.toContain('apiKeyHelper')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  // #862: the folder is given its second name by the refresh or the sign-in's make; where that did not give it one, the
+  // start goes on as before, on the folder's own name.
+  const PLAIN = '/home/dev/.aicc/accounts/profile-personal'
+  const ownName = () => logs.filter((l) => l.includes('the CLI is given its folder on machine 01234567 by the folder\'s own name'))
+  for (const [what, answer] of [['something else stands under the name', 'taken'], ['the link could not be made', 'failed'], ['the script says nothing of the link', null]] as const) {
+    it(`${what}: the CLI is given the folder by its own name, the start goes on, and the log says so once for that folder`, async () => {
+      linkAnswer = answer
+      for (const id of ['acct-plain-1', 'acct-plain-2']) {
+        const pty = start(id, { profileId: 'profile-personal' })
+        await until(() => launchOf() !== null)
+        expect(launchOf()?.env?.CLAUDE_CONFIG_DIR, id).toBe(PLAIN)
+        pty.kill()
+        forgetRemoteHelperTab(id)
+      }
+      expect(ssh.scripts().filter((s) => s === 'hold')).toHaveLength(2)
+      expect(ownName()).toHaveLength(1)
+      expect(ownName()[0]).toContain('profile-personal')
+    })
+  }
+
+  it('a sign-in tab on a folder that could not be given its second name signs in under the folder\'s own name', async () => {
+    linkAnswer = 'taken'
+    folders.delete('profile-personal')
+    const id = 'signin-plain'
+    const pty = start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.argv?.slice(4, 7)).toEqual(['/usr/local/bin/claude', 'auth', 'login'])
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe(PLAIN)
+    expect(ownName()).toHaveLength(1)
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('the folder that has its second name: the CLI is given it, and nothing is logged of it', async () => {
+    const id = 'acct-named'
+    const pty = start(id, { profileId: 'profile-personal' })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe(`${PLAIN}/.claude`)
+    expect(ownName()).toEqual([])
     pty.kill()
     forgetRemoteHelperTab(id)
   })
