@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+// UNKN43 (2.1.3-beta.43): how a tab and a config that name an assistant this version does not have are drawn: by their own saved name, with the
+// one sentence, with the neutral mark, never as Claude Code or Codex. The made-up id below is one no version has.
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import React from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+
+;(globalThis as any).window = (globalThis as any).window ?? {}
+;(globalThis as any).window.electronAPI = { ...((globalThis as any).window?.electronAPI ?? {}) }
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+let mounted: Array<{ root: Root; el: HTMLDivElement }> = []
+function render(node: React.ReactNode): { container: HTMLDivElement } {
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = createRoot(el)
+  act(() => root.render(node))
+  mounted.push({ root, el })
+  return { container: el }
+}
+function cleanup(): void {
+  for (const m of mounted) { act(() => m.root.unmount()); m.el.remove() }
+  mounted = []
+}
+const byTestId = (id: string): HTMLElement => document.querySelector(`[data-testid="${id}"]`) as HTMLElement
+
+vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
+
+const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
+const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
+const { configMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
+
+const SENTENCE = 'This version of the app does not have futureai. Update the app to use this session.'
+const session: any = {
+  id: 'abcdef0123456789abcdef81', label: 'Parts bin', customName: 'Gearbox', workingDirectory: 'C:/work', model: '', color: '#89B4FA',
+  status: 'idle', createdAt: 1, sessionType: 'local', provider: 'futureai', neverStarted: true,
+}
+const config: any = { id: 'c-f', label: 'Parts bin', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'futureai', pinned: false }
+const noop = () => {}
+
+afterEach(cleanup)
+
+describe('how an assistant this version does not have is drawn', () => {
+  it("a config row: its own name, the sentence, the neutral mark, no Claude mark", () => {
+    const { container } = render(<ConfigRow config={config} onLaunch={noop} onContextMenu={noop} />)
+    expect(container.textContent).toContain('Parts bin')
+    expect(container.querySelector('[data-testid="type-badge-claude"]')).toBeNull()
+    expect(container.querySelector('[data-testid="type-badge-codex"]')).toBeNull()
+    expect(container.querySelector('[data-testid="config-row-provider-off"]')?.getAttribute('title')).toBe(SENTENCE)
+  })
+
+  it("a tab's card: its own name, the sentence on it, no Claude mark, no working or needs-you", () => {
+    const { container } = render(
+      <SessionRow session={session} isActive={false} needsAttention={false} isRenaming={false} renameValue="" renameRef={{ current: null }}
+        onRenameChange={noop} onRenameFinish={noop} onRenameCancel={noop} onClick={noop} onContextMenu={noop} />,
+    )
+    const card = container.querySelector('.session-card') as HTMLElement
+    expect(card.textContent).toContain('Gearbox')
+    expect(card.getAttribute('title')).toBe(SENTENCE)
+    expect(card.getAttribute('data-kind')).toBe('futureai')
+    expect(card.getAttribute('data-state')).not.toBe('working')
+    expect(card.querySelector('[data-testid="context-meter-row"]')).toBeNull()
+  })
+
+  it('the tab itself says it, by its own name', async () => {
+    const PANE = '../../../src/renderer/components/UnavailableAssistantPane'
+    const { default: UnavailableAssistantPane } = await import(/* @vite-ignore */ PANE)
+    render(<UnavailableAssistantPane session={session} />)
+    expect(byTestId('unavailable-assistant-pane').textContent).toContain('Gearbox')
+    expect(byTestId('unavailable-assistant-pane').textContent).toContain(SENTENCE)
+  })
+
+  it("its config's menu renames it in place; no editor opens for it", () => {
+    const onEdit = vi.fn()
+    const items = configMenu({
+      running: false, renameOnly: true, pinned: false, groups: [], sections: [], startWhy: 'Not available', startHover: SENTENCE, naming: null,
+      onStart: noop, onOpen: noop, onStartAnother: noop, onSelect: noop, onPin: noop, onEdit, onRename: noop, onNameRename: noop, onDuplicate: noop, onDelete: noop,
+      onMoveToGroup: noop, onNameGroup: noop, onCreateGroup: noop, onMoveToSection: noop, onNameSection: noop, onCreateSection: noop, onStopNaming: noop,
+    } as never) as Array<{ id?: string }>
+    const ids = items.map((i) => i.id)
+    expect(ids).toContain('rename')
+    expect(ids).not.toContain('edit')
+    expect(ids).toContain('delete')
+  })
+})
