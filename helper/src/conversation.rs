@@ -28,7 +28,6 @@
 // The one call that reads a file's id on Windows.
 #![allow(unsafe_code)]
 
-use crate::codex_status::conversation_id;
 use crate::frame;
 use crate::json::{self, Value};
 use crate::request::{keys_fit, request_id, Refusal, CODE_BAD_FIELD};
@@ -62,6 +61,12 @@ pub const MAX_FIRST_LINE: usize = 256 * 1024;
 const MAX_PATH: usize = 4096;
 /// The largest whole number a message holds.
 const MAX_NUMBER: u64 = 9_007_199_254_740_991;
+
+/// A conversation's id: a UUID, 8-4-4-4-12 hex digits.
+pub fn conversation_id(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('-').collect();
+    parts.len() == 5 && parts.iter().zip([8, 4, 4, 4, 12]).all(|(p, n)| p.len() == n && p.bytes().all(|b| b.is_ascii_hexdigit()))
+}
 
 /// `term.launch`'s `conversation`.
 #[derive(Debug, Clone, PartialEq, Eq)]

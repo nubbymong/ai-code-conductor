@@ -74,6 +74,7 @@
 //! While a turn runs, and once after it, the holder reads the same file
 //! itself (`Watch`).
 
+pub use crate::conversation::conversation_id;
 use crate::json::{self, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -811,13 +812,6 @@ fn open_session_windows(named: &Named) -> Option<(std::fs::File, u64)> {
     let file = std::fs::OpenOptions::new().read(true).custom_flags(OPEN_REPARSE_POINT).open(&path).ok()?;
     let md = file.metadata().ok()?;
     (md.is_file() && !linked(&md) && md.len() <= MAX_FILE_BYTES).then(|| (file, md.len()))
-}
-
-/// A UUID as Codex names a conversation: 8-4-4-4-12 hex digits.
-pub fn conversation_id(s: &str) -> bool {
-    let parts: Vec<&str> = s.split('-').collect();
-    parts.len() == 5
-        && parts.iter().zip([8, 4, 4, 4, 12]).all(|(p, n)| p.len() == n && p.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// An absolute path of plain parts (no empty part, no `.` or `..`), not `/`.

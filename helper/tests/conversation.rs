@@ -286,7 +286,7 @@ fn launch_message(app: &mut App, cwd: &Folder, word: Option<Value>) -> Value {
     msg("term.launch", id, fields)
 }
 
-/// Claude Code's word: two fields, and the folder beside.
+/// A word with two members, and the folder beside.
 fn word_beside() -> Value {
     Value::obj(vec![("named", Value::strs(&["transcript_path", "agent_transcript_path"])), ("beside", Value::Bool(true))])
 }
@@ -296,8 +296,8 @@ fn word_named() -> Value {
     Value::obj(vec![("named", Value::strs(&["transcript_path", "agent_transcript_path"]))])
 }
 
-/// Codex's word: one field, and the files of the folder whose first line
-/// names the conversation.
+/// A word with one member, and the files of the folder whose first line names
+/// the conversation.
 fn word_first_line() -> Value {
     let first = Value::obj(vec![("type", Value::str("session_meta")), ("id", Value::str("payload.session_id"))]);
     Value::obj(vec![("named", Value::strs(&["transcript_path"])), ("firstLine", first)])
