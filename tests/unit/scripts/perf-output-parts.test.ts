@@ -22,6 +22,10 @@ type Figures = {
   partsAPiece: number
   piecesInMoreThanOne: number
   gaps: { under1: number; under4: number; under17: number; over17: number }
+  outputsAPiece: number
+  piecesInMoreThanOneOutput: number
+  outputsASecond: number
+  outputGaps: { under1: number; under4: number; under17: number; over17: number }
   echoFlowMid: number | null
   echoFlowing: number
   echoQuiet: number
@@ -30,7 +34,8 @@ type Figures = {
 
 const MS = 1_000_000n
 const t = (msAt: number): bigint => BigInt(Math.round(msAt * 1000)) * 1000n
-const p = (msAt: number, text: string) => ({ t: t(msAt), bytes: text.length, text })
+/** A part; `read`: which read of the holder's link brought it (the app hands the parts of one read on as one output). */
+const p = (msAt: number, text: string, read?: number) => ({ t: t(msAt), bytes: text.length, text, ...(read === undefined ? {} : { read }) })
 
 describe('output-parts: a piece and its parts', () => {
   // The flow runs from 0 to 4000 ms; its first and last second are left out.
@@ -48,16 +53,18 @@ describe('output-parts: a piece and its parts', () => {
   }
   const got = {
     parts: [
-      p(400, 'the screen before the flow'),
-      p(501, 'left out: the first second'),
-      p(1501, '\x1b[?25ltext\x1b[?25h'),
-      p(1501.02, '\n'),
-      p(2001, '\x1b[?25lspinner\x1b[?25h'),
+      p(400, 'the screen before the flow', 1),
+      p(501, 'left out: the first second', 2),
+      // The line and its line feed came in one read of the link: one output.
+      p(1501, '\x1b[?25ltext\x1b[?25h', 3),
+      p(1501.02, '\n', 3),
+      p(2001, '\x1b[?25lspinner\x1b[?25h', 4),
       // An echo on its own belongs to no piece; one drawn with other output does.
-      p(2016, '\x1b[?25l\x1b[H<k0001>\x1b[K\x1b[30;1H\x1b[?25h'),
-      p(2501, '\x1b[?25ltext <k0001>\x1b[?25h'),
-      p(2516, '\n'),
-      p(3600, 'left out: the last second'),
+      p(2016, '\x1b[?25l\x1b[H<k0001>\x1b[K\x1b[30;1H\x1b[?25h', 5),
+      // Here the line feed came in a read of its own: two outputs.
+      p(2501, '\x1b[?25ltext <k0001>\x1b[?25h', 6),
+      p(2516, '\n', 7),
+      p(3600, 'left out: the last second', 8),
     ],
     keys: [
       { n: 1, t: t(2000.5) },
@@ -76,6 +83,20 @@ describe('output-parts: a piece and its parts', () => {
 
   it('counts how far apart the parts of one piece are', () => {
     expect(f.gaps).toEqual({ under1: 1, under4: 0, under17: 1, over17: 0 })
+  })
+
+  it('counts the outputs the app would hand on: the parts that one read of the link brought are one', () => {
+    expect(f.outputsAPiece).toBeCloseTo(4 / 3)
+    expect(f.piecesInMoreThanOneOutput).toBeCloseTo(1 / 3)
+    // Four outputs in the two seconds counted.
+    expect(f.outputsASecond).toBeCloseTo(2)
+    expect(f.outputGaps).toEqual({ under1: 0, under4: 0, under17: 1, over17: 0 })
+  })
+
+  it('takes a part that names no read (the node-pty way: each call is one) as an output of its own', () => {
+    const own = parts.figures(log, { ...got, parts: got.parts.map(({ read: _read, ...x }) => x) })
+    expect(own.outputsAPiece).toBeCloseTo(own.partsAPiece)
+    expect(own.outputGaps).toEqual(own.gaps)
   })
 
   it('times a key to the first part that shows its echo, flowing and quiet apart; a key never echoed is not counted', () => {
