@@ -101,6 +101,7 @@
   --text-on-chrome: #e6ebf2;
 
   --terminal-foreground: #eef2f7;
+  --terminal-selection: #386ca9;
 
   --accent: #3fbecb;
   /* Brand accent (Beta pill, prerelease chip, drop targets). Blue since the AI
@@ -278,6 +279,7 @@
   --text-on-chrome: #11161f;
 
   --terminal-foreground: #11161f;
+  --terminal-selection: #4f88c5;
 
   --accent: #15808d;
   /* Brand accent, darkened for contrast as text/border on the light substrate.
