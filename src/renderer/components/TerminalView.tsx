@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import '@xterm/xterm/css/xterm.css'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -20,6 +20,7 @@ import { onFontsReady, terminalFontReady, terminalFontSpecs, waitForTerminalFont
 import { FONT_APPLY_SETTLE_MS, setTerminalFontOptions, terminalFontKey, terminalLiveFontOptions } from './terminal/liveTerminalFont'
 import { atlasCoordinator } from './terminal/atlasCoordinator'
 import { createHiddenOutputQueue, type HiddenOutputQueue } from './terminal/hiddenOutputQueue'
+import { forgetTerminalOnScreen, sayTerminalOnScreen, wakeTerminalOutput } from './terminal/offScreenTerminals'
 import { consoleRepaintApplies, createConsoleRepaintAligner, type ConsoleRepaintAligner } from './terminal/consoleRepaint'
 import { keepLineSelection } from './terminal/lineSelectionKeep'
 import { keepLinesAtWidth } from './terminal/lineStorage'
@@ -399,6 +400,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   useEffect(() => {
     if (isActive || isActiveSession) hiddenOutputRef.current?.flush()
   }, [isActive, isActiveSession])
+
+  // 2.1.3-beta.43: main is told whether this terminal is on screen, by the rule its queue writes by, so it may join the
+  // output of one nobody sees. Before the frame, so what main held is on its way when the tab is drawn.
+  useLayoutEffect(() => { sayTerminalOnScreen(sessionId, isActive || isActiveSession) }, [sessionId, isActive, isActiveSession])
+  useLayoutEffect(() => () => forgetTerminalOnScreen(sessionId), [sessionId])
 
   // Rebuild the glyph atlas when this terminal becomes the active tab.
   //
@@ -2231,6 +2237,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           else parsed()
         },
         isVisible: () => isActiveRef.current || useSessionStore.getState().activeSessionId === sessionId,
+        wake: () => wakeTerminalOutput(sessionId),
       })
       hiddenOutputRef.current = hiddenOutput
 

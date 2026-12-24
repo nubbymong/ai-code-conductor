@@ -75,6 +75,9 @@ export interface HiddenOutputQueueOptions {
   /** An empty write whose callback is xterm's word that it has parsed all it
    *  was given before; none: `write('', parsed)`. */
   mark?: (parsed: () => void) => void
+  /** 2.1.3-beta.43: asks main for what it holds of a terminal nobody sees (offScreenTerminals); true when that is not
+   *  here yet. */
+  wake?: () => boolean
 }
 
 export interface HiddenOutputQueue {
@@ -300,11 +303,13 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       if (disposed) return { behind: false }
       // L5r: a quiet read writes nothing and opens no live window.
       if (quietReads > 0) return { behind: behind() || holding }
+      // 2.1.3-beta.43: main may hold up to a quarter second of a terminal nobody sees.
+      const onItsWay = !opts.isVisible() && opts.wake?.() === true
       // A steady clock: a wall clock set back or forward (time sync, a manual
       // change) must not stretch or cut the live window.
       liveUntil = performance.now() + SCREEN_READ_LIVE_MS
       flush()
-      return { behind: behind() || holding }
+      return { behind: onItsWay || behind() || holding }
     },
     dispose() {
       if (timer !== null) { clearTimeout(timer); timer = null }
