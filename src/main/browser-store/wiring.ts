@@ -24,13 +24,18 @@ export const SETTLE_MS = 15_000
 /** When it starts in a run whose window said no word (no splash). */
 export const SILENT_MS = 90_000
 const sessionOf = (store: string) => (store === '' ? session.defaultSession : keptSession(`persist:${store}`))
+/** Each hidden page's view, from its making to its close. A variable is not enough: the build drops one that only
+ *  `webContents` is read from, and a view nothing holds goes, with its page, when memory is cleaned up. */
+const held = new Set<WebContentsView>()
 
 async function open(store: string): Promise<StorePage> {
   const view = new WebContentsView({
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, ...(store === '' ? {} : keptPartition(`persist:${store}`)) },
   })
+  held.add(view)
   const contents = view.webContents
   const close = (): void => {
+    held.delete(view)
     try { contents.debugger.detach() } catch { /* never attached */ }
     try { contents.close() } catch { /* gone already */ }
   }
