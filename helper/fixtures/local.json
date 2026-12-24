@@ -5018,5 +5018,33 @@
         "report": "{\"t\":\"limits.report\",\"re\":2,\"now\":1766368800000,\"copy\":null,\"account\":null}"
       }
     ]
+  },
+  "hook_listen": {
+    "_doc": "The tool events port (capability hook-http, from helper 0.6.0; ADR-061; protocol section 15, \"The tool events port\"). `requests` are hook.listen frames a holder started with `hold --hook-port` takes or refuses, before its launch; `reply` is a made-up hook.listening. The token and the port are made up. Read by helper/tests/hook_http.rs and tests/unit/scripts/helper-fixtures.test.ts.",
+    "cap": "hook-http",
+    "listen": "hook.listen",
+    "listening": "hook.listening",
+    "first_version": "0.6.0",
+    "path": "/event",
+    "header": "X-CCC-Hook-Token",
+    "kinds": ["PreToolUse", "PostToolUse"],
+    "requests": {
+      "valid": [
+        { "name": "the request", "json": "{\"t\":\"hook.listen\",\"id\":8}" }
+      ],
+      "invalid": [
+        { "name": "an unknown member", "code": "bad-field", "re": 2, "json": "{\"t\":\"hook.listen\",\"id\":2,\"port\":49152}" },
+        { "name": "the id given twice", "code": "bad-field", "re": 4, "json": "{\"t\":\"hook.listen\",\"id\":4,\"id\":4}" },
+        { "name": "no id", "code": "bad-field", "re": null, "json": "{\"t\":\"hook.listen\"}" },
+        { "name": "an odd id", "code": "bad-field", "re": null, "json": "{\"t\":\"hook.listen\",\"id\":5}" },
+        { "name": "an id that is text", "code": "bad-field", "re": null, "json": "{\"t\":\"hook.listen\",\"id\":\"6\"}" }
+      ]
+    },
+    "reply": {
+      "re": 8,
+      "port": 49152,
+      "token": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "json": "{\"t\":\"hook.listening\",\"re\":8,\"port\":49152,\"token\":\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\"}"
+    }
   }
 }

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
-import { posix, resolve } from 'path'
+import { spawnSync } from 'child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { dirname, join, posix, resolve } from 'path'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
@@ -378,14 +380,89 @@ describe('ci.yml: the static Linux helper, on the Linux leg only', () => {
     expect(text).not.toMatch(/secrets\.|github\.token|GITHUB_TOKEN/)
   })
 
-  // The Pi's setup note 8 (no TCP listener): the helper's own source has no
-  // networking at all, checked on every Helper run; the arm64 job builds the same source.
+  // The Pi's setup note 8 (no TCP listener), as ADR-061 leaves it: the helper's
+  // source has no networking but one file, the loopback listener for a
+  // session's tool events (src/hook_http.rs, and its test), checked on every
+  // Helper run; the arm64 job builds the same source.
   it('the helper source is checked for networking types on every leg, once Cargo.lock is committed', () => {
     const check = named('No networking in the helper source')
     expect(check['working-directory']).toBe('helper')
     expect(check.run).toContain("grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests")
     expect(check.run).toMatch(/exit 1/)
     for (const os of OSES) expect(runs(check.name!, 'true', os), os).toBe(true)
+  })
+})
+
+/**
+ * The No networking step's own script, run as the runner runs a `shell: bash`
+ * step, over a copy of the helper's Rust files with lines planted in it.
+ */
+describe('ci.yml: the No networking step, run on the helper source with lines planted in it', () => {
+  /** Git for Windows' bash on Windows (the one `shell: bash` means there), never the Windows Subsystem for Linux one on PATH. */
+  const bash = (): string | null => {
+    if (process.platform !== 'win32') return '/bin/bash'
+    const roots = [process.env.ProgramFiles, process.env.ProgramW6432, 'C:\\Program Files'].filter((r): r is string => !!r)
+    return roots.map((r) => join(r, 'Git', 'bin', 'bash.exe')).find((p) => existsSync(p)) ?? null
+  }
+  const rust = (dir: string): string[] => readdirSync(resolve(ROOT, dir)).filter((n) => n.endsWith('.rs')).map((n) => `${dir}/${n}`)
+  const tree = new Map<string, string>([...rust('helper/src'), ...rust('helper/tests')].map((p) => [p.slice('helper/'.length), read(p)]))
+  /** A listener as the step allows one, standing in for the file where the tree has none yet. */
+  const ALLOWED = 'use std::net::{Ipv4Addr, TcpListener, TcpStream};\nfn open() { let _ = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)); }\n// Host: 127.0.0.1 and this port\n'
+  const listener = tree.get('src/hook_http.rs') ?? ALLOWED
+  const run = (change: Record<string, string>): { status: number | null; said: string } => {
+    const dir = mkdtempSync(join(tmpdir(), 'aicc-no-net-'))
+    try {
+      for (const [p, text] of new Map([...tree, ['src/hook_http.rs', listener], ...Object.entries(change)])) {
+        mkdirSync(dirname(join(dir, p)), { recursive: true })
+        writeFileSync(join(dir, p), text)
+      }
+      const r = spawnSync(bash()!, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', named('No networking in the helper source').run!], { cwd: dir, encoding: 'utf8', timeout: 30_000, windowsHide: true, input: '' })
+      return { status: r.status, said: `${r.stdout}${r.stderr}` }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const skip = bash() === null && process.env.CI !== 'true'
+
+  it.skipIf(skip)('passes the tree as it is, with a listener on 127.0.0.1 in src/hook_http.rs and a caller of it in tests/hook_http.rs', () => {
+    const r = run({ 'tests/hook_http.rs': tree.get('tests/hook_http.rs') ?? 'use std::net::TcpStream;\nfn ask() { let _ = TcpStream::connect(("127.0.0.1", 1)); }\n' })
+    expect(r.status, r.said).toBe(0)
+  })
+
+  it.skipIf(skip)('goes red for a line planted in any other file, the listener\'s name in a folder of its own included', () => {
+    expect(run({}).status, 'the tree as it is, before any line is planted').toBe(0)
+    for (const [path, line] of [
+      ['src/serve.rs', 'use std::net::TcpStream;'],
+      ['src/lib.rs', 'fn f() { let _ = std::net::TcpListener::bind("127.0.0.1:0"); }'],
+      ['tests/hooks.rs', 'use std::net::UdpSocket;'],
+      ['src/more/hook_http.rs', 'use std::net::TcpStream;'],
+    ]) {
+      const r = run({ [path]: `${tree.get(path) ?? ''}\n${line}\n` })
+      expect(r.status, `${path}: ${line}\n${r.said}`).toBe(1)
+    }
+  })
+
+  it.skipIf(skip)('goes red when src/hook_http.rs names another address, looks a name up, connects or uses UDP', () => {
+    expect(run({}).status, 'the tree as it is, before any line is planted').toBe(0)
+    for (const line of [
+      'fn f() { let _ = TcpListener::bind("0.0.0.0:0"); }',
+      'fn f() { let _ = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)); }',
+      'fn f() { let _ = TcpListener::bind((Ipv4Addr::LOCALHOST, 8080)); }',
+      'fn f() { let _ = TcpListener::bind(("::", 0)); }',
+      'fn f() { let _ = Ipv4Addr::new(10, 0, 0, 1); }',
+      'fn f() { let _ = SocketAddr::from(([0, 0, 0, 0], 0)); }',
+      'use std::net::Ipv6Addr;',
+      'const PEER: &str = "192.168.1.20:80";',
+      'const PEER: &str = "localhost:80";',
+      'use std::net::ToSocketAddrs;',
+      'fn f() { let _ = "h:80".to_socket_addrs(); }',
+      'fn f() { let _ = TcpStream::connect(addr()); }',
+      'fn f() { let _ = TcpStream::connect_timeout(&addr(), WAIT); }',
+      'use std::net::UdpSocket;',
+    ]) {
+      const r = run({ 'src/hook_http.rs': `${listener}\n${line}\n` })
+      expect(r.status, `${line}\n${r.said}`).toBe(1)
+    }
   })
 })
 
