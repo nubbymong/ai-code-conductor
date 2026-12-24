@@ -68,10 +68,11 @@ export interface RewriteDeps {
 
 /** How long one call to the engine may take before its store is left for the next start. */
 const CALL_MS = 15_000
+const NO_ANSWER = new Error('no answer')
 
 function within<T>(call: Promise<T>): Promise<T> {
   return new Promise((done, failed) => {
-    const timer = setTimeout(() => failed(new Error('no answer')), CALL_MS)
+    const timer = setTimeout(() => failed(NO_ANSWER), CALL_MS)
     timer.unref?.()
     call.then(
       (v) => { clearTimeout(timer); done(v) },
@@ -124,7 +125,9 @@ async function saveAgain(deps: RewriteDeps, store: string): Promise<boolean> {
       if (halt()) return false
       try {
         if (!(await within(open.write(asSet(value))))) failed++
-      } catch {
+      } catch (err) {
+        // A write not answered in time ends this store's save: each one after it could wait as long.
+        if (err === NO_ANSWER) return false
         failed++
       }
     }
