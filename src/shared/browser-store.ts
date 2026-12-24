@@ -11,9 +11,10 @@ export const OTHER_KEY_STORE = 'This page was saved with another key store of th
 export const START_AGAIN_EMPTIES = 'Start again empties it, and you sign in again.'
 
 /**
- * How the door stands for a page: open; refused, for the run; waiting, the
- * question still standing; or other-kind, its store last used under another
- * kind of key store (Linux).
+ * How the door stands for a page: open; refused, for the run (on Linux also a
+ * store of a key store that gave this run no key); waiting, the question still
+ * standing; or other-kind, its store last used under another kind of key store
+ * than this run's (Linux).
  */
 export type KeyStoreState = 'open' | 'refused' | 'waiting' | 'other-kind'
 

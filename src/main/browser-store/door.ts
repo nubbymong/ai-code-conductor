@@ -14,11 +14,14 @@
  * The answer is the engine's own: safeStorage.encryptStringAsync shares the one
  * encryptor the stores are read with, made once in a run. On Linux the engine
  * also holds a key of its own for a computer with no key store (tag v10), in
- * every run. A store used under a key store of one kind is not opened under
- * another, or under none, so the kind of each store (a word, no key) is kept in
- * a file of the app's own, by the store's folder name. A store with no record,
- * or whose folder is gone, takes the kind in use when it is opened; a store
- * that is removed loses its record.
+ * every run, so a key store that does not answer is not a refusal there. A
+ * store used under a key store of one kind is not opened under another, or
+ * under none, so the kind of each store (a word, no key) is kept in a file of
+ * the app's own, by the store's folder name. In a run with no key store's key
+ * such a store stands as refused: its sign-in is kept for a run that has one.
+ * Under a key of another kind it stands as other-kind, which offers to empty
+ * it. A store with no record, or whose folder is gone, takes the kind in use
+ * when it is opened; a store that is removed loses its record.
  *
  * Only in the packaged app: the development program does not encrypt its
  * stores. No default export.
@@ -61,13 +64,20 @@ const recordFile = (): string => join(app.getPath('sessionData'), 'browser-store
 /** Whether this run has its key, or needs none. */
 const answered = (): boolean => opened || !enforced()
 
-/** Whether the store was last used under a kind of key store this run does not have. */
-const otherKind = (name: string): boolean => Object.hasOwn(kinds, name) && kinds[name] !== kind
+/**
+ * Why the record keeps a store closed in this run, or null when it does not:
+ * this run has no key of a key store at all (refused), or one of another kind
+ * than the store was last used under (other-kind).
+ */
+function keptBack(name: string): 'refused' | 'other-kind' | null {
+  if (!Object.hasOwn(kinds, name) || kinds[name] === kind) return null
+  return kind === null ? 'refused' : 'other-kind'
+}
 
 /** Whether the store of `partition` may be opened now. Asks nothing. */
 export function keyDoorOpen(partition: string): boolean {
   const name = folderOf(partition)
-  return answered() && !removing.has(name) && !otherKind(name)
+  return answered() && !removing.has(name) && !keptBack(name)
 }
 
 /**
@@ -85,9 +95,10 @@ export async function openKeyStore(partition?: string): Promise<KeyStoreState> {
     if (stands !== 'open') return stands
   }
   if (!name) return 'open'
-  if (otherKind(name)) {
+  const back = keptBack(name)
+  if (back) {
     // A store whose folder is gone is a new one.
-    if (!(await gone(folder(name)))) return 'other-kind'
+    if (!(await gone(folder(name)))) return back
     delete kinds[name]
   }
   try {
@@ -175,8 +186,11 @@ async function ask(): Promise<KeyStoreState> {
     } catch (err) {
       return closed((err as NodeJS.ErrnoException)?.code ?? 'no code', 'waiting')
     }
-    const others = Object.keys(kinds).filter(otherKind).length
-    if (others > 0) logInfo(`[account-web] browser sign-ins: saved with another key store of this computer; stores left closed: ${others}`)
+    const left = Object.keys(kinds).filter(keptBack).length
+    if (left > 0) {
+      const why = kind === null ? "no key from this computer's key store (none given)" : 'saved with another key store of this computer'
+      logInfo(`[account-web] browser sign-ins: ${why}; stores left closed: ${left}`)
+    }
   }
   opened = true
   return 'open'
@@ -197,7 +211,7 @@ function closed(code: string, stands: KeyStoreState): KeyStoreState {
 export function keptPartition(partition: string): { partition: string } {
   const name = folderOf(partition)
   if (removing.has(name)) throw new Error('that sign-in is being removed')
-  if (!keyDoorOpen(partition)) throw new Error(closedSentence(otherKind(name) ? 'other-kind' : 'waiting'))
+  if (!keyDoorOpen(partition)) throw new Error(closedSentence(keptBack(name) ?? 'waiting'))
   // Opened here without a page having asked: it takes the kind in use now.
   note(name).catch(() => {})
   return { partition }
