@@ -1,0 +1,642 @@
+/**
+ * The update with sessions running (2.1.3-beta.43, #871). ci.yml's
+ * update-keeps-sessions job installs a PUBLISHED version (update_from) on a
+ * GitHub-hosted runner; this spec seeds it, has it start sessions of the real
+ * Codex and Claude Code (model stand-ins on loopback, made-up keys), and lets
+ * it update itself the way it does for a user: it asks GitHub, downloads the
+ * newest release and starts Setup, whose buttons helpers/press-setup.ps1
+ * presses. The sessions are then read in the new version: the same processes,
+ * nothing started twice, the last answer on screen, a message sent from the app
+ * arriving once, a question raising and clearing Needs you.
+ *
+ * The app under test is the installed one, in the runner's own profile and
+ * folders (Setup and the app it starts get no environment of ours), so this
+ * refuses every machine but a GitHub-hosted runner. It is not a Playwright
+ * launch: the app is started as a user starts it and driven through its main
+ * process's inspector (helpers/running-app.ts).
+ *
+ * Every reading is written before the verdict; each fault is one named line,
+ * and one fault does not stop the next reading.
+ */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { test, expect } from '@playwright/test'
+import { seedCleanConfig } from './helpers/electron-app'
+import { CODEX_ACCOUNT, realmDirOf, seedCodexAccount } from './helpers/codex-mode'
+import { nextFirstScreen, FIRST_SCREENS, type FirstScreenAnswer } from './helpers/codex-first-screens'
+import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept-sessions'
+import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
+import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
+
+const { compareTags } = require('../../scripts/ci/update-target.cjs') as { compareTags: (a: string, b: string) => number }
+const { hostedRunnerRefusal } = require('../../scripts/perf/lib/guard.cjs') as { hostedRunnerRefusal: (o: { platform: string; env: NodeJS.ProcessEnv }) => string | null }
+const REFUSED = hostedRunnerRefusal({ platform: process.platform, env: process.env })
+
+const FROM = process.env.UKS_FROM ?? ''
+const EXPECT = process.env.UKS_EXPECT ?? ''
+const OLD_EXE = process.env.UKS_OLD_EXE ?? ''
+const LEG = process.env.UKS_LEG ?? ''
+const CODEX_DIR = process.env.UKS_CODEX_DIR ?? ''
+const CLAUDE_DIR = process.env.UKS_CLAUDE_DIR ?? ''
+const OUT = process.env.UKS_OUT ?? path.resolve(__dirname, '../../test-results/update-keeps-sessions')
+
+const CODEX_KEY = 'sk-uks-made-up-not-a-key-0000000000000000000000000000'
+const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
+/** The command button the seed saves: its prompt is the message sent after the update (R4). */
+const CAST = { id: 'uks-cast', label: 'Cast' }
+const TURN_MS = 90_000
+
+const SCRIPT: Record<string, ScriptedStep> = {
+  'say-before-1': { reply: 'uks first answer' },
+  'say-after-1': { reply: 'uks later answer' },
+  // A command Codex asks about first: the question that raises Needs you.
+  'approve-cmd-1': { tool: 'exec_command', args: { cmd: 'node -e "require(\'fs\').writeFileSync(\'uks-asked.txt\',\'x\')"', sandbox_permissions: 'require_escalated', justification: 'uks probe' }, reply: 'uks approved done' },
+}
+
+interface Tab {
+  id: string
+  label: string
+  assistant: 'codex' | 'claude'
+  /** The run whose answer the old app's turn puts on the screen. */
+  first: { prompt: string; answer: string }
+}
+
+const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: 'codex', first: { prompt: 'p11 probe say-before-1', answer: 'uks first answer' } }
+const TABS: readonly Tab[] = [CODEX_REST]
+
+const readings: Record<string, unknown> = { leg: LEG, from: FROM, expect: EXPECT }
+const faults: string[] = []
+const startedAt = Date.now()
+const at = () => Math.round((Date.now() - startedAt) / 1000)
+
+function save(): void {
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify({ ...readings, faults }, null, 2))
+}
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[uks ${at()}s] ${key} ${JSON.stringify(value)?.slice(0, 1500)}`)
+  save()
+}
+function fault(text: string): void {
+  faults.push(text)
+  console.log(`[uks ${at()}s] FAULT ${text}`)
+  save()
+}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+async function until<T>(what: string, ms: number, get: () => T | null | undefined | false | Promise<T | null | undefined | false>, every = 500): Promise<T> {
+  const end = Date.now() + ms
+  let last = ''
+  for (;;) {
+    try {
+      const v = await get()
+      if (v) return v
+    } catch (e) { last = (e as Error).message.slice(0, 300) }
+    if (Date.now() > end) throw new Error(`waited ${Math.round(ms / 1000)} s for ${what}${last ? ` (last: ${last})` : ''}`)
+    await sleep(every)
+  }
+}
+
+/* ---------- the machine ---------- */
+
+const localAppData = () => process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')
+/** An installed build keeps the session helper's folders here, whatever its data folder is. */
+const helperRoot = () => path.join(localAppData(), 'AI Code Conductor', 'helper')
+const storeRecords = () => jsonIn(path.join(helperRoot(), 'store'))
+const keptRecords = () => jsonIn(path.join(helperRoot(), 'kept'))
+/** A record without the token its holder asks for: these files are uploaded. */
+const withoutSecrets = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !/nonce|token|secret/i.test(k)))
+
+function reg(name: string, value: string): void {
+  const r = spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe'), ['add', 'HKCU\\Software\\AI Code Conductor', '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], { windowsHide: true, timeout: 30_000, encoding: 'utf8' })
+  if (r.status !== 0) throw new Error(`reg add ${name} failed: ${r.stderr}`)
+}
+
+/** The environment the old app is started with, and so every session it holds. */
+function appEnv(claudePort: number | null): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v === undefined || /^(path|gh_token|github_token|ccc_e2e_data_dir|claude_config_dir)$/i.test(k) || /^(ANTHROPIC_|OPENAI_|CODEX_|UKS_)/i.test(k)) continue
+    env[k] = v
+  }
+  const rest = (process.env.PATH ?? '').split(';').filter((p) => p && !fs.existsSync(path.join(p, 'codex.cmd')) && !fs.existsSync(path.join(p, 'codex.exe')))
+  env.Path = [CODEX_DIR, CLAUDE_DIR, ...rest].join(';')
+  Object.assign(env, DEAD_PROXY, { DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+  if (claudePort) Object.assign(env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${claudePort}`, ANTHROPIC_API_KEY: 'sk-ant-uks-made-up-not-a-key-000000000000000000000000' })
+  return env
+}
+
+/** The made-up key's sign-in, run once on the account's folder outside the app. */
+function codexSignIn(root: string, realm: string): void {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(OPENAI_|CODEX_)/i.test(k)) env[k] = v
+  Object.assign(env, { CODEX_HOME: realm, ...DEAD_PROXY })
+  const shim = path.join(CODEX_DIR, 'codex.cmd')
+  const args = ['login', '--with-api-key']
+  const run = fs.existsSync(shim)
+    ? spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/s', '/c', `""${shim}" ${args.join(' ')}"`], { env, cwd: root, input: `${CODEX_KEY}\n`, encoding: 'utf8', timeout: 90_000, windowsHide: true, windowsVerbatimArguments: true })
+    : spawnSync(path.join(CODEX_DIR, 'codex.exe'), args, { env, cwd: root, input: `${CODEX_KEY}\n`, encoding: 'utf8', timeout: 90_000, windowsHide: true })
+  if (run.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${run.status}): ${run.stderr}`)
+}
+
+/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its Resume prompt offers. */
+function seed(root: string, codexPort: number): { project: string } {
+  fs.mkdirSync(root, { recursive: true })
+  seedCleanConfig(root)
+  const config = path.join(root, 'resources', 'CONFIG')
+  const metaFile = path.join(config, 'app-meta.json')
+  fs.writeFileSync(metaFile, JSON.stringify({ ...readJson(metaFile), setupVersion: FROM, lastSeenVersion: FROM, onboardingAppVersion: FROM }, null, 2))
+  const settingsFile = path.join(config, 'settings.json')
+  const { agentSessionsThroughHelper: _route, agentHelperDefaultOnMigrated: _moved, ...settings } = readJson(settingsFile) ?? {}
+  fs.writeFileSync(settingsFile, JSON.stringify(settings, null, 2))
+  seedCodexAccount(root, { fake: false, domTerminal: true, method: 'apiKey' })
+  const project = path.join(root, 'project')
+  fs.mkdirSync(project, { recursive: true })
+  const realm = realmDirOf(root)
+  fs.writeFileSync(path.join(realm, 'config.toml'), [
+    '# update-keeps-sessions (#871): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
+    'model_provider = "uks"',
+    'check_for_update_on_startup = false',
+    '',
+    '[model_providers.uks]',
+    'name = "update check model stand-in (loopback test harness)"',
+    `base_url = "http://127.0.0.1:${codexPort}/v1"`,
+    'wire_api = "responses"',
+    'request_max_retries = 0',
+    'stream_max_retries = 0',
+    '',
+    '[windows]',
+    'sandbox = "unelevated"',
+    '',
+    `[projects.'${project}']`,
+    'trust_level = "trusted"',
+    '',
+    '[analytics]',
+    'enabled = false',
+    '',
+  ].join('\n'))
+  codexSignIn(root, realm)
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST.id, label: CAST.label, kind: 'prompt', target: 'claude', prompt: 'p11 probe say-after-1', color: '#89B4FA', scope: 'global', order: 0 }], null, 2))
+  const sessions = TABS.map((t) => ({
+    id: t.id, label: t.label, workingDirectory: project, color: '#89b4fa', sessionType: 'local', provider: t.assistant,
+    ...(t.assistant === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
+  }))
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TABS[0].id, savedAt: Date.now() }, null, 2))
+  reg('DataDirectory', root)
+  reg('ResourcesDirectory', path.join(root, 'resources'))
+  return { project }
+}
+
+/* ---------- the window ---------- */
+
+type WindowRead = {
+  cards: Record<string, { state: string | null; attention: boolean; percent: string | null; pill: string | null; needGlow: boolean } | null>
+  screens: Record<string, string[]>
+  resumePrompt: boolean
+  cover: boolean
+  notice: string | null
+  strip: { model: string | null; effort: string | null; mode: string | null }
+  dialogs: string[]
+  buttons: string[]
+  terminals: number
+}
+
+const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: string[]) => {
+  const visible = (e: HTMLElement) => e.checkVisibility({ visibilityProperty: true })
+  const shown = (testId: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`)].find(visible)?.textContent ?? null
+  const dialogs = [...document.querySelectorAll('[role="dialog"]')].map((d) => (d.textContent ?? '').slice(0, 300))
+  return {
+    cards: Object.fromEntries(ids.map((id) => {
+      const c = document.querySelector(`[data-session-id="${id}"].session-card`)
+      return [id, c ? {
+        state: c.getAttribute('data-state'), attention: c.getAttribute('data-attention') === 'true',
+        percent: c.querySelector('[data-testid="card-percent"]')?.textContent ?? null,
+        pill: c.querySelector('[data-testid="card-state-pill"]')?.getAttribute('aria-label') ?? null,
+        needGlow: !!c.querySelector('[data-testid="card-need-glow"]'),
+      } : null]
+    })),
+    screens: Object.fromEntries(ids.map((id) => [id, [...document.querySelectorAll(`[data-terminal-session="${id}"] .xterm-rows > div`)]
+      .map((r) => (r.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+$/, ''))])),
+    resumePrompt: dialogs.some((d) => /Resume previous sessions/i.test(d)),
+    cover: !!document.querySelector('[data-testid="restoring-overlay"]'),
+    notice: document.querySelector('[data-testid="update-handover-notice"]')?.textContent ?? null,
+    strip: { model: shown('strip-model'), effort: shown('strip-effort'), mode: shown('strip-mode') },
+    dialogs,
+    buttons: [...document.querySelectorAll<HTMLElement>('button')].filter(visible).map((b) => (b.textContent ?? '').trim()).filter(Boolean).slice(0, 60),
+    terminals: ids.filter((id) => document.querySelector(`[data-terminal-session="${id}"]`)).length,
+  }
+}, TABS.map((t) => t.id))
+
+/** Click the first element shown that `selector` names (and, with `text`, that reads exactly that). */
+const click = (app: RunningApp, selector: string, text?: string): Promise<boolean> => app.page(([sel, words]: [string, string | null]) => {
+  const el = [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.checkVisibility({ visibilityProperty: true }) && (words === null || (e.textContent ?? '').trim() === words))
+  if (!el) return false
+  el.click()
+  return true
+}, [selector, text ?? null] as [string, string | null])
+
+const type = (app: RunningApp, id: string, data: string): Promise<boolean> => app.page(([sid, d]: [string, string]) => {
+  (window as unknown as { electronAPI: { pty: { write: (s: string, t: string) => void } } }).electronAPI.pty.write(sid, d)
+  return true
+}, [id, data] as [string, string])
+
+const screenText = (w: WindowRead, id: string) => (w.screens[id] ?? []).join('\n')
+const tail = (rows: string[]) => rows.filter((l) => l.trim() !== '').slice(-14)
+
+/** Bring a tab to the front from the sidebar's Running list. */
+async function show(app: RunningApp, id: string): Promise<void> {
+  await click(app, '[data-testid="panel-tab-running"]')
+  await until(`the card of ${id}`, 30_000, () => click(app, `[data-session-id="${id}"].session-card`))
+  await until(`the terminal of ${id}`, 30_000, async () => (await readWindow(app)).screens[id]?.some((l) => l.trim() !== ''))
+}
+
+/** Codex at rest: its composer row (the prompt sign, not a numbered choice) among the last rows, and no first screen at or below it. */
+function codexAtRest(rows: string[]): boolean {
+  const lines = rows.filter((l) => l.trim() !== '')
+  let composer = -1
+  for (let i = lines.length - 1; i >= 0 && composer < 0; i--) if (/^ ?\u203a(?: |$)/.test(lines[i]) && !/^ ?\u203a\s*\d+\./.test(lines[i])) composer = i
+  if (composer < 0 || composer < lines.length - 5) return false
+  return !lines.slice(composer).some((l) => /Hooks need review|trust the contents|Set up the Codex|Try new model|Update available/i.test(l))
+}
+
+/** Answer Codex's first screens as a user who trusts the app's hooks does, until its composer is ready. */
+async function codexReady(app: RunningApp, id: string, when = 'old'): Promise<void> {
+  const answered: FirstScreenAnswer[] = []
+  let hooks = ''
+  const seen: string[] = []
+  await until('Codex ready for a message', 150_000, async () => {
+    const rows = (await readWindow(app)).screens[id] ?? []
+    const text = rows.join('\n')
+    if (/Hooks need review/.test(text) && !codexAtRest(rows)) {
+      if (text === hooks) return false
+      hooks = text
+      await type(app, id, /^\s*\u203a\s*2\.\s*Trust all/m.test(text) ? '\r' : '\u001b[B')
+      seen.push('hooks')
+      await sleep(1_000)
+      return false
+    }
+    const next = nextFirstScreen(rows, answered)
+    if (next.act === 'answer') {
+      for (const key of FIRST_SCREENS[next.kind].keys) { await type(app, id, key); await sleep(300) }
+      await sleep(600)
+      await type(app, id, '\r')
+      answered.push({ kind: next.kind, screen: text })
+      seen.push(next.kind)
+      await sleep(1_500)
+      return false
+    }
+    if (!codexAtRest(rows)) return false
+    await sleep(1_500)
+    return codexAtRest((await readWindow(app)).screens[id] ?? [])
+  }).finally(() => record(`first-screens-${when}-${id}`, seen))
+}
+
+/** Type a message into a session's composer and send it, the text and the Enter apart. */
+async function submit(app: RunningApp, id: string, text: string): Promise<void> {
+  await type(app, id, text)
+  await sleep(800)
+  await type(app, id, '\r')
+}
+
+/* ---------- what the CLIs wrote ---------- */
+
+function rollouts(realm: string): string[] {
+  const out: string[] = []
+  const walk = (dir: string, depth: number): void => {
+    let entries: fs.Dirent[] = []
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      const full = path.join(dir, e.name)
+      if (e.isDirectory() && depth < 4) walk(full, depth + 1)
+      else if (e.isFile() && /^rollout-.*\.jsonl$/.test(e.name)) out.push(full)
+    }
+  }
+  walk(path.join(realm, 'sessions'), 0)
+  return out
+}
+
+/** Per rollout: the last turn's approval, sandbox, model and effort, and each user message's run name. */
+function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: string[] }> {
+  return rollouts(realm).map((file) => {
+    let mode: unknown = null
+    const runs: string[] = []
+    let text = ''
+    try { text = fs.readFileSync(file, 'utf8') } catch { /* being written */ }
+    for (const line of text.split('\n')) {
+      let row: { type?: string; payload?: Record<string, unknown> }
+      try { row = JSON.parse(line) } catch { continue }
+      const p = row.payload ?? {}
+      if (row.type === 'turn_context') mode = { approval: p.approval_policy, sandbox: (p.sandbox_policy as { type?: string; mode?: string } | undefined)?.type ?? (p.sandbox_policy as { mode?: string } | undefined)?.mode, model: p.model, effort: p.effort ?? p.reasoning_effort }
+      if (row.type === 'event_msg' && p.type === 'user_message') {
+        const run = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})/.exec(String(p.message ?? ''))?.[1]
+        if (run) runs.push(run)
+      }
+    }
+    return { file: path.basename(file), mode, runs }
+  })
+}
+
+/* ---------- the sessions ---------- */
+
+interface Held { tab: string; session: string; holder: { pid: number; started: string }; helper: unknown; tree: Array<{ pid: number; ppid: number; name: string; started: string; cmd: string }>; records: number }
+
+const short = (p: Proc) => ({ pid: p.pid, ppid: p.ppid, name: p.name, started: p.started, cmd: p.cmd.slice(0, 260) })
+
+/** Each tab's holder (by the tab id its record carries) and what runs under it. With no record (a session the old app did not give a holder),
+ *  what runs under the app: read only while one tab of that assistant is open. */
+async function held(appPid = 0): Promise<Held[]> {
+  const all = await processes()
+  const records = storeRecords()
+  return TABS.map((t) => {
+    const mine = records.filter((r) => r.label === t.id)
+    const record = mine.find((r) => alive(Number(r.pid))) ?? mine[0]
+    const pid = Number(record?.pid ?? 0)
+    const self = all.find((p) => p.pid === pid)
+    const root = self ? pid : mine.length === 0 ? appPid : 0
+    return { tab: t.id, session: String(record?.session ?? ''), holder: { pid, started: self?.started ?? '' }, helper: record?.helper ?? null, tree: root ? under(all, root).filter((p) => !/^conhost\.exe$/i.test(p.name)).map(short) : [], records: mine.length }
+  })
+}
+
+/** The CLI process of a session, and whether cmd.exe stands between it and its holder. */
+function startedAs(h: Held, assistant: Tab['assistant']): { cli: Held['tree'][number] | null; throughCmd: boolean; chain: string[] } {
+  const name = assistant === 'codex' ? /^codex\.exe$/i : /^claude\.exe$/i
+  const cli = h.tree.find((p) => name.test(p.name)) ?? null
+  const chain: string[] = []
+  for (let p: Held['tree'][number] | undefined = cli ?? undefined; p; p = h.tree.find((q) => q.pid === p!.ppid)) chain.push(p.name)
+  return { cli, throughCmd: chain.some((n) => /^cmd\.exe$/i.test(n)), chain }
+}
+
+const bootLines = (root: string) => appLog(root).split('\n').filter((l) => l.includes('[boot] AI Code Conductor '))
+const updateLines = (root: string) => appLog(root).split('\n').filter((l) => /\[(update|github-update)\]/i.test(l)).slice(-40).map((l) => l.slice(0, 300))
+
+/** What a failed step leaves to read: the window's picture and text. */
+async function evidence(app: RunningApp | null, tag: string): Promise<void> {
+  if (!app) return
+  try {
+    await app.screenshot(path.join(OUT, `${tag}.png`))
+    const w = await readWindow(app)
+    record(`evidence-${tag}`, { dialogs: w.dialogs, buttons: w.buttons, screens: Object.fromEntries(Object.entries(w.screens).map(([k, v]) => [k, tail(v)])) })
+  } catch (e) {
+    record(`evidence-${tag}`, `the window did not answer: ${(e as Error).message}`)
+  }
+}
+
+/** One step of the reading: a failure is a named fault, and the next step runs. */
+async function step(name: string, app: RunningApp | null, run: () => Promise<void>): Promise<boolean> {
+  try {
+    await run()
+    return true
+  } catch (e) {
+    fault(`${name}: ${(e as Error).message.slice(0, 600)}`)
+    await evidence(app, name.replace(/[^a-z0-9]+/gi, '-').slice(0, 40))
+    return false
+  }
+}
+
+test.describe('The update with sessions running (Windows, a GitHub runner only)', () => {
+  test.skip(REFUSED !== null || !FROM, REFUSED ?? 'UKS_FROM names the version to update from (ci.yml update-keeps-sessions)')
+
+  test(`sessions of a published version live through its own update (${LEG})`, async () => {
+    test.setTimeout(35 * 60_000)
+    const root = path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'uks', LEG || 'leg')
+    const events: Array<ToolStandInEvent & { at: number }> = []
+    const codexStandIn = createToolStandIn(SCRIPT, (e) => { events.push({ ...e, at: at() }) })
+    const answered = (run: string) => events.some((e) => e.run === run && (e.step === 'reply' || e.step === 'answer'))
+    let oldProc: ChildProcess | null = null
+    let presser: ChildProcess | null = null
+    let app: RunningApp | null = null
+    let newPid = 0
+    let before: Held[] = []
+    try {
+      for (const [name, value] of Object.entries({ UKS_EXPECT: EXPECT, UKS_OLD_EXE: OLD_EXE, UKS_LEG: LEG, UKS_CODEX_DIR: CODEX_DIR, UKS_CLAUDE_DIR: CLAUDE_DIR })) {
+        if (!value) throw new Error(`${name} is not set`)
+      }
+      expect(compareTags(EXPECT, FROM), `the version published to update to (${EXPECT}) is above ${FROM}`).toBe(1)
+      const codexPort = await codexStandIn.listen()
+      seed(root, codexPort)
+      record('codex-install', { dir: CODEX_DIR, cmd: fs.existsSync(path.join(CODEX_DIR, 'codex.cmd')), exe: fs.existsSync(path.join(CODEX_DIR, 'codex.exe')) })
+      const env = appEnv(null)
+
+      /* The old version, started as a user starts it. */
+      oldProc = spawn(OLD_EXE, [], { env, cwd: path.dirname(OLD_EXE), stdio: 'ignore' })
+      const oldPid = oldProc.pid!
+      app = await attachApp(oldPid)
+      const old = app
+      record('old-app', await old.main<string>("process.mainModule.require('electron').app.getVersion()"))
+      await until('the Resume prompt of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
+      await until('its Resume button', 20_000, () => click(old, '[role="dialog"] button', 'Resume'))
+      for (const t of TABS) {
+        await show(old, t.id)
+        if (t.assistant === 'codex') await codexReady(old, t.id)
+        await submit(old, t.id, t.first.prompt)
+        await until(`the answer of ${t.label} on its screen`, TURN_MS, async () => screenText(await readWindow(old), t.id).includes(t.first.answer))
+      }
+
+      /* R0, before: who runs what, and what the old app shows. */
+      before = await until('a holder with its CLI for every tab', 60_000, async () => {
+        const h = await held()
+        return h.every((x, i) => x.holder.started && startedAs(x, TABS[i].assistant).cli) ? h : null
+      }, 2_000).catch(async (e: Error) => {
+        fault(`R0: ${e.message}`)
+        return held(oldPid)
+      })
+      const realm = realmDirOf(root)
+      const oldWindow = await readWindow(old)
+      const launched = Object.fromEntries(TABS.map((t, i) => [t.id, startedAs(before[i], t.assistant)]))
+      record('before', {
+        held: before, started: launched, strip: oldWindow.strip, cards: oldWindow.cards,
+        screens: Object.fromEntries(Object.entries(oldWindow.screens).map(([k, v]) => [k, tail(v)])),
+        codex: codexWrote(realm), boot: bootLines(root).slice(-1), routes: sessionLines(root).filter((l) => /Conductor tools|keep/i.test(l)).map((l) => l.slice(0, 300)),
+      })
+
+      /* The update, by the old version's own buttons. */
+      const PILL = 'button[title*="click to install and restart"]'
+      const offered = () => old.page((sel: string) => document.querySelector(sel)?.getAttribute('title') ?? '', PILL)
+      let title = await until('the update the app offers by itself', 60_000, offered).catch(() => '')
+      if (!title) {
+        record('update-offer', { byItself: false, log: updateLines(root) })
+        await click(old, 'aside [data-tour="nav-settings"]')
+        await until('Check now in Settings', 30_000, async () => (await click(old, 'button', 'Check now')) || (await click(old, 'nav button', 'General') && false))
+        title = await until('the update the app offers after Check now', 90_000, offered)
+      }
+      record('update-offered', { title, expect: EXPECT })
+      await click(old, PILL)
+      await until('the Keep running dialog', 30_000, async () => (await readWindow(old)).dialogs.length > 0)
+      await old.screenshot(path.join(OUT, 'old-update-dialog.png'))
+      record('keep-running-dialog', (await readWindow(old)).dialogs)
+
+      const setupLog = path.join(OUT, 'setup-pages.jsonl')
+      fs.mkdirSync(OUT, { recursive: true })
+      const installer = `AI-Code-Conductor-${EXPECT}.exe`
+      presser = spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve(__dirname, 'helpers/press-setup.ps1'), '-Name', installer, '-Out', setupLog, '-TimeoutSeconds', '720'],
+        { stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
+      const pressed = new Promise<number | null>((resolve) => presser!.once('exit', (code) => resolve(code)))
+      await until('the Keep running button', 15_000, () => click(old, '[data-testid="close-dialog-save"]'))
+      // Let the click be taken, then leave: an app with a debugger on it does not exit.
+      await sleep(1_500)
+      old.detach()
+      app = null
+      const keptClick = at()
+      await until('the old app to end', 600_000, () => !alive(oldPid), 1_000)
+      record('old-app-ended', { seconds: at() - keptClick, kept: keptRecords().map(withoutSecrets), update: updateLines(root) })
+
+      const code = await pressed
+      const setupEnded = at()
+      const pages = fs.existsSync(setupLog) ? fs.readFileSync(setupLog, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l.replace(/^\uFEFF/, '')) as Record<string, unknown> } catch { return { line: l } } }) : []
+      record('setup', { code, seconds: setupEnded - keptClick, pages })
+      if (!pages.some((p) => p.event === 'setup-ended')) throw new Error(`update: Setup did not run to its end with its buttons pressed (the presser exited ${code}); what it saw is under "setup"`)
+
+      /* The new version: the one Setup starts, or else the installed app as a user starts it. */
+      const findNew = async () => {
+        const all = await processes()
+        return mainProcessesOf(all, OLD_EXE).find((p) => p.pid !== oldPid) ?? all.find((p) => /^AI Code Conductor\.exe$/i.test(p.name) && p.pid !== oldPid && !/\s--type=/.test(p.cmd) && !/\.(c|m)?js(["'\s]|$)/i.test(p.cmd)) ?? null
+      }
+      let started = await until('the app Setup starts', 90_000, findNew, 2_000).catch(() => null)
+      record('new-app-process', { bySetup: !!started, process: started ? short(started) : null })
+      if (!started) {
+        const own = spawn(OLD_EXE, [], { env, cwd: path.dirname(OLD_EXE), stdio: 'ignore', detached: true })
+        own.unref()
+        started = await until('the installed app, started as a user starts it', 30_000, async () => (await processes()).find((p) => p.pid === own.pid) ?? null)
+      }
+      newPid = started.pid
+      app = await attachApp(newPid)
+      const next = app
+      const version = await next.main<string>("process.mainModule.require('electron').app.getVersion()")
+      record('new-app', { version, boot: bootLines(root).slice(-2) })
+      if (version !== EXPECT) fault(`update: the app that came up says ${version}, not ${EXPECT}`)
+
+      /* The window is back: what it shows with no click on any tab. */
+      let seenPrompt = false
+      await until('the new window with its tabs', 120_000, async () => {
+        const w = await readWindow(next)
+        seenPrompt ||= w.resumePrompt
+        return Object.values(w.cards).some((c) => c !== null) || w.terminals > 0 || w.resumePrompt
+      }, 500)
+      const back = at()
+      record('window-back', { secondsAfterSetup: back - setupEnded })
+      let seenCover = false
+      for (const end = Date.now() + 60_000; Date.now() < end;) {
+        const w = await readWindow(next)
+        seenPrompt ||= w.resumePrompt
+        seenCover ||= w.cover
+        await sleep(2_000)
+      }
+      let quiet = await readWindow(next)
+      await next.screenshot(path.join(OUT, 'new-after-60s.png'))
+      if (Object.values(quiet.cards).every((c) => c === null)) {
+        // The sidebar shows another list: the Running one is opened (no tab is clicked).
+        record('running-list-opened', await click(next, '[data-testid="panel-tab-running"]'))
+        await sleep(3_000)
+        quiet = await readWindow(next)
+      }
+      const takeOvers = Object.fromEntries(TABS.map((t) => [t.id, sessionLines(root).filter((l) => l.includes(`tab ${t.id} takes over the ${t.assistant} session`)).length]))
+      record('after-60s-no-click', {
+        cards: quiet.cards, screens: Object.fromEntries(Object.entries(quiet.screens).map(([k, v]) => [k, tail(v)])),
+        resumePrompt: seenPrompt, coverSeen: seenCover, coverStill: quiet.cover, notice: quiet.notice, dialogs: quiet.dialogs, takeOvers, strip: quiet.strip,
+      })
+      if (seenPrompt) fault('update: the new version asked whether to resume before it brought the tabs back')
+      const promised = compareTags(EXPECT, '2.1.3-beta.43') >= 0
+      for (const t of TABS) {
+        const card = quiet.cards[t.id]
+        const shows = !!card && !!(card.pill || card.percent)
+        const drawn = screenText(quiet, t.id).trim() !== ''
+        record(`no-click-${t.id}`, { card: shows, screen: drawn, judged: promised })
+        if (promised && !shows) fault(`update: the card of ${t.label} shows no status 60 s after the window is back, with no click`)
+        if (promised && !drawn) fault(`update: the terminal of ${t.label} shows no screen 60 s after the window is back, with no click`)
+      }
+      // What the window says once: closed by its own button before the tabs are used.
+      for (const words of ['Got it', 'Continue', 'Close', 'Done']) await click(next, '[role="dialog"] button', words)
+
+      /* R0 after, R1, R2: the same processes, taken over once, nothing started beside them. */
+      const after = await held()
+      record('after', { held: after, kept: keptRecords().map(withoutSecrets), lines: sessionLines(root).slice(-60).map((l) => l.slice(0, 300)), codex: codexWrote(realm) })
+      for (const [i, t] of TABS.entries()) {
+        const was = before[i]
+        const now = after[i]
+        const launch = startedAs(was, t.assistant)
+        const cli = launch.cli
+        if (!cli) {
+          fault(`R1: what ran ${t.label} before the update was not read, so it cannot be compared`)
+          continue
+        }
+        const liveCli = now.tree.find((p) => p.pid === cli.pid && p.started === cli.started)
+        if (launch.throughCmd) {
+          // Started through cmd.exe: the update ends it, the new version says so and brings the tab back on its conversation.
+          if (alive(cli.pid) && liveCli) record(`ended-${t.id}`, 'the CLI cmd.exe started is still running')
+          if (alive(cli.pid) && liveCli) fault(`update: ${t.label} was started through cmd.exe and still runs under its old holder`)
+          if (!quiet.notice || !quiet.notice.includes(t.label)) fault(`update: ${t.label} was started through cmd.exe and ended with the update, and the new version's update notice does not say so (notice: ${JSON.stringify(quiet.notice)})`)
+          continue
+        }
+        if (!liveCli) fault(`update: the CLI of ${t.label} (pid ${cli.pid}, started ${cli.started}) is not the one running under a holder now`)
+        if (now.holder.pid !== was.holder.pid || now.holder.started !== was.holder.started) fault(`update: ${t.label} has another holder (${was.holder.pid} then, ${now.holder.pid} now)`)
+        if (now.records !== 1) fault(`update: ${t.label} has ${now.records} holder records`)
+        if (now.session !== was.session) fault(`update: ${t.label} has another session id`)
+        if (takeOvers[t.id] !== 1 || !tookOver(root, t.id, t.assistant)) fault(`update: ${t.label} was taken over ${takeOvers[t.id]} times before any click`)
+      }
+      const codexFiles = codexWrote(realm).length
+      const codexTabs = TABS.filter((t) => t.assistant === 'codex').length
+      if (codexFiles !== codexTabs) fault(`update: ${codexFiles} Codex conversations are on disk for ${codexTabs} Codex tabs`)
+
+      /* R3, R4, R6: in the tab after the update. */
+      const rest = CODEX_REST
+      const restBefore = codexWrote(realm).find((r) => r.runs.includes('say-before-1'))
+      await step('R3 the conversation on the screen', next, async () => {
+        await show(next, rest.id)
+        // A tab the update ended is started again, and a new start can ask its first questions.
+        await codexReady(next, rest.id, 'new')
+        await until('the answer given before the update, on the screen', 60_000, async () => screenText(await readWindow(next), rest.id).includes(rest.first.answer))
+        const w = await readWindow(next)
+        record('R3', { strip: w.strip, rows: tail(w.screens[rest.id] ?? []) })
+      })
+      await step('R4 a message sent from the app', next, async () => {
+        const takes = await until('the command button', 30_000, () => click(next, `button[data-command-id="${CAST.id}"]`))
+        await until('the answer to the command button on the screen', TURN_MS, async () => answered('say-after-1') && screenText(await readWindow(next), rest.id).includes('uks later answer'))
+        await sleep(8_000)
+        const sent = codexWrote(realm).flatMap((r) => r.runs).filter((r) => r === 'say-after-1').length
+        const w = await readWindow(next)
+        const wrote = codexWrote(realm).find((r) => r.runs.includes('say-before-1'))
+        record('R4', { pressed: takes, inConversation: sent, requests: events.filter((e) => e.run === 'say-after-1'), strip: w.strip, rows: tail(w.screens[rest.id] ?? []), mode: wrote?.mode, modeBefore: restBefore?.mode })
+        if (sent !== 1) fault(`R4: the message sent from the app is in the conversation ${sent} times`)
+        const kept = (m: unknown) => { const x = (m ?? {}) as { approval?: unknown; sandbox?: unknown }; return JSON.stringify([x.approval, x.sandbox]) }
+        if (kept(wrote?.mode) !== kept(restBefore?.mode)) fault(`R6: the turn after the update has another approval or sandbox (${kept(restBefore?.mode)} then, ${kept(wrote?.mode)} now)`)
+        const stripBefore = (readings.before as { strip: WindowRead['strip'] }).strip
+        if (w.strip.model !== stripBefore.model || w.strip.effort !== stripBefore.effort) fault(`R6: the model or effort shown changed (${stripBefore.model} ${stripBefore.effort} then, ${w.strip.model} ${w.strip.effort} now)`)
+        if (w.strip.mode !== null && /As started|Not known/i.test(w.strip.mode)) fault(`R6: after a turn the mode still reads "${w.strip.mode}"`)
+        if (quiet.strip.mode !== null && /As started/i.test(quiet.strip.mode)) fault('R6: right after the take-over the mode reads As started')
+      })
+      await step('R5 a question raises and clears Needs you', next, async () => {
+        await submit(next, rest.id, 'p11 probe approve-cmd-1')
+        await until('Needs you on the card', TURN_MS, async () => (await readWindow(next)).cards[rest.id]?.needGlow)
+        record('R5-asked', { rows: tail((await readWindow(next)).screens[rest.id] ?? []) })
+        await type(next, rest.id, 'y')
+        await until('Needs you gone after the answer', TURN_MS, async () => answered('approve-cmd-1') && !(await readWindow(next)).cards[rest.id]?.needGlow)
+        record('R5', { card: (await readWindow(next)).cards[rest.id] })
+      })
+    } catch (e) {
+      fault(`stopped: ${(e as Error).message.slice(0, 900)}`)
+      await evidence(app, 'stopped')
+    } finally {
+      try {
+        record('stand-in', events)
+        record('log-update', updateLines(root))
+        fs.mkdirSync(path.join(OUT, 'records'), { recursive: true })
+        for (const [kind, list] of [['store', storeRecords()], ['kept', keptRecords()]] as const) fs.writeFileSync(path.join(OUT, 'records', `${kind}.json`), JSON.stringify(list.map(withoutSecrets), null, 2))
+        fs.writeFileSync(path.join(OUT, 'app.log'), appLog(root).split('\n').slice(-4000).join('\n'))
+        const saved = path.join(root, 'resources', 'CONFIG', 'session-state.json')
+        if (fs.existsSync(saved)) fs.copyFileSync(saved, path.join(OUT, 'saved-tabs.json'))
+      } catch (e) {
+        console.log(`[uks] the readings were not all kept: ${(e as Error).message}`)
+      }
+      app?.detach()
+      // Only what this run started, each by its own id.
+      const holders = storeRecords().map((r) => Number(r.pid)).filter((p) => p > 0)
+      for (const pid of [oldProc?.pid ?? 0, newPid, presser?.exitCode === null ? presser.pid ?? 0 : 0, ...holders]) if (pid && alive(pid)) endTree(pid)
+      await codexStandIn.close().catch(() => undefined)
+      save()
+    }
+    expect(faults, `the faults the update check found:\n${faults.join('\n')}`).toEqual([])
+  })
+})
