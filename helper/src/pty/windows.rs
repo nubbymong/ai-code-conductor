@@ -74,7 +74,7 @@ use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAI
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -378,6 +378,9 @@ pub struct Pty {
     pid: u32,
     input: File,
     exit: Option<i32>,
+    /// A plain terminal (`SpawnOptions::usual_end`): its end closes the
+    /// pseudoconsole and ends nothing else.
+    usual_end: bool,
     /// How many times the child's status was asked of the system: each
     /// check in `try_wait` and each wait call in this terminal's exit
     /// watches (`ExitWatch::wait_once`) (test builds only).
@@ -421,12 +424,17 @@ pub(crate) fn own_vars() -> Vec<(String, String)> {
 
 /// A job object that ends its processes when its last handle closes.
 pub(crate) unsafe fn new_job() -> io::Result<usize> {
+    new_job_with(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+}
+
+/// A job object with the limits `flags`.
+unsafe fn new_job_with(flags: u32) -> io::Result<usize> {
     let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
     if job.is_null() {
         return Err(os_error("CreateJobObjectW"));
     }
     let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    limits.BasicLimitInformation.LimitFlags = flags;
     let ok = SetInformationJobObject(
         job,
         JobObjectExtendedLimitInformation,
@@ -506,7 +514,7 @@ fn ctrl_c_on_for_children() -> io::Result<()> {
 impl Pty {
     /// Start `argv` with the holder's own folder and environment.
     pub fn spawn(argv: &[String], size: PtySize) -> io::Result<(Pty, Box<dyn Read + Send>)> {
-        Pty::spawn_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None })
+        Pty::spawn_with(&SpawnOptions { argv, cwd: None, env: None, size, line: None, conpty: Conpty::System, own_env: None, usual_end: false })
     }
 
     pub fn spawn_with(opts: &SpawnOptions) -> io::Result<(Pty, Box<dyn Read + Send>)> {
@@ -561,7 +569,10 @@ impl Pty {
             None => opts.env.map(env_block),
         };
         unsafe {
-            let job = new_job()?;
+            // A plain terminal's job holds its processes for the usage
+            // figures only: it ends none when its handle closes, and a
+            // program may leave it, as it may where there is no job.
+            let job = if opts.usual_end { new_job_with(JOB_OBJECT_LIMIT_BREAKAWAY_OK)? } else { new_job()? };
             let mut in_read: HANDLE = std::mem::zeroed();
             let mut in_write: HANDLE = std::mem::zeroed();
             let mut out_read: HANDLE = std::mem::zeroed();
@@ -677,6 +688,7 @@ impl Pty {
                 pid: info.dwProcessId,
                 input,
                 exit: None,
+                usual_end: opts.usual_end,
                 #[cfg(test)]
                 checks: Arc::default(),
             };
@@ -757,9 +769,19 @@ impl Pty {
     /// End the whole tree: every process in the session's job, the first one
     /// and everything it started. A console tree has no hangup to send first,
     /// so `grace` is not used here.
+    ///
+    /// A plain terminal's (`usual_end`) ends as it does without the helper:
+    /// the pseudoconsole is closed, which ends what is attached to this
+    /// console, and what has a window or a console of its own runs on.
     pub fn end_tree(&mut self, _grace: Duration) {
+        if self.usual_end {
+            self.close_output();
+        } else {
+            unsafe {
+                TerminateJobObject(self.job as HANDLE, 1);
+            }
+        }
         unsafe {
-            TerminateJobObject(self.job as HANDLE, 1);
             WaitForSingleObject(self.process as HANDLE, END_WAIT_MS);
         }
     }
@@ -782,8 +804,10 @@ impl Pty {
 
 impl Drop for Pty {
     fn drop(&mut self) {
-        unsafe {
-            TerminateJobObject(self.job as HANDLE, 1);
+        if !self.usual_end {
+            unsafe {
+                TerminateJobObject(self.job as HANDLE, 1);
+            }
         }
         // Closing the pseudoconsole ends the output pipe, which ends the reader.
         self.close_output();

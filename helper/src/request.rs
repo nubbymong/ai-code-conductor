@@ -186,6 +186,9 @@ pub struct Launch {
     /// The line of the limits reading (`reading`, from helper 0.6.0); None:
     /// not given.
     pub reading: Option<ReadingLine>,
+    /// A plain terminal's end (`usualEnd`, from 2.1.3-beta.44): ended as it
+    /// ends without the helper (`pty::SpawnOptions::usual_end`).
+    pub usual_end: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,7 +242,7 @@ type Fields = (&'static [&'static str], &'static [&'static str]);
 
 /// The types an app may send once `local` is acked, and their fields.
 const LOCAL_TYPES: [(&str, Fields); 5] = [
-    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading"])),
+    ("term.launch", (&["t", "id", "argv", "cwd", "env", "cols", "rows"], &["line", "conpty", "hookKinds", "appPid", "wayland", "envBase", "pathFirst", "inbox", "pictures", "reading", "usualEnd"])),
     ("term.attach", (&["t", "id", "from"], &["appPid"])),
     ("term.resize", (&["t", "id", "cols", "rows"], &[])),
     ("term.detach", (&["t", "id"], &[])),
@@ -475,7 +478,13 @@ pub fn parse_launch(v: &Value, id: u64) -> Result<Launch, Refusal> {
         Some(value) => Some(parse_reading(value, re)?),
         None => None,
     };
-    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading })
+    // `usualEnd` (from 2.1.3-beta.44): `true` alone, on every system.
+    let usual_end = match v.get("usualEnd") {
+        None => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return refuse(CODE_BAD_FIELD, re, "usualEnd must be true, or left out"),
+    };
+    Ok(Launch { id, argv, cwd: cwd.to_string(), env, size, line, conpty, hook_kinds, app_pid, wayland, own_env, inbox, pictures, reading, usual_end })
 }
 
 /// `envBase` and `pathFirst` (from 2.1.3-beta.30, plan step L4.7, ADR-030

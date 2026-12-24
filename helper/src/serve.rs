@@ -344,6 +344,12 @@ pub const LIMITS_CAP: &str = limits::CAP;
 pub const HOOK_HTTP_CAP: &str = hook_http::CAP;
 /// The limits reading (from helper 0.6.0; `reading.rs`).
 pub const READING_CAP: &str = reading::CAP;
+/// The capability that says the holder takes `usualEnd` in a launch (from
+/// 2.1.3-beta.44): a plain terminal then ends as it does without the helper
+/// (`pty::SpawnOptions::usual_end`). An app reads it from the hello and sends
+/// the field only to a holder that offers it; it need not ack it, and an ack
+/// of it changes nothing.
+pub const USUAL_END_CAP: &str = "usual-end";
 /// What a holder offers in its hello: the frozen core, `local` for the
 /// terminal messages, `hooks` for hook events (from 2.1.3-beta.8), `mcp` for
 /// tool streams (from 2.1.3-beta.10), `away` for kept tool streams and
@@ -380,8 +386,10 @@ pub const READING_CAP: &str = reading::CAP;
 /// `hook-http` last: the loopback port for the session's tool events
 /// (`HOOK_HTTP_CAP`); no helper mode acks it. From helper 0.6.0 it offers
 /// last that it runs the line a launch declares for the limits reading
-/// (`READING_CAP`); no helper mode acks it.
-pub const HOLDER_CAPS: [&str; 18] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, READING_CAP];
+/// (`READING_CAP`); no helper mode acks it. From 2.1.3-beta.44 it offers
+/// last that it takes `usualEnd` in a launch (`USUAL_END_CAP`); no helper
+/// mode acks it.
+pub const HOLDER_CAPS: [&str; 19] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, READING_CAP, USUAL_END_CAP];
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -3344,6 +3352,7 @@ impl Serve {
             // Windows (`envBase`, plan step L4.7): the holder's own
             // environment with `env` over it, read where the block is built.
             own_env: l.own_env.as_deref(),
+            usual_end: l.usual_end,
         };
         match Holder::start_with(&opts, self.opts.ring_bytes) {
             Ok(h) => {
@@ -3885,14 +3894,15 @@ mod tests {
         // `SYSTEM_CAP`), from 2.1.3-beta.26 one on every system `sudo` after
         // that, from 2.1.3-beta.31 `inbox` after it, from helper 0.3.0
         // `health` after that, from helper 0.4.0 `usage` and from helper
-        // 0.5.0 `limits`, from helper 0.6.0 `hook-http` and `reading` last.
+        // 0.5.0 `limits`, from helper 0.6.0 `hook-http` and `reading`, and
+        // from 2.1.3-beta.44 `usual-end` last.
         // From helper 0.5.0, stage 6, Linux offers `picture` there too.
         #[cfg(target_os = "linux")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading", "usual-end"]);
         #[cfg(windows)]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading", "usual-end"]);
         #[cfg(target_os = "macos")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading"]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec!["picture", "sudo", "inbox", "health", "usage", "limits", "hook-http", "reading", "usual-end"]);
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"hooks\"]}"), Ok(both));
         assert_eq!(acked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"hooks\"]}"), Ok(Allowed { local: false, hooks: true, mcp: false, screen: false, status: false }));
@@ -4323,7 +4333,7 @@ mod tests {
     fn app_is_offered_after_paste_and_an_ack_of_it_changes_nothing() {
         assert_eq!(HOLDER_CAPS[9], APP_CAP);
         #[cfg(target_os = "macos")]
-        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, READING_CAP]);
+        assert_eq!(HOLDER_CAPS[10..].to_vec(), vec![PICTURE_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, READING_CAP, USUAL_END_CAP]);
         assert_eq!(APP_CAP, "app");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"app\"]}"), Ok((local, Asked { away: false, title: false, paste: false, sudo: false, inbox: false, health: false, usage: false, limits: false, listen: false, reading: false })));
@@ -4344,7 +4354,7 @@ mod tests {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"wayland\"]}");
         #[cfg(target_os = "linux")]
         assert_eq!(WAYLAND_CAP, "wayland");
-        assert_eq!(HOLDER_CAPS.len(), 18);
+        assert_eq!(HOLDER_CAPS.len(), 19);
         assert!(!HOLDER_CAPS.contains(&"wayland"), "a holder still offers wayland: {HOLDER_CAPS:?}");
         assert!(ack.is_err(), "an ack of a capability not offered was taken");
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
@@ -4380,7 +4390,7 @@ mod tests {
     fn picture_is_offered_on_every_system_in_its_place_and_an_ack_of_it_changes_nothing() {
         let ack = acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"picture\"]}");
         assert_eq!(PICTURE_CAP, "picture");
-        assert_eq!(HOLDER_CAPS.len(), 18);
+        assert_eq!(HOLDER_CAPS.len(), 19);
         assert_eq!(HOLDER_CAPS[10], SYSTEM_CAP);
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         {
@@ -4405,7 +4415,7 @@ mod tests {
     /// type, and no other helper mode acks it.
     #[test]
     fn sudo_is_offered_before_inbox_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 7], SUDO_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 8], SUDO_CAP);
         assert_eq!(SUDO_CAP, "sudo");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed { local: false, hooks: false, mcp: false, screen: false, status: false };
@@ -4426,7 +4436,7 @@ mod tests {
     /// client sees no change. No other helper mode acks it.
     #[test]
     fn inbox_is_offered_before_health_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 6], INBOX_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 7], INBOX_CAP);
         assert_eq!(INBOX_CAP, "inbox");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let both = Allowed { local: true, hooks: true, mcp: false, screen: false, status: false };
@@ -4448,7 +4458,7 @@ mod tests {
     /// for nothing, so an older app sees no change. No helper mode acks it.
     #[test]
     fn health_is_offered_before_usage_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 5], HEALTH_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 6], HEALTH_CAP);
         assert_eq!(HEALTH_CAP, "health");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4475,7 +4485,7 @@ mod tests {
     /// connection does not allow (a close). No helper mode acks it.
     #[test]
     fn usage_is_offered_before_limits_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 4], USAGE_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 5], USAGE_CAP);
         assert_eq!(USAGE_CAP, "usage");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4500,7 +4510,7 @@ mod tests {
     /// allow (a close). No helper mode acks it.
     #[test]
     fn limits_is_offered_before_hook_http_and_its_ack_is_asked_for() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], LIMITS_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 4], LIMITS_CAP);
         assert_eq!(LIMITS_CAP, "limits");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4517,13 +4527,25 @@ mod tests {
         }
     }
 
-    /// `reading` (helper 0.6.0, PARI42 PR 9) is offered last, on every system:
+    /// `usual-end` (2.1.3-beta.44) is offered last, on every system: the
+    /// holder takes `usualEnd` in a launch. An ack of it is taken and allows
+    /// nothing more.
+    #[test]
+    fn usual_end_is_offered_last_and_an_ack_of_it_changes_nothing() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&USUAL_END_CAP));
+        assert_eq!(USUAL_END_CAP, "usual-end");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"usual-end\"]}"), Ok((local, Asked::default())));
+    }
+
+    /// `reading` (helper 0.6.0, PARI42 PR 9) is offered on every system, last
+    /// until `usual-end` came after it:
     /// the limits reading. Only an ack of it beside `local` asks for anything,
     /// so for a connection without `local` `reading.run` is a type it does not
     /// allow (a close). No helper mode acks it.
     #[test]
     fn reading_is_offered_last_and_is_asked_for_only_beside_local() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&READING_CAP));
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], READING_CAP);
         assert_eq!(READING_CAP, "reading");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4546,7 +4568,7 @@ mod tests {
     /// type it does not allow (a close). No helper mode acks it.
     #[test]
     fn hook_http_is_offered_before_reading_and_is_asked_for_only_beside_local() {
-        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 2], HOOK_HTTP_CAP);
+        assert_eq!(HOLDER_CAPS[HOLDER_CAPS.len() - 3], HOOK_HTTP_CAP);
         assert_eq!(HOOK_HTTP_CAP, "hook-http");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
