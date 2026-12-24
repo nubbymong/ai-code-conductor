@@ -313,6 +313,31 @@ describe('a session that will reopen as Not started', () => {
   })
 })
 
+// Recheck of PR 8 (MINOR): the word beside This computer cut the session's own name. The words This computer say the least on such a chip, so they
+// go from it, and the hover and the label keep them. Another machine's name stays whole.
+describe('a chip that carries a word has room for the name', () => {
+  const machineOf = (name: string): string | null => chip(name).querySelector('[data-testid="resume-chip-machine"]')?.textContent ?? null
+
+  it('this computer: the words go from the chip, the hover and the label keep them', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: false } })
+    await draw([local('s1', 'Codex Lab', { provider: 'codex' }), local('s2', 'Web Shop')])
+    expect(machineOf('Codex Lab')).toBeNull()
+    expect(chip('Codex Lab').textContent).not.toContain('This computer')
+    expect(chip('Codex Lab').title).toContain('This computer')
+    expect(chip('Codex Lab').getAttribute('aria-label')).toContain('This computer')
+    // A chip with no word is as it was.
+    expect(machineOf('Web Shop')).toBe('This computer')
+  })
+
+  it('the name of another machine stays whole beside the word', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: false } })
+    await draw([kept('r1', 'Docs Site'), ssh('x1', 'Old Link'), local('s1', 'Codex Lab', { provider: 'codex' }), { ...ssh('x2', 'Far Codex'), provider: 'codex' }], { answers: { r1: 'no-answer' }, done: true, slow: true })
+    expect(machineOf('Docs Site')).toBe('ridge.lan')
+    expect(machineOf('Far Codex')).toBe('ridge.lan')
+    expect(machineOf('Old Link')).toBe('ridge.lan')
+  })
+})
+
 describe('when it opens', () => {
   it('only at splash-gone: while the splash is up the resume turn draws nothing', () => {
     expect(shownGate('resume', true)).toBeNull()
