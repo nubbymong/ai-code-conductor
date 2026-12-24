@@ -865,6 +865,47 @@ test.describe('The sidebar, beside mockup v8', () => {
     await input.press('Escape')
     await expect(input).toHaveValue('')
     await expect(side().locator('[data-testid="config-row"][data-dim]')).toHaveCount(0)
+    // The suggestions lie over a scrolled list's Scroll up chevron, and the first of them takes its own click (2.1.3-beta.44:
+    // the chevron was drawn over it). Only a browser's hit test can say this: no unit test sees it.
+    const clickFirstMatch = async (list: string): Promise<void> => {
+      const box = page().getByTestId(list).locator('xpath=..')
+      await page().getByTestId(list).evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
+      await expect(box.getByTestId('list-edge-up')).toHaveCount(1)
+      await expect(side().getByTestId('sidebar-search-list')).toHaveAttribute('data-open', '')
+      await page().waitForTimeout(400)
+      const match = (await options.first().boundingBox())!
+      const chevron = (await box.getByTestId('list-edge-up').boundingBox())!
+      const at = { x: match.x + match.width / 2, y: match.y + match.height / 2 }
+      // The point is on the chevron too, or this would measure nothing.
+      expect(at.x > chevron.x && at.x < chevron.x + chevron.width && at.y > chevron.y && at.y < chevron.y + chevron.height, JSON.stringify({ match, chevron })).toBe(true)
+      await page().mouse.click(at.x, at.y)
+    }
+    await input.focus()
+    await input.fill('serv')
+    await clickFirstMatch('saved-list')
+    await expect(found).toHaveAttribute('data-config-id', 'sv-1')
+    await expect(input).toHaveValue('')
+    // The same in Running. Its four cards fit the panel, so for this the list's box is held low; and Quick Start, which
+    // stands between the search and this list, is put away (a panel with no pin has none), so the first match lies over
+    // the chevron as it does in Saved.
+    await page().locator('[data-testid="panel-tab-running"]').click()
+    await card(SHOWN).click()
+    await expect(card(SHOWN)).toHaveAttribute('aria-current', 'true')
+    const quickStart = page().getByTestId('quick-start')
+    const runningBox = page().getByTestId('running-list').locator('xpath=..')
+    await quickStart.evaluate((el) => { (el as HTMLElement).style.display = 'none' })
+    await runningBox.evaluate((el) => { (el as HTMLElement).style.maxHeight = '120px' })
+    await expect(side()).toHaveAttribute('data-search', '', { timeout: 10_000 })
+    await input.focus()
+    await input.fill('Build')
+    await expect(options).toHaveCount(1)
+    await clickFirstMatch('running-list')
+    await expect(card(WORKING)).toHaveAttribute('aria-current', 'true')
+    // Put back as it was for the cases after this one: the list's box, Quick Start, no ring, the first tab shown.
+    await runningBox.evaluate((el) => { (el as HTMLElement).style.maxHeight = '' })
+    await quickStart.evaluate((el) => { (el as HTMLElement).style.display = '' })
+    await page().getByTestId('running-list').press('Escape')
+    await card(SHOWN).click()
   })
 
   test('the compact view: ticked in the sidebar\'s right-click menu, every part smaller, in Saved and in Running (v8)', async () => {
