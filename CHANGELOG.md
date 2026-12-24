@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app's own record of the notes it sends to sessions, with their pictures, is now removed after 30 days.
 - The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.
 - The app does less work while it runs. It tells the window about Services only when something shown there changes, reads each account's identity file once for each change however many sessions use it, and on Windows asks the registry for each of its keys once at start.
+- What a terminal prints together is now drawn together, so a busy tab redraws less often than in 2.1.3-beta.42 and the window does less work for it.
 - Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.
 - When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.
 
