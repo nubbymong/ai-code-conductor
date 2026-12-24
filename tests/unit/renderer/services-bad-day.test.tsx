@@ -355,6 +355,23 @@ describe.each(VIEWS)('a helper that gives no figures (%s)', (v) => {
   })
 })
 
+describe.each(VIEWS)('"no report" counts only the sessions the line counts (%s)', (v) => {
+  it('a second tab with no link yet is not one of them: it keeps its line of dashes in the block', async () => {
+    useSessionStore.setState({ sessions: [...useSessionStore.getState().sessions, { id: 'tab-two', label: 'Second tab', color: '#34b39a', sessionType: 'ssh', remoteDid: BOX, sshConfig: { host: 'build-box', port: 22, username: 'dev' } }] as any })
+    mockApi({ views: [view({ inUse: 2 })] })
+    const c = await render(v)
+    expect(stats(c)).toEqual(['1 session', '0.4% CPU', '225 MB', 'reachable'])
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '0.3%', '212 MB'], ['Build tab', '0.3%', '212 MB'], ['Second tab', '-', '-']])
+  })
+
+  it('on this computer too: a session its status names that the line does not count is not said', async () => {
+    const held = STATUS()
+    mockApi({ status: { ...held, sessions: [...held.sessions, { id: 'pt' + '2'.repeat(30), kind: 'plain', label: 'not yet counted', startedAt: NOW, attached: true, tabOpen: true }] } as MachineStatus })
+    const c = await render(v)
+    expect(stats(c, 'this-computer').filter((x) => x.endsWith('no report'))).toEqual([])
+  })
+})
+
 describe.each(VIEWS)('a service that needs the user (%s)', (v) => {
   it('its reason and its one action in its row, and the head says the word; no card says it', async () => {
     const api = mockApi({ diag: diag({ state: 'crashed', lastError: { message: 'exited with code 1', ts: NOW - 1000 }, pid: undefined, startedAt: undefined }) })
