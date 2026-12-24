@@ -84,8 +84,7 @@ import { readBundledHostHelper, type BundledHostHelper } from '../../src/main/re
 import { hostActions, legOf, windowsCommand, windowsTools } from './host-tools'
 import { helperPasteRoute, type HelperTabPaste, type RoutePicture } from '../../src/main/paste/helper-route'
 import { claudePromptImages, readClaudeScreen } from '../../src/shared/claude-screen'
-import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE } from '../../src/shared/clipboard-paste'
-import { PICTURE_ROWS } from '../../src/shared/picture-words'
+import { PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE, notPasted } from '../../src/shared/clipboard-paste'
 import { codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import { openCodexScreen, feedCodexScreen, closeCodexScreen, submitCodexClipboard, readCodexScreenOnce } from '../../src/main/providers/codex/session-screen'
 import { PASTE_END, PASTE_START, TAKE_BACK_JOIN_KEY, TURN_ENTER } from '../../src/main/providers/codex/composer-submit'
@@ -881,7 +880,7 @@ describe('a picture into a Claude Code tab, a Codex tab and two tabs at once, th
           })
           const result = await route.paste(id, { press: { sessionId: id, chord: 'image', focused: false } })
           note('no-desktop-result', result)
-          expect(result).toEqual({ outcome: 'not-pasted', reason: 'signed-out', note: PICTURE_ROWS['signed-out'].note })
+          expect(result).toEqual(notPasted('signed-out', undefined, true))
           expect(typed, 'nothing was typed for a picture that was not taken').toEqual([])
         } finally {
           pty.kill()
