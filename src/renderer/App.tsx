@@ -1547,8 +1547,10 @@ export default function App() {
     void tabsIn.then(async (ok) => {
       const saved = new Set(ids)
       const store = useSessionStore.getState()
-      const tabs = ok ? store.sessions.filter((s) => saved.has(s.id)).map((s) => s.id) : []
+      // A tab that cannot open has nothing to bring back, so the cover draws none for it.
+      const tabs = ok ? store.sessions.filter((s) => saved.has(s.id) && unavailableAssistantOf(s) === undefined).map((s) => s.id) : []
       if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }
+      stopHearing(ids.filter((id) => !tabs.includes(id)))
       await restoreRunner.run({ ids: tabs, front: store.activeSessionId })
       if (report === 'update') await reportUpdateHandover(useSessionStore.getState().sessions)
       else if (report === 'crash') await reportCrashRestore()
