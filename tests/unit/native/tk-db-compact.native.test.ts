@@ -11,8 +11,9 @@
  * carried; it asks for room first; a copy that differs is thrown away; and a
  * build from before it does not write into a compact store.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createHash } from 'crypto'
+import Database from 'better-sqlite3'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -117,26 +118,32 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     seed(db)
     const before = figures(db)
     const beforeSums = sums(db)
-    expect(db.compactPending()).toBe(true)
     expect(shape(db)).toBe('table')
     compactAll(db)
     expect(shape(db)).toBe('view')
-    expect(db.compactPending()).toBe(false)
+    expect(db.compactStep(ROOM)).toMatchObject({ state: 'done', finished: true })
     expect(figures(db)).toEqual(before)
     expect(sums(db)).toEqual(beforeSums)
     // What the change left behind: none of its own working tables, and no index nothing reads.
-    for (const gone of ['tk_turns_check', 'tk_turns_changed', 'idx_events_day', 'idx_events_session']) expect(names(db)).not.toContain(gone)
+    for (const gone of ['tk_turns_check', 'tk_turns_changed', 'tk_turn_keys_aside', 'idx_events_day', 'idx_events_session']) expect(names(db)).not.toContain(gone)
     expect(db.getMeta('compactState')).toBe('done')
     expect(Number(db.raw.pragma('auto_vacuum', { simple: true }))).toBe(2)
     db.close()
     const again = tk()
     expect(figures(again)).toEqual(before)
-    expect(again.compactPending()).toBe(false)
+    expect(again.compactStep(ROOM)).toMatchObject({ state: 'done', finished: true })
+    // The count follows a turn taken from the compact table.
+    const count = again.eventCount()
+    again.raw.prepare('DELETE FROM tk_turns WHERE rid = 1').run()
+    expect(again.eventCount()).toBe(count - 1)
   })
 
   it('the file takes under half the disk it took', () => {
     const db = tk()
-    for (let i = 0; i < 20_000; i += 2000) db.insertEvents(turns(i, i + 2000).map((t, k) => ({ ...t, dedupKey: `c:msg_01${'q'.repeat(12)}${i + k}:req_011C${'z'.repeat(20)}`, sessionId: SESSIONS[(i + k) % 9] })))
+    // Within a fortnight, so the daily totals are as few as a real store's
+    // beside its turns, with keys and sessions of a real length.
+    const real = (t: Turn, n: number): Turn => ({ ...t, dedupKey: `c:msg_01${'q'.repeat(12)}${n}:req_011C${'z'.repeat(20)}`, sessionId: SESSIONS[n % 9], ts: T1 + n * 60_000 })
+    for (let i = 0; i < 20_000; i += 2000) db.insertEvents(turns(i, i + 2000).map((t, k) => real(t, i + k)))
     db.checkpoint()
     const before = fs.statSync(dbPath).size
     compactAll(db, 5000)
@@ -236,6 +243,29 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect(figures(db)).toEqual(figures(control))
   })
 
+  it('a turn taken out and put back behind the copy is held once, at whatever step', () => {
+    const made = tk()
+    seed(made, 30)
+    const count = made.eventCount()
+    made.close()
+    const master = fs.readFileSync(dbPath)
+    let steps = 0
+    { const p = path.join(tmp, 'count.db'); fs.writeFileSync(p, master); steps = compactAll(tk(p)) }
+    for (const at of [1, 3, Math.floor(steps / 2), steps - 3, steps - 2]) {
+      const p = path.join(tmp, `again-${at}.db`)
+      fs.writeFileSync(p, master)
+      const db = tk(p)
+      for (let i = 0; i < at && shape(db) === 'table'; i++) db.compactStep(ROOM, 7)
+      if (shape(db) !== 'table') continue
+      db.raw.prepare('DELETE FROM tk_events WHERE dedupKey = ?').run(turn(0).dedupKey)
+      expect(db.insertEvents([turn(0)]), `put back at step ${at}`).toBe(1)
+      compactAll(db)
+      expect(shape(db), `changed at step ${at}`).toBe('view')
+      expect(db.eventCount()).toBe(count)
+      expect(db.insertEvents([turn(0)])).toBe(0)
+    }
+  })
+
   it('a full disk part way leaves the old rows whole, and a later run finishes', () => {
     const db = tk()
     seed(db, 600)
@@ -261,7 +291,8 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     expect(asked[0]).toBeGreaterThan(64 * 1024 * 1024)
     expect(shape(db)).toBe('table')
     expect(names(db)).not.toContain('tk_turns')
-    expect(db.compactPending()).toBe(true)
+    // Asked again with room, it goes.
+    expect(db.compactStep(ROOM, 7)).toMatchObject({ state: 'copy', finished: false })
   })
 
   it('with room to copy but none to give the space back, it switches and gives it back later', () => {
@@ -272,11 +303,11 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     while (!last.finished && shape(db) !== 'view') last = db.compactStep(ROOM, 100)
     expect(db.compactStep(() => false, 100)).toMatchObject({ state: 'no-room', finished: true })
     expect(figures(db)).toEqual(before)
-    expect(db.compactPending()).toBe(true)
+    expect(db.getMeta('compactState')).toBe('vacuum')
     db.close()
     const next = tk()
     expect(next.compactStep(ROOM, 100)).toMatchObject({ state: 'done', finished: true })
-    expect(next.compactPending()).toBe(false)
+    expect(next.getMeta('compactState')).toBe('done')
     expect(figures(next)).toEqual(before)
   })
 
@@ -288,9 +319,10 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     db.raw.exec('CREATE TRIGGER spoil AFTER INSERT ON tk_turns BEGIN UPDATE tk_turns SET outTok = outTok + 1 WHERE rid = NEW.rid; END')
     expect(db.compactStep(ROOM, 7)).toMatchObject({ state: 'refused', finished: true })
     expect(shape(db)).toBe('table')
-    for (const gone of ['tk_turns', 'tk_turn_keys', 'tk_text', 'tk_turns_check', 'tk_turns_changed', 'spoil']) expect(names(db)).not.toContain(gone)
+    for (const gone of ['tk_turns', 'tk_turn_keys', 'tk_turn_keys_aside', 'tk_text', 'tk_turns_check', 'tk_turns_changed', 'spoil']) expect(names(db)).not.toContain(gone)
     expect(figures(db)).toEqual(before)
-    expect(db.compactPending()).toBe(false)
+    expect(db.compactStep(ROOM, 7)).toMatchObject({ state: 'refused', finished: true })
+    expect(names(db)).not.toContain('tk_turns')
     expect(db.insertEvents([turn(500)])).toBe(1)
   })
 
@@ -300,10 +332,20 @@ describe('the compact shape of the stored turns (TKST43)', () => {
     compactAll(db)
     const before = sums(db)
     db.close()
-    expect(() => openReleasedTkDb(dbPath)).toThrow(/views may not be indexed/)
+    // The released build leaves its handle open when its open fails: it is
+    // closed here, so the folder can go.
+    const handles = new Set<Database.Database>()
+    const exec = Database.prototype.exec
+    const spy = vi.spyOn(Database.prototype, 'exec').mockImplementation(function (this: Database.Database, sql: string) { handles.add(this); return exec.call(this, sql) })
+    try {
+      expect(() => openReleasedTkDb(dbPath)).toThrow(/views may not be indexed/)
+    } finally {
+      spy.mockRestore()
+      for (const handle of handles) handle.close()
+    }
     const again = tk()
     expect(sums(again)).toEqual(before)
-    expect(again.compactPending()).toBe(false)
+    expect(again.compactStep(ROOM)).toMatchObject({ state: 'done', finished: true })
   })
 
   it('a build from before it that runs part way through adds its turns, and they are carried', () => {
