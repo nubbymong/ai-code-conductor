@@ -18,6 +18,7 @@ import { act } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
 import { transformWithOxc } from 'vite'
+import * as S from '../shared/claude-screens'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -45,6 +46,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useSshEndNoticeStore, reportSshEndResult } = await import('../../../src/renderer/stores/sshEndNoticeStore')
 const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 composeRendererProviders()
 
 const APP = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
@@ -261,5 +263,36 @@ describe('the crash page has the keyboard, as every surface that covers the wind
     await holdsTheKeys()
     await escape()
     expect(setCloseDialog).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Go to tab, from a close question over the crash page', () => {
+  it('closes the question and the page tries to recover, so the tab is seen; if the app fails again its page stands again', async () => {
+    // A tab that holds background tasks is a row of the question, with Go to tab.
+    const rule = S.plain(String.fromCharCode(0x2500).repeat(100))
+    const prompt = String.fromCharCode(0x276f)
+    const screen = [S.plain(prompt + ' add a script'), S.plain(''), rule, S.plain(prompt), rule, S.plain('  ? for shortcuts   2 background tasks'), S.plain('')]
+    const unregister = registerScreenReader('a', () => screen as never)
+    useSessionStore.setState({ sessions: [{ id: 'a', sessionType: 'local', provider: 'claude', label: 'App Dev' }] } as never)
+    let broken = true
+    function App(): React.ReactElement {
+      if (broken) throw new Error('a render failed')
+      return h('div', { 'data-testid': 'the-app' })
+    }
+    try {
+      const setCloseDialog = vi.fn()
+      await render(h(React.Fragment, null, h(ErrorBoundary, null, h(App)), await closeLayers({ closeDialog: 'close', setCloseDialog })))
+      const goTo = () => act(async () => { byTest('keep-running-row-goto')!.click() })
+      await goTo()
+      expect(setCloseDialog).toHaveBeenLastCalledWith(null)
+      expect(win.cancelClose).toHaveBeenCalledTimes(1)
+      expect(crashPages()).toHaveLength(1)
+      broken = false
+      await goTo()
+      expect(crashPages()).toHaveLength(0)
+      expect(byTest('the-app')).not.toBeNull()
+    } finally {
+      unregister()
+    }
   })
 })
