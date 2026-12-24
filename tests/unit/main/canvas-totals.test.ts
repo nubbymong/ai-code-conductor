@@ -198,6 +198,8 @@ function asListed(sessionId: string, tabs: string[]) {
   for (const e of entries) {
     const counts = reviews.getReviewCountsForCanvas(e.canvasId)
     if (counts) e.openReviewCount = counts.openReviewIds.length
+    // The one difference: a canvas with no rounds file was never annotated, so nothing is owed on it.
+    else if (!reviews.reviewStoreFileExists(e.canvasId)) e.openReviewCount = 0
   }
   const rows = link.listResumableRows(sessionId, tabs)
   return { ...totalsFromEntries(entries), resumables: rows.length, resumableRows: rows }
@@ -215,10 +217,19 @@ describe('what a button shows', () => {
     for (const sessionId of tabs) expect(await totalsOf(sessionId), sessionId).toEqual(asListed(sessionId, tabs))
     const mine = useCanvasTotalsStore.getState().bySessionId[ME]
     // Signed off is not counted; "could not tell" (two of them) is apart from "nothing owed".
-    expect(mine).toMatchObject({ canvases: 4, unknown: 2, openReviews: 1, withOpenReviews: 1, onActive: 0, queue: 3, queueOnActive: 1 })
+    expect(mine).toMatchObject({ canvases: 4, unknown: 1, openReviews: 1, withOpenReviews: 1, onActive: 0, queue: 3, queueOnActive: 1 })
     expect(mine.resumableRows.map((r) => [r.canvasId, r.noteCount]).sort()).toEqual(
       [[lib.ownerless, 1], [lib.ownerlessUnreadable, 0]].sort(),
     )
+  })
+
+  it('says "could not tell" of a broken rounds file only, never of a canvas that was never annotated', async () => {
+    const lib = library()
+    const answer = await call(IPC.CANVAS_TOTALS, { sessionIds: [ME] })
+    const counts = Object.fromEntries(
+      answer.bySessionId[ME].entries.map((e: { canvasId: string; openReviewCount?: number }) => [e.canvasId, e.openReviewCount]),
+    )
+    expect(counts).toEqual({ [lib.owned]: 1, [lib.active]: 0, [lib.unnoted]: 0, [lib.unreadable]: undefined })
   })
 
   it('never names a canvas a live other session is working on', async () => {
