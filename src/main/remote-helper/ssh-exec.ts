@@ -715,8 +715,9 @@ export const SSH_OWN_CONFIG = 'ssh on this computer stopped at one of its own co
  * side gives, and an ssh that ends with words sshFailure does not name (a
  * connection closed or reset) or with none (LogLevel QUIET). Add's and Check's
  * probe (machines.ts provision) ask the other system's question then, before
- * anything is said, but for the lines ssh prints only before any session;
- * every other step words it as before.
+ * anything is said, but for the lines ssh prints only before any session, and a
+ * lost connection's line where nothing shows that anything ran there (nothing
+ * on standard output, no shell's words); every other step words it as before.
  */
 export function sshEndUnexplained(r: Pick<ExecResult, 'code' | 'stderr' | 'timedOut' | 'notStarted' | 'signInNote' | 'signInCancelled'>): boolean {
   return r.code === 255 && sshFailure(r) === SSH_NOT_CONNECTED
