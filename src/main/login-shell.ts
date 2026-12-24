@@ -577,8 +577,9 @@ export const LOGIN_SHELL_MISS_KEPT_MS = 5 * 60_000
  *  null. A sh-family one by findInLoginShell; another by the PATH it builds
  *  (fish as an interactive shell first), then by its own `which` (the last
  *  absolute line), asked only when the PATH question got an answer. Else the
- *  first on a PATH a login shell gave earlier. `answered` false: the shell gave
- *  no answer, so a null `file` is no miss. */
+ *  first on a PATH a login shell gave earlier. `answered`: the shell ended by
+ *  itself, with any status and with or without a marked answer. False: it was
+ *  stopped at the limit, killed or did not start, so a null `file` is no miss. */
 export async function findProgramForLoginShell(shell: string, env: NodeJS.ProcessEnv, program: string): Promise<{ file: string | null; answered: boolean }> {
   let file: string | null = null
   let answered: boolean

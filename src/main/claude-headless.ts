@@ -348,14 +348,15 @@ type HeadlessResult = { code: number; stdout: string; stderr: string }
 /** How long a run off Windows with no Claude Code known waits for a CLI
  *  probe already running (spawnNow) before it starts without its answer.
  *  25 s, for two reasons. A probe whose processes end on their timeouts
- *  answers within it: each is sent SIGTERM after 8 s, about 16 s for a
- *  sh-family login shell and then `which`, about 24 s when a fish or
- *  PowerShell login shell is asked for its PATH first, counted from the
- *  probe's start, which came before the run joined it. A process that
- *  ignores SIGTERM settles its step 1 s later (claude-cli-probe.ts
- *  probeOnce), so such a probe can run a little longer, and a stat in fish's
- *  PATH can hang with no timer at all: the bound keeps the run from waiting
- *  on either. And it keeps the whole start inside the consumer
+ *  answers within it, each step at most 8 s: a login shell is killed at its
+ *  limit (login-shell.ts, SIGKILL) and `which` is sent SIGTERM at its own
+ *  (claude-cli-probe.ts probeOnce), about 16 s for a sh-family login shell and
+ *  then `which`, about 24 s when a fish or PowerShell login shell is asked for
+ *  its PATH first, counted from the probe's start, which came before the run
+ *  joined it. A step whose process still has not ended settles 1 s later, so
+ *  such a probe can run a little longer, and a stat in a PATH folder can hang
+ *  with no timer at all: the bound keeps the run from waiting on either. And
+ *  it keeps the whole start inside the consumer
  *  ref's grace (HEADLESS_CONSUMER_GRACE_MS, 60 s; the ref is taken before
  *  every wait and lives for timeoutMs plus that grace): the refresh wait (its
  *  request's 10 s socket timeout), then the project gate (3 s), then this

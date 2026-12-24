@@ -393,8 +393,9 @@ export function sweepStaleCodexPickFolders(tmp: string = os.tmpdir(), now: numbe
  *  main thread, and keep the answer for resolveNodeExe. One question at a
  *  time; nothing at all once an answer is kept, nor for
  *  LOGIN_SHELL_MISS_KEPT_MS after the shell answered with no node, and nothing
- *  on Windows. A shell that named no node, or did not answer, leaves
- *  resolveNodeExe the bare name, as before. Never rejects. */
+ *  on Windows. When the shell names no node, or does not answer, a node on a
+ *  PATH a login shell gave earlier is taken (findProgramForLoginShell); with
+ *  none there resolveNodeExe answers the bare name. Never rejects. */
 let nodeWarming: Promise<void> | null = null
 let nodeMissAt = -Infinity
 export function warmNodeExeOnPosix(lookup: { platform?: NodeJS.Platform; env?: Readonly<Record<string, string | undefined>> } = {}): Promise<void> {
