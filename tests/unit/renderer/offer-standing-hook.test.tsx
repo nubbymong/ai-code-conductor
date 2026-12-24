@@ -127,6 +127,31 @@ describe('a machine that does not answer is asked again while the window stands'
     expect(view.answers).toEqual({ a: 'ended' })
   })
 
+  it('the word goes when the machine answers and says nothing of the session: its helper did not run', async () => {
+    offerStanding.mockResolvedValue(NO_ANSWER)
+    await draw(offer([kept]))
+    expect(view.answers).toEqual({ a: 'no-answer' })
+    offerStanding.mockReset()
+    offerStanding.mockResolvedValue({ answers: {}, done: true })
+    await tick(61_000)
+    expect(view.answers).toEqual({})
+    await tick(5 * 61_000)
+    expect(offerStanding, 'every machine has answered: nothing more is asked').toHaveBeenCalledTimes(1)
+  })
+
+  it('each slow ask is followed at the fast pace, however many asks have gone before it', async () => {
+    // Every look takes nine more fast asks than the slow one that started it: ten asks a minute, far past 120 in all.
+    let asks = 0
+    offerStanding.mockImplementation(async () => (asks++ % 10 === 0 ? NO_ANSWER : { answers: {}, done: false }))
+    await draw(offer([kept]))
+    await tick(20 * (61_000 + 9 * OFFER_POLL_MS))
+    expect(offerStanding).toHaveBeenCalledTimes(1 + 20 * 10)
+    await tick(61_000)
+    expect(offerStanding).toHaveBeenCalledTimes(202)
+    await tick(OFFER_POLL_MS)
+    expect(offerStanding, 'fast again, as at the start').toHaveBeenCalledTimes(203)
+  })
+
   it('nothing is asked once the window is answered, or gone', async () => {
     offerStanding.mockResolvedValue(NO_ANSWER)
     await draw(offer([kept]))
