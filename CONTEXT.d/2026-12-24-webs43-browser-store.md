@@ -23,7 +23,10 @@ WEBS43, pull request 1 (2.1.3-beta.43).
   Try again; the sign-in is kept, and the log gets one line.
 - On Linux the kind of key store is kept for each store (the word the cookie
   store's own provider uses). A page saved with another kind stays closed and
-  offers Start again, which empties that one store.
+  offers Start again, which empties that one store. When the key store does not
+  answer on Linux, the page stays closed, with no button, and the sign-in is
+  kept: a run that reaches the key store opens it again. Someone who has removed
+  the key store for good frees an account with Sign out on the Accounts page.
 - Every web sign-in started from a session opens that account's own page when it
   stays closed, from the menu and from the header.
 - A claude.ai session's saved end is brought up when the account's page or
@@ -37,5 +40,5 @@ WEBS43, pull request 1 (2.1.3-beta.43).
 - A Linux computer with no key store: the browser engine uses a key built into
   it, which PRIVACY.md and SECURITY.md say.
 
-Left for later: the changelog entry, and a reading of what a signed macOS
-build asks of the Keychain (CI's build is not signed).
+Left for later: a reading of what a signed macOS build asks of the Keychain
+(CI's build is not signed).
