@@ -24,9 +24,10 @@ function asWritten(s: Session, own: SavedSession): SavedSession {
   const read = s.savedAsRead
   if (!read) return own
   if (unavailableAssistantOf(s) !== undefined) return { ...read, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, legacyColor: s.legacyColor }
-  // The assistant's own fields are never written by a version that does not have it.
-  const { claudeOptions: _options, providerAccountId: _account, ...rest } = own
-  return { ...read, ...rest, ...(rest.sshConfig ? { sshConfig: { ...read.sshConfig, ...rest.sshConfig } } : {}) }
+  // The assistant's own fields are never written by a version that does not have it, and a tab's connection settings do not change after the
+  // restore, so they stay as read.
+  const { claudeOptions: _options, providerAccountId: _account, sshConfig: _connection, ...rest } = own
+  return { ...read, ...rest }
 }
 
 // Serialize the current sessionStore into the shape the main process persists.
