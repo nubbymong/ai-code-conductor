@@ -69,7 +69,7 @@ Kept on purpose: the sections of the command bar (a different thing: groups of
 command buttons); the main process's name for `config-sections.json` and the
 old move from local storage; `utils/reorderLoose.ts` (its test is pinned).
 
-Product code in `src`: 631 lines in, 845 out.
+Product code in `src`: 630 lines in, 845 out.
 
 ### ADR-009 note
 
