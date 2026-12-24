@@ -337,7 +337,7 @@ function alive(pid: number): boolean {
 /** Screen output as words, for a failure's message. */
 const words = (s: string): string => s.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[[0-9;?<>=]*[ -/]*[@-~]/g, ' ').replace(/\s+/g, ' ')
 
-interface Started { holder: ChildProcess; conn: HolderConnection; events: HookEventFrame[]; screen(): string }
+interface Started { holder: ChildProcess; conn: HolderConnection; record: HolderRecord; events: HookEventFrame[]; screen(): string }
 
 /** `posted`: the holder is started so that it may open its tool events port, asked before the launch as the app asks it, and the address
  *  is handed to `posted` (which writes the settings file the launch names). */
@@ -369,7 +369,7 @@ async function hold(f: Folders, argv: string[], env: Record<string, string>, pos
     })
     await conn.request({ t: 'term.launch', argv, cwd: f.work, env: { ...env, TERM: 'xterm-256color' }, cols: 120, rows: 40 })
     await conn.request({ t: 'term.attach', from: 0 })
-    return { holder, conn, events, screen: () => screen }
+    return { holder, conn, record, events, screen: () => screen }
   } catch (err) {
     // A start that failed leaves no holder behind.
     holder.kill('SIGKILL')
@@ -524,6 +524,45 @@ describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real ho
   beforeAll(() => {
     version = /\d+\.\d+\.\d+/.exec(spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true }).stdout ?? '')?.[0] ?? ''
   }, RUN_MS)
+
+  // An update or a crash of the app: the port is the holder\'s, so a tool call goes on being told while no app is there.
+  it('events posted while no app is connected reach the next one, in order and once', async () => {
+    const f = folders()
+    let s: Started | null = null
+    let next: HolderConnection | null = null
+    let at: { port: number; token: string } | null = null
+    const post = (kind: string, n: number): Promise<number | undefined> => new Promise((resolve, reject) => {
+      const body = JSON.stringify({ hook_event_name: kind, session_id: 'hk', tool_name: 'Read', tool_use_id: `toolu_hk_${n}` })
+      const req = http.request({ host: '127.0.0.1', port: (at as { port: number }).port, method: 'POST', path: '/event', agent: false, headers: { 'X-CCC-Hook-Token': (at as { token: string }).token, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)) })
+      req.on('error', reject)
+      req.end(body)
+    })
+    try {
+      s = await hold(f, [FAKE], cliEnv(f, await deadPort()), (p) => { at = p })
+      const started = s
+      expect(await until(() => words(started.screen()).includes('FAKE-CLI READY'), RUN_MS), words(started.screen()).slice(-600)).toBe(true)
+      const before = started.events.length
+      started.conn.close()
+      await sleep(500)
+      const sent: Array<[string, number]> = [['PreToolUse', 1], ['PostToolUse', 1], ['PreToolUse', 2], ['PostToolUse', 2]]
+      for (const [kind, n] of sent) expect(await post(kind, n), kind).toBe(200)
+      next = await HolderConnection.open({ record: started.record, os: helperOs(), checkEndpointFolder: () => null, helloTimeoutMs: 20_000, replyTimeoutMs: 30_000, hooks: true })
+      const got: HookEventFrame[] = []
+      next.on('event', (e) => { got.push(e) })
+      await next.request({ t: 'term.attach', from: 0 })
+      await until(() => got.length >= sent.length, 30_000)
+      await sleep(2_000)
+      say(`${version} ${process.platform} events posted with no app connected: ${got.map((e) => `${e.kind} #${e.seq}`).join(', ')}`)
+      expect(got.map((e) => [e.kind, String(e.payload.tool_use_id)])).toEqual(sent.map(([kind, n]) => [kind, `toolu_hk_${n}`]))
+      expect(got.map((e) => e.seq)).toEqual(got.map((_e, i) => got[0].seq + i))
+      expect(before).toBe(0)
+    } finally {
+      next?.close()
+      s?.conn.close()
+      if (s && s.holder.exitCode === null && s.holder.signalCode === null) await endSpawned(s.holder, 5_000)
+      drop(f.root)
+    }
+  }, 3 * RUN_MS)
 
   it('one tool call and one subagent\'s: the events reach the app, the CLI notes no failed hook, and it is given no command for them', async () => {
     const f = folders()
