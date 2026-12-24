@@ -57,6 +57,10 @@ import {
   HOOKS_CAP,
   HOOK_HTTP_CAP,
   HOOK_LISTEN,
+  READING_CAP,
+  READING_DONE,
+  READING_RUN,
+  READING_WAIT_MS,
   readHookListening,
   JSON_DEPTH_MAX,
   LOCAL_CAPS,
@@ -465,6 +469,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
   readonly limits: boolean
   /** ADR-061: true when this connection was asked for the tool events port and the holder offered it. Only then may hookListen() ask. */
   readonly hookHttp: boolean
+  /** PARI42 PR 9: true when the holder offered `reading` (helper 0.6.0): it is acked then, on every connection, since it allows one
+   *  request that runs only the line a launch declared (section 15, "The limits reading"). Only then may a launch declare one and
+   *  readingRun() ask. */
+  readonly reading: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -528,6 +536,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.usage = hello.caps.includes(HELPER_USAGE_CAP)
     this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
     this.hookHttp = opts.hookHttp === true && hello.caps.includes(HOOK_HTTP_CAP)
+    this.reading = hello.caps.includes(READING_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
@@ -543,8 +552,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (this.usage) ack.caps.push(HELPER_USAGE_CAP)
     // `limits` after that, the same way (helper 0.5.0).
     if (this.limits) ack.caps.push(HELPER_LIMITS_CAP)
-    // `hook-http` last (helper 0.6.0), only where this connection was asked for it.
+    // `hook-http` after that (helper 0.6.0), only where this connection was asked for it.
     if (this.hookHttp) ack.caps.push(HOOK_HTTP_CAP)
+    // `reading` last (helper 0.6.0).
+    if (this.reading) ack.caps.push(READING_CAP)
     stream.write(encodeJsonFrame(ack))
     openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
@@ -758,6 +769,18 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     let size = 0
     const reply = await this.request({ t: HELPER_LIMITS_READ, file }, (_m, s) => { size = s })
     return { reply, size }
+  }
+
+  /**
+   * PARI42 PR 9 (section 15, "The limits reading"): one `reading.run` on a connection that acked `reading`. Resolves when the
+   * holder says the run ended, with the program's exit code (null when it was ended); what it did is read from the saved copy, never
+   * from the code. Rejects with nothing sent on a connection that did not ack it, and as request() rejects (`busy` while one runs).
+   */
+  async readingRun(): Promise<{ code: number | null }> {
+    if (!this.reading) throw new HolderError('unknown-type', 'this connection did not ack reading')
+    const reply = await this.request({ t: READING_RUN }, undefined, READING_WAIT_MS)
+    if (reply.t !== READING_DONE) throw new HolderError('bad-frame', 'the holder answered reading.run with a reply that does not read')
+    return { code: typeof reply.code === 'number' && Number.isInteger(reply.code) ? reply.code : null }
   }
 
   /**

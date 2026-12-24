@@ -133,7 +133,7 @@ import { createReach, ReachLeft, systemAddresses, systemReachClock, type Reach, 
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
 import { windowsShellName } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers/ids'
-import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions } from '../providers/types'
+import type { PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteHostRead, RemoteLaunch, RemoteLaunchOptions, RemoteLimitsReading } from '../providers/types'
 import type { HostAccountNotice, HostLaunchRefusal } from '../../shared/host-accounts'
 import { accountBinding, accountSettingsMergeOf, accountSettingsText, machineAccounts, prepareAccountFolder, readMachineAccountsReach, stoppedAccountText, type HostProfile, type NotePress } from './host-accounts'
 import { accountSettingsFindings, accountSettingsLine, accountSettingsRefusalNews, type SettingsMerge } from '../account-settings'
@@ -352,6 +352,9 @@ export interface RemoteLaunchPlan {
    *  provider's (the `files` exec) before the launch: the file a Windows machine's post-connect command runs from
    *  (postConnectFilesOf). Absent: none. */
   readonly ownFiles?: RemoteLaunch['files']
+  /** PARI42 PR 9: what the provider says of the run that renews the tab's saved limits (its line is in the spec): the oldest
+   *  version that answers it, and when not to run it. Absent: none is declared. */
+  readonly limitsReading?: RemoteLimitsReading
 }
 
 /**

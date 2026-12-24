@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { READING_CAP, READING_DONE, READING_RUN, READING_WAIT_MS } from '../../../src/main/session-helper/protocol'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
@@ -594,5 +595,27 @@ describe('helper fixtures: the tool events port', () => {
     expect(listener).toContain(`pub const KINDS: [&str; 2] = [${H.kinds.map((k: string) => `"${k}"`).join(', ')}];`)
     expect(listener).toContain(`pub const TOKEN_HEADER: &str = "${H.header.toLowerCase()}";`)
     expect(listener).toContain(`pub const PATH: &str = "${H.path}";`)
+  })
+})
+
+// ── the limits reading (`reading`, PARI42 PR 9, section 15) ────────────────
+describe('helper fixtures: the limits reading', () => {
+  const R = local.reading
+  const section = text('docs/remote/helper-protocol.md').replace(/\s+/g, ' ')
+
+  it('the app uses the names the fixtures give', () => {
+    expect([READING_CAP, READING_RUN, READING_DONE]).toEqual([R.cap, R.run, R.done])
+    expect(READING_WAIT_MS).toBeGreaterThan(R.limit_ms)
+  })
+
+  it('the requests a holder takes carry nothing but the type and the id; its reply carries the exit code', () => {
+    for (const c of R.requests.valid) expect(Object.keys(JSON.parse(c.json)).sort(), c.name).toEqual(['id', 't'])
+    const reply = JSON.parse(R.reply.json)
+    expect(reply).toEqual({ t: R.done, re: R.reply.re, code: R.reply.code })
+  })
+
+  it('section 15 states the limit the holder holds', () => {
+    expect(section).toContain('The limits reading')
+    expect(text('helper/src/reading.rs')).toContain(`pub const LIMIT_RELEASE: Duration = Duration::from_secs(${R.limit_ms / 1000});`)
   })
 })

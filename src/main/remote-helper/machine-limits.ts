@@ -15,6 +15,18 @@ import { readLimitsReport, type HelperLimitsReport } from '../../shared/helper-l
 /** At most one ask of a key this often. */
 export const LIMITS_ASK_EVERY_MS = 60_000
 
+/** What a tab's session says of itself, read at each look at its machine's own reading (PARI42 PR 9, scope 5.9). */
+export interface LimitsSessionFacts {
+  /** When this run of the tab started, by this computer's clock; null: not started. */
+  since: number | null
+  /** The CLI's version, as the session's own status says it; absent: no status came, or none says one. */
+  version?: string
+  /** When the session last did work: a status that moved its token, cost or line figures; null: none seen. */
+  workedAt: number | null
+  /** There is nothing a run could read: the machine said the sign-in folder is not signed in, or the CLI signs in with an API key. */
+  signedOut: boolean
+}
+
 /** One tab's way to ask, and to take an answer. */
 export interface LimitsTab {
   key: string

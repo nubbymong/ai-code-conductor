@@ -63,7 +63,7 @@ import { SHARED_DIR_NAMES, underHostHome } from '../../../shared/account-folder'
 import { DEFAULT_CLI_AUTH_METHOD, isCliAuthMethod } from '../../../shared/account-web-session'
 import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
-import { CLAUDE_SETTINGS } from './managed-launch'
+import { CLAUDE_MIN_MANAGED_CLI_VERSION, CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
@@ -568,6 +568,8 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
     // (display text; the renderer cleans and cuts it before a tab takes it),
     // its first 128 characters, inside the watcher's bound on a status string.
     sessionName: nameText(payload.session_name),
+    // PARI42 PR 9: the version the session's machine runs, for the rules of its own reading (machine-limits.ts).
+    cliVersion: typeof payload.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(payload.version) ? payload.version : undefined,
     // 2.1.3-beta.34 (lane NS, review finding 1): the conversation the status
     // is from (`session_id`, Claude Code's own id shape only), which a
     // /clear or a /resume there changes. The status carries no transcript
@@ -629,6 +631,12 @@ export function claudeRemoteUpdateArgv(m: Pick<RemoteLaunchMachine, 'claudePath'
   }
 }
 
+/** 2.1.3-beta.43 (PARI42 PR 9, scope 5.6): the arguments of the run that renews the copy Claude Code saves of its limits
+ *  (`cachedUsageUtilization`): `/usage` printed once, no model call, no conversation kept, no hook, tool or MCP server, and
+ *  `--setting-sources` with an empty value, without which each run writes the synced skills and plugins again. Never `--bare`:
+ *  it does not use the claude.ai sign-in, so it answers with no figure. */
+const CLAUDE_USAGE_RUN_ARGS: readonly string[] = ['-p', '/usage', '--output-format', 'json', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--tools', '']
+
 export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   updateArgv: (m: RemoteLaunchMachine) => claudeRemoteUpdateArgv(m),
   hostReads: (o: RemoteLaunchOptions, m: RemoteLaunchMachine) => {
@@ -654,6 +662,18 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   accountField: claudeAccountField,
   // PARI42 PR 8: the account field's file is where Claude Code keeps its last /usage answer (cachedUsageUtilization).
   limitsCopyFile: (o, m) => claudeAccountField(o, m)?.file ?? null,
+  // PARI42 PR 9: and renews it by itself, as the session's program, sign-in folder and variables; a sign-in tab runs none.
+  limitsReading: (o, m, helper) => (o.signIn ? null : {
+    program: claudeRemoteProgram(m),
+    args: [...CLAUDE_USAGE_RUN_ARGS],
+    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+    minimumVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
+    // The usage service this computer asks too: a rate limit it is under pauses the machine's run.
+    paused: async () => {
+      const { USAGE_HOST, usageHostPauses } = await import('../../usage/usage-rate-limit')
+      return usageHostPauses.pausedUntil(USAGE_HOST) !== null
+    },
+  }),
   accountUsage: () => CLAUDE_ACCOUNT_USAGE,
   accounts: () => CLAUDE_REMOTE_ACCOUNTS,
   // 2.1.3-beta.21: a Claude Code tab asks for a review

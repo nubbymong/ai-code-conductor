@@ -46,7 +46,7 @@ import type { ProviderId } from '../../shared/providers/ids'
 import type { ProviderRemoteLaunch, RemoteAccountUsage, RemoteLaunch, RemoteLaunchOptions, RemoteRunFacts, RemoteStatusLine } from '../providers/types'
 import { keepFields } from './session-files'
 import { watchKeptScreen } from '../question-watch'
-import { limitsTabUp, type LimitsAsker, type LimitsTab } from './machine-limits'
+import { limitsTabUp, type LimitsAsker, type LimitsSessionFacts, type LimitsTab } from './machine-limits'
 import type { HelperLimitsReport } from '../../shared/helper-limits'
 
 /** What a remote tab's status line, hook events and tool streams need of the app. */
@@ -163,6 +163,13 @@ export class RemoteSignals {
   private windows = ''
   /** PARI42 PR 8: the asker of the tab's newest connection for its machine's copy of the limits (./machine-limits.ts). */
   private asker: LimitsAsker | null = null
+  /** PARI42 PR 9: what the run of the tab has said of its session, for the machine's own reading (facts()). */
+  private since: number | null = null
+  private version: string | undefined
+  private figures: string | undefined
+  private workedAt: number | null = null
+  private noAccount = false
+  private apiKey = false
 
   constructor(private readonly o: RemoteSignalsOptions) {
     this.launch = o.launch
@@ -192,6 +199,8 @@ export class RemoteSignals {
    *  the launch options of that start (2.1.3-beta.25 plan phase 5: a Codex
    *  tab's account, by the folder it runs in). */
   account(read: HostAccountRead, options?: RemoteLaunchOptions): void {
+    if ('account' in read) this.noAccount = false
+    else if (read.notShown === 'no-account') this.noAccount = true
     try {
       const usage = this.o.via.accountUsage?.(options)
       if (this.binding) this.o.deps.account?.(this.o.appPtyId, read, usage, this.binding)
@@ -220,6 +229,7 @@ export class RemoteSignals {
 
   /** PARI42 PR 8 (D15): how the machine's CLI is signed in, as a start read it. */
   signInMethod(method: 'apiKey' | 'account'): void {
+    this.apiKey = method === 'apiKey'
     this.o.deps.signInMethod?.(this.o.appPtyId, method)
   }
 
@@ -246,6 +256,7 @@ export class RemoteSignals {
    *  kept for it (`attach`), as its holder answered; told once per start. */
   started(kind: 'launch' | 'attach'): void {
     this.kind = kind
+    this.since = Date.now()
     this.awaitStatus()
     // #871: an attach reaches a session this run did not start, which may stand at a question no event will tell of.
     if (kind === 'attach') watchKeptScreen(this.o.appPtyId)
@@ -302,6 +313,12 @@ export class RemoteSignals {
     this.stopWaiting()
     this.shown = false
     this.windows = ''
+    this.since = null
+    this.version = undefined
+    this.figures = undefined
+    this.workedAt = null
+    this.noAccount = false
+    this.apiKey = false
     this.asker?.gone()
     this.asker = null
   }
@@ -319,6 +336,20 @@ export class RemoteSignals {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: a hook event's fields did not read (${(err as Error).message})`)
       return {}
     }
+  }
+
+  /** PARI42 PR 9: what the tab's session has said of itself in this run (machine-limits.ts reads it at each look). */
+  facts(): LimitsSessionFacts {
+    return { since: this.since, ...(this.version !== undefined ? { version: this.version } : {}), workedAt: this.workedAt, signedOut: this.noAccount || this.apiKey }
+  }
+
+  /** PARI42 PR 9: a status says the version there and, when a figure the session's own work moves has moved, that it worked. The
+   *  first status of a run is where its figures start: what a kept session did before is not this run's to count. */
+  private noteSession(line: RemoteStatusLine): void {
+    if (typeof line.cliVersion === 'string') this.version = line.cliVersion
+    const figures = [line.inputTokens, line.outputTokens, line.costUsd, line.linesAdded, line.linesRemoved].join('|')
+    if (this.figures !== undefined && figures !== this.figures) this.workedAt = Date.now()
+    this.figures = figures
   }
 
   /** PARI42 PR 8: windows other than the last status line's are new ones. */
@@ -355,6 +386,7 @@ export class RemoteSignals {
       if (!line) return
       this.shown = true
       this.stopWaiting()
+      this.noteSession(line)
       this.noteWindows(line)
       if (kept) {
         try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
