@@ -20,7 +20,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { dropResumeAtFreshStart, onFreshStart, resumeUnlessFresh, startsFresh } from '../../../src/main/fresh-conversation'
+import { dropResumeAtFreshStart, onFreshStart, resumeUnlessFresh, startsFresh, startsWhenStarted } from '../../../src/main/fresh-conversation'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 
 const ROOT = path.join(__dirname, '..', '..', '..')
@@ -66,6 +66,21 @@ describe('resumeUnlessFresh', () => {
   })
 })
 
+describe('\'when-started\' (a config\'s New conversation each time, before the start is known to be real)', () => {
+  it('is not a new conversation yet: nothing is dropped or let go of for it', () => {
+    const options = { freshConversation: 'when-started' }
+    expect(startsWhenStarted(options)).toBe(true)
+    expect(startsFresh(options)).toBe(false)
+    expect(resumeUnlessFresh(options, 'target')).toBe('target')
+    const told: string[] = []
+    onFreshStart((id) => { told.push(id) })
+    dropResumeAtFreshStart('s-when', options)
+    expect(told).not.toContain('s-when')
+    for (const v of [true, false, 'true', 'whenstarted', undefined, null]) expect(startsWhenStarted({ freshConversation: v }), String(v)).toBe(false)
+    expect(startsWhenStarted(undefined)).toBe(false)
+  })
+})
+
 describe('dropResumeAtFreshStart (the first step of the door)', () => {
   it('tells every registered keeper, with the tab and the request, for freshConversation === true only', () => {
     const seen: Array<[string, object]> = []
@@ -96,6 +111,10 @@ describe('spawnOptionsSchema.freshConversation (the door)', () => {
     expect(spawnOptionsSchema.safeParse({ ...base, freshConversation: false }).success).toBe(true)
     expect(spawnOptionsSchema.safeParse(base).success).toBe(true)
   })
+  it('accepts its second value', () => {
+    expect(spawnOptionsSchema.safeParse({ cwd: 'C:/w', freshConversation: 'when-started' }).success).toBe(true)
+  })
+
   it('refuses anything else', () => {
     for (const v of ['true', 1, {}, null]) {
       expect(spawnOptionsSchema.safeParse({ ...base, freshConversation: v }).success, String(v)).toBe(false)
@@ -145,9 +164,9 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
     expect(helper).toContain('const fresh = startsFresh(options)')
     expect(helper).toContain('if (fresh) conversations.delete(sessionId)')
     expect(helper).toContain('const saved = savedConversation(resumeUnlessFresh(options, options.resume))')
-    expect(helper).toMatch(/const resumes = !fresh && \(marked \|\| route\.noReattach === true\s*\?/)
+    expect(helper).toMatch(/const resumes = !fresh && !whenStarted && \(marked \|\| route\.noReattach === true\s*\?/)
     // 2.1.3-beta.42 (PARI42 PR 4): the record holds an id or none (an empty one holds none), and only an id is handed on, with its machine.
-    expect(helper).toContain('const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined')
+    expect(helper).toContain('const kept = remote.conversationOf && !pick && !whenStarted ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined')
     expect(helper).not.toMatch(/conversations\.get\(sessionId\) : undefined/)
   })
 
@@ -168,7 +187,10 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
       expect(i, s).toBeGreaterThan(-1)
       return i
     }
-    expect(handlers.match(/dropResumeAtFreshStart\(/g)).toHaveLength(1)
+    // Twice: at the door for a new conversation asked outright, and behind a start of this computer's that is real, for one asked
+    // once it starts ('when-started', a config's New conversation each time).
+    expect(handlers.match(/dropResumeAtFreshStart\(/g)).toHaveLength(2)
+    expect(at('if (startsNewHere && claim.keptAtStart !== true) dropResumeAtFreshStart(sessionId, resolvedOptions)')).toBeGreaterThan(at('else spawnPty(win, sessionId, resolvedOptions)'))
     const drop = at('dropResumeAtFreshStart(sessionId, options)')
     expect(at('spawnOptionsSchema.parse(')).toBeLessThan(drop)
     expect(drop).toBeLessThan(at('providerLaunchRefusal(launchProvider)'))
@@ -184,6 +206,6 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
   })
 
   it('the door: a spawn that starts a new conversation carries nothing into the other account first', () => {
-    expect(handlers).toContain('if (!options?.resume && !options?.useResumePicker && options?.freshConversation !== true) carry = await carryForRespawn(')
+    expect(handlers).toContain('if (!options?.resume && !options?.useResumePicker && !options?.freshConversation) carry = await carryForRespawn(')
   })
 })

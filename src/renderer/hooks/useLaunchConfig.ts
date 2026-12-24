@@ -343,10 +343,11 @@ export function useLaunchSessionAction(): (config: TerminalConfig, opts?: Launch
     // one that already knows what it opens on (a conversation to resume, or words
     // to start from): a picker would stand between it and its first spawn.
     // A config that starts a new conversation each time opens no list either:
-    // its start is marked as a new conversation (utils/freshConversation.ts).
+    // its start is marked as a new conversation, on either machine, once it
+    // really starts (utils/freshConversation.ts).
     const choosesNothing = !session.resumeUuid && !session.askPrompt
-    if (choosesNothing && session.sessionType === 'local' && startsNewConversation(session)) {
-      markFreshConversation(session.id)
+    if (choosesNothing && startsNewConversation(session)) {
+      markFreshConversation(session.id, 'when-started')
     } else if (!opts?.sessionId && !session.shellOnly && session.sessionType === 'local' && choosesNothing) {
       markSessionForResumePicker(session.id)
     }

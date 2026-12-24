@@ -106,7 +106,7 @@ import type { SshRunner, SshTarget } from './ssh-exec'
 import type { HostPair } from './manifest'
 import { registerRemoteReviewSession } from './review-sessions'
 import { sshTargetText, type MachineSystem } from '../../shared/remote-os'
-import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversation'
+import { onFreshStart, resumeUnlessFresh, startsFresh, startsWhenStarted } from '../fresh-conversation'
 import { sendStartNote } from '../start-notes'
 import { conversationWord } from './conversation-word'
 import { launchSessionName } from '../session-name-launch'
@@ -1368,6 +1368,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // only remove a resume (fresh-conversation.ts), never add one.
   const fresh = startsFresh(options)
   if (fresh) conversations.delete(sessionId)
+  // A config's New conversation each time ('when-started'): the conversation is
+  // left out of this launch, and let go of only once a new session runs
+  // (onRunning below), so an attach, or a start that never happens, keeps it.
+  const whenStarted = startsWhenStarted(options)
   // Review round 2: a restored tab's saved conversation is the tab's from its
   // first start this run, before anything decides whether the tab can start:
   // a start that starts nothing (a machine not checked, and the rest) keeps it for the next save and the next Restart, as one that
@@ -1555,7 +1559,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // lost connection, so its next start carries on its conversation once it
   // showed it this run, was restored, or is a Re-attach.
   // Never a start that begins a new conversation (`fresh`).
-  const resumes = !fresh && (marked || route.noReattach === true
+  const resumes = !fresh && !whenStarted && (marked || route.noReattach === true
     ? (marked ? keptShown : clockShown).has(sessionId) || restoredTabs.has(sessionId) || ssh.reconnect === true
     : !persistent && clockShown.has(sessionId))
   // 2.1.3-beta.26: a plain terminal is its machine's login shell, with nothing of its provider.
@@ -1575,6 +1579,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
    *  Read before the launch: this start's own CLI sets the mark too, and its SessionStart can be heard before the first attach (a link
    *  that dropped between the launch and the attach has its missed events replayed ahead of the answer), where it would hide the word. */
   let emptyBefore = false
+  /** The conversation the tab was on before this start. */
+  let before: string | null | undefined
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -1587,7 +1593,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const pick = !!remote.conversationOf && options.useResumePicker === true
     const held = conversations.get(sessionId)
     emptyBefore = held?.empty !== undefined
-    const kept = remote.conversationOf && !pick ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
+    before = held?.id
+    const kept = remote.conversationOf && !pick && !whenStarted ? resumeUnlessFresh(options, held?.id ? { id: held.id, cwd: held.cwd, ...(held.did ? { did: held.did } : {}) } : undefined) : undefined
     // A provider that resumes by id only in
     // the folder the conversation ran in (Claude Code) is handed it only for
     // a launch in that folder; a reconnect elsewhere begins a new conversation
@@ -1835,6 +1842,13 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // typed there, once, by the run screen's rule; never on an attach to a
     // session kept for the tab, which launched nothing.
     if (firstCommand && options.shellOnly !== true && !pty.attachedToKept) typeFirstCommand(d, win, sessionId, pty, firstCommand)
+    // 'when-started': a new session runs (no attach, to the helper's session or an earlier build's tmux one), so the conversation the
+    // tab was on is let go of, unless the new one has named its own already. A mark of one just begun stays.
+    const now = conversations.get(sessionId)
+    if (whenStarted && !pty.attachedToKept && tmuxName === undefined && before && now?.id === before) {
+      if (now.empty !== undefined) conversations.set(sessionId, { id: null, cwd: now.cwd, empty: now.empty })
+      else conversations.delete(sessionId)
+    }
     // 2.1.3-beta.42 (lane REACH41, PR 4): a kept tab's start that LAUNCHED its program on the tab's conversation (its session was over) says so:
     // one push of its own on the flow state, here at its first attach, never in the catch-up answer (remoteHelperFlowState), which a reloaded
     // window asks for and would hear it again. Not an attach to the session its machine kept (nothing was launched), not a tab that is new,

@@ -1890,6 +1890,19 @@ describe('a launch its Restart marked to start a new conversation', () => {
     expect(startedFresh('s-1')).toBe(false)
   })
 
+  // A config's New conversation each time: main may only attach to a session that runs, so the start carries what any start carries.
+  it('\'when-started\' sends the saved conversation along, and a refusal puts it back on the tab', async () => {
+    markFreshConversation('s-1', 'when-started')
+    mount(claudeTab({ resumeUuid: UUID, resumeCwd: 'C:/proj' }))
+    await settle()
+    expect(spawn.mock.calls[0][1].freshConversation).toBe('when-started')
+    expect(spawn.mock.calls[0][1].resume).toEqual({ uuid: UUID, cwd: 'C:/proj' })
+    await act(async () => { settles[0].resolve({ started: false, refused: { code: 'provider-off', providerId: 'claude', message: 'Claude Code is off. Turn it on in Settings, Accounts.' } }) })
+    await settle()
+    expect(targets()).toEqual([undefined, UUID])
+    expect(takeFreshConversation('s-1')).toBe(false)
+  })
+
   it('unmarked, a restored tab resumes its target and sends no freshConversation', async () => {
     mount(claudeTab({ resumeUuid: UUID, resumeCwd: 'C:/proj' }))
     await settle()

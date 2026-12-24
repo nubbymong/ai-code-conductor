@@ -411,3 +411,43 @@ describe('pty:spawn lets go of the tab\'s conversation before it can refuse a st
     expect(spawnPty).not.toHaveBeenCalled()
   })
 })
+
+// A config's New conversation each time (the spawn option `freshConversation:
+// 'when-started'`): on this computer the door turns it into a new conversation
+// behind every refusal, and lets go of the kept one only once the start has
+// happened. A session the helper kept for the tab is taken over instead.
+describe('pty:spawn lets go of the tab\'s conversation for \'when-started\' only once the start happens', () => {
+  const told: string[] = []
+  it('a refused start tells no keeper: the conversation stays the tab\'s', async () => {
+    const { onFreshStart } = await import('../../../src/main/fresh-conversation')
+    onFreshStart((id) => { told.push(id) })
+    told.length = 0
+    set('off')
+    await expect(spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })).resolves.toEqual(CLAUDE_OFF)
+    expect(told).toEqual([])
+    expect(spawnPty).not.toHaveBeenCalled()
+  })
+
+  it('a start that happens starts a new conversation, and tells them after it', async () => {
+    told.length = 0
+    let toldBefore = -1
+    spawnPty.mockImplementationOnce(() => { toldBefore = told.length })
+    await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
+    expect((spawnPty.mock.calls[0] as unknown[])[2]).toMatchObject({ freshConversation: true })
+    expect(toldBefore).toBe(0)
+    expect(told).toEqual([SID])
+  })
+
+  it('a session the helper kept for the tab is taken over: nothing is let go of', async () => {
+    const { setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
+    setKeptTabSignals({ restored: () => {}, shown: () => {}, closed: () => {}, waits: (id) => id === SID })
+    try {
+      told.length = 0
+      await spawn({}, SID, { cwd: 'C:/w', freshConversation: 'when-started' })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(told).toEqual([])
+    } finally {
+      setKeptTabSignals(null)
+    }
+  })
+})

@@ -851,9 +851,11 @@ export async function restoreSavedSessions(
       // resume PICKER is only the fallback for sessions WITHOUT a persisted uuid.
       const hasExactResume = !!(session.resumeUuid && session.resumeCwd)
       // A config that starts a new conversation each time: the tab that comes
-      // back starts one, whatever it was saved on, and opens no list.
-      if (session.sessionType === 'local' && unavailableAssistantOf(session) === undefined && startsNewConversation(session)) {
-        markFreshConversation(session.id)
+      // back opens no list, and once it really starts it begins one, whatever
+      // it was saved on. A session found still running is attached to and keeps
+      // its conversation.
+      if (unavailableAssistantOf(session) === undefined && startsNewConversation(session)) {
+        markFreshConversation(session.id, 'when-started')
         continue
       }
       if (!session.shellOnly && session.sessionType === 'local' && !hasExactResume && unavailableAssistantOf(session) === undefined) {

@@ -1353,6 +1353,14 @@
    "asks": "!options?.ssh",
    "nth": 4,
    "entry": "K14",
+   "why": "A config’s New conversation each time (the option’s value when-started) is one rule on both sides: here the door turns it into a new conversation behind its last refusal; a start on another machine carries it on to the session helper’s path, which lets go of the conversation once the machine runs a new session."
+  },
+  {
+   "file": "src/main/ipc/pty-handlers.ts",
+   "in": "spawnSession",
+   "asks": "!options?.ssh",
+   "nth": 5,
+   "entry": "K14",
    "why": "The config’s last account is recorded for a local agent start with a config; a remote start records its account from the machine, as the account kind says."
   },
   {

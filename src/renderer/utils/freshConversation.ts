@@ -7,6 +7,11 @@
 // would have used (src/main/fresh-conversation.ts), so the mark can only
 // remove a resume, never add one.
 //
+// A config's New conversation each time marks 'when-started' instead: the
+// launch sends the saved conversation along and forgets nothing, and main lets
+// go of it only once a new session really starts, so a session the app only
+// attaches to keeps its conversation.
+//
 // Its own module, not the restart hook's: the terminal view reads it, and
 // the view's tests replace the restart hook with a stub.
 
@@ -21,11 +26,14 @@ export function startsNewConversation(s: { configId?: string; shellOnly?: boolea
   return (config ? config.alwaysNewConversation : s.alwaysNewConversation) === true
 }
 
-const freshNext = new Set<string>()
+/** How a spawn starts a new conversation: at once, or once the start is real. */
+export type FreshStart = true | 'when-started'
+
+const freshNext = new Map<string, FreshStart>()
 
 /** The session's next spawn starts a new conversation. */
-export function markFreshConversation(sessionId: string): void {
-  freshNext.add(sessionId)
+export function markFreshConversation(sessionId: string, how: FreshStart = true): void {
+  freshNext.set(sessionId, how)
 }
 
 /** Lets go of a mark no spawn spent (a later Restart that carries on, a Recover). */
@@ -33,7 +41,9 @@ export function forgetFreshConversation(sessionId: string): void {
   freshNext.delete(sessionId)
 }
 
-/** Whether the session's spawn starts a new conversation, spending the mark. */
-export function takeFreshConversation(sessionId: string): boolean {
-  return freshNext.delete(sessionId)
+/** Whether the session's spawn starts a new conversation, and how, spending the mark. */
+export function takeFreshConversation(sessionId: string): FreshStart | false {
+  const how = freshNext.get(sessionId) ?? false
+  freshNext.delete(sessionId)
+  return how
 }

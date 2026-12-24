@@ -153,9 +153,12 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   // A config that starts a new conversation each time does so for every Restart
   // but a Switch account's, one that picks a conversation and one that only
   // attaches.
-  const fresh = options?.freshConversation === true || (options?.pickConversation !== true && options?.attachOnly !== true
-    && options?.keepConversation !== true && overrides?.carryConversation !== true && session.sessionType === 'local' && startsNewConversation(session))
-  if (fresh) markFreshConversation(session.id)
+  const asked = options?.freshConversation === true
+  const byConfig = !asked && options?.pickConversation !== true && options?.attachOnly !== true
+    && options?.keepConversation !== true && overrides?.carryConversation !== true && startsNewConversation(session)
+  const fresh = asked || byConfig
+  // By the config: 'when-started', so a session only attached to keeps its conversation.
+  if (fresh) markFreshConversation(session.id, byConfig ? 'when-started' : true)
   else forgetFreshConversation(session.id)
   // 2.1.3-beta.42 (REACH41 PR 4): the same one-shot rule for a start that can only attach.
   if (options?.attachOnly === true) markAttachOnly(session.id)

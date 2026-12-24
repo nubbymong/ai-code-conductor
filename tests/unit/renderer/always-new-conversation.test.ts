@@ -41,7 +41,8 @@ const OLD = config('cfg-old')
 const tab = (id: string, over: Partial<Session> = {}): Session =>
   ({ id, configId: 'cfg-new', label: id, workingDirectory: 'C:/work', model: '', color: '#89b4fa', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', ...over } as Session)
 
-/** What the next start of the tab would do: open the list, start a new conversation, spending both marks. */
+/** What the next start of the tab would do: open the list, start a new conversation (and how), spending both marks.
+ *  'when-started' starts one only where a new session really starts (an attach keeps the conversation). */
 const nextStart = (id: string) => ({ list: shouldUseResumePicker(id), fresh: takeFreshConversation(id) })
 
 /** A hook's value, read in a mounted component. */
@@ -64,7 +65,7 @@ describe('a config with New conversation each time', () => {
     const launch = hookOf(() => useLaunchSessionAction())
     const on = launch(NEW)
     expect(useSessionStore.getState().getSession(on)!.alwaysNewConversation).toBe(true)
-    expect(nextStart(on)).toEqual({ list: false, fresh: true })
+    expect(nextStart(on)).toEqual({ list: false, fresh: 'when-started' })
     const off = launch(OLD)
     expect(useSessionStore.getState().getSession(off)!.alwaysNewConversation).toBeUndefined()
     expect(nextStart(off)).toEqual({ list: true, fresh: false })
@@ -90,10 +91,10 @@ describe('a config with New conversation each time', () => {
       savedAt: 1,
     }
     await restoreSavedSessions(state, { current: true }, {})
-    expect(nextStart('r-new')).toEqual({ list: false, fresh: true })
-    expect(nextStart('r-none')).toEqual({ list: false, fresh: true })
+    expect(nextStart('r-new')).toEqual({ list: false, fresh: 'when-started' })
+    expect(nextStart('r-none')).toEqual({ list: false, fresh: 'when-started' })
     expect(nextStart('r-old')).toEqual({ list: true, fresh: false })
-    expect(nextStart('r-gone')).toEqual({ list: false, fresh: true })
+    expect(nextStart('r-gone')).toEqual({ list: false, fresh: 'when-started' })
     const written = buildSessionState().sessions
     expect(written.find((s) => s.id === 'r-gone')!.alwaysNewConversation).toBe(true)
     expect('alwaysNewConversation' in written.find((s) => s.id === 'r-old')!).toBe(false)
@@ -102,12 +103,32 @@ describe('a config with New conversation each time', () => {
   it('a plain Restart opens no list and starts a new conversation, and reads the config as it is now', () => {
     useSessionStore.setState({ sessions: [tab('a'), tab('b', { configId: 'cfg-old' })] } as never)
     restartSessionNow(tab('a'))
-    expect(nextStart('a')).toEqual({ list: false, fresh: true })
+    expect(nextStart('a')).toEqual({ list: false, fresh: 'when-started' })
     restartSessionNow(tab('b', { configId: 'cfg-old' }))
     expect(nextStart('b')).toEqual({ list: true, fresh: false })
     useConfigStore.setState({ configs: [NEW, { ...OLD, alwaysNewConversation: true }] } as never)
     restartSessionNow(tab('b', { configId: 'cfg-old' }))
-    expect(nextStart('b')).toEqual({ list: false, fresh: true })
+    expect(nextStart('b')).toEqual({ list: false, fresh: 'when-started' })
+  })
+
+  it('on another machine too: a start, a tab that comes back and a Restart are marked the same way; a Switch account New starts one at once', async () => {
+    const box = { host: 'build-box', port: 22, username: 'dev', remotePath: '~' }
+    const REMOTE = config('cfg-remote', { alwaysNewConversation: true, sessionType: 'ssh', sshConfig: box })
+    useConfigStore.setState({ configs: [NEW, OLD, REMOTE], groups: [] } as never)
+    const launch = hookOf(() => useLaunchSessionAction())
+    expect(nextStart(launch(REMOTE))).toEqual({ list: false, fresh: 'when-started' })
+    await restoreSavedSessions({
+      sessions: [{ id: 'r-ssh', configId: 'cfg-remote', label: 'r-ssh', workingDirectory: '', color: '#89B4FA', sessionType: 'ssh', provider: 'claude', sshConfig: box, resumeUuid: '11111111-2222-3333-4444-555555555555', resumeCwd: '/home/dev' }],
+      activeSessionId: 'r-ssh',
+      savedAt: 1,
+    } as SessionState, { current: true }, {})
+    expect(nextStart('r-ssh')).toEqual({ list: false, fresh: 'when-started' })
+    const remote = tab('s-ssh', { configId: 'cfg-remote', sessionType: 'ssh', sshConfig: box as never })
+    useSessionStore.setState({ sessions: [remote] } as never)
+    restartSessionNow(remote)
+    expect(nextStart('s-ssh')).toEqual({ list: false, fresh: 'when-started' })
+    restartSessionNow(remote, undefined, { freshConversation: true })
+    expect(nextStart('s-ssh')).toEqual({ list: false, fresh: true })
   })
 
   it('Pick a conversation still offers the earlier ones; a start that only attaches keeps the conversation', () => {
@@ -124,7 +145,7 @@ describe('a config with New conversation each time', () => {
     heldTerminalLost('lost-1')
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(kill).toHaveBeenCalledWith('lost-1', 'restart')
-    expect(nextStart('lost-1')).toEqual({ list: false, fresh: true })
+    expect(nextStart('lost-1')).toEqual({ list: false, fresh: 'when-started' })
   })
 
   it('Switch account keeps the conversation, for Claude Code', () => {

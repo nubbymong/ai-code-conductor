@@ -76,7 +76,7 @@ import {
   type StartTokenFiles,
 } from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
-import { dropResumeAtFreshStart } from '../fresh-conversation'
+import { dropResumeAtFreshStart, startsWhenStarted } from '../fresh-conversation'
 import { carryForgotten } from '../sessions/carry-doors'
 import { noteConfigLaunch } from '../config-accounts'
 
@@ -492,8 +492,9 @@ export const spawnOptionsSchema = z.object({
   useResumePicker: z.boolean().optional(),
   // Plan D32: start a new conversation, resuming none. main
   // reads it only through resumeUnlessFresh (fresh-conversation.ts), so it
-  // can only remove a resume, never add one.
-  freshConversation: z.boolean().optional(),
+  // can only remove a resume, never add one. 'when-started' (a config's New
+  // conversation each time) is the same, once the start is real.
+  freshConversation: z.union([z.boolean(), z.literal('when-started')]).optional(),
   // PERMISSIVE by design (spec 2026-06-11 §4): a registry-validated enum here
   // re-creates the restore crash — capping at low/medium/high made a restored
   // xhigh/max/ultracode session throw. Unknown levels flow through to the
@@ -1091,8 +1092,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     startFrom?: boolean
     loggingEnabled?: boolean
     useResumePicker?: boolean
-    /** Plan D32: start a new conversation; resume none. */
-    freshConversation?: boolean
+    /** Plan D32: start a new conversation; resume none. 'when-started': the same, once the start is real. */
+    freshConversation?: boolean | 'when-started'
     legacyVersion?: { enabled: boolean; version: string }
     agentsConfig?: Array<{ name: string; description: string; prompt: string; model?: string; tools?: string[] }>
     // Widened to string — the Zod schema's charset guard is the real contract.
@@ -1614,7 +1615,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // to carry. Plan D32: nor does one that starts a new
         // conversation (freshConversation): nothing is copied into the
         // other account.
-        if (!options?.resume && !options?.useResumePicker && options?.freshConversation !== true) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
+        if (!options?.resume && !options?.useResumePicker && !options?.freshConversation) carry = await carryForRespawn(sessionId, prepared.lease.accountId, service, () => !preparation || preparation.current)
         if (carry?.fresh) resolvedOptions = { ...resolvedOptions, codexLaunch: { ...resolvedOptions!.codexLaunch!, freshConversation: true } }
         // P3.10 round 4 (P1): a local launch waits, bounded, for the hook
         // folders (prepared asynchronously; a no-op while ready), so a tab
@@ -1840,6 +1841,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // take-over of a session the helper kept for this tab is decided; from
       // 2.1.3-beta.43 (#877), of a plain terminal it holds too.
       if (keptForItsTab(sessionId) || (options?.plainTerminal === true && heldTerminalForItsTab(sessionId))) claim.keptAtStart = true
+      // A config's New conversation each time, on this computer: every refusal
+      // is behind, so from here the start begins one as any such start does. A
+      // session the helper kept for the tab is taken over by its own record,
+      // with its conversation, whatever this says, and it is not let go of.
+      const startsNewHere = !options?.ssh && startsWhenStarted(resolvedOptions)
+      if (startsNewHere) resolvedOptions = { ...resolvedOptions!, freshConversation: true }
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
@@ -1847,6 +1854,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // spawn's own ticket is settled; a spawn refused or thrown before here
       // changes nothing the gate holds.
       settleConfigLaunch(configClaim.ticket)
+      if (startsNewHere && claim.keptAtStart !== true) dropResumeAtFreshStart(sessionId, resolvedOptions)
       // 2.1.3-beta.37 (crash recovery, phase 2): a start on This computer of
       // a config, on an account it names, is that config's last account here
       // (config-accounts.ts); a Switch account's restart is one such start. A
