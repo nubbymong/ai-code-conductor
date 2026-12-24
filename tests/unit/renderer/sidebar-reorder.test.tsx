@@ -887,6 +887,21 @@ describe('a group with no config in Saved', () => {
     expect(useConfigStore.getState().configs.find((c) => c.id === 'c2')!.groupId).toBe('a')
   })
 
+  it('a config held over it draws the sidebar no more, however often the drag says it is there', () => {
+    let draws = 0
+    act(() => root.render(React.createElement(React.Profiler, { id: 'side', onRender: () => { draws += 1 } },
+      React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any))))
+    act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
+    const head = () => block('e').querySelector('.grp-head')!
+    fire(container.querySelector('[data-testid="saved-tab"] [data-config-id="c1"]')!, 'dragstart')
+    fire(head(), 'dragover')
+    expect(block('e').querySelector('[data-testid="group-drop-line"]')).not.toBeNull()
+    draws = 0
+    for (let i = 0; i < 10; i += 1) fire(head(), 'dragover')
+    // React may draw once more before it finds that nothing changed.
+    expect(draws).toBeLessThanOrEqual(1)
+  })
+
   it('its heading has a menu: Start all off, Rename and Delete; Delete leaves the configs', async () => {
     render()
     // On the name, which fills most of the heading: the right-click is the menu's there too, never a rename of its own.
