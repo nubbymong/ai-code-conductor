@@ -58,8 +58,8 @@ export interface RewriteDeps {
   /** The session object a store's clears are asked of. */
   sessionOf(store: string): object
   open(store: string): Promise<StorePage>
-  /** A sign-in under way, or a page other than `own` on this store. */
-  busy(store: string, own: StorePage | null): boolean
+  /** A sign-in under way, or a page other than `own` on this store; 'shut' when the key door does not open the store. */
+  busy(store: string, own: StorePage | null): boolean | 'shut'
   /** The app is quitting. */
   stopping(): boolean
   nowSeconds(): number
@@ -114,10 +114,23 @@ function readsBack(wanted: StoredValue[], before: StoredValue[], after: StoredVa
   })
 }
 
-/** Save one store again. True only when every lasting value was written and reads back as it was. */
-async function saveAgain(deps: RewriteDeps, store: string): Promise<boolean> {
+/* Why a store is left, in the log's words: never a store, a name or a value. */
+const UNOPENED = 'the page could not be opened'
+const SILENT = 'the engine did not answer'
+const CLOSING = 'a clear or the app closing'
+
+function inUse(deps: RewriteDeps, store: string, own: StorePage | null): string | null {
+  const busy = deps.busy(store, own)
+  return busy === 'shut' ? UNOPENED : busy ? 'a sign-in or an open page of that store' : null
+}
+
+/** Save one store again. Null when every lasting value was written and reads back as it was, else why it is left. */
+async function saveAgain(deps: RewriteDeps, store: string): Promise<string | null> {
   const turn = beginRewriteTurn(deps.sessionOf(store))
   let open: StorePage | null = null
+  const halt = (): string | null => (turn.stopped() || deps.stopping() ? CLOSING : inUse(deps, store, open))
+  // What an error that is no timeout means at this point.
+  let failure = UNOPENED
   try {
     const opening = deps.open(store)
     open = await within(opening).catch((err) => {
@@ -125,29 +138,31 @@ async function saveAgain(deps: RewriteDeps, store: string): Promise<boolean> {
       opening.then((late) => late.close(), () => {})
       throw err
     })
-    const halt = (): boolean => turn.stopped() || deps.stopping() || deps.busy(store, open)
-    if (halt()) return false
+    failure = SILENT
+    let why = halt()
+    if (why) return why
     const before = await within(open.values())
     const wanted = before.filter((v) => lasting(v, deps.nowSeconds()))
     let failed = 0
     for (const value of wanted) {
       // Asked before every write, with no wait between the asking and the write.
-      if (halt()) return false
+      if ((why = halt())) return why
       try {
         if (!(await within(open.write(asSet(value))))) failed++
       } catch (err) {
         // A write not answered in time ends this store's save: each one after it could wait as long.
-        if (err === NO_ANSWER) return false
+        if (err === NO_ANSWER) return SILENT
         failed++
       }
     }
-    if (halt()) return false
+    if ((why = halt())) return why
     const after = await within(open.values())
     await within(open.flush())
-    return failed === 0 && readsBack(wanted, before, after, deps.nowSeconds())
-  } catch {
+    if (failed > 0) return 'a value was not taken'
+    return readsBack(wanted, before, after, deps.nowSeconds()) ? null : 'the values read back differently'
+  } catch (err) {
     // Not logged with its error: an engine's message may hold what it was handed.
-    return false
+    return err === NO_ANSWER ? SILENT : failure
   } finally {
     open?.close()
     turn.end()
@@ -168,15 +183,25 @@ export async function rewriteStores(deps: RewriteDeps): Promise<void> {
   // A run with no key saves nothing and marks nothing; the door says so in the log.
   if (!(await deps.keyReady())) return
   let saved = 0
-  for (const store of todo) {
-    if (deps.stopping()) break
-    if (deps.busy(store, null) || !(await saveAgain(deps, store))) continue
+  const left = new Map<string, number>()
+  const leave = (why: string, stores = 1): void => { left.set(why, (left.get(why) ?? 0) + stores) }
+  for (const [at, store] of todo.entries()) {
+    if (deps.stopping()) {
+      leave(CLOSING, todo.length - at)
+      break
+    }
+    const why = inUse(deps, store, null) ?? (await saveAgain(deps, store))
+    if (why !== null) {
+      leave(why)
+      continue
+    }
     saved++
     done.push(store)
     await deps.record.write({ done, complete: false })
   }
   await deps.record.write({ done, complete: all.every((store) => done.includes(store)) })
-  deps.log(`[account-web] browser sign-ins: ${saved} of ${todo.length} store(s) saved again under this computer's key, ${todo.length - saved} left for the next start`)
+  const reasons = [...left].map(([why, stores]) => `${why}: ${stores}`).join('; ')
+  deps.log(`[account-web] browser sign-ins: ${saved} of ${todo.length} store(s) saved again under this computer's key, ${todo.length - saved} left for the next start${reasons && ` (${reasons})`}`)
 }
 
 /** A partition's folder name as the app's own partitions are named (lower case, no escapes). */

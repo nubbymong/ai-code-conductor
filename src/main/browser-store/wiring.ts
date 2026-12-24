@@ -70,11 +70,11 @@ function followSessionEnd(store: string): void {
 }
 
 /** A sign-in of any service, or a page other than the save's own on this store (the app's window always has the default one). */
-function busy(store: string, own: StorePage | null): boolean {
+function busy(store: string, own: StorePage | null): boolean | 'shut' {
   if (signInInFlight()) return true
   if (store === '') return false
   // A store the door does not open now is left for another start.
-  if (!keyDoorOpen(`persist:${store}`)) return true
+  if (!keyDoorOpen(`persist:${store}`)) return 'shut'
   const target = sessionOf(store)
   return webContents.getAllWebContents().some((w) => !w.isDestroyed() && w !== own?.page && w.session === target)
 }
