@@ -3053,8 +3053,8 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(para('Text the app types into a Codex session while Codex writes a reply')).toBeUndefined()
   })
 
-  it('the Resources folder skills folder that nothing reads is a known issue with its workaround (2.1.3-beta.13, S41)', () => {
-    expect(body('known-issues')).toContain('The Resources folder the installer and the Setup dialog offer is created with a skills folder inside it, but the app reads no skills from it, so a skill put there is never loaded. Workaround: put the skill in the skills folder of your Claude folder (~/.claude/skills).')
+  it('the Resources folder is no longer made with a skills folder, so it is no known issue (2.1.3-beta.43)', () => {
+    expect(body('known-issues')).not.toContain('is created with a skills folder inside it')
   })
 })
 

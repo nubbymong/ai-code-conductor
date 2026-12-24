@@ -37,11 +37,10 @@
  *     unreadable mid-launch is not scriptable cross-platform.
  */
 import { test, expect, _electron as electron, ElectronApplication, Page } from '@playwright/test'
-import { execSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { launchIsolatedApp, IsolatedApp } from './helpers/electron-app'
+import { launchIsolatedApp, endAppHard, IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { createLocalTerminalConfig } from './helpers/config-editor'
 import { clickOrRead } from './helpers/launch-stall'
@@ -97,22 +96,26 @@ test.beforeAll(async () => {
   // HARD crash: tree-kill launch #1. NOT a graceful app.close() — the point of #397
   // is durability across a non-graceful death. The debounced autosave already
   // flushed above, so nothing is lost by killing now.
-  hardKill(live.app)
+  await endAppHard({ app: live.app, dataDir })
   live = null
 })
 
 test.afterAll(async () => {
   test.setTimeout(60000)
-  if (live) {
-    hardKill(live.app)
-    live = null
-  }
-  // Remove ONLY the unique dirs we created.
-  for (const d of [dataDir, workDir]) {
-    try {
-      if (d) fs.rmSync(d, { recursive: true, force: true })
-    } catch {
-      /* a spawned shell may still hold a handle on Windows */
+  try {
+    if (live) {
+      const { app } = live
+      live = null
+      await endAppHard({ app, dataDir })
+    }
+  } finally {
+    // Remove ONLY the unique dirs we created.
+    for (const d of [dataDir, workDir]) {
+      try {
+        if (d) fs.rmSync(d, { recursive: true, force: true })
+      } catch {
+        /* a spawned shell may still hold a handle on Windows */
+      }
     }
   }
 })
@@ -136,7 +139,7 @@ test('restores a session after a HARD crash (relaunch, same data dir)', async ()
   await expect(page.locator('.session-card').filter({ hasText: SESSION_NAME }).first()).toBeVisible({ timeout: 30000 })
   await shot(page, '02-session-restored')
 
-  hardKill(live!.app)
+  await endAppHard({ app: live!.app, dataDir })
   live = null
 })
 
@@ -166,7 +169,7 @@ test('fail-open: a CORRUPT session-state.json recovers from the .bak, never wedg
     .some((f) => f.startsWith('session-state.json.corrupt-'))
   expect(asideExists, 'the corrupt primary should have been moved aside to *.corrupt-*').toBe(true)
 
-  hardKill(live!.app)
+  await endAppHard({ app: live!.app, dataDir })
   live = null
 })
 
@@ -191,7 +194,7 @@ test('fail-open: a CORRUPT primary with NO usable .bak boots clean (no wedge, no
   await expect(page.getByRole('dialog', { name: /Resume sessions/i })).toHaveCount(0)
   await shot(page, '04-clean-start-no-bak')
 
-  hardKill(live!.app)
+  await endAppHard({ app: live!.app, dataDir })
   live = null
 })
 
@@ -219,7 +222,7 @@ test('the update\'s way: a set saved for an update by an older version reopens w
   // The start that read the mark used it up: a later start asks as before.
   await expect.poll(() => (readState(stateFile) as Record<string, unknown> | null)?.savedForUpdate, { timeout: 15000, intervals: [250] }).toBeUndefined()
 
-  hardKill(live!.app)
+  await endAppHard({ app: live!.app, dataDir })
   live = null
 })
 
@@ -254,7 +257,7 @@ test('a choice of some: only the ticked session comes back, and the one left out
     .poll(() => (readState(stateFile)?.sessions ?? []).map((s) => s.label), { timeout: 20000, intervals: [250] })
     .toEqual([SESSION_NAME])
 
-  hardKill(live!.app)
+  await endAppHard({ app: live!.app, dataDir })
   live = null
 })
 
@@ -293,26 +296,6 @@ async function launchAppAt(tag: string): Promise<{ app: ElectronApplication; pag
   await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
   live = { app, page }
   return { app, page }
-}
-
-/** Tree-kill the whole Electron process group — simulates a crash, and leaves no
- *  orphan PTY child holding an inherited pipe open (which hangs worker teardown). */
-function hardKill(app: ElectronApplication): void {
-  try {
-    const pid = app.process().pid
-    if (!pid) return
-    if (process.platform === 'win32') {
-      execSync(`taskkill /pid ${pid} /T /F`, { windowsHide: true, timeout: 10000, stdio: 'ignore' })
-    } else {
-      try {
-        process.kill(-pid, 'SIGKILL')
-      } catch {
-        process.kill(pid, 'SIGKILL')
-      }
-    }
-  } catch {
-    /* already gone */
-  }
 }
 
 /** Read + parse a session-state file, tolerating an absent/garbage file. */

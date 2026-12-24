@@ -1764,11 +1764,11 @@ Function ResourcesDirPage
       ${EndIf}
     ${EndIf}
   !endif
-  !insertmacro MUI_HEADER_TEXT "Resources folder" "Shared insights, screenshots, skills and scripts."
+  !insertmacro MUI_HEADER_TEXT "Resources folder" "Shared insights, screenshots and scripts."
   nsDialogs::Create 1018
   Pop $0
 
-  ${NSD_CreateLabel} 0 0 100% 36u "Choose where to store shared resources (insights, screenshots, skills, scripts).$\nUse a network-mountable path to share across SSH sessions."
+  ${NSD_CreateLabel} 0 0 100% 36u "Choose where to store shared resources (insights, screenshots, scripts).$\nUse a network-mountable path to share across SSH sessions."
   Pop $0
 
   ; Current brand key first, then each legacy key, then the fresh-install default.
@@ -1815,7 +1815,6 @@ Function ResourcesDirPageLeave
   CreateDirectory "$0\CONFIG"
   CreateDirectory "$0\insights"
   CreateDirectory "$0\screenshots"
-  CreateDirectory "$0\skills"
   CreateDirectory "$0\scripts"
 FunctionEnd
 

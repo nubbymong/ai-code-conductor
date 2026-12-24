@@ -215,6 +215,11 @@ export function listProviderPackages(): readonly ProviderPackage[] {
   return PROVIDER_IDS.map((id) => packages.get(id)).filter((p): p is ProviderPackage => !!p)
 }
 
+/** The names of the files any registered provider's program leaves in a home folder (ProviderPackage.homeLeftovers). */
+export function homeLeftoverNames(): readonly RegExp[] {
+  return listProviderPackages().flatMap((p) => p.homeLeftovers ?? [])
+}
+
 /** Resolve a capability for a registered provider on the current platform.
  *  `experimentalEnabled` is the owner-approved, provider-scoped list; absent
  *  means none. An unregistered provider or an unknown platform resolves

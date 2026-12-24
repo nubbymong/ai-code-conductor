@@ -33,7 +33,7 @@ import { startProgramOnFileThread } from './run-on-file-thread'
 // Via the neutral barrel, never a package entry point: the dependency boundary
 // (tests/wp1/dependency-boundaries.test.ts, R3/R4) keeps provider knowledge
 // behind the registry so a launch path cannot opt out of a provider's policy.
-import { realmEnvForProvider, ambientAuthVariablesForProvider, settingsPartFor } from './providers'
+import { realmEnvForProvider, ambientAuthVariablesForProvider, settingsPartFor, homeLeftoverNames } from './providers'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { lowerAsciiLetters } from '../shared/profile-id'
 import type { AccountProfile } from '../shared/account-types'
@@ -3372,6 +3372,13 @@ function ensureHardLink(target: string, link: string): void {
   }
 }
 
+/** Whether an entry of the real home belongs in an account home: a dot entry (that is where tools keep their settings)
+ *  that is not one of Claude's private two, and not a file a program left there when a write of its own did not finish
+ *  (2.1.3-beta.43: each would be linked, or across drives copied, into every account home). */
+export function mirrorsHomeEntry(name: string): boolean {
+  return name.startsWith('.') && !HOME_PRIVATE.has(name) && !homeLeftoverNames().some((re) => re.test(name))
+}
+
 /**
  * Mirror every DOT-entry of the real home into the fake home so git, ssh, npm,
  * gh and friends resolve to the real config: directories via junctions, files
@@ -3385,8 +3392,7 @@ function mirrorRealHome(home: string): void {
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(real, { withFileTypes: true }) } catch { return }
   for (const e of entries) {
-    if (!e.name.startsWith('.')) continue       // only dot-entries hold tool config
-    if (HOME_PRIVATE.has(e.name)) continue       // .claude + .claude.json stay private
+    if (!mirrorsHomeEntry(e.name)) continue
     const target = path.join(real, e.name)
     const link = path.join(home, e.name)
     try {

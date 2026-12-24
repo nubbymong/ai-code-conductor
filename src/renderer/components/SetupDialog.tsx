@@ -939,7 +939,7 @@ export default function SetupDialog({ onComplete, initialStep }: Props) {
               Resources Directory
             </label>
             <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>
-              Shared resources: insights, screenshots, skills, scripts
+              Shared resources: insights, screenshots, scripts
             </p>
             <div className="flex gap-2">
               <input

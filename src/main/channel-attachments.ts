@@ -1,8 +1,8 @@
 // src/main/channel-attachments.ts
 import { writeFileSync, mkdirSync, existsSync } from 'fs'
-import { lstat, readdir, unlink } from 'fs/promises'
 import { join } from 'path'
 import { channelsDir } from './channel-storage'
+import { removeLeftoverFiles } from './leftover-files'
 
 // 2 MB decoded cap -- allows base64 overhead over the spec's 1 MB post-encode image limit.
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024
@@ -28,26 +28,6 @@ export function persistAttachment(dataUrl: string, ext: 'png' | 'txt'): string {
   return path
 }
 
-/** True for a folder that is there and is not a link: nothing is deleted
- *  through a link. */
-export async function isRealFolder(dir: string): Promise<boolean> {
-  try {
-    return (await lstat(dir)).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-/** Delete one file, best effort: true when it went. */
-export async function removeFile(file: string): Promise<boolean> {
-  try {
-    await unlink(file)
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
  * Deletes attachments older than `retentionDays`, so screenshot-heavy channel
  * traffic does not grow `attachments/` without bound (#487 audit). The name IS
@@ -60,22 +40,18 @@ const MIN_PLAUSIBLE_TIMESTAMP_MS = Date.UTC(2020, 0, 1)
 /** The name persistAttachment writes: its time in base 36, lowercase, and one of its two kinds. */
 const ATTACHMENT_RE = /^([0-9a-z]+)\.(?:png|txt)$/
 
+/** The time a name of persistAttachment states, or null for any other name. */
+function attachmentTime(name: string): number | null {
+  const stem = ATTACHMENT_RE.exec(name)?.[1]
+  if (!stem) return null
+  const ts = parseInt(stem, 36)
+  // Round-trip: the stem must be exactly how `ts` is written (no leading zeros),
+  // and `ts` a time this app could have written, or a word like "logo" reads
+  // as a few days after 1970 and is deleted.
+  return ts.toString(36) === stem && ts >= MIN_PLAUSIBLE_TIMESTAMP_MS ? ts : null
+}
+
 export async function reapAttachments(now: Date = new Date(), retentionDays: number = ATTACHMENT_RETENTION_DAYS): Promise<number> {
-  const dir = attachmentsDir()
-  if (!(await isRealFolder(dir))) return 0
-  const cutoff = now.getTime() - retentionDays * 86_400_000
-  let removed = 0
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    // A link or a folder is not a file, and another name is not ours.
-    const stem = entry.isFile() ? ATTACHMENT_RE.exec(entry.name)?.[1] : undefined
-    if (!stem) continue
-    const ts = parseInt(stem, 36)
-    // Round-trip: the stem must be exactly how `ts` is written (no leading zeros),
-    // and `ts` a time this app could have written, or a word like "logo" reads
-    // as a few days after 1970 and is deleted.
-    if (ts.toString(36) !== stem) continue
-    if (ts < MIN_PLAUSIBLE_TIMESTAMP_MS || ts > now.getTime() || ts >= cutoff) continue
-    if (await removeFile(join(dir, entry.name))) removed++
-  }
-  return removed
+  const rule = { name: ATTACHMENT_RE, olderThanMs: retentionDays * 86_400_000, leftAt: attachmentTime }
+  return (await removeLeftoverFiles(attachmentsDir(), [rule], now.getTime())).removed
 }

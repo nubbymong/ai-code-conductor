@@ -136,6 +136,8 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/github/github-config-store.ts': { uses: 0 },
   'src/main/index.ts': { uses: 7, elsewhere: ['logging-gaps.json', 'decision-inbox.json'] },
   'src/main/ipc/update-handlers.ts': { uses: 2, elsewhere: ['package.json'] },
+  // Writes nothing there: it removes the set-aside copies (`<file>.json.corrupt-<ms>`) that are thirty days old.
+  'src/main/leftover-sweep.ts': { uses: 2 },
   'src/main/model-registry-service.ts': { uses: 1, elsewhere: ['registry-overlay.json'] },
   'src/main/provider-accounts.ts': { uses: 2 },
   'src/main/providers/claude/pricing.ts': { uses: 0 },

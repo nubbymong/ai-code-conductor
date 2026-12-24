@@ -41,7 +41,7 @@ export const LOG_WRITERS: Readonly<Record<string, readonly string[]>> = {
   'updates.app': ['update', 'update-watcher', 'update-server', 'github-update', 'upgrade', 'release-table'],
   'cloud-agents.run': ['cloud-agent'],
   'help.ask': ['help-workspace', 'codex-ask', 'decision-inbox', 'channels'],
-  'app.saved-data': ['config-manager', 'config-handlers', 'platform-config', 'backup', 'save', 'journals', 'acl', 'scripts', 'memory-scanner'],
+  'app.saved-data': ['config-manager', 'config-handlers', 'platform-config', 'backup', 'save', 'journals', 'acl', 'scripts', 'memory-scanner', 'leftovers'],
   'app.setup': ['setup'],
   'app.run': ['main', 'boot', 'quit', 'exit', 'splash', 'splash-readings', 'window', 'window-state'],
   'app.freeze': ['freeze', 'jank', 'perf', 'ipc', 'file-thread', 'fs', 'JSON'],

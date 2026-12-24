@@ -31,6 +31,7 @@ import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { classifyUserText } from '../../logging/transcript-normalizer'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
+import { CLAUDE_HOME_LEFTOVERS } from './home-leftovers'
 import { CLAUDE_PRICING } from './pricing'
 import { createClaudeUsageOperations } from './usage'
 import type { ClaudeUsagePorts } from './usage'
@@ -444,6 +445,8 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
       transportSettingsEnv: claudeTransportSettingsEnv,
     },
     settings: CLAUDE_SETTINGS,
+    // What an unfinished write of its own leaves in a home (home-leftovers.ts).
+    homeLeftovers: CLAUDE_HOME_LEFTOVERS,
     ...(deps.legacyAccountsIo ? { legacyAccounts: createClaudeLegacyAccountsPort(deps.legacyAccountsIo) } : {}),
     // A reviewer for Codex sessions: discovery, a review-only launch in the
     // reviewer account's profile home, and the adapter (commit 5b). Claude

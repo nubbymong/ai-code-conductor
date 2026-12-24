@@ -25,7 +25,8 @@ import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/step
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, waitAppGone, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { alive } from './running-app'
 import { appLogFromQuit, quitOwnPart, quitOwnPartLine } from './quit-reading'
 import {
   appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
@@ -438,6 +439,31 @@ export interface AppClosed {
   /** `ownPartMs`, only for a close given `endWaitMs`: how long the app's own part of its quit took by this log (quit-reading.ts quitOwnPart), null
    *  when not read. */
   log: { fromQuit: boolean; lines: string[]; ownPartMs?: number | null }
+}
+
+/**
+ * End the app as a crash ends it, with no quit, for a spec that then starts it again on the same folder or writes its files: its tree is ended
+ * as closeIsolatedApp ends it, and waited for until it is gone (app-end.ts waitAppGone). Throws, naming what still runs, when it is not.
+ */
+export async function endAppHard(a: Pick<IsolatedApp, 'app' | 'dataDir'>): Promise<void> {
+  let child: EndedChild
+  try {
+    child = a.app.process()
+  } catch {
+    return // no process to end
+  }
+  const watch = watchClose(child)
+  const since = startedAbout(a.dataDir)
+  const named = killProcessTree(child.pid, since, treeKillMayEndRoot(child))
+  try {
+    a.app.process().kill('SIGKILL') // the root by its own handle too, should the tree kill have missed it
+  } catch {
+    /* already gone */
+  }
+  // Linux and macOS: the group kill names no id, so the group itself is waited for.
+  const reached = process.platform === 'win32' ? named : child.pid === undefined ? [] : [-child.pid]
+  const paths = localEvidenceScrub(a.dataDir, REPO_ROOT)
+  await waitAppGone({ child, watch, reached, alive, since, scrub: (s) => scrubEvidence(s, paths) })
 }
 
 /** `keepDataDir`: the app ends as any does, with its readings, and its data dir stays: for a spec that starts the app again on the same folder
