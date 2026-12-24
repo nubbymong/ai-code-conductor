@@ -30,7 +30,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { coverFaults, firstShowFaults, noClickFaults, processFaults } from './helpers/update-judges'
+import { backFaults, coverFaults, dialogFaults, firstShowFaults, noClickFaults, noticeFaults, processFaults, type DialogRead } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -64,6 +64,8 @@ const asks = (file: string) => ({ cmd: `node -e "require('fs').writeFileSync('${
 const script = (held: Promise<unknown>): Record<string, ScriptedStep> => ({
   'say-before-1': { reply: 'uks first answer' },
   'say-after-1': { reply: 'uks later answer' },
+  'back-ask-1': { reply: 'uks back ask done' },
+  'back-work-1': { reply: 'uks back work done' },
   'approve-cmd-1': { tool: 'exec_command', args: asks('uks-asked-1.txt'), reply: 'uks approved done' },
   'approve-cmd-2': { tool: 'exec_command', args: asks('uks-asked-2.txt'), reply: 'uks left question done' },
   'hold-turn-1': { reply: 'uks held answer', wait: held },
@@ -91,12 +93,14 @@ interface Tab {
   assistant: Assistant
   /** The old app's turn: what is typed, and how it is left ('done': its answer is on the screen; 'asked': its question is left open; 'working': the model has not answered yet). */
   first: { prompt: string; leave: 'done'; answer: string } | { prompt: string; leave: 'asked' } | { prompt: string; leave: 'working'; run: string }
+  /** What it is sent when the update ended it and the new version brought it back (the tabs the later steps do not send to). */
+  back?: { prompt: string; answer: string }
 }
 
 const CODEX_REST: Tab = { id: 'uks-codex-rest', label: 'Codex rest', assistant: CODEX, first: { prompt: 'p11 probe say-before-1', leave: 'done', answer: 'uks first answer' } }
 const CLAUDE_REST: Tab = { id: 'uks-claude-rest', label: 'Claude rest', assistant: CLAUDE, first: { prompt: 'qa say first-1', leave: 'done', answer: 'qa said first-1' } }
-const CODEX_ASK: Tab = { id: 'uks-codex-ask', label: 'Codex question', assistant: CODEX, first: { prompt: 'p11 probe approve-cmd-2', leave: 'asked' } }
-const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: CODEX, first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' } }
+const CODEX_ASK: Tab = { id: 'uks-codex-ask', label: 'Codex question', assistant: CODEX, first: { prompt: 'p11 probe approve-cmd-2', leave: 'asked' }, back: { prompt: 'p11 probe back-ask-1', answer: 'uks back ask done' } }
+const CODEX_WORK: Tab = { id: 'uks-codex-work', label: 'Codex at work', assistant: CODEX, first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' }, back: { prompt: 'p11 probe back-work-1', answer: 'uks back work done' } }
 /** The first is the tab in front at the update; the one at work is started last, so its turn is still open then. */
 const TABS: readonly Tab[] = [CODEX_REST, CLAUDE_REST, CODEX_ASK, CODEX_WORK]
 
@@ -290,6 +294,20 @@ const readWindow = (app: RunningApp): Promise<WindowRead> => app.page((ids: stri
     terminals: ids.filter((id) => document.querySelector(`[data-terminal-session="${id}"]`)).length,
   }
 }, TABS.map((t) => t.id))
+
+/** The Keep running dialog: its counts, and each session it names (chips, and the rows of those that work) with whether it is marked kept. */
+const readDialog = (app: RunningApp): Promise<DialogRead | null> => app.page(() => {
+  const d = document.querySelector('[data-testid="close-dialog"]')
+  if (!d) return null
+  const name = (e: Element, id: string) => e.querySelector(`[data-testid="${id}"]`)?.textContent ?? ''
+  return {
+    summary: d.querySelector('[data-testid="keep-running-summary"]')?.textContent ?? '',
+    sessions: [
+      ...[...d.querySelectorAll('[data-testid="keep-running-chip"]')].map((c) => ({ name: name(c, 'keep-running-chip-name'), kept: c.hasAttribute('data-kept') })),
+      ...[...d.querySelectorAll('[data-testid="keep-running-row"]')].map((r) => ({ name: name(r, 'keep-running-row-name'), kept: !!r.querySelector('[data-testid="keep-running-row-kept"]') })),
+    ],
+  }
+}, null)
 
 /** Click the first element shown that `selector` names (and, with `text`, that reads exactly that). */
 const click = (app: RunningApp, selector: string, text?: string): Promise<boolean> => app.page(([sel, words]: [string, string | null]) => {
@@ -596,8 +614,14 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       record('update-offered', { title, expect: EXPECT })
       await click(old, PILL)
       await until('the Keep running dialog', 30_000, async () => (await readWindow(old)).dialogs.length > 0)
+      // The kept count comes with main's answer; with none kept it never comes.
+      await until('the kept count in the dialog', 15_000, async () => /kept/.test((await readDialog(old))?.summary ?? '')).catch(() => false)
       await old.screenshot(path.join(OUT, 'old-update-dialog.png'))
-      record('keep-running-dialog', (await readWindow(old)).dialogs)
+      const dialog = await readDialog(old)
+      record('keep-running-dialog', { dialogs: (await readWindow(old)).dialogs, read: dialog })
+      // Which sessions the update will end: those the old version started through cmd.exe.
+      const ending = TABS.map((t) => ({ label: t.label, ends: launched[t.id].throughCmd }))
+      for (const why of dialogFaults(dialog, ending)) fault(why)
 
       const setupLog = path.join(OUT, 'setup-pages.jsonl')
       fs.mkdirSync(OUT, { recursive: true })
@@ -706,6 +730,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         resumePrompt: seenPrompt, coverStill: quiet.cover, notice: quiet.notice, notices, dialogs: quiet.dialogs, takeOvers, strip: quiet.strip,
       })
       if (seenPrompt) fault('update: the new version asked whether to resume before it brought the tabs back')
+      for (const why of noticeFaults([...notices, quiet.notice ?? ''], ending)) fault(why)
       const promised = order(EXPECT, '2.1.3-beta.43') >= 0
       // Each tab's card against its own card before the update, its terminal, and the question left open.
       const cardsBefore = (readings.before as { cards: WindowRead['cards'] }).cards
@@ -738,6 +763,13 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
           if (launched[t.id].throughCmd) {
             await ready(next, t, 'new')
             await until(`the earlier message of ${t.label} on its screen`, 60_000, async () => screenText(await readWindow(next), t.id).includes(t.first.prompt))
+            const back = t.back
+            if (back) {
+              await submit(next, t.id, back.prompt)
+              await until(`the answer to the new message of ${t.label} on its screen`, TURN_MS, async () => screenText(await readWindow(next), t.id).includes(back.answer))
+              await sleep(3_000)
+              for (const why of backFaults(t.label, t.assistant.conversations(realm, projectOf(root, t)), t.first.prompt, back.prompt)) fault(why)
+            }
             rows = tail((await readWindow(next)).screens[t.id] ?? [])
             record(`back-${t.id}`, rows)
           }
@@ -770,11 +802,8 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
           continue
         }
         const liveCli = now.tree.find((p) => p.pid === cli.pid && p.started === cli.started)
-        if (launch.throughCmd) {
-          // Started through cmd.exe: the update ends it, the new version says so and brings the tab back on its conversation.
-          if (!quiet.notice || !quiet.notice.includes(t.label)) fault(`update: ${t.label} was started through cmd.exe and ended with the update, and the new version's update notice does not say so (notice: ${JSON.stringify(quiet.notice)})`)
-          continue
-        }
+        // Started through cmd.exe: the update ends it. Its old programs were judged above, and its return below.
+        if (launch.throughCmd) continue
         if (!liveCli) fault(`update: the CLI of ${t.label} (pid ${cli.pid}, started ${cli.started}) is not the one running under a holder now`)
         if (now.holder.pid !== was.holder.pid || now.holder.started !== was.holder.started) fault(`update: ${t.label} has another holder (${was.holder.pid} then, ${now.holder.pid} now)`)
         if (now.session !== was.session) fault(`update: ${t.label} has another session id`)

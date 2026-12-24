@@ -78,12 +78,39 @@ export function firstShowFaults(label: string, sizesTold: number, promised: bool
 export interface DialogRead { summary: string; sessions: Array<{ name: string; kept: boolean }> }
 export interface Ending { label: string; ends: boolean }
 
-export function dialogFaults(_dialog: DialogRead | null, _tabs: readonly Ending[]): string[] {
-  return []
+/** The Keep running dialog before the update: its counts, every session named once, none that will end marked
+ *  kept, and, where none will end, every one marked kept. (A kind with one that ends lights none of its chips,
+ *  so a kept one unmarked beside it is no fault.) */
+export function dialogFaults(dialog: DialogRead | null, tabs: readonly Ending[]): string[] {
+  if (!dialog) return ['R5a: the Keep running dialog was not read (not proven)']
+  const faults: string[] = []
+  const running = Number(/(\d+)\s*running/.exec(dialog.summary)?.[1] ?? NaN)
+  const kept = Number(/(\d+)\s*kept/.exec(dialog.summary)?.[1] ?? 0)
+  const living = tabs.filter((t) => !t.ends).length
+  if (running !== tabs.length) faults.push(`R5a: the dialog counts ${running} running of ${tabs.length} sessions`)
+  if (kept !== living) faults.push(`R5a: the dialog says ${kept} kept, and ${living} of the sessions will not end with the update`)
+  for (const t of tabs) {
+    const named = dialog.sessions.filter((s) => s.name === t.label)
+    if (named.length !== 1) faults.push(`R5a: the dialog names ${t.label} ${named.length} times`)
+    else if (t.ends && named[0].kept) faults.push(`R5a: the dialog marks ${t.label} kept, and it ends with the update`)
+    else if (living === tabs.length && !named[0].kept) faults.push(`R5a: the dialog does not mark ${t.label} kept, and it lives through the update`)
+  }
+  return faults
 }
-export function noticeFaults(_notices: readonly string[], _tabs: readonly Ending[]): string[] {
-  return []
+
+/** The notices read after the update name no session: the notice is silent about one that could not be kept, and a
+ *  kept one is not lost. */
+export function noticeFaults(notices: readonly string[], tabs: readonly Ending[]): string[] {
+  return tabs.filter((t) => notices.some((n) => n.includes(t.label))).map((t) => t.ends
+    ? `R5c: the notice after the update names ${t.label}, which the update ended: the notice says nothing of a session that could not be kept`
+    : `R5c: the notice after the update names ${t.label}, which lived through it`)
 }
-export function backFaults(_label: string, _conversations: ReadonlyArray<{ id: string; said: readonly string[] }>, _first: string, _back: string): string[] {
-  return []
+
+/** A session the update ended comes back on its own conversation: the first message in one, and the message sent
+ *  after the update in that one, once. */
+export function backFaults(label: string, conversations: ReadonlyArray<{ id: string; said: readonly string[] }>, first: string, back: string): string[] {
+  const holding = conversations.filter((c) => c.said.some((s) => s.includes(first)))
+  if (holding.length !== 1) return [`R5b: the first message of ${label} is in ${holding.length} conversations`]
+  const sent = holding[0].said.filter((s) => s.includes(back)).length
+  return sent === 1 ? [] : [`R5b: the message sent to ${label} after the update is in its earlier conversation ${sent} times`]
 }
