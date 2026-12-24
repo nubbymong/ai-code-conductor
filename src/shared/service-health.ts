@@ -366,14 +366,14 @@ export interface HelperHealthSnapshot {
   machines: HelperHealthMachine[]
 }
 
-// -- usage, read only when it is opened (2.1.3-beta.36, lane SVB) -------------
+// -- usage, read once as the page opens (2.1.3-beta.36, lane SVB) -------------
 
 /**
  * The approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577):
- * in the Services overlay, each card's usage is read as the page opens, in both
- * views, and again on Check now: the app's own, and a machine's, which is its
- * helper and the sessions it holds. Each open is one read, made then and
- * never again until it is opened again: nothing polls. Typed figures only:
+ * in the Services overlay, each card's usage is read once as the page opens, in
+ * both views: the app's own, and a machine's, which is its helper and the
+ * sessions it holds. A card is read again on Check now, and when its machine
+ * gets its link back while the page is open. Nothing polls. Typed figures only:
  * no name, path or command line of any process.
  *
  * A CPU figure is hundredths of a percent of one core (100 is 1 %), worked

@@ -10,13 +10,17 @@ service that needs the user under this computer's.
 - Figures are read once as the page opens, one read for each card (the app's
   too, on this computer's). A card whose machine gets its link back while the
   page is open is read then; Check now reads a card again. Nothing polls.
-- A machine with no link keeps its last figures under their read time and its
+- A machine that is away keeps its last figures under their read time and its
   helper's curves stop with its reports, also after the page was shut and opened
-  again (kept in memory only, until the machine is removed); with nothing ever
-  read, dashes beside the sessions' names.
-- A card's sum never looks whole when a part of it is missing: the sessions the
-  read did not answer for are counted as no report, and a running helper's
-  missing figure is a dash.
+  again (kept in memory only). Away is a card that needs the user or is on its
+  way back, or no link while the app still has a session there. A machine here
+  again with nothing there shows dashes and keeps nothing, and so does a removed
+  one. With nothing ever read, dashes beside the sessions' names, ended tabs
+  still open included.
+- A card's sum never looks whole when a part of it is missing: the sessions its
+  line counts that the read did not answer with both figures are said as no
+  report, and where no such words say what is missing a running helper's missing
+  figure makes the sum a dash.
 - With a long list on one card the next cards take the space under a shorter
   one; the order in the page does not change.
 - Gone with the plan's section 3 and its ruling that a row or a card no longer
