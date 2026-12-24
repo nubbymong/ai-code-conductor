@@ -41,6 +41,12 @@ vi.mock('../../../src/main/config-manager', () => ({
   migrateConfigToProviderShape: (s: unknown) => s,
 }))
 vi.mock('../../../src/main/account-profiles', () => ({ forgetHardenedDir: vi.fn() }))
+/** The stores the door to the kept stores was asked to remove: the real door does the work. */
+const throughDoor = vi.hoisted(() => [] as string[])
+vi.mock('../../../src/main/browser-store/door', async (importOriginal) => {
+  const door = await importOriginal<typeof import('../../../src/main/browser-store/door')>()
+  return { ...door, removeKeptStore: (partition: string) => { throughDoor.push(partition); return door.removeKeptStore(partition) } }
+})
 
 import { sweepLeftoverWebviewProfiles, openWebview, closeWebview } from '../../../src/main/webview-manager'
 import { openKeyStore } from '../../../src/main/browser-store/door'
@@ -88,6 +94,7 @@ beforeEach(() => {
   fs.mkdirSync(partitions(), { recursive: true })
   fs.mkdirSync(path.dirname(stateFile()), { recursive: true })
   vi.mocked(logInfo).mockClear()
+  throughDoor.length = 0
 })
 
 afterEach(() => {
@@ -110,6 +117,15 @@ describe('the start removes the browser profiles of tabs that are gone', () => {
     expect(fs.existsSync(folder('webview-dead2'))).toBe(false)
     // A count, never an id of a path and never a folder's place.
     expect(vi.mocked(logInfo).mock.calls.map((c) => c[0])).toEqual(['[webview] removed 2 browser profile(s) of tabs that are gone'])
+  })
+
+  it('removes each of them through the door to the kept stores, which opens none until its removal has ended', async () => {
+    save({ sessions: [tab('aaaa')], detachedRemotes: [], savedAt: 1 })
+    for (const n of ['webview-aaaa', 'webview-dead1', 'webview-dead2']) profile(n)
+
+    expect(await sweep()).toBe(2)
+
+    expect([...throughDoor].sort()).toEqual(['persist:webview-dead1', 'persist:webview-dead2'])
   })
 
   it('keeps a profile whose folder name Chromium wrote in lower case', async () => {
