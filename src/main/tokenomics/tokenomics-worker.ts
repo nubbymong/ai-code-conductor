@@ -1283,6 +1283,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     finally {
       sweeping = false
       if (sweepAfter && db) { sweepAfter = false; scheduleIncremental() }
+      // TKST43: the page went while this read ran, with the long step held.
+      else if (compactHeld && !pageOnScreen) void compactStore()
     }
   }
 
@@ -1715,8 +1717,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       case 'watch': watchOn(); return
       case 'page':
         pageOnScreen = msg.onScreen
-        // The step held while it was on screen. A pass running now comes to it
-        // itself as it ends.
+        // The step held while it was on screen. A pass or a read running now
+        // comes to it itself as it ends.
         if (!pageOnScreen && compactHeld && !sweeping) void compactStore()
         return
       case 'reindex': subagentFolders = new Map(); fullSweepDue = true; void ingestAll('incremental'); return
