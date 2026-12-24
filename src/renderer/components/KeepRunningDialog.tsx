@@ -23,9 +23,9 @@ import { SessionRow } from './CloseSessionRow'
  * version on its right), one capsule of how many run and how many are kept,
  * the sessions as chips two abreast in a tray (each a card cut down to its
  * harness logo, its session's name and its machine's own name; a kept one
- * lit in the session's own colour, with the kept mark), counts by harness
- * and by machine where there are many, and Close all (apart, on the left),
- * Cancel and Keep running (focused). Under Close all every light goes off.
+ * ticked at its end: components/SessionChips.tsx), counts by harness and by
+ * machine where there are many, and Close all (apart, on the left), Cancel
+ * and Keep running (focused). Under Close all every tick fades.
  *
  * QWARN40 (the owner's decision of 18 Dec 2026: "Users should be ending their
  * own sessions gracefully ... We should detect its running and warn the user

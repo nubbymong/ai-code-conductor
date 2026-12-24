@@ -14,7 +14,7 @@ import { TOAST_WORDS, waitingFor } from '../lib/tab-toast-words'
 import { MACHINE_ACTIONS } from '../../shared/machine-reason-words'
 import { tabRunStamp } from './TabToast'
 import { harnessName, tabHarness } from '../utils/tabWhere'
-import { CHIP_WORDS, HarnessPill, LinkMark, TickMark, ownColour, tabName, type ChipTab } from './SessionChips'
+import { CHIP_WORDS, EndMark, HarnessPill, TickMark, ownColour, tabName, type ChipTab } from './SessionChips'
 
 /** A session the close would end that works or holds background tasks: its name and machine, its state chip, and
  *  Tell session and Go to tab. Tell types the closing heads-up into the session and does nothing else. `kept`: Keep
@@ -101,11 +101,7 @@ export function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, au
           machine whole. */}
       <span className="truncate text-xs font-semibold" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
       <span className="truncate text-[10.5px]" style={{ flexGrow: 0, flexShrink: 1000, flexBasis: 'auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
-      {kept && (
-        <span role="img" aria-label={CHIP_WORDS.kept} className="shrink-0 grid place-items-center rounded-full" style={{ width: 16, height: 16, color: 'var(--status-success)', background: 'color-mix(in srgb, var(--status-success) 15%, transparent)', opacity: quiet ? 0.28 : 1 }} data-testid="keep-running-row-kept">
-          <LinkMark />
-        </span>
-      )}
+      {kept && <EndMark state="tick" fade={quiet} role="img" aria-label={CHIP_WORDS.kept} data-testid="keep-running-row-kept" />}
       <span className="restart-chip shrink-0" data-kind="state" {...(chip.working ? { 'data-tone': 'working' } : {})} data-testid="keep-running-row-state">{chip.text}</span>
       {waiting && (
         <span className="inline-flex items-center shrink-0 text-[10.5px] font-semibold" style={{ color: 'var(--text-secondary)' }} data-testid="keep-running-row-waiting">{waiting}</span>

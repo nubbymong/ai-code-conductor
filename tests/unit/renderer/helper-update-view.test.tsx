@@ -461,7 +461,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     delete (window as any).electronAPI
   })
 
-  it('each chip is the mockup\'s: the harness logo, the session\'s name, the machine\'s own name (never the config\'s), the kept mark; a kept one lit in its own colour; two abreast at 540 px', async () => {
+  it('each chip is the mockup\'s: the harness logo, the session\'s name, the machine\'s own name (never the config\'s), a tick when kept; one look for both, nothing lit; two abreast at 540 px', async () => {
     render('close')
     await act(async () => { await Promise.resolve() })
     const [local, remote] = chipsOf()
@@ -475,11 +475,22 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(remote.querySelector('[data-harness="claude"] [data-testid="provider-mark-claude"]')).not.toBeNull()
     expect(remote.querySelector('[data-harness="claude"]')?.getAttribute('aria-label')).toBe('Claude Code')
     expect(remote.textContent).not.toContain('Claude Code')
-    // Kept: the mark, lit in the session's own colour; the other is off.
-    expect(remote.querySelector('[data-testid="keep-running-chip-kept"]')).not.toBeNull()
+    // Kept: the tick. Nothing is lit: both chips have the one look, which differs only in the place at its end and in the session's own edge colour.
+    const mark = remote.querySelector('[data-testid="keep-running-chip-kept"]') as HTMLElement
+    expect(mark).not.toBeNull()
+    expect(mark.getAttribute('data-mark')).toBe('tick')
+    expect(mark.querySelector('svg path')?.getAttribute('d')).toBe('M3.2 8.6l3 3 6.4-7.2')
     expect(local.querySelector('[data-testid="keep-running-chip-kept"]')).toBeNull()
-    expect(remote.hasAttribute('data-lit')).toBe(true)
-    expect(local.hasAttribute('data-lit')).toBe(false)
+    expect(remote.hasAttribute('data-lit')).toBe(false)
+    expect(remote.className).toBe('sc-chip')
+    expect(local.className).toBe('sc-chip sc-chip--bare')
+    for (const chip of [local, remote]) {
+      expect(chip.style.border, 'no look of its own').toBe('')
+      expect(chip.style.background).toBe('')
+      expect(chip.style.boxShadow).toBe('')
+      expect((chip.querySelector('[data-testid="keep-running-chip-name"]') as HTMLElement).style.color).toBe('var(--text-primary)')
+      expect((chip.querySelector('[data-testid="keep-running-chip-machine"]') as HTMLElement).style.color).toBe('var(--text-secondary)')
+    }
     expect(remote.style.getPropertyValue('--own')).not.toBe('')
     expect(remote.style.getPropertyValue('--own')).not.toBe(local.style.getPropertyValue('--own'))
     // The kept capsule is the mockup's green.
@@ -487,9 +498,15 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     // Two abreast in a 540 px dialog.
     expect(container.querySelector('[data-testid="keep-running-chips"]')?.className).toMatch(/\bgrid-cols-2\b/)
     expect(container.querySelector('[role="dialog"]')?.className).toMatch(/w-\[540px\]/)
-    // Under Close all every light goes off.
+    // Under Close all the tick fades.
+    expect(mark.style.opacity).toBe('')
     act(() => { (container.querySelector('[data-testid="close-dialog-discard"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    expect(chipsOf().some((c) => c.hasAttribute('data-lit'))).toBe(false)
+    expect((remote.querySelector('[data-testid="keep-running-chip-kept"]') as HTMLElement).style.opacity).toBe('0.28')
+    // The chip's look, and the place's, are the stylesheet's alone: one rule each, with no glow and no light in it.
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const rules = css.slice(css.indexOf('.sc-chip {'), css.indexOf('.rs-tray {'))
+    expect(rules).toContain('.sc-chip--bare { padding-right: 31px; }')
+    expect(rules).not.toMatch(/radial-gradient|box-shadow: 0|data-lit/)
     expect(sentenceProblems(textsOf(container))).toEqual([])
   })
 

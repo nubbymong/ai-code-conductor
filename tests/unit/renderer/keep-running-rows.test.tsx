@@ -543,7 +543,7 @@ describe('only sessions the close would end are rows', () => {
   })
 
   // Recheck 2 (NIT 5, ruled yes by the orchestrator). A kept session that became a row at an update lost the drawn kept
-  // mark its chip had (the link, approved in Notices and dialogs v1), so with kept and not-kept sessions both working
+  // mark its chip has (the tick), so with kept and not-kept sessions both working
   // nothing visible said which rows Keep running would leave running. The row draws the chip's mark, at an update only,
   // and no new word.
   it('Update and restart: a row Keep running keeps draws the chip\'s kept mark and no new word; a row it would end, and a close, draw none', async () => {
@@ -558,7 +558,7 @@ describe('only sessions the close would end are rows', () => {
       expect(mark.getAttribute('role')).toBe('img')
       expect(mark.getAttribute('aria-label')).toBe(KEEP_RUNNING_WORDS.kept)
       expect(mark.textContent, 'a drawn mark, no word of its own').toBe('')
-      expect(mark.querySelector('svg'), 'the link').not.toBeNull()
+      expect(mark.querySelector('svg path')?.getAttribute('d'), 'the tick').toBe('M3.2 8.6l3 3 6.4-7.2')
       // After the machine, before the state chip (as the chip draws it after its machine).
       expect(part(id, 'machine').compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
       expect(mark.compareDocumentPosition(part(id, 'state')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
