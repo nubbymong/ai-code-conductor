@@ -55,6 +55,46 @@ export const FIRST_SCREENS: Readonly<Record<FirstScreen, FirstScreenRule>> = {
   model: { title: /^\s{0,4}Meet \S/, answer: /^\s*\u203A\s*2\.\s*Use existing model/, option: '2. Use existing model', keys: ['\x1b[B'] },
 }
 
+/** A Codex home's config.toml that points at a model stand-in on loopback: no
+ *  retries, each project trusted, then the tables the caller adds. */
+export function codexStandInConfig(o: {
+  comment: string
+  model?: string
+  provider: string
+  name: string
+  port: number
+  noUpdateCheck?: boolean
+  windowsSandbox?: string
+  projects: readonly string[]
+  tables?: readonly string[]
+}): string {
+  return [
+    o.comment,
+    ...(o.model ? [`model = "${o.model}"`] : []),
+    `model_provider = "${o.provider}"`,
+    ...(o.noUpdateCheck ? ['check_for_update_on_startup = false'] : []),
+    '',
+    `[model_providers.${o.provider}]`,
+    `name = "${o.name}"`,
+    `base_url = "http://127.0.0.1:${o.port}/v1"`,
+    'wire_api = "responses"',
+    'request_max_retries = 0',
+    'stream_max_retries = 0',
+    '',
+    ...(o.windowsSandbox ? ['[windows]', `sandbox = "${o.windowsSandbox}"`, ''] : []),
+    ...o.projects.flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
+    ...(o.tables ?? []),
+  ].join('\n')
+}
+
+/** Codex at rest, the screen's rows joined with line feeds: its footer, the
+ *  composer (the prompt sign) right above it, and no turn running. */
+export function codexAtRest(screen: string): boolean {
+  const shown = screen.split('\n').filter((l) => l.trim() !== '')
+  for (let i = shown.length - 1; i >= 1; i--) if (FOOTER.test(shown[i])) return /^ ?\u203a(?: |$)/.test(shown[i - 1]) && !/esc to interrupt/i.test(screen)
+  return false
+}
+
 /** Any prompt text, a title or an option: none may be on screen when ready. */
 const PROMPT_TEXT = /trust the contents|Do you trust|Yes, continue|No, quit|Set up default sandbox|Use non-admin sandbox|Set up the Codex agent sandbox|Hooks need review|Try new model|Use existing model/i
 const SELECTED = /^\s*\u203A\s*\d+\./

@@ -164,7 +164,7 @@ on:
         required: false
         default: false
       perf_builds:
-        description: 'With perf_measure: the builds to measure, in the order of the table, from 2.1.2, 2.1.3-beta.39, 2.1.3-beta.41 and candidate (this run''s own installer: needs windows_installer too)'
+        description: 'With perf_measure: the builds to measure, in the order of the table, from the builds pinned in scripts/perf/builds.json and candidate (this run''s own installer: needs windows_installer too)'
         type: string
         required: false
         default: '2.1.2,2.1.3-beta.39'
@@ -178,6 +178,13 @@ on:
         type: boolean
         required: false
         default: false
+      # (#871) GitHub allows a workflow 25 inputs, and this is the twenty-fifth: a new
+      # dispatch job needs an input it can share, or one taken away.
+      update_from:
+        description: 'Run the update-keeps-sessions job (Windows): the published version to install, one scripts/perf/builds.json pins. It is started with sessions, updates itself to the newest published release, and the sessions are read in that one.'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -2839,6 +2846,164 @@ jobs:
         with:
           name: back-after-update-${{ matrix.os }}
           path: ${{ runner.temp }}/back-after-update
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The update with sessions running (2.1.3-beta.43, #871). A PUBLISHED version
+  # (update_from, pinned in scripts/perf/builds.json) is installed on the runner,
+  # sessions are started in it with the real Codex and Claude Code against model
+  # stand-ins on loopback, it takes itself to whatever is published now (it asks
+  # GitHub itself, downloads and starts Setup as it does for a user; the spec
+  # presses Setup's buttons), and the sessions are read in the new version.
+  # Two legs: Codex as npm installs it (codex.cmd), and the codex.exe of the same
+  # version alone on Path. A dispatch that names update_from only: it is evidence,
+  # not a check a pull request or the release waits for.
+  update-keeps-sessions:
+    if: github.event_name == 'workflow_dispatch' && inputs.update_from != ''
+    name: Update keeps sessions (windows-2025, ${{ matrix.leg }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [npm, exe]
+    env:
+      FROM: ${{ inputs.update_from }}
+      CODEX_VERSION: '0.179.0'
+      CLAUDE_VERSION: '2.1.351'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Set the screen to 1920 x 1080
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      # What the installed app will update itself to, read before anything is
+      # installed, and the pinned sums against the releases' own CHECKSUMS.txt.
+      - name: Read what is published and check the pins
+        id: published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          node scripts/ci/update-target.cjs expect --from "$FROM" --releases "$RUNNER_TEMP/releases.json" | tee "$RUNNER_TEMP/target.txt"
+          expect="$(sed -n 's/^expect=//p' "$RUNNER_TEMP/target.txt")"
+          gh release download "v$FROM" -R "$GITHUB_REPOSITORY" -p CHECKSUMS.txt -D "$RUNNER_TEMP/sums-from"
+          node scripts/ci/update-target.cjs checksums --version "$FROM" --file "$RUNNER_TEMP/sums-from/CHECKSUMS.txt"
+          if node -e "process.exit(require('./scripts/perf/builds.json').builds[process.argv[1]] ? 0 : 1)" "$expect"; then
+            gh release download "v$expect" -R "$GITHUB_REPOSITORY" -p CHECKSUMS.txt -D "$RUNNER_TEMP/sums-expect"
+            node scripts/ci/update-target.cjs checksums --version "$expect" --file "$RUNNER_TEMP/sums-expect/CHECKSUMS.txt"
+          fi
+
+      - name: Get the old installer
+        id: installer
+        shell: bash
+        run: node scripts/perf/ci-measure.cjs get --build "$FROM" --dir "$RUNNER_TEMP/old-installer"
+
+      - name: Install the old version
+        id: old
+        shell: bash
+        env:
+          INSTALLER: ${{ steps.installer.outputs.installer }}
+        run: node scripts/perf/ci-measure.cjs install --build "$FROM" --installer "$INSTALLER"
+
+      - name: Install Codex into its own prefix
+        id: codex
+        shell: bash
+        env:
+          PREFIX: ${{ runner.temp }}/uks-codex
+          NPM_CACHE: ${{ runner.temp }}/npm-uks-codex-cache
+          LEG: ${{ matrix.leg }}
+        run: |
+          set -euo pipefail
+          npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+          root="$(cygpath -u "$PREFIX")"
+          if [ "$LEG" = exe ]; then
+            exe="$(find "$root/node_modules/@openai" -maxdepth 9 -type f -name codex.exe | head -n 1)"
+            [ -n "$exe" ] || { echo "::error::the npm platform package holds no codex.exe"; exit 1; }
+            dir="$(dirname "$exe")"
+          else
+            [ -f "$root/codex.cmd" ] || { echo "::error::npm made no codex.cmd"; exit 1; }
+            dir="$root"
+          fi
+          echo "dir=$(cygpath -w "$dir")" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve this runner's Claude Code package
+        id: claudepkg
+        run: node tests/integration/claude-conformance-ci.mjs package
+
+      - name: Install Claude Code into its own prefix
+        shell: bash
+        env:
+          PREFIX: ${{ runner.temp }}/uks-claude
+          NPM_CACHE: ${{ runner.temp }}/npm-uks-claude-cache
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+        run: npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "$CLAUDE_PACKAGE@$CLAUDE_VERSION"
+
+      - name: Locate the installed Claude Code
+        id: claude
+        shell: bash
+        env:
+          PREFIX: ${{ runner.temp }}/uks-claude
+          CLAUDE_PACKAGE: ${{ steps.claudepkg.outputs.package }}
+        run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
+
+      # On the user's Path too, not only the job's: the app Setup starts may not
+      # get the job's environment.
+      - name: Put the two CLIs on the user's Path
+        shell: pwsh
+        env:
+          CODEX_DIR: ${{ steps.codex.outputs.dir }}
+          CLAUDE_DIR: ${{ steps.claude.outputs.dir }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $user = [Environment]::GetEnvironmentVariable('Path', 'User')
+          [Environment]::SetEnvironmentVariable('Path', "$env:CODEX_DIR;$env:CLAUDE_DIR;$user", 'User')
+
+      - name: Run the update check
+        shell: bash
+        env:
+          UKS_FROM: ${{ inputs.update_from }}
+          UKS_OLD_EXE: ${{ steps.old.outputs.exe }}
+          UKS_EXPECT: ${{ steps.published.outputs.expect }}
+          UKS_INSTALLER: ${{ steps.published.outputs.installer }}
+          UKS_LEG: ${{ matrix.leg }}
+          UKS_CODEX_DIR: ${{ steps.codex.outputs.dir }}
+          UKS_CLAUDE_DIR: ${{ steps.claude.outputs.dir }}
+          UKS_OUT: ${{ runner.temp }}/update-keeps-sessions
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/update-keeps-sessions/playwright-report.json
+          UKS_RESULTS: ${{ runner.temp }}/update-keeps-sessions-results
+        run: npx playwright test tests/e2e/update-keeps-sessions.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$UKS_RESULTS"
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/update-keeps-sessions/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the readings and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: update-keeps-sessions-${{ matrix.leg }}
+          path: ${{ runner.temp }}/update-keeps-sessions
           if-no-files-found: warn
           retention-days: 30
 

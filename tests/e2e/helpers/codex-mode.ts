@@ -12,7 +12,7 @@
  */
 import fs from 'fs'
 import path from 'path'
-import { execFileSync } from 'child_process'
+import { execFileSync, spawnSync } from 'child_process'
 import { expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import {
   emptyRegistry, createIdentity, beginAccountSetup, commitAccountSetup, checkRegistryInvariants, parseRegistryDoc,
@@ -42,6 +42,15 @@ export const fakeDirOf = (dataDir: string): string => path.join(dataDir, 'fake-c
 function ok(r: RegistryResult, step: string): ProviderRegistryDoc {
   if (!r.ok) throw new Error(`seeding the Codex account failed at ${step}: ${r.code}: ${r.message}`)
   return r.doc
+}
+
+/** A Codex run outside the app, once (the made-up key's sign-in, a check). npm's
+ *  shim is a .cmd, so it goes through cmd.exe; a program runs itself. */
+export function runCodexOnce(program: string, args: string[], o: { env: Record<string, string>; input?: string; cwd?: string; timeoutMs?: number }) {
+  const how = { env: o.env, input: o.input, cwd: o.cwd, encoding: 'utf8' as const, timeout: o.timeoutMs ?? 60_000, windowsHide: true }
+  if (!/\.cmd$/i.test(program)) return spawnSync(program, args, how)
+  const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
+  return spawnSync(shell, ['/d', '/s', '/c', `""${program}" ${args.join(' ')}"`], { ...how, windowsVerbatimArguments: true })
 }
 
 export interface CodexSeedOptions {

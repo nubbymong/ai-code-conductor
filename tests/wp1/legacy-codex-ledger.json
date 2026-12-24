@@ -7081,6 +7081,16 @@
       "note": "created by WP2 PR 3 P3.16a; no Playwright import, read by the unit suite"
     },
     {
+      "path": "tests/e2e/helpers/update-judges.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): what the update check judges, readings in and fault sentences out, pure so it runs without the app (WP1.67); tests/unit/scripts/update-keeps-sessions-judges.test.ts",
+      "note": "names a Codex tab and program only as data in comments and test shapes"
+    },
+    {
       "path": "tests/e2e/onboarding-provider-select.spec.ts",
       "predicates": [
         "P04",
@@ -7146,6 +7156,18 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: part two presses Snap, Rectangle and Whole screen, into a real Codex 0.157.1 tab while Codex shows its warning count, on the GitHub Windows runner in the snap-e2e job only; one managed Codex account, the loopback model stand-in, the 9.2 rules (WP1.60, WP1.2); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): GATE C2's path-route group and the launch's test switch deleted with the path route; the clipboard route's C2 and C4 groups unchanged (WP1.2); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/update-keeps-sessions.spec.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): a published build updates itself to the newest published one with a real Codex CLI (codex.cmd and codex.exe legs) and Claude Code open, on hosted runners only, no sign-in, the loopback stand-ins, made-up keys (WP1.60, WP1.2); tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "note": "P04: CODEX_HOME is the account folder in the run's own data dir, set only for the made-up-key sign-in the seed makes (isolation, not a resolver)"
     },
     {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
@@ -16183,6 +16205,36 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: the snap-e2e job installs Codex 0.157.1 from npm into a prefix of its own with scripts off and hands the spec that prefix (WP1.67); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): the paste gate's timeout is 75 minutes (two groups; the path route's group went with it) (WP1.67); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "reads ci.yml only"
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): the Update keeps sessions job installs a pinned Codex and Claude Code into prefixes of its own and runs only on its dispatch input (WP1.67); tests/unit/scripts/update-keeps-sessions-job.test.ts",
+      "note": "reads ci.yml and the spec only"
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-judges.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): the update check's judges on the shapes a run can give them (WP1.67); tests/e2e/helpers/update-judges.ts",
+      "note": "pure lists and texts in, sentences out"
+    },
+    {
+      "path": "tests/unit/scripts/update-keeps-sessions-shared.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 (issue 871): the specs that start a real CLI take one set of its readings (the Codex stand-in config, a run outside the app, Codex at rest) (WP1.60, WP1.67); tests/e2e/helpers/codex-first-screens.ts",
+      "note": "reads the specs' source and the pure helpers only"
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",

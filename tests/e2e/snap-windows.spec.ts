@@ -411,13 +411,13 @@ import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
 import { appExit, appExitWithin, EXIT_SEEN_MS, exitWords, setBackWhileRunning, withAppExit } from './helpers/app-exit'
 import { loadedDlls } from './helpers/loaded-dlls'
-import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite } from './helpers/codex-mode'
-import { nextFirstScreen, FOOTER, type FirstScreenAnswer } from './helpers/codex-first-screens'
+import { seedCodexAccount, realmDirOf, createCodexConfig, openSession, activeSessionId, terminalRows, answerFirstScreen, ptyWrite, runCodexOnce } from './helpers/codex-mode'
+import { nextFirstScreen, FOOTER, codexAtRest, codexStandInConfig, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { createLocalClaudeConfig, editorOf, editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
-import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 import { REFERENCE_FRAMES, REFERENCE_TRIES, pictureUntil, referenceFrames } from './helpers/menu-reference'
 import { withoutFields } from './helpers/log-line'
@@ -1908,25 +1908,15 @@ const codexShim = () => path.join(CODEX_PREFIX, 'codex.cmd')
  *  retries, the project trusted, and P19's tool server that cannot start.
  *  No model: the app names the one its config chose (`-m`). */
 function codexConfigToml(port: number, projectDir: string): string {
-  return [
-    '# snap-e2e (plan 2.1.3-beta.18, 7.5): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
-    'model_provider = "snape2e"',
-    '',
-    '[model_providers.snape2e]',
-    'name = "snap-e2e model stand-in (loopback test harness)"',
-    `base_url = "http://127.0.0.1:${port}/v1"`,
-    'wire_api = "responses"',
-    'request_max_retries = 0',
-    'stream_max_retries = 0',
-    '',
-    `[projects.'${projectDir}']`,
-    'trust_level = "trusted"',
-    '',
+  return codexStandInConfig({
+    comment: '# snap-e2e (plan 2.1.3-beta.18, 7.5): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
+    provider: 'snape2e',
+    name: 'snap-e2e model stand-in (loopback test harness)',
+    port,
+    projects: [projectDir],
     // P19's warning launch (p19-scenarios.json): a tool server whose program is not there.
-    '[mcp_servers.snape2eprobe]',
-    `command = '${path.join(projectDir, 'snap-e2e-no-such-program')}'`,
-    '',
-  ].join('\n')
+    tables: ['[mcp_servers.snape2eprobe]', `command = '${path.join(projectDir, 'snap-e2e-no-such-program')}'`, ''],
+  })
 }
 
 /** The job's Codex run once outside the app on the account's folder (the
@@ -1942,8 +1932,7 @@ function runCodexCli(dataDir: string, realm: string, args: string[], input?: str
   const home = isolatedHomeDir(dataDir)
   fs.mkdirSync(home, { recursive: true })
   Object.assign(env, { USERPROFILE: home, HOME: home, CODEX_HOME: realm, ...DEAD_PROXY })
-  const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe')
-  return spawnSync(shell, ['/d', '/s', '/c', `""${codexShim()}" ${args.join(' ')}"`], { env, input, encoding: 'utf8', timeout: 60_000, windowsHide: true, windowsVerbatimArguments: true })
+  return runCodexOnce(codexShim(), args, { env, input })
 }
 
 /** The Codex tab's screen as one text, each row's end trimmed. */
@@ -1961,7 +1950,7 @@ function codexRest(screen: string): { atRest: boolean; count: number | null } {
   for (let i = shown.length - 1; i >= 0 && footer < 0; i--) if (FOOTER.test(shown[i])) footer = i
   if (footer < 1) return { atRest: false, count: null }
   const m = /\u26a0 (\d+) warnings?\b/.exec(shown.slice(footer + 1).join('\n'))
-  return { atRest: /^ ?\u203a(?: |$)/.test(shown[footer - 1]), count: m ? Number(m[1]) : null }
+  return { atRest: codexAtRest(screen), count: m ? Number(m[1]) : null }
 }
 const warningCount = (screen: string): number | null => codexRest(screen).count
 const atRestWithCount = (screen: string) => { const r = codexRest(screen); return r.atRest && r.count !== null }
@@ -2629,18 +2618,6 @@ async function launchClaudePasteApp(name: string, held = false): Promise<{ stand
 
 // Claude Code's prompt box and its at-rest reading: tests/e2e/helpers/claude-ready.ts, shared with the paste spec. The top
 // border is read by the product's own rule, so the session's name drawn in it (since 2.1.3-beta.34, lane NS) does not hide the box.
-/** Claude Code's first screens and what answers each (as probe P11 answers them). */
-const CLAUDE_FIRST_SCREENS: Array<{ re: RegExp; keys: string[] }> = [
-  // 2.1.332's folder trust (probe run 46127035163): "No, exit" first and
-  // highlighted, "Yes, I trust this folder" under it.
-  { re: /No, exit[\s\S]*Yes, I trust this folder/, keys: ['\u001b[B', '\r'] },
-  { re: /text style|Dark mode/i, keys: ['\r'] },
-  { re: /use this API key/i, keys: ['\u001b[A', '\r'] },
-  { re: /trust (the files in )?this folder/i, keys: ['\r'] },
-  { re: /Press Enter to continue/i, keys: ['\r'] },
-  // A picker not recorded yet: its own default, as Enter takes it.
-  { re: /Enter to (?:confirm|select|continue)/i, keys: ['\r'] },
-]
 let claudeSid = ''
 /** Claude Code at its prompt, at rest (no turn running), on two reads. */
 async function claudeAtRest(): Promise<boolean> {

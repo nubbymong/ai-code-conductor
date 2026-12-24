@@ -52,9 +52,10 @@ const MR = req('./run-matrix.cjs') as { parseOptions: (argv: string[]) => Record
 const PINS = M.loadPins()
 
 describe('the published installers the measure runs against', () => {
-  it('pins 2.1.2, 2.1.3-beta.39 and 2.1.3-beta.41, each by its release tag, file name and SHA-256', () => {
+  it('pins each build by its release tag, file name and SHA-256, those the jobs start from among them', () => {
     // beta.41 (WAIT42 PR 7): the build the restore reading is judged against; its sum is the one GitHub records for the release's installer.
-    expect(Object.keys(PINS)).toEqual(['2.1.2', '2.1.3-beta.39', '2.1.3-beta.41'])
+    // beta.42 (#871): an update the update-keeps-sessions job can start from once a later beta is out. A later pin needs no change here.
+    expect(Object.keys(PINS)).toEqual(expect.arrayContaining(['2.1.2', '2.1.3-beta.39', '2.1.3-beta.41', '2.1.3-beta.42']))
     for (const [version, pin] of Object.entries(PINS)) {
       expect(pin.tag).toBe('v' + version)
       expect(pin.file).toBe(`AI-Code-Conductor-${version}.exe`)
@@ -268,7 +269,8 @@ describe('the legs a dispatch plans', () => {
   })
 
   it.each([
-    [{ PERF_BUILDS: '2.1.1' }, /unknown build 2\.1\.1: one of 2\.1\.2, 2\.1\.3-beta\.39, 2\.1\.3-beta\.41, candidate/],
+    // The known builds are builds.json's, so a new pin changes nothing here.
+    [{ PERF_BUILDS: '2.1.1' }, new RegExp(`unknown build 2\\.1\\.1: one of ${[...Object.keys(PINS), 'candidate'].join(', ').replace(/\./g, '\\.')}`)],
     [{ PERF_BUILDS: '' }, /names no build/],
     [{ PERF_BUILDS: '2.1.2,2.1.2' }, /2\.1\.2 twice/],
     [{ PERF_BUILDS: '2.1.2,2.1.3-beta.39,candidate,x', WINDOWS_INSTALLER: 'true' }, /at most 3 builds/],

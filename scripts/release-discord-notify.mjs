@@ -255,7 +255,7 @@ export function withRecord(body, record) {
  * script imports nothing outside Node. The tests hold it to the gate's order
  * for every pair of a table of tags.
  */
-function parseReleaseTag(tag) {
+export function parseReleaseTag(tag) {
   const m = String(tag ?? '').replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)(?:-(beta|rc)(?:\.(\d+))?)?$/)
   if (!m) return null
   const [, maj, min, pat, pre, preN] = m

@@ -23,6 +23,8 @@ import { test, expect, _electron as electron, type ElectronApplication, type Pag
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { plantStandInInstaller, savedByAnOlderVersion, updateAsTheAppDoes } from './helpers/as-an-update'
+import { holderPids } from './helpers/kept-sessions'
+import { countSizesInMain, sizesToldInMain, watchCover } from './helpers/restoring-cover'
 
 const OUT = process.env.BACK_E2E_OUT ?? path.resolve(__dirname, '../../test-results/back-after-update')
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -68,12 +70,6 @@ const resizesOf = (log: string, pids: Record<string, { pid: number } | null>) =>
   return Object.fromEntries(TABS.map((id) => [id, lines.filter((l) => l.t === 'resize' && l.pid === pids[id]?.pid).length]))
 }
 
-const holderPids = (dataDir: string): number[] => {
-  const dir = path.join(dataDir, 'helper', 'store')
-  let names: string[] = []
-  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')) } catch { return [] }
-  return names.map((n) => { try { return Number((JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) as { pid?: number }).pid) } catch { return 0 } }).filter((p) => p > 0)
-}
 const kill = (pid: number) => { spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 }) }
 const keepLog = (dataDir: string, tag: string): void => {
   fs.mkdirSync(OUT, { recursive: true })
@@ -106,28 +102,8 @@ function seed(dataDir: string): void {
   windowState(dataDir, WIDE)
 }
 
-/** Watches the Restoring cover from the page's load: that it stood, what it kept, and that it went. */
-function watchCover(): void {
-  const w = window as unknown as { __cover: { seen: boolean; gone: boolean; kept: string[] } }
-  w.__cover = { seen: false, gone: false, kept: [] }
-  const read = (): void => {
-    const cover = document.querySelector('[data-testid="restoring-overlay"]')
-    if (cover) {
-      w.__cover.seen = true
-      w.__cover.kept = [...cover.querySelectorAll('[data-testid="restoring-chip"][data-st="kept"]')].map((c) => c.getAttribute('aria-label') ?? '')
-    } else if (w.__cover.seen) w.__cover.gone = true
-  }
-  new MutationObserver(read).observe(document.documentElement, { childList: true, subtree: true, attributes: true })
-  read()
-}
-
-/** Main counts the sizes the window tells it, from the start of the app. */
-const countSizes = (app: ElectronApplication) => app.evaluate(({ ipcMain }) => {
-  const g = globalThis as unknown as { __sizes: Array<{ id: string; cols: number; rows: number }> }
-  g.__sizes = []
-  ipcMain.on('pty:resize', (_event, id: string, cols: number, rows: number) => { g.__sizes.push({ id, cols, rows }) })
-})
-const sizesTold = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { __sizes: Array<{ id: string; cols: number; rows: number }> }).__sizes)
+// The cover's watch and main's count of the sizes it is told: helpers/restoring-cover.ts.
+const sizesTold = (app: ElectronApplication) => app.evaluate(sizesToldInMain)
 
 /** Each card's context percentage, read as it stands. */
 const cards = (page: Page) => page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, document.querySelector(`[data-session-id="${id}"] [data-testid="card-percent"]`)?.textContent ?? null])), [...TABS])
@@ -141,7 +117,7 @@ let current: { ctx?: IsolatedApp; next?: ElectronApplication; unplant?: () => vo
 test.afterEach(async () => {
   const dataDir = current.ctx?.dataDir
   if (dataDir) keepLog(dataDir, 'at-end')
-  for (const pid of dataDir ? holderPids(dataDir) : []) kill(pid)
+  for (const pid of dataDir ? holderPids(path.join(dataDir, 'helper')) : []) kill(pid)
   if (current.next && current.ctx) await closeIsolatedApp({ app: current.next, dataDir: current.ctx.dataDir }).catch(() => undefined)
   else await closeIsolatedApp(current.ctx).catch(() => undefined)
   current.unplant?.()
@@ -201,7 +177,7 @@ test('after an update and a start at another width, every tab is back with its s
   windowState(dataDir, NARROW)
   const next = await electron.launch({ args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`], env: isolatedLaunchEnv(dataDir, env(dataDir)) })
   current.next = next
-  await countSizes(next)
+  await next.evaluate(countSizesInMain)
   const shown = await next.firstWindow()
   await shown.waitForLoadState('domcontentloaded')
   await shown.evaluate(watchCover)
