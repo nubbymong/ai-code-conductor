@@ -85,3 +85,59 @@ describe('the window\'s question to the machines', () => {
     expect(view).toBe(before)
   })
 })
+
+// Recheck of PR 8 (MINOR): a machine that was not reached was never asked again while the window stood, so its sessions read Unreachable for as long
+// as the user left the window there, however soon the machine came back. Main looks at it again after a minute (OFFER_RETRY_MS); the window asks.
+describe('a machine that does not answer is asked again while the window stands', () => {
+  const NO_ANSWER = { answers: { a: 'no-answer' }, done: true }
+  /** Ticks until the question has been asked `calls` times, and says how long that took. */
+  const until = async (calls: number): Promise<number> => {
+    let gone = 0
+    while (offerStanding.mock.calls.length < calls && gone < 90_000) { await tick(100); gone += 100 }
+    return gone
+  }
+
+  it('once a minute, never sooner; the word stands while it is looked at, and goes when the machine answers', async () => {
+    offerStanding.mockResolvedValue(NO_ANSWER)
+    await draw(offer([kept]))
+    expect(view).toMatchObject({ answers: { a: 'no-answer' }, done: true })
+    // Main's next look is under way at the second ask: it says nothing of this session yet.
+    offerStanding.mockReset()
+    offerStanding.mockResolvedValue({ answers: {}, done: false })
+    const gone = await until(1)
+    expect(gone).toBeGreaterThanOrEqual(60_000)
+    expect(gone).toBeLessThanOrEqual(62_000)
+    expect(offerStanding.mock.calls[0]).toEqual([])
+    expect(view, 'no flicker: what was heard stands').toMatchObject({ answers: { a: 'no-answer' }, done: true })
+    offerStanding.mockResolvedValue({ answers: { a: 'held' }, done: true })
+    await tick(OFFER_POLL_MS)
+    expect(view.answers).toEqual({ a: 'held' })
+    const asked = offerStanding.mock.calls.length
+    await tick(5 * 60_000)
+    expect(offerStanding, 'every machine has answered: nothing more is asked').toHaveBeenCalledTimes(asked)
+  })
+
+  it('an ended session is said to be ended, and the slow asking has no limit while the window stands', async () => {
+    offerStanding.mockResolvedValue(NO_ANSWER)
+    await draw(offer([kept]))
+    await tick(200 * 61_000)
+    expect(offerStanding.mock.calls.length).toBeGreaterThan(190)
+    offerStanding.mockResolvedValue({ answers: { a: 'ended' }, done: true })
+    await tick(61_000)
+    expect(view.answers).toEqual({ a: 'ended' })
+  })
+
+  it('nothing is asked once the window is answered, or gone', async () => {
+    offerStanding.mockResolvedValue(NO_ANSWER)
+    await draw(offer([kept]))
+    await draw(null)
+    await tick(5 * 61_000)
+    expect(offerStanding).toHaveBeenCalledTimes(1)
+    await draw(offer([kept]))
+    expect(offerStanding).toHaveBeenCalledTimes(2)
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await tick(5 * 61_000)
+    expect(offerStanding).toHaveBeenCalledTimes(2)
+  })
+})
