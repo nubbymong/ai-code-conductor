@@ -42,8 +42,9 @@ import { isOpaqueId } from '../../shared/providers/ids'
 import { isValidProfileId } from '../../shared/profile-id'
 import { REMOTE_DID_RE } from '../../shared/remote-machines'
 import { REATTACH_TAB_ID } from '../../shared/machines'
+import { TAB_LAUNCH_ACCOUNTS_FILE } from '../config-dir-files'
 
-export const TAB_LAUNCH_ACCOUNTS_FILE = 'tab-launch-accounts.json'
+export { TAB_LAUNCH_ACCOUNTS_FILE }
 /** The most entries kept. */
 export const TAB_LAUNCH_MAX = 200
 /** An address digest as a record keeps one. */

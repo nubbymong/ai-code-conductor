@@ -47,7 +47,7 @@ vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
-vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => ({ status: 'clean' }) }))
+vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ AUTH_STATUS_LAUNCH_ID: 'auth-status', gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => ({ status: 'clean' }) }))
 vi.mock('../../../src/main/account-profiles', async () => ({
   ...(await vi.importActual<typeof import('../../../src/main/account-profiles')>('../../../src/main/account-profiles')),
   getProfilesRoot: () => h.root,

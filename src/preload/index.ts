@@ -180,6 +180,7 @@ export interface ElectronAPI {
      *  `failedKeys` = files that exist but could not be read or parsed. Either
      *  means "latch writes off", never "fresh install". */
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
+    load: (key: string) => Promise<{ value: unknown; failed: boolean }>
     save: (key: string, data: unknown) => Promise<boolean>
     migrateFromLocalStorage: (data: Record<string, unknown>) => Promise<boolean>
   }
@@ -1353,6 +1354,7 @@ const electronAPI: ElectronAPI = {
   },
   config: {
     loadAll: () => ipcRenderer.invoke(IPC.CONFIG_LOAD_ALL),
+    load: (key) => ipcRenderer.invoke(IPC.CONFIG_LOAD, key),
     save: (key, data) => ipcRenderer.invoke(IPC.CONFIG_SAVE, key, data),
     migrateFromLocalStorage: (data) => ipcRenderer.invoke(IPC.CONFIG_MIGRATE, data),
   },

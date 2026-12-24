@@ -31,7 +31,7 @@ import { promisify } from 'node:util'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { logError, logInfo, logWarn } from '../debug-logger'
-import { gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
+import { AUTH_STATUS_LAUNCH_ID, gateManagedLaunch, peekGateVerdict } from '../managed-launch-diagnostics'
 import { getProfileConfigDir, getProfilesRoot, getPrimaryProfileId, withProfileHome, readProfilesStrict, removeProfileIdentityCredentials, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal, MAC_NON_PRIMARY_REFUSAL, MAC_NOT_CHECKABLE, MANAGED_LAUNCH_REFUSAL } from '../account-profiles'
 import { acquireProfileConsumer, holdProfileForRun, pendingProfileRefresh } from '../profile-consumers'
 import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-account-identity'
@@ -321,7 +321,7 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
       // run, asynchronously) before the CLI first runs in its home, and the
       // environment below reads their verdict.
       if (!profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
-      const env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: 'auth-status', cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
+      const env = withLoginShellFolders(Object.assign(withProfileHome({ ...process.env } as Record<string, string>, home, { launchId: AUTH_STATUS_LAUNCH_ID, cwd: probeCwd, probe: true, projectGate }), process.platform === 'darwin' ? {} : { HOME: home }))
       if (runner) {
         // Once the before-quit teardown has run, the status is not read, on
         // any platform and for any program (quit-hold.ts): the account hold

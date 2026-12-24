@@ -3,7 +3,7 @@
  */
 
 import { ipcMain } from 'electron'
-import { loadAllConfig, saveConfig, migrateFromLocalStorage, isRendererConfigKey, readConfig } from '../config-manager'
+import { loadAllConfig, loadLazyConfig, isLazyConfigKey, saveConfig, migrateFromLocalStorage, isRendererConfigKey, readConfig } from '../config-manager'
 import { deleteCredential } from '../credential-store'
 import { isValidConfigsPayload, sshCredentialKeysToInvalidate } from '../config-save-guard'
 import { logInfo, logWarn } from '../debug-logger'
@@ -29,6 +29,16 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
   // only (RENDERER_CONFIG_KEYS) -- the secret configs never cross this boundary.
   ipcMain.handle('config:loadAll', async () => {
     return loadAllConfig()
+  })
+
+  // One key the bulk load leaves out, read when its feature is first opened.
+  // Only those keys: anything else is refused (failed, one warning).
+  ipcMain.handle('config:load', async (_event, key: unknown) => {
+    if (!isLazyConfigKey(key)) {
+      logWarn(`[config-handlers] config:load refused for key ${JSON.stringify(typeof key === 'string' ? cleanLogHead(key, 64) : typeof key)}`)
+      return { value: null, failed: true }
+    }
+    return loadLazyConfig(key)
   })
 
   // Save a specific config key. `key` is a string from the renderer, not a

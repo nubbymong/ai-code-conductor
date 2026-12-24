@@ -1,6 +1,27 @@
 import { create } from 'zustand'
 
 /**
+ * Why config writes must be latched off after a read, or null when the read
+ * was sound.
+ *
+ * `config:loadAll` can RESOLVE and still have failed: the CONFIG dir was
+ * unreachable (`readFailed`), or one or more files exist but could not be read
+ * or parsed (`failedKeys`). Both used to look like "absent", and absent is what
+ * every boot migration and store treats as "free to write defaults".
+ * (ADR-009 pass, beta.16.) `config:load`, one key read on demand, says the
+ * same of its file.
+ */
+export function readFailureLockReason(
+  result: { readFailed?: boolean; failedKeys?: string[] } | null | undefined,
+): string | null {
+  if (!result) return null
+  if (result.readFailed) return 'the app could not reach your configuration folder this launch'
+  const failed = Array.isArray(result.failedKeys) ? result.failedKeys.filter((k) => typeof k === 'string' && k) : []
+  if (failed.length === 0) return null
+  return `the app could not read ${failed.length === 1 ? 'one of your configuration files' : `${failed.length} of your configuration files`} this launch (${failed.join(', ')})`
+}
+
+/**
  * A latch that stops the renderer writing config to disk.
  *
  * It exists for exactly one situation, and it is the worst one: the config

@@ -336,7 +336,9 @@ rounded up). The Services spec's two new tests (2.1.3-beta.43, #850: Slow with t
 reason, each bound 60 s: 2 min) make the checks 213, so 258, 291 and 305 (45 + 213 = 258; 45 + 3.5 + 29 + 213 = 290.5,
 rounded up; 45 + 46.8 + 213 = 304.8, rounded up). The session restore spec's fifth test (2.1.3-beta.43, WAIT42 PR 8: a
 choice of some, bound 90 s: 1.5 min) makes the checks 214.5, so 260, 292 and 307 (45 + 214.5 = 259.5, rounded up;
-45 + 3.5 + 29 + 214.5 = 292; 45 + 46.8 + 214.5 = 306.3, rounded up).
+45 + 3.5 + 29 + 214.5 = 292; 45 + 46.8 + 214.5 = 306.3, rounded up). The start measure (2.1.3-beta.43: one test bound 600 s,
+10 min) makes the checks 224.5, so 270, 302 and 317 (45 + 224.5 = 269.5, rounded up; 45 + 3.5 + 29 + 224.5 = 302;
+45 + 46.8 + 224.5 = 316.3, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 

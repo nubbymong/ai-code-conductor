@@ -1013,7 +1013,7 @@ export function recordManagedLaunchPreflight(
     const max = kind === 'probe' ? MAX_PROBE_REPORTS : MAX_REPORTS
     ring.push(report)
     if (ring.length > max) ring.splice(0, ring.length - max)
-    logPreflight(sessionId, preflight)
+    logPreflight(sessionId, profileId, kind, preflight)
     return preflight
   } catch (e) {
     logWarn(`[managed-launch] preflight failed for session ${sessionId}: ${(e as Error)?.message ?? e}`)
@@ -1021,7 +1021,25 @@ export function recordManagedLaunchPreflight(
   }
 }
 
-function logPreflight(sessionId: string, preflight: ManagedLaunchPreflight): void {
+/** The check the app repeats by itself, by its launch id (claude-cli-auth.ts
+ *  passes this name): the sign-in check runs again and again for one account
+ *  and says the same thing each time. */
+export const AUTH_STATUS_LAUNCH_ID = 'auth-status'
+/** What the repeated check last wrote this run, by account. */
+const saidByAccount = new Map<string, string>()
+
+/** The repeated check's lines are written for an account's first check of a run
+ *  and when what they say changes; anything else, every time. */
+function logPreflight(sessionId: string, profileId: string, kind: ManagedLaunchKind, preflight: ManagedLaunchPreflight): void {
+  if (kind === 'probe' && sessionId === AUTH_STATUS_LAUNCH_ID) {
+    // Exactly what the lines below are made of.
+    const said = JSON.stringify([
+      preflight.findings.map((f) => [f.severity, f.id, f.title, f.detail, f.action]),
+      preflight.findings.length === 0 ? preflight.compatibility.found : null,
+    ])
+    if (saidByAccount.get(profileId) === said) return
+    saidByAccount.set(profileId, said)
+  }
   for (const f of preflight.findings) {
     const line = `[managed-launch] session ${sessionId}: ${f.id} -- ${f.title}: ${f.detail}${f.action ? ` -> ${f.action}` : ''}`
     if (f.severity === 'info') logInfo(line)
@@ -1070,4 +1088,5 @@ export function _resetManagedLaunchReportsForTest(): void {
   reports.length = 0
   probeReports.length = 0
   nextSeq = 0
+  saidByAccount.clear()
 }

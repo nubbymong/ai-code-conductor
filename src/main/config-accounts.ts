@@ -57,10 +57,11 @@ import { DEFAULT_PROVIDER_ID, isOpaqueId, isProviderId, unknownAssistantOf, type
 import { isValidProfileId } from '../shared/profile-id'
 import { REMOTE_DID_RE } from '../shared/remote-machines'
 import type { ConfigAccountEntry } from '../shared/account-types'
+import { CONFIG_ACCOUNTS_FILE } from './config-dir-files'
 
 export type { ConfigAccountEntry } from '../shared/account-types'
 
-export const CONFIG_ACCOUNTS_FILE = 'config-accounts.json'
+export { CONFIG_ACCOUNTS_FILE }
 /** The most entries kept. */
 export const CONFIG_ACCOUNTS_MAX = 2000
 /** A config id: letters and digits, at most 64 (pty-handlers' configIdSchema). */

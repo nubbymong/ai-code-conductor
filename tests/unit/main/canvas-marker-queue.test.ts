@@ -858,23 +858,58 @@ describe('an agent\'s tool calls do not hold a decision after the main agent\'s 
     expect(q.isTurnOpen(SID)).toBe(true)
   })
 
-  it('one log line when an event opens the turn again after a Stop: its name and whether it carried an agent id, nothing of its payload', () => {
-    const reopened = () => vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.includes('after a Stop'))
+  // 2.1.3-beta.43: the line says why a decision waits, so it is written only when one does.
+  const reopened = () => vi.mocked(logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.includes('after a Stop'))
+  const REOPENED_ON = (event: string) => `[canvas-marker] the agent turn for ${SID} reads open again after a Stop, on ${event} (no agent id)`
+
+  it('a turn that opens again after a Stop with nothing waiting writes no line', () => {
     const q = realClockQueue()
-    // The first turn follows no Stop: no line.
+    for (let turn = 0; turn < 12; turn++) {
+      q.noteHookEvent(SID, 'UserPromptSubmit')
+      q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Bash' })
+      q.noteHookEvent(SID, 'Stop')
+      q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Bash' })
+      q.noteHookEvent(SID, 'PostToolUse', { toolName: 'Bash' })
+      q.noteHookEvent(SID, 'Stop')
+    }
+    expect(reopened()).toEqual([])
+  })
+
+  it('with a decision waiting it writes the line: the event that opened the turn and whether it carried an agent id, nothing of its payload, once', () => {
+    const q = realClockQueue()
     q.noteHookEvent(SID, 'UserPromptSubmit')
-    expect(reopened()).toEqual([])
     q.noteHookEvent(SID, 'Stop')
-    // An agent's calls open nothing, so they log nothing.
+    // An agent's calls open nothing, so there is nothing to say of them.
     q.noteHookEvent(SID, 'PreToolUse', { ...WF_AGENT, toolName: 'Read' })
-    expect(reopened()).toEqual([])
     q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Bash' })
     q.noteHookEvent(SID, 'PostToolUse', { toolName: 'Bash' })
-    expect(reopened()).toEqual([`[canvas-marker] the agent turn for ${SID} reads open again after a Stop, on PreToolUse (no agent id)`])
-    // A SessionStart is not a Stop: the next turn after it logs nothing.
+    expect(q.deliver(SID, APPROVAL)).toBe('queued')
+    expect(reopened()).toEqual([REOPENED_ON('PreToolUse')])
+    expect(q.deliver(SID, REVIEW)).toBe('queued')
+    q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Bash' })
+    expect(reopened()).toHaveLength(1)
+  })
+
+  it('a marker held again in a turn that opened after a Stop writes the line too', () => {
+    const q = realClockQueue()
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    q.noteHookEvent(SID, 'Stop')
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    expect(q.holdAgain(SID, APPROVAL)).toBe(true)
+    expect(reopened()).toEqual([REOPENED_ON('UserPromptSubmit')])
+  })
+
+  it('a decision for a turn that followed no Stop writes no line: the first turn, and the turn after a SessionStart', () => {
+    const q = realClockQueue()
+    q.noteHookEvent(SID, 'UserPromptSubmit')
+    expect(q.deliver(SID, APPROVAL)).toBe('queued')
+    q.noteHookEvent(SID, 'Stop')
+    q.noteHookEvent(SID, 'PreToolUse', { toolName: 'Bash' })
+    // A SessionStart is not a Stop: what reopened before it is forgotten with that turn.
     q.noteHookEvent(SID, 'SessionStart')
     q.noteHookEvent(SID, 'UserPromptSubmit')
-    expect(reopened()).toHaveLength(1)
+    expect(q.deliver(SID, REVIEW)).toBe('queued')
+    expect(reopened()).toEqual([])
   })
 
   // 2.1.3-beta.31 (plan section 3.4, RC5): a lost

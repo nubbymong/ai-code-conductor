@@ -135,6 +135,7 @@ import { registerChannelHandlers } from './ipc/channel-handlers'
 import { registerWatchdogHandlers } from './ipc/watchdog-handlers'
 import { initWatchdogManager, getWatchdogManager } from './watchdog/watchdog-manager'
 import { startRulesEngine } from './channel-rules'
+import { startLedgerCleanup } from './channel-ledger'
 import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
@@ -545,6 +546,8 @@ function createWindow(): void {
       // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
       revealAppWindow(mainWindow!, { maximize: state.isMaximized })
     }
+    // The ledger's clean-up deletes files: it waits for the window's first draw.
+    startLedgerCleanup()
   })
 
   // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
