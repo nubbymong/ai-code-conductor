@@ -198,7 +198,7 @@ function codexSignIn(root: string, realm: string): void {
 /** Each tab's own work folder: a second Codex tab in one folder is asked which of its conversations to resume (run 51496803543). */
 const projectOf = (root: string, t: Tab): string => path.join(root, `project-${t.id}`)
 
-/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its Resume prompt offers. */
+/** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its question about saved sessions offers. */
 function seed(root: string, codexPort: number): void {
   fs.mkdirSync(root, { recursive: true })
   seedCleanConfig(root)
@@ -574,7 +574,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const oldVersion = await old.main<string>("process.mainModule.require('electron').app.getVersion()")
       record('old-app', oldVersion)
       if (oldVersion !== FROM) fault(`the old app says ${oldVersion}, not ${FROM}: the update read is not the one named`)
-      await until('the Resume prompt of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
+      await until('the question about saved sessions of the old version', 90_000, async () => (await readWindow(old)).resumePrompt)
       await until('its Resume button', 20_000, () => click(old, '[role="dialog"] button', 'Resume'))
       for (const t of TABS) {
         // The first tab must be had: without it there is nothing to update
