@@ -76,9 +76,10 @@ describe('the known issues of this release', () => {
     expect(issues).not.toMatch(/AGENTS\.md does not reach/)
   })
 
-  it('saved tool results on another machine (#862), with the way round', () => {
-    expect(issues).toContain('Claude Code may ask before an agent works with its own saved tool results')
+  it('saved tool results on another machine (#862): a Mac or Windows machine with the way round, a Linux one mended', () => {
+    expect(issues).toContain('On a Mac or a Windows machine, in a Claude Code tab on an account you added, Claude Code may ask before an agent works with its own saved tool results')
     expect(issues).toContain('Yes, and always allow access')
+    expect(issues).toContain('On a Linux machine the app gives that account\'s folder a name Claude Code takes as its own')
   })
 
   it('a tab kept through the update: its mode reads Not known, and no issue says a question open then is not raised again (#871)', () => {

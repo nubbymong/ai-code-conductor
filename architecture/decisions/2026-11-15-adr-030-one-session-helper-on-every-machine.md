@@ -154,6 +154,14 @@ Rows are numbered so that "does not own" can name the owner.
     home, signed in by `codex login --device-auth` in a helper tab there, and read
     by the helper's field mode for the email, plan and expiry in the sign-in's
     claims (never a token). Lend for Codex still waits for P14.
+    **2.1.3-beta.43 (#862):** on a Linux machine Claude Code is given the
+    account's folder by a second name, `<folder>/.claude`, a link in the folder
+    to itself. Claude Code asks the user before it writes through a link into
+    `~/.claude` from a path with no `.claude` in it, which its saved tool
+    results there were. Chosen over moving the folder: nothing moves, so no
+    sign-in can be lost or doubled, a running session keeps its path, and an
+    app of an earlier version finds the same folder. A Mac is unchanged (P13);
+    a Windows machine is not mended yet.
 - **D8 SSH post-connect command.** Saved configs are unchanged. The helper
   runs the command in the session's own terminal through the host's login
   shell, then starts the CLI in the same shell, so the folder, the environment
