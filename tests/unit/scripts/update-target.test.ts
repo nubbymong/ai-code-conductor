@@ -13,7 +13,7 @@ type Release = { tag_name: string; draft: boolean; assets: Array<{ name: string 
 const { checksumProblem, compareTags, newestFor, parseTag } = createRequire(__filename)('../../../scripts/ci/update-target.cjs') as {
   parseTag: (tag: string) => number[] | null
   compareTags: (a: string, b: string) => number
-  newestFor: (releases: Release[], from: string) => { version: string; asset: string } | null
+  newestFor: (releases: Release[], from: string) => { version: string }
   checksumProblem: (manifest: string, pin: { file: string; sha256: string }) => string | null
 }
 
@@ -31,23 +31,27 @@ describe('which release the installed app takes itself to', () => {
     expect(parseTag('v2.1.3-dev')).toBeNull()
   })
 
-  it('is the newest one above it with a Windows installer: never a draft, never one with none', () => {
+  it('is the newest one above it, never a draft, and says so when nothing is newer', () => {
     const list = [
       rel('v2.1.3-beta.41'),
       rel('v2.1.3-beta.44', { draft: true }),
-      rel('v2.1.3-beta.43', { assets: ['CHECKSUMS.txt'] }),
       rel('v2.1.3-beta.42'),
       rel('v2.1.2'),
     ]
-    expect(newestFor(list, '2.1.3-beta.41')).toEqual({ version: '2.1.3-beta.42', asset: 'AI-Code-Conductor-2.1.3-beta.42.exe' })
-    expect(newestFor(list, '2.1.3-beta.39')?.version).toBe('2.1.3-beta.42')
-    expect(newestFor(list, '2.1.3-beta.42')).toBeNull()
+    expect(newestFor(list, '2.1.3-beta.41')).toEqual({ version: '2.1.3-beta.42' })
+    expect(newestFor(list, '2.1.3-beta.39').version).toBe('2.1.3-beta.42')
+    expect(() => newestFor(list, '2.1.3-beta.42')).toThrow('no published release is newer than 2.1.3-beta.42: the installed app would not update, so this job cannot start from it')
+  })
+
+  it('offers nothing while the newest release has no Windows installer, as the app does: never the one below it', () => {
+    const list = [rel('v2.1.3-beta.43', { assets: ['CHECKSUMS.txt'] }), rel('v2.1.3-beta.42'), rel('v2.1.3-beta.41')]
+    expect(() => newestFor(list, '2.1.3-beta.41')).toThrow('the newest release, 2.1.3-beta.43, has no Windows installer yet, so the app offers nothing')
   })
 
   it('offers a final build only final releases', () => {
     const list = [rel('v2.1.3-beta.42'), rel('v2.1.2'), rel('v2.1.1')]
-    expect(newestFor(list, '2.1.1')?.version).toBe('2.1.2')
-    expect(newestFor(list, '2.1.2')).toBeNull()
+    expect(newestFor(list, '2.1.1').version).toBe('2.1.2')
+    expect(() => newestFor(list, '2.1.2')).toThrow('no published release is newer than 2.1.2')
   })
 })
 
