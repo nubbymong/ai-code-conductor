@@ -249,7 +249,8 @@
  *                              files, and its password-only port), of which the space-name
  *                              account is the machine's, by key and on that port by password
  *   REMOTE_HELPER_OUT          the folder for the readings (and menu-evidence/, written when a
- *                              bar's "..." menu did not open or closed itself: menuEvidence)
+ *                              bar's "..." menu did not open or closed itself: menuEvidence;
+ *                              and red/, written only when a test ends red: keepRed)
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
  *   REMOTE_APP_PASSWORD_PORT   (Linux, macOS) the password-only sshd's port
  *   REMOTE_APP_PASSWORD_FILE   (Linux, macOS) a 0600 file holding the password of the
@@ -279,7 +280,7 @@
  * session data folder of the run's, is read; the packaged app's own, in a
  * user's profile, stays with the pre-stable pass.
  */
-import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { test, expect, _electron as electron, type ElectronApplication, type Page, type TestInfo } from '@playwright/test'
 import { execFile, spawnSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
@@ -287,6 +288,7 @@ import os from 'os'
 import path from 'path'
 import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
 import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
+import { keepRedEvidence } from './helpers/red-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept } from './helpers/launch-stall'
 import { joinScreens } from './helpers/earlier-lines'
@@ -1411,8 +1413,9 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     }
   })
 
-  test.afterAll(async () => {
+  test.afterAll(async ({}, testInfo) => {
     test.setTimeout(60_000)
+    await keepRed(testInfo, dataDir, live?.page ?? null)
     // #849: what the app's reading once a minute costs on this runner. Electron's own two calls of it are timed in the
     // running app, twenty times; then the minute lines it wrote (figures and counts only, each ending with its own ms).
     try {
@@ -2646,6 +2649,10 @@ function fileTail(file: string, bytes: number): string | null {
 /** The app's own log in its data dir (debug-logger.ts: <data dir>/debug/app.log), its last 64 KB. */
 const startAppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
 
+/** What a red test leaves in the job's folder (helpers/red-evidence.ts), read in an afterAll before the app is closed and its data dir removed; nothing for a test that passed. */
+const keepRed = (testInfo: TestInfo, dir: string, page: Page | null): Promise<void> =>
+  keepRedEvidence(testInfo, { outDir: OUT, dataDir: dir, repoRoot: WATCH_REPO_ROOT, password, appLog: startAppLog, tail: fileTail, window: page })
+
 /** A start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
 async function startProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
   const all = await processesAsync()
@@ -3014,10 +3021,11 @@ if (HOSTS) {
       rc1App.app.on('console', (m) => { rc1Lines.push(withoutFields(m.text())) })
     })
 
-    test.afterAll(async () => {
+    test.afterAll(async ({}, testInfo) => {
       test.setTimeout(120_000)
       // The app's data dir: the started app's, or the one a start that did not finish had made (its processes are ended below).
       const dataDir = rc1App?.dataDir ?? rc1Watch?.dataDir() ?? ''
+      await keepRed(testInfo, dataDir, rc1App?.page ?? null)
       // A start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and
       // what is left of its processes, into the readings.
       if (rc1Watch && !rc1Watch.finished()) await rc1Watch.readUnfinished()
@@ -3596,8 +3604,9 @@ if (HOSTS && IS_WIN) {
       fs.rmSync(directLog, { force: true })
     })
 
-    test.afterAll(async () => {
+    test.afterAll(async ({}, testInfo) => {
       test.setTimeout(120_000)
+      await keepRed(testInfo, directApp?.dataDir ?? directWatch?.dataDir() ?? '', directApp?.page ?? null)
       // A start that did not finish: read as the RC1 row reads its own (launchWatch), into the readings.
       if (directWatch && !directWatch.finished()) await directWatch.readUnfinished()
       if (OUT) {

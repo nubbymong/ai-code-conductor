@@ -101,11 +101,14 @@
  * Linux row whose file is not there, so nothing of it can be sent), asked
  * again for Windows and added, the door row on that record, then Remove.
  * Lane L18 (beta.31) makes its cmd.exe row pass (it was marked expected to
- * fail: the sh probe's ssh ends with 255 there, which Add read as no
+ * fail: the sh probe's ssh ended with 255 there, which Add read as no
  * connection), and each 4b row first reads what the sh probe's ssh gives
  * under its shell (the reading `<row>-sh-probe`, and a READING line in the
- * job's log): 255 and none of the lines sshFailure names under cmd.exe,
- * another exit under PowerShell.
+ * job's log). 2.1.3-beta.43: the probe's text goes on the input, so under
+ * cmd.exe as under PowerShell nothing of it is run as a command: the one
+ * program not found is /bin/sh itself and ssh ends with no 255. Beside it
+ * each row reads the probe's time sent that way and sent with its text in
+ * the command, as before (`<row>-sh-probe-times`).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { spawn, spawnSync, type SpawnSyncReturns } from 'child_process'
@@ -124,6 +127,7 @@ import { checkTarget } from './never-hosts'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { reasonDataText } from '../../src/shared/machine-reason-words'
 import { newNonce, nodeSshRunner, runScript, sshEndUnexplained, sshFailure, sshUserProblem, USER_SSH_REFUSED, type ExecResult } from '../../src/main/remote-helper/ssh-exec'
+import { scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
 import { RemoteHelperPty, machineStepLaunchSpec, remoteHelperCommands, remoteSessionId, stepPtyId } from '../../src/main/remote-helper/session'
 import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperDeps, type RemoteHelperDeps } from '../../src/main/remote-helper'
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
@@ -520,6 +524,29 @@ async function shProbeReading(name: string, a: Account): Promise<ExecResult> {
   note(`${name}-sh-probe`, reading)
   console.log(`READING ${LEG.id} ${name}-sh-probe ${JSON.stringify(reading)}`)
   return r
+}
+
+/**
+ * 2.1.3-beta.43: the sh probe's exec as it is sent now (`sh -s`, its text on the input) and as it was
+ * sent before (its text in the command), three of each in turn with the same ssh options, so the two
+ * times are this machine's and this link's. A reading only.
+ */
+function shProbeTimes(name: string, a: Account): void {
+  const values = [newNonce(), newNonce(), newNonce()]
+  const ways = {
+    before: { command: `/bin/sh -c '${scriptText('probe')}' aicc ${values.join(' ')}`, input: Buffer.alloc(0) },
+    now: { command: scriptCommand('probe', values), input: Buffer.from(`${scriptText('probe')}\n`, 'ascii') },
+  }
+  const ms: { before: number[]; now: number[] } = { before: [], now: [] }
+  const ends: { before: Array<number | null>; now: Array<number | null> } = { before: [], now: [] }
+  for (let k = 0; k < 3; k++) for (const way of ['before', 'now'] as const) {
+    const t = Date.now()
+    const r = spawnSync(hosts.ssh || 'ssh', onHostArgs(a, ways[way].command), { input: ways[way].input, timeout: 60_000, windowsHide: true })
+    ms[way].push(Date.now() - t)
+    ends[way].push(r.status)
+  }
+  note(`${name}-sh-probe-times`, { ms, ends })
+  console.log(`READING ${LEG.id} ${name}-sh-probe-times ${JSON.stringify({ ms, ends })}`)
 }
 
 /**
@@ -1995,15 +2022,17 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
       describe('4b. Add from a config made in the New Session dialog, which names no Remote OS', () => {
         const askedAgainRow = async (name: string, shell: ShellId): Promise<void> => {
           setDefaultShell(SHELLS[shell].path)
-          // Lane L18: the first question's sh probe, read on its own first. Under cmd.exe its
-          // ssh ends with 255 and none of the lines sshFailure names (ssh-exec.ts
-          // sshEndUnexplained), which Add read as no connection before; under PowerShell it ends
-          // with another exit.
+          // Lane L18: the first question's sh probe, read on its own first. 2.1.3-beta.43: nothing of
+          // its text is in the command, so under either shell the one program not found is /bin/sh
+          // itself (under cmd.exe, whose words for a path name no program, none is named), and ssh
+          // ends with that shell's exit, never its own 255 (before, cmd.exe ran pieces of the text).
           const sh = await shProbeReading(name, account('standard'))
-          if (shell === 'cmd') {
-            expect(sh.code, sh.stderr).toBe(255)
-            expect(sshEndUnexplained(sh), sh.stderr).toBe(true)
-          } else expect(sh.code, sh.stderr).not.toBe(255)
+          const unfound = [...`${sh.stdout}\n${sh.stderr}`.matchAll(/'([^']*)' is not recognized/g)].map((m) => m[1])
+          expect(unfound.filter((w) => w !== '/bin/sh'), sh.stderr).toEqual([])
+          expect(sh.code, sh.stderr).not.toBe(0)
+          expect(sh.code, sh.stderr).not.toBe(255)
+          expect(sshEndUnexplained(sh), sh.stderr).toBe(false)
+          shProbeTimes(name, account('standard'))
           const r = await addAskedAgainOn(name, account('standard'), shell)
           try {
             doorRowOn(r)
@@ -2015,13 +2044,13 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           await askedAgainRow('dialog-powershell', 'powershell')
         }, 420_000)
         // Under cmd.exe (the ssh shell Windows OpenSSH has when none is set) the first, sh,
-        // probe's ssh ends with 255 and none of the lines sshFailure names. Before lane L18,
-        // machines.ts read that as ssh not reaching the machine: Add said "<host> could not be
-        // reached: ssh could not connect to it." and the question was never asked again (run
-        // 47769726818, both Windows legs; the reading dialog-cmd-add-first), so this row was
-        // marked expected to fail. Now the Windows probe runs next, with the same sign-in, and
-        // this row must pass.
-        it('under cmd.exe: the sh probe\'s ssh ends with 255, the machine is found to be Windows all the same, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
+        // probe's ssh ended with 255 and none of the lines sshFailure names while its text was in
+        // the command. Before lane L18, machines.ts read that as ssh not reaching the machine: Add
+        // said "<host> could not be reached: ssh could not connect to it." and the question was
+        // never asked again (run 47769726818, both Windows legs; the reading dialog-cmd-add-first),
+        // so this row was marked expected to fail. From 2.1.3-beta.43 the text goes on the input and
+        // cmd.exe only finds no /bin/sh; the Windows probe runs next.
+        it('under cmd.exe: the sh probe finds no /bin/sh and runs nothing else, the machine is found to be Windows, the question is asked again with the Windows files and that answer adds it; the spawn door\'s row on its record; then Remove', async () => {
           await askedAgainRow('dialog-cmd', 'cmd')
         }, 420_000)
       })

@@ -1107,12 +1107,21 @@ export function machineTextCode(message: string): { code: MachineReasonCode; dat
  * for a program they did not find: cmd.exe's "is not recognized as an
  * internal or external command", or PowerShell's "is not recognized as the
  * name of a cmdlet" (Windows PowerShell) or "as a name of a cmdlet"
- * (PowerShell 7). Null for anything else: no shell is guessed.
+ * (PowerShell 7). 2.1.3-beta.43: also cmd.exe's line for a path it does not
+ * find, "The system cannot find the path specified.", which is what the first
+ * contact's /bin/sh leaves there now that no piece of its text is run: as the
+ * whole line only, never as part of another program's sentence, and only after
+ * the two shells' words above. Null for anything else: no shell is guessed.
+ * A Windows in another language says these in its own words, so none of them
+ * is read there: the sentence about a machine that was reached then names no
+ * ssh shell, and a link lost just after such words reads as ssh not connecting
+ * ("could not be reached").
  */
 export function shellNamedBy(results: readonly Pick<ExecResult, 'stdout' | 'stderr'>[]): string | null {
   const text = results.map((r) => `${r.stdout}\n${r.stderr}`).join('\n')
   if (/is not recognized as an internal or external command/i.test(text)) return 'cmd.exe'
   if (/is not recognized as (?:the|a) name of a cmdlet/i.test(text)) return 'PowerShell'
+  if (/^The system cannot find the path specified\.\r?$/m.test(text)) return 'cmd.exe'
   return null
 }
 
@@ -2599,9 +2608,12 @@ export class RemoteMachines {
     // 2.1.3-beta.31 (lane L18): a first probe whose ssh ended with 255 and
     // said none of the reasons sshFailure names (ssh-exec.ts
     // sshEndUnexplained) may be the machine's own end, ssh having connected:
-    // Windows' cmd.exe ends the sh probe's command so (run 47769726818). It
-    // is read as no answer, so the other system's probe runs before anything
-    // is said. That one runs with the first one's own options: the same
+    // Windows' cmd.exe ended the sh probe's command so up to 2.1.3-beta.42,
+    // while the probe's text was in it (run 47769726818); it ends it with 1
+    // now. A 255 of the machine's own side still comes here, and an ssh that
+    // says nothing sshFailure names. It is read as no answer, so the other
+    // system's probe runs before anything is said. That one runs with the
+    // first one's own options: the same
     // sign-in (a password typed for the first is held for the next steps of
     // the Add, askpass.ts, so it is not asked again), and the same host key
     // rule, as the first may have ended before it kept a key (a key kept by

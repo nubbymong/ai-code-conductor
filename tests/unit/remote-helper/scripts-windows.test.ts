@@ -391,7 +391,9 @@ describe('the table and the sh table', () => {
 describe('the dispatcher: the table by the machine\'s flavour', () => {
   it('a machine with no flavour, or a POSIX one, gets the sh command and ssh\'s own status, as before', () => {
     for (const host of [undefined, {}, { flavour: 'posix' as const }, { flavour: 'posix' as const, outerShell: 'pwsh' as const }]) {
-      expect(hostScriptCommand('probe', [N, D, I], host)).toEqual({ command: scriptCommand('probe', [N, D, I]), status: { kind: 'posix' } })
+      expect(hostScriptCommand('remove', [N, D, I], host)).toEqual({ command: scriptCommand('remove', [N, D, I]), status: { kind: 'posix' } })
+      // The first contact's script goes on the input (2.1.3-beta.43).
+      expect(hostScriptCommand('probe', [N, D, I], host)).toEqual({ command: scriptCommand('probe', [N, D, I]), status: { kind: 'posix' }, stdinHead: Buffer.from(`${scriptText('probe')}\n`, 'ascii') })
     }
   })
 

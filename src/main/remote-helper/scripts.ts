@@ -7,7 +7,11 @@
  * holds no single quote, backslash or line end (checked when this module
  * loads), and every value is checked against its own alphabet here, before
  * ssh starts. No value a host reported is put on a command line: every path
- * is built from `$HOME` in the script.
+ * is built from `$HOME` in the script. The one exception is the first contact
+ * (`probe`), which may meet any ssh shell: it runs as `/bin/sh -s <values...>`
+ * with the script's text as the first line of the exec's input, so that
+ * cmd.exe, which would run the pieces of a `-c` text as commands of its own,
+ * is given nothing of it (2.1.3-beta.43).
  *
  * Every script first checks, before it writes, runs or deletes anything:
  * the device id's shape; that `$HOME` is an absolute real folder (not a link,
@@ -808,6 +812,8 @@ interface ScriptSpec {
   /** The values after N, D and I, each with its pattern. */
   values: ReadonlyArray<{ name: string; re: RegExp }>
   text: string
+  /** The text goes on the exec's input, as its first line, not in the command (scriptCommand): the first contact, before the app knows what the machine's ssh shell is. */
+  onInput?: true
 }
 
 const FOLDER = { name: 'helper folder', re: HELPER_FOLDER_RE }
@@ -815,7 +821,9 @@ const HASH = { name: 'expected hash', re: SHA256_RE }
 const SESSION = { name: 'session id', re: SID_RE }
 
 const SPECS = {
-  /** What the host is (section 1, step 1's part of R3's probe): its OS and
+  /** The first contact with a machine, so it closes its input before anything
+   *  else: no program it starts reads or waits on it. What the host is
+   *  (section 1, step 1's part of R3's probe): its OS and
    *  architecture, home, user, login shell, the exec's PATH and LANG, and
    *  where `claude` is: on the exec's PATH, and on the PATH of the user's
    *  login shell started interactive (`-il`), P6's fallback (ADR-030), when
@@ -827,7 +835,9 @@ const SPECS = {
    *  its own probe (scripts-windows.ts). */
   probe: {
     values: [],
+    onInput: true,
     text: join([
+      'exec </dev/null',
       'N=$1; D=$2; I=$3',
       ...CHECKS,
       'r os "$(uname -s)"',
@@ -1617,10 +1627,17 @@ export function scriptText(name: ScriptName): string {
   return SPECS[name].text
 }
 
+/** Whether `name`'s text goes on the exec's input, and not in its command (ScriptSpec.onInput). */
+export function scriptOnInput(name: ScriptName): boolean {
+  const spec: ScriptSpec = SPECS[name]
+  return spec.onInput === true
+}
+
 /**
- * The command ssh runs for `name`: `/bin/sh -c '<script>' aicc <values>`.
- * `values` are the nonce, the device id and the install id, then the
- * script's own. Throws, naming the value, when one breaks its pattern.
+ * The command ssh runs for `name`: `/bin/sh -c '<script>' aicc <values>`, or,
+ * for a script whose text goes on the input (scriptOnInput), `/bin/sh -s
+ * <values>`. `values` are the nonce, the device id and the install id, then
+ * the script's own. Throws, naming the value, when one breaks its pattern.
  */
 export function scriptCommand(name: ScriptName, values: readonly string[]): string {
   const spec: ScriptSpec = SPECS[name]
@@ -1629,7 +1646,7 @@ export function scriptCommand(name: ScriptName, values: readonly string[]): stri
   values.forEach((v, i) => {
     if (typeof v !== 'string' || !all[i].re.test(v)) throw new Error(`remote-helper script ${name}: the ${all[i].name} is not one the session helper takes`)
   })
-  return `/bin/sh -c '${spec.text}' aicc ${values.join(' ')}`
+  return scriptOnInput(name) ? `/bin/sh -s ${values.join(' ')}` : `/bin/sh -c '${spec.text}' aicc ${values.join(' ')}`
 }
 
 /** A holder's label from an app session id: the id itself when it can be one,

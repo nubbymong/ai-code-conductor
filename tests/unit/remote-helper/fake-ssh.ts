@@ -10,6 +10,12 @@
  * the launcher's hash line, as the real bridge would. A bridge that finds no
  * holder ends as ssh does: its output closes first, its exit status after.
  *
+ * The first contact's command (`/bin/sh -s <values>`, 2.1.3-beta.43) takes its
+ * script from the input: the input's last line has to be that script, which is
+ * taken off `stdin` as the shell takes it (what is left is what came before:
+ * the sudo password's line, in a container). Without it the exec ends as a
+ * shell given no script does, with nothing printed.
+ *
  * The anchored hold's exec (`anchor`) is answered by `answer`
  * at once, as the host prints while the exec runs: an answer that ends 0 and
  * carries the anchor's line (scripts.ts ANCHOR_HELD) keeps the exec open
@@ -20,7 +26,7 @@
 import { EventEmitter } from 'events'
 import { PassThrough, type Duplex } from 'stream'
 import type { ChildProcess } from 'child_process'
-import { scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
+import { scriptOnInput, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { HELPER_FOLDER_RE, SID_RE } from '../../../src/main/session-helper/protocol'
 import type { SshRunner, SshTarget } from '../../../src/main/remote-helper/ssh-exec'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -59,21 +65,29 @@ export interface FakeAnswer {
 const NAMES: ScriptName[] = ['probe', 'setup', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'plugin', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'memory', 'container']
 
 /** Which script and values a command line runs. */
-export function parseCommand(command: string): { script: ScriptName; values: string[]; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin'; folders?: true } } {
+export function parseCommand(command: string): { script: ScriptName; values: string[]; onInput?: true; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin'; folders?: true } } {
   // 2.1.3-beta.39: a container exec wraps the same command (host-scripts.ts containerExecCommand): [sudo ]<engine> exec -i <id> <command>.
   // The password read by the machine's own shell, then `sudo -n` (host-scripts.ts SUDO_STDIN_HEAD), is the third way.
   // PR 4: a Mac's exec starts with the engine's usual folders put on PATH (host-scripts.ts ENGINE_PATH_HEAD: a single-quoted /bin/sh head).
   const folders = command.startsWith(ENGINE_PATH_HEAD)
   const bare = folders ? command.slice(ENGINE_PATH_HEAD.length) : command
   const stdinWay = bare.startsWith(SUDO_STDIN_HEAD)
-  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh -c '[^']*' aicc .*)$/.exec(stdinWay ? bare.slice(SUDO_STDIN_HEAD.length) : bare)
+  const w = /^(sudo -n )?(docker|podman) exec -i ([0-9a-f]{64}) (\/bin\/sh (?:-c '[^']*' aicc|-s) .*)$/.exec(stdinWay ? bare.slice(SUDO_STDIN_HEAD.length) : bare)
   const inner = w ? w[4] : command
+  const fromInput = /^\/bin\/sh -s (.*)$/.exec(inner)
   const m = /^\/bin\/sh -c '([^']*)' aicc (.*)$/.exec(inner)
-  if (!m) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
-  const script = NAMES.find((n) => scriptText(n) === m[1])
+  if (!m && !fromInput) throw new Error(`not a fixed-script command: ${command.slice(0, 80)}`)
+  const script = fromInput ? NAMES.find((n) => scriptOnInput(n)) : NAMES.find((n) => scriptText(n) === m![1])
   if (!script) throw new Error('an unknown script text')
   const sudo = w ? (stdinWay ? 'stdin' : w[1] === undefined ? 'plain' : 'n') as 'plain' | 'n' | 'stdin' : undefined
-  return { script, values: m[2].split(' '), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo, ...(folders ? { folders: true as const } : {}) } } : {}) }
+  return { script, values: (fromInput ? fromInput[1] : m![2]).split(' '), ...(fromInput ? { onInput: true as const } : {}), ...(w && sudo ? { container: { engine: w[2], id: w[3], sudo, ...(folders ? { folders: true as const } : {}) } } : {}) }
+}
+
+/** The input of an exec that takes its script from it, less that script's line: what a shell finds before it, or null when the input does not end with the line. */
+export function beforeScriptLine(script: ScriptName, input: Buffer): Buffer | null {
+  const line = Buffer.from(`${scriptText(script)}\n`, 'ascii')
+  const at = input.length - line.length
+  return at >= 0 && input.subarray(at).equals(line) ? input.subarray(0, at) : null
 }
 
 export class FakeChild extends EventEmitter {
@@ -233,9 +247,13 @@ export class FakeSsh implements SshRunner {
       return child as unknown as ChildProcess
     }
     child.stdin.on('finish', () => {
-      call.stdin = Buffer.concat(chunks)
+      const input = Buffer.concat(chunks)
+      const rest = parsed.onInput ? beforeScriptLine(script, input) : input
+      call.stdin = rest ?? input
       setImmediate(() => {
         if (this.host.hang?.(call)) return
+        // No script on the input of an exec that takes it from there: the shell has nothing to run.
+        if (rest === null) { child.finish(0); return }
         const finish = (a: FakeAnswer) => {
           if (a.stdout) child.stdout.write(a.stdout)
           if (a.stderr) child.stderr.write(a.stderr)

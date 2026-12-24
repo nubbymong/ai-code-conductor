@@ -405,7 +405,7 @@ item's alphabet (no space, quote, backslash or metacharacter) is checked first.
 
 | Item | Pattern or source |
 | --- | --- |
-| fixed text | the sub-commands and flags below, and the fixed scripts (sections 13, 14) run as `/bin/sh -c '<script>'` |
+| fixed text | the sub-commands and flags below, and the fixed scripts (sections 13, 14) run as `/bin/sh -c '<script>'` (the first contact's, the probe, as `/bin/sh -s` with its text on stdin) |
 | `did`, `sid`; nonce | section 1; 32 lower-case hex characters, new for every exec |
 | helper folder; expected hash | `^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?-[0-9a-f]{12}$`; 64 hex. Both only from the app's manifest, never from host data |
 | numbers; image name; engine and container (R11) | protocol version, offset, size: decimal integers in range; `paste-<n>.<ext>` (the R2 upload's, not built; ADR-032's `file.put` carries the name in-band); `docker` or `podman`; a container name (for inspect only) `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`, then the id inspect returned, 64 hex |
@@ -436,7 +436,14 @@ post-connect command, and section 15, sudo asks.)
 
 Remote step 1 (2.1.3-beta.17, `src/main/remote-helper/scripts.ts`): each exec
 is `/bin/sh -c '<fixed script>' aicc <values>`; the script text holds no
-quote, backslash or line end. Results come as `AICC-RESULT <nonce> <key>
+quote, backslash or line end. From 2.1.3-beta.43 the first contact (the
+probe) is `/bin/sh -s <values>`, its script the first line of the exec's
+standard input: it is asked before the app knows the machine's ssh shell, and
+cmd.exe would run the pieces of a `-c` text as commands of its own. Its text
+closes its input first (`exec </dev/null`), so no program it starts reads or
+waits on it. A Windows machine under cmd.exe or PowerShell finds no
+`/bin/sh`, and its Windows probe
+follows. Results come as `AICC-RESULT <nonce> <key>
 <value>` word lines, ending with `AICC-RESULT <nonce> end ok|refused
 <reason>`, and the launcher prints `AICC-HASH <nonce>
 ok|mismatch|missing|no-tool <hex>` before it runs the helper. Anything an rc
@@ -1767,7 +1774,9 @@ is the next-to-last two.
 - **The exec.** Every later exec is `[sudo -n ]<engine> exec -i <id> /bin/sh -c
   '<fixed script>' aicc <values>`: the same fixed scripts, unchanged, with the
   id (64 lower-case hex) the machine gave at that start, never a name, an
-  image or text of the config. The streams (the bridge to the holder) run
+  image or text of the config. The probe alone is `... <id> /bin/sh -s
+  <values>`, its text the first line of the input (from 2.1.3-beta.43),
+  after the password's line where there is one (below). The streams (the bridge to the holder) run
   through that exec too. Where the machine's sudo needs the saved password, the
   exec is wrapped by one fixed head (`SUDO_STDIN_HEAD`, `host-scripts.ts`): a
   `/bin/sh -c` on the machine that reads the first line of its input itself
