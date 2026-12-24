@@ -426,7 +426,7 @@ its presses (about 4 min for `probe`; for `readings` 9 with xclip and
 3 without): 60 and 50 minutes. The crash resume check (2.1.3-beta.38,
 crash recovery phase 3: two tabs resumed, the app killed with SIGKILL,
 each tab offered at the next start and resumed on its own account; two
-tests, agent sessions through the helper off and on, each bound 240 s)
+tests, one with no helper beside the app and one with it, each bound 240 s)
 adds 8: 68 and 58. Never raised to answer a red run. (The 80 and 70 now
 set add RECP3 PR 3's third crash test and the helper's release build.)
 The held readings (2.1.3-beta.38, SMF38: a new leg, not a red run's

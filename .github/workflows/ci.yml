@@ -3548,13 +3548,12 @@ jobs:
           PREFIX: ${{ runner.temp }}/paste-claude
         run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
 
-      # 2.1.3-beta.38 (RECP3 PR 3, the local default): agent sessions on this
-      # computer go through the session helper by default, so the held paste
-      # runs and the crash resume check's route-on and nothing-saved tests
-      # need the helper where the unpackaged app reads it (beside out/main:
+      # Every terminal on this computer is held by the session helper
+      # (2.1.3-beta.44), so the paste runs and the crash resume check need the
+      # helper where the unpackaged app reads it (beside out/main:
       # app.getAppPath(), install.ts bundledHelperPath), as the Snap e2e job
-      # puts it there. Built before the paste runs (SMF38), so the held runs
-      # find it; the runs with the route off never start it. A helper step
+      # puts it there. Built before the paste runs (SMF38), so every run finds
+      # it. A helper step
       # that fails skips no direct paste run: each of those waits on the setup
       # steps before the helper's (steps.claudebin; on Linux the removal of
       # both programs, steps.noclip), not on success(), so a red helper build
@@ -3622,8 +3621,8 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.38 (SMF38): the readings once more with Claude Code's tab
-      # in a holder of the session helper (PASTE_E2E_HELD: the route on, the
-      # tab's holder checked first, Claude Code's rows alone), whatever the
+      # in a holder of the session helper (PASTE_E2E_HELD: Claude Code's
+      # tab's holder checked first, its rows alone), whatever the
       # run before it answered. Readings only.
       - name: Run the paste end-to-end check, held (macOS)
         if: ${{ runner.os == 'macOS' && inputs.paste_e2e == 'readings' && !cancelled() }}
@@ -3742,9 +3741,9 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.38, crash recovery phase 3, the guard on macOS and Linux
-      # (no take-over is built there), with agent sessions through the helper
-      # off, on, and with nothing saved (RECP3 PR 3: the default, where each
-      # tab's session is first seen in a keeper): two tabs resumed and shown,
+      # (no take-over is built there), with nothing saved, with the off an
+      # earlier build saved (not read), and with no helper beside the app:
+      # two tabs resumed and shown,
       # the app killed with SIGKILL, the next start's Resume sessions window
       # offers each tab, and each comes back on its own account. Its own output
       # folder, so it clears no paste run's files.

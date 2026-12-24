@@ -458,10 +458,10 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
   // held group puts the build the spec is handed (SNAP_E2E_HELPER) there for
   // itself, and takes away only what it put, after its holders are ended, so
   // every check after it meets the job as before.
-  it('runs GATE C4 held: the route on, the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
+  it('runs GATE C4 held: the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
     const spec = read(SPEC)
     const c4 = spec.slice(spec.indexOf('for (const held of [false, true] as const) {'))
-    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
+    expect(spec).not.toMatch(/ThroughHelper|agentHelperDefaultOnMigrated/)
     expect(spec).toContain("const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release/aicc-helper.exe')")
     expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
     expect(spec).toContain('r.label === sid')

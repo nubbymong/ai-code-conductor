@@ -2613,7 +2613,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 })
 
 // --- the RC1 reproduction row (2.1.3-beta.31, lane L7r; see the header) ---
-/** Its saved config: a Claude Code tab on this runner, which the session helper holds (agentSessionsThroughHelper). */
+/** Its saved config: a Claude Code tab on this runner, which the session helper holds. */
 const RC1 = { id: 'cfgE2eRc1Held', label: 'E2E RC1 held tab' }
 /** The count and the window of 6 Dec 2026: eight restarts inside two minutes. */
 const RC1_RESTARTS = 8
@@ -2999,8 +2999,6 @@ function seedRc1(dir: string, folder: string): void {
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({
     ...settings,
-    // The Settings switch for agent sessions through the session helper (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING).
-    agentSessionsThroughHelper: true,
     // The DOM renderer, so the terminal's rows can be read.
     terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
     gpuDefaultOnMigrated: true,
@@ -3466,16 +3464,12 @@ async function directStartOf(page: Page, id: string, i: number, from: number, pr
   }
 }
 
-function seedDirect(dir: string, folder: string, held: boolean): void {
+function seedDirect(dir: string, folder: string): void {
   const config = path.join(dir, 'resources', 'CONFIG')
   const settingsFile = path.join(config, 'settings.json')
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({
     ...settings,
-    // Held by the session helper or not (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING);
-    // an off past the one-time move to the 2.1.3-beta.38 default (AGENT_DEFAULT_ON_GUARD) stays off.
-    agentSessionsThroughHelper: held,
-    agentHelperDefaultOnMigrated: true,
     // The switch off, as a new install has it.
     startClaudeInPowerShell: false,
     // The DOM renderer, so the terminal's rows can be read.
@@ -3496,11 +3490,31 @@ const directMedian = (xs: Array<number | null>): number | null => {
   return s.length === 0 ? null : s[Math.floor(s.length / 2)]
 }
 
+/** Moves the helper the unpackaged app would copy aside (install.ts bundledHelperPath), so the app started next has
+ *  none and every tab starts the usual way; the answer puts it back. */
+function moveAsideAppHelper(): () => void {
+  const file = path.resolve(__dirname, '../../out/main/helper/target/release', IS_WIN ? 'aicc-helper.exe' : 'aicc-helper')
+  if (!fs.existsSync(file)) return () => {}
+  const kept = `${file}.moved-aside`
+  fs.renameSync(file, kept)
+  return () => fs.renameSync(kept, file)
+}
+
 /**
  * One tab, held by the session helper or not, in an app of its own: launched from its saved config, then restarted
  * five times with the switch off and five times with it on. Each start's reading (directStartOf), and the checks.
  */
 async function directPhase(held: boolean): Promise<void> {
+  // Not held: the app of this phase has no helper to copy, the one way a tab is not held.
+  const putBack = held ? () => {} : moveAsideAppHelper()
+  try {
+    await directRun(held)
+  } finally {
+    putBack()
+  }
+}
+
+async function directRun(held: boolean): Promise<void> {
   const phase = held ? 'held' : 'not held'
   const bin = path.join(directBase, 'bin')
   directLines.length = 0
@@ -3513,7 +3527,7 @@ async function directPhase(held: boolean): Promise<void> {
   reading.start = watch.start
   try {
     directApp = await launchIsolatedApp({
-      seedExtra: (dir) => seedDirect(dir, directFolder, held),
+      seedExtra: (dir) => seedDirect(dir, directFolder),
       env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: directLog }),
       probe: watch.probe,
     })
@@ -3543,6 +3557,10 @@ async function directPhase(held: boolean): Promise<void> {
     expect(route, 'no line from main says how the tab started').not.toBeNull()
     expect(route![1], `the tab is not held by the session helper: ${route![0]}`).not.toMatch(/^started the usual way/)
     holderHooks = route![1] === 'its hook events go through its holder'
+  } else {
+    const route = await directLine(new RegExp(`\\[session-helper\\] ${escape(id)}: started the usual way`), 0, 30_000)
+    reading.route = route?.[0] ?? null
+    expect(route, 'no line from main says the tab started the usual way').not.toBeNull()
   }
   reading.hooks = holderHooks ? 'holder' : 'gateway'
   starts.push(await directStartOf(page, id, 0, from, pressed, 'direct', holderHooks))

@@ -269,7 +269,7 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
     // alone, which is the only part it runs for.
     const spec = read('tests/e2e/crash-keepers.spec.ts')
     expect(spec).toContain('test.setTimeout(240_000)')
-    expect(spec).toContain("for (const route of ['off', 'on', 'default'] as const)")
+    expect(spec).toContain("for (const route of ['no-helper', 'saved-off', 'held'] as const)")
     expect(minutes('probe')).toBe(80)
     expect(minutes('readings')).toBe(77)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
@@ -467,23 +467,24 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).toContain('ms after the wait began')
   })
 
-  // 2.1.3-beta.38 (RECP3 PR 3, the local default), run 49250343793: with the
-  // route on or nothing saved, each tab's session is in a holder, and off
+  // 2.1.3-beta.38 (RECP3 PR 3, the local default), run 49250343793: with a
+  // helper beside the app, each tab's session is in a holder, and off
   // Windows a holder keeps its session, a resume list and its CLI included,
   // for the helper's own away clock (store::DEFAULT_AWAY_SECS, 120 s) once the
   // app is gone, by design: both Linux lists and the Mac's one still ran 10 s
-  // after the kill, each in its holder, and the route off passed. The 10 s
-  // check holds for the route off alone; with it on or nothing saved, each one
+  // after the kill, each in its holder, and the run with no holder passed. The
+  // 10 s check holds with no helper alone (2.1.3-beta.44, the one way a tab is
+  // not held); otherwise each one
   // still running must run under a holder of this run's store (its parent
   // chain), so a list the app itself leaks still fails; each one's holder is
   // recorded; and the sweep's check stays in all three routes.
-  it('holds the resume lists to the 10 s kill check with the route off alone, and otherwise to a holder of this run\'s store', () => {
+  it('holds the resume lists to the 10 s kill check with no helper alone, and otherwise to a holder of this run\'s store', () => {
     const spec = read(CRASH_SPEC)
     const unix = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
     const TEN_S = "'every resume list, and the CLI under it, ended within 10 s of the kill'"
-    // The 10 s check is made once, in the route-off branch.
+    // The 10 s check is made once, in the no-helper branch.
     expect(spec.split(TEN_S)).toHaveLength(2)
-    const off = unix.indexOf("if (route === 'off') {")
+    const off = unix.indexOf("if (route === 'no-helper') {")
     const other = unix.indexOf('} else {', off)
     expect(off, 'the kill check branches on the route').toBeGreaterThan(-1)
     expect(other).toBeGreaterThan(off)
@@ -496,7 +497,7 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     // Each one's holder is read from the same look as the leftovers, and recorded.
     expect(unix).toContain('all = liveProcesses()\n          const live = new Set(all.map((p) => p.pid))\n          left = listed.filter((p) => live.has(p.pid))')
     expect(unix).toContain('const heldBy = left.map((p) => ({ p, ...holderAbove(ctx.dataDir, p.pid, all) }))')
-    expect(unix.indexOf('const heldBy = ')).toBeLessThan(unix.indexOf("if (route === 'off') {"))
+    expect(unix.indexOf('const heldBy = ')).toBeLessThan(unix.indexOf("if (route === 'no-helper') {"))
     expect(unix).toMatch(/record\(`resume-lists-\$\{tag\}`, \{\n\s+listed: [^\n]+\n\s+leftAfterKill: [^\n]+\n\s+holderOfEachLeft: heldBy\.map\(\(h\) => \(\{\n\s+pid: h\.p\.pid,\n\s+holder: h\.holder,/)
     // The holder: up the parent chain, to `aicc-helper hold --store <this run's store>`.
     const above = spec.slice(spec.indexOf('function holderAbove('), spec.indexOf('\n}\n', spec.indexOf('function holderAbove(')))
@@ -519,14 +520,13 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(fin).not.toContain('route ===')
     // And the header says so.
     const header = spec.slice(0, spec.indexOf('*/')).replace(/\n \* ?/g, ' ')
-    expect(header).toContain('with the route off, is gone within 10 s of the kill')
+    expect(header).toContain('with no helper, is gone within 10 s of the kill')
     expect(header).toContain('store::DEFAULT_AWAY_SECS, 120 s')
     expect(header).toContain("runs under a holder of this run's store")
   })
 
-  // 2.1.3-beta.38 (RECP3 PR 3): agent sessions go through the session helper
-  // by default, so the check's route-on and nothing-saved tests need the
-  // helper the job builds, where the unpackaged app reads it. From SMF38 the
+  // Every tab is held by the session helper (2.1.3-beta.44), so the check's
+  // tests need the helper the job builds, where the unpackaged app reads it. From SMF38 the
   // held paste runs need it too, so it is built before the first paste run.
   it('builds the session helper after the app and before the first paste run, and puts it beside out/main', () => {
     const toolchain = step('Install the pinned Rust toolchain')
@@ -614,12 +614,11 @@ describe('ci.yml: the Paste e2e job reads Claude Code\'s paste in a tab the sess
     for (const n of [HELD_MAC, HELD_LINUX]) expect(names().indexOf('Put the session helper beside the built app'), n).toBeLessThan(names().indexOf(n))
   })
 
-  it('the spec seeds the route on past its one-time move, checks the tab is in a holder of this run\'s store, and reads Claude Code alone', () => {
+  it('the held run checks the tab is in a holder of this run\'s store and reads Claude Code alone, with no setting seeded', () => {
     const spec = read(SPEC)
     expect(spec).toContain("const HELD = process.env.PASTE_E2E_HELD === '1'")
-    // As crash-keepers.spec.ts seeds it (its route 'on' with the guard), over the shared seed's route off.
-    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
-    expect(read('tests/e2e/helpers/electron-app.ts')).toContain('agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true')
+    // Every tab is held where the helper is (2.1.3-beta.44): neither this spec nor the shared seed switches anything.
+    for (const text of [spec, read('tests/e2e/helpers/electron-app.ts')]) expect(text).not.toMatch(/ThroughHelper|agentHelperDefaultOnMigrated/)
     // The holder: a record of this run's store whose label is the tab's id (manager.ts starts `hold --label <the tab's id>`).
     expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
     expect(spec).toContain('r.label === sid')
