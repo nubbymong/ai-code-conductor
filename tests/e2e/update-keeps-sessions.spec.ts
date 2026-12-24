@@ -30,7 +30,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { coverFaults, processFaults } from './helpers/update-judges'
+import { coverFaults, firstShowFaults, noClickFaults, processFaults } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -707,15 +707,15 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       })
       if (seenPrompt) fault('update: the new version asked whether to resume before it brought the tabs back')
       const promised = order(EXPECT, '2.1.3-beta.43') >= 0
-      for (const t of TABS) {
-        const card = quiet.cards[t.id]
-        const shows = !!card && !!(card.pill || card.percent)
-        const drawn = screenText(quiet, t.id).trim() !== ''
-        const front = t === TABS[0]
-        record(`no-click-${t.id}`, { card: shows, ...(front ? { screen: drawn } : {}), judged: promised })
-        if (promised && !shows) fault(`update: the card of ${t.label} shows no status 60 s after the window is back, with no click`)
-        if (promised && front && !drawn) fault(`update: the terminal of ${t.label} shows no screen 60 s after the window is back, with no click`)
-      }
+      // Each tab's card against its own card before the update, its terminal, and the question left open.
+      const cardsBefore = (readings.before as { cards: WindowRead['cards'] }).cards
+      const noClick = TABS.map((t) => ({
+        label: t.label, before: cardsBefore[t.id], after: quiet.cards[t.id], drawn: screenText(quiet, t.id).trim() !== '',
+        // A session the update ended has no question left to show.
+        questionOpen: t === CODEX_ASK && !launched[t.id].throughCmd,
+      }))
+      record('no-click', { judged: promised, tabs: noClick })
+      for (const why of noClickFaults(noClick, promised)) fault(why)
       // The end of the turn that was at work, given while no app ran: with another
       // tab in front, the mark of a finished turn comes after its minute. Read
       // before the tab is ever shown, since showing a tab clears that mark.
@@ -730,8 +730,10 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
           await show(next, t.id)
           await sleep(1_500)
           let rows = tail((await readWindow(next)).screens[t.id] ?? [])
-          record(`first-show-${t.id}`, { sizesToldBefore: told, sizesToldByShowing: await sizesTold(t.id) - told, rows })
+          const toldByShowing = await sizesTold(t.id) - told
+          record(`first-show-${t.id}`, { sizesToldBefore: told, sizesToldByShowing: toldByShowing, rows })
           if (promised && rows.length === 0) fault(`update: the terminal of ${t.label} shows no screen when it is first shown`)
+          for (const why of firstShowFaults(t.label, toldByShowing, promised)) fault(why)
           // A tab the update ended is started again: it comes back on its conversation.
           if (launched[t.id].throughCmd) {
             await ready(next, t, 'new')

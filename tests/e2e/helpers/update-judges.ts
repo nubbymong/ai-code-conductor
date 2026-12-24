@@ -55,9 +55,22 @@ export function processFaults(all: readonly ProcRead[], tabs: readonly TabProcs[
 export interface CardRead { percent: string | null; pill: string | null; needGlow: boolean }
 export interface NoClickTab { label: string; before: CardRead | null; after: CardRead | null; drawn: boolean; questionOpen: boolean }
 
-export function noClickFaults(_tabs: readonly NoClickTab[], _promised: boolean): string[] {
-  return []
+/** What the window shows 60 seconds after it is back with no click on a tab, judged for a version that promises
+ *  it: each card its status (and the percentage it showed before the update), each terminal its last screen, and a
+ *  question left open its Needs you. */
+export function noClickFaults(tabs: readonly NoClickTab[], promised: boolean): string[] {
+  if (!promised) return []
+  const faults: string[] = []
+  for (const t of tabs) {
+    if (!t.after || !(t.after.pill || t.after.percent)) faults.push(`update: the card of ${t.label} shows no status 60 s after the window is back, with no click`)
+    if (t.before?.percent && !t.after?.percent) faults.push(`update: the card of ${t.label} showed ${t.before.percent} before the update and no percentage after it, with no click`)
+    if (!t.drawn) faults.push(`update: the terminal of ${t.label} shows no screen 60 s after the window is back, with no click`)
+    if (t.questionOpen && !t.after?.needGlow) faults.push('R7: the question left open shows no Needs you 60 s after the update, with no click')
+  }
+  return faults
 }
-export function firstShowFaults(_label: string, _sizesTold: number, _promised: boolean): string[] {
-  return []
+
+/** A first showing that tells a session a size has its screen drawn anew, which a version that promises the screen back does not do. */
+export function firstShowFaults(label: string, sizesTold: number, promised: boolean): string[] {
+  return promised && sizesTold > 0 ? [`update: showing ${label} for the first time told its session a size (${sizesTold} sizes), so its screen was drawn anew`] : []
 }
