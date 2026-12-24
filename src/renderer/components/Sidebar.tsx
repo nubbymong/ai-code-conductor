@@ -1221,7 +1221,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (takesConfig(targetId)) {
       e.preventDefault()
       e.dataTransfer.dropEffect = 'move'
-      setGroupDropMark({ id: targetId, place: 'after' })
+      setGroupDropMark((prev) => nextDropMark(prev, targetId, 'after'))
       return
     }
     if (!groupDrag) return
