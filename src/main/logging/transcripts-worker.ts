@@ -51,6 +51,7 @@ import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
 import { normaliseFolder } from './folder-key'
 import { CODEX_FOLDER_KEY_PREFIX, codexFolderKey, codexSessionMetaCwd } from './codex-folder-key'
 import { readBoundedFirstLine } from './bounded-first-line'
+import { hasDiskRoom } from '../disk-room'
 import { openTranscriptsDb } from './transcripts-db'
 import type { TranscriptsDb, NewMessage, TranscriptScope, ConversationBy } from './transcripts-db'
 import { makeNormalizer, classifyUserText, PARSER_VERSION } from './transcript-normalizer'
@@ -879,20 +880,10 @@ export function createTranscriptsWorker(
   }
 
   /** Room for a compaction: the database's folder AND the temp folder (SQLite
-   *  writes the rebuilt file in one and its log in the other) each hold needBytes.
-   *  No statfs, or one that throws, answers no. */
+   *  writes the rebuilt file in one and its log in the other) each hold needBytes. */
   function hasRoom(needBytes: number): boolean {
     const free = fsi.statfsSync
-    if (!free || !dbPath) return false
-    try {
-      for (const dir of [pathDirname(dbPath), tmpdir()]) {
-        const s = free.call(fsi, dir)
-        if (Number(s.bavail) * Number(s.bsize) < needBytes) return false
-      }
-      return true
-    } catch {
-      return false
-    }
+    return !!dbPath && hasDiskRoom(free && ((dir) => free.call(fsi, dir)), [pathDirname(dbPath), tmpdir()], needBytes)
   }
 
   function cleanupStepNow(): void {
