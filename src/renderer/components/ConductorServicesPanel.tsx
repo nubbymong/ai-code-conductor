@@ -377,7 +377,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null } => {
     const read = reads.get(card.key)
     const data = read?.data ?? null
-    const away = !card.running && machineAway(card, { status, sessions, machines })
+    const away = machineAway(card, { status, sessions, machines })
     // With no link, only what was kept of an away machine; it stands after the link's return until the new read answers.
     if (!card.running) stood.current.set(card.key, away ? lastKnown.get(card.key)?.read : undefined)
     const figures = (card.running ? data?.machine : undefined) ?? stood.current.get(card.key)

@@ -367,6 +367,32 @@ describe.each(VIEWS)('a machine that is here again with nothing there (%s)', (v)
   })
 })
 
+describe.each(VIEWS)('what is kept is drawn for a machine that is away, and no other (%s)', (v) => {
+  it('one with a link draws nothing kept: no report from before, and no tab that has ended', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    api.helpers.mockResolvedValue(snapshot(box({ answered: 0, older: 1, held: 0, cpu: null, mem: null })))
+    api.machineUsage.mockImplementation((key: string) => Promise.resolve(key === BOX ? { machine: BOX, at: NOW, helper: { cpu: null, mem: null }, sessions: [], unread: 1 } : USAGE[key]))
+    useSessionStore.setState({ sessions: useSessionStore.getState().sessions.map((s) => (s.id === 'tab-build' ? { ...s, ptyExited: true } : s)) as any })
+    const c = await render(v)
+    expect(text(block(c, 'helper'))).not.toContain('Report')
+    expect(lines(block(c, 'sessions'))).toEqual([['Sessions', '-', '-']])
+  })
+
+  it('one with no link and nothing there draws nothing kept, also before the first answers', async () => {
+    mockApi()
+    await render(v)
+    await shutPage()
+    ;(window as any).electronAPI.machines.remote.state.mockReturnValue(new Promise(() => {}))
+    useSessionStore.setState({ sessions: useSessionStore.getState().sessions.filter((s) => s.id !== 'tab-build') })
+    useLatestHelperCards.setState({ cards: helperCards({ helpers: snapshot(box({ holders: 0, answered: 0, held: 0, linkedAt: NOW })), status: STATUS(), machines: [view({ inUse: 0 })] }) })
+    const c = await render(v)
+    expect(card(c).getAttribute('data-tone')).not.toBe('needs')
+    expect(lines(block(c, 'helper'))).toEqual([['Helper', '', '']])
+  })
+})
+
 describe.each(VIEWS)('this computer\'s helper stops while the page is open (%s)', (v) => {
   it('its card checked again keeps the helper\'s and sessions\' last figures, under their time', async () => {
     const api = mockApi()

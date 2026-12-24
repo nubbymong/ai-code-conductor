@@ -451,12 +451,12 @@ export function isTabOn(s: EndedTabSession, did: string, machines: readonly Remo
   return s.sessionType === 'ssh' && s.neverStarted !== true && sessionMachine(s, machines)?.did === did
 }
 
-/** Is this machine away? The one case in which what was kept of it is drawn, and kept at all: its card needs the user or
- *  is on its way back, or it has no link while the app still has a session there (this computer: one its helper's status
- *  names; an added machine: a tab still open there, ended or not). */
+/** Is this machine away? The one case in which what was kept of it is drawn: a card with a link is not; one without is
+ *  when it needs the user or is on its way back, or while the app still has a session there (this computer: one its
+ *  helper's status names; an added machine: a tab still open there, ended or not). */
 export function machineAway(c: Pick<HelperCardModel, 'key' | 'remote' | 'state' | 'running'>, here: MachineHere): boolean {
-  if (c.state.tone === 'needs' || c.state.tone === 'busy') return true
   if (c.running) return false
+  if (c.state.tone === 'needs' || c.state.tone === 'busy') return true
   return c.remote ? here.sessions.some((s) => isTabOn(s, c.key, here.machines)) : (here.status?.sessions?.length ?? 0) > 0
 }
 
