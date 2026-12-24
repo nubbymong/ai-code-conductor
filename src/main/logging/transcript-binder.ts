@@ -149,8 +149,11 @@ export interface TranscriptBinder {
   /** pty-manager: a run ended — cancel timers + clear per-session bind state
    *  (the last exact bind is kept: getLastExactResumeTarget). */
   endRun(sessionId: string): void
-  /** Latest canonical transcript path bound for the session, or null. (T8b) */
-  getLatestTranscriptPath(sessionId: string): string | null
+  /** Latest canonical transcript path bound for the session, or null. (T8b)
+   *  Null while conversationUnknown, whatever the bind's confidence: a file
+   *  found by search is no proof of where the tab is, and no resume takes it.
+   *  `use` 'name' (a label, never a resume) reads it all the same. */
+  getLatestTranscriptPath(sessionId: string, use?: 'name'): string | null
   /**
    * #480: the canonical transcript path bound for the session ONLY when the bind
    * is EXACT (authenticated hook / statusline). Returns null for a heuristic
@@ -450,10 +453,10 @@ export function makeTranscriptBinder(deps: TranscriptBinderDeps): TranscriptBind
       sessions.delete(sessionId)
     },
 
-    getLatestTranscriptPath(sessionId: string): string | null {
+    getLatestTranscriptPath(sessionId: string, use?: 'name'): string | null {
       const s = sessions.get(sessionId)
       if (!s) return null
-      return s.boundConfidence === 'exact' && lastExact.get(sessionId) === null ? null : s.boundPath
+      return use !== 'name' && lastExact.get(sessionId) === null ? null : s.boundPath
     },
 
     getExactResumeTarget(sessionId: string, use?: 'name'): string | null {

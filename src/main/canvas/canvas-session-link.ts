@@ -131,7 +131,7 @@ export function setCanvasCodexConversationLookup(lookup: ((sessionId: string) =>
  *  and names the resume list and authorizes nothing (ADR-017). */
 function conversationUuidFor(sessionId: string): string | undefined {
   try {
-    const transcript = getTranscriptBinder()?.getLatestTranscriptPath(sessionId)
+    const transcript = getTranscriptBinder()?.getLatestTranscriptPath(sessionId, 'name')
     if (transcript) {
       const base = path.basename(transcript).replace(/\.jsonl$/i, '')
       if (CONVERSATION_UUID_RE.test(base)) return base
