@@ -26,6 +26,28 @@ export interface TabProcs {
   conversation: string | null
 }
 
-export function processFaults(_all: readonly ProcRead[], _tabs: readonly TabProcs[]): { faults: string[]; read: Array<{ tab: string; oldLeft: string[]; others: string[] }> } {
-  return { faults: [], read: [] }
+/** One whole process list after the update, against what ran each tab before it:
+ *  one holder record a tab; a session the update ends leaves neither its old
+ *  program nor its old holder anywhere (by id and start time, wherever they
+ *  hang); a kept one has no second program on its conversation outside its
+ *  holder (the assistant's program, or a launcher that names it). */
+export function processFaults(all: readonly ProcRead[], tabs: readonly TabProcs[]): { faults: string[]; read: Array<{ tab: string; oldLeft: string[]; others: string[] }> } {
+  const faults: string[] = []
+  const read = tabs.map((t) => {
+    const runs = (p: { pid: number; started: string } | null) => !!p && !!p.started && all.some((q) => q.pid === p.pid && q.started === p.started)
+    const oldLeft = [...new Set([t.old.holder, ...(t.old.cli ? [t.old.cli] : []), ...t.old.tree]
+      .filter(runs).map((p) => `${all.find((q) => q.pid === p.pid)!.name} ${p.pid}`))]
+    const inside = new Set([t.holderNow.pid, ...t.holderNow.tree])
+    const word = new RegExp(`\\b${t.word}`, 'i')
+    const others = t.ended || !t.conversation ? [] : all.filter((p) => !inside.has(p.pid) && p.cmd.includes(t.conversation!)
+      && (t.program.test(p.name) || (/^(cmd|node)\.exe$/i.test(p.name) && word.test(p.cmd))))
+    if (t.records !== 1) faults.push(`update: ${t.label} has ${t.records} holder records`)
+    if (t.ended) {
+      if (runs(t.old.cli)) faults.push(`update: ${t.label} was started through cmd.exe and its old program still runs (pid ${t.old.cli!.pid})`)
+      if (runs(t.old.holder)) faults.push(`update: ${t.label} was started through cmd.exe and its old holder still runs (pid ${t.old.holder.pid})`)
+    } else if (!t.conversation) faults.push(`update: the conversation of ${t.label} was not found, so a second program on it was not looked for (not proven)`)
+    for (const p of others) faults.push(`update: a second program runs the conversation of ${t.label} outside its holder (${p.name} pid ${p.pid})`)
+    return { tab: t.label, oldLeft, others: others.map((p) => `${p.name} ${p.pid}`) }
+  })
+  return { faults, read }
 }

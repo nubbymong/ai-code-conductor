@@ -30,7 +30,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
 import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
-import { coverFaults } from './helpers/update-judges'
+import { coverFaults, processFaults } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -79,9 +79,11 @@ interface Assistant {
   saved: Record<string, unknown>
   /** Its first screens answered, until it takes a message. */
   ready(app: RunningApp, id: string, when: string): Promise<void>
+  /** The conversations kept for a tab's folder: each one's id and the user's messages in it. */
+  conversations: (realm: string, project: string) => Array<{ id: string; said: string[] }>
 }
-const CODEX: Assistant = { provider: 'codex', program: /^codex\.exe$/i, saved: { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } }, ready: (app, id, when) => codexReady(app, id, when) }
-const CLAUDE: Assistant = { provider: 'claude', program: /^claude\.exe$/i, saved: {}, ready: (app, id) => claudeReady(app, id) }
+const CODEX: Assistant = { provider: 'codex', program: /^codex\.exe$/i, saved: { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } }, ready: (app, id, when) => codexReady(app, id, when), conversations: (realm) => codexWrote(realm).map((r) => ({ id: r.file.slice(-42, -6), said: r.said })) }
+const CLAUDE: Assistant = { provider: 'claude', program: /^claude\.exe$/i, saved: {}, ready: (app, id) => claudeReady(app, id), conversations: (_realm, project) => claudeConversations(project) }
 
 interface Tab {
   id: string
@@ -388,10 +390,11 @@ function rollouts(realm: string): string[] {
 }
 
 /** Per rollout: the last turn's approval, sandbox, model and effort, and each user message's run name. */
-function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: string[] }> {
+function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: string[]; said: string[] }> {
   return rollouts(realm).map((file) => {
     let mode: unknown = null
     const runs: string[] = []
+    const texts: string[] = []
     let text = ''
     try { text = fs.readFileSync(file, 'utf8') } catch { /* being written */ }
     for (const line of text.split('\n')) {
@@ -404,32 +407,38 @@ function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: s
       const said = row.type !== 'event_msg' ? ''
         : p.type === 'user_message' ? String(p.message ?? '')
           : p.type === 'item_completed' && item?.type === 'UserMessage' ? (item.content ?? []).map((c) => c?.text ?? '').join(' ') : ''
+      if (said) texts.push(said)
       const run = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})/.exec(said)?.[1]
       if (run) runs.push(run)
     }
-    return { file: path.basename(file), mode, runs }
+    return { file: path.basename(file), mode, runs, said: texts }
   })
 }
 
-/** Claude Code's transcripts of the project, and how often each holds a user message naming `run`. */
-function claudeWrote(project: string, run: string): { files: number; sent: number } {
+/** Claude Code's transcripts of the project: each one's id (its file name) and the user's messages in it. */
+function claudeConversations(project: string): Array<{ id: string; said: string[] }> {
   const folder = path.join(os.homedir(), '.claude', 'projects', project.replace(/[^A-Za-z0-9]/g, '-'))
   let names: string[] = []
-  try { names = fs.readdirSync(folder).filter((n) => n.endsWith('.jsonl')) } catch { return { files: 0, sent: 0 } }
-  let sent = 0
-  for (const n of names) {
+  try { names = fs.readdirSync(folder).filter((n) => n.endsWith('.jsonl')) } catch { return [] }
+  return names.map((n) => {
+    const said: string[] = []
     let text = ''
-    try { text = fs.readFileSync(path.join(folder, n), 'utf8') } catch { continue }
+    try { text = fs.readFileSync(path.join(folder, n), 'utf8') } catch { /* being written */ }
     for (const line of text.split('\n')) {
       let row: { type?: string; message?: { role?: string; content?: unknown } }
       try { row = JSON.parse(line) } catch { continue }
       if (row.type !== 'user' || row.message?.role !== 'user') continue
       const c = row.message.content
-      const said = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === 'text' ? b.text ?? '' : '')).join(' ') : ''
-      if (said.includes(run)) sent++
+      said.push(typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === 'text' ? b.text ?? '' : '')).join(' ') : '')
     }
-  }
-  return { files: names.length, sent }
+    return { id: n.slice(0, -'.jsonl'.length), said }
+  })
+}
+
+/** How many transcripts the project has, and how many user messages in them name `run`. */
+function claudeWrote(project: string, run: string): { files: number; sent: number } {
+  const all = claudeConversations(project)
+  return { files: all.length, sent: all.flatMap((c) => c.said).filter((s) => s.includes(run)).length }
 }
 
 /* ---------- the sessions ---------- */
@@ -440,8 +449,8 @@ const short = (p: Proc) => ({ pid: p.pid, ppid: p.ppid, name: p.name, started: p
 
 /** Each tab's holder (by the tab id its record carries) and what runs under it. With no record (a session the old app did not give a holder),
  *  what runs under the app: read only while one tab of that assistant is open. */
-async function held(appPid = 0): Promise<Held[]> {
-  const all = await processes()
+async function held(appPid = 0, list?: Proc[]): Promise<Held[]> {
+  const all = list ?? await processes()
   const records = storeRecords()
   return TABS.map((t) => {
     const mine = records.filter((r) => r.label === t.id)
@@ -735,7 +744,19 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       await show(next, TABS[0].id)
 
       /* R0 after, R1, R2: the same processes, taken over once, nothing started beside them. */
-      const after = await held()
+      const listAfter = await processes()
+      const after = await held(0, listAfter)
+      /** A tab's own conversation: the one that holds its first message. */
+      const conversationOf = (t: Tab) => t.assistant.conversations(realm, projectOf(root, t)).find((c) => c.said.some((s) => s.includes(t.first.prompt)))?.id ?? null
+      const judged = processFaults(listAfter, TABS.map((t, i) => {
+        const launch = startedAs(before[i], t.assistant)
+        return {
+          label: t.label, ended: launch.throughCmd, records: after[i].records, old: { cli: launch.cli, holder: before[i].holder, tree: before[i].tree },
+          holderNow: { pid: after[i].holder.pid, tree: after[i].tree.map((p) => p.pid) }, program: t.assistant.program, word: t.assistant.provider, conversation: conversationOf(t),
+        }
+      }))
+      record('processes-after', judged.read)
+      for (const why of judged.faults) fault(why)
       record('after', { held: after, kept: keptRecords().map(withoutSecrets), lines: sessionLines(root).slice(-60).map((l) => l.slice(0, 300)), codex: codexWrote(realm), claude: claudeWrote(project, 'qa say first-1') })
       for (const [i, t] of TABS.entries()) {
         const was = before[i]
@@ -749,14 +770,11 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         const liveCli = now.tree.find((p) => p.pid === cli.pid && p.started === cli.started)
         if (launch.throughCmd) {
           // Started through cmd.exe: the update ends it, the new version says so and brings the tab back on its conversation.
-          if (alive(cli.pid) && liveCli) record(`ended-${t.id}`, 'the CLI cmd.exe started is still running')
-          if (alive(cli.pid) && liveCli) fault(`update: ${t.label} was started through cmd.exe and still runs under its old holder`)
           if (!quiet.notice || !quiet.notice.includes(t.label)) fault(`update: ${t.label} was started through cmd.exe and ended with the update, and the new version's update notice does not say so (notice: ${JSON.stringify(quiet.notice)})`)
           continue
         }
         if (!liveCli) fault(`update: the CLI of ${t.label} (pid ${cli.pid}, started ${cli.started}) is not the one running under a holder now`)
         if (now.holder.pid !== was.holder.pid || now.holder.started !== was.holder.started) fault(`update: ${t.label} has another holder (${was.holder.pid} then, ${now.holder.pid} now)`)
-        if (now.records !== 1) fault(`update: ${t.label} has ${now.records} holder records`)
         if (now.session !== was.session) fault(`update: ${t.label} has another session id`)
         if (takeOvers[t.id] !== 1 || !tookOver(root, t.id, t.assistant.provider)) fault(`update: ${t.label} was taken over ${takeOvers[t.id]} times before any click`)
       }
