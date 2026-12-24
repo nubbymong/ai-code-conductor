@@ -168,7 +168,6 @@ export class RemoteSignals {
   private version: string | undefined
   private figures: string | undefined
   private workedAt: number | null = null
-  private noAccount = false
   private apiKey = false
 
   constructor(private readonly o: RemoteSignalsOptions) {
@@ -199,8 +198,6 @@ export class RemoteSignals {
    *  the launch options of that start (2.1.3-beta.25 plan phase 5: a Codex
    *  tab's account, by the folder it runs in). */
   account(read: HostAccountRead, options?: RemoteLaunchOptions): void {
-    if ('account' in read) this.noAccount = false
-    else if (read.notShown === 'no-account') this.noAccount = true
     try {
       const usage = this.o.via.accountUsage?.(options)
       if (this.binding) this.o.deps.account?.(this.o.appPtyId, read, usage, this.binding)
@@ -317,7 +314,6 @@ export class RemoteSignals {
     this.version = undefined
     this.figures = undefined
     this.workedAt = null
-    this.noAccount = false
     this.apiKey = false
     this.asker?.gone()
     this.asker = null
@@ -340,16 +336,24 @@ export class RemoteSignals {
 
   /** PARI42 PR 9: what the tab's session has said of itself in this run (machine-limits.ts reads it at each look). */
   facts(): LimitsSessionFacts {
-    return { since: this.since, ...(this.version !== undefined ? { version: this.version } : {}), workedAt: this.workedAt, signedOut: this.noAccount || this.apiKey }
+    return { since: this.since, ...(this.version !== undefined ? { version: this.version } : {}), workedAt: this.workedAt, apiKey: this.apiKey }
   }
 
   /** PARI42 PR 9: a status says the version there and, when a figure the session's own work moves has moved, that it worked. The
    *  first status of a run is where its figures start: what a kept session did before is not this run's to count. */
   private noteSession(line: RemoteStatusLine): void {
-    if (typeof line.cliVersion === 'string') this.version = line.cliVersion
+    let news = false
+    if (typeof line.cliVersion === 'string' && line.cliVersion !== this.version) {
+      this.version = line.cliVersion
+      news = true
+    }
     const figures = [line.inputTokens, line.outputTokens, line.costUsd, line.linesAdded, line.linesRemoved].join('|')
-    if (this.figures !== undefined && figures !== this.figures) this.workedAt = Date.now()
+    if (this.figures !== undefined && figures !== this.figures) {
+      this.workedAt = Date.now()
+      news = true
+    }
     this.figures = figures
+    if (news) try { this.asker?.look() } catch { /* the asker's own */ }
   }
 
   /** PARI42 PR 8: windows other than the last status line's are new ones. */

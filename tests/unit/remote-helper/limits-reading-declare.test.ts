@@ -26,6 +26,7 @@ import { CLAUDE_MIN_MANAGED_CLI_VERSION } from '../../../src/main/providers/clau
 import { remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { PLAIN_WRAPPER, remoteHelperCommands, remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-helper/session'
 import { RemoteSignals, type RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
+import { _resetMachineLimitsForTest } from '../../../src/main/remote-helper/machine-limits'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { HolderConnection } from '../../../src/main/session-helper/connection'
 import { FrameReader, encodeJsonFrame, type HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -136,10 +137,12 @@ describe('the session helper is told it only when it offers `reading`', () => {
 
   afterEach(() => {
     setRemoteHelperDeps(null)
+    // The clocks are kept by machine and folder, never by a tab, so a test starts them afresh.
+    _resetMachineLimitsForTest()
     if (store) fs.rmSync(store, { recursive: true, force: true })
   })
 
-  async function started(id: string, caps: string[]) {
+  async function started(id: string, caps: string[], prepare: (h: FakeHolder) => void = () => {}) {
     store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-read-'))
     const ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
     registerProvider({
@@ -150,9 +153,11 @@ describe('the session helper is told it only when it offers `reading`', () => {
     setRemoteHelperDeps({
       platform: 'win32', settings: () => ({}), machines: { findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
       runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: () => {},
+      signals: { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} },
     })
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     holder.caps = caps
+    prepare(holder)
     const record = (): HolderRecord => ({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })
     ssh.host = {
       answer: (c: ExecCall) => {
@@ -182,6 +187,32 @@ describe('the session helper is told it only when it offers `reading`', () => {
     expect(reading?.argv).toEqual(['/bin/bash', '-il', '-c', PLAIN_WRAPPER, MACHINE.claudePath, ...RUN_ARGS])
     expect(reading?.env.PATH).toBe(MACHINE.path)
     expect(holder.acks[0].at(-1)).toBe('reading')
+  })
+
+  it('a session that worked since an old copy was taken: the tab has its machine run the reading, once', async () => {
+    const taken = Date.now() - 20 * 60_000
+    const holder = await started('read-run', ['core', 'local', 'hooks', 'mcp', 'status', 'limits', 'reading'], (h) => {
+      h.limitsAnswer = () => ({
+        now: Date.now(),
+        copy: { at: taken, accountUuid: 'u1', limits: [{ group: 'session', kind: 'session', percent: 40, resetsAt: null, severity: null, model: null }], extra: null },
+        account: { uuid: 'u1', email: 'a@example.com' },
+      })
+    })
+    await new Promise((r) => setTimeout(r, 50))
+    expect(holder.readingRuns).toBe(0)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // Past the session's first 30 seconds, its status says its version and then that it worked.
+      vi.setSystemTime(Date.now() + 31_000)
+      const status = (output: number) => holder.statusEvent({ version: '2.1.332', context_window: { current_usage: { input_tokens: 10, output_tokens: output } } })
+      status(0)
+      status(25)
+      const start = performance.now()
+      while (holder.readingRuns === 0 && performance.now() - start < 5000) await new Promise((r) => setTimeout(r, 10))
+      expect(holder.readingRuns).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('not offered: the launch is as it was', async () => {
@@ -256,13 +287,13 @@ describe('what the tab\'s signals know of the session, for the reading\'s clocks
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(5_000_000)
     const s = signals()
-    expect(s.facts()).toEqual({ since: null, workedAt: null, signedOut: false })
+    expect(s.facts()).toEqual({ since: null, workedAt: null, apiKey: false })
     s.started('launch')
     const c = conn()
     s.connected(c)
     vi.setSystemTime(5_010_000)
     status(c, 1, 0)
-    expect(s.facts()).toEqual({ since: 5_000_000, version: '2.1.332', workedAt: null, signedOut: false })
+    expect(s.facts()).toEqual({ since: 5_000_000, version: '2.1.332', workedAt: null, apiKey: false })
     vi.setSystemTime(5_020_000)
     status(c, 2, 0)
     expect(s.facts().workedAt).toBeNull()
@@ -270,20 +301,14 @@ describe('what the tab\'s signals know of the session, for the reading\'s clocks
     status(c, 3, 25)
     expect(s.facts().workedAt).toBe(5_030_000)
     s.stop()
-    expect(s.facts()).toEqual({ since: null, workedAt: null, signedOut: false })
+    expect(s.facts()).toEqual({ since: null, workedAt: null, apiKey: false })
   })
 
-  it('signed out as the start read it, and a tab signed in with an API key has no limits to read', () => {
+  it('a tab signed in with an API key has no limits to read', () => {
     const s = signals()
-    s.account({ notShown: 'no-account' })
-    expect(s.facts().signedOut).toBe(true)
-    s.account({ account: 'a@example.com' } as never)
-    expect(s.facts().signedOut).toBe(false)
-    s.account({ notShown: 'not-read' })
-    expect(s.facts().signedOut).toBe(false)
     s.signInMethod('apiKey')
-    expect(s.facts().signedOut).toBe(true)
+    expect(s.facts().apiKey).toBe(true)
     s.signInMethod('account')
-    expect(s.facts().signedOut).toBe(false)
+    expect(s.facts().apiKey).toBe(false)
   })
 })

@@ -2827,7 +2827,13 @@ export class RemoteDriver implements HelperPtyDriver {
     if (conn.isClosed || !plan || !this.signals) return
     let file: string | null = null
     try { file = plan.via.limitsCopyFile?.(plan.options, this.o.machine) ?? null } catch { file = null }
-    const tab = limitsTabOf({ conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at) })
+    // PARI42 PR 9: and, where the launch declared the line, the machine renews that copy itself when it is old (machine-limits.ts).
+    const run = plan.limitsReading
+    const signals = this.signals
+    const tab = limitsTabOf({
+      conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at),
+      ...(run ? { reading: { minimumVersion: run.minimumVersion, ...(run.paused ? { paused: () => run.paused!() } : {}), facts: () => signals.facts() } } : {}),
+    })
     if (tab) this.signals.limitsFrom(tab)
     else if (!conn.limits && file) this.readOlderHolderCopy(file)
   }
