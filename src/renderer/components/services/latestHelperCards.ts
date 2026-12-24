@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { HELPER_HEALTH_THIS_COMPUTER, type HelperHealthMachine, type HelperHealthSnapshot, type MachineUsage, type UsageFigure } from '../../../shared/service-health'
+import { HELPER_HEALTH_THIS_COMPUTER, type HelperHealthMachine, type HelperHealthSnapshot, type MachineUsage } from '../../../shared/service-health'
 import { machineAway, type HelperCardModel, type MachineHere } from './servicesModel'
 
 /**
@@ -28,11 +28,15 @@ function keep(key: string, add: LastOfMachine): void {
   useLatestHelperCards.setState((s) => ({ last: new Map(s.last).set(key, { ...s.last.get(key), ...add }) }))
 }
 
-const hasFigure = (f: UsageFigure) => f.cpu !== null || f.mem !== null
+function keepOnly(stays: (key: string) => boolean): void {
+  const { last } = useLatestHelperCards.getState()
+  const kept = [...last].filter(([key]) => stays(key))
+  if (kept.length !== last.size) useLatestHelperCards.setState({ last: new Map(kept) })
+}
 
 /** A read with no figure at all (one that failed, or with no link to ask) keeps nothing: what was read before stands. */
 export function keepRead(key: string, read: MachineUsage): void {
-  if (hasFigure(read.helper) || read.sessions.some(hasFigure)) keep(key, { read })
+  if ([read.helper, ...read.sessions].some((f) => f.cpu !== null || f.mem !== null)) keep(key, { read })
 }
 
 /** Each machine's report that answered. */
@@ -40,19 +44,12 @@ export function keepReports(snap: HelperHealthSnapshot): void {
   for (const m of snap.machines ?? []) if (m.answered > 0) keep(m.id, { report: m })
 }
 
-function keepOnly(stays: (key: string) => boolean): void {
-  const { last } = useLatestHelperCards.getState()
-  const kept = [...last].filter(([key]) => stays(key))
-  if (kept.length !== last.size) useLatestHelperCards.setState({ last: new Map(kept) })
-}
-
 /** A machine that was removed (not in `dids`) keeps nothing. This computer is never removed. */
 export function dropRemoved(dids: readonly string[]): void {
   keepOnly((key) => key === HELPER_HEALTH_THIS_COMPUTER || dids.includes(key))
 }
 
-/** A machine that has no link and is not away keeps nothing: what was read of it cannot come back later. */
+/** A machine with no link that is not away keeps nothing: what was read of it cannot come back later. */
 export function dropPresent(cards: readonly HelperCardModel[], here: MachineHere): void {
-  const gone = new Set(cards.filter((c) => !c.running && !machineAway(c, here)).map((c) => c.key))
-  keepOnly((key) => !gone.has(key))
+  keepOnly((key) => !cards.some((c) => c.key === key && !c.running && !machineAway(c, here)))
 }

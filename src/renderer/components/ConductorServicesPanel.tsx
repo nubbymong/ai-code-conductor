@@ -312,9 +312,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // What was last read of each machine is kept beside the cards: one that is away (machineAway) shows it, also after the
   // page was shut.
   const lastKnown = useLatestHelperCards((s) => s.last)
-  // The cards a kept read has stood on while this page was up: it goes on standing until a read since their link's
-  // return answers, as a drawn read does.
-  const stood = useRef(new Set<string>())
+  // What stands for each card with no link, as last drawn.
+  const stood = useRef(new Map<string, MachineUsage | undefined>())
   const readCard = useCallback(async (c: CardAsk): Promise<CardRead> => {
     const api = window.electronAPI.serviceHealth
     const [app, machine] = await Promise.all([
@@ -353,34 +352,23 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const bySid = new Map<string, UsageName>()
     const missing: UsageName[] = []
     const known: UsageName[] = []
-    if (!c.remote) {
-      for (const h of status?.sessions ?? []) {
-        const n = (h.tabId ? named(h.tabId) : null) ?? { name: h.label }
-        bySid.set(h.id, n)
-        known.push(n)
-        if (u && !answered.has(h.id)) missing.push(n)
-      }
-    } else {
-      for (const s of sessions) {
-        // With no link a tab that has ended is named too (it is still open there); with one, it holds no session.
-        if (!isTabOn(s, c.key, machines) || (c.running && s.ptyExited === true)) continue
-        const n = named(s.id)
-        if (!n) continue
-        // The tab, then its partner terminal when that runs: a partner is started when the user first opens it
-        // (App mounts it lazily), so a tab may have none. The renderer's record of the terminals it has started
-        // (ptyTracker: set at the spawn, cleared at an exit or a close) says which; it is read at each render.
-        const partnerId = partnerPtyIdOf(s.id, 'session')
-        const pn = named(partnerId)
-        known.push(n)
-        if (pn && hasSpawned(partnerId)) known.push(pn)
-        const sid = heldIds.get(s.id)
-        if (!sid) continue
-        bySid.set(sid, n)
-        if (u && !answered.has(sid)) missing.push(n)
-        // Its partner, when the helper holds one: named, never missed.
-        const psid = heldIds.get(partnerId)
-        if (psid && pn) bySid.set(psid, pn)
-      }
+    /** One terminal there: `listed` among those the app knows, `due` one a read must answer for. */
+    const add = (sid: string | undefined, n: UsageName, listed = true, due = true) => {
+      if (listed) known.push(n)
+      if (!sid) return
+      bySid.set(sid, n)
+      if (due && u && !answered.has(sid)) missing.push(n)
+    }
+    if (!c.remote) for (const h of status?.sessions ?? []) add(h.id, (h.tabId ? named(h.tabId) : null) ?? { name: h.label })
+    else for (const s of sessions) {
+      // With no link a tab that has ended is named too (it is still open there); with one, it holds no session.
+      const n = isTabOn(s, c.key, machines) && !(c.running && s.ptyExited === true) ? named(s.id) : null
+      if (!n) continue
+      add(heldIds.get(s.id), n)
+      // Its partner terminal: listed when it runs (started at its first open; ptyTracker says so), never one that is due.
+      const partnerId = partnerPtyIdOf(s.id, 'session')
+      const pn = named(partnerId)
+      if (pn) add(heldIds.get(partnerId), pn, hasSpawned(partnerId), false)
     }
     return { nameOf: (sid) => bySid.get(sid) ?? null, missing, known }
   }, [sessions, status, machines, heldIds, theme, order])
@@ -389,18 +377,15 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const figuresFor = (card: HelperCardModel): { usage: CardUsageView; data: CardRead | null } => {
     const read = reads.get(card.key)
     const data = read?.data ?? null
-    // With no link, what is drawn is what was kept of a machine that is away (the last read that had a figure, never one
-    // that failed since); one here again with nothing there shows none of it.
     const away = !card.running && machineAway(card, { status, sessions, machines })
-    if (away && lastKnown.get(card.key)?.read) stood.current.add(card.key)
-    const last = away || (card.running && stood.current.has(card.key)) ? lastKnown.get(card.key) : undefined
-    const drawn = card.running ? data?.machine : undefined
+    // With no link, only what was kept of an away machine; it stands after the link's return until the new read answers.
+    if (!card.running) stood.current.set(card.key, away ? lastKnown.get(card.key)?.read : undefined)
+    const figures = (card.running ? data?.machine : undefined) ?? stood.current.get(card.key)
     // Another machine with a kept read has nothing to wait for; this computer still reads the app's own.
-    const reading = data === null && !(card.remote && last?.read) && (!answered || (read ? read.pending : !card.remote || card.running))
-    // Never read and nothing to wait for (no link): every figure is a dash, its sessions still named.
-    const machine: MachineUsage | null = drawn ?? last?.read ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
+    const reading = data === null && !(card.remote && figures) && (!answered || (read ? read.pending : !card.remote || card.running))
+    // Nothing read and nothing to wait for: every figure is a dash, its sessions still named. It has no time of its own (0).
+    const machine: MachineUsage | null = figures ?? (reading ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
     const named = usageNames(card, machine)
-    // The stand-in for a machine never read has no time of its own (0).
     const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)
     return {
       data,
@@ -408,7 +393,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         at: times.length > 0 ? Math.min(...times) : null,
         reading,
         app: data?.app ?? null,
-        report: card.report ?? figuresOf(away ? last?.report : undefined, Date.now()),
+        report: card.report ?? figuresOf(away ? lastKnown.get(card.key)?.report : undefined, Date.now()),
         groups: [...(card.remote ? [] : appUsageGroups(data?.app ?? null)), ...machineUsageGroups(machine, named.nameOf, named.missing, named.known)],
       },
     }
