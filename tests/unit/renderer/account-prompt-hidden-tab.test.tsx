@@ -456,6 +456,24 @@ describe('a hidden tab that prints nothing is not read again', () => {
     expect(EXIT_SHOWN(), 'the end note').not.toBeNull()
   })
 
+  it('starts with nothing found when the tab\'s session starts again, though nothing more has printed', async () => {
+    await mount(false)
+    send(PROMPT)
+    advance(FOUND_HIDDEN_BEFORE_MS)
+    expect(note()).not.toBeNull()
+    advance(61_000)
+    // The new run's screen is blank, and it has printed nothing yet.
+    act(() => { H.MockTerminal.last.inner.reset() })
+    H.sessionState.sessions = [{ ...claudeSession, createdAt: 2 }]
+    render(false)
+    expect(note(), 'the new run was read').toBeNull()
+    // Claude Code of the new run ends: it was not at the question.
+    advance(ACCOUNT_PROMPT_POLL_HIDDEN_MS)
+    H.sessionState.sessions = [{ ...claudeSession, createdAt: 2, ptyExited: true }]
+    render(false)
+    expect(EXIT_SHOWN(), 'no end note of the question').toBeNull()
+  })
+
   it('adds no listener of its own to the tab\'s output', async () => {
     await mount(false)
     expect(dataListeners.size).toBe(listenersBeforeHost)
