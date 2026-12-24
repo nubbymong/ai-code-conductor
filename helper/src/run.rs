@@ -807,8 +807,9 @@ mod sys {
         let job = Owned(unsafe { new_job() }.map_err(failed)?);
         let handles = [ends[0].0, ends[1].0, ends[2].0];
         // A handle in the list must be inheritable; only the program's ends
-        // are, and only until they are closed below. This mode starts nothing
-        // else meanwhile.
+        // are, and only until they are closed below. The run mode starts
+        // nothing else meanwhile; a holder, which may, hands the reading three
+        // handles of the null device alone.
         for end in handles {
             // SAFETY: `end` is the open handle of a value held in `ends`, which
             // is alive until after this loop.
