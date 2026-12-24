@@ -2,8 +2,8 @@
  * 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
  * 2db7e0ab91292cecba6c3577): one machine's usage, for the Services overlay's
  * machine read: its helper (the holders' own processes) and each session
- * they hold. Made only when the user opens that machine's card (Advanced, the
- * card's chevron): nothing here runs on a timer of its own, nothing is kept
+ * they hold. Made once for each card as the page opens, in both views, and
+ * again on Check now: nothing here runs on a timer of its own, nothing is kept
  * between reads, and it does not ride the helpers' reports
  * (src/main/helper-health.ts), whose 10 s cadence it leaves as it is.
  *
@@ -158,7 +158,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       if (!had || (!had.usage && link.usage)) holders.set(key, link)
     }
     const list = [...holders.values()]
-    if (list.length === 0) return { machine, at: now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }
+    if (list.length === 0) return { machine, at: now(), helper: { cpu: null, mem: null }, sessions: [] }
     const asked = list.filter((l) => l.usage)
     const got = new Map<UsageLink, [HelperUsageReport, HelperUsageReport]>()
     const readOne = (l: UsageLink): Promise<HelperUsageReport | null> => {
@@ -176,7 +176,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       let late = false
       // One chain per holder: its first read, its own gap, its second read. A
       // holder that answers both counts whatever the others do; one that does
-      // not answer in time, or fails a read, is unread alone.
+      // not answer in time, or fails a read, has no figures, alone.
       const chain = async (l: UsageLink): Promise<void> => {
         const first = await readOne(l)
         if (late || !first) return
@@ -205,12 +205,10 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       late = true
     }
     let helper: UsageFigure = { cpu: null, mem: null }
-    let unread = 0
     const sessions: MachineUsageSession[] = []
     for (const l of list) {
       const pair = got.get(l)
       if (!pair) {
-        unread++
         sessions.push({ session: l.holder.session, cpu: null, mem: null })
         continue
       }
@@ -218,7 +216,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       helper = { cpu: plus(helper.cpu, f.own.cpu), mem: plus(helper.mem, f.own.mem) }
       sessions.push({ session: l.holder.session, cpu: f.session.cpu, mem: f.session.mem })
     }
-    return { machine, at: now(), helper, sessions, unread }
+    return { machine, at: now(), helper, sessions }
   }
 
   return {

@@ -173,7 +173,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => ({
   getGateway: () => ({ status: () => ({ enabled: true, listening: true, port: 51234 }), registerSession: () => '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60', unregisterSession: () => h.fx('gatewayUnregister') }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => { h.onSettingsWrite?.(); h.fx('writeLocalSessionSettings'); return path.join(h.root, 'settings.json') },
   writeLocalSessionMcpConfig: () => path.join(h.root, 'mcp.json'),

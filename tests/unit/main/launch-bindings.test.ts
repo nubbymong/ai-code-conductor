@@ -409,7 +409,6 @@ describe('the logging run', () => {
   it('an indexed Claude Code run: its folder and resumed transcript noted, recorded for the switches, then started', () => {
     h.account = { email: 'a@example.invalid' }
     const r = lb.bindLoggingRun({ ...base, sessionId: CL, localLaunch: { id: 'claude' }, resumeUuidForBind: ID, runProvider: 'claude', codexRunProvider: false, claudeRunProvider: true, provider: 'claude' })
-    expect(r.codexLocalRun).toBe(false)
     expect(r.logSup).not.toBeNull()
     expect(h.calls).toEqual([
       'readConfig settings', 'readConfig configs', 'savedConfigLoggingOff cfg-1 claude',
@@ -434,7 +433,6 @@ describe('the logging run', () => {
 
   it('an indexed Codex run: recorded under the launch\'s own provider, started, and its log binder told it is indexed', () => {
     const r = lb.bindLoggingRun({ ...base, sessionId: SID, localLaunch: { id: 'codex' }, runProvider: 'codex', codexRunProvider: true, claudeRunProvider: false, provider: 'codex' })
-    expect(r.codexLocalRun).toBe(true)
     expect(h.calls.slice(3)).toEqual([`runStart ${SID} codex /proj/a undefined prof-1 Work`, `binder.startRun ${SID} true`])
     expect(dir.indexedOf(SID)).toEqual({ configId: 'cfg-1', provider: 'codex' })
   })
@@ -443,7 +441,7 @@ describe('the logging run', () => {
     h.registers = false
     dir.setIndexed(SID, { provider: 'codex' })
     const r = lb.bindLoggingRun({ ...base, sessionId: SID, runProvider: 'codex', codexRunProvider: true, claudeRunProvider: false, provider: 'codex' })
-    expect(r).toEqual({ logSup: null, codexLocalRun: true })
+    expect(r).toEqual({ logSup: null })
     expect(dir.indexedOf(SID) !== null).toBe(false)
     expect(h.calls.slice(3)).toEqual([`runEnd ${SID} exited`, `markSessionNotIndexed ${SID} codex 111`, `binder.startRun ${SID} false`])
     h.calls.length = 0

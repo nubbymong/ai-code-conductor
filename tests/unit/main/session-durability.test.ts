@@ -147,7 +147,6 @@ describe('createSessionDurability keeps a session on its conversation', () => {
         getExactResumeTarget: () => (b.bound ? pathOf(b.bound) : null),
         getLatestTranscriptPath: () => null,
         isExactBindSourceActive: () => true,
-        isBinderAvailable: () => true,
         resolveResumeTargetFromTranscript: (p: string) => (b.readable && b.bound && p === pathOf(b.bound) ? { ...b.bound } : null),
       },
       save,
@@ -281,7 +280,6 @@ describe('createSessionDurability with the transcript binder: a move no save saw
         getExactResumeTarget: (id: string) => binder.getExactResumeTarget(id),
         getLatestTranscriptPath: (id: string) => binder.getLatestTranscriptPath(id),
         isExactBindSourceActive: () => true,
-        isBinderAvailable: () => true,
         getLastExactResumeTarget: (id: string) => binder.getLastExactResumeTarget(id),
         resolveResumeTargetFromTranscript: (p: string) => {
           const t = [T1, T2, T3].find((x) => pathOf(x) === p)
@@ -430,7 +428,6 @@ describe('createSessionDurability with the transcript binder: one conversation, 
         getExactResumeTarget: (id: string) => binder.getExactResumeTarget(id),
         getLatestTranscriptPath: (id: string) => binder.getLatestTranscriptPath(id),
         isExactBindSourceActive: () => true,
-        isBinderAvailable: () => true,
         getLastExactResumeTarget: (id: string) => binder.getLastExactResumeTarget(id),
         resolveResumeTargetFromTranscript: (p: string) => [X, Y].map((t) => ({ ...t })).find((t) => pathOf(t) === p) ?? null,
         log,

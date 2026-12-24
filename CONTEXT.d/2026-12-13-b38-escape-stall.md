@@ -280,3 +280,14 @@ the one pre-stable ADR-009 round:
   issue. This lane does not touch hang-record.spec.ts.
 - The Electron e2e start ran on windows-11-arm for the first time here (240 starts, no
   stall).
+
+### A later sighting: the window took none of four clicks in a row (CI run 51489055860)
+
+24 Dec 2026, job 159120051564 (Snap e2e, windows-2025), the setup of
+tests/e2e/session-restore.spec.ts. The Saved tab, New and New Config went through clickOrRead:
+each ran out its 10 s at `performing click action`, was read (the renderer answered in 4 to
+5 ms, 65 frames a second, no dialog open) and was made through the DOM with its effect
+asserted. The fourth press, the Terminal harness tab, was a plain click and ran out 30 s, so
+the job went red. New to this record: the stall held for the window, not for one press. Every
+press of tests/e2e/helpers/config-editor.ts now goes through clickOrRead with its effect
+asserted; no product change, no longer limit and no retry.

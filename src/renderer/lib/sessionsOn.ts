@@ -33,5 +33,6 @@ export function sessionsEqualOn(fields: readonly string[]): (a: readonly Session
  *  must name every field those two read: a field missing here is a change the bar does not draw. */
 export const MACHINE_PART_SESSION_FIELDS = ['id', 'label', 'customName', 'remoteDid', 'sshConfig', 'ptyExited', 'neverStarted', 'configId', 'kind'] as const
 
-/** What the helper cards read of a session (servicesModel.ts endedTabsByMachine): the tabs of a machine whose process has ended. */
+/** What the helper cards read of a session (servicesModel.ts): endedTabsByMachine, the tabs of a machine whose process has
+ *  ended; and machineAway by isTabOn, whether the app still has a tab there. */
 export const ENDED_TAB_SESSION_FIELDS = ['id', 'sessionType', 'remoteDid', 'sshConfig', 'ptyExited', 'neverStarted'] as const

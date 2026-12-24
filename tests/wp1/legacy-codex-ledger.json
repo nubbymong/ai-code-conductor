@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "3b566fed03da650cd9a77341d42e521744ae8fb24d3ae22c68da2753ee9509f1",
-  "manifestHead": "205212b2d3738f088a648a017acf86bc6fb1c6c4",
+  "manifestPathDigest": "8194eb32cf8c6c76244ee4a4af4ae69cac17744d7786e854b125ff798e36396d",
+  "manifestHead": "900ed64c43f453aeb85de1e2ce168bf89338ca7c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9001,6 +9001,16 @@
       "note": "created by 2.1.3-beta.23; the P13 hit is the codex-log-binder stand-in; nothing started"
     },
     {
+      "path": "tests/unit/logging/logging-service-transcripts-off.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/logging/logging-service-transcripts-off.test.ts): the transcript binder is made at every start: with Transcripts off it tells main which conversation a tab is on, and builds no log service, forks no worker, stores nothing and writes no name file; with Transcripts on the same binder binds into the log service (WP1.68); tests/unit/logging/logging-service-transcripts-off.test.ts",
+      "note": "created by 2.1.3-beta.43; the P13 hit is the codex-log-binder stand-in; nothing started"
+    },
+    {
       "path": "tests/unit/logging/should-register-run.test.ts",
       "predicates": [
         "P13"
@@ -10949,6 +10959,16 @@
       "note": "created by issue 870; the library's event emitter stands in, nothing is started"
     },
     {
+      "path": "tests/unit/main/pty-transcripts-off-restore.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-transcripts-off-restore.test.ts): through the real spawnPty, a Claude Code tab with Transcripts off keeps the conversation it moved to in the saved state and a Restart starts on it, a late end of the old process does not free the new run, and nothing is indexed or searched for; a run with neither the Hooks Gateway nor the status line keeps no conversation it was only started on; a config with Transcripts on is the control (WP1.68); tests/unit/main/pty-transcripts-off-restore.test.ts",
+      "note": "created by 2.1.3-beta.43; the P13 hit is the Codex stand-ins the pty manager needs; node-pty is faked, no process started"
+    },
+    {
       "path": "tests/unit/main/registry-handlers-codex-list.test.ts",
       "predicates": [
         "P01",
@@ -11558,6 +11578,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.10: its cases are unchanged but the gating case: a local Codex session now starts, with its own detectors; an SSH Codex session still does not (row 43) (WP1.33); tests/unit/main/watchdog/watchdog-manager.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/webview-leftover-profiles.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/webview-leftover-profiles.test.ts): the start sweep of the browser folders of tabs that are gone removes only the app's webview- folders under its own Partitions, keeps every saved and live tab's folder and every other folder, and removes nothing when the saved list is missing, unreadable or of an older shape (WP1.68); tests/unit/main/webview-leftover-profiles.test.ts",
+      "note": "created by 2.1.3-beta.43; the P13 hit is an account partition name the sweep must keep; real temp folders, nothing started"
     },
     {
       "path": "tests/unit/main/window-all-closed-r6.test.ts",

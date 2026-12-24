@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T02:58:54.735Z",
-  "head": "205212b2d3738f088a648a017acf86bc6fb1c6c4",
-  "tree": "1b2502a5ab3d309df7edcf91c469df5ffa81c84b",
+  "generatedAt": "2026-12-24T04:49:27.930Z",
+  "head": "900ed64c43f453aeb85de1e2ce168bf89338ca7c",
+  "tree": "266f035164beac4d644f9b99bdd7369d3ead5c77",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6383,
-  "excludedFileCount": 1183,
-  "scannedFileCount": 5200,
+  "trackedFileCount": 6397,
+  "excludedFileCount": 1185,
+  "scannedFileCount": 5212,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1416,
-  "pathDigest": "3b566fed03da650cd9a77341d42e521744ae8fb24d3ae22c68da2753ee9509f1",
+  "matchedPathCount": 1418,
+  "pathDigest": "8194eb32cf8c6c76244ee4a4af4ae69cac17744d7786e854b125ff798e36396d",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 85
+      "lineCount": 86
     },
     {
       "path": "README.md",
@@ -191,7 +191,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "build/installer.nsh",
@@ -2460,7 +2460,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 256
+      "lineCount": 255
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2655,7 +2655,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 163
+      "lineCount": 160
     },
     {
       "path": "src/main/remote-helper/host-accounts.ts",
@@ -2867,7 +2867,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 112
+      "lineCount": 108
     },
     {
       "path": "src/main/stale-folder-sweep.ts",
@@ -5932,6 +5932,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/logging/logging-service-transcripts-off.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/logging/should-register-run.test.ts",
       "predicates": [
         "P13"
@@ -6912,7 +6919,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 84
+      "lineCount": 81
     },
     {
       "path": "tests/unit/main/launch-lookups-off-main-thread.test.ts",
@@ -7326,6 +7333,13 @@
         "P13"
       ],
       "lineCount": 10
+    },
+    {
+      "path": "tests/unit/main/pty-transcripts-off-restore.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/registry-handlers-codex-list.test.ts",
@@ -7748,6 +7762,13 @@
         "P13"
       ],
       "lineCount": 16
+    },
+    {
+      "path": "tests/unit/main/webview-leftover-profiles.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/window-all-closed-r6.test.ts",
@@ -8682,15 +8703,6 @@
         "P13"
       ],
       "lineCount": 3
-    },
-    {
-      "path": "tests/unit/remote-helper/account-config-link.test.ts",
-      "predicates": [
-        "P07",
-        "P08",
-        "P13"
-      ],
-      "lineCount": 6
     },
     {
       "path": "tests/unit/remote-helper/account-settings-held-sh.test.ts",

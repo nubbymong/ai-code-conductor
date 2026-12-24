@@ -135,7 +135,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => {
   h.gateway = gw
   return { ...real, getGateway: () => gw, isExactBindSourceActive: () => true }
 })
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   const nodeFs = await import('node:fs')
   const nodePath = await import('node:path')
@@ -152,7 +152,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
     getLocalSessionStatusUrlPath: (sid: string) => file(`ccc-status-${sid}.url`),
     getLocalSessionSettingsPath: (sid: string) => file(`settings-${sid}.json`),
     getLocalSessionMcpConfigPath: (sid: string) => file(`mcp-${sid}.json`),
-    noteKeptLaunchStatusLine: () => {},
+    noteKeptLaunchStatusLine: () => {}, sessionLaunchedWithoutAppStatusLine: () => false, sessionHooksDisabled: () => false,
   }
 })
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({

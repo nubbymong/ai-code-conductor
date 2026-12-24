@@ -1770,8 +1770,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   // with the helpers' own reports. The machine's helper (built from this
   // branch) holds E2's tab and its partner, and reports to the app: its card
   // shows its sessions and its figures, never No report. Simple, then
-  // Advanced (every item open, the half hour of CPU and memory), each
-  // photographed into the run's readings beside the approved Services v3.
+  // Advanced (its card open: the half hour of CPU and memory, the sessions
+  // named), each photographed into the run's readings. 2.1.3-beta.43 (#850,
+  // the approved Services v2): one card for each machine, read as the page
+  // opens; no press opens anything.
   test('S1: the Services overlay shows the machine\'s helper by its own report, in Simple and in Advanced', async () => {
     test.setTimeout(90_000)
     const page = pageOf()
@@ -1783,13 +1785,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const card = panel.locator(`[data-helper="${run.did}"]`)
     await expect(card).toHaveCount(1, { timeout: 15_000 })
     const stats = card.locator('[data-stats]')
-    // Read when the overlay opens, then every 10 s.
+    // The status is read when the overlay opens, then every 10 s; the figures once, as it opens.
     // Each figure is its own part (textContent runs them together: the
     // first dispatch read "2 sessions0.1% CPU4 MBreachable").
-    // (The "Helper" word and its separator lead the line in Advanced; in Simple they are there, out of sight.)
-    await expect(stats.locator(':scope > :not(.svc-who):not(.svc-sep)').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
+    await expect(stats.locator('[data-part="sessions"]')).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
     await expect(stats).toContainText(/% CPU| MB| GB/, { timeout: 30_000 })
-    await expect(stats).not.toContainText('No report')
+    await expect(stats).not.toContainText(/no report/i)
     await expect(panel.locator('[data-helper="this-computer"]')).toHaveCount(1)
     note('S1-card', (await card.innerText()).split('\n').filter((l) => l.trim()))
     await sleep(500)
@@ -1802,24 +1803,17 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await sleep(800)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
-    // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
-    // 2db7e0ab91292cecba6c3577): the usage reads, each one press in
-    // Advanced. The app's own (getAppMetrics): its main part
-    // holds memory, and the read says when it was made. The machine's,
-    // through this branch's helper on its links: the Helper line, then one
-    // line per session, E2's tab by its sidebar name and E6's partner as its
-    // terminal, each with memory read.
-    await expect(card.locator('[data-testid$="-stats-who"]')).toHaveText('Helper')
-    await panel.locator('[data-testid="svc-app-expand"]').click()
-    await expect(panel.locator('[data-testid="svc-app-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
-    await expect(panel.locator('[data-testid="svc-app-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
-    await expect(panel.locator('[data-testid="svc-app-usage-app-main"] [data-cell="mem"]')).toHaveText(/\d/)
-    note('S1-app-usage', (await panel.locator('[data-testid="svc-app-usage"]').innerText()).split('\n').filter((l) => l.trim()))
-    const chevron = card.locator('button.svc-exp')
-    await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
-    await chevron.click()
+    // The figures, read as the page opened: the app's own on This computer's
+    // card (getAppMetrics), its main part holding memory, with the
+    // time it was read; the machine's, through this branch's helper on its
+    // links: the Helper block, then one line per session, E2's tab by its
+    // sidebar name and E6's partner as its terminal, each with memory read.
+    const local = panel.locator('[data-helper="this-computer"]')
+    await expect(local.locator('[data-testid="svc-helper-this-computer-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/, { timeout: 10_000 })
+    await expect(local.locator('[data-testid="svc-helper-this-computer-usage-app-main"] [data-cell="mem"]')).toHaveText(/\d/)
+    note('S1-app-usage', (await local.locator('[data-testid="svc-helper-this-computer-usage-app"]').innerText()).split('\n').filter((l) => l.trim()))
     const use = card.locator('.svc-use')
-    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(use.locator('[data-testid$="-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/, { timeout: 15_000 })
     await expect(use.locator('.svc-use-r[data-total]').first().locator('[data-cell="mem"]')).toHaveText(/\d/)
     // A session line by its whole name (a partner's is its tab's and "terminal").
     const sessionRow = (name: string) => use.locator('.svc-use-r[data-session]').filter({ has: page.locator('.svc-use-n').filter({ hasText: new RegExp(`^${name}$`) }) })
@@ -1829,20 +1823,16 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(own.locator('[data-cell="cpu"]')).toHaveText(/\d/)
     await expect(sessionRow(`${KEY.label} terminal`)).toHaveCount(1)
     note('S1-machine-usage', (await use.innerText()).split('\n').filter((l) => l.trim()))
-    // The opened card is whole in the list's box, its last session line in view: the block opened with its
-    // lines in place and the list moved once (a real read takes 400 ms or more, so the lines are not new when it lands).
-    const inBox = () => card.evaluate((el) => {
-      const box = el.closest('[data-testid="svc-main-scroll"]')!.getBoundingClientRect()
-      const at = el.getBoundingClientRect()
-      return { boxBottom: Math.round(box.bottom), cardBottom: Math.round(at.bottom), cardTop: Math.round(at.top), boxTop: Math.round(box.top) }
+    // The machine's card is drawn whole across: nothing runs sideways in it or in the cards' box.
+    await card.scrollIntoViewIfNeeded()
+    const drawn = await card.evaluate((el) => {
+      const box = el.closest('[data-testid="svc-main-scroll"]')!
+      return { sideways: box.scrollWidth > box.clientWidth + 1, cut: el.scrollWidth > el.clientWidth + 1 }
     })
-    await expect.poll(async () => { const w = await inBox(); return w.cardBottom <= w.boxBottom + 1 && w.cardTop >= w.boxTop - 1 }, { timeout: 5_000 }).toBe(true)
-    note('S1-card-in-box', await inBox())
+    note('S1-card-drawn', drawn)
+    expect(drawn).toEqual({ sideways: false, cut: false })
     await sleep(500)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-usage.png') })
-    await chevron.click()
-    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
-    await panel.locator('[data-testid="svc-app-expand"]').click()
     await panel.locator('[data-testid="services-view-simple"]').click()
     await pill.click()
     await expect(panel).toHaveCount(0, { timeout: 10_000 })

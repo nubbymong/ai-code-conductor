@@ -115,7 +115,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => ({
   getGateway: () => ({ status: () => ({ enabled: true, listening: true, port: 51234 }), registerSession: () => '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60', unregisterSession: () => {} }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   const nodeFs = await import('node:fs')
   const nodePath = await import('node:path')
@@ -125,6 +125,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   return {
     writeLocalSessionSettings: (sid: string) => { write(file(`ccc-status-${sid}.url`)); return write(file(`settings-${sid}.json`)) },
     writeLocalSessionMcpConfig: (sid: string) => write(file(`mcp-${sid}.json`)),
+    sessionLaunchedWithoutAppStatusLine: () => true,
     removeLocalSessionSettings: (sid: string) => remove(file(`settings-${sid}.json`)),
     removeLocalSessionMcpConfig: (sid: string) => remove(file(`mcp-${sid}.json`)),
     removeLocalSessionStatusUrl: (sid: string) => remove(file(`ccc-status-${sid}.url`)),

@@ -205,8 +205,6 @@ export interface LoggingRunBinding {
 export interface LoggingRun {
   /** The log service the run is registered with; null when it is not indexed. */
   logSup: ReturnType<typeof getLogSupervisor> | null
-  /** A local Codex run, whose transcript the Codex log binder binds. */
-  codexLocalRun: boolean
 }
 
 /**
@@ -405,11 +403,10 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   })
   // P3.12 (row 31): a local Codex run's transcript is the rollout its own
   // watcher claims (the Codex log binder, told by the Codex lifecycle bind's onRollout), bound
-  // from here on; Claude's discovery after this, in pty-manager.ts (its heuristic scan of
-  // ~/.claude/projects, its resume-bind) is Claude's alone.
-  const codexLocalRun = codexRunProvider
-  if (codexLocalRun) getCodexLogBinder()?.startRun(sessionId, !!logSup)
-  return { logSup, codexLocalRun }
+  // from here on; the transcript binder, which pty-manager.ts tells after this, is told only of
+  // a run whose conversations it records (SessionProvider.recordedByTranscriptBinder).
+  if (codexRunProvider) getCodexLogBinder()?.startRun(sessionId, !!logSup)
+  return { logSup }
 }
 
 /** A restored tab's launch, which a take-over replaces (2.1.3-beta.17, S16
@@ -431,6 +428,8 @@ export interface KeptSessionTakenOver {
   launchCwd: string
   /** The conversation it is on, or null. */
   conversation: string | null
+  /** Whether anything the kept run was given can report a move to another conversation (its package's answer). */
+  reportsMoves: boolean
   /** The account profile it runs on; undefined for the default account. */
   profileId: string | undefined
   /** The moment its not-indexed windows open from: when the update let go
@@ -525,7 +524,7 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   const now = Date.now()
   // #877: its card as it was, with no click and no new status; nothing once this process is no longer the tab's own.
   void showKeptStatus(b.sessionId, b.win, () => isCurrentProcess(b.sessionId, proc))
-  return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
+  return { ptyProcess: proc, launchCwd, conversation: kept.conversation, reportsMoves: lifecycle.keptRunReportsMoves?.(b.sessionId) === true, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
 }
 
 /** Sessions kept for a restored tab not shown yet that serveKeptLaunchUnseen

@@ -2,8 +2,8 @@
  * 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
  * 2db7e0ab91292cecba6c3577): the usage read. The holder's side is in Rust
  * (helper/src/usage.rs, protocol in docs/remote/helper-protocol.md section
- * 15, "The usage read"); main asks it only when the user opens a machine's
- * usage in the Services overlay (src/main/helper-usage.ts). This file holds
+ * 15, "The usage read"); main asks it once for each card as the Services
+ * overlay opens, and on Check now (src/main/helper-usage.ts). This file holds
  * the shapes and bounds only.
  *
  * A holder from helper 0.4.0 offers the capability `usage` last in its
