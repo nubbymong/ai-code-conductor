@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * 2.1.3-beta.43: the canvas and browser panes are loaded when first opened. While a pane loads it is a quiet box in the stage colour; a pane
- * whose file will not load says so in its place and offers Retry once. A pane that throws while it draws is not such a failure: it reaches
- * the app's error screen as before.
+ * whose file will not load says so in its place, with nothing to press: the window keeps a failed import of its file for its life, so only a
+ * restart loads it (held in the built app by tests/e2e/start-measure.spec.ts). A pane that throws while it draws is not such a failure: it
+ * reaches the app's error screen as before.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { Component, type ReactNode } from 'react'
@@ -35,7 +36,7 @@ afterEach(() => {
 })
 
 const q = (id: string): HTMLElement | null => box.querySelector(`[data-testid="${id}"]`)
-const retry = (): HTMLButtonElement | undefined => Array.from(box.querySelectorAll('button')).find((b) => b.textContent === 'Retry')
+const SENTENCE = 'This part of the app could not be loaded. Restart the app to try again.'
 const settle = async (): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, 0)) }) }
 
 const Body = (p: { name: string }) => <div data-testid="pane-body">{p.name}</div>
@@ -56,30 +57,19 @@ describe('a pane loaded when first opened', () => {
     expect(q('pane-loading')).toBeNull()
   })
 
-  it('a file that will not load says so in the pane, and Retry loads it again', async () => {
-    const load = vi.fn<() => Promise<{ default: typeof Body }>>()
-      .mockRejectedValueOnce(new Error('chunk gone'))
-      .mockResolvedValue({ default: Body })
+  it('a file that will not load says to restart the app, in the pane, with nothing to press', async () => {
+    const load = vi.fn<() => Promise<{ default: typeof Body }>>().mockRejectedValue(new Error('chunk gone'))
     const Pane = latePane('The canvas', load)
     await act(async () => { root.render(<Pane name="two" />) })
     await settle()
-    expect(q('pane-load-failed')!.textContent).toContain('The canvas could not be loaded.')
-    await act(async () => { retry()!.click() })
+    expect(q('pane-load-failed')!.textContent).toBe(SENTENCE)
+    expect(box.querySelectorAll('button')).toHaveLength(0)
+    // Opened again: the same words, and the file is not asked for again.
+    await act(async () => { root.render(<></>) })
+    await act(async () => { root.render(<Pane name="two" />) })
     await settle()
-    expect(load).toHaveBeenCalledTimes(2)
-    expect(q('pane-body')!.textContent).toBe('two')
-  })
-
-  it('Retry is offered once', async () => {
-    const load = vi.fn<() => Promise<{ default: typeof Body }>>().mockRejectedValue(new Error('chunk gone'))
-    const Pane = latePane('The canvas', load)
-    await act(async () => { root.render(<Pane name="three" />) })
-    await settle()
-    await act(async () => { retry()!.click() })
-    await settle()
-    expect(load).toHaveBeenCalledTimes(2)
-    expect(q('pane-load-failed')!.textContent).toContain('Restart the app')
-    expect(retry()).toBeUndefined()
+    expect(q('pane-load-failed')!.textContent).toBe(SENTENCE)
+    expect(load).toHaveBeenCalledTimes(1)
   })
 
   it('a pane that throws while it draws is not taken for one that did not load', async () => {

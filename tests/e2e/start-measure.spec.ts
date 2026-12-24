@@ -9,7 +9,8 @@
  * One table: start-measure.md in START_MEASURE_OUT, the run's log and the run's summary.
  *
  * Held: the start scripts hold neither the panes that open on a press nor the drawing library; they and the stylesheets are under their
- * ceilings (helpers/start-files.ts); and the first open of the canvas, the median of the starts, is under 500 ms.
+ * ceilings (helpers/start-files.ts); and the first open of the canvas, the median of the starts, is under 500 ms. And, against the built
+ * files themselves: with the canvas pane's file gone the pane says to restart the app, and the window does not load the file once it is back.
  *
  * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows runner); no pull request or push runs it.
  */
@@ -17,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
-import { readStartFiles, startFileProblems, type StartFiles } from './helpers/start-files'
+import { LATE_MARKERS, readStartFiles, startFileProblems, type StartFiles } from './helpers/start-files'
 
 const OUT = process.env.START_MEASURE_OUT ?? path.resolve(__dirname, '../../test-results/start-measure')
 const BUILD_DIR = path.resolve(__dirname, '../..')
@@ -69,15 +70,35 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB, savedAt: Date.now() }, null, 2))
 }
 
+/** A start of the app with the one tab to restore. `step`: the launch's steps, for a reading timed from them. */
+function startApp(step: (name: string, at: number) => void = () => {}): Promise<IsolatedApp> {
+  return launchIsolatedApp({
+    probe: { step },
+    seedExtra: seed,
+    env: (dataDir) => ({ PATH: [installStandIn(path.join(dataDir, 'stand-in')), process.env.PATH ?? ''].join(path.delimiter) }),
+  })
+}
+
+/** The window on the primary display, shown, so it is laid out and drawn; the tab resumed and in front, its canvas button there. */
+async function toCanvasButton({ app, page }: IsolatedApp): Promise<void> {
+  const win = await app.browserWindow(page)
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
+  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  await expect(prompt).toBeVisible({ timeout: 30_000 })
+  await prompt.getByRole('button', { name: 'Resume' }).click()
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await page.locator(`[data-session-id="${TAB}"]`).click()
+  await expect(page.locator(`[data-terminal-session="${TAB}"] .xterm`)).toHaveCount(1, { timeout: 30_000 })
+  await expect(page.getByTestId('canvas-button')).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(3000)
+}
+
 async function readOneStart(): Promise<Reading> {
   let ctx: IsolatedApp | undefined
   let launchedAt = 0
   try {
-    ctx = await launchIsolatedApp({
-      probe: { step: (name, at) => { if (name === 'launch') launchedAt = at } },
-      seedExtra: seed,
-      env: (dataDir) => ({ PATH: [installStandIn(path.join(dataDir, 'stand-in')), process.env.PATH ?? ''].join(path.delimiter) }),
-    })
+    ctx = await startApp((name, at) => { if (name === 'launch') launchedAt = at })
     const { app, page } = ctx
     const drawn = await page.waitForFunction(() => {
       const entry = performance.getEntriesByName('first-contentful-paint')[0]
@@ -89,17 +110,7 @@ async function readOneStart(): Promise<Reading> {
     const memory = await app.evaluate(({ app: electronApp }, p) => electronApp.getAppMetrics().find((m) => m.pid === p)?.memory ?? null, pid)
     expect(memory, 'the window\'s process is in the app\'s metrics').not.toBeNull()
 
-    // The window on the primary display, shown, so it is laid out and drawn.
-    const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
-    await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
-    const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
-    await expect(prompt).toBeVisible({ timeout: 30_000 })
-    await prompt.getByRole('button', { name: 'Resume' }).click()
-    await page.locator('[data-testid="panel-tab-running"]').click()
-    await page.locator(`[data-session-id="${TAB}"]`).click()
-    await expect(page.locator(`[data-terminal-session="${TAB}"] .xterm`)).toHaveCount(1, { timeout: 30_000 })
-    await expect(page.getByTestId('canvas-button')).toBeVisible({ timeout: 30_000 })
-    await page.waitForTimeout(3000)
+    await toCanvasButton(ctx)
 
     // Pressed and timed in the page itself: to the pane's root, then two frames, so it has been drawn.
     const openMs = await page.evaluate(() => new Promise<number>((resolve, reject) => {
@@ -125,6 +136,35 @@ async function readOneStart(): Promise<Reading> {
       openMs,
     }
   } finally {
+    await closeIsolatedApp(ctx)
+  }
+}
+
+/** The canvas pane's file taken away from the built app: the pane says to restart, offers nothing to press, and the window keeps the failed
+ *  import, so putting the file back loads nothing until a restart. The file is put back whatever happens. */
+async function paneFileGone(): Promise<void> {
+  const rendererDir = path.join(BUILD_DIR, 'out', 'renderer')
+  const assets = path.join(rendererDir, 'assets')
+  const inStart = new Set(readStartFiles(rendererDir).scripts.map((s) => s.name))
+  const chunks = fs.readdirSync(assets).filter((f) => f.endsWith('.js') && !inStart.has(f) && fs.readFileSync(path.join(assets, f), 'utf8').includes(LATE_MARKERS['the canvas pane']))
+  expect(chunks, 'the canvas pane has a file of its own').toHaveLength(1)
+  const file = path.join(assets, chunks[0])
+  const gone = `${file}.gone`
+  let ctx: IsolatedApp | undefined
+  fs.renameSync(file, gone)
+  try {
+    ctx = await startApp()
+    await toCanvasButton(ctx)
+    await ctx.page.getByTestId('canvas-button').click()
+    const failed = ctx.page.getByTestId('pane-load-failed')
+    await expect(failed).toHaveText('This part of the app could not be loaded. Restart the app to try again.', { timeout: 30_000 })
+    await expect(failed.locator('button')).toHaveCount(0)
+    fs.renameSync(gone, file)
+    // As a string: the test's own compiler would turn an import() in a function into a require.
+    const again = await ctx.page.evaluate(`import(new URL(${JSON.stringify(`./assets/${chunks[0]}`)}, document.baseURI).href).then(() => 'loaded', () => 'failed')`)
+    expect(again, 'the window still will not load the file it failed to load').toBe('failed')
+  } finally {
+    if (fs.existsSync(gone)) fs.renameSync(gone, file)
     await closeIsolatedApp(ctx)
   }
 }
@@ -175,6 +215,8 @@ test('a start: its files, its memory after ten seconds, its first draw, and the 
   fs.writeFileSync(path.join(OUT, 'start-measure.json'), JSON.stringify({ files, readings }, null, 2))
   console.log(report)
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### A start of the built app\n\n${report}`)
+
+  await paneFileGone()
 
   expect(readings.every((r) => r.privateKb > 0 && r.drawMs > 0 && r.fromLaunchMs > 0 && r.openMs > 0), 'every figure was read').toBe(true)
   expect(startFileProblems(files), 'what the start loads').toEqual([])
