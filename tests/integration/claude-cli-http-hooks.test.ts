@@ -8,6 +8,9 @@
 //      from a shell it is typed into (as the app starts it), at its prompt and while it waits for a hook's answer; and in what time.
 // Every answer is printed on a "[claude-http-hooks]" line. It fails only for what the app stands on: a request the holder's listener would
 // refuse (helper/src/hook_http.rs), a tool call that did not run, a loopback hook sent through a proxy, a program that outlives its holder.
+//   C. The app's own shape, through a real holder: its port asked with hook.listen, a settings file whose two tool events are posted to it
+//      and whose other kinds run its hook mode, one tool call and one subagent's against a model stand-in: the events arrive at the app's
+//      connection and the CLI notes no failed hook.
 // Nothing is signed in: a made-up key, a model stand-in on the loopback, folders of each run's own.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeAll, vi } from 'vitest'
@@ -20,7 +23,8 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { HolderConnection } from '../../src/main/session-helper/connection'
-import { helperOs, readRecord, type HolderRecord } from '../../src/main/session-helper/protocol'
+import { HELPER_HOOK_KINDS, helperOs, readRecord, type HolderRecord, type HookEventFrame } from '../../src/main/session-helper/protocol'
+import { claudeHookKinds, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
 import { endIfImage, endSpawned } from '../helpers/started-processes'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
@@ -333,13 +337,15 @@ function alive(pid: number): boolean {
 /** Screen output as words, for a failure's message. */
 const words = (s: string): string => s.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '').replace(/\u001b\[[0-9;?<>=]*[ -/]*[@-~]/g, ' ').replace(/\s+/g, ' ')
 
-interface Started { holder: ChildProcess; conn: HolderConnection; screen(): string }
+interface Started { holder: ChildProcess; conn: HolderConnection; events: HookEventFrame[]; screen(): string }
 
-async function hold(f: Folders, argv: string[], env: Record<string, string>): Promise<Started> {
+/** `posted`: the holder is started so that it may open its tool events port, asked before the launch as the app asks it, and the address
+ *  is handed to `posted` (which writes the settings file the launch names). */
+async function hold(f: Folders, argv: string[], env: Record<string, string>, posted?: (at: { port: number; token: string }, sid: string, store: string) => void): Promise<Started> {
   const sid = `agk${randomBytes(10).toString('hex')}`
   const store = path.join(f.root, 'store')
   // In the foreground: the holder is this test's own child, so it is ended through its handle.
-  const holder = spawn(HELPER, ['hold', '--store', store, '--session', sid, '--label', 'probe'], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
+  const holder = spawn(HELPER, ['hold', '--store', store, '--session', sid, '--label', 'probe', ...(posted ? ['--hook-port'] : [])], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
   let errors = ''
   holder.stderr?.on('data', (d) => { errors += String(d) })
   try {
@@ -349,7 +355,10 @@ async function hold(f: Folders, argv: string[], env: Record<string, string>): Pr
       try { record = readRecord(JSON.parse(fs.readFileSync(path.join(store, `${sid}.json`), 'utf8')), helperOs()) } catch { record = null }
     }
     if (!record) throw new Error(`the holder wrote no record: ${errors.slice(0, 400)}`)
-    const conn = await HolderConnection.open({ record, os: helperOs(), checkEndpointFolder: () => null, helloTimeoutMs: 20_000, replyTimeoutMs: 30_000 })
+    const conn = await HolderConnection.open({ record, os: helperOs(), checkEndpointFolder: () => null, helloTimeoutMs: 20_000, replyTimeoutMs: 30_000, ...(posted ? { hooks: true, hookHttp: true } : {}) })
+    const events: HookEventFrame[] = []
+    conn.on('event', (e) => { events.push(e) })
+    if (posted) posted(await conn.hookListen(), sid, store)
     let screen = ''
     conn.on('output', (b: Buffer) => {
       const text = b.toString('utf8')
@@ -360,7 +369,7 @@ async function hold(f: Folders, argv: string[], env: Record<string, string>): Pr
     })
     await conn.request({ t: 'term.launch', argv, cwd: f.work, env: { ...env, TERM: 'xterm-256color' }, cols: 120, rows: 40 })
     await conn.request({ t: 'term.attach', from: 0 })
-    return { holder, conn, screen: () => screen }
+    return { holder, conn, events, screen: () => screen }
   } catch (err) {
     // A start that failed leaves no holder behind.
     holder.kill('SIGKILL')
@@ -455,4 +464,105 @@ describe.skipIf(!HOLD)('a session\'s program ends when its holder is killed hard
       drop(f.root)
     }
   }, 4 * RUN_MS)
+})
+
+// -- the app's own shape, through a real holder ---------------------------------------------------------------------------------
+/** A model stand-in for one conversation with a tool call of its own and one of a subagent's: it reads the file, then starts an agent that
+ *  reads it too, then says it is done. */
+function toolAndAgentModel(file: string): http.Server {
+  type Block = { type?: string; text?: string; tool_use_id?: string; name?: string; input?: unknown; id?: string }
+  let n = 0
+  return http.createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => chunks.push(c))
+    req.on('end', () => {
+      const route = (req.url ?? '').split('?')[0]
+      if (route === '/v1/messages/count_tokens') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"input_tokens":1}'); return }
+      if (req.method !== 'POST' || route !== '/v1/messages') { res.writeHead(404); res.end('{}'); return }
+      let body: { model?: string; stream?: boolean; tools?: Array<{ name?: string }>; messages?: Array<{ role?: string; content?: unknown }> } = {}
+      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { body = {} }
+      const blocks = (c: unknown): Block[] => (typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? (c as Block[]) : [])
+      const tools = (body.tools ?? []).map((x) => String(x.name ?? ''))
+      const last = blocks([...(body.messages ?? [])].reverse().find((m) => m.role === 'user')?.content)
+      const done = last.find((b) => b.type === 'tool_result')?.tool_use_id
+      const asked = last.map((b) => b.text ?? '').join('\n')
+      const call = (id: string, name: string, input: unknown): Block => ({ type: 'tool_use', id, name, input })
+      const say = (text: string): Block => ({ type: 'text', text })
+      const agent = tools.find((x) => x === 'Agent' || x === 'Task')
+      const block: Block = tools.length === 0 ? say('ok')
+        : done === 'toolu_hk_read' && agent ? call('toolu_hk_agent', agent, { description: 'hk helper', prompt: 'hk subagent', subagent_type: 'general-purpose' })
+          : done !== undefined ? say('hk done')
+            : asked.includes('hk subagent') ? call('toolu_hk_sub', 'Read', { file_path: file })
+              : asked.includes('hk main') ? call('toolu_hk_read', 'Read', { file_path: file })
+                : say('ok')
+      const stop = block.type === 'tool_use' ? 'tool_use' : 'end_turn'
+      const message = { id: `msg_hk_${++n}`, type: 'message', role: 'assistant', model: body.model ?? 'hk', stop_sequence: null }
+      if (body.stream !== true) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ ...message, content: [block], stop_reason: stop, usage: { input_tokens: 10, output_tokens: 1 } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+      const sse = (event: string, data: unknown): void => { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) }
+      sse('message_start', { type: 'message_start', message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } } })
+      if (block.type === 'text') {
+        sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })
+        sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: block.text } })
+      } else {
+        sse('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} } })
+        sse('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })
+      }
+      sse('content_block_stop', { type: 'content_block_stop', index: 0 })
+      sse('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 10 } })
+      sse('message_stop', { type: 'message_stop' })
+      res.end()
+    })
+  })
+}
+
+describe.skipIf(!HOLD)('a held session\'s tool events by http, through a real holder', () => {
+  beforeAll(() => {
+    version = /\d+\.\d+\.\d+/.exec(spawnSync(BIN, ['--version'], { encoding: 'utf8', timeout: RUN_MS, windowsHide: true }).stdout ?? '')?.[0] ?? ''
+  }, RUN_MS)
+
+  it('one tool call and one subagent\'s: the events reach the app, the CLI notes no failed hook, and it is given no command for them', async () => {
+    const f = folders()
+    const model = toolAndAgentModel(f.file)
+    await new Promise<void>((r) => model.listen(0, '127.0.0.1', () => r()))
+    let s: Started | null = null
+    try {
+      const settings = path.join(f.root, 'settings.json')
+      let written: Record<string, Array<{ hooks: Array<{ type?: string }> }>> = {}
+      // Print mode: no dialog stands between the start and the turn. The agent runs in the turn, not behind it.
+      const argv = [BIN, '-p', 'hk main', '--settings', settings, '--allowedTools', 'Read']
+      s = await hold(f, argv, cliEnv(f, (model.address() as net.AddressInfo).port, { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }), (post, sid, store) => {
+        // The block the app writes (helper-hook-commands.ts): the two tool events posted to the port, the other kinds its hook mode.
+        const hooks = helperHooksBlockFor({ helperPath: HELPER, store, sid, launcher: WIN ? 'git-bash' : 'sh', post }, claudeHookKinds(HELPER_HOOK_KINDS, version), version)
+        expect(hooks).not.toBeNull()
+        written = hooks as typeof written
+        fs.writeFileSync(settings, JSON.stringify({ hooks }))
+      })
+      const started = s
+      const kinds = () => started.events.map((e) => `${e.kind}${e.payload.tool_name ? ` ${String(e.payload.tool_name)}` : ''}${e.payload.agent_id ? ' (agent)' : ''}`)
+      const over = await until(() => started.events.some((e) => e.kind === 'Stop'), RUN_MS)
+      await sleep(2_000)
+      const notes = hookNotes(f.claude)
+      say(`${version} ${process.platform} a real holder: events in order: ${kinds().join(', ')}; notes ${JSON.stringify(notes)}`)
+      expect(over, `no Stop came; the screen: ${words(started.screen()).slice(-600)}`).toBe(true)
+      const agentTool = kinds().find((k) => /^PreToolUse (Agent|Task)$/.test(k))?.split(' ')[1]
+      expect(agentTool, kinds().join(', ')).toBeDefined()
+      for (const want of ['PreToolUse Read', 'PostToolUse Read', `PreToolUse ${agentTool}`, `PostToolUse ${agentTool}`, 'PreToolUse Read (agent)', 'PostToolUse Read (agent)']) {
+        expect(kinds().filter((k) => k === want), want).toHaveLength(1)
+      }
+      for (const want of ['SubagentStart', 'SubagentStop', 'Stop']) expect(started.events.some((e) => e.kind === want), want).toBe(true)
+      // No command of the file's runs for a tool call: what arrived of them came by http.
+      for (const kind of ['PreToolUse', 'PostToolUse']) expect(written[kind].flatMap((x) => x.hooks.map((h) => h.type)), kind).toEqual(['http'])
+      expect(notes.filter((n) => /error|cancel|blocking/i.test(n))).toEqual([])
+    } finally {
+      s?.conn.close()
+      if (s && s.holder.exitCode === null && s.holder.signalCode === null) await endSpawned(s.holder, 5_000)
+      await new Promise<void>((r) => { model.closeAllConnections(); model.close(() => r()) })
+      drop(f.root)
+    }
+  }, 3 * RUN_MS)
 })
