@@ -913,7 +913,13 @@ fn an_ending_session_answers_the_same_keeps_nothing_and_its_port_goes_with_it() 
         assert_ne!(t_of(&m), "event", "an event was kept: {}", m.to_json());
     }
     assert!(gone(s.held.0.pid), "the holder outlived term.end");
-    assert!(TcpStream::connect(("127.0.0.1", s.port)).is_err(), "the port is open after the holder went");
+    // The system lets a process's sockets go as it runs the process down,
+    // which can end a moment after its exit status can be read.
+    let until = Instant::now() + WAIT;
+    while TcpStream::connect(("127.0.0.1", s.port)).is_ok() {
+        assert!(Instant::now() < until, "the port is still open long after the holder went");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Every file under `dir`, one after another.
