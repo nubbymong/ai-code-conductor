@@ -1,27 +1,50 @@
-import React from 'react'
+import React, { useId, useLayoutEffect, useRef } from 'react'
 import { WindowDragStrip, WINDOW_DRAG_STRIP_CLEARANCE } from './WindowControls'
-import { WINDOW_CLOSE_Z } from './ui/Dialog'
+import { dialogButtonStyle, WINDOW_CLOSE_Z } from './ui/Dialog'
+import { laterTopmostOpen, useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 
 /** The page a crash draws. It fills the window, with the window's own buttons and a strip to drag it by: it stands in
  *  place of the title bar, as AppLoadingScreen's does. It is on the close layer, so the layers of a close (App.tsx, in the
  *  boundary after the app's) paint above it, and their own crash page paints above the app. The native panes, which main
- *  paints above all HTML, step aside for it as they do for a dialog. */
+ *  paints above all HTML, step aside for it as they do for a dialog.
+ *
+ *  It has the keyboard, as every surface that covers the window does: the focus is on Try to recover, Tab stays on the
+ *  page, and saying it is modal keeps the terminals' focus and key chords and the app's Escape handlers off what may
+ *  still run under it. A close question over it (later in the document) keeps its own keys and its focus. */
 function CrashPage({ error, onRecover }: { error: Error | null; onRecover: () => void }) {
   useOccludesNativePanes()
+  const titleId = useId()
+  const pageRef = useRef<HTMLDivElement>(null)
+  const recoverRef = useRef<HTMLButtonElement>(null)
+  useContainFocus(pageRef, true, { topmost: true })
+  // Before the autoFocus of a question that mounts in the same commit, which therefore wins; one already standing is
+  // marked topmost by now, and is left the focus.
+  useLayoutEffect(() => {
+    if (pageRef.current && !laterTopmostOpen(pageRef.current)) recoverRef.current?.focus()
+  }, [])
   return (
-    <div className={`fixed inset-0 ${WINDOW_CLOSE_Z} flex flex-col bg-base text-text p-8`} style={{ paddingTop: WINDOW_DRAG_STRIP_CLEARANCE }}>
+    <div
+      ref={pageRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      className={`fixed inset-0 ${WINDOW_CLOSE_Z} flex flex-col p-8`}
+      style={{ paddingTop: WINDOW_DRAG_STRIP_CLEARANCE, background: 'var(--surface-base)', color: 'var(--text-primary)' }}
+    >
       <WindowDragStrip />
-      <h1 className="text-2xl font-bold text-red mb-4">Something went wrong</h1>
-      <p className="text-subtext1 mb-4">The app encountered an error. Your sessions are still running in the background.</p>
-      <pre className="bg-surface0 p-4 rounded text-sm text-red overflow-auto flex-1 mb-4">
+      <h1 id={titleId} className="text-2xl font-bold text-[var(--status-danger)] mb-4">Something went wrong</h1>
+      <p className="text-[var(--text-secondary)] mb-4">The app encountered an error. Your sessions are still running in the background.</p>
+      <pre className="bg-[var(--surface-raised)] p-4 rounded text-sm text-[var(--status-danger)] overflow-auto flex-1 mb-4">
         {error?.message}
         {'\n\n'}
         {error?.stack}
       </pre>
       <button
+        ref={recoverRef}
         onClick={onRecover}
-        className="px-4 py-2 bg-blue text-crust rounded hover:bg-blue/80 w-fit"
+        className="px-4 py-2 rounded w-fit hover:opacity-80 focus-ring"
+        style={dialogButtonStyle('primary')}
       >
         Try to recover
       </button>
