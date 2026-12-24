@@ -1021,16 +1021,17 @@ export function recordManagedLaunchPreflight(
   }
 }
 
-/** The check the app repeats by itself, by its launch id: the sign-in check runs
- *  again and again for one account and says the same thing each time. */
-const REPEATED_CHECK = 'auth-status'
+/** The check the app repeats by itself, by its launch id (claude-cli-auth.ts
+ *  passes this name): the sign-in check runs again and again for one account
+ *  and says the same thing each time. */
+export const AUTH_STATUS_LAUNCH_ID = 'auth-status'
 /** What the repeated check last wrote this run, by account. */
 const saidByAccount = new Map<string, string>()
 
 /** The repeated check's lines are written for an account's first check of a run
  *  and when what they say changes; anything else, every time. */
 function logPreflight(sessionId: string, profileId: string, kind: ManagedLaunchKind, preflight: ManagedLaunchPreflight): void {
-  if (kind === 'probe' && sessionId === REPEATED_CHECK) {
+  if (kind === 'probe' && sessionId === AUTH_STATUS_LAUNCH_ID) {
     // Exactly what the lines below are made of.
     const said = JSON.stringify([
       preflight.findings.map((f) => [f.severity, f.id, f.title, f.detail, f.action]),
