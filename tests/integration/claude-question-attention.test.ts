@@ -247,12 +247,21 @@ describe.skipIf(!LIVE)('The real Claude Code: Needs you from its own hooks, and 
       // A turn that runs: the stand-in's command, approved, writes its file only after SLOW_MS.
       await run.submit('qa main slow-p1')
       await run.until(() => QUESTION.test(run.screen()), 'the question')
+      // A key pressed as the question appears is not taken.
+      await sleep(3_000)
       await run.type('\r')
       await run.until(() => !QUESTION.test(run.screen()) && BUSY.test(run.screen()), 'the approved command running', 15_000)
       expect(run.pick('/effort medium'), 'typed while the turn runs').toEqual({ typed: true })
-      // Claude Code takes it during the turn or at its end.
-      await run.until(() => /Set effort level to medium/i.test(run.screen()), 'Claude Code\'s answer to the level picked during the turn', 60_000)
       await run.until(() => run.wrote('slow-p1') && !BUSY.test(run.screen()), 'the turn over', 60_000)
+      // Claude Code takes it during the turn or at its end. In a conversation that has turns, some versions (2.1.278) ask first, in a
+      // question of their own with Yes chosen.
+      const taken = (): boolean => /Set effort level to medium/i.test(run.screen())
+      await run.until(() => taken() || /Change effort level\?/i.test(run.screen()), 'the level picked during the turn, or Claude Code asking about it', 30_000)
+      if (!taken()) {
+        await sleep(3_000)
+        await run.type('\r')
+        await run.until(taken, 'Claude Code\'s answer once confirmed', 30_000)
+      }
       await sleep(1_500)
       expect(run.atPrompt(), 'nothing left in the composer').toBe('')
       // Over 100 characters: text and Enter in one write would stay typed (a key only in a read under 64).
