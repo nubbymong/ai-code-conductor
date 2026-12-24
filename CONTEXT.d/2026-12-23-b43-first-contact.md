@@ -61,7 +61,8 @@ the terminal does.
   foreground, and the asking program saw neither the next Ctrl-C nor its answer.
 
 So the guard stays as it is, and the fault is closed as zsh's own; zsh does the
-same with a command typed at its prompt.
+same with a command typed at its prompt. The reading was made
+once and then removed from the live checks; what it said is above.
 
 Not checked: the app was not run by hand on a developer computer; no Windows
 machine where `/bin/sh` is a path cmd.exe finds; no login shell whose start-up
