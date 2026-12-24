@@ -4,7 +4,7 @@ import { spawnPty, writePty, resizePty, killPty, holdsCodexLaunchLease, codexLau
 import type { CodexLaunch } from '../pty-manager'
 import { closeTab } from '../sessions/close-tab'
 import { beginCopy, copyGap, copyHolderSize, copyOf, copySize } from '../session-copy'
-import { partOf } from '../sessions/session-directory'
+import { currentRun, partOf } from '../sessions/session-directory'
 import { noteUserKeys } from '../sessions/run-input'
 import type { LaunchedRunPart } from '../providers/types'
 import { endLeftTmuxSession, endRemoteTmuxTab, forgetRemoteHelperTab, isRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, pressRemoteTab, remoteHelperFlowState, remoteReachView, setRemoteReachSink } from '../remote-helper'
@@ -1936,7 +1936,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // was made: a refused or superseded start leaves the tab's last one as it was.
       if ((result as { started?: boolean } | undefined)?.started !== false) noteTabStarted(sessionId)
       const answer = withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
-      return withNotHeld(answer, claim.spawnCalled ? takeNotHeldNote(sessionId) : undefined)
+      return withNotHeld(answer, claim.spawnCalled ? takeNotHeldNote(currentRun(sessionId)?.ptyProcess) : undefined)
     } catch (err) {
       noteStartFailed(inLog, claim.why ?? (claim.spawnCalled ? 'the start failed' : 'a step before the start failed'), err)
       throw err

@@ -13,7 +13,7 @@
  * the manager is made and started at every start of the app. A terminal the
  * helper cannot take (no helper, one that failed, an elevated tab, a launch it
  * would refuse) starts the usual way, node-pty's own spawn with the same
- * arguments, and its tab says so (helper-pty.ts keepNotHeldNote).
+ * arguments, and its tab says so (helper-pty.ts markNotHeld).
  * Only a terminal the renderer marks plain (a Terminal only tab, a partner
  * terminal) comes here as a plain one: SSH sessions and the app's own shell
  * tabs (a sign-in, an install or update command, the first-run install
@@ -140,7 +140,7 @@ import { spawnEndingConsoleHost } from '../console-host-end'
 import { watchPtyStart, type PtyStartAbout } from '../pty-start-failure'
 import { processGone } from '../process-alive'
 import { HolderConnection, HolderError, type ConnectionOptions } from './connection'
-import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay, keepNotHeldNote, takeNotHeldNote } from './helper-pty'
+import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay, markNotHeld } from './helper-pty'
 import {
   APP_CAP,
   APP_PTY_ID_RE,
@@ -1671,13 +1671,12 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /** A tab's terminal the helper does not take: started the usual way, and its
-   *  tab says so (keepNotHeldNote). A usual start that throws throws as ever
+   *  tab says so (markNotHeld). A usual start that throws throws as ever
    *  and says nothing. */
   private unheld(label: string, why: string, direct: () => IPty): IPty {
     const usual = direct()
     this.deps.log(`[session-helper] ${label}: started the usual way, and its tab says it is not held, because ${why}`)
-    keepNotHeldNote(label, why)
-    return usual
+    return markNotHeld(usual, why)
   }
 
   /**
@@ -1688,7 +1687,6 @@ export class SessionHelperManager implements MachinesSource {
    */
   spawn(ctx: PlainSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
     const direct = () => this.deps.spawnDirect(file, args, opts)
-    takeNotHeldNote(ctx.sessionId)
     if (ctx.plain !== true || !APP_PTY_ID_RE.test(ctx.sessionId)) return direct()
     const sid = this.sidFor(ctx.sessionId)
     // While an update goes on nothing is taken over either: the kill that
@@ -1762,7 +1760,6 @@ export class SessionHelperManager implements MachinesSource {
    * be confirmed, it starts nothing, and the tab says why.
    */
   spawnAgent(ctx: AgentSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
-    takeNotHeldNote(ctx.sessionId)
     if (!APP_PTY_ID_RE.test(ctx.sessionId)) return this.deps.spawnDirect(file, args, opts)
     const sid = heldAgentSessionId(ctx.sessionId, ctx.kind)
     // Its tab started again while an update keeps its session running (S16

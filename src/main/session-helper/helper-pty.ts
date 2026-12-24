@@ -291,7 +291,7 @@ export function notHeldLine(why: string): string {
   return `\r\n[${notHeldSentence(why)}]\r\n`
 }
 
-/** The line's words alone, for a start's note (keepNotHeldNote). */
+/** The line's words alone, for a start's note (markNotHeld). */
 function notHeldSentence(why: string): string {
   const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: /)[0], 160).trim().replace(/[\s.]+$/, '')
   const reason = /^[A-Za-z][A-Za-z ,']*$/.test(head) && head.split(/\s+/).length >= 4 ? head : ''
@@ -299,20 +299,24 @@ function notHeldSentence(why: string): string {
 }
 
 /**
- * 2.1.3-beta.44: the tabs whose start just now the helper could not take, by
- * terminal id, with the words their start's answer carries (ipc/pty-handlers.ts)
- * for the tab to show. Said this way, not written into the terminal: a new
+ * 2.1.3-beta.44: a start the helper could not take puts the words on the
+ * terminal it started, for the start's answer (ipc/pty-handlers.ts) and so for
+ * the tab to show. Said this way, not written into the terminal: a new
  * terminal's first screen on Windows erases what was written before it, and a
- * shell tab's first command on macOS and Linux clears the screen.
+ * shell tab's first command on macOS and Linux clears the screen. Kept on the
+ * terminal itself, so it goes with it and no list of tabs is held for it.
  */
-const notHeldNotes = new Map<string, string>()
-export function keepNotHeldNote(appPtyId: string, why: string): void {
-  notHeldNotes.set(appPtyId, notHeldSentence(why))
+type NotHeldPty = { notHeldNote?: string }
+export function markNotHeld<T extends object>(pty: T, why: string): T {
+  ;(pty as NotHeldPty).notHeldNote = notHeldSentence(why)
+  return pty
 }
-/** The note of `appPtyId`'s start, once. */
-export function takeNotHeldNote(appPtyId: string): string | undefined {
-  const note = notHeldNotes.get(appPtyId)
-  notHeldNotes.delete(appPtyId)
+/** The note of the terminal `pty`, once. */
+export function takeNotHeldNote(pty: object | null | undefined): string | undefined {
+  if (!pty) return undefined
+  const marked = pty as NotHeldPty
+  const note = marked.notHeldNote
+  delete marked.notHeldNote
   return note
 }
 

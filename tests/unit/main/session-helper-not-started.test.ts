@@ -99,8 +99,8 @@ describe('a helper that cannot start: every terminal opens the usual way and say
           expect(started[before].opts, `${id}: the folder, environment and size as asked`).toBe(opts)
           const seen = await shows(p, started[before].term)
           expect(seen, `${id}: the program's own output only`).toEqual(['program output'])
-          expect(takeNotHeldNote(id), `${id}: the start's note`).toBe(which.says)
-          expect(takeNotHeldNote(id), `${id}: said once`).toBeUndefined()
+          expect(takeNotHeldNote(p), `${id}: the start's note`).toBe(which.says)
+          expect(takeNotHeldNote(p), `${id}: said once`).toBeUndefined()
         }
       })
     }
@@ -114,14 +114,14 @@ describe('a helper that cannot start: every terminal opens the usual way and say
     const { manager, started } = await broken(BROKEN[0], 'linux')
     const p = manager.spawnRun({ runId: 'runone', kind: 'claude' }, '/usr/local/bin/claude', [], { cwd: '/home/u', env: {} })
     expect(await shows(p, started[0].term)).toEqual(['program output'])
-    expect(takeNotHeldNote('runone')).toBeUndefined()
+    expect(takeNotHeldNote(p)).toBeUndefined()
   })
 
   it('a terminal that was never to be held says nothing (a shell the app opens for a sign-in)', async () => {
     const { manager, started } = await broken(BROKEN[0], 'linux')
     const p = manager.spawn({ sessionId: 'tabsignin', plain: false }, '/bin/sh', [], { cwd: '/home/u', env: {} })
     expect(p).toBe(started[0].term)
-    expect(takeNotHeldNote('tabsignin')).toBeUndefined()
+    expect(takeNotHeldNote(p)).toBeUndefined()
   })
 
   for (const [name, ctx, file, args, says] of [
@@ -133,14 +133,14 @@ describe('a helper that cannot start: every terminal opens the usual way and say
       const p = manager.spawn({ sessionId: 'tabel', plain: true, ...ctx }, file, [...args], { cwd: '/home/u', env: {} })
       expect(started).toHaveLength(1)
       expect(p).toBe(started[0].term)
-      expect(takeNotHeldNote('tabel')).toBe(`Not held by the session helper: ${says}. This tab runs the usual way and ends when the app closes.`)
+      expect(takeNotHeldNote(p)).toBe(`Not held by the session helper: ${says}. This tab runs the usual way and ends when the app closes.`)
     })
   }
 
   it('a start given as one line of arguments is never held, and says why', async () => {
     const { manager, started } = await broken(BROKEN[0], 'win32')
-    manager.spawn({ sessionId: 'tabline', plain: true }, 'C:\\Windows\\System32\\cmd.exe', '/d /c ver', { cwd: 'C:\\Users\\u', env: {} })
+    const p = manager.spawn({ sessionId: 'tabline', plain: true }, 'C:\\Windows\\System32\\cmd.exe', '/d /c ver', { cwd: 'C:\\Users\\u', env: {} })
     expect(started[0].args).toBe('/d /c ver')
-    expect(takeNotHeldNote('tabline')).toBe('Not held by the session helper: its command is given as one line. This tab runs the usual way and ends when the app closes.')
+    expect(takeNotHeldNote(p)).toBe('Not held by the session helper: its command is given as one line. This tab runs the usual way and ends when the app closes.')
   })
 })
