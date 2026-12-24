@@ -1,20 +1,25 @@
 // @vitest-environment jsdom
 /**
- * 2.1.3-beta.43 (lane OPT40, PR 6): a status tick redraws the bar and the card of its own session, and nothing else.
+ * 2.1.3-beta.43 (lane OPT40, PR 6): a status tick draws its own session's bar and card, and none of the parts counted here.
  *
  * A working session's status line arrives one to three times a second and changes its figures (context, cost, time, tokens,
  * lines, the allowance windows and their times, the account's credits). Each one replaces the session list in the store, so a
- * part that reads the list whole is drawn again for figures it does not show: the sidebar and every row in it, the tab strip,
- * the footer's other accounts, the update notice, Ask Conductor's state publisher, the keeper of a saved config's chip and,
- * while they are open, the Transcripts pane, the Machines, Agent tools, Memory and Accounts pages, the services panel, the
- * account dialog, the announce box and the broadcast chooser.
+ * part that reads the list, or a record, whole is drawn again for figures it does not show.
  *
- * The statuses here go through the app's own bridge handler (useStatuslineSubscription on the session router), so what a
- * tick writes is what the app writes. What is counted, and how: the sidebar's draws by the type setting it reads once per
- * draw; the draws of each row, the tab strip, the ticking session's status strip, the update notice, the helper cards, Ask
- * Conductor's publisher, the keeper and each of those pages, panes and boxes by the React Profiler; each account's pill in the
- * footer by the times its identity colour is resolved. The ticking session's own strip and card must show each new figure, and after
- * the ticks the parts that did not draw must read exactly as a fresh mount of the same record reads (so nothing is stale).
+ * Counted here, each to no draw over twenty ticks of one session's figures, in both shapes a status comes in (a Claude Code
+ * report and a Codex report):
+ * - always up: the sidebar and the other sessions' rows, the tab strip, the update notice, the helper cards, Ask
+ *   Conductor's state publisher, the keeper of a saved config's chip and the footer's other account;
+ * - open: the Transcripts pane, the Machines, Agent tools, Memory and Accounts pages, the services panel, the account
+ *   dialog, the announce box, the broadcast chooser and three parts of Settings (the Commands tab, a GitHub account's panel
+ *   and the status line tab).
+ * A part that is not named here is not counted here.
+ *
+ * The statuses go through the app's own bridge handler (useStatuslineSubscription on the session router), so what a tick
+ * writes is what the app writes. How it is counted: the sidebar's draws by the type setting it reads once per draw; each
+ * account's pill in the footer by the times its identity colour is resolved; the rest by the React Profiler. The ticking
+ * session's own strip and card must show each new figure. After the ticks the sidebar, the tab strip, the strip, the footer
+ * and the three parts of Settings must read as a fresh mount of the same record reads, so none of them is stale.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { Profiler, act, createElement } from 'react'
@@ -120,7 +125,7 @@ const { default: LogsPane } = await import('../../../src/renderer/components/Log
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { default: AgentToolsPage } = await import('../../../src/renderer/components/AgentToolsPage')
 const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
-const { useAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
+const { AccountsRoute } = await import('../../../src/renderer/components/accounts/AccountsRoute')
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
 const { SwitchAccountDialog } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
 const { AnnounceBox } = await import('../../../src/renderer/components/command-bar/AnnounceBox')
@@ -327,34 +332,33 @@ describe.each(SHAPES)('a status tick that changes only figures: $name', ({ repor
 /** A GitHub account that the first session's repo is linked to, so its panel in Settings names that session. */
 const GH_PROFILE = { id: 'gh-a', kind: 'oauth', label: 'Work', username: 'work-user', scopes: [], capabilities: [], createdAt: 0, lastVerifiedAt: 0, expiryObservable: false } as any
 
-describe('an open page or pane that shows no figure draws nothing on a tick of figures', () => {
+describe.each(SHAPES)('an open page or pane that shows no figure draws nothing on a tick of figures: $name', ({ report, first, snapshot }) => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     clock = NOW
     vi.setSystemTime(NOW)
     composeRendererProviders()
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
-    useProviderAccountsStore.setState({ snapshot: null })
+    useProviderAccountsStore.setState({ snapshot })
     useAccountProfilesStore.setState({ profiles: [] })
     useConfigStore.setState({ configs: [], groups: [], sections: [] })
-    useSessionStore.setState({ sessions: tabs(SHAPES[0].first), activeSessionId: 's0', renamingSessionId: null })
+    useSessionStore.setState({ sessions: tabs(first), activeSessionId: 's0', renamingSessionId: null })
     // A tool hidden in the first session and a GitHub account linked to it, so Settings names that session.
     useCommandBarStore.setState((st) => ({ state: { ...st.state, hiddenCoreTools: { everywhere: [], bySession: { s0: ['notes'] } } } }))
     useGitHubStore.setState({ config: { featureDefaults: {}, authProfiles: { [GH_PROFILE.id]: GH_PROFILE } } as any, profiles: [GH_PROFILE] })
     useSessionStore.getState().updateSession('s0', { githubIntegration: { enabled: true, authProfileId: GH_PROFILE.id, autoDetected: false } })
     mount(createElement(Hooks))
-    send(claudeReport('s0', 0))
+    send(report('s0', 0))
     await flush()
   })
 
   it('the Transcripts pane, the four pages, the services panel, the account dialog, the announce box, the chooser and three parts of Settings', async () => {
-    const Accounts = () => { useAccountsPageData(); return null }
     const open: Record<string, React.ReactElement> = {
       transcriptsPane: createElement(LogsPane, { sessionId: 's0' }),
       machinesPage: createElement(MachinesPage, { active: true, onClose: () => {} }),
       agentToolsPage: createElement(AgentToolsPage, { active: true, onClose: () => {} }),
       memoryPage: createElement(MemoryPage, {}),
-      accountsData: createElement(Accounts),
+      accountsPage: createElement(AccountsRoute, { onClose: () => {}, onNavigateToSessions: () => {}, onOpenTokenomics: () => {} }),
       servicesPanel: createElement(ConductorServicesPanel, { open: true, onClose: () => {} } as any),
       switchDialog: createElement(SwitchAccountDialog, { sessionId: 's0', notice: null }),
       announceBox: createElement(AnnounceBox, { rect: { left: 0, top: 0, bottom: 0 } as DOMRect, draft: '', typeOnly: false, side: 'all', onSide: () => {}, onDraft: () => {}, onSend: () => {}, onChoose: () => {}, onClose: () => {} } as any),
@@ -368,7 +372,7 @@ describe('an open page or pane that shows no figure draws nothing on a tick of f
     await flush()
     reset()
 
-    for (let i = 1; i <= 20; i++) send(claudeReport('s0', i))
+    for (let i = 1; i <= 20; i++) send(report('s0', i))
     await flush()
 
     expect(Object.fromEntries(Object.keys(open).map((n) => [n, h.parts[n] ?? 0]))).toEqual(Object.fromEntries(Object.keys(open).map((n) => [n, 0])))
@@ -376,6 +380,8 @@ describe('an open page or pane that shows no figure draws nothing on a tick of f
     // The parts of Settings are not stale: each reads what a fresh mount of the same record reads.
     expect(shown.commandsTab.textContent).toContain('Hidden in 1 session (session s0)')
     expect(shown.githubAccountPanel.textContent).toContain('1 live session: session s0')
+    // The note about Codex is on the status line tab where the front session is a Codex one, and not otherwise.
+    expect(shown.statusLineTab.querySelector('[data-testid="statusline-codex-note"]') !== null).toBe(first.provider === 'codex')
     const settings = ['commandsTab', 'githubAccountPanel', 'statusLineTab']
     const live = settings.map((n) => readable(shown[n]))
     unmountAll()
