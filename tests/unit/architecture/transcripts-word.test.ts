@@ -147,7 +147,6 @@ const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 /** The app's own log, and history. file -> [the words around the find, why it keeps the word]. */
 const OWN = 'the app\'s own log or its data folder, not a conversation'
 const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the tips and Ask Conductor find the page by it'
-const HISTORY = 'a dated What\'s New line: history, as the changelog is'
 const MENU = 'the word of Sentinel\'s menu (Open logs): the app\'s own log, not a conversation'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
@@ -164,9 +163,6 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/github/config/github-feature-meta.tsx': [['Workflow runs, logs', 'a GitHub Actions run\'s logs']],
   'src/renderer/onboarding/GitHubStep.tsx': [['Workflow runs and logs', 'a GitHub Actions run\'s logs']],
   'src/renderer/onboarding/showcase-pages.ts': [['not a stale log', 'a terminal\'s old output, which the Watchdog does not read']],
-  'src/renderer/onboarding/WhatsNewV2Step.tsx': [
-    ['Compact and Logs work', HISTORY], ['Logs open at once', HISTORY], ['Logs by conversation', HISTORY], ['Logs lists your conversations', HISTORY],
-  ],
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
@@ -179,7 +175,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 41
+const MAX_ALLOWED = 37
 
 function allFinds(): Find[] {
   const out: Find[] = []

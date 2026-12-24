@@ -106,6 +106,9 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Sentinel\'s model check reads the page where Anthropic lists every model. When it cannot, it says so.' },
       { type: 'fix', description: 'A tab, config or account saved by a newer version, for an assistant this version does not have, is named and left alone, never started as Claude Code.' },
       { type: 'fix', description: 'Browser data left behind by closed tabs is removed when the app starts.' },
+      { type: 'fix', description: 'The page after an update now says what 2.1.3-beta.42 and beta.43 brought. Before, none of its lines was newer than beta.40.' },
+      { type: 'fix', description: 'The Something went wrong page prints the failure once, not twice.' },
+      { type: 'fix', description: 'On the Machines page, the Helper row of a machine you added reads Not read when its version is not known, instead of showing nothing.' },
     ],
   },
   {

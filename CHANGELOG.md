@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sentinel's model check reads the page where Anthropic lists every model. When it cannot, it says so.
 - A tab, config or account saved by a newer version, for an assistant this version does not have, is named and left alone, never started as Claude Code.
 - Browser data left behind by closed tabs is removed when the app starts.
+- The page after an update now says what 2.1.3-beta.42 and beta.43 brought. Before, none of its lines was newer than beta.40.
+- The Something went wrong page prints the failure once, not twice.
+- On the Machines page, the Helper row of a machine you added reads Not read when its version is not known, instead of showing nothing.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

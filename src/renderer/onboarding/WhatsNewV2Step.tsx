@@ -90,8 +90,10 @@ export const RENAME_SHIPPED_IN = '2.1.0-beta.6'
 // WHICH lines a user sees is decided per line by its `since` tag against the
 // anchor (O1/O2, 2026-10-11): everything newer than where they come from, and
 // nothing they have already been told. Sets are listed oldest first, the order
-// the app changed in. A new release adds its own set below; the drift guard in
-// whatsnew-showcase.test.tsx fails until the newest changelog release has one.
+// the app changed in. A new release adds its own lines, tagged with its own
+// version; the drift guard in whatsnew-showcase.test.tsx fails while the newest
+// changelog release with something new has none (a release of fixes alone needs
+// none), unless the test names it with why.
 const SECTIONS_20: WhatsNewSection[] = [
   {
     heading: 'Setup & privacy',
@@ -188,7 +190,7 @@ const SECTIONS_211: WhatsNewSection[] = [
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Codex accounts.', desc: 'Several Codex accounts, each signed in inside its own folder, with a default and a reviewer.', seeIt: 'codexAccounts' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Sessions that carry on.', desc: 'A Codex session reopens in its conversation, restarts into an earlier one, and switches account.', seeIt: 'codexSessions' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Claude reviews Codex too.', desc: 'A Codex session can now ask Claude for a review; each direction uses its own reviewer account.', seeIt: 'codeReview', needsClaude: true },
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'The tools you know.', desc: 'The Agent Canvas, Vision, the Session Watchdog, Plan mode, Compact and Logs work for Codex too.' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'The tools you know.', desc: 'The Agent Canvas, Vision, the Session Watchdog, Plan mode, Compact and Transcripts work for Codex too.' },
     ],
   },
   {
@@ -237,7 +239,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.6', upgradeOnly: true, title: 'A Machines page.', desc: 'A page on the left rail shows this computer\'s session helper and what it holds.' },
       { since: '2.1.3-beta.16', upgradeOnly: true, title: 'Snap, its own overlay.', desc: 'On Windows, Snap takes its picture with its own overlay: a rectangle or the whole screen.' },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures through the clipboard.', desc: 'Alt+V and Snap press the assistant\'s own paste key, so no file path is typed; Ctrl+V pastes a picture too.' },
-      { since: '2.1.3-beta.23', upgradeOnly: true, title: 'Machines show their kind.', desc: 'Each card leads with its system\'s mark; on Windows, the machines you added filter and sort.' },
+      { since: '2.1.3-beta.23', upgradeOnly: true, title: 'Machines show their kind.', desc: 'Each card on the Machines page leads with the mark of its system.' },
       // 2.1.3-beta.34 (the VM check of the candidate, finding 1): the Memory
       // page and the freeze record, worded from the changelog. Since beta.40
       // a freeze is never a toast, on any build: the freeze row says what
@@ -245,10 +247,8 @@ const SECTIONS_213: WhatsNewSection[] = [
       // Services say Slow), not where a Froze toast applies.
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Memory, as one tree.', desc: 'The Memory page shows Claude Code\'s memory and rules in one tree: this computer and each machine you added.', needsClaude: true },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged and counted in Services, Advanced; a slow one makes Services say Slow.' },
-      // 2.1.3-beta.36 (the release sweep before the cut): the Services usage
-      // read and Sentinel beside Services, worded from the changelog. The usage
-      // line says how beta.43 draws it (#850: one card for each machine).
-      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage by machine.', desc: 'In Services, each machine\'s card shows the CPU and memory in use there, read once as the page opens.' },
+      // 2.1.3-beta.36 (the release sweep before the cut): Sentinel beside
+      // Services, worded from the changelog.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.' },
       // 2.1.3-beta.37 (the release sweep before the cut): the session
       // helper's icon in the notification area, worded from the changelog.
@@ -259,11 +259,16 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.38', upgradeOnly: true, title: 'One menu.', desc: 'Every right-click and ... menu is one menu, with the same keys and words.' },
       // 2.1.3-beta.39 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Orchestration preview.', desc: 'The first page on the rail walks an orchestrated project in eight chapters, drawn from sample data.' },
-      { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Logs open at once.', desc: 'A long conversation opens on its newest page, and unsupported entry rows are gone.' },
+      { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Transcripts open at once.', desc: 'A long conversation opens on its newest page, and unsupported entry rows are gone.' },
       // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
-      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One Statuses button.', desc: 'The title bar\'s statuses fold into one button; a part slides out beside it only for news.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One Statuses button.', desc: 'The title bar\'s statuses can fold into one button; then a part slides out beside it only for news.' },
       { since: '2.1.3-beta.40', upgradeOnly: true, title: 'One page tab.', desc: 'A page from the left rail opens in one tab at the right of the strip; right-click it for Pin tab.' },
-      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'Logs by conversation.', desc: 'Logs lists your conversations, each one to read, search, resume in a tab or export.' },
+      { since: '2.1.3-beta.40', upgradeOnly: true, title: 'Transcripts by conversation.', desc: 'Transcripts lists your conversations, each one to read, search, resume in a tab or export.' },
+      // 2.1.3-beta.43: Services as it draws the machines now (#850; the first
+      // build with one card for each), and the built-in browser's sign-ins, in
+      // the agreed words and no more.
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'One card per machine.', desc: 'In Services, each machine has one card: everything that runs there, with its CPU and memory.' },
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Browser sign-ins.', desc: 'The built-in browser keeps its sign-ins encrypted with this computer\'s own key store, where it has one.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -290,7 +295,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Raspberry Pi and arm64 machines.', desc: 'Remote sessions run on arm64 Linux machines too, a Raspberry Pi included, and their tabs name their account.', needsClaude: true },
       { since: '2.1.3-beta.19', upgradeOnly: true, title: 'Persistent tabs on the helper.', desc: 'An SSH Persistent tab stays on its machine, kept by the session helper there, until you end it.', needsClaude: true },
       { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Broadcast.', desc: 'Right-click a prompt button: Broadcast sends one press to all, local or remote sessions, or those you pick.' },
-      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).', needsClaude: true },
+      { since: '2.1.3-beta.21', upgradeOnly: true, title: 'Pictures, reviews on a machine.', desc: 'Remote sessions: a tab takes pictures; on a Linux machine its Codex review runs there too (x86-64 so far).', needsClaude: true },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Search and Compact view.', desc: 'A long sidebar list gets a Search; Compact view draws the sidebar at about half the height.' },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Tabs follow the sidebar.', desc: 'The tabs follow the sidebar\'s order as it changes, and Ctrl+1 to 9 and Ctrl+Tab follow it too.' },
       // 2.1.3-beta.34: the one Restart, the restore notice and the session name.
@@ -312,6 +317,13 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.39', upgradeOnly: true, title: 'Containers on the helper.', desc: 'A tab in a container runs through the session helper, and each machine keeps its containers.' },
       // 2.1.3-beta.40 (the release sweep before the cut), worded from the changelog highlights.
       { since: '2.1.3-beta.40', upgradeOnly: true, title: 'A list before you close.', desc: 'Closing or updating lists each session still working, with Tell session and Go to tab.' },
+      // 2.1.3-beta.42: sessions come back after an update, and a Codex session takes what is sent while it works.
+      { since: '2.1.3-beta.42', upgradeOnly: true, title: 'Sessions come back.', desc: 'After an update with Keep running, your sessions reopen by themselves under a Restoring screen.' },
+      { since: '2.1.3-beta.42', upgradeOnly: true, title: 'Send while Codex works.', desc: 'A prompt button or a broadcast reaches a Codex session at work; in Plan mode, when its turn ends.' },
+      // 2.1.3-beta.43: the Resume sessions window, the shorter terminal and Persistent in Codex's Effort menu.
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Resume sessions window.', desc: 'After a quit, a window lists your saved sessions with their machines; untick any you do not want.' },
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Lighter long tabs.', desc: 'A terminal keeps 1,000 lines on screen, for far less memory; scroll to the top to read earlier ones.' },
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Persistent in Codex.', desc: 'In a Codex session, the Effort menu ends with Persistent where Codex offers it for the model.' },
     ],
   },
 ]
@@ -516,7 +528,7 @@ export function whatsNewHeading(anchor: string | undefined, currentVersion: stri
 /** The line under the heading: singular for one line (O2: "1 things"). */
 export function whatsNewSubLine(count: number, pages: number, fixesOnly: boolean): string {
   if (fixesOnly) return 'This update is fixes and polish.'
-  const lines = `${count} ${count === 1 ? 'thing' : 'things'} worth knowing, in one line ${count === 1 ? '' : 'each'}`.trimEnd()
+  const lines = `${count} ${count === 1 ? 'thing' : 'things'} worth knowing`
   if (pages === 0) return `${lines}.`
   return pages === 1
     ? `${lines}, and 1 of them has a page of its own, just behind this one.`

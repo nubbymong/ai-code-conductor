@@ -3548,7 +3548,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
     // 2.1.3-beta.38 release sweep: remote sessions are no longer a Windows
     // preview behind a setting, so the line names neither.
-    expect(whatsNew).toContain('Remote sessions: a Linux tab takes pictures; its Codex review runs there (x86-64 so far).')
+    // 2.1.3-beta.43: a tab on a Mac or a Windows machine takes pictures too (since beta.42); only the review is Linux's own.
+    expect(whatsNew).toContain('Remote sessions: a tab takes pictures; on a Linux machine its Codex review runs there too (x86-64 so far).')
     expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A review from a Linux x86-64 tab runs there')
   })
 
