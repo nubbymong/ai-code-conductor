@@ -42,18 +42,23 @@ main knows, one conversation stays with one tab, and the resume list labels it.
 while something that can report a move is on for that run: the Hooks Gateway's
 hooks or the app's status line, read from what was written for the run (a
 session an update kept running: its holder's hooks while the gateway is on, or
-the status line it was launched with). With neither, the tab is saved with no
+the status line it was launched with). Neither counts where those settings turn
+every hook off (`disableAllHooks`). With neither, the tab is saved with no
 conversation and its next start, or a Restart, shows the resume list; a report
-that does come counts. The same with Transcripts on and off. So with the Hooks
-Gateway off and the status line on, a tab started on a conversation comes back
-on it. Renaming such a tab still writes its name beside that conversation.
+that does come counts. The same with Transcripts on and off, and for a new tab:
+a transcript the search finds for it may name its canvas label, and no resume
+takes it. So with the Hooks Gateway off and the status line on, a tab started on
+a conversation comes back on it. Renaming such a tab still writes its name beside
+that conversation.
 
 **Still so, with Transcripts on or off.**
 - Hooks Gateway off, status line on: a tab moved with /clear or /resume and
   closed before its next status line comes back on the conversation it was on
   before.
-- Hooks Gateway off and status line off: a tab comes back on the resume list,
-  not on its conversation.
+- Hooks Gateway off and status line off, or `disableAllHooks` in your settings:
+  a tab comes back on the resume list, not on its conversation.
+- `disableAllHooks` set only in a project's own settings file is not read: such
+  a run still counts its hooks and status line.
 - A Hooks Gateway switched off while a session with no status line runs is not
   counted until that tab's next start.
 
@@ -146,12 +151,12 @@ colour and the written surfaces.
   switched off, a Claude Code tab that moved to another conversation with /clear
   or /resume, and was closed before its status line reported the move, can come
   back on the conversation it was on before. With the status line switched off
-  too, a tab opens on the resume list instead of its conversation. Pick the
-  conversation with /resume."
+  too, or with disableAllHooks in your Claude settings, a tab opens on the resume
+  list instead of its conversation. Pick the conversation with /resume."
 - `app-knowledge.ts`, reopening after a crash: drop "This needs Indexing on,
   which is the default; with it off a tab reopens as before."
 - Changelog: "With Transcripts off, a restored tab now comes back on its own
-  conversation."
+  conversation while the Hooks Gateway or the status line is on."
 - Changelog: "With the Hooks Gateway and the status line both off, a restored
   Claude Code tab opens the resume list rather than a conversation you may have
   left."
