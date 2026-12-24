@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T10:06:28.548Z",
-  "head": "bfdbd81473b286798abebfb35e654e19d04256c3",
-  "tree": "5c8df446a6798aca1963d13179aaa9b19199a703",
+  "generatedAt": "2026-12-24T11:49:35.075Z",
+  "head": "bf4376db37eae84d658757ea6d0c229c08202de2",
+  "tree": "19352d346cb923df2a27536415f60b41808b720d",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -1928,7 +1928,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 57
+      "lineCount": 58
     },
     {
       "path": "src/main/ipc/github-handlers.ts",
@@ -5815,7 +5815,7 @@
         "P02",
         "P13"
       ],
-      "lineCount": 125
+      "lineCount": 131
     },
     {
       "path": "tests/unit/codex-web-pane.test.ts",
@@ -10733,7 +10733,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 10
     },
     {
       "path": "tests/unit/renderer/whatsnew-anchor-harness.test.tsx",
