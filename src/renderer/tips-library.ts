@@ -410,7 +410,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'See what your sessions cost',
         title: 'See where your money goes',
-        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost today, this week and in all. Sessions on another machine are not counted. A model with no price yet reads no price, not $0.',
+        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Sessions on another machine are not counted. A model with no price yet reads no price, not $0.',
         actionLabel: 'Open Tokenomics',
         actionTarget: 'tokenomics',
       },
