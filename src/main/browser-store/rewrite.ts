@@ -70,7 +70,7 @@ export interface RewriteDeps {
 const CALL_MS = 15_000
 const NO_ANSWER = new Error('no answer')
 
-function within<T>(call: Promise<T>): Promise<T> {
+export function within<T>(call: Promise<T>): Promise<T> {
   return new Promise((done, failed) => {
     const timer = setTimeout(() => failed(NO_ANSWER), CALL_MS)
     timer.unref?.()

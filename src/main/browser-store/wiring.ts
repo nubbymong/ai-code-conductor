@@ -17,7 +17,7 @@ import { refreshClaudeWebExpiry } from '../account-web/web-session-expiry'
 import { CLAUDE_WEB_PARTITION_PREFIX } from '../../shared/account-web-session'
 import { logError, logInfo } from '../debug-logger'
 import { keptPartition, keptSession, keyDoorOpen, openKeyStore } from './door'
-import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
+import { afterRestore, recordAt, rewriteStores, storesUnder, within, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
 
 /** How long after the window's word that no restore is under way it starts. */
 export const SETTLE_MS = 15_000
@@ -40,7 +40,8 @@ async function open(store: string): Promise<StorePage> {
     try { contents.close() } catch { /* gone already */ }
   }
   try {
-    await contents.loadURL('about:blank')
+    // A load that never ends would hold this page until the app quit, so it fails as any other load does.
+    await within(contents.loadURL('about:blank'))
     contents.debugger.attach('1.3')
   } catch (err) {
     close()
