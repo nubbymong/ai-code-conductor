@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
   live: new Set<string>(),
   tabs: [] as { id: string }[],
+  /** The canvases whose review counts were asked for, in order. */
+  counted: [] as string[],
 }))
 
 vi.mock('electron', () => ({
@@ -31,6 +33,10 @@ vi.mock('../../../src/main/account-profiles', async () => {
     listProfiles: () => [],
   }
 })
+vi.mock('../../../src/main/canvas/canvas-review-store', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/canvas/canvas-review-store')>()
+  return { ...real, getReviewCountsForCanvas: (id: string) => { h.counted.push(id); return real.getReviewCountsForCanvas(id) } }
+})
 vi.mock('../../../src/main/session-registry', () => ({ isPtySessionLive: (id: string) => h.live.has(id), getSessionMeta: () => undefined }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getTranscriptBinder: () => null }))
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
@@ -41,7 +47,8 @@ const store = await import('../../../src/main/canvas/canvas-store')
 const reviews = await import('../../../src/main/canvas/canvas-review-store')
 const link = await import('../../../src/main/canvas/canvas-session-link')
 const { registerCanvasHandlers } = await import('../../../src/main/ipc/canvas-handlers')
-const { useCanvasTotalsStore } = await import('../../../src/renderer/stores/canvasTotalsStore')
+const { useCanvasTotalsStore, totalsFromEntries } = await import('../../../src/renderer/stores/canvasTotalsStore')
+const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const APP_FRAME = {}
 const APP_WIN = { isDestroyed: () => false, webContents: { mainFrame: APP_FRAME, send: () => {} } }
@@ -57,6 +64,7 @@ function call(channel: string, args: unknown, event: unknown = APP): Promise<any
 // The window's side of the boundary: `canvas.<name>(args)` is main's `canvas:<name>`.
 ;(window as any).electronAPI.canvas = new Proxy({}, { get: (_t, name) => (args: unknown) => call(`canvas:${String(name)}`, args) })
 
+const FOREIGN = { sender: { mainFrame: {} }, senderFrame: {} }
 const EIGHT = Array.from({ length: 8 }, (_, i) => `tab-${i}`)
 const made: string[] = []
 
@@ -67,9 +75,11 @@ beforeEach(() => {
   store._resetCanvasStoreForTest()
   reviews._resetCanvasReviewStoreForTest()
   link._resetCanvasSessionLinkForTest()
+  link.installCanvasSessionLink()
   useCanvasTotalsStore.getState().reset()
   h.tabs = EIGHT.map((id) => ({ id }))
   served.length = 0
+  h.counted.length = 0
 })
 
 afterAll(() => {
@@ -93,5 +103,140 @@ describe('eight tabs', () => {
       vi.useRealTimers()
     }
     expect(served).toEqual(['canvas:totals'])
+  })
+})
+
+// ── A made-up library ────────────────────────────────────────────────────────
+
+const ME = 'me-aaaa1111'
+const PEER = 'peer-bbbb2222'
+const GONE = 'gone-cccc3333'
+const ELSEWHERE = 'else-dddd4444'
+
+const spawn = (id: string, project = 'project'): void => link.noteSessionSpawnForCanvas(id, { cwd: path.join(h.dir, project) })
+
+/** One canvas of `session`, under its own subject. */
+function canvas(session: string, title: string): { canvasId: string; versionId: string } {
+  return store.renderVersion(session, { mode: 'design', title, html: `<!doctype html><p>${title}</p>` })
+}
+function note(session: string, versionId: string): string {
+  const { state } = reviews.upsertAnnotation(session, { scope: 'general', note: 'fix this', versionId })
+  return state.reviews.find((r) => r.status === 'draft')!.id
+}
+const spoilRounds = (canvasId: string): void => fs.writeFileSync(path.join(h.dir, 'canvas', canvasId, 'reviews.json'), 'not json')
+
+/**
+ * ME and PEER are open and live; GONE and ELSEWHERE are over, so their canvases have no owner.
+ * ME's last canvas is the one it is on.
+ */
+function library() {
+  for (const id of [ME, PEER, GONE]) spawn(id)
+  spawn(ELSEWHERE, 'other-project')
+  h.live.add(ME).add(PEER)
+  h.tabs = [{ id: ME }, { id: PEER }]
+
+  const owned = canvas(ME, 'Checkout flow')
+  reviews.submitReview(ME, note(ME, owned.versionId), [], 'reject')
+  const completed = canvas(ME, 'Signed off page')
+  store.setCanvasCompleted(completed.canvasId, 'user')
+  const unreadable = canvas(ME, 'Broken rounds')
+  const unnoted = canvas(ME, 'Never annotated')
+  const active = canvas(ME, 'Billing settings')
+  note(ME, active.versionId)
+  const foreign = canvas(PEER, 'Peer only secret')
+  const ownerless = canvas(GONE, 'Left behind')
+  note(GONE, ownerless.versionId)
+  const ownerlessUnreadable = canvas(GONE, 'Left behind, broken')
+  const elsewhere = canvas(ELSEWHERE, 'Another project')
+  for (const id of [unreadable.canvasId, ownerlessUnreadable.canvasId]) spoilRounds(id)
+  reviews._resetCanvasReviewStoreForTest()
+  h.counted.length = 0
+  const ids = { owned, completed, unreadable, unnoted, active, foreign, ownerless, ownerlessUnreadable, elsewhere }
+  return Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.canvasId])) as Record<keyof typeof ids, string>
+}
+
+const totalsOf = async (sessionId: string) => {
+  await useCanvasTotalsStore.getState().refresh(sessionId)
+  return useCanvasTotalsStore.getState().bySessionId[sessionId]
+}
+
+describe('what a button shows', () => {
+  it('is what the listing and the resumables said, for every kind of canvas', async () => {
+    const lib = library()
+    const tabs = [ME, PEER]
+    for (const sessionId of tabs) {
+      const args = { sessionId, openTileSessionIds: tabs }
+      const entries = await call(IPC.CANVAS_LIST_ALL, args)
+      const rows = await call(IPC.CANVAS_LIST_RESUMABLES, args)
+      const before = { ...totalsFromEntries(entries), resumables: rows.length, resumableRows: rows }
+      expect(await totalsOf(sessionId), sessionId).toEqual(before)
+    }
+    const mine = useCanvasTotalsStore.getState().bySessionId[ME]
+    // Signed off is not counted; "could not tell" (two of them) is apart from "nothing owed".
+    expect(mine).toMatchObject({ canvases: 4, unknown: 2, openReviews: 1, withOpenReviews: 1, onActive: 0, queue: 3, queueOnActive: 1 })
+    expect(mine.resumableRows.map((r) => [r.canvasId, r.noteCount]).sort()).toEqual(
+      [[lib.ownerless, 1], [lib.ownerlessUnreadable, 0]].sort(),
+    )
+  })
+
+  it('never names a canvas a live other session is working on', async () => {
+    const lib = library()
+    const answer = await call(IPC.CANVAS_TOTALS, { sessionIds: [ME, PEER] })
+    const mine = JSON.stringify(answer.bySessionId[ME])
+    const theirs = JSON.stringify(answer.bySessionId[PEER])
+    expect(mine).not.toContain(lib.foreign)
+    for (const id of [lib.owned, lib.active, lib.unreadable, lib.unnoted, lib.completed]) expect(theirs).not.toContain(id)
+    expect(mine + theirs).not.toContain(lib.elsewhere)
+    // Each tab's list holds its own canvases only; another's ownerless one is offered to resume.
+    const listed = (id: string): string[] => answer.bySessionId[id].entries.map((e: { canvasId: string }) => e.canvasId).sort()
+    expect(listed(ME)).toEqual([lib.owned, lib.active, lib.unreadable, lib.unnoted].sort())
+    expect(listed(PEER)).toEqual([lib.foreign])
+  })
+
+  it('holds no folder, no path and no text of a note', async () => {
+    library()
+    const text = JSON.stringify(await call(IPC.CANVAS_TOTALS, { sessionIds: [ME, PEER] }))
+    expect(text).not.toContain(JSON.stringify(h.dir).slice(1, -1))
+    for (const key of ['"cwd"', '"note"', '"annotations"', '"path"', '"distRoot"', '"htmlPath"']) expect(text).not.toContain(key)
+  })
+
+  it('still offers a closed tab\'s other canvases after a change that names that tab', async () => {
+    const lib = library()
+    h.tabs = [{ id: ME }]
+    expect((await totalsOf(ME)).resumables).toBe(2)
+    vi.useFakeTimers()
+    try {
+      // As main pushes it when one of the gone session's canvases is deleted.
+      useCanvasTotalsStore.getState().scheduleRefresh(GONE)
+      await vi.advanceTimersByTimeAsync(200)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(useCanvasTotalsStore.getState().bySessionId[ME].resumableRows.map((r) => r.canvasId)).toContain(lib.ownerless)
+    expect(useCanvasTotalsStore.getState().bySessionId[ME].resumables).toBe(2)
+  })
+})
+
+describe('canvas:totals', () => {
+  it('reads each canvas\'s review counts once for the whole call', async () => {
+    library()
+    await call(IPC.CANVAS_TOTALS, { sessionIds: [ME, PEER, ...EIGHT] })
+    expect(h.counted.length).toBeGreaterThan(5)
+    expect(h.counted).toEqual([...new Set(h.counted)])
+  })
+
+  it('refuses another sender, having read nothing', async () => {
+    library()
+    expect(await call(IPC.CANVAS_TOTALS, { sessionIds: [ME] }, FOREIGN)).toEqual({ bySessionId: {} })
+    expect(h.counted).toEqual([])
+  })
+
+  it('refuses a request of any other shape', async () => {
+    for (const bad of [
+      {}, { sessionIds: 'x' }, { sessionIds: ['../x'] }, { sessionIds: [ME], cwd: '/' },
+      { sessionIds: Array.from({ length: 257 }, () => ME) },
+    ]) {
+      await expect(call(IPC.CANVAS_TOTALS, bad), JSON.stringify(bad).slice(0, 60)).rejects.toThrow()
+    }
   })
 })

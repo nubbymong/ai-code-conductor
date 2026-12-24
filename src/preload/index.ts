@@ -40,6 +40,7 @@ import type {
   CanvasResumeResult,
   ResumableRow,
   CanvasLibraryEntry,
+  CanvasTotalsAnswer,
   CanvasSnapshotRequestEvent,
   CanvasState,
   ComposerDraftInput,
@@ -671,6 +672,9 @@ export interface ElectronAPI {
      *  list to that project AND names the caller for the privacy rule; main
      *  resolves the directory itself. */
     listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) => Promise<CanvasLibraryEntry[]>
+    /** What every named tab's Canvas button shows, in one answer: the canvases it
+     *  owns with what is owed on each, and the ownerless ones it may resume. */
+    totals: (args: { sessionIds: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. The only destructive canvas
      *  call, and OWNER-GUARDED since M4: `sessionId` says who is asking, and a
      *  canvas a live other session owns — or somebody else's signed-off one —
@@ -1642,6 +1646,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.CANVAS_RECLAIM, args),
     listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) =>
       ipcRenderer.invoke(IPC.CANVAS_LIST_ALL, args ?? {}),
+    totals: (args: { sessionIds: string[] }) => ipcRenderer.invoke(IPC.CANVAS_TOTALS, args),
     deleteCanvas: (args: { sessionId: string; canvasId: string; openTileSessionIds?: string[] }) =>
       ipcRenderer.invoke(IPC.CANVAS_DELETE, args),
     archiveArtifact: (args: { sessionId: string; canvasId: string; versionId: string; archived: boolean; openTileSessionIds?: string[] }) =>

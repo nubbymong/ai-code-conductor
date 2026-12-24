@@ -1,17 +1,27 @@
 /**
  * canvasTotalsStore -- the number that spans canvases (item 29): open reviews
- * summed over every canvas the session owns, read from `canvas:listAll`, which
- * already joins per-canvas counts onto the asking session's own entries.
+ * summed over every canvas the session owns, read from `canvas:totals`: one
+ * answer for all the window's tabs, with what each may resume.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { CanvasLibraryEntry, ResumableRow } from '../../../src/shared/canvas'
 
+const h = vi.hoisted(() => ({ sessions: [{ id: 's1' }, { id: 's2' }] }))
+
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: { getState: () => ({ sessions: [{ id: 's1' }, { id: 's2' }] }) },
+  useSessionStore: { getState: () => ({ sessions: h.sessions }) },
 }))
 
 const { useCanvasTotalsStore, totalsFromEntries } = await import('../../../src/renderer/stores/canvasTotalsStore')
 const listAll = (window as any).electronAPI.canvas.listAll as ReturnType<typeof vi.fn>
+const totals = (window as any).electronAPI.canvas.totals as ReturnType<typeof vi.fn>
+
+/** Main's answer: the same canvases and the same resumables for every session asked about. */
+function answers(entries: unknown, resumables: unknown = []): void {
+  totals.mockImplementation(async ({ sessionIds }: { sessionIds: string[] }) => ({
+    bySessionId: Object.fromEntries(sessionIds.map((id) => [id, { entries, resumables }])),
+  }))
+}
 
 const entry = (over: Partial<CanvasLibraryEntry>): CanvasLibraryEntry => ({
   canvasId: over.canvasId ?? 'c', versionCount: 1, createdAt: '2026-08-21T00:00:00Z', lastRenderedAt: '2026-08-21T00:00:00Z', ...over,
@@ -21,6 +31,8 @@ beforeEach(() => {
   useCanvasTotalsStore.getState().reset()
   listAll.mockReset()
   listAll.mockResolvedValue([])
+  totals.mockReset()
+  answers([])
 })
 
 describe('totalsFromEntries', () => {
@@ -107,123 +119,118 @@ describe('the queue (#364): review-needed + verdict-owed, one derivation', () =>
 })
 
 describe('refresh', () => {
-  it('asks main for the listing scoped to the session, with the open tiles, and stores the fold', async () => {
-    listAll.mockResolvedValue([entry({ canvasId: 'a', ownedByThisSession: true, openReviewCount: 2 })])
+  const of = (id: string) => useCanvasTotalsStore.getState().bySessionId[id]
+  const owing = [entry({ canvasId: 'a', ownedByThisSession: true, openReviewCount: 2 })]
+
+  it('asks main once, naming every open tab, and stores each fold', async () => {
+    answers(owing)
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(listAll).toHaveBeenCalledWith({ openTileSessionIds: ['s1', 's2'], sessionId: 's1' })
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ loaded: true, canvases: 1, openReviews: 2 })
+    expect(totals).toHaveBeenCalledTimes(1)
+    expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'] })
+    for (const id of ['s1', 's2']) expect(of(id)).toMatchObject({ loaded: true, canvases: 1, openReviews: 2 })
   })
   it('a failed read keeps what was known rather than zeroing it', async () => {
-    listAll.mockResolvedValue([entry({ canvasId: 'a', ownedByThisSession: true, openReviewCount: 2 })])
+    answers(owing)
     await useCanvasTotalsStore.getState().refresh('s1')
-    listAll.mockRejectedValue(new Error('boom'))
+    totals.mockRejectedValue(new Error('boom'))
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1'].openReviews).toBe(2)
+    expect(of('s1').openReviews).toBe(2)
   })
-  it('a failed FIRST read still marks the session loaded (so the button stops re-asking) with zeros', async () => {
-    listAll.mockRejectedValue(new Error('boom'))
+  it('a failed FIRST read marks the tab that asked loaded (so its button stops asking) with zeros', async () => {
+    totals.mockRejectedValue(new Error('boom'))
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ loaded: true, openReviews: 0 })
+    expect(of('s1')).toMatchObject({ loaded: true, openReviews: 0 })
+    expect(of('s2'), 'a tab that did not ask may still ask').toBeUndefined()
   })
-  it('a non-array answer is treated as empty', async () => {
-    listAll.mockResolvedValue(null as never)
+  it('an answer that is not one is a failed read', async () => {
+    totals.mockResolvedValue(null)
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ loaded: true, canvases: 0 })
+    expect(of('s1')).toMatchObject({ loaded: true, canvases: 0 })
+  })
+  it('lists that are not lists read as empty, not as a crash', async () => {
+    answers(null, null)
+    await useCanvasTotalsStore.getState().refresh('s1')
+    expect(of('s1')).toMatchObject({ loaded: true, canvases: 0, resumables: 0, resumableRows: [] })
   })
 })
 
-describe('resumables (M4) — the ownerless work, read separately', () => {
-  // Two questions, two reads: what this session OWES, and what is going spare
-  // on this project. They fail independently and must not take each other down
-  // — a broken resumables read that blanked the queue would hide a review the
-  // user owes, which is the one thing the whole sweep exists to prevent.
+describe('resumables (M4) — the ownerless work, beside what is owed', () => {
+  const of = (id: string) => useCanvasTotalsStore.getState().bySessionId[id]
   const row = (over: Partial<ResumableRow>): ResumableRow => ({
     canvasId: 'r1', title: 'Login flow', kind: 'pack', noteCount: 6,
     lastRenderedAt: '2026-08-28T16:42:00Z', expectedOwnerSessionId: 'gone-1', ...over,
   })
-  const listResumables = vi.fn(async () => [] as ResumableRow[])
-  beforeEach(() => {
-    listResumables.mockReset()
-    listResumables.mockResolvedValue([])
-    ;(window as any).electronAPI.canvas.listResumables = listResumables
-  })
 
-  it('asks main with the session and the open tiles, and counts what comes back', async () => {
-    listResumables.mockResolvedValue([row({}), row({ canvasId: 'r2' })])
+  it('counts what comes back, one row each, in main\'s order', async () => {
+    answers([], [row({}), row({ canvasId: 'r2' })])
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(listResumables).toHaveBeenCalledWith({ sessionId: 's1', openTileSessionIds: ['s1', 's2'] })
-    const t = useCanvasTotalsStore.getState().bySessionId['s1']
-    expect(t.resumables).toBe(2)
-    expect(t.resumableRows.map((r) => r.canvasId)).toEqual(['r1', 'r2'])
+    expect(of('s1').resumables).toBe(2)
+    expect(of('s1').resumableRows.map((r) => r.canvasId)).toEqual(['r1', 'r2'])
   })
 
   it('never folds into the queue — spare work is not owed work', async () => {
-    listResumables.mockResolvedValue([row({})])
+    answers([], [row({})])
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ queue: 0, resumables: 1 })
+    expect(of('s1')).toMatchObject({ queue: 0, resumables: 1 })
   })
 
-  it('a broken resumables read keeps the last known answer and leaves the queue intact', async () => {
-    listResumables.mockResolvedValue([row({})])
-    listAll.mockResolvedValue([entry({ canvasId: 'a', ownedByThisSession: true, awaitingReview: true })])
+  it('a failed read keeps both: what is owed and what is spare', async () => {
+    answers([entry({ canvasId: 'a', ownedByThisSession: true, awaitingReview: true })], [row({})])
     await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ queue: 1, resumables: 1 })
-
-    listResumables.mockRejectedValue(new Error('boom'))
+    totals.mockRejectedValue(new Error('boom'))
     await useCanvasTotalsStore.getState().refresh('s1')
-    const t = useCanvasTotalsStore.getState().bySessionId['s1']
-    expect(t.resumables, 'a failed read must not read as "nothing spare"').toBe(1)
-    expect(t.queue, 'the other read still landed').toBe(1)
-  })
-
-  it('a broken LISTING read leaves the fresh resumables in place', async () => {
-    listResumables.mockResolvedValue([row({}), row({ canvasId: 'r2' })])
-    listAll.mockRejectedValue(new Error('boom'))
-    await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ loaded: true, resumables: 2 })
-  })
-
-  it('a non-array answer is nothing spare, not a crash', async () => {
-    listResumables.mockResolvedValue(null as never)
-    await useCanvasTotalsStore.getState().refresh('s1')
-    expect(useCanvasTotalsStore.getState().bySessionId['s1']).toMatchObject({ resumables: 0, resumableRows: [] })
-  })
-
-  it('both reads go out CONCURRENTLY — one round trip, not two', async () => {
-    // This sits behind a 150ms debounce on every canvas push; serialising two
-    // independent IPC reads doubled its latency for nothing. Proven by holding
-    // the first read open and checking the second has already been entered —
-    // under the old sequential shape it could not have been.
-    let releaseResumables: (v: never[]) => void = () => {}
-    listResumables.mockImplementationOnce(
-      () => new Promise<never[]>((resolve) => { releaseResumables = resolve }),
-    )
-    listAll.mockResolvedValue([])
-
-    const inFlight = useCanvasTotalsStore.getState().refresh('s1')
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(listAll, 'the listing must not wait on the resumables read').toHaveBeenCalledTimes(1)
-
-    releaseResumables([])
-    await inFlight
-    expect(useCanvasTotalsStore.getState().bySessionId['s1'].loaded).toBe(true)
+    expect(of('s1')).toMatchObject({ queue: 1, resumables: 1 })
   })
 })
 
 describe('scheduleRefresh', () => {
-  it('collapses a burst of pushes into ONE read per session', async () => {
+  it('collapses a burst of pushes, for one tab or several, into ONE read', async () => {
     vi.useFakeTimers()
     try {
       const st = useCanvasTotalsStore.getState()
       st.scheduleRefresh('s1'); st.scheduleRefresh('s1'); st.scheduleRefresh('s1')
       st.scheduleRefresh('s2')
-      expect(listAll).not.toHaveBeenCalled()
+      expect(totals).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(200)
-      expect(listAll).toHaveBeenCalledTimes(2)
-      expect(listAll.mock.calls.map((c) => c[0].sessionId).sort()).toEqual(['s1', 's2'])
+      expect(totals).toHaveBeenCalledTimes(1)
+      expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'] })
+      // A later push asks again.
+      st.scheduleRefresh('s2')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(totals).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
+    }
+  })
+})
+
+describe('the tabs named to main', () => {
+  it('are the open ones: a push that names a closed tab\'s session does not count it as on screen', async () => {
+    vi.useFakeTimers()
+    try {
+      useCanvasTotalsStore.getState().scheduleRefresh('closed-tab')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(totals).toHaveBeenCalledWith({ sessionIds: ['s1', 's2'] })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('eight tabs at a start', () => {
+  it('make one read between them, and none of the listing', async () => {
+    const totals = vi.fn(async ({ sessionIds }: { sessionIds: string[] }) => ({
+      bySessionId: Object.fromEntries(sessionIds.map((id) => [id, { entries: [], resumables: [] }])),
+    }))
+    ;(window as any).electronAPI.canvas.totals = totals
+    h.sessions = Array.from({ length: 8 }, (_, i) => ({ id: `t${i}` }))
+    try {
+      await Promise.all(h.sessions.map((t) => useCanvasTotalsStore.getState().refresh(t.id)))
+      expect(listAll).toHaveBeenCalledTimes(0)
+      expect(totals).toHaveBeenCalledTimes(1)
+      for (const t of h.sessions) expect(useCanvasTotalsStore.getState().bySessionId[t.id]?.loaded).toBe(true)
+    } finally {
+      h.sessions = [{ id: 's1' }, { id: 's2' }]
     }
   })
 })

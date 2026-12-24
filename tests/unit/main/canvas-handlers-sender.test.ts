@@ -159,6 +159,7 @@ vi.mock('../../../src/main/canvas/canvas-session-link', () => ({
   canvasCwdForSession: h.rec('canvasCwdForSession', () => undefined),
   canvasLivenessQuery: h.rec('canvasLivenessQuery', () => ({ isSessionLive: () => false })),
   canvasMutationAllowed: h.rec('canvasMutationAllowed', () => ({ ok: true })),
+  canvasTotalsFor: h.rec('canvasTotalsFor', () => ({ bySessionId: {} })),
   dismissCanvasForSession: h.rec('dismissCanvasForSession', () => ({ ok: true })),
   installCanvasSessionLink: h.rec('installCanvasSessionLink'),
   listResumableRows: h.rec('listResumableRows', () => []),
@@ -191,6 +192,7 @@ const ROWS: Record<string, Row> = {
   [IPC.CANVAS_DISMISS]: { args: { sessionId: SID, canvasId: CID }, refused: { ok: false } },
   [IPC.CANVAS_GET_READONLY]: { args: { sessionId: SID, canvasId: CID }, refused: null },
   [IPC.CANVAS_LIST_ALL]: { args: { sessionId: SID }, refused: [] },
+  [IPC.CANVAS_TOTALS]: { args: { sessionIds: [SID, OTHER_SID] }, refused: { bySessionId: {} } },
   [IPC.CANVAS_DELETE]: { args: { sessionId: SID, canvasId: CID }, refused: { ok: false } },
   [IPC.CANVAS_RENDER]: { args: { sessionId: SID, source: { mode: 'design', html: '<p>rendered page</p>' } }, refused: null },
   [IPC.CANVAS_VERSION_VERDICT]: {

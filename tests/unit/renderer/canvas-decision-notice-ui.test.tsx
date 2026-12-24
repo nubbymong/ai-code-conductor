@@ -41,6 +41,7 @@ import { useCanvasTotalsStore } from '../../../src/renderer/stores/canvasTotalsS
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { _resetCanvasDecisionNoticesForTest, CLOSED_REREAD_MS, useCanvasDecisionNoticeStore } from '../../../src/renderer/stores/canvasDecisionNoticeStore'
 import type { CanvasLibraryRow, ResumableRow } from '../../../src/shared/canvas'
+import { totalsFrom } from '../../helpers/canvas-totals-stand-in'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -81,6 +82,7 @@ const writeText = vi.fn(async (_t: string) => {})
     dismiss: vi.fn(async () => ({ ok: true })),
     reclaim: vi.fn(async () => ({ ok: true, state: null })),
     listAll: vi.fn(async () => []),
+    totals: totalsFrom(undefined, listResumablesMock),
     getState: vi.fn(async () => null),
     completeReopen: vi.fn(async () => ({ ok: true })),
     decisionNotices: noticesMock,

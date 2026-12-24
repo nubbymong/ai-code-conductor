@@ -2412,6 +2412,24 @@ export interface ResumableRow {
   expectedOwnerSessionId: string
 }
 
+/** What a tab's Canvas button reads of one canvas the session owns or shows (`canvas:totals`):
+ *  ids, a title, times, flags and one count. No path and no text of a note. */
+export type CanvasTotalsEntry = Pick<
+  CanvasLibraryEntry,
+  | 'canvasId' | 'title' | 'lastRenderedAt' | 'ownedByThisSession' | 'isActiveForThisSession'
+  | 'awaitingReview' | 'awaitingReviewAt' | 'openReviewCount' | 'completed'
+>
+
+export interface CanvasSessionTotals {
+  entries: CanvasTotalsEntry[]
+  resumables: ResumableRow[]
+}
+
+/** One answer for every session the window asked about. */
+export interface CanvasTotalsAnswer {
+  bySessionId: Record<string, CanvasSessionTotals>
+}
+
 /** Why a resume was refused. A CLOSED vocabulary: the renderer turns each into
  *  one plain line, and nothing free-text crosses the boundary. */
 export type CanvasResumeRefusal = 'owner-live' | 'changed' | 'completed' | 'gone'

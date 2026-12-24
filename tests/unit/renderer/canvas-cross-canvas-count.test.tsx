@@ -14,6 +14,8 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Review, CanvasLibraryEntry } from '../../../src/shared/canvas'
+import { totalsFrom } from '../../helpers/canvas-totals-stand-in'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -78,6 +80,9 @@ beforeEach(() => {
   useCanvasStore.setState({ bySessionId: {} })
   useExcalidrawStore.setState({ bySessionId: {} })
   listAll.mockReset(); listAll.mockResolvedValue([])
+  api.totals = totalsFrom(listAll)
+  // The button under test stands on an open tab.
+  useSessionStore.setState({ sessions: [{ id: 's1' }] as never })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

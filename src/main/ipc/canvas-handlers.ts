@@ -96,6 +96,7 @@ import {
   type CanvasLibraryResult,
   type CanvasResumeResult,
   type CanvasState,
+  type CanvasTotalsAnswer,
   type EvidenceCaptureResult,
   type ResumableRow,
 } from '../../shared/canvas'
@@ -106,6 +107,7 @@ import {
   canvasCwdForSession,
   canvasLivenessQuery,
   canvasMutationAllowed,
+  canvasTotalsFor,
   dismissCanvasForSession,
   installCanvasSessionLink,
   listResumableRows,
@@ -356,6 +358,9 @@ const openTileSessionIdsSchema = z.array(sessionIdSchema).max(256).optional()
  *  caller cannot name anything outside the canvas store even before the store
  *  re-checks and realpath-confirms it. */
 const canvasIdSchema = z.string().min(1).max(64).regex(/^[a-z0-9][a-z0-9-]*$/)
+
+/** The sessions of the window's tabs, for the one read their Canvas buttons share. */
+const totalsSchema = z.object({ sessionIds: z.array(sessionIdSchema).max(256) }).strict()
 
 /** The totals sweep. A pure read, and since M4 subject to the SAME privacy rule
  *  as the Library: another live session's in-flight canvas is not returned, so a
@@ -977,6 +982,13 @@ export function registerCanvasHandlers(getWindow: () => BrowserWindow | null): v
     if (!state.completed) return null // in flight is private to its owner
     if (!isSameCanvasProject(canvasCwdForSession(sessionId), canvasProjectDirOf(canvasId))) return null
     return state
+  })
+
+  /** What every tab's Canvas button shows, asked once for all of them. Pure read. */
+  ipcMain.handle(IPC.CANVAS_TOTALS, async (e, args: unknown): Promise<CanvasTotalsAnswer> => {
+    if (!trusted(e)) return refused('totals', { bySessionId: {} })
+    const { sessionIds } = totalsSchema.parse(args)
+    return canvasTotalsFor(sessionIds, configNameResolver())
   })
 
   // The library. Pure read over every canvas on disk; listing one never binds

@@ -474,12 +474,14 @@ describe('the enumeration cannot rot', () => {
    */
   const NOT_A_RENDERER_MUTATION = new Set<string>([
     // Pure reads. None of them writes, and each is separately scoped: the two
-    // listing channels apply the privacy rule in main, getReadonly is
-    // completed-and-same-project, describeForceClosures is owner-only, and
-    // evidenceRead resolves only paths the record itself carries.
+    // listing channels apply the privacy rule in main, as does totals (it is
+    // their own functions, answering counts for the sessions it names),
+    // getReadonly is completed-and-same-project, describeForceClosures is
+    // owner-only, and evidenceRead resolves only paths the record itself carries.
     IPC.CANVAS_GET_STATE,
     IPC.CANVAS_GET_READONLY,
     IPC.CANVAS_LIST_ALL,
+    IPC.CANVAS_TOTALS,
     IPC.CANVAS_LIBRARY_LIST,
     IPC.CANVAS_LIST_RESUMABLES,
     IPC.CANVAS_REVIEW_GET_STATE,

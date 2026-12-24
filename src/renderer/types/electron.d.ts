@@ -73,7 +73,7 @@ import type {
   CanvasReviewState, CanvasSketchExport, CanvasSnapshotReply, CanvasSnapshotRequestEvent, CanvasState,
   ComposerDraftInput, EvidenceCaptureResult, EvidenceStateStamp, ForceClosures, Rect,
   CanvasDismissRefusal, CanvasDismissResult, CanvasLibraryFilter, CanvasLibraryResult, CanvasLibraryTab,
-  CanvasResumeResult, ResumableRow,
+  CanvasResumeResult, ResumableRow, CanvasTotalsAnswer,
   TrailEntry,
 } from '../../shared/canvas'
 export type {
@@ -702,6 +702,8 @@ export interface ElectronAPI {
      *  the read-only view. Never transfers ownership and grants no write. */
     getReadonly: (args: { sessionId: string; canvasId: string }) => Promise<CanvasState | null>
     listAll: (args?: { openTileSessionIds?: string[]; sessionId?: string }) => Promise<CanvasLibraryEntry[]>
+    /** What every named tab's Canvas button shows, in one answer (`canvas:totals`). */
+    totals: (args: { sessionIds: string[] }) => Promise<CanvasTotalsAnswer>
     /** The user deletes a canvas and its files. OWNER-GUARDED since M4:
      *  `sessionId` says who is asking, and a canvas a live other session owns —
      *  or somebody else's signed-off one — is refused with a reason. */
