@@ -18,7 +18,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { openTkDb as openTkDbRaw } from '../../../src/main/tokenomics/tk-db'
-import { describeBothShapes, openShaped, workerDeps } from './tk-store-shapes'
+import { describeBothShapes, isCompact, openShaped, workerDeps } from './tk-store-shapes'
 import { closerPriceModel } from '../../../src/main/tokenomics/tk-parse'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport } from '../../../src/main/tokenomics/tk-worker-transport'
@@ -320,7 +320,8 @@ describeBothShapes('putting stored price names right in the database (#843)', ()
     expect(db.rekeyPriceModels(closer(NEW))).toBe(1)
 
     for (const t of LIVE_TABLES) expect(names(db, t), t).toEqual(NEW_NAME)
-    for (const t of ['tk_daily', 'tk_heatmap']) expect(names(db, t), t).toEqual(OLD_NAME)
+    // Those are an older build's own: none opens a compact store, so none is written there.
+    for (const t of ['tk_daily', 'tk_heatmap']) expect(names(db, t), t).toEqual(isCompact(db) ? [] : OLD_NAME)
     // The price keys a query binds are read again: the new figure at once.
     expect(db.querySummary(NEW, {}, NOW).kpis.lifeToDateCostUsd).toBeCloseTo(COST['claude-opus-5-6'], 6)
     expect(db.querySessions(NEW).rows[0].costUsd).toBeCloseTo(COST['claude-opus-5-6'], 6)

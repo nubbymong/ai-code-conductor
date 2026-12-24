@@ -29,6 +29,9 @@ export function openShaped(...args: Parameters<typeof openTkDb>): TkDb {
   return db
 }
 
+/** The store's turns are in the compact shape. */
+export const isCompact = (db: TkDb): boolean => (db.raw.prepare("SELECT type FROM sqlite_master WHERE name = 'tk_events'").get() as { type: string }).type === 'view'
+
 /** What a worker is given to keep its store in the running suite's shape. */
 export const workerDeps = (): TkWorkerDeps => (shape === 'old' ? { compact: false } : {})
 

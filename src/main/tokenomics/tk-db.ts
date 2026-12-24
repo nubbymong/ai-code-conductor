@@ -78,10 +78,11 @@ const heatmapUpsert = (name: string) => `INSERT INTO ${name}(bucket,model,priceM
 const DAILY = 'tk_daily2'
 const HEAT = 'tk_heatmap2'
 /** The rollups of schema v1, exactly as a build from before MP9 creates and
- *  writes them, and still written beside the v2 ones: such a build opening
- *  this database after a downgrade prepares its own statements against its
- *  own tables and keeps working, with totals that include what this build
- *  stored. */
+ *  writes them, and written beside the v2 ones while the turns are in the old
+ *  shape: such a build opening this database after a downgrade prepares its own
+ *  statements against its own tables and keeps working, with totals that
+ *  include what this build stored. No older build opens a compact store
+ *  (tk-compact.ts), so these are not written on one; they stay as they are. */
 const V1_DAILY_DDL = `CREATE TABLE IF NOT EXISTS tk_daily (
   day            TEXT NOT NULL,
   model          TEXT NOT NULL,
@@ -336,9 +337,9 @@ export interface TkFileCursor {
    *  before it reads on from `lastOffset`: a file deleted and made again at
    *  the same path, as long as what was read of the old one or longer, is
    *  told by it and read from its first byte. A cursor from before the mark
-   *  was kept has none and is read on as it always was. An older build
-   *  opening this database names its own columns, so it never sees the mark
-   *  and leaves it as it was. */
+   *  was kept has none and is read on as it always was. An older build that
+   *  opens this database (one not yet made smaller) names its own columns, so
+   *  it never sees the mark and leaves it as it was. */
   readMark?: string
 }
 
@@ -494,8 +495,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   //  - the rollups by account are NEW tables (MP9 round 1, Q-1): tk_daily2,
   //    keyed by account too, and tk_heatmap2, by provider and account too.
   //    The v1 tk_daily and tk_heatmap stay exactly as they were and are
-  //    still written, so a build from before MP9 opening this file after a
-  //    downgrade keeps working on its own tables. The new tables start as
+  //    still written while the turns are in the old shape, so a build from
+  //    before MP9 opening this file after a downgrade keeps working on its
+  //    own tables. The new tables start as
   //    copies of the v1 ones ('' for what was not recorded; the hourly
   //    rollup never recorded its provider) and are rebuilt from the stored
   //    events later, worker-side and in steps (beginRollupRebuild), once
@@ -569,8 +571,9 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   }
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sessions_account ON tk_sessions(provider, accountKey)')
 
-  // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 stores
-  // events and writes only its own (v1) rollups. `rollupRowid` says how far
+  // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 (which can
+  // open only a store not yet made smaller) stores events and writes only its
+  // own (v1) rollups. `rollupRowid` says how far
   // the v2 rollups have seen; rows past it were stored by such a build. Its
   // Claude rows of attributed sessions take their account (MP10), and the
   // v2 rollups are rebuilt from the events. Its Codex rows stay not recorded.
@@ -757,9 +760,12 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       upSessionModel.run(e)
       upDaily.run({ ...e, day, configId, accountKey })
       upHeat.run({ ...e, bucket, configId, accountKey })
-      // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9.
-      upDailyV1.run({ ...e, day, configId })
-      upHeatV1.run({ ...e, bucket, configId })
+      // MP9 round 1 (Q-1): the v1 rollups too, for a build from before MP9;
+      // none opens a compact store.
+      if (!compact) {
+        upDailyV1.run({ ...e, day, configId })
+        upHeatV1.run({ ...e, bucket, configId })
+      }
     }
     // Once per transaction (MP9 round 1, Q-3).
     if (restamped) { dirtyEpoch++; setMetaStmt.run('rollupsDirty', '1') }

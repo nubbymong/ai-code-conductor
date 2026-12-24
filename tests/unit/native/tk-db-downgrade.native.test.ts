@@ -2,7 +2,9 @@
  * Usage track MP9 round 1 (Q-1, Q-5): a database this build wrote still opens
  * and works in the build released before MP9 (a downgrade), because the v2
  * rollups live in their own tables and the v1 ones are kept and written as
- * that build knows them. The released module is the frozen fixture
+ * that build knows them. That holds until the store has been made smaller
+ * (TKST43, tk-compact.ts): no older build opens a compact one, which
+ * tk-db-compact.native.test.ts holds. The released module is the frozen fixture
  * tests/fixtures/tokenomics/tk-db-v1.ts, its code verbatim. Going back up,
  * what the released build stored is caught by the watermark and rebuilt in.
  * A database an earlier build of this work upgraded in place converts, and

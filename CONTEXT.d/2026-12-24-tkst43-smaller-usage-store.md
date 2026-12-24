@@ -30,6 +30,9 @@ What changed (src/main/tokenomics/tk-compact.ts):
 - Nothing is lost: no age limit, no roll-up.
 - A build from before this cannot open a changed store: its CREATE INDEX on
   the view is refused, it writes nothing, and its usage page shows the database
-  error. Stores not yet changed still open in it.
+  error. Someone who goes back to beta 42 sees no usage history until they are
+  on beta 43 or later again, and nothing is lost. Stores not yet changed still
+  open in it. A changed store no longer writes the two totals kept for builds
+  from before the account split.
 
-Left alone: the transcript store (already done), and the rollup tables.
+Left alone: the transcript store (already done), and the rollup tables' shape.
