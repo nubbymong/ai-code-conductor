@@ -33,7 +33,7 @@ import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, A
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
-import { HelperPty, LOST_EXIT_CODE, setHeldTerminalLostNotice, setNotHeldNotice } from '../../../src/main/session-helper/helper-pty'
+import { HelperPty, LOST_EXIT_CODE, setHeldTerminalLostNotice, setNotHeldNotice, takeNotHeldNote } from '../../../src/main/session-helper/helper-pty'
 import { heldAgentSessionId, heldIdKind, heldSessionId } from '../../../src/main/session-helper/protocol'
 import { versionFolderName } from '../../../src/main/session-helper/install'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
@@ -182,6 +182,47 @@ async function started(m: SessionHelperManager, atStartup = true): Promise<Sessi
   await until(() => m.serviceState().state === 'ready', 'the helper to be ready')
   return m
 }
+
+describe('2.1.3-beta.44: a plain terminal asks its holder for the usual end', () => {
+  const TAB = 'abcdef0123456789abcdef01'
+  const AGENT = 'abcdef0123456789abcdef02'
+
+  it('a plain terminal asks it in its launch; an assistant\'s session does not', async () => {
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: TAB }, SHELL, ['-NoLogo'], opts())
+    spawnAgentPty(claudeTab(AGENT), SHELL, [], agentOpts())
+    const plain = heldSessionId(TAB)
+    const agent = heldAgentSessionId(AGENT, 'claude')
+    await until(() => !!helper.holders.get(plain)?.launch && !!helper.holders.get(agent)?.launch, 'both launches')
+    expect(helper.holders.get(plain)!.launch).toMatchObject({ t: 'term.launch', usualEnd: true })
+    expect(helper.holders.get(agent)!.launch).not.toHaveProperty('usualEnd')
+  })
+
+  it('a holder from before it takes no plain terminal: started the usual way, one line in the log, no note in the tab', async () => {
+    const logs: string[] = []
+    const m = await started(makeManager({ log: (s) => logs.push(s) }))
+    setSessionHelper(m)
+    helper.holderUsualEnd = false
+    const notices: string[] = []
+    setNotHeldNotice((label) => notices.push(label))
+    try {
+      const p = spawnPlainPty({ plain: true, sessionId: TAB }, SHELL, ['-NoLogo'], opts())
+      await until(() => ptySpawn.mock.calls.length === 1, `the usual start (${logs.join(' | ')})`)
+      expect(ptySpawn.mock.calls[0][0]).toBe(SHELL)
+      expect(notices).toEqual([])
+      expect(takeNotHeldNote(p)).toBeUndefined()
+      const holder = helper.holders.get(heldSessionId(TAB))!
+      await until(() => holder.requests.some((r) => r.t === 'term.end'), 'the unused holder to be ended')
+      expect(holder.requests.filter((r) => r.t === 'term.launch')).toHaveLength(0)
+      expect(logs.filter((l) => l.includes('starting it the usual way'))).toEqual([
+        `[session-helper] ${holder.sid}: starting it the usual way, because its holder is from an earlier version, which cannot end a plain terminal as it ends without the helper`,
+      ])
+    } finally {
+      setNotHeldNotice(null)
+    }
+  })
+})
 
 describe('with no helper this run, a terminal is node-pty\'s own', () => {
   it('with no helper this run, spawnPlainPty is node-pty\'s spawn with the very same arguments', () => {

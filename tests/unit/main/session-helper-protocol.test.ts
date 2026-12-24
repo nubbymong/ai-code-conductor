@@ -69,6 +69,7 @@ import {
   PICTURE_TURN_MS,
   PICTURE_WRITER_MS,
   APP_CAP,
+  USUAL_END_CAP,
   CLIPBOARD_CAP,
   PASTE_CAP,
   SUDO_CAP,
@@ -1020,7 +1021,7 @@ describe('session helper protocol: the session\'s picture (capability picture, h
 
   it('every system offers one list, its own capability at index 10, before sudo', () => {
     const first = ['core', 'local', HOOKS_CAP, MCP_CAP, 'away', SCREEN_CAP, TITLE_CAP, 'status', PASTE_CAP, APP_CAP]
-    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits', 'hook-http', 'reading']
+    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits', 'hook-http', 'reading', USUAL_END_CAP]
     const own = { linux: PICTURE_CAP, windows: PICTURE_CAP, macos: PICTURE_CAP }
     for (const system of ['linux', 'windows', 'macos'] as const) {
       expect(P.offered[system], system).toEqual([...first, own[system], ...last])
