@@ -36,6 +36,7 @@ function CrashPage({ error, onRecover }: { error: Error | null; onRecover: () =>
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      data-testid="crash-page"
       className={`fixed inset-0 ${WINDOW_CLOSE_Z} flex flex-col p-8`}
       style={{ paddingTop: WINDOW_DRAG_STRIP_CLEARANCE, background: 'var(--surface-base)', color: 'var(--text-primary)' }}
     >
