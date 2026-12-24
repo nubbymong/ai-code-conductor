@@ -423,9 +423,9 @@ describe('a pill on a mounted footer follows what it is drawn by, with no status
     await flush()
     expect(labelOf(byEmail())).toBe('Blair at home')
 
-    // The accounts list, in a way that changes nothing of who the pill is: only what its provider is called.
+    // The accounts list, in a way that changes nothing of who a pill is: only what the providers are called.
     const list = accountsSnapshot()
-    act(() => { useProviderAccountsStore.setState({ snapshot: { ...list, providers: list.providers.map((p) => (p.providerId === 'codex' ? { ...p, displayName: 'Renamed CLI' } : p)) } }) })
+    act(() => { useProviderAccountsStore.setState({ snapshot: { ...list, providers: list.providers.map((p) => ({ ...p, displayName: 'Renamed CLI' })) } }) })
     await flush()
     expect(listed().getAttribute('title')).toContain('Renamed CLI')
   })
