@@ -5,6 +5,15 @@ import { laterTopmostOpen, useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { GO_TO_SESSION_EVENT } from '../lib/goToSession'
 
+/** What the page prints of an error: a stack begins with its message, so it stands alone when it holds it; both when
+ *  it does not. */
+function crashText(error: Error | null): string {
+  const message = error?.message ?? ''
+  const stack = error?.stack
+  if (!stack) return message
+  return stack.includes(message) ? stack : `${message}\n\n${stack}`
+}
+
 /** The page a crash draws. It fills the window, with the window's own buttons and a strip to drag it by: it stands in
  *  place of the title bar, as AppLoadingScreen's does. It is on the close layer, so the layers of a close (App.tsx, in the
  *  boundary after the app's) paint above it, and their own crash page paints above the app. The native panes, which main
@@ -44,9 +53,7 @@ function CrashPage({ error, onRecover }: { error: Error | null; onRecover: () =>
       <h1 id={titleId} className="text-2xl font-bold text-[var(--status-danger)] mb-4">Something went wrong</h1>
       <p className="text-[var(--text-secondary)] mb-4">The app encountered an error. Your sessions are still running in the background.</p>
       <pre className="bg-[var(--surface-raised)] p-4 rounded text-sm text-[var(--status-danger)] overflow-auto flex-1 mb-4">
-        {error?.message}
-        {'\n\n'}
-        {error?.stack}
+        {crashText(error)}
       </pre>
       <button
         ref={recoverRef}

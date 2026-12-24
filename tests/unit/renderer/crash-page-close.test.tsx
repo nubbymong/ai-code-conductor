@@ -148,6 +148,35 @@ describe('the crash page', () => {
   })
 })
 
+describe('the crash page prints what went wrong once', () => {
+  const printed = async (error: Error): Promise<string> => {
+    function Throws(): never { throw error }
+    await render(h(ErrorBoundary, null, h(Throws)))
+    return crashPages()[0].querySelector('pre')!.textContent ?? ''
+  }
+  const times = (text: string, part: string): number => text.split(part).length - 1
+
+  it('the stack alone when it holds the message, which it begins with', async () => {
+    const error = new Error('a render failed')
+    error.stack = 'Error: a render failed\n    at Somewhere (page.js:1:1)'
+    const text = await printed(error)
+    expect(text).toBe(error.stack)
+    expect(times(text, 'a render failed')).toBe(1)
+  })
+
+  it('both when the stack does not hold the message', async () => {
+    const error = new Error('the words of the failure')
+    error.stack = 'at Somewhere (page.js:1:1)'
+    expect(await printed(error)).toBe('the words of the failure\n\nat Somewhere (page.js:1:1)')
+  })
+
+  it('the message alone when there is no stack', async () => {
+    const error = new Error('no stack here')
+    error.stack = undefined
+    expect(await printed(error)).toBe('no stack here')
+  })
+})
+
 describe('the layers of a close stand beside the app, in a boundary of their own', () => {
   it('App: the four layers, in today\'s order, in a boundary after the app\'s; what covers the window in the app stays in the app\'s', () => {
     const { app, layers } = boundaries()
