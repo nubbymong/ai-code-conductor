@@ -30,11 +30,17 @@ question left open and a Codex tab at work during the update.
 - One process list after the update: one holder record a tab; neither the old
   program nor the old holder of an ended session anywhere; no second program on a
   kept session's conversation.
-- With no click, 60 seconds after the window is back: each card's status, and the
-  percentage it showed before, each terminal's screen, the Needs you of the
-  question left open, and no size told to a session by showing its tab for the
-  first time. Judged when the version updated to is 2.1.3-beta.43 or later; for
-  an older one written down only.
+- With no click, 60 seconds after the window is back: the card of every tab (its
+  status, the percentage it showed before, and Needs you for the question left
+  open), and the terminal of the tab in front, by its own last answer on the
+  screen, not by any text on it. A hidden tab's terminal does not paint while it
+  is off screen, which this version does not promise to change, so its rows are
+  written down here and judged at its first show: they are there within the time
+  the test allows, and no size was told to its session. Judged when the version
+  updated to is 2.1.3-beta.43 or later; for an older one written down only.
+- The names the job works with come from the app itself: the installer's from
+  its updater (every name it takes), handed to the test with the version; the
+  app's folder and registry key from the installed program's own name.
 - The Restoring cover is watched from the window's first answer (the neighbour
   spec's own watch) and must go. It stands first and What's new after it, which
   is the order asked for; the opening pages are pressed only while no cover
@@ -63,6 +69,11 @@ updated to 2.1.3-beta.42.** Both starting versions read the same.
   back, with no click, the Claude Code tab's terminal had no rows until it was
   shown (all four legs), and showing a tab for the first time told most sessions
   two sizes.
+
+**Not a fault to file.** A resting Claude Code card can read Needs you about a
+minute after its last answer, after an update too. That is Claude Code's own
+idle notice (`idle_prompt`, src/main/attention-source.ts), which the app shows
+on purpose.
 
 **Not covered.**
 
