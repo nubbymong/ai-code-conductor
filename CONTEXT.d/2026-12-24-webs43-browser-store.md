@@ -12,12 +12,19 @@ WEBS43, pull request 1 (2.1.3-beta.43).
 - On the first start of this version each sign-in store of an earlier version
   is saved again, once (`src/main/browser-store/`). One store at a time, after
   the sessions are back, never beside a sign-in or an open page of that account,
-  and every value and attribute as it was. A store that cannot be written again stays as it was,
-  keeps working and is tried at the next start. `browser-store.json` in the
-  app's own browser data folder records what is done. The log says counts only.
+  and every value and attribute as it was. A store that cannot be written again stays as it was
+  and is tried at the next start. `browser-store.json` in the app's own browser
+  data folder records what is done. The log says counts only.
+- A kept sign-in store opens only once this computer's key store has answered.
+  `src/main/browser-store/door.ts` is the one place that makes or uses a session
+  of one, and a test holds that. Where the key store does not answer, the page
+  stays closed, says so with a Try again button, and the sign-in is kept; the
+  log gets one line. A session's sign-in end time never asks the key store.
 - CI shows it over a real update from 2.1.3-beta.42 with made-up sign-ins, on
-  Windows and macOS (`tests/e2e/web-signin-update.spec.ts`). The macOS build
-  there is not signed, so its Keychain readings are not the signed release's.
+  Windows and macOS (`tests/e2e/web-signin-update.spec.ts`): every value is read
+  again after a restart, and Windows also runs once without a key. The macOS
+  build there is not signed, so its Keychain readings are not the signed
+  release's.
 - A Linux computer with no key store: the browser engine uses a key built into
   it, which PRIVACY.md and SECURITY.md say.
 
