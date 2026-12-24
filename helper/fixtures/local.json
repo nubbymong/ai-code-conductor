@@ -4481,7 +4481,8 @@
         "inbox",
         "health",
         "usage",
-        "limits"
+        "limits",
+        "hook-http"
       ],
       "windows": [
         "core",
@@ -4499,7 +4500,8 @@
         "inbox",
         "health",
         "usage",
-        "limits"
+        "limits",
+        "hook-http"
       ],
       "macos": [
         "core",
@@ -4517,7 +4519,8 @@
         "inbox",
         "health",
         "usage",
-        "limits"
+        "limits",
+        "hook-http"
       ]
     },
     "offered_picture": [
