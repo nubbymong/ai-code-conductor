@@ -12,6 +12,8 @@
 import { app, session, webContents, WebContentsView } from 'electron'
 import { join } from 'node:path'
 import { signInInFlight } from '../account-web/sign-in-flight'
+import { refreshClaudeWebExpiry } from '../account-web/web-session-expiry'
+import { CLAUDE_WEB_PARTITION_PREFIX } from '../../shared/account-web-session'
 import { logError, logInfo } from '../debug-logger'
 import { keptPartition, keptSession, keyDoorOpen, openKeyStore } from './door'
 import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
@@ -38,13 +40,27 @@ async function open(store: string): Promise<StorePage> {
     close()
     throw err
   }
+  let read = false
   return {
     page: contents,
-    values: async () => ((await contents.debugger.sendCommand('Network.getAllCookies')) as { cookies: StoredValue[] }).cookies,
+    values: async () => {
+      const { cookies } = (await contents.debugger.sendCommand('Network.getAllCookies')) as { cookies: StoredValue[] }
+      read = true
+      return cookies
+    },
     write: async (value) => ((await contents.debugger.sendCommand('Network.setCookie', value)) as { success?: boolean }).success === true,
     flush: () => contents.session.cookies.flushStore(),
-    close,
+    close: () => {
+      close()
+      if (read) followSessionEnd(store)
+    },
   }
+}
+
+/** A claude.ai account's saved session end follows its store once the save has read it (web-session-expiry.ts). */
+function followSessionEnd(store: string): void {
+  const partition = `persist:${store}`
+  if (partition.startsWith(CLAUDE_WEB_PARTITION_PREFIX)) void refreshClaudeWebExpiry(partition.slice(CLAUDE_WEB_PARTITION_PREFIX.length))
 }
 
 /** A sign-in of any service, or a page other than the save's own on this store (the app's window always has the default one). */

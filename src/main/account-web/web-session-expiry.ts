@@ -8,7 +8,11 @@
  * nothing rewrote the record, so the session chip read "expired" while the
  * account worked, and "Open artifacts" in the sidebar and Settings stayed
  * disabled with it (owner report, 2026-10-11). The status handlers call this
- * before they read the record, so every status read follows the live cookie.
+ * before they read the record. A status read asks the key store nothing, so it
+ * reads the live cookie only once this run's door is open (browser-store/door.ts);
+ * until then the record stands. The record is also brought up while the door is
+ * open: when the account's page or its artifacts window closes, and when the
+ * save of the stores (browser-store/wiring.ts) has read that account's store.
  *
  * What is read is the cookie's METADATA only: its name and its expiry, mapped
  * straight to webSessionFromElectronCookies's { hasSessionCookie, expiresAt }.

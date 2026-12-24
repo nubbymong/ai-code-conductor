@@ -22,6 +22,7 @@ import { blockPartitionDownloads, diagHost } from './in-app-sign-in'
 import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { keptPartition, keyDoorOpen } from '../browser-store/door'
+import { refreshClaudeWebExpiry } from './web-session-expiry'
 import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 
 /** An Electron load error's code (`ERR_ABORTED -3`), never its message. */
@@ -150,6 +151,7 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
   win.on('closed', () => {
     forgetGrant()
     windows.delete(profileId)
+    void refreshClaudeWebExpiry(profileId)
   })
 
   windows.set(profileId, win)

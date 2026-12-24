@@ -67,6 +67,7 @@ import { clearCodexWebSession } from './codex-web-session'
 import { readAccountEmail, readServiceAccountEmail } from './account-email-read'
 import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSession, removeWebSession } from './session-store'
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
+import { refreshClaudeWebExpiry } from './web-session-expiry'
 import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession } from './codex-web-store'
 import { attachPaneView, detachPaneView } from '../pane-slot'
 import { flushPartitionCookies } from './flush-cookies'
@@ -179,6 +180,8 @@ interface PaneService {
   /** A record is only made with a valid email (Codex: fail closed). */
   emailRequired: boolean
   stored: (ownerId: string) => StoredRecord | undefined
+  /** A service whose saved session end follows the live one brings it up as a view closes. */
+  followExpiry?: (ownerId: string) => void
   /** Write the record; `false` means it was not written. */
   save: (ownerId: string, email: string | null, expiresAt: number | null, prior: StoredRecord | undefined) => boolean | void
   remove: (ownerId: string) => boolean | void
@@ -212,6 +215,7 @@ const CLAUDE_PANE: PaneService = {
   readEmail: (view) => readAccountEmail(view.webContents as never),
   emailRequired: false,
   stored: (id) => getWebSession(id),
+  followExpiry: (id) => { void refreshClaudeWebExpiry(id) },
   save: (id, email, expiresAt, prior) => saveWebSession({
     profileId: id,
     accountEmail: email,
@@ -1093,6 +1097,7 @@ export function closeAccountPane(sessionId: string, reason?: string): boolean {
   if (entry.refreshTimer) { clearTimeout(entry.refreshTimer); entry.refreshTimer = null }
   entry.unsubscribeCookies()
   entry.forgetGrant()
+  entry.svc.followExpiry?.(entry.ownerId)
   const parent = entry.attachedTo
   try {
     if (!parent.isDestroyed()) detachPaneView(parent, entry.view)
