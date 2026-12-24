@@ -321,12 +321,13 @@ describe('a pill on a mounted footer follows what it is drawn by, with no status
     vi.setSystemTime(NOW)
     composeRendererProviders()
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
-    useProviderAccountsStore.setState({ snapshot: null })
+    // Account A on the other shape, so one pill is drawn from the accounts list and one from the profiles.
+    useProviderAccountsStore.setState({ snapshot: SHAPES[1].snapshot })
     useAccountProfilesStore.setState({ profiles: [] })
     useConfigStore.setState({ configs: [], groups: [], sections: [] })
-    useSessionStore.setState({ sessions: tabs(SHAPES[0].first), activeSessionId: 's0', renamingSessionId: null })
+    useSessionStore.setState({ sessions: tabs(SHAPES[1].first), activeSessionId: 's0', renamingSessionId: null })
     mount(createElement(Hooks))
-    send(claudeReport('s0', 0))
+    send(codexReport('s0', 0))
     send(claudeReport('s4', 0))
   })
 
@@ -334,27 +335,33 @@ describe('a pill on a mounted footer follows what it is drawn by, with no status
     const footer = mount(createElement(MultiAccountStatusline))
     await flush()
     const pills = () => Array.from(footer.querySelectorAll('[data-testid="multi-account-pill"]')) as HTMLElement[]
-    const labels = () => pills().map((p) => p.querySelector('[data-testid="multi-account-pill-label"]')!.textContent)
+    const labelOf = (p: HTMLElement) => p.querySelector('[data-testid="multi-account-pill-label"]')!.textContent!
+    /** The pill of the account listed, then the one known by its email (the two are ordered by name). */
+    const listed = () => pills().find((p) => p.getAttribute('title')!.startsWith('Work'))!
+    const byEmail = () => pills().find((p) => p !== listed())!
     expect(pills()).toHaveLength(2)
     expect(pills().map((p) => p.textContent!.includes('7d'))).toEqual([true, true])
 
-    act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, footerHiddenUsageBuckets: ['7d'] } }) })
+    // One thing changed at a time, so no other change can draw a pill for it.
+    const hidden = ['claude:7d', 'codex:7d']
+    act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, footerHiddenUsageBuckets: hidden } }) })
     await flush()
     expect(pills().map((p) => p.textContent!.includes('7d'))).toEqual([false, false])
 
-    act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, footerAccountDisplay: 'dots' } }) })
+    act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, footerHiddenUsageBuckets: hidden, footerAccountDisplay: 'dots' } }) })
     await flush()
     expect(pills().map((p) => p.getAttribute('data-minimal'))).toEqual(['true', 'true'])
-    expect(labels()).toEqual(['a@example.com', 'b@example.com'])
+    expect([labelOf(listed()), labelOf(byEmail())]).toEqual(['Work', 'b@example.com'])
 
-    act(() => {
-      useAccountProfilesStore.setState({ profiles: [
-        { id: 'p-a', name: 'Alex at work', accountEmail: 'a@example.com' },
-        { id: 'p-b', name: 'Blair at home', accountEmail: 'b@example.com' },
-      ] as any })
-    })
+    act(() => { useAccountProfilesStore.setState({ profiles: [{ id: 'p-b', name: 'Blair at home', accountEmail: 'b@example.com' }] as any }) })
     await flush()
-    expect(labels()).toEqual(['Alex at work', 'Blair at home'])
+    expect(labelOf(byEmail())).toBe('Blair at home')
+
+    // The accounts list, in a way that changes nothing of who the pill is: only what its provider is called.
+    const list = accountsSnapshot()
+    act(() => { useProviderAccountsStore.setState({ snapshot: { ...list, providers: list.providers.map((p) => (p.providerId === 'codex' ? { ...p, displayName: 'Renamed CLI' } : p)) } }) })
+    await flush()
+    expect(listed().getAttribute('title')).toContain('Renamed CLI')
   })
 
   it('a prop the comparison does not name is compared like the rest', () => {
