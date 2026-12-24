@@ -17,9 +17,18 @@ WEBS43, pull request 1 (2.1.3-beta.43).
   data folder records what is done. The log says counts only.
 - A kept sign-in store opens only once this computer's key store has answered.
   `src/main/browser-store/door.ts` is the one place that makes or uses a session
-  of one, and a test holds that. Where the key store does not answer, the page
-  stays closed, says so with a Try again button, and the sign-in is kept; the
-  log gets one line. A session's sign-in end time never asks the key store.
+  of one, and a test holds that. A store being removed is not opened until the
+  removal has ended. Where the key store refuses, the page stays closed for the
+  run and says to restart the app; while its question stands, the page offers
+  Try again; the sign-in is kept, and the log gets one line.
+- On Linux the kind of key store is kept for each store (the word the cookie
+  store's own provider uses). A page saved with another kind stays closed and
+  offers Start again, which empties that one store.
+- Every web sign-in started from a session opens that account's own page when it
+  stays closed, from the menu and from the header.
+- A claude.ai session's saved end is brought up when the account's page or
+  artifacts window closes and when the save has read its store; a status read
+  never asks the key store.
 - CI shows it over a real update from 2.1.3-beta.42 with made-up sign-ins, on
   Windows and macOS (`tests/e2e/web-signin-update.spec.ts`): every value is read
   again after a restart, and Windows also runs once without a key. The macOS
