@@ -78,10 +78,11 @@ describe('one process list after the update', () => {
 
 describe('what the window shows with no click, and what a first showing tells a session', () => {
   const card = (o: Partial<{ percent: string | null; pill: string | null; needGlow: boolean }> = {}) => ({ percent: '12%', pill: 'Idle', needGlow: false, ...o })
-  const tab = (o: Partial<J.NoClickTab> = {}): J.NoClickTab => ({ label: 'Codex rest', before: card(), after: card(), drawn: true, questionOpen: false, ...o })
+  const tab = (o: Partial<J.NoClickTab> = {}): J.NoClickTab => ({ label: 'Codex rest', before: card(), after: card(), inFront: true, rows: 30, lastShown: true, questionOpen: false, ...o })
   const judge = (t: J.NoClickTab, promised = true) => J.noClickFaults([t], promised)
+  const hidden = (o: Partial<J.NoClickTab> = {}): J.NoClickTab => tab({ label: 'Claude rest', inFront: false, rows: 0, lastShown: false, ...o })
 
-  it('passes a card with its status and percentage, a drawn terminal, and a question that shows Needs you', () => {
+  it('passes a card with its status and percentage, the front terminal with its last answer, and a question that shows Needs you', () => {
     expect(judge(tab())).toEqual([])
     expect(judge(tab({ before: card({ percent: '' }), after: card({ percent: '' }) })), 'no percentage before, none owed').toEqual([])
     expect(judge(tab({ questionOpen: true, after: card({ needGlow: true }) }))).toEqual([])
@@ -91,12 +92,29 @@ describe('what the window shows with no click, and what a first showing tells a 
     expect(judge(tab({ after: null }))).toEqual(['update: the card of Codex rest shows no status 60 s after the window is back, with no click', 'update: the card of Codex rest showed 12% before the update and no percentage after it, with no click'])
     expect(judge(tab({ after: card({ percent: '' }) }))).toEqual(['update: the card of Codex rest showed 12% before the update and no percentage after it, with no click'])
     expect(judge(tab({ after: card({ percent: '', pill: null }), before: card({ percent: '' }) }))).toEqual(['update: the card of Codex rest shows no status 60 s after the window is back, with no click'])
-    expect(judge(tab({ drawn: false }))).toEqual(['update: the terminal of Codex rest shows no screen 60 s after the window is back, with no click'])
     expect(judge(tab({ questionOpen: true }))).toEqual(['R7: the question left open shows no Needs you 60 s after the update, with no click'])
   })
 
+  it('judges the screen of the tab in front by its own last answer, not by any text on it', () => {
+    expect(judge(tab({ rows: 30, lastShown: false }))).toEqual(['update: the terminal of Codex rest, in front, does not show its last answer 60 s after the window is back, with no click'])
+  })
+
+  it('writes a hidden tab\'s rows down and judges them at its first show, its card still judged here', () => {
+    expect(J.noClickFaults([tab(), hidden()], true), 'a terminal not on screen does not paint').toEqual([])
+    expect(J.noClickFaults([tab(), hidden({ after: null })], true)).toEqual(['update: the card of Claude rest shows no status 60 s after the window is back, with no click', 'update: the card of Claude rest showed 12% before the update and no percentage after it, with no click'])
+    expect(J.noClickFaults([hidden()], true), 'no terminal judged is not a pass').toEqual(['update: no session\'s terminal is in front 60 s after the window is back, so no screen was judged (not proven)'])
+  })
+
+  it('knows what stands last on each tab\'s screen, for a session kept and for one the update started again', () => {
+    const done = { prompt: 'say', leave: 'done' as const, answer: 'said' }
+    const work = { prompt: 'hold', leave: 'working' as const, answer: 'held' }
+    const asked = { prompt: 'approve', leave: 'asked' as const }
+    expect([J.lastOnScreen(done, false), J.lastOnScreen(work, false), J.lastOnScreen(asked, false)]).toEqual(['said', 'held', 'Would you like to run the following command?'])
+    expect([J.lastOnScreen(done, true), J.lastOnScreen(work, true), J.lastOnScreen(asked, true)]).toEqual(['said', 'hold', 'approve'])
+  })
+
   it('writes down and does not judge for a version that does not promise it', () => {
-    expect(judge(tab({ after: null, drawn: false, questionOpen: true }), false)).toEqual([])
+    expect(judge(tab({ after: null, lastShown: false, questionOpen: true }), false)).toEqual([])
     expect(J.firstShowFaults('Codex rest', 2, false)).toEqual([])
   })
 
