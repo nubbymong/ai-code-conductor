@@ -36,7 +36,10 @@ Each promise, and the test that holds it on the new way in (in
 
 - P1 events wait with no app attached, oldest first, bounded, the dropped ones
   counted: `events_wait_while_no_app_is_attached_and_the_last_256_come_in_order`
-  (the 2 MiB bound is the queue's own, one queue for both ways in).
+  (the 2 MiB bound is the queue's own, one queue for both ways in). One that
+  found no room for its body, or did not come whole, is counted too:
+  `a_body_with_no_room_in_its_time_gets_the_same_200_and_is_counted`,
+  `a_body_that_never_comes_whole_gets_the_same_200_and_is_counted`.
 - P2 nothing of one app run stays in what the CLI reads once: the port and
   token are the holder's, `the_port_and_token_outlive_the_apps_connection`.
 - P3 a tool call does not stand still:
