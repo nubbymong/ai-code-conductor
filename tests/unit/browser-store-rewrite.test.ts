@@ -265,6 +265,63 @@ describe('a store of an earlier version is saved again once', () => {
   })
 })
 
+describe('the log line says why a store was left', () => {
+  const line = (saved: number, of: number, why = '') =>
+    `[account-web] browser sign-ins: ${saved} of ${of} store(s) saved again under this computer's key, ${of - saved} left for the next start${why}`
+  async function run(deps: RewriteDeps): Promise<void> {
+    vi.useFakeTimers()
+    try {
+      const saving = rewriteStores(deps)
+      await vi.advanceTimersByTimeAsync(60_000)
+      await saving
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it.each<[string, string, (store: FakeStore) => Partial<RewriteDeps>]>([
+    ['the page could not be opened', 'an open that fails', () => ({ open: async () => { throw new Error('private-detail') } })],
+    ['the page could not be opened', 'a store the key door keeps shut', () => ({ busy: () => 'shut' })],
+    ['the engine did not answer', 'a page never opened', () => ({ open: () => new Promise<StorePage>(() => {}) })],
+    ['the engine did not answer', 'a write never answered', (s) => { s.onWrite = () => new Promise<void>(() => {}); return {} }],
+    ['a sign-in or an open page of that store', 'one before it starts', () => ({ busy: () => true })],
+    ['a sign-in or an open page of that store', 'one during it', (s) => { let open = false; s.onWrite = () => { open = true }; return { busy: () => open } }],
+    ['a clear or the app closing', 'a quit', () => ({ stopping: () => true })],
+    ['a value was not taken', 'a write refused', (s) => { s.refuse.add('one'); return {} }],
+    ['the values read back differently', 'a value changed', (s) => { s.alter = (v) => ({ ...v, value: 'other' }); return {} }],
+  ])('%s: %s', async (why, _case, setUp) => {
+    const store = new FakeStore([value({ name: 'one' })])
+    const w = world({ 'account-a': store }, setUp(store))
+    await run(w.deps)
+    expect(w.lines).toEqual([line(0, 1, ` (${why}: 1)`)])
+  })
+
+  it('a clear of the store while it is being saved', async () => {
+    const store = new FakeStore([value({ name: 'one' })])
+    const w = world({ 'account-a': store })
+    store.onWrite = () => { void yieldRewriteOf(w.sessionOf('account-a')) }
+    await run(w.deps)
+    expect(w.lines).toEqual([line(0, 1, ' (a clear or the app closing: 1)')])
+  })
+
+  it('counts each reason, the stores a quit never reached among them', async () => {
+    const stores = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((n) => [n, new FakeStore([value({ name: 'one' })])]))
+    stores.a.refuse.add('one')
+    stores.c.refuse.add('one')
+    let quitting = false
+    stores.d.onWrite = () => { quitting = true }
+    const w = world(stores, { stopping: () => quitting })
+    await run(w.deps)
+    expect(w.lines).toEqual([line(1, 5, ' (a value was not taken: 2; a clear or the app closing: 2)')])
+  })
+
+  it('and says nothing more when every store was saved', async () => {
+    const w = world({ 'account-a': new FakeStore([value()]) })
+    await run(w.deps)
+    expect(w.lines).toEqual([line(1, 1)])
+  })
+})
+
 describe('a sign-out, a delete or a closed tab clears a store while it is being saved', () => {
   it('stops the writes and waits for the one under way, so nothing comes back after the clear', async () => {
     const store = new FakeStore([value({ name: 'one' }), value({ name: 'two' })])
