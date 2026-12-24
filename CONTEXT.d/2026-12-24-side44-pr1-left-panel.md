@@ -14,7 +14,9 @@ integration tip. Only the first pull request of the lane is here.
   stays where it was, also when the press takes the chevron away. While
   something is dragged the chevrons take no pointer events, so a drop reaches
   the row under them. A card that a key rings or moves, or that gets the ring
-  when its neighbour is closed, comes into sight at once.
+  when its neighbour is closed, comes into sight at once. Each list's box is a
+  layer of its own, so the search's suggestions lie over the chevrons and take
+  their own click.
 - Where a chevron stands, a still fade (28 px) lies under it over that edge,
   from the list's own background to nothing, in dark and light. A list box with
   the focus on it has a thin frame in the app's accent colour, inside the box.
@@ -34,8 +36,9 @@ integration tip. Only the first pull request of the lane is here.
   still in them.
 - The old menu of a saved group's heading held section entries only (menu 3,
   retired in the menu inventory with the reason). The heading has a new one
-  (menu 48): Start all, Rename and Delete. A right-click on the group's name
-  renames, as before.
+  (menu 48): Start all, Rename and Delete. A right-click anywhere on the
+  heading opens it, on the group's name too, as in Running: the name no longer
+  renames on a right-click. A double click on it renames, as before.
 - A group stays in Saved until you delete it, also when it is empty. Before, a
   group was drawn only once a config was in it, and with sections gone that made
   New, Group look as if it had failed. An empty group shows its count 0, Start
@@ -72,7 +75,7 @@ Kept on purpose: the sections of the command bar (a different thing: groups of
 command buttons); the main process's name for `config-sections.json` and the
 old move from local storage; `utils/reorderLoose.ts` (its test is pinned).
 
-Product code in `src`: 632 lines in, 848 out.
+Product code in `src`: 634 lines in, 852 out.
 
 ### ADR-009 note
 
@@ -91,6 +94,8 @@ config that names a group no file has. Names are drawn as text.
   empty."
 - What is new: "The small arrow beside a group's name now points down while its
   list is open, and right when it is folded."
+- What is new: "Right-click a group's name for its menu; double-click it to
+  rename."
 - app-knowledge, tips, README and USER_GUIDE lines that this made untrue are
   changed in this branch. No new tip.
 - README pictures still show sections and a scrollbar: take them again when the
