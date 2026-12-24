@@ -32,6 +32,9 @@ const N = '00112233445566778899aabbccddeeff'
 const PROFILE = 'profile-rcan43'
 const SHARED = 'projects,memory,agents,skills,commands,plugins'
 const RUN_MS = 180_000
+/** The first version this test showed asking for the plain folder's write (CI, 2.1.357); 2.1.278, the floor, does not ask. */
+const ASKS_FROM = '2.1.357'
+const atLeast = (v: string, min: string): boolean => v.localeCompare(min, 'en', { numeric: true }) >= 0
 
 // -- the model stand-in ----------------------------------------------------
 type Block = Record<string, unknown>
@@ -148,12 +151,13 @@ let port = 0
 const owned = (dir: string): void => { fs.mkdirSync(dir, { recursive: true }); fs.chmodSync(dir, 0o700) }
 
 /** A host user's home with Claude Code's own folder, this install's device folder, and the account's folder as the app's
- *  own `account` script makes it at a sign-in. */
-function remoteHome(extra: readonly string[] = []): Home {
+ *  own `account` script makes it at a sign-in: with no second name (`-`, as every version before #862 made it), or
+ *  with the one named. */
+function remoteHome(link = '-'): Home {
   const home = path.join(root, `h${++count}`)
   for (const d of [home, path.join(home, '.claude'), path.join(home, '.aicc'), path.join(home, '.aicc', D), path.join(home, 'work')]) owned(d)
   fs.writeFileSync(path.join(home, '.aicc', D, 'owner'), `aicc-owner 1 ${D} ${I}\n`)
-  const r = spawnSync('/bin/sh', ['-c', scriptText('account'), 'aicc', N, D, I, PROFILE, 'make', '.claude', SHARED, 'CLAUDE.md', 'settings.json', 'keep', 'any', ...extra],
+  const r = spawnSync('/bin/sh', ['-c', scriptText('account'), 'aicc', N, D, I, PROFILE, 'make', '.claude', SHARED, 'CLAUDE.md', 'settings.json', 'keep', 'any', link],
     { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 30_000 })
   expect(r.stdout.split('\n').filter((l) => l.startsWith(`AICC-RESULT ${N} end`)), r.stderr).toEqual([`AICC-RESULT ${N} end ok`])
   return { home, work: path.join(home, 'work'), account: path.join(home, '.aicc', 'accounts', PROFILE) }
@@ -172,6 +176,7 @@ function hereHome(): Home {
 interface Outcome {
   saved: string
   mode: string
+  version: string
   /** `asked`: the CLI was about to show the user a permission question. `by`: what refused a call that was refused. */
   calls: Record<string, { asked: boolean; by: string | null; classified: boolean; ran: boolean; result: string }>
 }
@@ -223,7 +228,7 @@ async function claude(label: string, h: Home, configDir: string): Promise<Outcom
   console.log(`[account-folder] ${label}: requests ${run.shapes.join(' | ').split(h.home).join('~').slice(0, 2500)}`)
   if (run.notes.length > 0) console.log(`[account-folder] ${label}: notes ${run.notes.join(' | ').split(h.home).join('~').slice(0, 600)}`)
   if (out.code !== 0 || !init) console.log(`[account-folder] ${label}: stderr ${out.stderr.slice(0, 1500)}; stdout ${out.stdout.slice(0, 1500)}`)
-  return { saved: run.saved, mode: String(init?.permissionMode), calls }
+  return { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls }
 }
 
 beforeAll(async () => {
@@ -249,7 +254,9 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     expect(o.mode).toBe('auto')
     expect(o.saved.startsWith(`${h.account}/projects/`)).toBe(true)
     expect(o.calls.read).toMatchObject({ asked: false, classified: true, ran: true })
-    expect(o.calls.write).toMatchObject({ asked: true, by: 'safetyCheck', classified: false, ran: false })
+    // Between the floor and ASKS_FROM nothing is claimed: the log above says what that version did.
+    if (atLeast(o.version, ASKS_FROM)) expect(o.calls.write).toMatchObject({ asked: true, by: 'safetyCheck', classified: false, ran: false })
+    else if (o.version === '2.1.278') expect(o.calls.write).toMatchObject({ asked: false, ran: true })
   }, RUN_MS + 30_000)
 
   it('on this computer, where the path holds .claude, the classifier decides and the user is not asked', async () => {
@@ -262,9 +269,9 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     expect(o.calls.write).toMatchObject({ asked: false, classified: true, ran: true })
   }, RUN_MS + 30_000)
 
-  it('the same folder under a name with .claude in it (a link to itself) is decided as here', async () => {
-    const h = remoteHome()
-    fs.symlinkSync('.', path.join(h.account, '.claude'))
+  it('the same folder under the name the app\'s script gives it (a link to itself) is decided as here', async () => {
+    const h = remoteHome('.claude')
+    expect(fs.readlinkSync(path.join(h.account, '.claude'))).toBe('.')
     const named = path.join(h.account, '.claude')
     const o = await claude('a machine, the folder named with .claude', h, named)
     seen.named = o
@@ -278,5 +285,26 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
       expect([o.calls.read.asked, o.calls.read.classified]).toEqual([seen.here.calls.read.asked, seen.here.calls.read.classified])
       expect([o.calls.write.asked, o.calls.write.classified]).toEqual([seen.here.calls.write.asked, seen.here.calls.write.classified])
     }
+  }, RUN_MS + 30_000)
+
+  it('the CLI finds the same sign-in under either name, so no account signs in again', () => {
+    const h = remoteHome('.claude')
+    // Made-up sign-in files, as a sign-in leaves them there; `auth status` only reads them.
+    fs.writeFileSync(path.join(h.account, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: 'rc@example.invalid', organizationUuid: '00000000-0000-4000-8000-000000000000' } }), { mode: 0o600 })
+    fs.writeFileSync(path.join(h.account, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'made-up-not-a-token', refreshToken: 'made-up-not-a-token', expiresAt: 4102444800000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max' } }), { mode: 0o600 })
+    const status = (configDir: string): Block => {
+      // Every way out is a closed port: nothing made up is ever sent anywhere.
+      const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h.home, LANG: 'C.UTF-8', CLAUDE_CONFIG_DIR: configDir, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', DISABLE_AUTOUPDATER: '1', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+      const r = spawnSync(BIN, ['auth', 'status', '--json'], { cwd: h.work, env, encoding: 'utf8', timeout: 60_000 })
+      console.log(`[account-folder] auth status, config folder ${configDir.slice(h.home.length)}: exit ${r.status} ${r.stdout.replace(/\s+/g, ' ').split(h.home).join('~').slice(0, 400)}`)
+      return JSON.parse(r.stdout) as Block
+    }
+    const plain = status(h.account)
+    const named = status(path.join(h.account, '.claude'))
+    expect(plain).toMatchObject({ loggedIn: true, email: 'rc@example.invalid' })
+    expect(named).toEqual(plain)
+    // Nothing of a sign-in is written anywhere but the account's folder.
+    expect(fs.existsSync(path.join(h.home, '.claude.json'))).toBe(false)
+    expect(fs.existsSync(path.join(h.home, '.claude', '.credentials.json'))).toBe(false)
   }, RUN_MS + 30_000)
 })

@@ -433,16 +433,16 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
     expect(t).toContain('G=$HOME/$R')
     expect(t).toContain('case "$R" in */*|.|..|"") no bad-home-folder;; esac')
     expect(t).toContain('lk() { t=$G/$1; e=$Q/$1;')
-    expect(t.match(/\bln\b[^;]*/g)).toEqual(['ln -s "$t" "$e" || no cannot-link'])
+    expect(t.match(/\bln\b[^;]*/g)).toEqual(['ln -s "$t" "$e" || no cannot-link', 'ln -s . "$K" 2>/dev/null || [ "$(readlink "$K")" = . ] || no cannot-link'])
     expect((t.match(/case "\$n" in \*\/\*\|\.\|\.\.\|""\) no bad-link-name;; esac/g) ?? []).length).toBe(2)
     // A folder made outside the account's own folder is only a shared one in ~/<home config folder>.
     for (const mk of t.match(/mkdir "[^"]*"/g) ?? []) expect(['mkdir "$B"', 'mkdir "$Q"', 'mkdir "$G"', 'mkdir "$G/$n"'], mk).toContain(mk)
     // It deletes nothing recursively; it replaces a link only (rm -f), and an empty folder only (rmdir).
     expect(t).not.toMatch(/rm -rf/)
     // The values: the home config folder and each name are plain names; anything that leaves is refused before ssh starts.
-    const ok = ['profile-work', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any']
+    const ok = ['profile-work', 'make', '.claude', 'projects,memory', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude']
     expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, ...ok])).not.toThrow()
-    for (const [i, bad] of [[2, '../x'], [2, '.'], [2, 'a/b'], [3, 'projects,../etc'], [3, 'a/b'], [3, '..'], [4, '.'], [5, '../settings.json'], [0, 'Profile'], [1, 'remove'], [6, '-1'], [7, 'sometimes']] as Array<[number, string]>) {
+    for (const [i, bad] of [[2, '../x'], [2, '.'], [2, 'a/b'], [3, 'projects,../etc'], [3, 'a/b'], [3, '..'], [4, '.'], [5, '../settings.json'], [0, 'Profile'], [1, 'remove'], [6, '-1'], [7, 'sometimes'], [8, 'claude'], [8, '..'], [8, '.'], [8, './x'], [8, '']] as Array<[number, string]>) {
       const values = [...ok]
       values[i] = bad
       expect(() => scriptCommand('account', ['0'.repeat(32), MACHINE.did, INSTALL, ...values]), `${i} ${bad}`).toThrow()
@@ -452,7 +452,7 @@ describe('the account\'s folder (3.1.3): its links only ever point into ~/.claud
 
   it('a sign-in makes the folder and leaves its settings copy; a launch refreshes it with the sanitised copy, and a folder gone since answers gone', async () => {
     expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'make', 'keep')).ok).toBe(true)
-    expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep', 'any'])
+    expect(ssh.calls[0].values.slice(3)).toEqual(['profile-work', 'make', '.claude', SHARED_DIR_NAMES.join(','), 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude'])
     expect(ssh.calls[0].stdin.length).toBe(0)
     const copy = accountSettingsText(VIA, [{ from: 'home', path: '.claude/settings.json', content: JSON.stringify({ apiKeyHelper: '/bin/key', env: { ANTHROPIC_API_KEY: 'x', EDITOR: 'vim' }, theme: 'dark' }) }])
     expect(copy).not.toBeNull()
@@ -516,22 +516,22 @@ describe('a start on an added account whose settings file is the program\'s own 
 
   it('sends the new text only with what the file must still be, and reads back that it was not written', async () => {
     expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'make', 'sent anyway')).ok).toBe(true)
-    expect(ssh.calls[0].values.slice(9)).toEqual(['keep', 'any'])
+    expect(ssh.calls[0].values.slice(9, 11)).toEqual(['keep', 'any'])
     const held = 'b'.repeat(64)
     expect(await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'refresh', 'a = 1\n', held)).not.toHaveProperty('settingsChanged')
-    expect(ssh.calls[1].values.slice(9)).toEqual(['6', held])
+    expect(ssh.calls[1].values.slice(9, 11)).toEqual(['6', held])
     expect(ssh.calls[1].stdin.toString('utf8')).toBe('a = 1\n')
     // Nothing to write is nothing done to it: a program's own file is never removed for a null.
     expect((await prepareAccountFolder(ctx(), MACHINE, own, 'profile-work', 'refresh', null, held)).ok).toBe(true)
-    expect(ssh.calls[2].values.slice(9)).toEqual(['keep', 'any'])
+    expect(ssh.calls[2].values.slice(9, 11)).toEqual(['keep', 'any'])
     // A copy of the app's is written whatever it holds.
     expect((await prepareAccountFolder(ctx(), MACHINE, VIA, 'profile-work', 'refresh', '{}', held)).ok).toBe(true)
-    expect(ssh.calls[3].values.slice(9)).toEqual(['2', 'any'])
+    expect(ssh.calls[3].values.slice(9, 11)).toEqual(['2', 'any'])
   })
 })
 
 describe('what the account\'s settings file must still be when the new one is moved over it (ADR-068)', () => {
-  const values = (held: string): string[] => ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-work', 'refresh', '.claude', 'projects', 'CLAUDE.md', 'settings.json', '8', held]
+  const values = (held: string): string[] => ['0'.repeat(32), MACHINE.did, INSTALL, 'profile-work', 'refresh', '.claude', 'projects', 'CLAUDE.md', 'settings.json', '8', held, '-']
 
   it('takes a SHA-256, `-` for no file, or `any` for a copy of the app\'s, and nothing else', () => {
     for (const ok of ['any', '-', 'a'.repeat(64), '0123456789abcdef'.repeat(4)]) expect(() => scriptCommand('account', values(ok)), ok).not.toThrow()

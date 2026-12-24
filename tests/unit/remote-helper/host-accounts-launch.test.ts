@@ -53,6 +53,8 @@ const MACHINE: RemoteMachineRecord = {
   path: '/usr/local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 const SSH_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
+/** The same record as a Mac: its account folders are given to the CLI as they are (#862 names them on Linux only). */
+const MAC: RemoteMachineRecord = { ...MACHINE, os: 'Darwin', arch: 'arm64', home: '/Users/dev' }
 const PROFILES: HostProfile[] = [
   { id: 'profile-work', accountEmail: 'work@example.com', name: 'Work' },
   { id: 'profile-personal', accountEmail: 'personal@example.com', name: 'Personal' },
@@ -251,10 +253,12 @@ describe('a launch on an account (3.1.7): the config\'s account decides', () => 
     const pty = start(id, { profileId: 'profile-personal' })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['accounts', 'reads', 'field', 'account', 'hold', 'files', 'bridge'])
-    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal/.claude')
     // The refresh: no folder made, its links and its settings copy, sanitised (no apiKeyHelper).
     const refresh = ssh.calls.find((c) => c.script === 'account') as ExecCall
     expect(refresh.values.slice(3, 5)).toEqual(['profile-personal', 'refresh'])
+    // #862: the refresh, before the holder starts, gives the folder the name the CLI is started on.
+    expect(refresh.values[11]).toBe('.claude')
     expect(JSON.parse(refresh.stdin.toString())).toEqual({ theme: 'dark' })
     // Its label is read from the folder's own .claude.json.
     expect(ssh.calls.find((c) => c.script === 'field')?.values.slice(5)).toEqual(['.aicc/accounts/profile-personal/.claude.json', 'oauthAccount.emailAddress'])
@@ -262,6 +266,17 @@ describe('a launch on an account (3.1.7): the config\'s account decides', () => 
     const files = (ssh.calls.find((c) => c.script === 'files') as ExecCall).stdin.toString()
     expect(files).toContain('"theme": "dark"')
     expect(files).not.toContain('apiKeyHelper')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+
+  it('on a Mac nothing is named otherwise: the CLI is given the folder itself and no link is asked for (#862, Linux first)', async () => {
+    plugIn({ findByTarget: () => MAC, get: () => MAC, list: () => [MAC], installId: () => INSTALL } as unknown as RemoteMachines)
+    const id = 'acct-mac'
+    const pty = start(id, { profileId: 'profile-personal' })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/Users/dev/.aicc/accounts/profile-personal')
+    expect((ssh.calls.find((c) => c.script === 'account') as ExecCall).values[11]).toBe('-')
     pty.kill()
     forgetRemoteHelperTab(id)
   })
@@ -343,9 +358,9 @@ describe('a sign-in tab (3.1.4)', () => {
     start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
     await until(() => launchOf() !== null)
     expect(ssh.scripts()).toEqual(['account', 'hold', 'bridge'])
-    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any'])
+    expect((ssh.calls[0]).values.slice(3)).toEqual(['profile-personal', 'make', '.claude', 'projects,memory,agents,skills,commands,plugins', 'CLAUDE.md', 'settings.json', 'keep', 'any', '.claude'])
     expect(launchOf()?.argv?.slice(4)).toEqual(['/usr/local/bin/claude', 'auth', 'login', '--claudeai', '--email', 'personal@example.com'])
-    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal/.claude')
     // As a plain SSH tab: the away clock, not kept.
     expect(ssh.calls.find((c) => c.script === 'hold')?.values[7]).toBe('away')
     // The sign-in signs in as someone else: the read after it marks it.
@@ -1151,7 +1166,7 @@ describe('round 2 (R1): Remove and a launch name folders of an earlier build or 
     const id2 = 'acct-adopted'
     const pty = start(id2, { profileId: 'profile-personal' })
     await until(() => launchOf() !== null)
-    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal/.claude')
     pty.kill()
     forgetRemoteHelperTab(id2)
   })
