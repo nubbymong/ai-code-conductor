@@ -423,8 +423,8 @@ export interface TkDb {
    *  space given back once `hasRoom` says there is room. Stopped after any
    *  step, it goes on later; with nothing left it says finished at once. */
   compactStep(hasRoom: (needBytes: number) => boolean, maxRows?: number): TkCompactStep
-  /** TKST43: the next compactStep is the VACUUM, the one that takes long. */
-  compactVacuumNext(): boolean
+  /** TKST43: the next compactStep takes long: the switch or the VACUUM. */
+  compactSwitchOrVacuumNext(): boolean
   checkpoint(): void
   close(): void
 }
@@ -1424,7 +1424,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     beginRollupRebuild: () => { beginRebuild() },
     stepRollupRebuild: (maxRows = TK_REBUILD_PAGE) => stepRebuildTxn(Math.max(1, Math.floor(maxRows))),
     compactStep: (hasRoom, maxRows = TK_COMPACT_PAGE) => compactor.step(hasRoom, maxRows),
-    compactVacuumNext: () => compactor.vacuumNext(),
+    compactSwitchOrVacuumNext: () => compactor.switchOrVacuumNext(),
     checkpoint: () => { sqlite.pragma('wal_checkpoint(TRUNCATE)') },
     close: () => { sqlite.close() },
   }

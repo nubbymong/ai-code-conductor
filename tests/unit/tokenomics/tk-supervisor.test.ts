@@ -1190,8 +1190,9 @@ describe('usage index: watching on demand (TK1)', () => {
   })
 })
 
-// TKST43: the one long step of making the store smaller answers nothing while
-// it runs. The worker says so before it starts, and again when it is back.
+// TKST43: a long step of making the store smaller (the switch, the VACUUM)
+// answers nothing while it runs. The worker says so before it starts, and again
+// when it is back.
 describe("a worker that cannot answer for a while (TKST43)", () => {
   let sup: TokenomicsSupervisor | undefined
   beforeEach(() => vi.useFakeTimers())

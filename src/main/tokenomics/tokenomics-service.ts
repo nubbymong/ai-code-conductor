@@ -240,14 +240,14 @@ function wake(watching: boolean): TokenomicsSupervisor | null {
 }
 
 /** Stop the worker 60 s after the last hold and short wake let go (later only
- *  when it is in the middle of its one long step); none is armed while one is
- *  in hand, or when there is no worker. */
+ *  when it is in the middle of a long step); none is armed while one is in
+ *  hand, or when there is no worker. */
 function armGrace(): void {
   if (_graceTimer || !_sup || _holds > 0 || _leases > 0) return
   const timer = setTimeout(() => {
     _graceTimer = null
     if (_holds !== 0 || _leases !== 0) return
-    // TKST43: a worker in its one long step is not stopped in the middle of it
+    // TKST43: a worker in a long step is not stopped in the middle of it
     // but after it, when still nothing wants it and no new grace runs.
     const sup = _sup
     sup?.whenBack(() => { if (sup === _sup && !_graceTimer && _holds === 0 && _leases === 0) stopTokenomics() })

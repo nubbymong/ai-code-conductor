@@ -8,7 +8,7 @@
  * Services panel, and what is
  * held for a worker that is not listening yet.
  *
- * TKST43: a worker that says it cannot answer for a while (`away`, one long
+ * TKST43: a worker that says it cannot answer for a while (`away`, a long
  * step) has its queries' clocks held until it is `back`, ten minutes at most.
  */
 import { logError, logWarn, logInfo } from '../debug-logger'

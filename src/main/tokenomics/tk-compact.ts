@@ -30,14 +30,16 @@
  * it for almost every turn: they are first set aside in buckets by their first
  * byte, each only added to at its end, and the key table is then built from
  * them bucket by bucket, in key order. When nothing is left, the counts are
- * compared and the old table is replaced by the view, in one transaction. The
- * file's space is then given back by one VACUUM. That is the one step that
- * takes long, and the worker answers nothing during it: it waits until the
- * usage page has gone (tokenomics-worker.ts). It asks for room before it starts
- * and before the VACUUM, and a run that goes on with a change begun before asks
- * again at its first step; it leaves the store as it is when there is none. A
- * copy that differs is thrown away, and this version does not try that store
- * again.
+ * compared and the old table is replaced by the view, in one transaction (the
+ * switch). The file's space is then given back by one VACUUM. Those two steps
+ * take long: dropping the old table reads every page of it and its indexes, and
+ * the VACUUM writes what is kept again. The worker answers nothing during
+ * either, so each waits until the usage page has gone (tokenomics-worker.ts);
+ * turns that arrive while the switch waits are copied first, in the steps as
+ * before. It asks for room before it starts and before the VACUUM, and a run
+ * that goes on with a change begun before asks again at its first step; it
+ * leaves the store as it is when there is none. A copy that differs is thrown
+ * away, and this version does not try that store again.
  *
  * AN OLDER BUILD. Nothing reads the store's schemaVersion: an older build runs
  * its own CREATE ... IF NOT EXISTS against what is there. On a compact store
@@ -186,8 +188,8 @@ export interface TkCompactStep {
 
 export interface TkCompactor {
   step(hasRoom: (needBytes: number) => boolean, maxRows?: number): TkCompactStep
-  /** True when the next step is the VACUUM: the one that takes long. */
-  vacuumNext(): boolean
+  /** True when the next step takes long: the switch or the VACUUM. */
+  switchOrVacuumNext(): boolean
 }
 
 class CopyDiffers extends Error {}
@@ -352,8 +354,14 @@ export function tkCompactor(sqlite: Database.Database, opts: { onSwitched: () =>
     return { state: 'done', finished: true, bytesBefore: before, bytesAfter: pragma('page_count') * pageSize }
   }
 
+  /** The switch is next when every turn is copied and the key table built, and
+   *  no turn waits: none changed behind the copy, none past the last copied. */
+  const switchNext = (): boolean => meta('compactState') === 'copy' && Number(meta('compactBucket')) >= KEY_BUCKETS
+    && !prepared('SELECT 1 FROM tk_turns_changed LIMIT 1').get()
+    && !prepared('SELECT 1 FROM tk_events WHERE rowid > ? LIMIT 1').get(Number(meta('compactRowid')))
+
   return {
-    vacuumNext: () => tkIsCompact(sqlite) && meta('compactState') === 'vacuum',
+    switchOrVacuumNext: () => (tkIsCompact(sqlite) ? meta('compactState') === 'vacuum' : switchNext()),
     step: (hasRoom, maxRows = TK_COMPACT_PAGE) => {
       const state = meta('compactState')
       if (tkIsCompact(sqlite)) return state === 'vacuum' ? reclaim(hasRoom) : { state: 'done', finished: true }

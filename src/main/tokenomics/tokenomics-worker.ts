@@ -403,8 +403,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   let storedAccountStmt: { get(sessionId: string): unknown } | null = null
   /** TKST43: the store's folder; while the steps that make it smaller run, and
    *  once none does anything more in this run; and whether the page is on screen
-   *  (the one step that takes long waits until it has gone), and whether that
-   *  step is waiting for it. */
+   *  (the two steps that take long wait until it has gone), and whether one of
+   *  them is waiting for it. */
   let dbDir = ''
   let compactRunning = false
   let compactOver = false
@@ -1185,14 +1185,14 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   /** TKST43: one step of making the stored usage smaller (tk-compact.ts), with
    *  room asked for beside the store and in the temp folder. 'over' when no
-   *  further step does anything in this run. The VACUUM is the one step that
-   *  takes long, and nothing is answered during it: with `aside`, it is 'held'
+   *  further step does anything in this run. The switch and the VACUUM take
+   *  long, and nothing is answered during them: with `aside`, each is 'held'
    *  while the page is on screen, and otherwise the app is told before it
    *  starts (`away`) and when it has ended (`back`). */
   function compactStep(aside: boolean): 'more' | 'held' | 'over' {
     let away = false
     try {
-      if (aside && db!.compactVacuumNext()) {
+      if (aside && db!.compactSwitchOrVacuumNext()) {
         if (pageOnScreen) return 'held'
         post({ type: 'away' })
         away = true
@@ -1211,7 +1211,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
 
   /** TKST43: after a pass that leaves nothing to follow it: the store is made
    *  smaller a step at a time, queries answered and new turns stored between
-   *  the steps. Stopped with the page, it goes on at the next visit; the long
+   *  the steps. Stopped with the page, it goes on at the next visit; a long
    *  step waits for the page to go (`page`). */
   async function compactStore(): Promise<void> {
     if (!db || compactRunning || compactOver || deps.compact === false) return
@@ -1283,7 +1283,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     finally {
       sweeping = false
       if (sweepAfter && db) { sweepAfter = false; scheduleIncremental() }
-      // TKST43: the page went while this read ran, with the long step held.
+      // TKST43: the page went while this read ran, with a long step held.
       else if (compactHeld && !pageOnScreen) void compactStore()
     }
   }
@@ -1717,7 +1717,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       case 'watch': watchOn(); return
       case 'page':
         pageOnScreen = msg.onScreen
-        // The step held while it was on screen. A pass or a read running now
+        // A step held while it was on screen. A pass or a read running now
         // comes to it itself as it ends.
         if (!pageOnScreen && compactHeld && !sweeping) void compactStore()
         return
