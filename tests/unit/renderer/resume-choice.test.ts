@@ -8,7 +8,9 @@
  *   - a left-out Saved session is not in the file, and one main held for a tab of this computer is closed;
  *   - Don't open is the same with none chosen; the front tab falls to the first chosen; a tab opened meanwhile is kept;
  *   - every way out (Resume with all or with some, Don't open, the app closed or Close all while the window is up, a crash or a reload while it is
- *     up) ends with each saved session open, listed under Left running, or in the history, and until an answer came the file holds the whole offer.
+ *     up) ends with each saved session open, listed under Left running, still in the file, or closed, and until an answer came the file holds the
+ *     whole offer. 'closed' is none of the first three: what a closed session leaves behind (the conversation its assistant keeps, for a local one
+ *     the Transcripts page) is not checked here.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionState, SavedSession } from '../../../src/shared/types'
@@ -189,12 +191,12 @@ describe('a ticked session whose assistant is off', () => {
 })
 
 /** Where one saved session is after a way out. */
-type Where = 'open' | 'left running' | 'in the file' | 'history'
+type Where = 'open' | 'left running' | 'in the file' | 'closed'
 const whereIs = (id: string): Where => {
   if (open().includes(id)) return 'open'
   if (leftRunning().includes(id)) return 'left running'
   if (file?.sessions.some((s) => s.id === id)) return 'in the file'
-  return 'history'
+  return 'closed'
 }
 
 type WayName = 'Resume with all' | 'Resume with this one left out' | 'Don\'t open' | 'the app closed while the window is up' | 'Close all while the window is up'
@@ -228,8 +230,8 @@ const WAYS: Record<WayName, (offer: SessionState, id: string) => Promise<void>> 
 /** What each way ends with, by kind. */
 const EXPECTED: Record<WayName, Record<Kind, Where>> = {
   'Resume with all': { local: 'open', 'remote kept': 'open', 'remote not kept': 'open', 'terminal only': 'open', 'not available': 'open' },
-  'Resume with this one left out': { local: 'history', 'remote kept': 'left running', 'remote not kept': 'history', 'terminal only': 'history', 'not available': 'history' },
-  'Don\'t open': { local: 'history', 'remote kept': 'left running', 'remote not kept': 'history', 'terminal only': 'history', 'not available': 'history' },
+  'Resume with this one left out': { local: 'closed', 'remote kept': 'left running', 'remote not kept': 'closed', 'terminal only': 'closed', 'not available': 'closed' },
+  'Don\'t open': { local: 'closed', 'remote kept': 'left running', 'remote not kept': 'closed', 'terminal only': 'closed', 'not available': 'closed' },
   'the app closed while the window is up': { local: 'in the file', 'remote kept': 'in the file', 'remote not kept': 'in the file', 'terminal only': 'in the file', 'not available': 'in the file' },
   'Close all while the window is up': { local: 'in the file', 'remote kept': 'in the file', 'remote not kept': 'in the file', 'terminal only': 'in the file', 'not available': 'in the file' },
   'a crash while the window is up': { local: 'in the file', 'remote kept': 'in the file', 'remote not kept': 'in the file', 'terminal only': 'in the file', 'not available': 'in the file' },
