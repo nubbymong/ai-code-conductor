@@ -18,10 +18,11 @@ import { seedCodexAccount, fakeDirOf, createCodexConfig, openSession, activeSess
 import { fakeCodexEnv } from './helpers/fake-codex'
 import { createLocalTerminalConfig } from './helpers/config-editor'
 import { sessionLines } from './helpers/kept-sessions'
+import { APP_HELPER, moveAsideAppHelper } from './helpers/app-helper'
 import { partnerPtyIdOf } from '../../src/shared/multi-spawn-rule'
 
 const IS_WIN = process.platform === 'win32'
-const HELPER = path.resolve(__dirname, '../../out/main/helper/target/release', IS_WIN ? 'aicc-helper.exe' : 'aicc-helper')
+const HELPER = APP_HELPER
 const KEPT = `${HELPER}.kept-by-the-test`
 const LINE = 'Not held by the session helper'
 /** The note's short words (lib/tab-toast-words.ts); the sentence is on its title. */
@@ -33,10 +34,7 @@ const icacls = (...args: string[]): void => { execFileSync(path.join(process.env
 const BROKEN: Array<{ name: string; break: () => () => void }> = [
   {
     name: 'missing',
-    break: () => {
-      fs.renameSync(HELPER, KEPT)
-      return () => fs.renameSync(KEPT, HELPER)
-    },
+    break: () => moveAsideAppHelper(),
   },
   {
     name: 'damaged',

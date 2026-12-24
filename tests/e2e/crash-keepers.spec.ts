@@ -68,6 +68,7 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { clickKept, stripColour } from './helpers/launch-stall'
 import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept-sessions'
+import { moveAsideAppHelper } from './helpers/app-helper'
 import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, sameProcess, startIdentity, type HeldStart, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
@@ -148,17 +149,6 @@ type Route = 'held' | 'saved-off' | 'no-helper'
 
 /** The settings an earlier build saved off; this build neither reads nor writes them. */
 const SAVED_OFF = { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }
-
-/** Where the unpackaged app reads its session helper (install.ts bundledHelperPath). */
-const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release', IS_WIN ? 'aicc-helper.exe' : 'aicc-helper')
-
-/** The helper moved aside, so the apps started next have none; the answer puts it back. */
-function moveAsideAppHelper(): () => void {
-  expect(fs.existsSync(APP_HELPER), `the job did not put the session helper where the app reads it (${APP_HELPER})`).toBe(true)
-  const kept = `${APP_HELPER}.moved-aside`
-  fs.renameSync(APP_HELPER, kept)
-  return () => fs.renameSync(kept, APP_HELPER)
-}
 
 /** The two tabs to resume, each on its account, and the two accounts (no sign-in: the fake CLI reads none). */
 function seed(dataDir: string, route: Route): void {

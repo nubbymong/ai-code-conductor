@@ -296,6 +296,7 @@ import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { editorMachineRow, editorOf, editorSave, fillEditorFolder, fillEditorName, openEditorGroup, openNewConfigEditor, pickEditorHarness } from './helpers/config-editor'
 import { onMachine, withoutFields } from './helpers/log-line'
+import { moveAsideAppHelper } from './helpers/app-helper'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
 import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
@@ -3490,23 +3491,13 @@ const directMedian = (xs: Array<number | null>): number | null => {
   return s.length === 0 ? null : s[Math.floor(s.length / 2)]
 }
 
-/** Moves the helper the unpackaged app would copy aside (install.ts bundledHelperPath), so the app started next has
- *  none and every tab starts the usual way; the answer puts it back. */
-function moveAsideAppHelper(): () => void {
-  const file = path.resolve(__dirname, '../../out/main/helper/target/release', IS_WIN ? 'aicc-helper.exe' : 'aicc-helper')
-  if (!fs.existsSync(file)) return () => {}
-  const kept = `${file}.moved-aside`
-  fs.renameSync(file, kept)
-  return () => fs.renameSync(kept, file)
-}
-
 /**
  * One tab, held by the session helper or not, in an app of its own: launched from its saved config, then restarted
  * five times with the switch off and five times with it on. Each start's reading (directStartOf), and the checks.
  */
 async function directPhase(held: boolean): Promise<void> {
   // Not held: the app of this phase has no helper to copy, the one way a tab is not held.
-  const putBack = held ? () => {} : moveAsideAppHelper()
+  const putBack = held ? () => {} : moveAsideAppHelper({ mayBeAbsent: true })
   try {
     await directRun(held)
   } finally {
