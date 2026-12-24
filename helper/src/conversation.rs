@@ -268,8 +268,8 @@ fn modified_ms(md: &std::fs::Metadata) -> u64 {
 
 /// The file at `path`, opened, and what it is: a regular file of user `me`'s
 /// own, not a link, and the one looked at. No pipe or device is opened. The
-/// one rule for opening a file a session names (`codex_status.rs` reads with
-/// it too).
+/// one rule for opening a file a session names (the status line reads with it
+/// too).
 #[cfg(unix)]
 pub(crate) fn open_own(path: &Path, me: u32) -> Option<(File, std::fs::Metadata)> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
