@@ -48,7 +48,7 @@ describe('latestHelperCards', () => {
     const root = createRoot(document.createElement('div'))
     await act(async () => { root.render(<Cap open />) })
     await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve() })
-    expect(useLatestHelperCards.getState().last?.get('box-1')).toMatchObject({ report, reportAt: 5 })
+    expect(useLatestHelperCards.getState().last?.get('box-1')).toMatchObject({ report })
     machines = []
     // Shutting the overlay reads all three at once.
     await act(async () => { root.render(<Cap open={false} />) })

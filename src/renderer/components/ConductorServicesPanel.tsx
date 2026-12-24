@@ -408,7 +408,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         at: times.length > 0 ? Math.min(...times) : null,
         reading,
         app: data?.app ?? null,
-        report: card.report ?? figuresOf(away ? last?.report : undefined, Math.max(helpers?.capturedAt ?? 0, last?.reportAt ?? 0)),
+        report: card.report ?? figuresOf(away ? last?.report : undefined, Date.now()),
         groups: [...(card.remote ? [] : appUsageGroups(data?.app ?? null)), ...machineUsageGroups(machine, named.nameOf, named.missing, named.known)],
       },
     }

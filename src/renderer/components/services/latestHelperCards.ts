@@ -18,9 +18,8 @@ import { machineAway, type HelperCardModel, type MachineHere } from './servicesM
 export interface LastOfMachine {
   /** The last read that had a figure. */
   read?: MachineUsage
-  /** The last report its helper gave, and when the reports it came with were read. */
+  /** The last report its helper gave. */
   report?: HelperHealthMachine
-  reportAt?: number
 }
 
 export const useLatestHelperCards = create<{ cards: readonly HelperCardModel[] | null; last: ReadonlyMap<string, LastOfMachine> }>(() => ({ cards: null, last: new Map() }))
@@ -36,11 +35,9 @@ export function keepRead(key: string, read: MachineUsage): void {
   if (hasFigure(read.helper) || read.sessions.some(hasFigure)) keep(key, { read })
 }
 
-/** Each machine's report that answered, unless a later one is already kept. */
+/** Each machine's report that answered. */
 export function keepReports(snap: HelperHealthSnapshot): void {
-  for (const m of snap.machines ?? []) {
-    if (m.answered > 0 && snap.capturedAt >= (useLatestHelperCards.getState().last.get(m.id)?.reportAt ?? 0)) keep(m.id, { report: m, reportAt: snap.capturedAt })
-  }
+  for (const m of snap.machines ?? []) if (m.answered > 0) keep(m.id, { report: m })
 }
 
 function keepOnly(stays: (key: string) => boolean): void {
