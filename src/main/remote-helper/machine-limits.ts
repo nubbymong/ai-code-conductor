@@ -93,9 +93,9 @@ interface KeyState {
   failures?: number
   /** Not before then: the pause, or an ask that got no answer. */
   notBefore?: number
-  /** By the machine's clock, the latest reset a run was made for. */
+  /** The latest reset a run was made for (the usage service's time, as `resetsAt` says it). */
   resetDone?: number
-  /** The reset being waited for (the machine's clock) and when the run for it is due (this computer's clock). */
+  /** The reset being waited for (the service's time) and when the run for it is due (this computer's clock). */
   reset?: { at: number; due: number }
 }
 
@@ -180,14 +180,20 @@ function ownCopy(report: HelperLimitsReport): HelperLimitsCopy | null {
   return report.copy && report.account && report.copy.accountUuid === report.account.uuid ? report.copy : null
 }
 
-/** When a run is due for the key on what it holds, and the reset it is for; null: not on what is known now. Both of the copy's
- *  times are the machine's clock, so they are read against the answer's own `now`. */
+/** When the copy of an answer was taken, on this computer's clock: its time is the machine's clock, so it is moved by the answer's
+ *  own `now`. Never after the answer came. */
+function takenHere(held: { report: HelperLimitsReport; at: number }, copy: HelperLimitsCopy): number {
+  return Math.min(held.at, copy.at + held.at - held.report.now)
+}
+
+/** When a run is due for the key on what it holds, and the reset it is for; null: not on what is known now. A window's `resetsAt` is
+ *  the usage service's own time and is read against this computer's clock, as the rest of the app reads it (usage-age.ts); only the
+ *  copy's time is the machine's. So a machine whose clock is off moves neither. */
 function dueFor(st: KeyState, set: ReadonlySet<LimitsTab>, now: number): { at: number; reset?: number } | null {
   const held = st.answer
   if (!held || !held.report.account) return null
-  const offset = held.at - held.report.now
   const copy = ownCopy(held.report)
-  const takenAt = copy ? Math.min(held.at, copy.at + offset) : null
+  const takenAt = copy ? takenHere(held, copy) : null
   let worked: number | null = null
   for (const t of set) {
     const w = t.reading?.facts().workedAt ?? null
@@ -195,14 +201,14 @@ function dueFor(st: KeyState, set: ReadonlySet<LimitsTab>, now: number): { at: n
   }
   let due: { at: number; reset?: number } | null = null
   if (worked !== null && (takenAt === null || worked > takenAt)) due = { at: takenAt === null ? now : takenAt + LIMITS_READING_CLOCKS.staleAfterMs }
-  if (copy) {
+  if (copy && takenAt !== null) {
     let past: number | null = null
     for (const l of copy.limits) {
       const r = l.resetsAt === null ? NaN : Date.parse(l.resetsAt)
-      if (Number.isFinite(r) && r > copy.at && r > (st.resetDone ?? 0) && (past === null || r < past)) past = r
+      if (Number.isFinite(r) && r > takenAt && r > (st.resetDone ?? 0) && (past === null || r < past)) past = r
     }
     if (past !== null) {
-      if (st.reset?.at !== past) st.reset = { at: past, due: past + offset + Math.floor(draw() * LIMITS_READING_CLOCKS.resetSpreadMs) }
+      if (st.reset?.at !== past) st.reset = { at: past, due: past + Math.floor(draw() * LIMITS_READING_CLOCKS.resetSpreadMs) }
       if (!due || st.reset.due < due.at) due = { at: st.reset.due, reset: past }
     }
   }
@@ -289,12 +295,12 @@ async function runReading(key: string, st: KeyState, tab: LimitsTab & { reading:
         return
       }
     }
-    const after = await ask(tab)
-    const copy = after ? ownCopy(after) : null
-    const renewed = after !== null && copy !== null && after.now - copy.at < LIMITS_READING_CLOCKS.staleAfterMs
+    const after = (await ask(tab)) ? st.answer : undefined
+    const copy = after ? ownCopy(after.report) : null
+    const renewed = !!after && !!copy && after.report.now - copy.at < LIMITS_READING_CLOCKS.staleAfterMs
     st.failures = renewed ? 0 : (st.failures ?? 0) + 1
     // A run answered from the CLI's own young copy, taken before the reset, leaves that reset for one more look.
-    if (due.reset !== undefined && !(renewed && copy!.at <= due.reset)) st.resetDone = due.reset
+    if (due.reset !== undefined && !(renewed && takenHere(after!, copy!) <= due.reset)) st.resetDone = due.reset
   } finally {
     st.running = undefined
     look()
