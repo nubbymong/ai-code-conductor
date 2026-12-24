@@ -21,7 +21,7 @@ The script begins `exec </dev/null`, so nothing it starts reads or waits on the
 input its text came on. The programs it starts, by line of
 src/main/remote-helper/scripts.ts. These had no closed input of their own
 before: id (227, 557, 850, 851), ls (230, 237, 238), dirname (238), cat (240,
-of a file), uname (622, 636, 655, 843, 844), sw_vers (622), getent (851); wc,
+of a file), uname (622, 634, 636, 655, 843, 844), sw_vers (622), getent (851); wc,
 head, od, tr and cut read a pipe or a named file. Already closed with
 `</dev/null`: scutil (634), hostname (635), loginctl (555 to 557), codex and git (the
 review reads, from 703), claude (866) and the login shell (869).
