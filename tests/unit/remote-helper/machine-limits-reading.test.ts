@@ -65,6 +65,7 @@ function tab(m: Machine, s: Session = session(), key = 'd1|.claude.json', did = 
       minimumVersion: MINIMUM,
       paused: async () => s.paused,
       facts: () => s.facts,
+      open: () => true,
       run: async () => {
         m.runs++
         if (m.onRun === 'busy' || m.onRun === 'not-found') throw Object.assign(new Error(m.onRun), { code: m.onRun })
@@ -352,6 +353,46 @@ describe('one at a time', () => {
   })
 })
 
+/** A tab whose link dropped and has not come back: still registered, its connection closed, so its asks and runs are refused. */
+function drop(t: LimitsTab): void {
+  const refused = async (): Promise<never> => { throw Object.assign(new Error('the connection is closed'), { code: 'io' }) }
+  t.ask = refused
+  t.reading!.run = refused
+  t.reading!.open = () => false
+}
+
+describe('a tab whose connection is closed', () => {
+  it('runs none: another tab of its machine and sign-in takes its turn', async () => {
+    const m = machine({ takenAt: START - MIN })
+    const first = tab(m, session({ workedAt: START }))
+    limitsTabUp(first)
+    await after(0)
+    drop(first)
+    limitsTabUp(tab(m, session({ workedAt: START + 5 * MIN })))
+    await after(60 * MIN)
+    expect(m.runs).toBe(1)
+  })
+
+  it('its connection back: nothing runs twice', async () => {
+    const m = machine({ takenAt: START - MIN, onRun: 'hold' })
+    const first = tab(m, session({ workedAt: START }))
+    const was = limitsTabUp(first)
+    await after(0)
+    drop(first)
+    limitsTabUp(tab(m, session({ workedAt: START + 5 * MIN })))
+    await after(14 * MIN)
+    expect(m.runs).toBe(1)
+    // As signals.ts hands a new connection over: the old asker gone, a tab of the new connection up. The run is still under way.
+    was.gone()
+    limitsTabUp(tab(m, session({ workedAt: START })))
+    await after(2 * MIN)
+    expect(m.runs).toBe(1)
+    m.held.shift()!()
+    await after(3 * 60 * MIN)
+    expect(m.runs).toBe(1)
+  })
+})
+
 describe('the asker of a connection', () => {
   const reading = { minimumVersion: MINIMUM, facts: () => session().facts }
   const limits = { limits: true, readLimits: async () => ({ reply: {}, size: 2 }) }
@@ -365,5 +406,14 @@ describe('the asker of a connection', () => {
     expect(ran).toBe(1)
     expect(limitsTabOf({ conn: { ...limits, reading: false, readingRun: offering.readingRun }, did: 'd1', file: '.claude.json', take: () => {}, reading })!.reading).toBeUndefined()
     expect(limitsTabOf({ conn: offering, did: 'd1', file: '.claude.json', take: () => {} })!.reading).toBeUndefined()
+  })
+
+  it('the reading says whether its connection is open, as the connection says it', () => {
+    let closed = false
+    const conn = { ...limits, reading: true, readingRun: async () => ({ code: 0 }), get isClosed() { return closed } }
+    const t = limitsTabOf({ conn, did: 'd1', file: '.claude.json', take: () => {}, reading })!
+    expect(t.reading!.open()).toBe(true)
+    closed = true
+    expect(t.reading!.open()).toBe(false)
   })
 })
