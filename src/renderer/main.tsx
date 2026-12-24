@@ -1,6 +1,7 @@
-// FIRST: set window.EXCALIDRAW_ASSET_PATH before @excalidraw/excalidraw (pulled
-// in by App's static import graph) evaluates and bakes its font URLs. Must stay
-// above `import App`. See the module for why it can't live in this file's body.
+// FIRST: set window.EXCALIDRAW_ASSET_PATH before @excalidraw/excalidraw can
+// evaluate and bake its font URLs. The library loads with the canvas pane, when a
+// canvas is first opened (components/latePanes.tsx); set here, the path is there
+// whatever loads it. See the module for why it can't live in this file's body.
 import './excalidraw-asset-path'
 // WP1: the renderer composition root registers the concrete provider
 // descriptors at module load. Must stay above `import App` (same reason as

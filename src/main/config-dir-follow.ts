@@ -62,8 +62,9 @@ function isPlainFolder(dir: string): boolean {
   }
 }
 
-/** The settings files in a CONFIG folder: its top-level *.json files, as the
- *  daily backup takes them, less the copies kept aside as corrupt. */
+/** The settings files in a CONFIG folder: its top-level *.json files, less the
+ *  copies kept aside as corrupt. The folder move takes every one, where the
+ *  daily backup takes only the files the app knows by name. */
 function settingsFileNames(dir: string): string[] {
   return readdirSync(dir).filter((name) => name.endsWith('.json') && !name.includes('.corrupt-'))
 }
@@ -73,9 +74,9 @@ function settingsFileNames(dir: string): string[] {
  * so it was a folder in use, which its owner moved away from on purpose: one of
  * its daily backups holds app-meta.json. The backups folder alone does not say
  * so. A first run that was closed at the setup screen and started again backs
- * up, at that second start, what the first one's start-up wrote (the price
- * lists, the model data, the Conductor secret), and an earlier build then wrote
- * that run's whole session beside it once the folder was chosen. app-meta.json
+ * up, at that second start, what the first one's start-up wrote (the Conductor
+ * secret among it), and an earlier build then wrote that run's whole session
+ * beside it once the folder was chosen. app-meta.json
  * is written only after setup has finished, so only a later start's backup can
  * hold it.
  *
