@@ -140,17 +140,21 @@ import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
 import { shutdownFileThreads, fileThreadsHeldAtQuit } from './file-thread'
 import { flushConfigSavesAtQuit } from './config-saves'
-import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, setHourlyExtras, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { startFreezeWatchdog, stopFreezeWatchdog, quitGuard, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, readPcLoad, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
 import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep, noteDisplayChange, noteDisplayAfterInput } from './freeze-record'
 import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } from './freeze-week'
-import { createProcessKeeper, createWindowTimeKeeper, windowStateOf, workerNamesByPid } from './hourly-processes'
+import { minuteCounts, startLogMinute, workerNamesByPid } from './log-minute'
+import { noteDisplayEvent, noteWindowState, watchDisplays, watchHookMarks, watchLock, watchSignIns, windowStateOf } from './log-marks'
+import { workAtWork } from './background-context'
+import { runningIds } from './sessions/session-directory'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
 import { startSessionSignals, onHookEvent, transcriptPath } from './session-signals'
+import { hooksHeard } from './session-signals/hooks'
 import { ServiceSupervisor } from './services/service-supervisor'
 import { forkHooksChild } from './services/fork-hooks-child'
 import { start as startLoopStallMonitor, stop as stopLoopStallMonitor } from './services/loop-stall-monitor'
@@ -449,11 +453,9 @@ function registerMainWindowIpc(): void {
   registerCliHandlers()
 }
 
-/** How long the window was hidden, unfocused and in front, for the hour's line
- *  of freeze-counts.jsonl (2.1.3-beta.40, hourly-processes.ts). */
-const windowTime = createWindowTimeKeeper()
-function trackWindowTime(win: BrowserWindow): void {
-  const note = (): void => { try { windowTime.set(windowStateOf(win)) } catch { /* a state is a label only */ } }
+/** The window in front, behind or out of sight, for the minute line and its marks (log-marks.ts). */
+function trackWindowState(win: BrowserWindow): void {
+  const note = (): void => { try { noteWindowState(windowStateOf(win)) } catch { /* a state is a label only */ } }
   for (const ev of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur'] as const) win.on(ev as 'show', note)
   note()
 }
@@ -497,7 +499,7 @@ function createWindow(): void {
   // 2.1.3-beta.34 (freeze tracking): the window's own freezes (Electron's
   // unresponsive / responsive), for the freeze record (window-watch.ts).
   watchWindowResponsiveness(mainWindow)
-  trackWindowTime(mainWindow)
+  trackWindowState(mainWindow)
   // #848: the window remembers its own screen, comes back to it once after the screens were off or unplugged, and says
   // when its size has settled.
   windowHome = createWindowHome({
@@ -509,6 +511,7 @@ function createWindow(): void {
     willResizeIsUsers: process.platform !== 'darwin',
     record: { changeStarted: () => noteDisplayChange('started'), changeSettled: () => noteDisplayChange('settled'), displayAfterInput: noteDisplayAfterInput },
     log: logInfo,
+    onDisplayEvent: noteDisplayEvent,
   })
   // 2.1.3-beta.42 (REACH41 PR 5): the window coming to the front is main's own event, and it looks at the left-running cards when the
   // rule says so (cards-note.ts); the window sends nothing for it.
@@ -745,6 +748,9 @@ if (!gotTheLock) {
         legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
       })
       getAccountsService()?.subscribe(logNamesChanged)
+      // #849: a sign-in and a sign-out are marks of the app log's minute line.
+      const signIns = getAccountsService()
+      if (signIns) watchSignIns(signIns)
       // A resources directory chosen after start (first-run setup) moves the
       // registry with it before anything reads or reconciles it.
       onResourcesDirectoryChanged((dir) => { void followResourcesDirectory(dir) })
@@ -1502,6 +1508,23 @@ if (!gotTheLock) {
     // wrong; the gateway hands the transcript path over before the event.
     onHookEvent((e) => { try { noteCodexHookEvent(e) } catch { /* a claim never breaks the feed */ } })
     startJankDetector()
+    // 2.1.3-beta.43 (#849): one reading a minute of the app's own processes, on every build (log-minute.ts). Once
+    // an hour its figures go to the week's reading (a process over 5 % of a core for six hours raises).
+    try {
+      startLogMinute({
+        metrics: () => app.getAppMetrics(),
+        ownPrivateKb: async () => (await process.getProcessMemoryInfo()).private,
+        heapBytes: () => process.memoryUsage().heapUsed,
+        workers: () => workerNamesByPid(serviceRegistry.snapshot().services),
+        counts: () => minuteCounts(runningIds(), hooksHeard, workAtWork),
+        hour: noteHourlyProcs,
+        startedAt: Date.now() - Math.round(process.uptime() * 1000),
+      })
+      // What happened between two readings, each counted where it is known (log-marks.ts).
+      watchHookMarks(onHookEvent)
+      watchDisplays(() => screen.getAllDisplays())
+      watchLock(powerMonitor)
+    } catch (err) { logWarn('[minute] the reading did not start:', err) }
     // 2.1.3-beta.34 (freeze tracking), 2.1.3-beta.37 (crash recovery phase 1):
     // every build, never in a test (CCC_E2E_WATCHDOG=1 runs it in an e2e
     // run): a worker writes the hang record while main is held, probes the
@@ -1509,9 +1532,9 @@ if (!gotTheLock) {
     // and hands back the last run's (the next start's notice); on a beta it
     // also captures the main thread's stack once the loop has been held 2 s.
     //
-    // The build that is running, read once: the watchdog writes it as `app` of each hourly line, the freeze
-    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records and hours that
-    // name it, so the three are given this one value.
+    // The build that is running, read once: the watchdog writes it as `app` of what it records, the freeze
+    // record as `app` of each record, and the week (2.1.3-beta.42) raises only for the records that name it,
+    // so the three are given this one value.
     const runningVersion = app.getVersion()
     try {
       const heartbeatPath = (() => {
@@ -1538,19 +1561,6 @@ if (!gotTheLock) {
         // app), so at 'quit' the app ends its own process, after one line.
         onQuit: (fn) => { app.once('quit', fn) },
         quitLog,
-      })
-      // The hour's line of freeze-counts.jsonl also names each of the app's
-      // processes with its CPU and memory, and the window's minutes hidden,
-      // unfocused and in front (read once an hour, never at a stall or the quit).
-      const processKeeper = createProcessKeeper()
-      setHourlyExtras(() => {
-        // The app's own workers are named by the pids their Services rows give (one Electron lists with no name).
-        let known: Map<number, string> | undefined
-        try { known = workerNamesByPid(serviceRegistry.snapshot().services) } catch { known = undefined }
-        const procs = processKeeper.take(app.getAppMetrics(), known)
-        // The same hour, to the week's reading (a process over 5 % of a core for six hours raises).
-        try { noteHourlyProcs({ atMs: Date.now(), fromMs: procs.fromMs, rows: procs.rows }) } catch { /* never stops the line */ }
-        return { procs, window: windowTime.take() }
       })
       // The same guard for the file threads (FRZ40), whatever the watchdog does: a thread still
       // holding a job at the teardown may be held in a file call on a drive the watchdog does not
@@ -1591,7 +1601,7 @@ if (!gotTheLock) {
     // One JSON line per freeze in freezes.jsonl beside app.log; today's say
     // Slow in the title bar and go with Services' Copy, on every build.
     try {
-      // The week's causes (2.1.3-beta.40): the freezes and hourly files read once, off the main
+      // The week's causes (2.1.3-beta.40): the freeze files read once, off the main
       // thread, on every build (the Services line says the week's total); a beta also raises a cause.
       void startFreezeWeek({
         logDir: () => getLogDir(),
@@ -1613,8 +1623,6 @@ if (!gotTheLock) {
           // The week takes it too, before the push that carries it.
           try { noteFreezeForWeek(record) } catch { /* the next start reads it from the file */ }
           try { pushDiagnostics() } catch { /* the next push carries it */ }
-          // The sync-call counts so far (betas): after each recorded stall.
-          try { flushSyncCounts() } catch { /* never stops the record */ }
         },
         log: (m) => logInfo(m),
         appendLine: (file, line) => appendLine(file, line),

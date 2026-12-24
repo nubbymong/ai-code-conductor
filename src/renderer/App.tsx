@@ -7,6 +7,7 @@ import TerminalView, { killSessionPty } from './components/TerminalView'
 import PartnerTerminalPane from './components/PartnerTerminalPane'
 import { usePartnerView } from './hooks/usePartnerView'
 import { partnerPlaceFor } from './utils/partnerShell'
+import { logPageOpened } from './utils/logMarks'
 import { partnerPtyIdOf } from '../shared/multi-spawn-rule'
 import CommandBar from './components/CommandBar'
 import SessionStatusStrip from './components/SessionStatusStrip'
@@ -155,6 +156,7 @@ export default function App() {
   // shows it.
   const setView = useCallback((v: ViewType) => {
     show(v)
+    logPageOpened(v)
     // Track view usage for the tips system. The map lives in the tips store
     // beside the prune that has to know which ids are still live -- a copy here
     // would drift, and a drifted id gets its usage row deleted on next launch.

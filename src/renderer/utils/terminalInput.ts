@@ -2,6 +2,7 @@ import { TOP_BORDER_ROW_RE } from '../../shared/claude-screen'
 import { isContextMenuGesture, type PointerGestureLike } from '../lib/pointer'
 import { compareVersions, finalRelease } from '../../shared/version-order'
 import { readProgramCopy } from '../../shared/program-clipboard'
+import { markTextPaste } from './logMarks'
 import type { ProviderRightPress, ProviderScreenRow } from '../providers/core'
 
 // Detects xterm onData payloads that are terminal CONTROL REPORTS only (focus
@@ -273,6 +274,7 @@ export function sanitizePasteIntoTerminal(
   e.stopPropagation()
   const clean = sanitizeClipboardForPaste(e.clipboardData?.getData('text/plain') ?? '')
   if (clean) term.paste(clean)
+  markTextPaste(clean)
   return clean
 }
 

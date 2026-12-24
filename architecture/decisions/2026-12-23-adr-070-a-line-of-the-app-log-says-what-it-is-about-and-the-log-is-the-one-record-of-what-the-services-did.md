@@ -54,6 +54,15 @@ still holds then is an earlier run's. A write of none counts: from then on they 
 - The Watchdog's part of the snapshot stays, as the sidebar's sleep mark reads it. Freezes today, This week and
   Sentinel's findings stay as they were.
 
+### One reading a minute
+
+- `src/main/log-minute.ts` writes one `[minute]` line a minute from Electron's own process list and counts the app
+  holds. What happened between two readings reaches it as counts of a closed list of kinds (`log-marks.ts`), each
+  marked where it is known; what only the window knows comes on one one-way channel, `log:mark`.
+- The records kept beside the log for this end: `freeze-counts.jsonl` and what filled it. The week's rule for a
+  background process is fed once an hour from the reading, so it counts from the app's start.
+- A figure the system does not give is a dash, never 0 and never another figure in its place.
+
 ## Consequences
 
 - What happened survives the app closing and is read in one file, opened from Settings or from the Services menu.

@@ -12,6 +12,7 @@ import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
 import type { WebviewNavState } from '../shared/browser-url'
+import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
 import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
@@ -508,6 +509,10 @@ export interface ElectronAPI {
   accountIdentity: {
     get: (sessionId: string) => Promise<{ email: string; colourKey: string } | null>
     onUpdate: (callback: (data: { sessionId: string; email: string; colourKey: string }) => void) => () => void
+  }
+  /** #849: what only the window knows for the app log's minute line; one way, nothing answered. */
+  log: {
+    mark: (kind: WindowMarkKind, detail: number | string) => void
   }
   debug: {
     openFolder: () => Promise<string>
@@ -1520,6 +1525,9 @@ const electronAPI: ElectronAPI = {
   accountIdentity: {
     get: (sessionId) => ipcRenderer.invoke(IPC.ACCOUNT_IDENTITY_GET, { sessionId }),
     onUpdate: (callback) => onChannel<{ sessionId: string; email: string; colourKey: string }>(IPC.ACCOUNT_IDENTITY_UPDATE, callback),
+  },
+  log: {
+    mark: (kind: WindowMarkKind, detail: number | string) => ipcRenderer.send(IPC.LOG_MARK, kind, detail),
   },
   debug: {
     openFolder: () => ipcRenderer.invoke(IPC.DEBUG_OPEN_FOLDER),

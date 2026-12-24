@@ -45,6 +45,7 @@ export const LOG_WRITERS: Readonly<Record<string, readonly string[]>> = {
   'app.setup': ['setup'],
   'app.run': ['main', 'boot', 'quit', 'exit', 'splash', 'splash-readings', 'window', 'window-state'],
   'app.freeze': ['freeze', 'jank', 'perf', 'ipc', 'file-thread', 'fs', 'JSON'],
+  'app.minute': ['minute'],
 }
 
 const BY_TAG: ReadonlyMap<string, string> = new Map(

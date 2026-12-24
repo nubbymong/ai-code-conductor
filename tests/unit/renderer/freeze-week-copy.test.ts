@@ -75,7 +75,9 @@ describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
     expect(s).toContain('Not tracked when nothing could be named')
     for (const w of ['ends with one line, This week', 'New on a cause the week before did not have', '3 times or for 60 s', 'over 5 percent of a core for six hours in a row', 'say Slow in amber', 'once for each cause until the line has been on show', 'opens Advanced at the line', 'The line is on every build', 'App when the app\'s own work used most of it', 'PC busy when the PC was loaded']) expect(s).toContain(w)
     const t = section('troubleshooting')
-    for (const w of ['the programs the app started', 'by kind (never a path or a title)', 'hidden, unfocused and in front', 'also carries cpu', 'its Copy gives each cause and each of today\'s freezes with its report']) expect(t).toContain(w)
+    // From beta.43 the hourly file is gone: the minute lines of app.log hold what it held of memory and processor.
+    for (const w of ['no longer writes freeze-counts.jsonl', 'the [minute] lines of app.log', 'memory and processor use', 'also carries cpu', 'its Copy gives each cause and each of today\'s freezes with its report']) expect(t).toContain(w)
+    for (const w of ['the programs the app started', 'hidden, unfocused and in front']) expect(t).not.toContain(w)
   })
 
   it('the freeze tip names This week, New, Copy and Slow, and keeps its id', () => {
@@ -86,7 +88,7 @@ describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
   it('the user guide names This week in the Services overlay and in the freeze entry', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
     for (const w of ['ends with one line, *This week*', 'gives the week by cause', 'makes **Services** in the title bar say **Slow**', 'press it to open Advanced at that line']) expect(guide).toContain(w)
-    // A sentence the guide ends with a hyphenated line break still reads whole.
-    expect(guide).toContain('the programs the app started')
+    for (const w of ['one line that starts with `[minute]`', 'counted since the app started']) expect(guide).toContain(w)
+    expect(guide).not.toContain('freeze-counts.jsonl')
   })
 })

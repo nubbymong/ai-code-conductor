@@ -12,8 +12,9 @@
  * - services-simple.png (1600 by 1000): Simple, no chevron in sight and no read (the chevrons,
  *   the Helper word and the blocks are there, out of sight, so the view's switch eases them).
  * - services-app-usage.png (1600 by 1000): Advanced, the App head's chevron
- *   pressed: the app's own read, REAL (getAppMetrics in this built app,
- *   read twice 400 ms apart): the AICC app's total, then main, window and
+ *   pressed: the app's own read, REAL (getAppMetrics in this built app: the
+ *   minute reading's and one more, or two 400 ms apart in the app's first
+ *   minute): the AICC app's total, then main, window and
  *   GPU, with the time it was read; each card's line led by Helper. The
  *   column has no event log (#849: what the services say is the app log's).
  * - services-machine-usage.png (1600 by 1000): This computer's chevron

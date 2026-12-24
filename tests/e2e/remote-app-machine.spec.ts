@@ -1413,6 +1413,32 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
 
   test.afterAll(async () => {
     test.setTimeout(60_000)
+    // #849: what the app's reading once a minute costs on this runner. Electron's own two calls of it are timed in the
+    // running app, twenty times; then the minute lines it wrote (figures and counts only, each ending with its own ms).
+    try {
+      const cost = await live?.app.evaluate(async ({ app }) => {
+        const times = 20
+        let list = 0
+        let memory = 0
+        let processes = 0
+        for (let i = 0; i < times; i++) {
+          const t0 = performance.now()
+          processes = app.getAppMetrics().length
+          const t1 = performance.now()
+          await process.getProcessMemoryInfo()
+          list += t1 - t0
+          memory += performance.now() - t1
+        }
+        return { processes, getAppMetricsMs: +(list / times).toFixed(3), ownMemoryMs: +(memory / times).toFixed(3) }
+      })
+      note('minute-cost', cost)
+      console.log(`[minute cost] ${process.platform} ${process.arch}: ${JSON.stringify(cost)}`)
+    } catch { /* the app had gone */ }
+    try {
+      const minutes = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8').split('\n').filter((l) => l.includes('[minute] '))
+      note('minute-lines', minutes.slice(-5))
+      console.log(`[minute lines] ${process.platform} ${process.arch}, ${minutes.length} written; the last:\n${minutes.slice(-5).join('\n')}`)
+    } catch { /* a start that wrote no log */ }
     const leaked = writeReadings()
     // As every isolated app is closed (a quit raced with 5 s, then the process
     // tree killed): a tab left open keeps the app from quitting by itself.
@@ -1775,7 +1801,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
     // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
     // 2db7e0ab91292cecba6c3577): the usage reads, each one press in
-    // Advanced. The app's own (getAppMetrics, read twice): its main part
+    // Advanced. The app's own (getAppMetrics): its main part
     // holds memory, and the read says when it was made. The machine's,
     // through this branch's helper on its links: the Helper line, then one
     // line per session, E2's tab by its sidebar name and E6's partner as its

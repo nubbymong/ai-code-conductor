@@ -26,6 +26,7 @@ import {
   HELPER_HEALTH_ASK_TIMEOUT_MS, HELPER_HEALTH_CLOSED_EVERY_MS, HELPER_HEALTH_OPEN_EVERY_MS, HELPER_HEALTH_THIS_COMPUTER, HELPER_HEALTH_WATCH_MS,
   type HelperHealthSnapshot,
 } from '../../../src/shared/service-health'
+import { lineFacts } from '../../../src/main/log-facts'
 
 type Json = Record<string, unknown>
 
@@ -397,16 +398,22 @@ describe('a machine that stopped reporting', () => {
 })
 
 describe('the lines the app log gets (#849)', () => {
-  it('a first report, no report and a report back are one line each, and nothing else is written', async () => {
-    const lines: string[] = []
-    const l = link('dev-a', 'h1', 1, { answer: ok(report({ held: 1 })) })
-    const older = link('dev-b', 'h2', 2, { health: false })
-    const c = new HelperHealthCollector({
-      links: () => [l, older], now: () => now,
-      log: (line) => lines.push(`warn ${line}`), note: (line) => lines.push(`info ${line}`),
+  const lines: string[] = []
+  function told(links: FakeLink[], over: Partial<ConstructorParameters<typeof HelperHealthCollector>[0]> = {}) {
+    lines.length = 0
+    return new HelperHealthCollector({
+      links: () => links.filter((l) => !l.closed), now: () => now,
+      log: (line) => lines.push(`warn ${line}`), note: (line) => lines.push(`info ${line}`), ...over,
     })
+  }
+  const figures = '1 held, 0.4% CPU, 63 MB, up 23h 56m, errors 0, helper 0.5.0'
+  const full = { held: 1, cpu: 40, mem: 63 * 1048576, up: 23 * 3600 + 56 * 60 + 9, errors: 0, version: '0.5.0' }
+
+  it('a first report, no report and a report back are one line each, the reports with their figures', async () => {
+    const l = link('dev-a', 'h1', 1, { answer: ok(report(full)) })
+    const c = told([l])
     await c.read(true)
-    expect(lines).toEqual(['info [helper-health] dev-a: first report'])
+    expect(lines).toEqual([`info [helper-health] dev-a: first report, ${figures}`])
     lines.length = 0
     l.answer = () => Promise.reject(new Error('gone'))
     await pass(HELPER_HEALTH_OPEN_EVERY_MS)
@@ -415,12 +422,132 @@ describe('the lines the app log gets (#849)', () => {
     await c.read(true)
     expect(lines).toEqual(['warn [helper-health] dev-a: no report (gone)'])
     lines.length = 0
-    l.answer = ok(report({ held: 1 }))
+    l.answer = ok(report(full))
     await pass(HELPER_HEALTH_OPEN_EVERY_MS)
     await c.read(true)
     await pass(HELPER_HEALTH_OPEN_EVERY_MS)
     await c.read(true)
-    expect(lines).toEqual(['info [helper-health] dev-a: reporting again'])
+    expect(lines).toEqual([`info [helper-health] dev-a: reporting again, ${figures}`])
+  })
+
+  it('two machines, asked every 10 s for three minutes: one line a minute each, with the figures of all its helpers', async () => {
+    const links = [
+      link('dev-a', 'h1', 1, { answer: ok(report(full)) }),
+      link('dev-a', 'h2', 2, { answer: ok(report({ ...full, held: 1, cpu: 25, mem: null, up: 60, errors: 2 })) }),
+      link(null, 'h3', 3, { answer: ok(report({ ...full, held: 0, cpu: null, up: 125, version: 'dev' })) }),
+    ]
+    const c = told(links)
+    for (let i = 0; i <= 18; i++) {
+      await c.read(true)
+      await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    }
+    const both = [
+      '[helper-health] this-computer: 0 held, - CPU, 63 MB, up 0h 2m, errors 0',
+      '[helper-health] dev-a: 2 held, 0.7% CPU, 63 MB, up 23h 56m, errors 2, helper 0.5.0',
+    ]
+    expect(lines).toEqual([
+      ...both.map((x) => `info ${x.replace(': ', ': first report, ')}`),
+      ...[1, 2, 3].flatMap(() => both.map((x) => `info ${x}`)),
+    ])
+    // The line of this computer's helper names it as the other lines do.
+    expect(lineFacts(both[0], { tag: 'helper-health', clean: (t) => t }).fields).toContain('machine=this-computer')
+  })
+
+  it('a machine back after 12 minutes without a link: one line with what was missed, out of the helper\'s own samples', async () => {
+    const history = { cpu: Array.from({ length: 30 }, (_v, i) => (i === 28 ? null : i * 10)), mem: Array.from({ length: 30 }, (_v, i) => (60 + i) * 1048576) }
+    const first = link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) })
+    const links = [first]
+    const c = told(links)
+    await c.read(false)
+    lines.length = 0
+    first.closed = true
+    for (let i = 0; i < 11; i++) { await pass(HELPER_HEALTH_CLOSED_EVERY_MS); await c.read(false) }
+    expect(lines).toEqual([])
+    links.push(link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) }))
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    await c.read(false)
+    expect(lines).toEqual([
+      'info [helper-health] dev-a: 12 min without a link: CPU 1.8 1.9 2.0 2.1 2.2 2.3 2.4 2.5 2.6 2.7 - 2.9, memory 78 79 80 81 82 83 84 85 86 87 88 89 MB',
+      `info [helper-health] dev-a: ${figures}`,
+    ])
+  })
+
+  it('a helper that was not there before the gap had none of it: no line of what was missed', async () => {
+    const history = { cpu: Array(30).fill(10), mem: Array(30).fill(1048576) }
+    const first = link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) })
+    // Another machine's helper is there all along: it says nothing of whether this machine's was.
+    const links = [first, link('dev-b', 'h2', 2, { answer: ok(report({ ...full, history })) })]
+    const c = told(links)
+    await c.read(false)
+    // Its last tab is closed, and a tab opened hours later starts a helper of its own.
+    first.closed = true
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    await c.read(false)
+    await pass(3 * 3_600_000)
+    links.push(link('dev-a', 'h9', 9, { answer: ok(report({ ...full, history })) }))
+    lines.length = 0
+    await c.read(false)
+    expect(lines.filter((l) => l.includes('dev-a:'))).toEqual([`info [helper-health] dev-a: ${figures}`])
+  })
+
+  it('a long gap gives at most the 30 samples the helper keeps', async () => {
+    const history = { cpu: Array(30).fill(10), mem: Array(30).fill(1048576) }
+    const first = link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) })
+    const links = [first]
+    const c = told(links)
+    await c.read(false)
+    first.closed = true
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    await c.read(false)
+    await pass(3 * 3_600_000)
+    links.push(link('dev-a', 'h1', 1, { answer: ok(report({ ...full, history })) }))
+    lines.length = 0
+    await c.read(false)
+    expect(lines[0]).toBe(`info [helper-health] dev-a: 181 min without a link: CPU ${Array(30).fill('0.1').join(' ')}, memory ${Array(30).fill(1).join(' ')} MB`)
+  })
+
+  it('what it keeps to write a line by goes when the machine is no longer listed', async () => {
+    const lost = new Map<string, number>()
+    const first = link('dev-first', 'h1', 1, { answer: ok(report(full)) })
+    const links = [first]
+    const c = told(links, { givenUp: () => lost })
+    const kept = c as unknown as { lines: Map<string, unknown>; toldLost: Map<string, unknown> }
+    lost.set('dev-gone', Date.now())
+    await c.read(false)
+    expect([...kept.lines.keys()]).toContain('dev-first')
+    expect([...kept.toldLost.keys()]).toEqual(['dev-gone'])
+    // Its link goes, and as many other machines as the list holds are linked after it.
+    first.closed = true
+    lost.clear()
+    for (let i = 0; i < HELPER_HEALTH_MACHINES_MAX; i++) links.push(link(`dev-${i}`, `s${i}`, i + 2, { answer: ok(report(full)) }))
+    await pass(HELPER_HEALTH_CLOSED_EVERY_MS)
+    await c.read(false)
+    expect(kept.lines.has('dev-first')).toBe(false)
+    expect(kept.toldLost.size).toBe(0)
+  })
+
+  it('an older helper is said once for each link; a link given up once for each time', async () => {
+    const older = link('dev-b', 'h2', 2, { health: false })
+    const links = [older]
+    const lost = new Map<string, number>()
+    const c = told(links, { givenUp: () => lost })
+    await c.read(true)
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    expect(lines).toEqual(['info [helper-health] dev-b: no report (this helper does not give one)'])
+    older.closed = true
+    links.push(link('dev-b', 'h2', 2, { health: false }))
+    lines.length = 0
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    await c.read(true)
+    expect(lines).toEqual(['info [helper-health] dev-b: no report (this helper does not give one)'])
+    links.length = 0
+    lines.length = 0
+    await pass(HELPER_HEALTH_OPEN_EVERY_MS)
+    lost.set('dev-b', now)
+    await c.read(true)
+    await c.read(true)
+    expect(lines).toEqual(['info [helper-health] dev-b: link given up'])
   })
 })
 

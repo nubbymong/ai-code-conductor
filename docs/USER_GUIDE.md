@@ -533,14 +533,29 @@ naming a tab by a short id and its config, machine and account by their names,
 never by an address, and ends with the part of the app that wrote it.
 **Open logs folder**, at the top of the overlay, opens its folder.
 
+Once a minute `app.log` also gets one line that starts with `[minute]`: each of
+the app's processes (main, window, `gpu` for the graphics process, and its
+background workers) with its private memory, its working set and its processor
+use since the line before; the number of sessions, agents and workflows; whether
+the window was in front, behind or hidden; after `since:`, what happened in that
+minute (a paste with its size, a compaction, a page or the canvas opened, an
+account switch, a sign-in or sign-out, the displays changing, the computer
+locked or unlocked, the window hidden or shown); and how long the reading itself
+took. On macOS and Linux private memory is given for main only; a dash stands
+for a figure that is not given. To find why memory grew, read only the
+`[minute]` lines, see which process's first figure steps up and stays up, and
+read `since:` on the lines where it steps. Each machine's session helper gets
+one line a minute too, and after a time without a link one line with what the
+helper measured meanwhile.
+
 In **Advanced**, a card's line of figures starts with **Helper**: those are
 its session helper's own. The chevron after **App**, or after a machine's
-name, reads where the CPU and memory go, once, when you press it; nothing
-reads usage in the background. The app's read gives the **AICC app**'s total,
+name, reads where the CPU and memory go, once, when you press it; the app's
+own are also noted once a minute, in the `[minute]` line. The app's read gives the **AICC app**'s total,
 then main (the main process and its services), window and GPU. A machine's
 gives its **Helper**, then **Sessions**: their total and one line per session,
-named and coloured as in the sidebar. CPU is a share of one core over the
-0.4 s of the read; a dash is a figure that could not be read (a session on a
+named and coloured as in the sidebar. CPU is a share of one core, over up to
+the last minute for the app and 0.4 s for a machine; a dash is a figure that could not be read (a session on a
 helper older than 0.4.0 shows a line of dashes until its tab restarts, and one
 with no tab open in this window until you open its tab). Press
 the chevron again to close it; opening it again reads again. When the window
@@ -595,13 +610,11 @@ is short, the sections scroll under the overlay's head.
   tracked** says whose a freeze was. A freeze that is slow now (20 s or more, or
   three of 5 s or more within 10 minutes) makes **Services** in the title bar
   say **Slow**, never a toast; press it to open Advanced at that line. On a
-  beta, `freeze-counts.jsonl` counts each hour's file calls by file name and
-  drive, the programs the app started, each of its processes' CPU and memory by
-  kind, and the minutes the window was hidden, unfocused and in front, and the
-  week's causes also list a background process of the app over 5 percent of a
-  core for six hours in a row. A cause the version you are running has had 3
-  times or for 60 s in the week, or such a process in this version, makes
-  **Services** in the title bar say **Slow**, once for each cause until the line
+  beta, the week's causes also list a background process of the app over 5
+  percent of a core for six hours in a row, counted since the app started. A
+  cause the version you are running has had 3 times or for 60 s in the week, or
+  such a process in this version, makes **Services** in the title bar say
+  **Slow**, once for each cause until the line
   has been on show (opening **Services** in Simple does not show it); press it
   to open Advanced at that line. Freezes of an older version are counted and
   never make it say **Slow**. A stable build also shows the next start's **Not

@@ -31,6 +31,7 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logInfo } from '../debug-logger'
 import { forStart } from '../log-scope'
+import { noteStartFailed, noteStartRefused, noteTabStarted, type StartFailure } from '../log-marks'
 import type { StartAsked } from '../log-facts'
 import { loadCredential } from '../credential-store'
 import { readConfig } from '../config-manager'
@@ -807,7 +808,11 @@ function promptButtonMode(): PromptButtonMode {
  *  whether the call reached pty-manager's spawn (P3.13), and the note for a
  *  Claude Code session's saved extra CLI arguments a start left out
  *  (S34). */
-interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean }
+interface SpawnClaim {
+  ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string; withoutAppTools?: boolean; keptAtStart?: boolean
+  /** #849: why a start that throws started nothing, for its line in the log; absent: by whether pty-manager was asked. */
+  why?: StartFailure
+}
 
 /**
  * Review round 2: a local Claude Code start whose token files
@@ -1167,6 +1172,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       const partProblems = requestPartProblems(options, options?.provider ?? DEFAULT_PROVIDER_ID)
       if (partProblems.length) throw new Error(partProblems.join('; '))
     } catch (err) {
+      claim.why = 'invalid parameters'
       throw new Error(`Invalid parameters: ${err instanceof Error ? err.message : String(err)}`)
     }
     // L5.2; plan D32: a start that asks for a new conversation
@@ -1254,7 +1260,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       const service = getAccountsService()
       const refused = service ? service.remoteLaunchRefusal(remoteProvider)
         : providerCapability(remoteProvider, 'session.ssh').enabled ? null : { message: 'Accounts are not ready yet.' }
-      if (refused) throw new Error(`${tryGetProviderPackage(remoteProvider)?.displayName ?? remoteProvider} session refused: ${refused.message}`)
+      if (refused) {
+        claim.why = 'refused for a session on another machine'
+        throw new Error(`${tryGetProviderPackage(remoteProvider)?.displayName ?? remoteProvider} session refused: ${refused.message}`)
+      }
     }
 
     // A spawn that awaits work in main first -- a Codex account launch, the
@@ -1417,6 +1426,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         const bound = bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell })
         if (!bound.ok) {
           logWarn(`[pty] SSH spawn refused: ${bound.reason}`)
+          claim.why = 'its connection does not match a saved config'
           throw new Error(`SSH spawn refused: does not match a saved config (${bound.reason})`)
         }
         // bindSshToSavedConfig pins the spawn to the SAVED config's host/user/port;
@@ -1580,7 +1590,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           ...(options?.acknowledgeRealmOnly === true ? { acknowledgeRealmOnly: true } : {}),
           remote: false,
         })
-        if (!prepared.ok) throw new Error(`Codex session refused: ${prepared.message}`)
+        if (!prepared.ok) {
+          claim.why = `its account was refused (${prepared.code})`
+          throw new Error(`Codex session refused: ${prepared.message}`)
+        }
         codexLease = prepared.lease
         resolvedOptions = {
           ...resolvedOptions,
@@ -1889,16 +1902,26 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
   }
 
-  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => forStart(sessionId, startAsked(options), async () => {
+  // #849: a tab id that is not one (`named` false) is counted as no tab's start, and no line of this door writes it.
+  const startAtTheDoor = (sessionId: string, named: boolean, options?: Parameters<typeof spawnSession>[2]) => forStart(named ? sessionId : undefined, startAsked(options), async () => {
     const claim: SpawnClaim = {}
     // #848: the window starts an empty terminal here, so the copy of what it is sent starts empty, before any line of
     // this start. A spawn with no size is given pty-manager's own.
-    if (sessionIdSchema.safeParse(sessionId).success) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
+    if (named) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
+    // #849: a start that starts nothing is said once in the log, here.
+    const inLog = named ? sessionId : '(not a tab id)'
     try {
       // S34: only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)
+      if (result && typeof result === 'object' && 'refused' in result && result.refused) noteStartRefused(inLog, result.refused.code)
+      // #849: a start on another account than the tab's last one is a mark, with a line of its own. Only one that
+      // was made: a refused or superseded start leaves the tab's last one as it was.
+      if ((result as { started?: boolean } | undefined)?.started !== false) noteTabStarted(sessionId)
       return withKeptAtStart(withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true), claim.spawnCalled === true && claim.keptAtStart === true)
+    } catch (err) {
+      noteStartFailed(inLog, claim.why ?? (claim.spawnCalled ? 'the start failed' : 'a step before the start failed'), err)
+      throw err
     } finally {
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A
@@ -1914,7 +1937,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         else discardConfigLaunch(claim.ticket)
       }
     }
-  }))
+  })
+
+  ipcMain.handle('pty:spawn', (_event, sessionId: string, options?: Parameters<typeof spawnSession>[2]) => startAtTheDoor(sessionId, sessionIdSchema.safeParse(sessionId).success, options))
 
   ipcMain.on('pty:write', (_event, sessionId: string, data: string) => {
     // #853: what the app typed is never typed again once the user has pressed a key since.

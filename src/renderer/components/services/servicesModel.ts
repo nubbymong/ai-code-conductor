@@ -82,10 +82,10 @@ export function weekLengthText(ms: number): string {
   return spanText(sec)
 }
 
-/** What the week's Copy starts with: one line a row (cause, times, length, and New
- *  when it is), a tab between the cells, and nothing else. */
-export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean }>): string {
-  return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : [])].join('\t')).join('\n')
+/** What the week's Copy starts with: one line a row (cause, times, length, New when it
+ *  is, and since when for a background process), a tab between the cells, and nothing else. */
+export function weekCopyText(rows: ReadonlyArray<{ cause: string; times: number; ms: number; isNew?: boolean; sinceStart?: boolean }>): string {
+  return rows.map((r) => [r.cause, String(r.times), weekLengthText(r.ms), ...(r.isNew ? ['New'] : []), ...(r.sinceStart ? ['since the app started'] : [])].join('\t')).join('\n')
 }
 
 /** What the week's Copy carries after the rows: the report of each of today's freezes, newest

@@ -44,6 +44,7 @@ import { nativeImage, type NativeImage } from 'electron'
 import type { ProviderId } from '../../shared/types'
 import type { ClipboardPasteRule } from '../providers/types'
 import { tryGetProvider } from '../providers'
+import { mark } from '../log-marks'
 import { notPasted, noteForPlatform, PASTE_SENTENCE, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type PasteKeyPress, type PasteKeyResult } from '../../shared/clipboard-paste'
 import { pasteFromClipboard, providerOfSession, type ClipboardPasteDoorResult } from '../session-input'
 import { readClipboardImageWithRetry } from '../clipboard-image'
@@ -184,6 +185,7 @@ function validPress(press: unknown): press is PasteKeyPress {
  *  logged, and its hint line naming the image paste key as this computer's
  *  keyboard does (Option+V on a Mac; final read, F-4). */
 function logged(sessionId: string, what: string, result: PasteKeyResult): PasteKeyResult {
+  if (result.outcome === 'pasted' || result.outcome === 'sent') mark('paste')
   logInfo(`[paste] ${sessionId}: ${what}: ${result.outcome}${result.outcome === 'not-pasted' ? ` (${result.reason})` : ''}`)
   return result.outcome === 'not-pasted' ? { ...result, note: noteForPlatform(result.note, deps.platform) } : result
 }

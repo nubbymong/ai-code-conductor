@@ -27,16 +27,19 @@ const h = vi.hoisted(() => {
     root: '',
     runs: [] as StandIn[],
     nextPid: 8_000_001,
-    /** Set: the next start of a process throws. */
+    /** Set: the next start of a process throws, with this system code when one is named. */
     spawnThrows: false,
+    spawnCode: undefined as string | undefined,
     /** Set: the next start is refused with this message. */
     refusal: null as string | null,
     /** Set: a start waits for this before its process. */
     refresh: null as Promise<void> | null,
     /** Called with that wait by the start that takes it, from inside that start. */
     onWait: null as ((wait: Promise<void>) => void) | null,
+    /** Set: the accounts service a start asks. */
+    accounts: null as object | null,
     make(): StandIn {
-      if (state.spawnThrows) { state.spawnThrows = false; throw new Error('the program would not start') }
+      if (state.spawnThrows) { state.spawnThrows = false; throw Object.assign(new Error('the program would not start'), state.spawnCode ? { code: state.spawnCode } : {}) }
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
       const rec: StandIn = { exit: (code = 0) => { for (const cb of [...exitCbs]) cb({ exitCode: code }) }, onKill: null, handle: {} }
       rec.handle = {
@@ -132,10 +135,10 @@ vi.mock('../../../src/main/profile-consumers', async (importOriginal) => ({
     return h.refresh
   },
 }))
-vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
+vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => h.accounts }))
 vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/provider-launch-gate')>()),
-  providerLaunchRefusal: () => (h.refusal === null ? null : { message: h.refusal }),
+  providerLaunchRefusal: (providerId: string) => (h.refusal === null ? null : { code: 'provider-off', providerId, message: h.refusal }),
 }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
@@ -159,6 +162,7 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { hookEvent, onHookEvent } = await import('../../../src/main/session-signals/hooks')
 const { session: record } = await import('../../../src/main/sessions/session-directory')
 const { composeProviders } = await import('../../../src/main/providers/compose')
+const { DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers/ids')
 const { _resetProviderRegistryForTest, listProviderPackages } = await import('../../../src/main/providers/core')
 const toolServer = await import('../../../src/main/conductor-mcp-server')
 const { markAskLaunch, _resetAskLaunchesForTest } = await import('../../../src/main/ask-conductor/ask-sessions')
@@ -232,9 +236,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   h.spawnThrows = false
+  h.spawnCode = undefined
   h.refusal = null
   h.refresh = null
   h.onWait = null
+  h.accounts = null
   pm.killAllPty()
   for (const r of h.runs) r.exit(0)
   h.runs.length = 0
@@ -260,7 +266,7 @@ describe('a start', () => {
     const id = newTab()
     h.refusal = 'this assistant is switched off'
     expect(await spawnDoor(id, { cwd: project, configLabel: 'Shop site', profileId: PROFILE_A })).toMatchObject({ started: false })
-    // The refusal writes no line of its own. A line after it, naming the tab, is about that start.
+    // The refusal's own line is the door's (the cases below). A later line naming the tab is still about that start.
     logInfo(`[t] ${id} is still refused`)
     expect(one('is still refused')).toEqual(fieldsOf(id, '1', 'Work'))
   })
@@ -313,6 +319,107 @@ describe('a start', () => {
     await vi.waitFor(() => { expect(about('the first wait of')).toHaveLength(1) }, { interval: 1 })
     // The older wait's work is over once a newer start is asked for (log-scope.ts): the line reads by the tab.
     expect(one('the first wait of')).toEqual(fieldsOf(id, '2', 'Home'))
+  })
+})
+
+// #849: a failed start is found in the log by one search. Said once, at pty:spawn, by its kind and code alone:
+// the error's own words may hold a path or a text of the user.
+describe('a start that did not start says so at the door', () => {
+  const NOT = 'the session did not start'
+  const said = (): string[] => printed.filter((l) => l.includes(NOT))
+  /** The same lines as they went to the console's error (a throw) or warn (a refusal). */
+  const at = (level: 'warn' | 'error', id: string): string[] => spies[level === 'warn' ? 1 : 2].mock.calls.map((a) => format(...a)).filter((l) => l.includes(NOT) && l.includes(id))
+
+  it('one that throws: that it failed, and the system\'s code, never the error\'s words', async () => {
+    const id = newTab()
+    h.spawnThrows = true
+    h.spawnCode = 'ENOENT'
+    // A terminal on no account: nothing is checked first, so the start fails within pty:spawn itself.
+    await expect(spawnDoor(id, shell())).rejects.toThrow('the program would not start')
+    expect(said(), printed.join('\n')).toHaveLength(1)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: the start failed (ENOENT) |`)
+    expect(at('error', id)).toHaveLength(1)
+    expect(one(NOT)).toEqual(fieldsOf(id, '1', undefined))
+  })
+
+  it('one that is refused: the refusal\'s code', async () => {
+    const id = newTab()
+    h.refusal = 'this assistant is switched off'
+    expect(await spawnDoor(id, { cwd: project, configLabel: 'Shop site', profileId: PROFILE_A })).toMatchObject({ started: false })
+    expect(said(), printed.join('\n')).toHaveLength(1)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: refused (provider-off) |`)
+    expect(at('warn', id)).toHaveLength(1)
+    expect(said()[0]).not.toContain('switched off')
+    expect(one(NOT)).toEqual(fieldsOf(id, '1', 'Work'))
+  })
+
+  it('one with invalid parameters: said so, with no word of the request', async () => {
+    const id = newTab()
+    await expect(spawnDoor(id, { cwd: project, configLabel: 'Shop site', cols: -1 })).rejects.toThrow(/Invalid parameters/)
+    expect(said(), printed.join('\n')).toHaveLength(1)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: invalid parameters |`)
+    expect(at('error', id)).toHaveLength(1)
+    printed.length = 0
+    // A tab id that is not one is not written into the text.
+    await expect(spawnDoor('../../someone/notes', { cwd: project })).rejects.toThrow(/Invalid parameters/)
+    expect(said()).toHaveLength(1)
+    expect(said()[0]).toContain('[spawn] (not a tab id): the session did not start: invalid parameters')
+    expect(said()[0]).not.toContain('notes')
+  })
+
+  // The reasons of the closed list that the steps of a start give, each driven through the step that gives it.
+  const box = { host: 'render.example', port: 22, username: 'dev', remotePath: '~' }
+  const saidOnce = (id: string, why: string): void => {
+    expect(said(), printed.join('\n')).toHaveLength(1)
+    expect(said()[0]).toContain(`[spawn] ${id}: the session did not start: ${why} |`)
+    expect(said()[0]).not.toContain('words of the refusal')
+    expect(at('error', id)).toHaveLength(1)
+  }
+
+  it('one refused for a session on another machine: said so, with no word of the refusal', async () => {
+    const id = newTab()
+    h.accounts = { remoteLaunchRefusal: () => ({ message: 'words of the refusal' }) }
+    await expect(spawnDoor(id, { cwd: project, configLabel: 'Shop site', ssh: box })).rejects.toThrow('words of the refusal')
+    saidOnce(id, 'refused for a session on another machine')
+  })
+
+  it('one whose connection does not match a saved config: said so', async () => {
+    const id = newTab()
+    await expect(spawnDoor(id, { cwd: project, configLabel: 'Shop site', configId: 'config-made-1', ssh: box })).rejects.toThrow(/does not match a saved config/)
+    saidOnce(id, 'its connection does not match a saved config')
+  })
+
+  it('one whose account was refused: said so, with the refusal\'s code and none of its words', async () => {
+    const id = newTab()
+    h.accounts = { prepareLaunch: async () => ({ ok: false, code: 'sign-in-needed', message: 'words of the refusal' }) }
+    const other = listProviderPackages().find((p) => p.id !== DEFAULT_PROVIDER_ID)!
+    await expect(spawnDoor(id, { cwd: project, configLabel: 'Shop site', provider: other.id })).rejects.toThrow('words of the refusal')
+    saidOnce(id, 'its account was refused (sign-in-needed)')
+  })
+
+  it('one whose failure comes after its wait is said by the wait, and not a second time', async () => {
+    const id = newTab()
+    let release: () => void = () => {}
+    h.refresh = new Promise<void>((resolve) => { release = resolve })
+    await spawnDoor(id, shell(PROFILE_A))
+    h.refresh = null
+    h.spawnThrows = true
+    release()
+    await vi.waitFor(() => { expect(about('the spawn after the wait failed')).toHaveLength(1) }, { interval: 1 })
+    expect(said()).toEqual([])
+  })
+})
+
+describe('an account switch is a start that was made', () => {
+  it('a refused start on another account marks nothing, and the start made there later does', async () => {
+    const id = newTab()
+    await start(id, shell(PROFILE_A))
+    h.refusal = 'this assistant is switched off'
+    expect(await spawnDoor(id, { cwd: project, configLabel: 'Shop site', profileId: PROFILE_B })).toMatchObject({ started: false })
+    expect(about('a start on another account')).toEqual([])
+    h.refusal = null
+    await start(id, shell(PROFILE_B))
+    expect(about('a start on another account')).toHaveLength(1)
   })
 })
 

@@ -12,7 +12,8 @@
       "depthBySession",
       "toolDepthBySession",
       "mainTranscriptBySession",
-      "namesAgentsBySession"
+      "namesAgentsBySession",
+      "workBySession"
     ],
     "src/main/canvas/canvas-evidence.ts": [
       "lastCaptureAt"
@@ -282,7 +283,8 @@
           "depthBySession",
           "toolDepthBySession",
           "mainTranscriptBySession",
-          "namesAgentsBySession"
+          "namesAgentsBySession",
+          "workBySession"
         ]
       }
     },

@@ -29,6 +29,7 @@ import type {
 import { serializeReviewPayload, type SerializedAttachment } from '../shared/canvas-review-serialize'
 import { serializeSnapshot } from '../shared/canvas-snapshot-serialize'
 import { markerRefOf } from '../shared/canvas-marker-line'
+import { mark } from './log-marks'
 import { wrapUntrustedContent } from '../shared/untrusted-envelope'
 
 /** More than this and the agent should be scoping, not reading everything. */
@@ -736,6 +737,8 @@ export async function runCanvasRender(
     // document onto another session's canvas, where the user would read it as
     // their own agent's work.
     rendered = deps.renderVersion(sessionId, source)
+    // #849: a render is a mark on the app log's next minute line.
+    mark('canvas')
     // C1: a ready render auto-supersedes the previously open version — settle
     // its review notes through the composition seam. Failure is non-fatal:
     // the load-time heal settles the same notes on next access.

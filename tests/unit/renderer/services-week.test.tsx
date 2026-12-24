@@ -31,7 +31,7 @@ const WEEK: WeekRow[] = [
   { cause: 'readFileSync of settings.json, no stack', times: 2, ms: 56_000, isNew: true },
   { cause: 'start of git.exe from runGit', times: 1, ms: 37_300, isNew: true },
   { cause: 'Not tracked', times: 4, ms: 5_900 },
-  { cause: 'Utility tokenomics CPU', times: 7, ms: 7 * 3_600_000 },
+  { cause: 'Utility tokenomics CPU', times: 7, ms: 7 * 3_600_000, sinceStart: true },
 ]
 const FROZE = { at: T - 60_000, ms: 8_800, kind: 'main' as const, report: 'r2' }
 
@@ -99,13 +99,13 @@ describe('the week in one line', () => {
 })
 
 describe('the two texts the line\'s Copy joins', () => {
-  it('the rows: one line a row, a tab between the cells, New where the cause is new, and nothing else', () => {
+  it('the rows: one line a row, a tab between the cells, New where the cause is new, since when for a background process, and nothing else', () => {
     expect(weekCopyText(WEEK)).toBe([
       'readFileSync of settings.json from tick\t13\t2m 58s',
       'readFileSync of settings.json, no stack\t2\t56s\tNew',
       'start of git.exe from runGit\t1\t37s\tNew',
       'Not tracked\t4\t5.9s',
-      'Utility tokenomics CPU\t7\t7h',
+      'Utility tokenomics CPU\t7\t7h\tsince the app started',
     ].join('\n'))
     expect(weekCopyText([])).toBe('')
   })

@@ -69,6 +69,7 @@
 // row (S2.9): each store says so where it first takes the tab (hold), and the
 // row's walk calls forgetSession at every cleanup walk of a tab that holds it.
 
+import type { HookEvent } from '../shared/hook-types'
 import { hold } from './sessions/release-table'
 
 const depthBySession = new Map<string, number>()
@@ -79,6 +80,12 @@ const mainTranscriptBySession = new Map<string, string>()
 // Sessions where an agent's own tool event (not its SubagentStart) has shown an
 // `agent_id` (signal 0): their Claude Code names the events its agents fire.
 const namesAgentsBySession = new Set<string>()
+// The agents and workflows at work (#849), for the minute line alone: not the
+// depths above, which answer whose effort level is shown and go to 0 at each
+// turn's end while a background agent runs on.
+const workBySession = new Map<string, { agents: string[]; workflows: number }>()
+/** Names an agent whose events give no id. */
+let unnamed = 0
 
 /** Who fired an event, as far as it says: a hook event (HookEvent) as the
  *  gateway builds it on both transports, which lifts Claude Code's top-level
@@ -179,12 +186,77 @@ export function noteTurnEnd(sessionId: string): void {
   toolDepthBySession.delete(sessionId)
 }
 
+function workOf(sessionId: string): { agents: string[]; workflows: number } {
+  let at = workBySession.get(sessionId)
+  if (!at) {
+    workBySession.set(sessionId, at = { agents: [], workflows: 0 })
+    hold(sessionId, 'backgroundContext', forgetSession)
+  }
+  return at
+}
+
+/** Keeps the count of agents and workflows at work from a hook event, from any assistant and either machine. An
+ *  agent counts from its SubagentStart to its SubagentStop; a workflow from the end of the call that started it.
+ *  A turn's end and an agent's stop carry the list of what still runs, and the list is the truth: its workflows
+ *  are the workflows; at a turn's end with none in it, its sub-agents are the agents (by id where it gives one,
+ *  else as many as it has, the newest kept), so a stop that never came is put right; with a workflow in it, the
+ *  agents stay, as a workflow's own agents are not listed. A turn's end with no list (an older version) clears
+ *  both, as does a SessionStart, but for one from a compaction: the work goes on through it. An assistant that
+ *  sends none of these counts nothing. */
+export function noteWorkEvent(e: HookEvent): void {
+  const sessionId = e.sessionId
+  if (!sessionId) return
+  const p = (e.payload ?? {}) as { source?: unknown; agent_id?: unknown; background_tasks?: unknown }
+  const agent = e.agentId ?? (named(p.agent_id) ? (p.agent_id as string) : undefined)
+  if (e.event === 'SessionStart') { if (p.source !== 'compact') workBySession.delete(sessionId); return }
+  if (e.event === 'SubagentStart') {
+    const at = workOf(sessionId)
+    const id = agent ?? `?${++unnamed}`
+    if (!at.agents.includes(id)) at.agents.push(id)
+    return
+  }
+  if (e.event === 'PostToolUse' && e.toolName === 'Workflow') { workOf(sessionId).workflows++; return }
+  if (e.event !== 'SubagentStop' && e.event !== 'Stop') return
+  const before = workBySession.get(sessionId)
+  if (e.event === 'SubagentStop' && before) {
+    const i = agent ? before.agents.indexOf(agent) : before.agents.length - 1
+    if (i >= 0) before.agents.splice(i, 1)
+  }
+  if (!Array.isArray(p.background_tasks)) { if (e.event === 'Stop') workBySession.delete(sessionId); return }
+  const listed = p.background_tasks as Array<{ id?: unknown; type?: unknown } | null>
+  const workflows = listed.filter((t) => t?.type === 'workflow').length
+  const subagents = listed.filter((t) => t?.type === 'subagent')
+  const at = before ?? (workflows > 0 || (e.event === 'Stop' && subagents.length > 0) ? workOf(sessionId) : undefined)
+  if (!at) return
+  at.workflows = workflows
+  if (e.event !== 'Stop' || workflows > 0) return
+  const ids = subagents.map((t) => (named(t!.id) ? (t!.id as string) : null))
+  if (ids.every((id): id is string => id !== null)) at.agents = ids
+  else {
+    at.agents = at.agents.slice(-subagents.length)
+    while (at.agents.length < subagents.length) at.agents.push(`?${++unnamed}`)
+  }
+}
+
+/** The agents and workflows at work in these sessions together. */
+export function workAtWork(sessionIds: readonly string[]): { agents: number; workflows: number } {
+  let agents = 0
+  let workflows = 0
+  for (const id of sessionIds) {
+    const at = workBySession.get(id)
+    agents += at?.agents.length ?? 0
+    workflows += at?.workflows ?? 0
+  }
+  return { agents, workflows }
+}
+
 /** Session teardown: drop all state for the session (the backgroundContext row's release). */
 export function forgetSession(sessionId: string): void {
   depthBySession.delete(sessionId)
   toolDepthBySession.delete(sessionId)
   mainTranscriptBySession.delete(sessionId)
   namesAgentsBySession.delete(sessionId)
+  workBySession.delete(sessionId)
 }
 
 /** True when the event was fired by an agent (`origin` names one), when this
@@ -216,6 +288,7 @@ export function _resetBackgroundContextForTest(): void {
   toolDepthBySession.clear()
   mainTranscriptBySession.clear()
   namesAgentsBySession.clear()
+  workBySession.clear()
 }
 
 /** beta.34 S2.1.2: whether each of this module's
@@ -225,5 +298,6 @@ export function backgroundStoresForTest(sessionId: string): Readonly<Record<stri
   return {
     depthBySession: depthBySession.has(sessionId), toolDepthBySession: toolDepthBySession.has(sessionId),
     mainTranscriptBySession: mainTranscriptBySession.has(sessionId), namesAgentsBySession: namesAgentsBySession.has(sessionId),
+    workBySession: workBySession.has(sessionId),
   }
 }

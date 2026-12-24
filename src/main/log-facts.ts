@@ -51,7 +51,7 @@ export interface StartAsked {
   readonly account?: string | null
 }
 
-const kept = new Map<string, { starts: number; last?: LogRunFacts }>()
+const kept = new Map<string, { starts: number; last?: LogRunFacts; account?: string | null }>()
 /** Of a run: the facts of the start it came from, and the account noted on it once the tab moves on. */
 let ofRun = new WeakMap<Run, { asked?: LogRunFacts; account?: string | null }>()
 /** Open tabs by the first eight characters of their ids. */
@@ -78,6 +78,19 @@ export function forgetLogFacts(): void {
   ofRun = new WeakMap()
   names = null
   table = null
+}
+
+/** Whether the last start of `tab` is on another account than the one asked about here before (the app log's account
+ *  switch, log-marks.ts): the account that start's lines name, null being the default one. A start with none known
+ *  says nothing. What is kept is
+ *  this tab's, with its starts, and goes at its close. */
+export function startedOnOtherAccount(tab: string): boolean {
+  const of = kept.get(tab)
+  const account = of && accountSince(tab, of.last)
+  if (!of || account === undefined) return false
+  const was = of.account
+  of.account = account
+  return was !== undefined && was !== account
 }
 
 const TAB_SHAPE = /^[0-9a-f]{24}$/
@@ -318,6 +331,8 @@ export function lineFacts(said: string, how: { tag?: string; scope?: LineScope; 
   for (const word of said.match(WORD) ?? []) {
     if (kept.has(word) || session(word) !== undefined) tabs.add(word)
     if (t.accounts.has(word)) accounts.add(word)
+    // This computer's own helper, as its report lines name it (helper-health.ts).
+    if (tag === 'helper-health' && word === 'this-computer') named.machines.add('local')
     if (word.length === 32 && t.byDid.has(word)) named.machines.add(word)
     const short = word.length === 8 ? t.byShort.get(word) : undefined
     if (short) named.machines.add(short.did)

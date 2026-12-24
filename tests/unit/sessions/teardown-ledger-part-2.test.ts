@@ -276,7 +276,7 @@ const { rootStoresForTest, registerCanvasUatRoot, setCanvasRootRefusal } = await
 const { markerStoresForTest, startCanvasMarkerQueue, deliverCanvasMarker } = await import('../../../src/main/canvas/canvas-marker-delivery')
 const { markerChainHeldForTest } = await import('../../../src/main/canvas/claude-marker-typing')
 const { inputStoresForTest, pasteEnvelope } = await import('../../../src/main/session-input')
-const { backgroundStoresForTest, noteSessionStart, noteSubagentStart, noteBackgroundToolStart, isBackgroundContext } = await import('../../../src/main/background-context')
+const { backgroundStoresForTest, noteSessionStart, noteSubagentStart, noteBackgroundToolStart, isBackgroundContext, noteWorkEvent } = await import('../../../src/main/background-context')
 const { rememberSessionName, getRememberedName } = await import('../../../src/main/logging/session-name-sidecar')
 const { noteSessionSpawnForCanvas, canvasCwdForSession } = await import('../../../src/main/canvas/canvas-session-link')
 const { resumeStoresForTest } = await import('../../../src/main/restart-resume-target')
@@ -399,6 +399,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession, held: 'backgroundContext' },
   'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession, held: 'backgroundContext' },
   'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession, held: 'backgroundContext' },
+  'background workBySession': { store: 'background-context.ts workBySession', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).workBySession, held: 'backgroundContext' },
   // PARI42 PR 2: the windows the status line script last read for a local tab, kept to be drawn under its live figures.
   'status localReads': { store: 'session-signals/status.ts:52', klass: 'run', how: 'state', read: (id) => localReadsForTest().has(id), held: 'keptRead' },
   'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id), held: 'effort' },
@@ -778,6 +779,7 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('background depthBySession', () => { noteSubagentStart(id) })
   take('background toolDepthBySession', () => { noteBackgroundToolStart(id) })
   take('background namesAgentsBySession', () => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) })
+  take('background workBySession', () => { noteWorkEvent({ sessionId: id, event: 'SubagentStart', agentId: 'ledger-agent', payload: {}, ts: 0 }) })
   take('input pasteQueues', () => { pasteEnvelope(id, 'x'.repeat(40)) })
   // A marker written with its turn closed waits for its write's answer; with the turn open the queue holds them, and past its
   // cap one is kept to hand on again at the turn's end; one for Claude Code's prompt waits in its typing chain.
@@ -1465,6 +1467,7 @@ describe('S2.9: each door alone says what the tab holds (a dropped hold line fai
     ['backgroundContext', 'background depthBySession', 'noteSubagentStart', (id) => { noteSubagentStart(id) }],
     ['backgroundContext', 'background toolDepthBySession', 'noteBackgroundToolStart', (id) => { noteBackgroundToolStart(id) }],
     ['backgroundContext', 'background namesAgentsBySession', 'an event that names its agent', (id) => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) }],
+    ['backgroundContext', 'background workBySession', 'noteWorkEvent', (id) => { noteWorkEvent({ sessionId: id, event: 'SubagentStart', agentId: 'ledger-agent', payload: {}, ts: 0 }) }],
     ['idleMarks', 'attention pending questions', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
     ['idleMarks', 'attention open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
     ['idleMarks', 'attention idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],

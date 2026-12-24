@@ -188,6 +188,8 @@ export interface WeekRow {
   ms: number
   /** Set when the week before had none of this cause. */
   isNew?: true
+  /** A background process's hours: counted since the app started, not over the seven days. */
+  sinceStart?: true
 }
 
 /** The week's freezes in all (2.1.3-beta.43, #850): every freeze of the seven days, counted before the rows are cut to
@@ -373,14 +375,16 @@ export interface HelperHealthSnapshot {
  * in the Services overlay's Advanced view, the App head's chevron opens the
  * app's own usage, and a machine card's chevron opens that machine's: its
  * helper and the sessions it holds. Each open is one read, made then and
- * never again until it is opened again: nothing polls. Typed figures only:
+ * never again until it is opened again: the read polls nothing. Typed figures only:
  * no name, path or command line of any process.
  *
  * A CPU figure is hundredths of a percent of one core (100 is 1 %), worked
- * out from two readings USAGE_READ_GAP_MS apart; a memory figure is bytes.
+ * out from two readings USAGE_READ_GAP_MS apart (the app's own: from its minute
+ * reading and one more, when that one is under a minute old); a memory figure is
+ * bytes.
  * A figure that was not read is null, never 0.
  */
-/** The two readings of one read are this far apart. */
+/** The two readings of a read of its own are this far apart. */
 export const USAGE_READ_GAP_MS = 400
 /** A machine's read waits this long at most, for all its holders together. */
 export const USAGE_READ_DEADLINE_MS = 3_000
