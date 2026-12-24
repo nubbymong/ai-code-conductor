@@ -21,8 +21,7 @@
  * stores. No default export.
  */
 import { app, safeStorage, session, type Session } from 'electron'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { logInfo } from '../debug-logger'
 import { KEY_STORE_CLOSED } from '../../shared/browser-store'
@@ -63,20 +62,20 @@ function inTime<T>(call: Promise<T>): Promise<T> {
 }
 
 /** On Linux, whether the key this run has is of the kind the stores were last used under; the kind is kept once there is one. */
-function sameKind(cipher: Buffer): boolean {
+async function sameKind(cipher: Buffer): Promise<boolean> {
   if (process.platform !== 'linux') return true
   const now = cipher.subarray(0, 3).toString('latin1') === 'v10' ? null : safeStorage.getSelectedStorageBackend()
   const file = join(app.getPath('sessionData'), 'browser-store-key')
   let kept = ''
   try {
-    kept = readFileSync(file, 'utf8').trim()
+    kept = (await readFile(file, 'utf8')).trim()
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err
   }
   if (kept) return kept === now
   if (now !== null) {
-    writeFileSync(`${file}.tmp`, now, 'utf8')
-    renameSync(`${file}.tmp`, file)
+    await writeFile(`${file}.tmp`, now, 'utf8')
+    await rename(`${file}.tmp`, file)
   }
   return true
 }
@@ -89,7 +88,7 @@ async function ask(): Promise<boolean> {
     return closed(err === NO_ANSWER ? 'no answer' : 'refused')
   }
   try {
-    if (!sameKind(cipher)) return closed('another kind')
+    if (!(await sameKind(cipher))) return closed('another kind')
   } catch (err) {
     return closed((err as NodeJS.ErrnoException)?.code ?? 'no code')
   }
