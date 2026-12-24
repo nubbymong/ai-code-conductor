@@ -12,17 +12,19 @@ import { useSessionStore } from './sessionStore'
  * total: every canvas this session owns, what is still owed on each, summed.
  *
  * Source: `canvas:totals`: the canvases each session owns with what is owed on
- * each, and the ownerless ones it may resume. One read answers every tab: the
- * refreshes asked for in the same turn go out as one call naming the open tabs.
+ * each, and the ownerless ones it may resume. Main answers the tabs asked about,
+ * with every open tab named as on screen; the refreshes asked for in one turn go
+ * out as one call.
  *
- * Refreshed lazily the first time a session's Canvas button mounts, and on
- * every `canvas:changed` / `canvas:reviewChanged` push for that session —
- * which is every moment the answer can change. Debounced: a review submit
- * fires both pushes within a millisecond.
+ * Refreshed lazily the first time a session's Canvas button mounts, and on every
+ * `canvas:changed` / `canvas:reviewChanged` push for that session. A push that
+ * names a closed tab's session asks about every open tab. The pushes of one
+ * 150 ms go out together (a review submit fires two within a millisecond), and a
+ * call made sooner takes those still waiting.
  *
- * `unknown` is the count of owned canvases whose review store could not be
- * read. main leaves `openReviewCount` UNDEFINED rather than 0 for those, and
- * the UI must not present "could not tell" as "nothing owed".
+ * `unknown` is the count of owned canvases whose rounds file is there and could
+ * not be read. main leaves `openReviewCount` UNDEFINED rather than 0 for those,
+ * and the UI must not present "could not tell" as "nothing owed".
  */
 export interface CanvasTotals {
   loaded: boolean
