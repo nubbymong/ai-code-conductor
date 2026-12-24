@@ -45,6 +45,8 @@ const h = vi.hoisted(() => ({
   reportsMoves: [] as Array<boolean | undefined>,
   /** Whether the kept launch's settings file carried the app's status line, and whether the Hooks Gateway is switched on. */
   keptStatusLine: false,
+  /** Whether the kept launch's settings file turns every hook off. */
+  keptHooksOff: false,
   gwEnabled: true,
   bound: [] as Array<[string, string]>,
   rewrites: [] as Array<[string, string, number, string]>,
@@ -227,6 +229,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionStatusUrl: (sid: string, url: string) => { h.urlWrites.push([sid, url]); return path.join(h.urlDir, `ccc-status-${sid}.url`) },
   noteKeptLaunchStatusLine: () => { h.journal.push('noteKeptLaunchStatusLine') },
   sessionLaunchedWithoutAppStatusLine: () => !h.keptStatusLine,
+  sessionHooksDisabled: () => h.keptHooksOff,
 }))
 vi.mock('../../../src/main/claude-account-identity', () => ({
   captureClaudeAccount: (sid: string, profile: string | undefined) => { if (h.captureThrows) throw new Error('the stand-in capture failed'); h.journal.push(`captureClaudeAccount:${profile ?? 'default'}`) },
@@ -345,6 +348,7 @@ beforeEach(() => {
   h.registered.length = 0
   h.reportsMoves.length = 0
   h.keptStatusLine = false
+  h.keptHooksOff = false
   h.gwEnabled = true
   h.bound.length = 0
   h.rewrites.length = 0
@@ -494,12 +498,14 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
   })
 
   // 2.1.3-beta.43: a kept run holds its hooks through its holder, taken while the Hooks Gateway is switched on; its status line is
-  // the one its launch wrote. With neither, the conversation it was kept on is not saved (transcript-binder.ts).
-  for (const [what, gateway, statusLine, reports] of [['neither', false, false, false], ['the Hooks Gateway on', true, false, true], ['the app\'s status line', false, true, true]] as const) {
+  // the one its launch wrote. With neither, the conversation it was kept on is not saved (transcript-binder.ts). A settings file
+  // that turns every hook off leaves it with neither.
+  for (const [what, gateway, statusLine, hooksOff, reports] of [['neither', false, false, false, false], ['the Hooks Gateway on', true, false, false, true], ['the app\'s status line', false, true, false, true], ['the Hooks Gateway on and every hook turned off', true, false, true, false]] as const) {
     it(`what can report a move, said at its registration: ${what}`, () => {
       h.logOn = true
       h.gwEnabled = gateway
       h.keptStatusLine = statusLine
+      h.keptHooksOff = hooksOff
       keepFor(CLAUDE_SID)
       spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
       expect(h.reportsMoves).toEqual([reports])
