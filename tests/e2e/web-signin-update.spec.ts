@@ -186,7 +186,7 @@ async function start(program: string, data: string, splash: boolean, bin?: strin
 }
 
 /** Quit as the app quits; one that does not end in time is stopped and said. */
-async function quit(app: ElectronApplication, which: string): Promise<void> {
+async function quit(app: ElectronApplication, which: string, question?: Page): Promise<void> {
   const child = app.process()
   const ended = new Promise<boolean>((done) => {
     if (child.exitCode !== null) return done(true)
@@ -194,6 +194,8 @@ async function quit(app: ElectronApplication, which: string): Promise<void> {
     setTimeout(() => done(false), 60_000)
   })
   await app.evaluate(({ app: a }) => { setImmediate(() => a.quit()) }).catch(() => {})
+  // With a session resumed the app asks before it closes: `question` is its window, and it is answered as a user would.
+  if (question) await question.getByTestId('close-dialog-save').click({ timeout: 30_000 }).catch(() => record(`quit-${which}`, 'the close question was not shown'))
   if (!(await ended)) {
     record(`quit-${which}`, 'did not end in 60 s; stopped')
     // On Windows Playwright starts the program through a shell: its whole tree is stopped, by the id of the one this spec started.
@@ -476,7 +478,7 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
       await expect(page.getByTestId('browser-store-closed')).toContainText("This computer's key store did not answer, so the page stays closed. Your sign-in is kept.", { timeout: 60_000 })
       await sleep(5_000)
       const sentWhileClosed = sent.filter((c) => c.includes(String(pane.value))).length
-      await quit(app, 'no-key')
+      await quit(app, 'no-key', page)
       const changedWithout = Object.keys({ ...kept, ...digests(sessionData) }).filter((f) => kept[f] !== digests(sessionData)[f])
       const said = saveLines().slice(linesBefore).map((l) => l.slice(l.indexOf('browser sign-ins')))
       record('no-key-start', { filesCompared: Object.keys(kept).length, changed: changedWithout, requestsWithTheValue: sentWhileClosed, lines: said })
