@@ -98,3 +98,13 @@ describe('AI usage popover: a terminal-only tab is not a Claude or Codex session
     expect(codex).not.toContain('12%')
   })
 })
+
+describe('AI usage popover: a tab of an assistant this version does not have is not a Claude one (2.1.3-beta.43)', () => {
+  it('a newer tab of it leaves the Claude card reading the Claude session', async () => {
+    const unknown = { id: 'future-1', createdAt: 3, provider: 'futureai', rateLimitCurrent: 80, rateLimitWeekly: 90 }
+    await render([CLAUDE, CODEX, unknown], 'codex-1')
+    const claude = card('Claude')
+    expect(claude).toContain('5h window 30%')
+    expect(claude).not.toContain('80%')
+  })
+})

@@ -367,6 +367,9 @@ export interface DetachedRemote {
   mux: 'tmux' | 'psmux' | 'helper'
   /** With mux 'helper': the device id of the machine whose helper keeps it. */
   did?: string
+  /** 2.1.3-beta.43: on a card of a tab whose assistant this version does not have, the id the tab named. Such a card is offered under its
+   *  own config only, while that config names the same one; never by its destination alone (another config there may be another assistant's). */
+  assistant?: string
   /** Remote Claude account (oauthAccount.emailAddress), when known. Descriptor. */
   accountEmail?: string
   /** Display label at detach time (customName || config label). */

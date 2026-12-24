@@ -3,7 +3,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTipsStore, countUnseenTips } from '../../stores/tipsStore'
 import { TIP_PROVIDER_NAMES } from '../../tips-library'
-import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, useAskNoticeStore, askNoticeText, listenForAskNotices } from '../../lib/askConductor'
+import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, findAskSession, useAskNoticeStore, askNoticeText, listenForAskNotices } from '../../lib/askConductor'
 import { ASK_CLAUDE_OFF, useAskConductorBlocked, useAskConductorChoiceShown, useAskConductorProvider } from '../../lib/askConductorGate'
 import { LightbulbMark } from '../ui/LightbulbMark'
 import askMarkUrl from '../../assets/aicc-code-conductor.svg'
@@ -56,7 +56,7 @@ interface Props {
 }
 
 export default function AskConductorDock({ collapsed, onOpened, isActive, onShowTip }: Props) {
-  const askSession = useSessionStore((s) => s.sessions.find((sess) => sess.kind === 'ask'))
+  const askSession = useSessionStore((s) => findAskSession(s.sessions))
   // Ask runs on the assistant that is on: with neither on it cannot open, and
   // the row says so instead of doing nothing. Read live from the settings, so
   // the launcher's own "off" error is not shown twice, nor left behind once a

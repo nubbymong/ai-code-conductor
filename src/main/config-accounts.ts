@@ -53,7 +53,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteFileSync } from './atomic-write'
-import { DEFAULT_PROVIDER_ID, isOpaqueId, isProviderId, type ProviderId } from '../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, isOpaqueId, isProviderId, unknownAssistantOf, type ProviderId } from '../shared/providers/ids'
 import { isValidProfileId } from '../shared/profile-id'
 import { REMOTE_DID_RE } from '../shared/remote-machines'
 import type { ConfigAccountEntry } from '../shared/account-types'
@@ -129,6 +129,8 @@ const listeners = new Set<(list: ConfigAccountEntry[]) => void>()
  *  only. A tab on a machine is not kept: it never gets the Start picker, so a
  *  first start there on another account is a re-attach, never a choice. */
 let savedTabAccounts = new Map<string, { key: string; accountId: string }>()
+/** The record's entries of an assistant this version does not have, as read. */
+let aside: Array<Record<string, unknown>> = []
 /** A tab id as the saved tabs hold it: a short string. */
 const TAB_ID_MAX = 128
 
@@ -145,6 +147,7 @@ const writeText = (file: string, text: string): void => {
 export function initConfigAccounts(d: ConfigAccountsDeps): void {
   deps = d
   entries = new Map()
+  aside = []
   loaded = false
   readFailed = false
   savedTabAccounts = new Map()
@@ -154,6 +157,7 @@ export function initConfigAccounts(d: ConfigAccountsDeps): void {
 export function _resetConfigAccountsForTest(): void {
   deps = null
   entries = new Map()
+  aside = []
   loaded = false
   readFailed = false
   savedTabAccounts = new Map()
@@ -203,9 +207,12 @@ function load(): void {
   try { parsed = JSON.parse(text) } catch { log(`[config-accounts] ${CONFIG_ACCOUNTS_FILE} did not parse; the record starts again`) }
   const list = parsed && typeof parsed === 'object' ? (parsed as { configs?: unknown }).configs : undefined
   const at = now()
+  aside = []
   for (const raw of Array.isArray(list) ? list.slice(0, CONFIG_ACCOUNTS_MAX * 2) : []) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
     const o = raw as Record<string, unknown>
+    // An assistant this version does not have: kept as read, written back, never listed.
+    if (unknownAssistantOf(o.providerId) !== undefined && typeof o.providerId === 'string') { if (aside.length < CONFIG_ACCOUNTS_MAX) aside.push(o); continue }
     const ids = idsOf(o.configId, o.providerId, o.accountId, o.machineId)
     if (!ids) continue
     const written = typeof o.at === 'number' && Number.isFinite(o.at) && o.at >= 0 ? Math.min(o.at, at) : 0
@@ -228,7 +235,7 @@ function save(): void {
   if (!deps) return
   if (readFailed) { load(); if (readFailed) return }
   try {
-    writeText(deps.file(), JSON.stringify({ version: 1, configs: [...entries.values()] }))
+    writeText(deps.file(), JSON.stringify({ version: 1, configs: [...entries.values(), ...aside] }))
   } catch (err) {
     log(`[config-accounts] ${CONFIG_ACCOUNTS_FILE} was not written: ${err instanceof Error ? err.message : String(err)}`)
   }
@@ -344,6 +351,9 @@ function removeWhere(drop: (e: Kept) => boolean): boolean {
   for (const [k, e] of entries) {
     if (drop(e)) { entries.delete(k); any = true }
   }
+  // Those set aside go by the same rule: with their config, never on their own.
+  const kept = aside.filter((o) => !drop(o as unknown as Kept))
+  if (kept.length !== aside.length) { aside = kept; any = true }
   return any
 }
 

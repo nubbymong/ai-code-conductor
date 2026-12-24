@@ -72,11 +72,13 @@ import { ItemMenu, type MenuAt } from './ui/ItemMenu'
 import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { findAskSession } from '../lib/askConductor'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { EDIT_CONFIG_EVENT } from '../lib/routeStateToast'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 
 interface Props {
   currentView: ViewType
@@ -142,7 +144,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // loose): missing any one of them would show it twice or lose it. Everything
   // downstream — the "Active Sessions" count, the arrow-key list, the
   // empty-state — reads `sessions` and so agrees with what is rendered.
-  const askSession = allSessions.find((s) => s.kind === 'ask')
+  const askSession = findAskSession(allSessions)
   const sessions = allSessions.filter((s) => s.kind !== 'ask')
   const { configs, groups, sections, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, addSection, renameSection, removeSection, toggleSectionCollapsed, moveGroupToSection, moveConfigToSection, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
   const appMeta = useAppMetaStore((s) => s.meta)
@@ -164,7 +166,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
   // A config row's menu (2): where it opened, from a Quick Start row or not,
   // and the name field open in it (a new group's, a new section's).
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | null } | null>(null)
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | 'rename' | null } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
@@ -567,6 +569,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
    *  everything else opens the editor straight away. Every "edit this config"
    *  entry point routes through here so the guard cannot be bypassed by one. */
   const requestEditConfig = (config: TerminalConfig) => {
+    if (unavailableAssistantOf(config) !== undefined) return // its editor cannot show what it holds; its menu renames it
     const { needsGuard } = configEditGuardState(config, runningCounts.get(config.id) ?? 0, detachedEntries)
     if (needsGuard) setEditGuardConfig(config)
     else setEditingConfig(config)
@@ -743,7 +746,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     setContextMenuConfig({ configId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, quick })
   }
   const openConfigMenu = (button: HTMLElement, configId: string, quick?: boolean) => setContextMenuConfig({ configId, at: button, quick })
-  const nameInConfigMenu = (naming: 'group' | 'section' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
+  const nameInConfigMenu = (naming: 'group' | 'section' | 'rename' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
     moveConfigToGroup(configId, groupId)
@@ -1813,6 +1816,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onNameSection: () => nameInConfigMenu('section'),
               onCreateSection: (name) => handleCreateSectionAndMoveConfig(id, name),
               onStopNaming: () => nameInConfigMenu(null),
+              renameOnly: !!cfg && unavailableAssistantOf(cfg) !== undefined,
+              onNameRename: () => nameInConfigMenu('rename'),
+              onRename: (name) => { updateConfig(id, { label: name }); setContextMenuConfig(null) },
             })}
             at={contextMenuConfig.at}
             onClose={() => setContextMenuConfig(null)}

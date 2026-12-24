@@ -1,6 +1,6 @@
 import React from 'react'
 import { TerminalConfig } from '../../stores/configStore'
-import { SshReattachBadge } from './Badges'
+import { entryHarness, SshReattachBadge } from './Badges'
 import { configIsPersistent, containerNameOf, resolveTransportBadge } from './transportBadge'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../../shared/identity-colors'
 import { useResolvedTheme } from '../../hooks/useThemeController'
@@ -84,7 +84,7 @@ export function useEntryFacts(config: TerminalConfig, runningCount: number) {
   // switch in Settings updates rows live.
   const launchGate = useLaunchGateSettings()
   const blockedReason = launchBlockedReason(config, launchGate)
-  const typeKind = config.shellOnly ? 'shell' : (config.provider ?? 'claude') === 'codex' ? 'codex' : 'claude'
+  const typeKind = entryHarness(config)
   // SSH Persistent (resume liveness): the count of detached sessions re-attachable for this config: the cards whose machine listed
   // the session at its last look and is not in trouble now (what main says: the one view, utils/cardState.ts). A machine that stops
   // answering stops counting, as before; nothing is probed from here.

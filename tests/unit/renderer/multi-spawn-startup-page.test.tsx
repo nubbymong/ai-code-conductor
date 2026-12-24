@@ -346,6 +346,13 @@ describe('MultiSpawnStartupPage — the real page', () => {
     expect(q('[data-testid="multi-spawn-startup-note"]')!.textContent).toContain('Skipping is safe.')
   })
 
+  it('lists no config of an assistant this version does not have, since nothing of it starts (2.1.3-beta.43)', () => {
+    CONFIG.configs = [cfg('web'), cfg('future', { provider: 'futureai' })]
+    render()
+    expect(container.querySelectorAll('[data-testid="multi-spawn-startup-row"]').length).toBe(1)
+    expect(rowEl('web')).not.toBeNull()
+  })
+
   it('the subtitle says what Multi Spawn does without claiming it is new in this update', () => {
     // The page can come up on a build that did not bring Multi Spawn in (an
     // app closed with the page open, then updated), so the copy must hold on

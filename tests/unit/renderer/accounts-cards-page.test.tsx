@@ -49,7 +49,7 @@ import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 import { harnessName } from '../../../src/renderer/components/sidebar/Badges'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
-import { DAY, DEC, HOUR, MIN, NOW, PROFILES, REGISTRY, on, ownerSeed, pid, profileKey, registryKey, rid, session, troubleSeed, weekly, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, DEC, HOUR, MIN, NOW, PROFILES, REGISTRY, emptySeed, on, ownerSeed, pid, profileKey, registryKey, rid, session, troubleSeed, weekly, type Seed } from './fixtures/accounts-page-seeds'
 import { sentencesIn, wordsOf } from './no-sentence-harness'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -1127,5 +1127,22 @@ describe("a group of the user's own settings, on or off for one account (ADR-068
     await draw(seed())
     await click(card(registryKey(1)))
     expect(one('accounts-bar-own-settings')).toBeNull()
+  })
+})
+
+describe('an account of an assistant this version does not have (2.1.3-beta.43)', () => {
+  it('is named with the sentence, and nothing else is drawn for it', async () => {
+    const s = seed()
+    await draw({ ...s, accounts: { ...s.accounts!, unavailable: [{ name: 'Workshop', assistant: 'futureai' }] } })
+    expect(all('accounts-unknown-assistant').map((l) => l.textContent)).toEqual(['Workshop. This version of the app does not have futureai. Update the app to use this account.'])
+    expect(cards().some((c) => (c.textContent ?? '').includes('Workshop'))).toBe(false)
+  })
+
+  it('when it is the only account: named, never said there are none, and Add account stays', async () => {
+    const s = { ...emptySeed(), initialOpen: null }
+    await draw({ ...s, accounts: { ...s.accounts!, unavailable: [{ name: 'Workshop', assistant: 'futureai' }] } })
+    expect(all('accounts-unknown-assistant')).toHaveLength(1)
+    expect(one('accounts-empty')).toBeNull()
+    expect(all('accounts-add')).toHaveLength(1)
   })
 })

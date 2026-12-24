@@ -27,6 +27,7 @@ import { useConfigStore } from '../stores/configStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
+import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { hasSpawned } from '../ptyTracker'
 import { takeWeekFocus } from '../lib/week-raise'
 import { setWeekDrawn } from '../stores/titleStatusStore'
@@ -362,8 +363,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     }
     if (!c.remote) for (const h of status?.sessions ?? []) add(h.id, (h.tabId ? named(h.tabId) : null) ?? { name: h.label })
     else for (const s of sessions) {
-      // With no link a tab that has ended is named too (it is still open there); with one, it holds no session.
-      const n = isTabOn(s, c.key, machines) && !(c.running && s.ptyExited === true) ? named(s.id) : null
+      // With no link a tab that has ended is named too (it is still open there); with one, it holds no session. A tab of an
+      // assistant this version does not have runs nothing there, so it is in no list of what runs.
+      const n = unavailableAssistantOf(s) === undefined && isTabOn(s, c.key, machines) && !(c.running && s.ptyExited === true) ? named(s.id) : null
       if (!n) continue
       add(heldIds.get(s.id), n)
       // Its partner terminal: listed when it runs (started at its first open; ptyTracker says so), never one that is due.

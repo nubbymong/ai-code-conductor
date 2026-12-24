@@ -36,6 +36,7 @@ import { terminalSize } from '../components/terminal/terminalSize'
 import { hasSpawned, isTakenOver, onSpawned } from '../ptyTracker'
 import { shouldGateAccountChoice } from '../utils/sessionLaunch'
 import { isReplayOver, readReplayAtHolderSize } from '../../shared/replay-at-holder-size'
+import { unknownAssistantOf } from '../../shared/providers/ids'
 import { resolveLaunchAccount, launchStep, providerOffForLaunch, launchStepRunsHere } from '../utils/launchAccount'
 
 /** What the cover says of a session waiting for the user. */
@@ -151,7 +152,7 @@ export function wouldAskTab(id: string): string | null {
   })
   // No assistant is named here: a session with no provider recorded asks nothing in this reading (its own view asks what it asks, and that is read as an ask).
   const provider = s.provider
-  if (provider === undefined) return null
+  if (provider === undefined || unknownAssistantOf(provider) !== undefined) return null
   const off = providerOffForLaunch(provider, snapshot)
   if (eligible && !gate.predetermined.includes(id) && !off) return ASK_WORDS.account
   // The launch step: a sign-in the user has not confirmed for this launch (the snapshot not loaded yet is read by the view; a question it opens is read as an ask).

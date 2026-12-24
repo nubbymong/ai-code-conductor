@@ -271,6 +271,9 @@ export interface Session {
    *  (settleOwnStart), and cleared when a PTY starts (markLive). Ephemeral,
    *  like ptyExited: not persisted. */
   neverStarted?: boolean
+  /** A saved entry naming an assistant this version does not have, as it was read (2.1.3-beta.43): written back so, with only what this
+   *  version can change over it (buildSessionState). */
+  savedAsRead?: import('../types/electron').SavedSession
   /** 2.1.3-beta.24: how many times the partner
    *  terminal's own view was mounted again on its own, without the tab's
    *  (part of its key, PartnerTerminalPane): a partner terminal whose held

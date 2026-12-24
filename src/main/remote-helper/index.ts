@@ -68,7 +68,7 @@ import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, isUnderTmuxReason, routeNoteO
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, SessionSandboxState, SshEndRemoteResult, SubmitTextResult } from '../../shared/types'
-import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
 import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
@@ -942,6 +942,8 @@ export type RestoredTabStanding = 'reattach' | 'notPersistent' | 'notKeptThere' 
 export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; configId?: string; provider?: string; marked: boolean }): RestoredTabStanding {
   const d = deps
   const ssh = tab.ssh
+  // An assistant this version does not have: nothing is kept for its tab here, and none of Claude Code's route is taken in its place.
+  if (unknownAssistantOf(tab.provider) !== undefined) return 'notKept'
   if (!persistentTab(ssh, false)) return 'notPersistent'
   if (!d) return 'notKept'
   const providerId = PROVIDER_IDS.find((p) => p === tab.provider) ?? DEFAULT_PROVIDER_ID
