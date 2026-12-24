@@ -8,7 +8,8 @@
  *
  * Only this module makes a session of such a partition, or names one for a
  * window (tests/unit/architecture/kept-store-door.test.ts). A clear in a run
- * whose door has not opened removes the store's folder unopened.
+ * whose door has not opened removes the store's folder unopened, and nothing
+ * opens that store until the removal has ended.
  *
  * The answer is the engine's own: safeStorage.encryptStringAsync shares the one
  * encryptor the stores are read with, made once in a run. On Linux the engine
@@ -33,17 +34,28 @@ export const KEY_MS = 120_000
 let opened = false
 let asking: Promise<boolean> | null = null
 let told = false
+/** The stores being removed, by their folder's name. */
+const removing = new Map<string, Promise<void>>()
 
 function enforced(): boolean {
   try { return app.isPackaged === true } catch { return false }
 }
 
-/** Whether a kept store may be opened now. Asks nothing. */
-export const keyDoorOpen = (): boolean => opened || !enforced()
+/** The folder a kept partition is filed in, or '' for another name. The engine names it in lower case. */
+function folderOf(partition: string): string {
+  const name = partition.startsWith('persist:') ? partition.slice('persist:'.length) : ''
+  return /^[A-Za-z0-9_-]+$/.test(name) ? name.toLowerCase() : ''
+}
+
+/** Whether this run has its key, or needs none. */
+const answered = (): boolean => opened || !enforced()
+
+/** Whether the store of `partition` may be opened now. Asks nothing. */
+export const keyDoorOpen = (partition: string): boolean => answered() && !removing.has(folderOf(partition))
 
 /** Ask this computer's key store, once for all who ask at a time. A yes holds for the run; after a no, the next call asks again. */
 export function openKeyDoor(): Promise<boolean> {
-  if (keyDoorOpen()) return Promise.resolve(true)
+  if (answered()) return Promise.resolve(true)
   asking ??= ask().finally(() => { asking = null })
   return asking
 }
@@ -107,21 +119,26 @@ function closed(code: string): false {
   return false
 }
 
-/** A window's web preference for a kept partition; throws while the door is closed. */
+/** A window's web preference for a kept partition; throws while the door is closed for it. */
 export function keptPartition(partition: string): { partition: string } {
-  if (!keyDoorOpen()) throw new Error(KEY_STORE_CLOSED)
+  if (!keyDoorOpen(partition)) throw new Error(removing.has(folderOf(partition)) ? 'that sign-in is being removed' : KEY_STORE_CLOSED)
   return { partition }
 }
 
-/** The session of a kept partition; throws while the door is closed. */
+/** The session of a kept partition; throws while the door is closed for it. */
 export function keptSession(partition: string): Session {
   return session.fromPartition(keptPartition(partition).partition)
 }
 
 /** A clear in a run whose door has not opened: no session of the store exists, so its folder is removed unopened. */
-export async function removeKeptStore(partition: string): Promise<void> {
-  const name = partition.startsWith('persist:') ? partition.slice('persist:'.length) : ''
-  if (!/^[A-Za-z0-9_-]+$/.test(name)) throw new Error('not a kept store')
-  // The engine names a partition's folder in lower case.
-  await rm(join(app.getPath('sessionData'), 'Partitions', name.toLowerCase()), { recursive: true, force: true })
+export function removeKeptStore(partition: string): Promise<void> {
+  const name = folderOf(partition)
+  if (!name) return Promise.reject(new Error('not a kept store'))
+  let removal = removing.get(name)
+  if (!removal) {
+    removal = rm(join(app.getPath('sessionData'), 'Partitions', name), { recursive: true, force: true })
+      .finally(() => { removing.delete(name) })
+    removing.set(name, removal)
+  }
+  return removal
 }

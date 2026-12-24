@@ -70,8 +70,9 @@ const DONE: Promise<void> = Promise.resolve()
  *  not land within the bound or failed. */
 function readLiveSession(profileId: string): Promise<LiveSession | null> {
   // A status read asks the key store nothing: until a page has, the record stands.
-  if (!keyDoorOpen()) return Promise.resolve(null)
-  const ses = keptSession(webPartitionForProfile(profileId))
+  const partition = webPartitionForProfile(profileId)
+  if (!keyDoorOpen(partition)) return Promise.resolve(null)
+  const ses = keptSession(partition)
   // Mapped to metadata in the same step: the cookie objects (which carry the
   // value) go no further than this callback.
   const read = ses.cookies

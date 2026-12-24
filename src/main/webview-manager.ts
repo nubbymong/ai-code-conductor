@@ -460,7 +460,7 @@ export async function forgetWebviewProfile(sessionId: string): Promise<boolean> 
   const partition = `persist:webview-${sessionId}`
   try {
     // No session of it can exist while the door has not opened: the store goes unopened.
-    if (!keyDoorOpen()) {
+    if (!keyDoorOpen(partition)) {
       await removeKeptStore(partition)
       logInfo(`[webview] removed the browser profile of closed session ${sessionId}`)
       return true

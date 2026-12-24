@@ -60,7 +60,7 @@ afterEach(() => {
 describe('the door to the kept stores', () => {
   it('opens no store before the key store has answered', async () => {
     const door = await run()
-    expect(door.keyDoorOpen()).toBe(false)
+    expect(door.keyDoorOpen(PARTITION)).toBe(false)
     expect(() => door.keptSession(PARTITION)).toThrow(CLOSED)
     expect(() => door.keptPartition(PARTITION)).toThrow(CLOSED)
     expect(state.opened).toEqual([])
@@ -72,7 +72,7 @@ describe('the door to the kept stores', () => {
     expect(await Promise.all([door.openKeyDoor(), door.openKeyDoor()])).toEqual([true, true])
     expect(await door.openKeyDoor()).toBe(true)
     expect(state.asked).toBe(1)
-    expect(door.keyDoorOpen()).toBe(true)
+    expect(door.keyDoorOpen(PARTITION)).toBe(true)
     expect(door.keptSession(PARTITION)).toEqual({ of: PARTITION })
     expect(door.keptPartition(PARTITION)).toEqual({ partition: PARTITION })
     expect(state.opened).toEqual([PARTITION])
@@ -107,13 +107,13 @@ describe('the door to the kept stores', () => {
     expect(answer).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1)
     expect(answer).toBe(false)
-    expect(door.keyDoorOpen()).toBe(false)
+    expect(door.keyDoorOpen(PARTITION)).toBe(false)
   })
 
   it('is open without asking in the development app, whose program does not encrypt', async () => {
     state.packaged = false
     const door = await run()
-    expect(door.keyDoorOpen()).toBe(true)
+    expect(door.keyDoorOpen(PARTITION)).toBe(true)
     expect(await door.openKeyDoor()).toBe(true)
     door.keptSession(PARTITION)
     expect(state.asked).toBe(0)

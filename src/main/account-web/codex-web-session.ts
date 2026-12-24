@@ -237,7 +237,7 @@ export async function runCodexWebSignIn(opts: { accountId: string; timeoutMs?: n
  */
 async function wipeCodexPartition(partition: string, accountId: string, unbar: ClearingShare): Promise<void> {
   // No session of it can exist while the door has not opened: the store goes unopened.
-  if (!keyDoorOpen()) {
+  if (!keyDoorOpen(partition)) {
     await removeKeptStore(partition)
     return
   }

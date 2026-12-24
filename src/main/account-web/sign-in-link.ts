@@ -279,7 +279,9 @@ export async function openSignInLink(accountId: string, url: unknown, opts: Sign
       logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its account signs in with SSO`)
     } else {
       // The account's own window opens its kept store; closed, the link goes on to a private window.
-      if (!keyDoorOpen()) await openKeyDoor()
+      let partition = ''
+      try { partition = webPartitionForProfile(accountId) } catch { /* the window says why */ }
+      if (!keyDoorOpen(partition)) await openKeyDoor()
       const r = openSignInLinkWindow(accountId, href, opts.parent)
       if (r.ok) return { ok: true, via: 'account' }
       logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its own window did not open (${r.error})`)

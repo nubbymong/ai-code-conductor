@@ -85,7 +85,7 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
   // Not while the account's web session is being cleared, until that clear
   // has itself ended, so nothing on the partition writes to it mid-clear.
   if (isClaudeWebClearing(profileId)) return { ok: false, error: WEB_SESSION_CLEARING_REASON }
-  if (!keyDoorOpen()) return { ok: false, error: KEY_STORE_CLOSED }
+  if (!keyDoorOpen(partition)) return { ok: false, error: KEY_STORE_CLOSED }
 
   const existing = windows.get(profileId)
   if (existing && !existing.isDestroyed()) {

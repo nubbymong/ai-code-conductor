@@ -1067,7 +1067,7 @@ async function clearStorageBarred(profileId: string, store: PartitionStore): Pro
  */
 async function wipeClaudePartition(partition: string, profileId: string, unbar: ClearingShare): Promise<void> {
   // No session of it can exist while the door has not opened: the store goes unopened.
-  if (!keyDoorOpen()) {
+  if (!keyDoorOpen(partition)) {
     await removeKeptStore(partition)
     return
   }

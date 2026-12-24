@@ -13,7 +13,7 @@ import { app, session, webContents, WebContentsView } from 'electron'
 import { join } from 'node:path'
 import { signInInFlight } from '../account-web/sign-in-flight'
 import { logError, logInfo } from '../debug-logger'
-import { keptPartition, keptSession, openKeyDoor } from './door'
+import { keptPartition, keptSession, keyDoorOpen, openKeyDoor } from './door'
 import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
 
 /** How long after the sessions are back it starts. */
@@ -51,6 +51,8 @@ async function open(store: string): Promise<StorePage> {
 function busy(store: string, own: StorePage | null): boolean {
   if (signInInFlight()) return true
   if (store === '') return false
+  // A store the door does not open now is left for another start.
+  if (!keyDoorOpen(`persist:${store}`)) return true
   const target = sessionOf(store)
   return webContents.getAllWebContents().some((w) => !w.isDestroyed() && w !== own?.page && w.session === target)
 }
