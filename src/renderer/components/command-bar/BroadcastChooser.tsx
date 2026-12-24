@@ -1,5 +1,5 @@
 import React from 'react'
-import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../../lib/sessionsOn'
 import { useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { BROADCAST_SIDES, BROADCAST_SIDE_WORDS, broadcastChoices, broadcastCounts, choicesOnSide, chooserStartPick, type BroadcastSide } from '../../lib/commandBroadcast'
@@ -128,7 +128,7 @@ export default function BroadcastChooser({ label, title, listed, pressedId, side
    *  listed), or null for Cancel. */
   onAnswer: (answer: BroadcastAnswer | null) => void
 }) {
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const machines = useHostAccountsStore((s) => s.machines)
   const choices = React.useMemo(() => broadcastChoices(sessions, listed, machines), [sessions, listed, machines])
   const counts = React.useMemo(() => broadcastCounts(sessions, listed), [sessions, listed])

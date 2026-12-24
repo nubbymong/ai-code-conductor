@@ -17,7 +17,8 @@ vi.mock('../../../src/renderer/utils/terminalFormatting', async (importOriginal)
   return { ...real, formatResetTime }
 })
 
-import { useSessionStore, sameStatusValue } from '../../../src/renderer/stores/sessionStore'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { sameStatusValue } from '../../../src/renderer/lib/sameValue'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 import { RateLimitBar } from '../../../src/renderer/components/terminal/RateLimitBar'
 

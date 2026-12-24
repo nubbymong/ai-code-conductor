@@ -1,6 +1,7 @@
 import React from 'react'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
@@ -380,7 +381,9 @@ interface TabBarProps {
 }
 
 export default function TabBar({ activeView, openPageTabs, pinnedPages, onActivateSession, onActivatePage, onClosePage, onPinPage }: TabBarProps) {
-  const { sessions, activeSessionId } = useSessionStore()
+  // The strip shows no figure of the moment, so a status tick does not draw it (lib/sessionsOn.ts).
+  const sessions = useSessionsBesidesFigures()
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
   // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
   // bottom is this strip's left to right, live as sessions move or regroup.
   const configs = useConfigStore((s) => s.configs)
@@ -429,10 +432,14 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
     setHiddenKeys((prev) => (prev.length === m.hidden.length && prev.every((k, i) => k === m.hidden[i]) ? prev : m.hidden))
     setFade((prev) => (prev.left === m.left && prev.right === m.right ? prev : { left: m.left, right: m.right }))
   }, [])
-  // After every render (a tab came, went or was renamed): a measure that
-  // finds no change sets nothing, so this cannot loop.
-  React.useLayoutEffect(() => { measure() })
-  // And whenever the strip changes size or scrolls, once a frame.
+  // The tabs in the strip, by id and in order.
+  const tabIds = orderedSessions.map((s) => s.id).join('\n')
+  // A tab came, went or moved: measured before the strip is painted. No size need have changed, and what an observer hears is
+  // answered a frame later, so the strip would be painted once with the old list of tabs out of sight. Bound to the ids, not
+  // to every draw: a change of size is the observers'.
+  React.useLayoutEffect(() => { measure() }, [tabIds, measure])
+  // And whenever the strip or one of its tabs changes size, or it scrolls, once a frame. The tabs too: a status tick does not
+  // draw the strip, so a tab that grows on its own (its new words, a mark that draws itself) is heard here.
   React.useEffect(() => {
     const row = rowRef.current
     if (!row) return
@@ -440,10 +447,11 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
     const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure() }) }
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(soon)
     ro?.observe(row)
+    for (const tab of Array.from(row.children)) ro?.observe(tab)
     row.addEventListener('scroll', soon, { passive: true })
     window.addEventListener('resize', soon)
     return () => { ro?.disconnect(); row.removeEventListener('scroll', soon); window.removeEventListener('resize', soon); if (frame) cancelAnimationFrame(frame) }
-  }, [measure, sessions.length === 0 && openPageTabs.length === 0])
+  }, [measure, tabIds])
 
   // The open session tab is always in view: brought in when it changes, or when
   // the list of tabs out of sight opens one. A page tab never scrolls out of

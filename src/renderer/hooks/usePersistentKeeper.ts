@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { matchDetachedRemotes, type LaunchableConfig } from '../utils/detachedRemotes'
 import { persistentKeeperOf, type PersistentKeeper } from '../components/sidebar/transportBadge'
@@ -14,7 +14,7 @@ import { persistentKeeperOf, type PersistentKeeper } from '../components/sidebar
  * so a list can ask it once per config.
  */
 export function usePersistentKeeper(): (config: LaunchableConfig) => PersistentKeeper {
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const entries = useDetachedRemotesStore((s) => s.entries)
   return useCallback((config: LaunchableConfig): PersistentKeeper => persistentKeeperOf({
     // A tab through the helper not kept marks its config so.

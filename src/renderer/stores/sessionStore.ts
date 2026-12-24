@@ -12,6 +12,7 @@ import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
 import { useConfigStore } from './configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
+import { sameStatusValue } from '../lib/sameValue'
 
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
 
@@ -138,7 +139,6 @@ export interface Session {
    *  (components/terminal/autoCompactLevel.ts). Cleared by a Restart; never
    *  persisted. */
   autoCompactBounds?: AutoCompactBounds
-  outputTokens?: number
   totalDurationMs?: number
   rateLimitCurrent?: number
   rateLimitCurrentResets?: string
@@ -439,41 +439,6 @@ interface SessionState {
   reorderSessions: (scopeIds: ReadonlySet<string> | undefined, dragId: string, targetId: string, place: DropPlace) => boolean
 }
 
-/** An object made by a literal or Object.create(null): no class, no Date. */
-function isPlainObject(o: object): boolean {
-  const proto = Object.getPrototypeOf(o)
-  return proto === Object.prototype || proto === null
-}
-
-/**
- * Equality for updateSession's no-op guard. A statusline
- * tick carries `usageBuckets` and `rateLimitExtra` as objects deserialised
- * afresh from IPC, so `!==` called every tick a change and replaced the
- * sessions array, re-rendering every usage bar in the window from every
- * session's ticks. Plain arrays and objects are compared by value; anything
- * else (functions, class instances, Dates) only by identity, as before. Past
- * depth 6 a value counts as changed, so a deep payload is never skipped and a
- * cyclic one cannot recurse forever.
- */
-export function sameStatusValue(a: unknown, b: unknown, depth = 0): boolean {
-  if (a === b) return true
-  if (depth > 6 || a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) if (!sameStatusValue(a[i], b[i], depth + 1)) return false
-    return true
-  }
-  if (!isPlainObject(a) || !isPlainObject(b)) return false
-  const ak = Object.keys(a)
-  const bk = Object.keys(b)
-  if (ak.length !== bk.length) return false
-  for (const k of ak) {
-    if (!Object.prototype.hasOwnProperty.call(b, k)) return false
-    if (!sameStatusValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], depth + 1)) return false
-  }
-  return true
-}
-
 /**
  * The tab that takes over when the open one closes: its neighbour in the tab
  * strip, which follows the sidebar's order (lib/sessionOrder.ts; 2.1.3-beta.33
@@ -540,8 +505,15 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         }
       }
       if (!changed) return state
+      // A tick carries values that changed beside ones that did not: a value equal to the record's keeps the record's own
+      // object (a rights or a codexFooter delivered again), so a reader that holds one is not told that it changed.
+      const next = { ...current, ...updates } as unknown as Record<string, unknown>
+      for (const k in updates) {
+        const was = (current as unknown as Record<string, unknown>)[k]
+        if (sameStatusValue(was, next[k])) next[k] = was
+      }
       const sessions = state.sessions.slice()
-      sessions[idx] = { ...current, ...updates }
+      sessions[idx] = next as unknown as Session
       return { sessions }
     }),
 
@@ -681,7 +653,6 @@ export const NEW_RUN_CLEARED = {
   // here, and the new run may compact at another level).
   autoCompactLevel: undefined,
   autoCompactBounds: undefined,
-  outputTokens: undefined,
   totalDurationMs: undefined,
   rateLimitCurrent: undefined,
   rateLimitCurrentResets: undefined,
@@ -797,7 +768,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
  * because updateSession spreads a fresh session object only when a field's
  * VALUE changed — a telemetry-only patch leaves these references intact.
  */
-export function structuralSessionsEqual(a: Session[], b: Session[]): boolean {
+export function structuralSessionsEqual(a: readonly Session[], b: readonly Session[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {

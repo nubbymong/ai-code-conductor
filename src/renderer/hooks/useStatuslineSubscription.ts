@@ -67,7 +67,6 @@ export function useStatuslineSubscription(sessionId: string) {
       if (data.fastMode != null) updates.fastMode = data.fastMode
       if (data.linesAdded != null) updates.linesAdded = data.linesAdded
       if (data.linesRemoved != null) updates.linesRemoved = data.linesRemoved
-      if (data.outputTokens != null) updates.outputTokens = data.outputTokens
       if (data.totalDurationMs != null) updates.totalDurationMs = data.totalDurationMs
       if (data.rateLimitCurrent != null) updates.rateLimitCurrent = data.rateLimitCurrent
       if (data.rateLimitCurrentResets) updates.rateLimitCurrentResets = data.rateLimitCurrentResets

@@ -4,6 +4,7 @@ import { useGitHubStore } from '../../stores/githubStore'
 import { githubPanelWidth } from '../../lib/githubPanelWidth'
 import { useLocalGitRead } from '../../hooks/useLocalGitRead'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { trackUsage } from '../../stores/tipsStore'
 import PanelHeader from './PanelHeader'
 import SessionContextSection from './sections/SessionContextSection'
@@ -115,7 +116,7 @@ export default function GitHubPanel({
 }: Props) {
   const togglePanel = useGitHubStore((s) => s.togglePanel)
   const setPanelWidth = useGitHubStore((s) => s.setPanelWidth)
-  const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId))
+  const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
   // Derive the slug from the session's integration; `slug` prop is kept for
   // tests / future external drivers but isn't wired from App.tsx anymore.
   // Without this fall-through the panel header would be stuck at 'idle'

@@ -154,6 +154,17 @@ describe('sessionStore', () => {
       expect(after[1]).toBe(bBefore)               // untouched session keeps identity
     })
 
+    it('keeps the record\'s own object for a value delivered again beside a changed one', () => {
+      useSessionStore.getState().addSession(makeSession({ id: 'a', contextPercent: 1, sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' }, usageBuckets: [] }))
+      const before = useSessionStore.getState().sessions[0]
+      // One tick: the share moved, the rest came again as new objects of the same value.
+      useSessionStore.getState().updateSession('a', { contextPercent: 2, sshConfig: { ...before.sshConfig! }, usageBuckets: [] })
+      const after = useSessionStore.getState().sessions[0]
+      expect(after.contextPercent).toBe(2)
+      expect(after.sshConfig).toBe(before.sshConfig)
+      expect(after.usageBuckets).toBe(before.usageBuckets)
+    })
+
     it('is a no-op for an unknown id', () => {
       useSessionStore.getState().addSession(makeSession({ id: 'a' }))
       const before = useSessionStore.getState().sessions
