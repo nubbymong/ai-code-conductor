@@ -512,6 +512,68 @@ describe.each(VIEWS)('this computer\'s helper stops while the page is open (%s)'
   })
 })
 
+describe.each(VIEWS)('this computer\'s link goes and comes back while the page is open (%s)', (v) => {
+  const here4 = 'this-computer'
+  const drawnHere = (c: HTMLElement) => [lines(block(c, 'helper', here4)), lines(block(c, 'sessions', here4)), text(block(c, 'time', here4))]
+  const linkBack = (api: Mock) => api.helpers.mockResolvedValue(snapshot(box(), NOW + 2 * HELPER_HEALTH_READ_EVERY_MS))
+  /** The only session here closes and the helper's link goes with it. */
+  function closeOnlySession(api: Mock): void {
+    useSessionStore.setState({ sessions: useSessionStore.getState().sessions.filter((s) => s.id !== 'tab-alpha') })
+    ;(window as any).electronAPI.machines.status.mockResolvedValue({ ...STATUS(), sessions: [] })
+    api.helpers.mockResolvedValue(awayHere())
+  }
+
+  it('a good read, a failed one, the link lost and back: what stood stays while the new read is under way', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    const good = drawnHere(c)
+    expect(good[0]).toEqual([['Helper', '0.4%', '63 MB']])
+    api.machineUsage.mockImplementation(async (key: string) => (key === here4 ? { machine: here4, at: NOW + 60_000, helper: { cpu: null, mem: null }, sessions: [{ session: HELD, cpu: null, mem: null }] } : USAGE[key]))
+    await checkNow(c, here4)
+    expect(lines(block(c, 'helper', here4))).toEqual([['Helper', '-', '-']])
+    api.helpers.mockResolvedValue(awayHere())
+    await tick()
+    expect(drawnHere(c)).toEqual(good)
+    stallReadOf(api, here4)
+    linkBack(api)
+    await tick()
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === here4)).toHaveLength(3)
+    expect(drawnHere(c)).toEqual(good)
+  })
+
+  it('its only session closed, then a new one: nothing of the closed one comes back while the new read is under way', async () => {
+    const api = mockApi()
+    const c = await render(v)
+    expect(lines(block(c, 'helper', here4))).toEqual([['Helper', '0.4%', '63 MB']])
+    closeOnlySession(api)
+    await tick()
+    expectNothingThere(c, here4, here4)
+    stallReadOf(api, here4)
+    linkBack(api)
+    await tick()
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === here4)).toHaveLength(2)
+    expect(lines(block(c, 'helper', here4))).toEqual([['Helper', '', '']])
+    expect(lines(block(c, 'sessions', here4))).toEqual([['Sessions', '', '']])
+  })
+
+  it('its link lost while its read is under way: the late answer does not come back with the link', async () => {
+    let answer: (u: MachineUsage) => void = () => {}
+    const api = mockApi({ usage: (key) => (key === here4 ? new Promise<MachineUsage>((done) => { answer = done }) : Promise.resolve(USAGE[key])) })
+    const c = await render(v)
+    closeOnlySession(api)
+    await tick()
+    await act(async () => { answer(USAGE[here4]) })
+    await settle()
+    expectNothingThere(c, here4, here4)
+    stallReadOf(api, here4)
+    linkBack(api)
+    await tick()
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === here4)).toHaveLength(2)
+    expect(lines(block(c, 'helper', here4))).toEqual([['Helper', '', '']])
+    expect(lines(block(c, 'sessions', here4))).toEqual([['Sessions', '', '']])
+  })
+})
+
 describe.each(VIEWS)('a helper that gives no figures (%s)', (v) => {
   it('before 0.4.0 it answers no usage: the sessions by name with dashes, the line says how many gave none, and nothing is asked twice', async () => {
     const api = mockApi({
