@@ -1272,6 +1272,9 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
       this.emit('output', bytes)
     }
     for (const f of frames) {
+      // What came before a control message is handed on before the message is taken, and before the check below: the
+      // output's own reader may close the connection or let it go.
+      if (f.kind !== 1) handOn()
       if (this.closed) {
         // Letting go (letGo): the hook events before the holder's answer, then its answer; nothing else.
         const going = this.lettingGo
@@ -1289,8 +1292,6 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
         if (f.channel === TERMINAL_CHANNEL) run.push(f.bytes)
         continue
       }
-      // What came before a control message is handed on before the message is taken.
-      handOn()
       // Every control message travels on channel 0 (section 6; a holder sends
       // all its JSON there): one on another channel is dropped, whatever it
       // carries, and answers no request.
