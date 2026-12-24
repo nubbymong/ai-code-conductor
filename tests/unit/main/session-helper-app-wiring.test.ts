@@ -695,6 +695,21 @@ describe("Claude Code sessions' hooks: the version of Claude Code the form of th
     expect(wiring).not.toMatch(/claude-cli-version/)
   })
 
+  it('2.1.3-beta.43 (ADR-061): whether a launch\'s tool events may go by http is the package\'s answer, asked of the tab\'s own settings file', async () => {
+    type Post = { toolPostRefusal?: (id: string, launch: { cwd: string; env: Record<string, string>; version: string | null }) => Promise<string | null> }
+    const c = claude() as unknown as Post
+    const refusal = vi.fn(async () => null as string | null)
+    const was = h.providers.claude
+    h.providers.claude = { ...(was as object), heldToolPost: { refusal } }
+    const launch = { cwd: 'C:\\\\work', env: { USERPROFILE: 'C:\\\\Users\\\\u' }, version: '2.1.278' }
+    expect(await c.toolPostRefusal!('abcdef0123456789abcdef05', launch)).toBeNull()
+    expect(refusal).toHaveBeenCalledWith({ settingsPath: 'C:/Users/u/.claude/settings-abcdef0123456789abcdef05.json', ...launch })
+    // A package that declares none: its tool events stay commands.
+    h.providers.claude = was
+    expect(await c.toolPostRefusal!('abcdef0123456789abcdef05', launch)).toBe('its package sends no tool event by http')
+    expect((h.made[0].deps.hooks as Record<string, Post>).codex.toolPostRefusal).toBeUndefined()
+  })
+
   it('Codex has no such question: its hooks go by its launch, not its settings file', () => {
     h.settings = { agentSessionsThroughHelper: true }
     initSessionHelper(() => {})

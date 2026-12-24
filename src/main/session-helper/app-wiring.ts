@@ -168,6 +168,10 @@ function hookDeps(provider: ProviderId, how: 'settings' | 'launch'): HelperHookD
     // has none: the entries are a program and its arguments only for one known
     // to be at HOOK_ARGS_MIN_CLAUDE (helper-hook-commands.ts) or later.
     claudeVersion: () => claudeVersionSource(),
+    // 2.1.3-beta.43 (ADR-061): whether this launch's two tool events may go by
+    // http is the package's answer (SessionProvider.heldToolPost), asked of
+    // the settings file the switch writes.
+    toolPostRefusal: (appPtyId, launch) => tryGetProvider(provider)?.heldToolPost?.refusal({ settingsPath: getLocalSessionSettingsPath(appPtyId), ...launch }) ?? Promise.resolve('its package sends no tool event by http'),
     useHelperHooks: (appPtyId, target, onSwitched, claudeVersion) => switchHooksToHelper({ settingsPath: getLocalSessionSettingsPath(appPtyId), sessionId: appPtyId, target, ...(claudeVersion !== undefined ? { claudeVersion } : {}), ...(onSwitched ? { onSwitched } : {}) }),
   }
 }

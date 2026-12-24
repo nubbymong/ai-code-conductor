@@ -4937,3 +4937,46 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
     }
   })
 })
+
+// 2.1.3-beta.43 (ADR-061): only the holder of a session whose two tool events
+// may go by http is started with --hook-port, and only one on this computer.
+describe('the holder that may open the tool events port', () => {
+  const holdArgs = (label: string): string[] | undefined => helper.calls.find((c) => c.args[0] === 'hold' && c.args[c.args.indexOf('--label') + 1] === label)?.args
+  const route = { taking: () => true, useHelperHooks: () => 'switched' as const, event: () => {}, ended: () => {} }
+  const hooked = (): SessionHelperManager => makeManager({ hooks: { claude: { ...route, toolPostRefusal: async () => null }, codex: { ...route, byLaunch: true } } })
+
+  it('a Claude Code tab: its hold names --hook-port, before --detach', async () => {
+    const m = await startedWith(hooked(), ON_AGENTS)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefc1'
+    spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())
+    await until(() => !!holdArgs(tab), 'the hold')
+    expect(holdArgs(tab)!.slice(-4)).toEqual(['--away', '1800', '--hook-port', '--detach'])
+  })
+
+  it('a Codex tab, a plain terminal and a run of the app\'s own: no --hook-port', async () => {
+    const m = await startedWith(hooked(), ON_BOTH)
+    setSessionHelper(m)
+    const codex = 'abcdef0123456789abcdefc2'
+    const plain = 'abcdef0123456789abcdefc3'
+    spawnAgentPty(codexTab(codex), SHELL, [], agentOpts())
+    spawnPlainPty({ plain: true, sessionId: plain }, SHELL, [], opts())
+    spawnRunPty({ runId: 'insights-work', kind: 'claude' }, 'C:\\\\Users\\\\someone\\\\.local\\\\bin\\\\claude.exe', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\\\Windows' } })
+    await until(() => !!holdArgs(codex) && !!holdArgs(plain) && !!holdArgs('insights-work'), 'the holds')
+    for (const label of [codex, plain, 'insights-work']) expect(holdArgs(label), label).not.toContain('--hook-port')
+  })
+
+  it('a Claude Code tab whose package declares no http form: no --hook-port', async () => {
+    const m = await startedWith(makeManager({ hooks: { claude: route } }), ON_AGENTS)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefc4'
+    spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())
+    await until(() => !!holdArgs(tab), 'the hold')
+    expect(holdArgs(tab)).not.toContain('--hook-port')
+  })
+
+  it('no holder on another machine is started with it', () => {
+    const dirOf = join(__dirname, '../../../src/main/remote-helper')
+    for (const n of readdirSync(dirOf).filter((x) => x.endsWith('.ts'))) expect(readFileSync(join(dirOf, n), 'utf8'), n).not.toContain('hook-port')
+  })
+})

@@ -404,6 +404,12 @@ export interface HelperHookDeps {
    *  what reads as a version to useHelperHooks and null for anything else, and
    *  logs once a run that it did not know it. Absent: always null, no line. */
   claudeVersion?(): string | null
+  /** 2.1.3-beta.43 (ADR-061): why this launch's two tool events stay commands
+   *  (SessionProvider.heldToolPost), null when they may go by http to its
+   *  holder's port. Asked only for a launch whose holder offers that port,
+   *  before its launch. Absent: they are commands, and its holder is started
+   *  without one (`hold --hook-port`). */
+  toolPostRefusal?(appPtyId: string, launch: { cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
   /** 2.1.3-beta.18 (ADR-030 S12): the hook kinds the provider's package
    *  declares (SessionProvider.heldHookKinds), for every provider: the only
    *  kinds its sessions' connections report (ConnectionOptions.hookKinds),
@@ -547,6 +553,10 @@ export class HookFeedLog {
 
 /** One session's hooks through its holder (hookRoute). */
 interface HookRoute {
+  /** 2.1.3-beta.43: its holder is started so that it may open the tool events
+   *  port (`hold --hook-port`): a launch of a provider whose package can send
+   *  its tool events by http, on this computer. */
+  opensPort?: true
   /** Its hooks were switched to its holder (Claude Code: its settings file;
    *  Codex: its launch): its hook events go through its holder. */
   isOn(): boolean
@@ -2274,6 +2284,9 @@ export class SessionHelperManager implements MachinesSource {
         attached: (conn) => attachInbox(conn),
       }
     }
+    // 2.1.3-beta.43: a launch whose settings file is switched may send its tool
+    // events by http; a take-over launches nothing and asks for nothing.
+    if (!deps.byLaunch && !takenOver && spec && deps.toolPostRefusal) route.opensPort = true
     // A take-over launches nothing: its launch was switched by the run that made it.
     if (!deps.byLaunch || takenOver || !spec) return route
     /** The launch last asked for went with the hook mode's variables. */
@@ -2593,7 +2606,7 @@ export class SessionHelperManager implements MachinesSource {
     const beforeLaunch = each([hooks?.beforeLaunch, tools?.beforeLaunch])
     const launchRefused = each([hooks?.launchRefused, tools?.launchRefused])
     return {
-      hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared, away),
+      hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared, away, hooks?.opensPort),
       connect: (record) => this.connectFor(record, checkHash, hooks, tools, screen, title),
       ...(beforeLaunch ? { beforeLaunch } : {}),
       ...(launchRefused ? { launchRefused } : {}),
@@ -2654,8 +2667,9 @@ export class SessionHelperManager implements MachinesSource {
   }
 
   /** `away` (2.1.3-beta.38): the holder's away clock in seconds (`--away`);
-   *  absent, the helper's own default (two minutes). */
-  private async hold(sid: string, label: string, abandoned: () => boolean, bundled = false, cleared?: () => Promise<void>, away?: number): Promise<HolderRecord> {
+   *  absent, the helper's own default (two minutes). `hookPort`
+   *  (2.1.3-beta.43, ADR-061): the holder may open the tool events port. */
+  private async hold(sid: string, label: string, abandoned: () => boolean, bundled = false, cleared?: () => Promise<void>, away?: number, hookPort?: boolean): Promise<HolderRecord> {
     if (cleared) {
       // An agent session: no earlier holder of its id may still run (clearAgent).
       await cleared()
@@ -2688,7 +2702,7 @@ export class SessionHelperManager implements MachinesSource {
     let r: ExecResult
     let last: boolean
     try {
-      r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, ...(away !== undefined ? ['--away', String(away)] : []), '--detach'], HOLD_TIMEOUT_MS)
+      r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, ...(away !== undefined ? ['--away', String(away)] : []), ...(hookPort ? ['--hook-port'] : []), '--detach'], HOLD_TIMEOUT_MS)
     } finally {
       last = this.holdStarts.get(sid) === mark
       if (last) this.holdStarts.delete(sid)
