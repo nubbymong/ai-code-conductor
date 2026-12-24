@@ -482,7 +482,8 @@ The CLI is installed from its PLATFORM package (`@anthropic-ai/claude-code-
 anyone's runs at install time. The job holds no secrets, and every
 third-party action is pinned by commit.
 
-Each leg also builds the helper and runs
+Each leg also builds the helper (the Windows leg checks the build's imports,
+as the Helper job does) and runs
 tests/integration/claude-cli-http-hooks.test.ts (ADR-061): how the CLI sends an
 http hook (the request head and framing, a listener that refuses or is not
 there, an environment that names a proxy), and whether a session's program,

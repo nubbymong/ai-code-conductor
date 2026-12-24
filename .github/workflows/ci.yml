@@ -3805,6 +3805,11 @@ jobs:
         working-directory: helper
         run: cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli
 
+      # The same import check as the Helper job's (scripts/check-pe-imports.mjs).
+      - name: The Windows helper carries its own C runtime
+        if: matrix.os == 'windows-2025'
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
       - name: An http hook as the CLI sends it, and a program ending with its holder
         if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
         env:
