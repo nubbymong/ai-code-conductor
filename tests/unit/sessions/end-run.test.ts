@@ -106,6 +106,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   return {
     writeLocalSessionSettings: (sid: string) => { write(file(`ccc-status-${sid}.url`)); return write(file(`settings-${sid}.json`)) },
     writeLocalSessionMcpConfig: (sid: string) => write(file(`mcp-${sid}.json`)),
+    sessionLaunchedWithoutAppStatusLine: () => true,
     removeLocalSessionSettings: (sid: string) => remove(file(`settings-${sid}.json`)),
     removeLocalSessionMcpConfig: (sid: string) => remove(file(`mcp-${sid}.json`)),
     removeLocalSessionStatusUrl: (sid: string) => remove(file(`ccc-status-${sid}.url`)),

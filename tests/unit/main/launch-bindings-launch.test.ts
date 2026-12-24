@@ -93,7 +93,7 @@ vi.mock('../../../src/main/hooks', () => ({
   }),
   isExactBindSourceActive: () => true,
 }))
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   writeLocalSessionSettings: () => '/nonexistent/settings.json',
   removeLocalSessionSettings: (sid: string) => { h.removedFiles.push(`settings:${sid}`) },

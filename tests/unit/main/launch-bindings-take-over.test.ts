@@ -207,7 +207,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
   return { ...real, logWarn: (...a: unknown[]) => { h.warns.push(a.map(String).join(' ')); real.logWarn(...a) }, logInfo: (...a: unknown[]) => { h.infos.push(a.map(String).join(' ')); real.logInfo(...a) } }
 })
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks') } }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => { h.journal.push('injectHooks'); return true } }))
 // The set of token files a start set
 // aside, recorded as the session's end, a failed launch and a take-over
 // reach it; the real functions still run (nothing is set aside here).

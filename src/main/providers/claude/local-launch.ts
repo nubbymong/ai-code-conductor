@@ -336,7 +336,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
         const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
         // P3.10 round 1 (B1): this token is a Claude launch's.
         noteGatewayToken(sessionId, false)
-        hooksGiven = injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() }) !== false
+        hooksGiven = injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd, claudeVersion: peekClaudeCliVersion() })
       } catch (err) {
         logError(`[pty] Failed to inject hooks for ${sessionId}: ${(err as Error)?.message ?? err}`)
       }

@@ -144,7 +144,7 @@ vi.mock('../../../src/main/hooks', async (importOriginal) => {
   h.gateway = gw
   return { ...real, getGateway: () => gw, isExactBindSourceActive: () => true }
 })
-vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => {} }))
+vi.mock('../../../src/main/hooks/session-hooks-writer', () => ({ injectHooks: () => true }))
 vi.mock('../../../src/main/hooks/per-session-settings', async () => {
   const nodeFs = await import('node:fs')
   const nodePath = await import('node:path')
