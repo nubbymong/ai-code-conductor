@@ -4,16 +4,26 @@
  * Resume sessions window draw these, so a session looks the same wherever it is listed. A chip has ONE look (the design "Restoring sessions v3"):
  * its own colour as a thin edge on a quiet ground, and nothing is lit in any state: a tick alone says kept, back or chosen.
  */
-import React from 'react'
+import React, { useEffect } from 'react'
 import { ProviderMark } from './sidebar/Badges'
 import { TerminalMark } from './TerminalMark'
 import { getResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { harnessName, tabHarness, tabMachine, type ChipHarness, type WhereTab } from '../utils/tabWhere'
 import type { HostMachineRef } from '../utils/hostAccounts'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
 
 /** A tab as a chip reads it: the session store's record (its name, colour, harness and machine; utils/tabWhere.ts). */
 export type ChipTab = WhereTab
+
+/** The machines as the user named them (hostAccountsStore), read when any of `tabs` runs on another machine. `tabs` must keep its identity. */
+export function useChipMachines(tabs: ReadonlyArray<ChipTab>): readonly HostMachineRef[] {
+  const machines = useHostAccountsStore((s) => s.machines) as readonly HostMachineRef[]
+  useEffect(() => {
+    if (tabs.some((t) => t.sessionType === 'ssh')) void useHostAccountsStore.getState().load()
+  }, [tabs])
+  return machines
+}
 
 /** The words a chip says: a kept session's, and this computer's name. */
 export const CHIP_WORDS = Object.freeze({ kept: 'kept', thisComputer: 'This computer' })

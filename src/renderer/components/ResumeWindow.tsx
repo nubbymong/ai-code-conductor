@@ -13,14 +13,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, useDialogEscape, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useContainFocus, laterTopmostOpen } from '../onboarding/contain-focus'
-import { SessionTray, ChipGrid, ChipBody, EndMark, SummaryCapsule, chipMachine, tabName, ownColour, readTheme, type CapsulePart } from './SessionChips'
+import { SessionTray, ChipGrid, ChipBody, EndMark, SummaryCapsule, chipMachine, tabName, ownColour, readTheme, useChipMachines, type CapsulePart } from './SessionChips'
 import { KeepRunningButton } from './KeepRunningDialog'
 import { harnessName, tabHarness } from '../utils/tabWhere'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { launchBlockedTag, launchBlockedTabText, useLaunchGateSettings, type LaunchGateConfig } from '../hooks/useLaunchConfig'
 import { keptOnMachine } from '../../shared/ssh-persistent'
 import { markResumeWindowUp } from '../lib/resume-window-up'
-import type { HostMachineRef } from '../utils/hostAccounts'
+import { MACHINE_STATE_WORDS } from '../lib/linkRetry'
 import type { OfferStandingView } from '../hooks/useOfferStanding'
 import type { SavedSession } from '../types/electron'
 
@@ -34,8 +33,8 @@ export const RESUME_WORDS = Object.freeze({
   dontOpen: "Don't open",
   dontOpenHover: 'Opens none. Nothing is ended or deleted',
   resume: 'Resume',
-  checking: 'Checking',
-  unreachable: 'Unreachable',
+  checking: MACHINE_STATE_WORDS.checking,
+  unreachable: MACHINE_STATE_WORDS.unreachable,
 })
 
 /** What a chip's hover says of a session: what will happen to it, ticked and not. */
@@ -68,11 +67,8 @@ export default function ResumeWindow({ sessions, standing, onResume, onDontOpen 
   const [theme] = useState(readTheme)
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(() => new Set())
   const [leavingAll, setLeavingAll] = useState(false)
-  const machines = useHostAccountsStore((s) => s.machines) as readonly HostMachineRef[]
+  const machines = useChipMachines(sessions)
   const launchGate = useLaunchGateSettings()
-  useEffect(() => {
-    if (sessions.some((s) => s.sessionType === 'ssh')) void useHostAccountsStore.getState().load()
-  }, [sessions])
   // The keyboard starts on Resume.
   const resumeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => { resumeRef.current?.focus() }, [])

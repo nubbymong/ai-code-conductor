@@ -1733,11 +1733,11 @@
    "why": "The count of kept sessions at close or update counts remote tabs that keep running, and for an update also the local agents and terminals."
   },
   {
-   "file": "src/renderer/components/KeepRunningDialog.tsx",
-   "in": "KeepRunningDialog",
+   "file": "src/renderer/components/SessionChips.tsx",
+   "in": "useChipMachines",
    "asks": "t.sessionType === 'ssh'",
    "entry": "D73",
-   "why": "The dialog loads the host accounts when any tab is on another machine, so the machine’s name and account can be shown next to the kept tab."
+   "why": "The close dialog and the Resume sessions window load the host accounts when any tab is on another machine, so a chip names it as the user did."
   },
   {
    "file": "src/renderer/components/LogsButton.tsx",

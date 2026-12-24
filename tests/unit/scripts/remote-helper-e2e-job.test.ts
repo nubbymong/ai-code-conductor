@@ -3296,8 +3296,8 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-storage-backend.txt'), ")
     expect(spec).toContain("fs.writeFileSync(path.join(OUT, 'app-machine-readings.json'), leaked ? '{\"leaked\":true}' : text)")
     expect(spec).toContain("if (leaked) throw new Error('the password was found in a main-process line or a reading')")
-    // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume prompt, the saved password's IPC.
-    for (const door of ['[data-testid="remote-add"]', '[data-testid="remote-consent-install"]', '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume previous sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
+    // Through the app's own doors: the Machines page, the sidebar's Launch, the tab's close, the quit's Save sessions, the Resume sessions window, the saved password's IPC.
+    for (const door of ['[data-testid="remote-add"]', '[data-testid="remote-consent-install"]', '[data-testid="ssh-close-end"]', '[data-testid="close-dialog-save"]', '/Resume sessions/i', 'electronAPI.credentials.save(']) expect(spec, door).toContain(door)
   })
 
   // Lane L7 part 2e's fix round (the review's MINOR 1): E7 passes when something is ABSENT (no

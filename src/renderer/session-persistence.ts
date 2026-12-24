@@ -185,24 +185,6 @@ export function hydrateDetachedFromSavedState(saved: Pick<SessionState, 'detache
   return useDetachedRemotesStore.getState().entries.length
 }
 
-/**
- * P3.5 (the C item "Resume replaces the tab list"): what the resume prompt's
- * Refresh offers. The re-read file may hold tabs launched while the prompt was
- * open (the autosave rewrites it on every tab added): those are running, so
- * they are never offered again (a Resume would add a second copy). Nothing
- * left to offer, or no file: the list it had. Answered already (`prev` null):
- * nothing comes back.
- */
-export function refreshRestoreOffer(
-  prev: SessionState | null,
-  saved: SessionState | null | undefined,
-  openIds: ReadonlySet<string>,
-): SessionState | null {
-  if (!prev) return null
-  const offered = (saved?.sessions ?? []).filter((s) => !openIds.has(s.id))
-  return saved && offered.length > 0 ? { ...saved, sessions: offered } : prev
-}
-
 /** How long the save step of a close or an update waits for the conversations of all its tabs together (WAIT42 PR 5). */
 export const SAVE_RESUME_LIMIT_MS = 2000
 

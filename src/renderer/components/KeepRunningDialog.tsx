@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, useDialogEscape, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { useContainFocus } from '../onboarding/contain-focus'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useActiveStore } from '../stores/activeStore'
 import { readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
@@ -12,7 +11,7 @@ import type { HostMachineRef } from '../utils/hostAccounts'
 import { sshKeepsRunning, updateKeepQuestion } from '../utils/closeDialogText'
 import { NOTHING_KEPT, updateKeepCountsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
 import { TAB_WHERE_WORDS, tabHarness, type WhereTab } from '../utils/tabWhere'
-import { CHIP_WORDS, HarnessPill, SessionChip, SessionTray, ChipGrid, SummaryCapsule, chipMachine, harnessKey, readTheme } from './SessionChips'
+import { CHIP_WORDS, HarnessPill, SessionChip, SessionTray, ChipGrid, SummaryCapsule, chipMachine, harnessKey, readTheme, useChipMachines } from './SessionChips'
 import { SessionRow } from './CloseSessionRow'
 
 /**
@@ -196,11 +195,8 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   const here = useKeptHere(mode, open)
   const [version, setVersion] = useState<string | null>(null)
   const [closingAll, setClosingAll] = useState(false)
-  // The machines' own names, as every surface reads them (hostAccountsStore).
-  const machines = useHostAccountsStore((s) => s.machines)
-  useEffect(() => {
-    if (open.some((t) => t.sessionType === 'ssh')) void useHostAccountsStore.getState().load()
-  }, [open])
+  // The machines' own names, as every surface reads them.
+  const machines = useChipMachines(open)
   useEffect(() => {
     if (mode !== 'update') return
     let live = true

@@ -4,7 +4,7 @@
 // Raw CDP over Node's own WebSocket (Node 22 and later), not Playwright: nothing to install on the VM,
 // and no domain is switched on beyond the ones a reading needs (Playwright enables several on attach).
 // Reads only, except what a run needs: the reduced-motion A/B sets an emulated media feature for its
-// middle part and clears it after (CDP drops it anyway when the session detaches), `resume` presses the start-up prompt's Resume
+// middle part and clears it after (CDP drops it anyway when the session detaches), `resume` presses the start-up window's Resume
 // button and `open` clicks each session card once, as a person would (a resumed tab starts its
 // terminal only when it is first opened). The beta.33 probes (README.md, "The beta.33 probes") add
 // counters to the page (lib/page-probes.cjs): `hook` reloads the page once, before Resume, with a
@@ -17,7 +17,7 @@
 //   node cdp-sample.cjs ab <seconds> <out.json>         the same window three times: as is, prefers-reduced-motion: reduce, as is
 //   node cdp-sample.cjs page <view> <selector> <out.json> [--press <selector>]
 //                                                       click a page's rail button once (or the element --press names), wait for one part of it, read before and after (TK1, LG1)
-//   node cdp-sample.cjs resume [timeoutSec]             press Resume on the "Resume previous sessions?" prompt
+//   node cdp-sample.cjs resume [timeoutSec]             press Resume on the "Resume sessions" window
 //   node cdp-sample.cjs open <n>                        open every resumed session once; wait for n terminals
 //   node cdp-sample.cjs hook                            the React hook stand-in, then a reload (before Resume)
 //   node cdp-sample.cjs bridge                          count the preload streams for every running session
@@ -217,7 +217,7 @@ async function holdFocus(p = port(), { open = null, settleMs = 500 } = {}) {
 /**
  * The React hook stand-in (lib/page-probes.cjs installReactProbe), registered to run before the
  * page's own scripts, then the page reloaded once so React finds it as it starts. Done before
- * Resume, while no session runs: the reloaded page shows the Resume prompt again. Returns whether
+ * Resume, while no session runs: the reloaded page shows the Resume sessions window again. Returns whether
  * the page loaded again and what the stand-in has counted (null when it is not there).
  */
 async function installReactHook(timeoutSec = 60, p = port()) {
@@ -455,7 +455,7 @@ async function holdSwitch(id, p = port(), { open = null } = {}) {
   }
 }
 
-/** Press Resume on the start-up prompt; waits for it up to timeoutSec. */
+/** Press Resume on the start-up window; waits for it up to timeoutSec. A measured older build words it "Resume previous sessions?". */
 async function resume(timeoutSec = 90, p = port()) {
   const deadline = Date.now() + timeoutSec * 1000
   let last = null
@@ -465,7 +465,7 @@ async function resume(timeoutSec = 90, p = port()) {
         const visible = (e) => !!(e && e.getClientRects().length);
         for (const b of document.querySelectorAll('button')) { const t = (b.textContent || '').trim(); if ((t === 'Later' || t === 'Not now') && visible(b)) b.click() }
         const text = document.body ? document.body.innerText : '';
-        if (!/resume previous sessions/i.test(text)) return { shown: false };
+        if (!/resume (previous )?sessions/i.test(text)) return { shown: false };
         const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === 'Resume' && visible(b));
         if (!btn) return { shown: true, clicked: false };
         btn.click();

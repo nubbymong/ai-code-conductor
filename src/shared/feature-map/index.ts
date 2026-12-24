@@ -177,7 +177,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/RemoteRestartControl.tsx': 2,
     'src/renderer/components/RemoteSignInDialog.tsx': 2,
     'src/renderer/components/RestartControl.tsx': 6,
-    'src/renderer/components/ResumeSessionsPrompt.tsx': 4,
     'src/renderer/components/RightBar.tsx': 2,
     'src/renderer/components/rows/RowParts.tsx': 2,
     'src/renderer/components/ScreenshotButton.tsx': 2,

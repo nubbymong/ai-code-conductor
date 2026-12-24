@@ -2215,7 +2215,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const from = mainLines.length
     live = await relaunch('2')
     page = live.page
-    const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
     // The first press a user makes in a start: a window that draws and takes no input (issue #816) fails here, its readings kept.
     await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {
@@ -2273,7 +2273,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       expect([silent.status, silent.stdout], 'the stopped sshd did not take the connection and stay silent').toEqual([0, ''])
       live = await relaunch('3')
       page = live.page
-      const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+      const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
       await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
       const from = mainLines.length
       const pressed = Date.now()
@@ -2311,6 +2311,53 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     expect(heldOf(run.did!).some((p) => (IS_WIN ? hasWord(p.args, sid) : p.args.includes(` ${sid} `))), 'the kept session no longer runs on the machine').toBe(true)
     await type(page, again, 'after-silence\r')
     await shows(page, again, 'echo: after-silence', 'E4b-after')
+  })
+
+  // E4c (2.1.3-beta.43, WAIT42 PR 8): the same quit with Save sessions, and the kept session left out at the next start: its chip unticked (with no
+  // other saved tab, none is chosen, so Resume is off) and Don't open. No tab opens, its program still runs on the machine, and it stands under Left
+  // running; its card, pressed, attaches to the same session, so the legs after find the tab as E4b left it.
+  test('E4c: a kept session left out at the next start runs on, stands under Left running, and its card attaches to it again', async () => {
+    test.setTimeout(300_000)
+    let page = pageOf()
+    const id = run.keyTab!
+    const sid = run.helperSid!
+    const app = live!.app
+    const exited = new Promise<number | null>((resolve) => app.process().once('exit', (code) => resolve(code)))
+    await app.evaluate(({ app: a }) => { setTimeout(() => a.quit(), 0) })
+    const save = page.locator('[data-testid="close-dialog-save"]')
+    await expect(save, 'the app did not ask before it quit').toBeVisible({ timeout: 20_000 })
+    await save.click()
+    const code = await Promise.race([exited, sleep(60_000).then(() => 'timeout' as const)])
+    if (code === 'timeout') { hardKill(app); throw new Error('the app did not quit within 60 s of Save sessions') }
+    live = null
+    live = await relaunch('2b')
+    page = live.page
+    const keep = {
+      dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
+      attach: (n: string, body: string) => test.info().attach(n, { body, contentType: 'application/json' }),
+    }
+    const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
+    await expect(prompt, 'the app did not offer the saved tab again').toBeVisible({ timeout: 30_000 })
+    const chip = prompt.getByRole('checkbox', { name: new RegExp(escape(KEY.label)) })
+    await expect(chip).toHaveAttribute('aria-checked', 'true')
+    await clickKept(chip, 'E4c-untick', () => expect(chip).toHaveAttribute('aria-checked', 'false'), keep)
+    await expect(prompt.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled()
+    await clickKept(prompt.getByRole('button', { name: 'Don\'t open', exact: true }), 'E4c-dont-open', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), keep)
+    await page.locator('[data-testid="panel-tab-running"]').click()
+    const card = page.locator(`[data-testid="left-running-card"][data-session-id="${id}"]`)
+    await expect(card, 'the session left out does not stand under Left running').toBeVisible({ timeout: 15_000 })
+    await expect(page.locator(`[data-terminal-session="${id}"]`), 'a tab was opened for a session left out').toHaveCount(0)
+    expect(heldOf(run.did!).some((p) => (IS_WIN ? hasWord(p.args, sid) : p.args.includes(` ${sid} `))), 'the session left out no longer runs on the machine').toBe(true)
+    // The card reads what its machine says before a press opens anything.
+    await expect(card.getByTestId('left-running-state')).toHaveAttribute('data-lr', 'ready', { timeout: 45_000 })
+    const from = mainLines.length
+    await clickKept(card, 'E4c-open', () => expect(page.locator(`[data-terminal-session="${id}"]`)).toHaveCount(1, { timeout: 30_000 }), keep)
+    const route = await routeOf(id, from)
+    note('E4c-route', route.line)
+    expect(route.helperSid, 'the card did not attach to the session left running').toBe(sid)
+    await shows(page, id, 'echo: after-quit', 'E4c-replay', 60_000)
+    await type(page, id, 'after-left\r')
+    await shows(page, id, 'echo: after-left', 'E4c-after')
   })
 
   // Command buttons v1, PR 2 (review fix round): the first press of a button set to This computer, on a partner never
@@ -2525,7 +2572,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       live = await relaunch('3')
       page = live.page
       await sleep(2000)
-      expect(await page.getByRole('dialog', { name: /Resume previous sessions/i }).isVisible(), 'the app offered tabs again after a quit with none open').toBe(false)
+      expect(await page.getByRole('dialog', { name: /Resume sessions/i }).isVisible(), 'the app offered tabs again after a quit with none open').toBe(false)
       const next = await storageOf(live.app)
       note('storage-next-start', { ...next, ...(IS_MAC ? { item: storageKeyItem(next.name) } : {}) })
       if (IS_LINUX) expect(next.backend, "the next start's storage is not the one the password was saved with").toBe(storage.backend)

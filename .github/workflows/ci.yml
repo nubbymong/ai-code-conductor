@@ -2902,7 +2902,7 @@ jobs:
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, in the
-      # built app: the resume prompt first, then the release notes and the
+      # built app: the Resume sessions window first, then the release notes and the
       # pages after them, one surface at a time. No job ran this spec before.
       # Same rules: retries off, and a retried or flaky test fails the job.
       - name: Run the first launch check

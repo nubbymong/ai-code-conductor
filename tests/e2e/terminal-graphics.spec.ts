@@ -307,7 +307,7 @@ async function run(tabs: number): Promise<void> {
     }
   }, ids)
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
   await page.locator('[data-testid="panel-tab-running"]').click()

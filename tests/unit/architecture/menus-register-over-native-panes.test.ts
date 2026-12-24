@@ -117,8 +117,6 @@ const ALLOWED: Record<string, string> = {
     'an invisible measuring span parked off-screen (left: -9999) to read a label width; nothing is ever drawn there',
   'src/renderer/onboarding/OnboardingHarness.tsx#BackToSetup':
     'a status card that stays up for as long as setup steps aside for a terminal (minutes, not a menu); holding the flag would freeze any pane as a still image for all that time',
-  'src/renderer/components/ResumeSessionsPrompt.tsx#ResumeSessionsPrompt':
-    'the startup resume card: not a menu, and the user may leave it up while they work (it has no outside-click dismiss); holding the flag would freeze every pane as a still image, and park a pane opened meanwhile, until the card is answered',
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx#SessionDetailDrawer':
     'draws only the drawer scrim; DrawerContent, rendered under the same `selected` check, draws the panel and holds the flag for exactly as long as the drawer is mounted',
 }

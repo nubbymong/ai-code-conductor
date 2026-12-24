@@ -220,7 +220,7 @@ function standInBin(dataDir: string): string {
   return bin
 }
 
-const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume previous sessions/i })
+const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume sessions/i })
 
 /** What the window shows when a step does not come: its text (raced, so a page that does not answer says so) and a screenshot, kept in OUT. */
 async function screenOf(page: Page, tag: string): Promise<string> {

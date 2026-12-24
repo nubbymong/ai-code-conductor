@@ -190,7 +190,7 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
       },
     })
     await size(1600, 1000)
-    const prompt = page().getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = page().getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt).toBeVisible({ timeout: 30_000 })
     await prompt.getByRole('button', { name: 'Resume' }).click()
     await expect(page().locator(`[data-terminal-session="${TAB}"] .xterm`)).toHaveCount(1, { timeout: 45_000 })

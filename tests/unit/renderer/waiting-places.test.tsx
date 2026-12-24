@@ -109,7 +109,6 @@ export const PLACES: readonly Place[] = [
   P('Note, decrypting', C + 'NoteDialog.tsx', 'column', 'Decrypting', 'note-decrypting-wait', A),
   P('Captured run, running', C + 'CapturedRunModal.tsx', 'edge', 'Running', 'captured-run-running', A, { once: 'press' }),
   P('Captured run, waiting for output', C + 'CapturedRunModal.tsx', 'column', 'Waiting for output', 'captured-run-wait', A, { once: 'press' }),
-  P('Resume sessions, refresh', C + 'ResumeSessionsPrompt.tsx', 'edge', 'Refreshing', 'resume-refresh-wait', A, { once: 'press', own: 'kept' }),
   // The browser pane
   P('Browser pane, account check', C + 'WebviewPane.tsx', 'edge', 'checking', 'account-pane-checking-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
   P('Browser pane, account page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'account-pane-loading-wait', T + 'webview-pane-browser.test.tsx'),
@@ -265,12 +264,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 62 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 61 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(62)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
-    expect(PLACES.length).toBe(62)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
+    expect(mounts.length).toBe(61)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
+    expect(PLACES.length).toBe(61)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
@@ -341,7 +340,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 20, status: 8, step: 3 })
+    expect(by).toEqual({ press: 19, status: 8, step: 3 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

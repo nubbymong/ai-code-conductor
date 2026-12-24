@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted in exactly the places that were converted: 62 mounts in 38 files (one taken out, or one added, is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 61 mounts in 37 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -126,10 +126,10 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
       const n = (readFileSync(full, 'utf8').match(/<Wait(?:Cover|Column|Edge)\b/g) ?? []).length
       if (n > 0) mounts.set(file, n)
     }
-    // 2.1.3-beta.42 (#825): the Restoring cover is the 38th place (one WaitCover, the cover's own word).
-    expect(mounts.size).toBe(38)
+    // 2.1.3-beta.42 (#825): the Restoring cover is a place (one WaitCover, the cover's own word). 2.1.3-beta.43: the old resume card's refresh went with it.
+    expect(mounts.size).toBe(37)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
-    expect(total).toBe(62)
+    expect(total).toBe(61)
   })
 })
 

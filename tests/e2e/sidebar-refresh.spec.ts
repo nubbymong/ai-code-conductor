@@ -328,7 +328,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     const area = await ctx.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const win = await ctx.app.browserWindow(ctx.page)
     await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
-    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt).toBeVisible({ timeout: 30_000 })
     // Before the tabs start, so that each start's width is kept too.
     await recordSizes()

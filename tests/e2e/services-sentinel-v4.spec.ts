@@ -397,7 +397,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     })
     // The two tabs are restored (the boot's own question), so the sidebar has
     // sessions to name and colour the machine's read by.
-    const resume = page().getByRole('dialog', { name: /Resume previous sessions/i })
+    const resume = page().getByRole('dialog', { name: /Resume sessions/i })
     await expect(resume).toBeVisible({ timeout: 30_000 })
     await resume.getByRole('button', { name: 'Resume' }).click()
     await page().locator('[data-testid="panel-tab-running"]').click()
@@ -1056,7 +1056,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     })
     try {
       const p = second.page
-      const resume = p.getByRole('dialog', { name: /Resume previous sessions/i })
+      const resume = p.getByRole('dialog', { name: /Resume sessions/i })
       await expect(resume).toBeVisible({ timeout: 30_000 })
       await resume.getByRole('button', { name: 'Resume' }).click()
       await p.locator('[data-testid="panel-tab-running"]').click()

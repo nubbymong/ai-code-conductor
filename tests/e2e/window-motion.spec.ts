@@ -404,7 +404,7 @@ test.describe('The window\'s motion (#555)', () => {
       },
     })
     record('initial', await pageState())
-    const prompt = ctx.page.getByRole('dialog', { name: /Resume previous sessions/i })
+    const prompt = ctx.page.getByRole('dialog', { name: /Resume sessions/i })
     await expect(prompt).toBeVisible({ timeout: 30_000 })
     await prompt.getByRole('button', { name: 'Resume' }).click()
     await ctx.page.locator('[data-testid="panel-tab-running"]').click()

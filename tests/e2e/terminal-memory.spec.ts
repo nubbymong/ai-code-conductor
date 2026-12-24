@@ -316,7 +316,7 @@ test('ten widenings and narrowings leave the window\'s memory where it was', asy
     }
   }, IDS)
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
   await page.locator('[data-testid="panel-tab-running"]').click()
@@ -430,7 +430,7 @@ test('four restored tabs get one width each, one with a panel open, and showing 
   await recordSizes()
   await setWindow(WIDE_WIDTH, HEIGHT)
 
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
   await page.locator('[data-testid="panel-tab-running"]').click()
@@ -511,7 +511,7 @@ async function openReadTab(seedExtra: (dir: string) => void, tabs = 1): Promise<
       tail = tail.slice(at).slice(-200)
     })
   }, READ_ID)
-  const prompt = page.getByRole('dialog', { name: /Resume previous sessions/i })
+  const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
   await expect(prompt).toBeVisible({ timeout: 30_000 })
   await prompt.getByRole('button', { name: 'Resume' }).click()
   await page.locator('[data-testid="panel-tab-running"]').click()
