@@ -180,6 +180,16 @@ describe('the two chevrons of a list (ListEdges)', () => {
     expect(list().scrollTop).toBe(708)
   })
 
+  // The chevron a press moves to the end is gone under the pointer, so no release and no click reach it.
+  it('a chevron that goes under the pointer takes its press with it: the next click with no press still moves', () => {
+    draw(700)
+    press(down()!)
+    expect(list().scrollTop).toBe(300)
+    expect(down()).toBeNull()
+    act(() => { up()!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })) })
+    expect(list().scrollTop).toBe(0)
+  })
+
   it('a right button does not move it', () => {
     draw(1400)
     pointer(down()!, 'pointerdown', { button: 2 })
