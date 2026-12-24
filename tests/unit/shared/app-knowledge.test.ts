@@ -2553,7 +2553,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     ].join('\n')
     expect(all).not.toMatch(/Visual C\+\+|VCRUNTIME/i)
     expect(all).not.toMatch(/Re-attach it first to keep it/i)
-    // The update dialog's button is "Save sessions", so no surface calls it "Save".
+    // The update dialog's buttons are Keep running and Close all: no surface tells a person to choose "Save".
     const notes = [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)].join('\n')
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
