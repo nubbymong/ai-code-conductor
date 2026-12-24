@@ -22,14 +22,25 @@
 
   Working set; on Windows the private bytes move the same way (12 tabs: 137,
   200, 209, then 147 before; 123, 125, 133, then 133 after).
-- The saving is the graphics process's. The window's own process read higher
-  in the after run, so the two added together are lower on Windows after 5
-  rounds (6 tabs 886 to 532 MB of working set, 488 to 394 private; 12 tabs 804
-  to 618 and 505 to 484), close to unchanged there after 60 s at rest (408 to
-  388 and 452 to 478 of working set), and higher on macOS (after 5 rounds 468 to
-  514 and 574 to 601; after 60 s at rest 386 to 436 and 477 to 486). One run on
-  each side, and the after build also holds the other beta.43 work, so this does
-  not say what the window's extra is from. Nothing judges the window's process.
+- With 6 and 12 tabs after 5 rounds the graphics process reads lower on Windows
+  (377 to 155 and 302 to 158 MB of working set) and about the same on macOS
+  (133 to 127 and 156 to 153). The window's own process, read at the same
+  moments, is lower in working set on Windows (509 to 376 and 501 to 460 MB),
+  higher in private bytes there (257 to 269 and 296 to 351) and higher in
+  working set on macOS (335 to 387 and 418 to 448). The two added together,
+  after 5 rounds, are lower on Windows (6 tabs 886 to 532 MB of working set,
+  488 to 394 private; 12 tabs 804 to 618 and 505 to 484) and higher on macOS
+  (468 to 514 and 574 to 601). After 60 s at rest they are close to unchanged
+  on Windows (408 to 388 and 452 to 478 of working set) and higher on macOS
+  (386 to 436 and 477 to 486). One run on each side, and the after build also
+  holds the other beta.43 work, so this does not say what a rise is from.
+  Nothing judges the window's process.
+- After the change, lost contexts wait in the window for a collection. Before
+  it none was lost. On Windows after 5 rounds 13 are still alive with 6 tabs
+  and 16 with 12, 1 of each not lost; before the change 7 and 5 were alive,
+  all of them not lost. After two forced collections 1 is alive in every run,
+  and the window's private bytes on Windows then differ by 8 and 19 MB (176 to
+  184 and 235 to 254).
 - Before the change every visit to a tab made a new context; the count did not
   climb to Chromium's limit of 16 (the window's own collections ran in between),
   and no context was ever evicted.
