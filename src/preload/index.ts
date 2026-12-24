@@ -873,6 +873,8 @@ export interface ElectronAPI {
     openExternal: (url: string) => Promise<boolean>
     /** Emergency: destroy every WebContentsView. Used by the global Esc / "Close webview" pill. */
     closeAll: () => Promise<boolean>
+    /** Ask this computer's key store before a page is shown; false means the page stays closed. */
+    askKeyStore: () => Promise<boolean>
     /**
      * Subscribe to "user pressed Esc inside a WebContentsView". Without
      * this, key events go to the embedded webContents and never reach
@@ -1762,6 +1764,7 @@ const electronAPI: ElectronAPI = {
     navigate: (sessionId: string, url: string) => ipcRenderer.invoke(IPC.WEBVIEW_NAVIGATE, sessionId, url),
     openExternal: (url: string) => ipcRenderer.invoke(IPC.WEBVIEW_OPEN_EXTERNAL, url),
     closeAll: () => ipcRenderer.invoke(IPC.WEBVIEW_CLOSE_ALL),
+    askKeyStore: () => ipcRenderer.invoke(IPC.BROWSER_STORE_ASK),
     onEscapePressed: (handler: (sessionId: string) => void) =>
       onChannel(IPC.WEBVIEW_ESCAPE_PRESSED, handler),
     onNavigated: (handler: (state: WebviewNavState) => void) =>

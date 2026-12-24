@@ -21,6 +21,8 @@ import {
 import { readSavedTabIds } from '../session-state'
 import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
 import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
+import { openKeyDoor } from '../browser-store/door'
+import { appWindowSender } from './trusted-sender'
 
 // Restrict to plain web schemes — without this the user could
 // (intentionally or via a typo) load file://, chrome://, javascript:,
@@ -53,6 +55,9 @@ const boundsSchema = z.object({
 export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): void {
   // 2.1.3-beta.43 (FLT43 PR 6): the profiles of tabs that are gone, once, not waited on. It never throws.
   void sweepLeftoverWebviewProfiles(() => readSavedTabIds())
+  // The window asks before it shows a page (browser-store/door.ts); the app window only.
+  const fromAppWindow = appWindowSender(getWindow)
+  ipcMain.handle(IPC.BROWSER_STORE_ASK, async (e) => (fromAppWindow(e) ? openKeyDoor() : false))
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {
       urlSchema.parse(url)
