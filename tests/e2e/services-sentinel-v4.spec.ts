@@ -360,7 +360,7 @@ const NO_MACHINES = { available: true, bundled: { ok: false, why: 'not in this t
 
 const MACHINE_READ = {
   machine: 'this-computer', at: 1, helper: { cpu: 30, mem: 76 * MB },
-  sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }], unread: 0,
+  sessions: [{ session: SID_1, cpu: 640, mem: 1229 * MB }, { session: SID_2, cpu: 20, mem: 210 * MB }],
 }
 
 /** The sessions an added machine's helper reports as held (helpers() says two): main lists a line for each link it has
@@ -374,7 +374,7 @@ async function machineReads(): Promise<void> {
     ipcMain.removeHandler('serviceHealth:machineUsage')
     ipcMain.handle('serviceHealth:machineUsage', async (_e, key: string) => {
       await new Promise<void>((resolve) => { setTimeout(resolve, a.wait) })
-      const read = key === 'this-computer' ? a.local : { machine: key, helper: a.local.helper, sessions: a.added, unread: 0 }
+      const read = key === 'this-computer' ? a.local : { machine: key, helper: a.local.helper, sessions: a.added }
       return { ...read, at: Date.now() }
     })
   }, { wait: READ_TAKES_MS, local: MACHINE_READ, added: ADDED_SESSIONS })

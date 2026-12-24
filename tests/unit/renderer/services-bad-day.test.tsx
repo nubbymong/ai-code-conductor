@@ -73,8 +73,8 @@ const diag = (hooks: Partial<ServiceHealth> = {}): DiagnosticsSnapshot => ({
 
 const APP: AppUsage = { at: NOW, main: { cpu: 100, mem: 100 * MB }, window: { cpu: 100, mem: 100 * MB }, gpu: { cpu: 100, mem: 100 * MB }, started: NOW - 600_000 }
 const USAGE: Record<string, MachineUsage> = {
-  'this-computer': { machine: 'this-computer', at: NOW, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: HELD, cpu: 20, mem: 268 * MB }], unread: 0 },
-  [BOX]: { machine: BOX, at: NOW + 1_000, helper: { cpu: 10, mem: 13 * MB }, sessions: [{ session: sidOfTab('tab-build'), cpu: 30, mem: 212 * MB }], unread: 0 },
+  'this-computer': { machine: 'this-computer', at: NOW, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: HELD, cpu: 20, mem: 268 * MB }] },
+  [BOX]: { machine: BOX, at: NOW + 1_000, helper: { cpu: 10, mem: 13 * MB }, sessions: [{ session: sidOfTab('tab-build'), cpu: 30, mem: 212 * MB }] },
 }
 
 interface Mock {
@@ -211,7 +211,7 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     const drawn = (at: HTMLElement) => [lines(block(at, 'helper')), lines(block(at, 'sessions')), text(block(at, 'time'))]
     const good = drawn(c)
     expect(good[0]).toEqual([['Helper', '0.1%', '13 MB']])
-    api.machineUsage.mockImplementation(async (key: string) => (key === BOX ? { machine: BOX, at: NOW + 60_000, helper: { cpu: null, mem: null }, sessions: [{ session: sidOfTab('tab-build'), cpu: null, mem: null }], unread: 1 } : USAGE[key]))
+    api.machineUsage.mockImplementation(async (key: string) => (key === BOX ? { machine: BOX, at: NOW + 60_000, helper: { cpu: null, mem: null }, sessions: [{ session: sidOfTab('tab-build'), cpu: null, mem: null }] } : USAGE[key]))
     await act(async () => { q(card(c), '.svc-top .svc-dots')!.click() })
     await settle()
     await act(async () => { (document.querySelector('[role="menuitem"]') as HTMLElement).click() })
@@ -373,7 +373,7 @@ describe.each(VIEWS)('what is kept is drawn for a machine that is away, and no o
     await render(v)
     await shutPage()
     api.helpers.mockResolvedValue(snapshot(box({ answered: 0, older: 1, held: 0, cpu: null, mem: null })))
-    api.machineUsage.mockImplementation((key: string) => Promise.resolve(key === BOX ? { machine: BOX, at: NOW, helper: { cpu: null, mem: null }, sessions: [], unread: 1 } : USAGE[key]))
+    api.machineUsage.mockImplementation((key: string) => Promise.resolve(key === BOX ? { machine: BOX, at: NOW, helper: { cpu: null, mem: null }, sessions: [] } : USAGE[key]))
     useSessionStore.setState({ sessions: useSessionStore.getState().sessions.map((s) => (s.id === 'tab-build' ? { ...s, ptyExited: true } : s)) as any })
     const c = await render(v)
     expect(text(block(c, 'helper'))).not.toContain('Report')
@@ -516,7 +516,7 @@ describe.each(VIEWS)('a helper that gives no figures (%s)', (v) => {
   it('before 0.4.0 it answers no usage: the sessions by name with dashes, the line says how many gave none, and nothing is asked twice', async () => {
     const api = mockApi({
       snap: snapshot(box({ answered: 0, older: 1, held: 0, cpu: null, mem: null, up: null, started: null, version: [0, 2, 0], readAt: null, history: { cpu: [], mem: [] } })),
-      usage: async (key) => (key === BOX ? { machine: BOX, at: NOW, helper: { cpu: null, mem: null }, sessions: [], unread: 1 } : USAGE[key]),
+      usage: async (key) => (key === BOX ? { machine: BOX, at: NOW, helper: { cpu: null, mem: null }, sessions: [] } : USAGE[key]),
     })
     const c = await render(v)
     await tick()
@@ -530,7 +530,7 @@ describe.each(VIEWS)('a helper that gives no figures (%s)', (v) => {
   it('only some of its holders answer: the others are counted beside the figures', async () => {
     mockApi({
       snap: snapshot(box({ holders: 3, answered: 1, older: 2, held: 1 })),
-      usage: async (key) => (key === BOX ? { ...USAGE[BOX], unread: 2 } : USAGE[key]),
+      usage: async (key) => (key === BOX ? { ...USAGE[BOX] } : USAGE[key]),
     })
     const c = await render(v)
     expect(stats(c)).toEqual(['3 sessions', '0.4% CPU', '225 MB', '2 no report', 'reachable'])

@@ -77,7 +77,7 @@ describe('how the page stands', () => {
 })
 
 const APP: AppUsage = { at: 1, main: { cpu: 130, mem: 377 * MB }, window: { cpu: 210, mem: 950 * MB }, gpu: { cpu: 60, mem: 647 * MB }, started: null }
-const MACHINE = (over: Partial<MachineUsage> = {}): MachineUsage => ({ machine: 'm', at: 1, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: 'a', cpu: 180, mem: 412 * MB }, { session: 'b', cpu: 20, mem: 268 * MB }], unread: 0, ...over })
+const MACHINE = (over: Partial<MachineUsage> = {}): MachineUsage => ({ machine: 'm', at: 1, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: 'a', cpu: 180, mem: 412 * MB }, { session: 'b', cpu: 20, mem: 268 * MB }], ...over })
 const LOCAL = { remote: false, running: true, sessions: 2 }
 const REMOTE = { remote: true, running: true, sessions: 2 }
 const nothing = { cpu: null, mem: null }
@@ -94,7 +94,7 @@ describe('a card\'s sum', () => {
   })
 
   it('what did not answer is left out and counted beside the sum', () => {
-    const read = { app: null, machine: MACHINE({ sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }, { session: 'b', cpu: null, mem: null }], unread: 1 }) }
+    const read = { app: null, machine: MACHINE({ sessions: [{ session: 'a', cpu: 30, mem: 212 * MB }, { session: 'b', cpu: null, mem: null }] }) }
     expect(cardSum(REMOTE, read)).toEqual({ cpu: '0.7%', mem: '275 MB', noReport: 1 })
     // A holder that gave no figures is a session the line counts: it is counted too.
     expect(cardSum({ ...REMOTE, sessions: 3 }, read).noReport).toBe(2)
@@ -117,7 +117,7 @@ describe('a card\'s sum', () => {
   })
 
   it('a read that answered nothing is a dash, never 0', () => {
-    expect(cardSum({ ...REMOTE, sessions: 0 }, { app: null, machine: { machine: 'm', at: 1, helper: nothing, sessions: [], unread: 0 } })).toEqual({ cpu: '-', mem: '-', noReport: 0 })
+    expect(cardSum({ ...REMOTE, sessions: 0 }, { app: null, machine: { machine: 'm', at: 1, helper: nothing, sessions: [] } })).toEqual({ cpu: '-', mem: '-', noReport: 0 })
   })
 
   it('this computer with the app\'s own figure not read is a dash: without its largest part it would mislead', () => {

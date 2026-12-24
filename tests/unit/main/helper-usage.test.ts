@@ -89,7 +89,6 @@ describe('a machine\'s usage read', () => {
         { session: a.holder.session, cpu: 5000, mem: 520_000_000 },
         { session: b.holder.session, cpu: 5000, mem: 520_000_000 },
       ],
-      unread: 0,
     })
     // Nothing is left running.
     expect(vi.getTimerCount()).toBe(0)
@@ -104,18 +103,18 @@ describe('a machine\'s usage read', () => {
     expect([local.reads, remote.reads]).toEqual([2, 0])
   })
 
-  it('a helper before 0.4.0 is never asked: its session is a row of nulls, counted unread; totals add what answered', async () => {
+  it('a helper before 0.4.0 is never asked: its session is a row of nulls; totals add what answered', async () => {
     const old = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { usage: false })
     const fresh = link('rm' + 'b'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [old, fresh], now: () => 1 })
     const got = await settle(r.read('dev-1'))
     expect(old.reads).toBe(0)
-    expect(got.unread).toBe(1)
+    expect(got.sessions.filter((x) => x.cpu === null && x.mem === null)).toHaveLength(1)
     expect(got.sessions).toEqual([{ session: old.holder.session, cpu: null, mem: null }, { session: fresh.holder.session, cpu: 5000, mem: 520_000_000 }])
     expect(got.helper).toEqual({ cpu: 100, mem: 4_100_000 })
   })
 
-  it('one deadline for the whole read: a holder that does not answer in time is unread alone, and the totals add what answered', async () => {
+  it('one deadline for the whole read: a holder that does not answer in time has no figures, alone, and the totals add what answered', async () => {
     const slow = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2], { silent: true })
     const quick = link('rm' + 'b'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [slow, quick], now: () => 1 })
@@ -127,7 +126,7 @@ describe('a machine\'s usage read', () => {
     expect([slow.reads, quick.reads]).toEqual([1, 2])
     await vi.advanceTimersByTimeAsync(1)
     const got = await p
-    expect(got.unread).toBe(1)
+    expect(got.sessions.filter((x) => x.cpu === null && x.mem === null)).toHaveLength(1)
     expect(got.sessions).toEqual([
       { session: slow.holder.session, cpu: null, mem: null },
       { session: quick.holder.session, cpu: 5000, mem: 520_000_000 },
@@ -137,7 +136,7 @@ describe('a machine\'s usage read', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('a holder that is slow to its first answer is read on its own gap, and one whose second read fails is unread alone', async () => {
+  it('a holder that is slow to its first answer is read on its own gap, and one whose second read fails has no figures, alone', async () => {
     const lateFirst = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2])
     const base = lateFirst.readUsage
     let n = 0
@@ -154,7 +153,7 @@ describe('a machine\'s usage read', () => {
     }
     const r = createMachineUsageReader({ links: () => [lateFirst, quick, failsSecond], now: () => 1 })
     const got = await settle(r.read('dev-1'))
-    expect(got.unread).toBe(1)
+    expect(got.sessions.filter((x) => x.cpu === null && x.mem === null)).toHaveLength(1)
     expect(got.sessions.map((s) => s.cpu !== null)).toEqual([true, true, false])
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -163,7 +162,7 @@ describe('a machine\'s usage read', () => {
     const a = link('rm' + 'a'.repeat(30), 'dev-1', [A1, A2])
     const r = createMachineUsageReader({ links: () => [a], now: () => 7 })
     const got = await settle(r.read('nope'))
-    expect(got).toEqual({ machine: 'nope', at: 7, helper: { cpu: null, mem: null }, sessions: [], unread: 0 })
+    expect(got).toEqual({ machine: 'nope', at: 7, helper: { cpu: null, mem: null }, sessions: [] })
     expect(a.reads).toBe(0)
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -286,7 +285,7 @@ describe('forty sessions on one machine, the page opened ten times in five secon
     await vi.advanceTimersByTimeAsync(USAGE_READ_DEADLINE_MS - 2_700)
     const got = await first
     expect(await Promise.all(answers)).toEqual(Array.from({ length: 10 }, () => got))
-    expect([got.unread, got.sessions[7]]).toEqual([1, { session: links[7].holder.session, cpu: null, mem: null }])
+    expect([got.sessions.filter((x) => x.cpu === null).length, got.sessions[7]]).toEqual([1, { session: links[7].holder.session, cpu: null, mem: null }])
     expect(got.sessions.filter((s) => s.cpu !== null)).toHaveLength(39)
     expect([asked(links), vi.getTimerCount()]).toEqual([79, 0])
   })

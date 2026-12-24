@@ -73,13 +73,13 @@ function bigAnswer(): MachineUsage {
   const sessions = Array.from({ length: SESSIONS - 2 }, (_, i) => ({ session: sidOfTab(tabId(SESSIONS - 3 - i)), cpu: 10, mem: (SESSIONS - 3 - i + 1) * MB }))
   sessions.splice(5, 0, { session: 'rm' + 'f'.repeat(30), cpu: 1, mem: MB })
   sessions.unshift({ session: sidOfTab(`${tabId(0)}-partner`), cpu: 1, mem: 100 * MB })
-  return { machine: BIG, at: NOW, helper: { cpu: 0, mem: 7 * MB }, sessions, unread: 0 }
+  return { machine: BIG, at: NOW, helper: { cpu: 0, mem: 7 * MB }, sessions }
 }
 
 let api: { machineUsage: ReturnType<typeof vi.fn>; state: ReturnType<typeof vi.fn> }
 function mockApi(): void {
   api = {
-    machineUsage: vi.fn(async (key: string) => (key === BIG ? bigAnswer() : { machine: key, at: NOW, helper: { cpu: 0, mem: 7 * MB }, sessions: [], unread: 0 })),
+    machineUsage: vi.fn(async (key: string) => (key === BIG ? bigAnswer() : { machine: key, at: NOW, helper: { cpu: 0, mem: 7 * MB }, sessions: [] })),
     state: vi.fn().mockResolvedValue({ machines: views() }),
   }
   ;(globalThis as any).window.electronAPI = {

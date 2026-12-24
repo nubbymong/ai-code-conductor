@@ -34,7 +34,7 @@ function helpersSource() {
 const APP: AppUsage = { at: 3, main: { cpu: 100, mem: 1 }, window: { cpu: null, mem: 2 }, gpu: { cpu: 0, mem: 3 } }
 function usageSource() {
   const app = vi.fn(async () => APP)
-  const machine = vi.fn(async (key: string): Promise<MachineUsage> => ({ machine: key, at: 4, helper: { cpu: 1, mem: 2 }, sessions: [], unread: 0 }))
+  const machine = vi.fn(async (key: string): Promise<MachineUsage> => ({ machine: key, at: 4, helper: { cpu: 1, mem: 2 }, sessions: [] }))
   return { app, machine, source: () => ({ app, machine }) }
 }
 
@@ -65,7 +65,7 @@ describe('service-health-handlers', () => {
     await expect(call({}, 'this-computer')).resolves.toMatchObject({ machine: 'this-computer' })
     await call({}, 'x'.repeat(USAGE_MACHINE_KEY_MAX))
     for (const bad of ['', 'x'.repeat(USAGE_MACHINE_KEY_MAX + 1), 7, null, undefined, { machine: 'a' }, ['a']]) {
-      await expect(call({}, bad)).resolves.toMatchObject({ machine: '', sessions: [], unread: 0, helper: { cpu: null, mem: null } })
+      await expect(call({}, bad)).resolves.toMatchObject({ machine: '', sessions: [], helper: { cpu: null, mem: null } })
     }
     expect(u.machine.mock.calls.map((c) => c[0])).toEqual(['this-computer', 'x'.repeat(USAGE_MACHINE_KEY_MAX)])
   })

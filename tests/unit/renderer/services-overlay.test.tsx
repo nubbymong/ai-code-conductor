@@ -138,12 +138,12 @@ function mockApi(opts: { helpers?: HelperHealthSnapshot; status?: MachineStatus;
       helpers: api.helpers,
       // The reads of the figures (2.1.3-beta.43): the app takes nothing, and a machine's helper what its report
       // says. As main's reader answers, there is a line for each holder: one that gave no report has no figure and is
-      // counted unread; the others' sessions take nothing.
+      // counted as giving none; the others' sessions take nothing.
       appUsage: vi.fn().mockResolvedValue({ at: NOW, main: { cpu: 0, mem: 0 }, window: { cpu: 0, mem: 0 }, gpu: { cpu: 0, mem: 0 }, started: NOW - 3_600_000 }),
       machineUsage: vi.fn(async (key: string) => {
         const m = snap.machines.find((x) => x.id === key)
         const sessions = Array.from({ length: m?.holders ?? 0 }, (_, i) => ({ session: `pt${String(i).padStart(30, '0')}`, ...(i < m!.answered ? { cpu: 0, mem: 0 } : { cpu: null, mem: null }) }))
-        return { machine: key, at: NOW, helper: { cpu: m && m.answered > 0 ? m.cpu : null, mem: m && m.answered > 0 ? m.mem : null }, sessions, unread: m ? m.holders - m.answered : 0 }
+        return { machine: key, at: NOW, helper: { cpu: m && m.answered > 0 ? m.cpu : null, mem: m && m.answered > 0 ? m.mem : null }, sessions }
       }),
     },
     machines: { status: api.status, runSelfTest: api.selfTest, remote: { state: api.remoteState, check: api.check } },

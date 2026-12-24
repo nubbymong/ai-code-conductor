@@ -95,9 +95,9 @@ const DIAG: DiagnosticsSnapshot = {
 const APP: AppUsage = { at: NOW + 1_000, main: { cpu: 130, mem: 377 * MB }, window: { cpu: 210, mem: 950 * MB }, gpu: { cpu: 60, mem: 647 * MB }, started: NOW - 77_280_000 }
 
 const USAGE: Record<string, MachineUsage> = {
-  'this-computer': { machine: 'this-computer', at: NOW + 2_000, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: HELD(2), cpu: 20, mem: 268 * MB }, { session: HELD(1), cpu: 180, mem: 412 * MB }], unread: 0 },
-  'dev-build-0001': { machine: 'dev-build-0001', at: NOW + 3_000, helper: { cpu: 0, mem: 7 * MB }, sessions: [{ session: sidOfTab('tab-build'), cpu: 30, mem: 212 * MB }], unread: 0 },
-  'dev-shop-0002': { machine: 'dev-shop-0002', at: NOW + 4_000, helper: { cpu: 0, mem: 24 * MB }, sessions: [{ session: sidOfTab('tab-shop'), cpu: 10, mem: 338 * MB }], unread: 0 },
+  'this-computer': { machine: 'this-computer', at: NOW + 2_000, helper: { cpu: 40, mem: 63 * MB }, sessions: [{ session: HELD(2), cpu: 20, mem: 268 * MB }, { session: HELD(1), cpu: 180, mem: 412 * MB }] },
+  'dev-build-0001': { machine: 'dev-build-0001', at: NOW + 3_000, helper: { cpu: 0, mem: 7 * MB }, sessions: [{ session: sidOfTab('tab-build'), cpu: 30, mem: 212 * MB }] },
+  'dev-shop-0002': { machine: 'dev-shop-0002', at: NOW + 4_000, helper: { cpu: 0, mem: 24 * MB }, sessions: [{ session: sidOfTab('tab-shop'), cpu: 10, mem: 338 * MB }] },
 }
 
 let api: { appUsage: ReturnType<typeof vi.fn>; machineUsage: ReturnType<typeof vi.fn> }

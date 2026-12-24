@@ -161,7 +161,7 @@ async function rerender(open: boolean): Promise<void> {
 const LAB = 'dev-lab-0001'
 const reads = (api: Api, key: string) => api.machineReads.filter((r) => r.key === key)
 const heldId = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
-const usageOf = (machineKey: string, over: Partial<MachineUsage> = {}): MachineUsage => ({ machine: machineKey, at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [], unread: 0, ...over })
+const usageOf = (machineKey: string, over: Partial<MachineUsage> = {}): MachineUsage => ({ machine: machineKey, at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [], ...over })
 /** Answers the newest read of a machine (and, for this computer, the app's read it goes with). */
 async function land(api: Api, key: string, over: Partial<MachineUsage> = {}): Promise<void> {
   await act(async () => {
@@ -497,7 +497,7 @@ describe('the model and the code', () => {
       ['s1', 'session', 'App Dev terminal', 'App Dev terminal', '#c071e0', '', ''],
     ])
     // Answered: main's lines only (and the dashes of a session nobody answered for), never the known list.
-    const answered = machineUsageGroups({ machine: 'm', at: 1, helper: { cpu: 1, mem: 1 }, sessions: [{ session: 'a', cpu: 1, mem: 1 }], unread: 0 }, () => ({ name: 'App Dev' }), [{ name: 'Docs' }], known)
+    const answered = machineUsageGroups({ machine: 'm', at: 1, helper: { cpu: 1, mem: 1 }, sessions: [{ session: 'a', cpu: 1, mem: 1 }] }, () => ({ name: 'App Dev' }), [{ name: 'Docs' }], known)
     expect(answered[1].rows.slice(1).map((r) => [r.key, r.name, r.cpu !== ''])).toEqual([['s0', 'App Dev', true], ['m0', 'Docs', true]])
   })
 
