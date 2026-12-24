@@ -81,26 +81,19 @@ export function SessionRow({ tab, machine, kept, quiet, sign, theme, tellRef, au
       aria-label={name ? `${name}, ${where}, ${chip.text}` : `${where}, ${chip.text}`}
       data-testid="keep-running-row"
       data-session-id={tab.id}
-      className="relative flex items-center min-w-0 overflow-hidden"
-      style={{
-        ['--own' as string]: own,
-        gap: 8,
-        height: 34,
-        padding: '0 5px 0 11px',
-        borderRadius: 7,
-        border: '1px solid color-mix(in srgb, var(--own) 42%, var(--border-strong))',
-        background: 'linear-gradient(90deg, var(--own) 0, var(--own) 2.5px, transparent 3.5px) no-repeat, radial-gradient(ellipse 52% 135% at 0% 50%, color-mix(in srgb, var(--own) 23%, transparent) 0%, color-mix(in srgb, var(--own) 10%, transparent) 46%, transparent 100%) no-repeat, color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised))',
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,.04), 0 6px 12px -8px rgba(0,0,0,.6)',
-      }}
+      // The ground of a chip and the session's colour as its thin edge, kept or not (SessionChips.tsx): a row is never lit.
+      className="sc-chip overflow-hidden"
+      style={{ ['--own' as string]: own, height: 34, padding: '0 5px 0 11px' }}
     >
       <HarnessPill harness={harness} />
-      {/* Round 2 (the check's MINOR 3): the name keeps 96 px while the machine can give way (its shrink weighs 1000
-          times the name's), then shrinks below it; the parts after it never shrink, so Go to tab stays whole in the
-          widest row (Not told, idle + N background tasks, Tell session, an SSH machine's name, a scroll bar, and at an
-          update the kept mark's 16 px and its gap). The row's title (the name first) and label say the name and
-          machine whole. */}
-      <span className="truncate text-xs font-semibold" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
-      <span className="truncate text-[10.5px]" style={{ flexGrow: 0, flexShrink: 1000, flexBasis: 'auto', minWidth: 0, maxWidth: 84, color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
+      {/* The name, then the machine where it can be read whole: the box is one line that wraps, so a machine that does not fit beside the name
+          goes under it and is cut off, never shortened to a letter or two. The name keeps 96 px while it can, then shrinks below it; the parts
+          after the box never shrink, so Go to tab stays whole in the widest row (Not told, idle + N background tasks, Tell session, a scroll
+          bar, and at an update the kept mark's 16 px and its gap). The row's title (the name first) and label say the name and machine whole. */}
+      <span className="flex items-center" style={{ flexWrap: 'wrap', overflow: 'hidden', flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, height: 18, columnGap: 8 }}>
+        <span className="truncate text-xs font-semibold" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, lineHeight: '18px', color: 'var(--text-primary)' }} data-testid="keep-running-row-name">{name}</span>
+        <span className="whitespace-nowrap text-[10.5px]" style={{ flexGrow: 0, flexShrink: 0, flexBasis: 'auto', lineHeight: '18px', color: 'var(--text-secondary)' }} data-testid="keep-running-row-machine">{machine}</span>
+      </span>
       {kept && <EndMark state="tick" fade={quiet} role="img" aria-label={CHIP_WORDS.kept} data-testid="keep-running-row-kept" />}
       <span className="restart-chip shrink-0" data-kind="state" {...(chip.working ? { 'data-tone': 'working' } : {})} data-testid="keep-running-row-state">{chip.text}</span>
       {waiting && (
