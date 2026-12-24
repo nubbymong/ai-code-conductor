@@ -722,7 +722,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / Sessions come back.': '2.1.3-beta.42',
     'Sessions / Send while Codex works.': '2.1.3-beta.42',
     'Sessions / Resume sessions window.': '2.1.3-beta.43',
-    'Sessions / Lighter long tabs.': '2.1.3-beta.43',
+    'Sessions / Earlier lines, on scroll.': '2.1.3-beta.43',
     'Sessions / Persistent in Codex.': '2.1.3-beta.43',
     'Accounts & usage / Codex credits.': '2.1.3-beta.38',
     'Sessions / Sessions through the helper.': '2.1.3-beta.38',
@@ -988,7 +988,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
     const B42 = ['Sessions come back.', 'Send while Codex works.']
-    const B43 = ['One card per machine.', 'Browser sign-ins.', 'Resume sessions window.', 'Lighter long tabs.', 'Persistent in Codex.']
+    const B43 = ['One card per machine.', 'Browser sign-ins.', 'Resume sessions window.', 'Earlier lines, on scroll.', 'Persistent in Codex.']
     const at41 = titlesAt(view, '2.1.3-beta.41')
     const at42 = titlesAt(view, '2.1.3-beta.42')
     const at43 = titlesAt(view, '2.1.3-beta.43')

@@ -323,7 +323,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.42', upgradeOnly: true, title: 'Send while Codex works.', desc: 'A prompt button or a broadcast reaches a Codex session at work; in Plan mode, when its turn ends.' },
       // 2.1.3-beta.43: the Resume sessions window, the shorter terminal and Persistent in Codex's Effort menu.
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Resume sessions window.', desc: 'After a quit, a window lists your saved sessions with their machines; untick any you do not want.' },
-      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Lighter long tabs.', desc: 'A terminal keeps 1,000 lines on screen, for far less memory; scroll to the top to read earlier ones.' },
+      { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Earlier lines, on scroll.', desc: 'A terminal keeps 1,000 lines on screen; scroll to the top to read the earlier ones.' },
       { since: '2.1.3-beta.43', upgradeOnly: true, title: 'Persistent in Codex.', desc: 'In a Codex session, the Effort menu ends with Persistent where Codex offers it for the model.' },
     ],
   },

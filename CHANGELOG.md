@@ -11,15 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.43] - 2026-12-24
 
-> Terminals keep far less in the window's memory, and scrolling back still reaches the earlier lines. A Resume sessions window lists what you had open, Services shows one card for each machine, and prompt buttons and broadcasts reach a Codex session while it works.
+### Warnings
+- On this first update, a Claude Code tab that keeps running can show an empty card until its next status.
+- On Windows, a Codex session that an earlier version started from a global npm or pnpm install ends once with this update and comes back on its conversation.
+- Once the usage history is in its smaller form, 2.1.3-beta.42 or earlier shows an error on its Tokenomics page until you are on this version again. Nothing is lost.
+- The warnings of 2.1.3-beta.42 still apply.
+
+> Terminals keep far less in the window's memory, and scrolling back still reaches the earlier lines. A Resume sessions window lists what you had open, Services shows one card for each machine, and a Codex tab takes prompts while its conversation has a goal.
 
 ### Changed
-- When the app opens again after a quit or a crash, a Resume sessions window lists your saved sessions with their machines. Untick any you do not want; nothing is ended or deleted.
+- When the app opens again after a quit, a Resume sessions window lists your saved sessions with their machines. After a crash it lists the ones that did not keep running. Untick any you do not want; nothing is ended or deleted.
 - A terminal keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less memory. Scroll to the top to read earlier lines again (kept in memory only), or open the tab's Transcripts for the rest.
 - Services shows one card for each machine, with everything that runs there and its CPU and memory. A machine that cannot be reached says so, with Reconnect, and keeps its last figures. The freeze tables are one line at the foot of this computer's card; PTY integrity, Session Watchdog and the event log are gone from the page, and Open logs folder opens the app log, where their findings now go.
 - Where Codex offers Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and again to go back.
 - After an update that keeps your sessions running, the Restoring screen stays until each tab is drawn at its own size. A tab that takes too long is marked Not ready.
-- The built-in browser keeps its sign-ins encrypted with this computer's own key store. If that key store does not answer, the page stays closed, says what to press, and the sign-in is kept. A Linux computer with no key store has none to use, and its sign-ins are protected only by a key built into the browser engine.
+- The built-in browser keeps its sign-ins encrypted with this computer's own key store. If that key store does not answer, the page stays closed, says what to do, and the sign-in is kept. A Linux computer with no key store has none to use, and its sign-ins are protected only by a key built into the browser engine.
 - On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later).
 - When a prompt sent to many sessions misses exactly one, the tab you pressed in now names it.
 - A Claude Code session on another machine keeps its usage figure up to date by itself: the Claude Code there asks for it, and the app never sees its sign-in. A session kept running from before this update does so after a Restart.
@@ -29,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app does less work while it runs: it tells the window about Services only when something shown there changes, reads each account's identity file once for each change, and a new Claude Code session on this computer tells the app about a tool call that runs through without starting a program for it.
 - The usage history behind Tokenomics takes about a fifth of the disk it did, and nothing of it is lost. A history you already have is made smaller once you have opened Tokenomics and left it again; after that, 2.1.3-beta.42 or earlier cannot show it.
 - What a terminal prints together is now drawn together, so a busy tab redraws less often than in 2.1.3-beta.42 and the window does less work for it.
-- The app keeps one sign-in for each Claude account, in the account's own folder, and removes the second copies earlier versions kept, in its backup of your Claude Code settings too. You stay signed in.
+- The app keeps no copy of its own of a Claude account's sign-in: Claude Code keeps it, in the account's folder or, on a Mac, in the Keychain. You stay signed in.
 - A session on an account you added starts from that account's own copy of your settings on this computer too, as it does on another machine. On this computer your first account keeps your settings as they are.
 - Two kinds of the app's own files are now removed after 30 days: its record of the notes it sends to sessions, with their pictures, and the copies it set aside of saved files it could not read, except those a web sign-in still depends on.
 - The app log says more: a line names the session, machine and account it is about (never an address), and one line a minute shows memory and processor use. The Verbose switch is gone, and Settings, General, App log has one button, Open logs folder.
@@ -51,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Selected text in a terminal is much easier to see, in both themes.
 - The Update and restart question ticks exactly the sessions it will keep running.
 - The list of Codex conversations to resume shows the ones you started, the one used last first.
-- A new Codex session no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
+- A new Codex session on this computer no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
 - The Watchdog no longer takes an error or a limit notice in your own message or draft for the real thing.
 - On a Mac, a canvas note sent while Codex is replying waits and is sent once the reply ends. A canvas decision sent to a Codex session that ends before taking it is shown on the canvas as not sent.
 - After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app's key, the bar of that machine on the Machines page names the setting to look at there and where it is.

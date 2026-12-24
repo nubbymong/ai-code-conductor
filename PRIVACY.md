@@ -2,7 +2,7 @@
 
 **AI Code Conductor** (the "app")
 
-Last updated: 23 December 2026
+Last updated: 24 December 2026
 
 ## The short version
 
