@@ -52,9 +52,10 @@ const MR = req('./run-matrix.cjs') as { parseOptions: (argv: string[]) => Record
 const PINS = M.loadPins()
 
 describe('the published installers the measure runs against', () => {
-  it('pins 2.1.2, 2.1.3-beta.39 and 2.1.3-beta.41, each by its release tag, file name and SHA-256', () => {
+  it('pins 2.1.2, 2.1.3-beta.39, 2.1.3-beta.41 and 2.1.3-beta.42, each by its release tag, file name and SHA-256', () => {
     // beta.41 (WAIT42 PR 7): the build the restore reading is judged against; its sum is the one GitHub records for the release's installer.
-    expect(Object.keys(PINS)).toEqual(['2.1.2', '2.1.3-beta.39', '2.1.3-beta.41'])
+    // beta.42 (#871): an update the update-keeps-sessions job can start from once a later beta is out.
+    expect(Object.keys(PINS)).toEqual(['2.1.2', '2.1.3-beta.39', '2.1.3-beta.41', '2.1.3-beta.42'])
     for (const [version, pin] of Object.entries(PINS)) {
       expect(pin.tag).toBe('v' + version)
       expect(pin.file).toBe(`AI-Code-Conductor-${version}.exe`)
