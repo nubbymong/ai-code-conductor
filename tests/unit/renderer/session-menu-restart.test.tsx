@@ -137,7 +137,7 @@ describe('Restart in a session card\'s menu', () => {
     await panel([tab('s1'), tab('s2')])
     await act(async () => { useActiveStore.setState({ activeIds: new Set(['s2']) } as never) })
     await openFromCard('s2')
-    expect(byTest('restart-chip-state')!.textContent).toBe('Working')
+    expect(byTest('restart-chip-state')!.textContent).toBe('working')
     expect(document.activeElement).toBe(byTest('restart-warning-tell'))
     expect(byTest('restart-warning-restart')!.hasAttribute('data-danger')).toBe(true)
   })

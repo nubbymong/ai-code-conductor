@@ -2,8 +2,9 @@
  * What a press of Restart puts together for one tab, in one place: the kind of
  * tab, the update that waits, the machine, what ends first, the busy marks,
  * and what the warning says and does. The status line's Restart
- * (components/RestartControl.tsx) draws its warning from it, so every Restart
- * with a warning is one road into lib/restartRun.
+ * (components/RestartControl.tsx) and a session card's
+ * (components/sidebar/RestartFromMenu.tsx) draw their warning from it, so
+ * every Restart with a warning is one road into lib/restartRun.
  */
 import { useEffect, useRef, useState } from 'react'
 import { useSessionStore, type Session } from '../stores/sessionStore'
@@ -13,6 +14,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { readSessionScreen } from '../components/terminal/screenRegistry'
 import { isRestarting } from '../components/RestartWord'
+import { hasSpawned } from '../ptyTracker'
 import { tabRunStamp } from '../components/TabToast'
 import { remoteProgramName, updateInstalledOnScreen } from '../lib/remoteProgramRestart'
 import { readSign, type SessionSign, type SignReadOptions } from '../lib/sessionSign'
@@ -72,6 +74,28 @@ function useScreenSigns(session: Session, provider: Session['provider'], harness
   return signs
 }
 
+/** Nothing runs in the tab: never started, its process ended, or no terminal of it has started. */
+export function nothingRuns(session: Pick<Session, 'id' | 'neverStarted' | 'ptyExited'>): boolean {
+  return !!session.neverStarted || !!session.ptyExited || !hasSpawned(session.id)
+}
+
+/** A Restart is held: one is under way (the install step, the end of its tmux
+ *  session, the restart itself), or the tab has no link. */
+export function useRestartHeld(sessionId: string): boolean {
+  const linked = useTabLinkStore((s) => !!s.links[sessionId])
+  const updating = useRestartFlowStore((s) => !!s.updating[sessionId])
+  const ending = useRestartFlowStore((s) => !!s.ending[sessionId])
+  return linked || updating || ending
+}
+
+/** Open a tab's Restart warning, unless a Restart of it is held (read now, so
+ *  a press never acts on a render a step behind). `at`: from a card's menu. */
+export function openRestartWarning(sessionId: string, at?: 'card'): void {
+  const flow = useRestartFlowStore.getState()
+  if (useTabLinkStore.getState().links[sessionId] || flow.updating[sessionId] || flow.ending[sessionId]) return
+  flow.openWarning(sessionId, at ? { at } : undefined)
+}
+
 export function useRestartInput(session: Session, viaHelper: boolean) {
   const sessionId = session.id
   const provider = session.provider ?? DEFAULT_PROVIDER_ID
@@ -97,9 +121,10 @@ export function useRestartInput(session: Session, viaHelper: boolean) {
   // A warning open when the tab stops being live (it restarts, re-attaches
   // or its link is off) or its install step starts closes: its Restart would
   // end a CLI that is starting.
+  const held = useRestartHeld(sessionId)
   useEffect(() => {
-    if (warning && (linked || updating || ending)) useRestartFlowStore.getState().closeWarning(sessionId)
-  }, [warning, linked, updating, ending, sessionId])
+    if (warning && held) useRestartFlowStore.getState().closeWarning(sessionId)
+  }, [warning, held, sessionId])
 
   const m = far ? sessionMachine(session, machines) : undefined
   const machine = far ? (m ? machineLabel(m) : session.sshConfig?.host ?? null) : null
@@ -150,12 +175,7 @@ export function useRestartInput(session: Session, viaHelper: boolean) {
   latestSession.current = session
 
   const busyNow = () => isRestarting(sessionId) || !!useRestartFlowStore.getState().updating[sessionId] || !!useRestartFlowStore.getState().ending[sessionId]
-  /** Open the warning, unless a restart is under way or the tab has no link. */
-  const open = () => {
-    if (busyNow()) return
-    if (useTabLinkStore.getState().links[sessionId]) return
-    useRestartFlowStore.getState().openWarning(sessionId)
-  }
+  const open = () => openRestartWarning(sessionId)
   const restartNow = (withUpdate: boolean, close: (refocus: boolean) => void) => {
     const pick = warning?.pick === true
     close(false)

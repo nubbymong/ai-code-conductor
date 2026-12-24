@@ -155,6 +155,16 @@ async function endTmuxThere(sessionId: string): Promise<boolean> {
   return outcome === 'completed' || outcome === 'container-needs-sudo'
 }
 
+/** The tab on show stays: a restarted record is taken out and added again
+ *  (useRestartSession remountSession), which brings its tab forward, so the
+ *  Restart of another tab (a session card's) puts the shown one back. */
+function keepingShownTab(sessionId: string, restart: () => boolean): boolean {
+  const shown = useSessionStore.getState().activeSessionId
+  const went = restart()
+  if (shown && shown !== sessionId) useSessionStore.getState().setActiveSession(shown)
+  return went
+}
+
 export const defaultRestartDeps: RestartRunDeps = {
   session: (id) => useSessionStore.getState().sessions.find((s) => s.id === id),
   runStamp: (id) => tabRunStamp(useSessionStore.getState().sessions.find((s) => s.id === id)),
@@ -162,7 +172,7 @@ export const defaultRestartDeps: RestartRunDeps = {
     const run = window.electronAPI?.programUpdate?.run
     return typeof run === 'function' ? run(req) : Promise.resolve({ ok: false, reason: UPDATE_FAILURE_WORDS.noAnswer, line: UPDATE_FAILURE_WORDS.noAnswer })
   },
-  restartHere: (session, pick) => restartSessionNow(session, undefined, pick ? { pickConversation: true } : undefined),
+  restartHere: (session, pick) => keepingShownTab(session.id, () => restartSessionNow(session, undefined, pick ? { pickConversation: true } : undefined)),
   endTmux: endTmuxThere,
   restartOnMachine: (session, pick) => restartProgramOnMachine(session, undefined, pick ? { pickConversation: true } : undefined),
   endFirst: (sessionId) => killSessionPty(sessionId, { restart: true }),

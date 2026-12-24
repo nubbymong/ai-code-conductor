@@ -92,7 +92,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
         onMouseLeave={() => setHover(false)}
         aria-disabled={face.busy || linked || undefined}
         aria-haspopup="dialog"
-        aria-expanded={warning ? true : undefined}
+        aria-expanded={warning && !warning.at ? true : undefined}
         title={RESTART_WORDS.title}
         data-adapt={face.adapt ? '' : undefined}
         data-testid="strip-restart"
@@ -108,15 +108,19 @@ export function RestartControl({ session, viaHelper, pillClass }: {
         </span>
         <RestartWord key={sessionId} sessionId={sessionId} busyWord={updating ? RESTART_WORDS.updating : ending ? RESTART_WORDS.restarting : undefined} />
       </button>
-      {warning && btnRef.current && <RestartWarning trigger={btnRef.current} {...input.warningProps(close)} />}
+      {warning && !warning.at && btnRef.current && <RestartWarning trigger={btnRef.current} {...input.warningProps(close)} />}
     </span>
   )
 }
 
 /** The warning (the mockup's .dlg): over the status line, end-aligned to the
- *  control, portalled onto the body so no clip cuts it. */
-export function RestartWarning({ trigger, pick = false, onPick, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
+ *  control, or beside the session card it was opened on (`beside`), portalled
+ *  onto the body so no clip cuts it. */
+export function RestartWarning({ trigger, beside = false, pick = false, onPick, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
   trigger: HTMLElement
+  /** Opened on a session card: to its right, grown down from its top or up
+   *  from its bottom, whichever half of the window it is in. */
+  beside?: boolean
   /** Its Restart opens the conversation list: the choice (`onPick`) is
    *  pressed, the one place that says so. */
   pick?: boolean
@@ -140,11 +144,17 @@ export function RestartWarning({ trigger, pick = false, onPick, chips, focus, ca
   const tellRef = useRef<HTMLButtonElement>(null)
   const restartRef = useRef<HTMLButtonElement>(null)
   const r = trigger.getBoundingClientRect()
-  const style: React.CSSProperties = {
-    position: 'fixed',
-    right: Math.max(8, window.innerWidth - (r.right + 6)),
-    bottom: Math.max(8, window.innerHeight - (r.top - 8)),
-  }
+  const style: React.CSSProperties = beside
+    ? {
+      position: 'fixed',
+      left: Math.max(8, Math.min(r.right + 8, window.innerWidth - 368)),
+      ...(r.top < window.innerHeight / 2 ? { top: Math.max(8, r.top) } : { bottom: Math.max(8, window.innerHeight - r.bottom) }),
+    }
+    : {
+      position: 'fixed',
+      right: Math.max(8, window.innerWidth - (r.right + 6)),
+      bottom: Math.max(8, window.innerHeight - (r.top - 8)),
+    }
   useLayoutEffect(() => {
     ;(focus === 'tell' && tellRef.current ? tellRef.current : restartRef.current)?.focus()
     // Opened once: the button it opens on does not move under the keyboard.

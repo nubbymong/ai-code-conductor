@@ -464,6 +464,8 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     await openMenu(local(), vi.fn(), vi.fn(), false)
     await key('ArrowDown')
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
+    await key('ArrowDown')
+    expect(document.activeElement).toBe(byTest('session-ctx-restart'))
     // Sentence case, as its neighbours (VM review of 2.1.3-beta.33, finding 11).
     await key('ArrowDown')
     expect(document.activeElement?.textContent).toBe('Close session')
@@ -497,6 +499,7 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
     expect(onDismiss).not.toHaveBeenCalled()
     // Right on an item with no layer does nothing.
+    await key('ArrowDown')
     await key('ArrowDown')
     await key('ArrowRight')
     expect(document.activeElement?.textContent).toBe('Close session')

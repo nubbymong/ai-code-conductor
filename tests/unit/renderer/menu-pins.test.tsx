@@ -65,6 +65,7 @@ const { useExcalidrawStore } = await import('../../../src/renderer/stores/excali
 const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useTipsStore } = await import('../../../src/renderer/stores/tipsStore')
+const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
@@ -366,7 +367,9 @@ const sessionMenuProps = (over: Record<string, unknown> = {}) => ({
   hasWebSession: false, codeSignedIn: false,
   ...over,
 })
-async function sessionMenu(over: Record<string, unknown> = {}): Promise<Element | null> {
+async function sessionMenu(over: Record<string, unknown> = {}, running = true): Promise<Element | null> {
+  if (running) markSpawned('s1')
+  else clearSpawned('s1')
   useSettingsStore.setState((st: any) => ({ settings: { ...st.settings, sidebarCompact: false } }) as never)
   await draw(<SessionContextMenu {...(sessionMenuProps(over) as any)} />)
   return menuAround(itemByText(/^rename/i))
@@ -888,21 +891,23 @@ const PINS: Pin[] = [
     n: 1, menu: 'Session row', setup: switchAccounts,
     states: [
       { state: 'a Claude row out of a group, signed in to neither', open: () => sessionMenu(), read: menuLines,
-        lines: ['Rename\u2026', 'Pin to Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', 'Pin to Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
       { state: 'in a group, pinned, signed in to both, a check not available', open: () => sessionMenu({ hasGroup: true, configPinned: true, hasWebSession: true, codeSignedIn: true, watchdogUnavailable: ['safeguard'] }), read: menuLines,
-        lines: ['Rename\u2026', 'Unpin from Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard \u00b7 off', '(Not available)', '---', 'Remove from group \u00b7 red', '---', 'Open artifacts', 'Sign in to claude.ai again\u2026', 'Sign in to Claude Code \u00b7 off', '(Signed in)', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', 'Unpin from Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard \u00b7 off', '(Not available)', '---', 'Remove from group \u00b7 red', '---', 'Open artifacts', 'Sign in to claude.ai again\u2026', 'Sign in to Claude Code \u00b7 off', '(Signed in)', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
       { state: 'Claude Code not checked', open: () => sessionMenu({ watchdogChecks: undefined, onPinConfig: undefined, codeNotChecked: { label: 'Claude Code not checked', reason: 'The app did not check this account' } }), read: menuLines,
-        lines: ['Rename\u2026', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code \u00b7 off', '(Claude Code not checked)', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code \u00b7 off', '(Claude Code not checked)', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
+      { state: 'nothing running in the tab', open: () => sessionMenu({ watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined }, false), read: menuLines,
+        lines: ['Rename\u2026', '---', 'Restart\u2026 \u00b7 off', '(Nothing is running)', 'Close session \u00b7 red'] },
       ...(['none', 'active', 'newer'] as const).map((web) => ({
         state: web === 'none' ? 'the other harness, not signed in to chatgpt.com' : web === 'active' ? 'the other harness, signed in to chatgpt.com' : 'the other harness, its chatgpt.com records newer',
         open: () => sessionMenu({ session: sideSession('s1', 'a', { provider: REGISTRY as never }), watchdogChecks: undefined, onPinConfig: undefined, ...chatgptSignIn(web) }),
         read: menuLines,
         lines: ['Rename\u2026', '---',
           ...(web === 'none' ? ['Sign in to chatgpt.com\u2026'] : web === 'active' ? ['Sign in to chatgpt.com again\u2026'] : ['Sign in to chatgpt.com\u2026 \u00b7 off', '(Needs newer app)']),
-          '---', 'Close session \u00b7 red'],
+          '---', 'Restart\u2026', 'Close session \u00b7 red'],
       })),
       { state: 'accounts to switch to (Switch account pressed: its layer to the side)', open: async () => { const m = await switchMenu(); await press(byTest('session-ctx-switch')); return m }, read: menuLines,
-        lines: ['Rename\u2026', '---', 'Switch account', '> {Not in use}', '> Research 3% 132h', '> Family ~18% 78h', '> Personal 20% 46h', '> Hobby 27% 32h', '> Studio 29% 117h', '> Lab 59% 43h', '> Client A 100% 5h', '> ---', '> {In use}', '> Work 36% 89h \u00b7 on', '> ---', '> Other accounts\u2026', '---', 'Close session \u00b7 red'] },
+        lines: ['Rename\u2026', '---', 'Switch account', '> {Not in use}', '> Research 3% 132h', '> Family ~18% 78h', '> Personal 20% 46h', '> Hobby 27% 32h', '> Studio 29% 117h', '> Lab 59% 43h', '> Client A 100% 5h', '> ---', '> {In use}', '> Work 36% 89h \u00b7 on', '> ---', '> Other accounts\u2026', '---', 'Restart\u2026', 'Close session \u00b7 red'] },
     ],
   },
   {

@@ -13,12 +13,16 @@ import { NO_UPDATE_READING, type ProgramUpdateReading } from '../../shared/progr
  * and where an install step said it never installs (Unknown install,
  * Installer only), so that update is no longer advertised there.
  */
+export interface RestartWarningState { pick: boolean; asIs?: true; at?: 'card' }
+
 interface RestartFlowState {
   /** Each tab's open warning; `pick`: its Restart opens the conversation
    *  picker (the warning's own "Pick a conversation" choice); `asIs`: its
    *  Restart applies no update (the failed update's "Restart without
-   *  update", asked while the session was busy). */
-  warning: Record<string, { pick: boolean; asIs?: true }>
+   *  update", asked while the session was busy); `at`: where it was opened
+   *  from, so one place draws it (a session card's menu: beside the card,
+   *  sidebar/RestartFromMenu; else the status line's Restart). */
+  warning: Record<string, RestartWarningState>
   /** Each tab told of the restart, by the run stamp of the tab then: a
    *  restart (a new run) forgets it. */
   told: Record<string, string>
@@ -33,7 +37,9 @@ interface RestartFlowState {
   noInstall: Record<string, true>
   /** Opened with its Pick a conversation choice off; `asIs`, from the failed
    *  update's "Restart without update". */
-  openWarning: (sessionId: string, how?: { asIs?: boolean }) => void
+  openWarning: (sessionId: string, how?: { asIs?: boolean; at?: 'card' }) => void
+  /** Close the warning a session card's menu opened (its panel is gone). */
+  closeCardWarning: () => void
   /** The open warning's Pick a conversation choice, on or off; nothing
    *  with no warning open. */
   setPick: (sessionId: string, on: boolean) => void
@@ -45,6 +51,11 @@ interface RestartFlowState {
   receive: (reading: ProgramUpdateReading | null | undefined) => void
   /** Ask main once, and subscribe to its pushes (once per app run). */
   load: () => void
+}
+
+/** One card warning at a time: the others go when one opens or the panel goes. */
+function withoutCards(map: Record<string, RestartWarningState>): Record<string, RestartWarningState> {
+  return Object.values(map).some((w) => w.at) ? Object.fromEntries(Object.entries(map).filter(([, w]) => !w.at)) : map
 }
 
 function without<T>(map: Record<string, T>, id: string): Record<string, T> {
@@ -77,7 +88,13 @@ export const useRestartFlowStore = create<RestartFlowState>((set, get) => ({
   ending: {},
   reading: NO_UPDATE_READING,
   noInstall: {},
-  openWarning: (sessionId, how) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick: false, ...(how?.asIs ? { asIs: true as const } : {}) } } })),
+  openWarning: (sessionId, how) => set((s) => ({
+    warning: { ...(how?.at ? withoutCards(s.warning) : s.warning), [sessionId]: { pick: false, ...(how?.asIs ? { asIs: true as const } : {}), ...(how?.at ? { at: how.at } : {}) } },
+  })),
+  closeCardWarning: () => set((s) => {
+    const warning = withoutCards(s.warning)
+    return warning === s.warning ? s : { warning }
+  }),
   setPick: (sessionId, on) => set((s) => {
     const w = s.warning[sessionId]
     return w && w.pick !== on ? { warning: { ...s.warning, [sessionId]: { ...w, pick: on } } } : s

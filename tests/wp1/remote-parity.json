@@ -2298,6 +2298,13 @@
    "why": "The sentence that says where a config’s session would start (a machine or a local session) reads the config’s connection record."
   },
   {
+   "file": "src/renderer/components/sidebar/RestartFromMenu.tsx",
+   "in": "CardWarning",
+   "asks": "useHelperTabHost(session)",
+   "entry": "K10",
+   "why": "A card's Restart reads whether its tab is a helper tab, as the status line does, so it is the same kind of restart (restartTabKind)."
+  },
+  {
    "file": "src/renderer/components/sidebar/SessionRow.tsx",
    "in": "SessionRow",
    "asks": "conn !== 'local'",
