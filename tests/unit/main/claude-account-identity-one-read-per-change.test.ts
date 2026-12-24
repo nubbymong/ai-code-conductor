@@ -188,6 +188,28 @@ describe('one read of an account\'s identity file for each change', () => {
     expect(emails(['s1'])).toEqual(['ccc@x.test'])
   })
 
+  it('the last session of an account that goes while its file is being read leaves no reading behind', async () => {
+    write('p1', 'one@x.test', 1_000_000)
+    run('s0', 'p1')
+    await poll()
+    forget()
+    write('p1', 'two@x.test', 2_000_000)
+    let release!: () => void
+    seen.hold = new Promise<void>((r) => { release = r })
+    const going = poll()
+    for (let i = 0; i < 2000 && !seen.async.includes(fileOf('p1')); i++) await new Promise((r) => setTimeout(r, 1))
+    expect(seen.async, 'the poll is inside its read').toContain(fileOf('p1'))
+    identity.stopWatchingAccountIdentity('s0')
+    identity.forgetClaudeAccountCapture('s0')
+    seen.hold = null
+    release()
+    await going
+    run('s1', 'p1')
+    forget()
+    await poll()
+    expect(seen.async, 'nothing was kept of the account: the new watch reads the file').toHaveLength(1)
+  })
+
   it('a capture at a launch reads the file itself, never a kept reading', async () => {
     write('p1', 'aaa@x.test', 1_000_000)
     signIn('p1', 1_000_000)
