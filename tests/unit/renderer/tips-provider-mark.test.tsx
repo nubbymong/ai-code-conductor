@@ -30,8 +30,8 @@ const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer
 const CLAUDE_ONLY = [
   'tip.ssh-account-tools', 'tip.artifacts-button',
   'tip.transparency.statusline-injection', 'tip.dynamic-workflows',
-  // 2.1.1-beta.3: Claude Code found through the PowerShell profile.
-  'tip.claude-powershell-profile',
+  // 2.1.1-beta.3: Claude Code found through the PowerShell profile; SSH (Claude only) attention.
+  'tip.claude-powershell-profile', 'tip.remote-attention',
   // Since 2.1.3-beta.25 plan phase 4 Codex accounts sign in on a machine,
   // and Switch Account works on a Codex session through the helper, so
   // tip.remote-account-sign-in and tip.switch-account-helper-tab are about

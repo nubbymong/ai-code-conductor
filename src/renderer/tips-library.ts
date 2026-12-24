@@ -1476,6 +1476,7 @@ export const TIPS_LIBRARY: Tip[] = [
     category: 'sessions',
     complexity: 'simple',
     priority: 45,
+    provider: 'claude',
     variants: {
       primary: {
         shortText: 'Machine sessions flash when they need you',
