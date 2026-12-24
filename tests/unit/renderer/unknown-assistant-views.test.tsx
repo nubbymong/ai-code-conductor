@@ -99,6 +99,19 @@ describe('the Ask Conductor row beside a saved Ask tab of it', () => {
     expect(container.querySelector('[aria-label="Running"]')).toBeNull()
     useSessionStore.setState({ sessions: [] })
   })
+
+  it('shows Running for a Claude Code Ask tab that runs, with one of it saved before it', () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: false }, isLoaded: true })
+    useSessionStore.setState({ sessions: [{ ...session, kind: 'ask' }, { ...session, id: 's-ours', kind: 'ask', provider: 'claude', neverStarted: undefined }] as never, activeSessionId: null })
+    const { container } = render(<AskConductorDock onOpened={noop} isActive={false} />)
+    expect(container.querySelector('[aria-label="Running"]')).not.toBeNull()
+    useSessionStore.setState({ sessions: [] })
+  })
+
+  it('the Sidebar marks the row as open by the same find', () => {
+    const sidebar = readFileSync(join(process.cwd(), 'src/renderer/components/Sidebar.tsx'), 'utf8')
+    expect(sidebar).toContain('const askSession = findAskSession(allSessions)')
+  })
 })
 
 describe('how an assistant this version does not have is drawn', () => {
