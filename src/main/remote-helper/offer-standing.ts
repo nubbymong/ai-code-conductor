@@ -2,12 +2,13 @@
  * 2.1.3-beta.43 (WAIT42 PR 8, #825): whether each saved session its machine keeps is still held there, for the Resume sessions window. The window
  * asks with no argument (ipc/offer-standing-handlers.ts): the ids and the machines are read from main's own saved file, by the one rule of a tab its
  * machine keeps (shared keptOnMachine). One look a machine, through the machine's one owner of the looks (index.ts listingOfMachine, reach.ts ask),
- * which joins a look already in flight, and the answer is kept: asking again costs no ssh. Only a machine that was not reached is looked at again,
- * after OFFER_RETRY_MS. Three words a session, and whether every machine has answered; nothing else, and nothing at all (null) when no saved session
+ * which joins a look already in flight, and the answer is kept: asking again costs no ssh. Only a machine that reads Unreachable is looked at again,
+ * after OFFER_RETRY_MS; a refused sign-in, a changed host key and a refused connection are final until the app starts again, so no server sees one
+ * try after another (reach.ts holds the same). Three words a session, and whether every machine has answered; nothing else, and nothing at all (null) when no saved session
  * is kept on a machine. Nothing here ends, starts or attaches anything.
  */
 import { keptOnMachine } from '../../shared/ssh-persistent'
-import { startedNothingAs } from '../../shared/machine-reach'
+import { isFinalReach, startedNothingAs } from '../../shared/machine-reach'
 import type { OfferStanding, OfferStandingReply } from '../../shared/offer-standing'
 import { holdsIn, type KeptListing } from './kept'
 
@@ -65,8 +66,10 @@ export function createOfferStanding(sources: OfferStandingSources): () => OfferS
       .then((l) => { asked.listing = l; asked.at = sources.now() })
     return asked
   }
+  // Only a look that reads Unreachable (answerOf's own rule) is made again: an answer that refused is final.
   const stale = (m: Asked): boolean => m.listing !== undefined && m.listing !== null && !m.listing.ok
-    && m.listing.how !== undefined && sources.now() - m.at >= OFFER_RETRY_MS
+    && m.listing.how !== undefined && !isFinalReach(m.listing.how) && startedNothingAs(m.listing.how) === 'unreached'
+    && sources.now() - m.at >= OFFER_RETRY_MS
   return () => {
     const offered = keptSessions(sources)
     if (offered.length === 0) return null
