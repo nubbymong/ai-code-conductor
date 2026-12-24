@@ -62,7 +62,7 @@ export const TOPMOST_ATTR = 'data-topmost-focus'
 /** Is another topmost surface open after `own` in the document? Topmost
  *  surfaces share one layer (WINDOW_CLOSE_Z), so the later one paints above
  *  and its keys are its own. */
-function laterTopmostOpen(own: Element): boolean {
+export function laterTopmostOpen(own: Element): boolean {
   return Array.from(document.querySelectorAll(`[${TOPMOST_ATTR}]`))
     .some((el) => el !== own && !el.contains(own) && !own.contains(el) && before(own, el) && rendered(el))
 }

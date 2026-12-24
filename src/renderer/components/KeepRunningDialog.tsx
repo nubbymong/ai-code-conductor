@@ -55,7 +55,11 @@ export type KeepRunningTab = WhereTab
 /** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
  *  the approved mockup's .btn, with its hover), so it is a plain button and
  *  not a DialogButton, whose variants write their own colours inline. */
-function KeepRunningButton({ testId, className = '', ...rest }: React.ComponentPropsWithRef<'button'> & { testId: string }) {
+/** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
+ *  the approved mockup's .btn, with its hover), so it is a plain button and
+ *  not a DialogButton, whose variants write their own colours inline. The
+ *  Resume sessions window's buttons are these. */
+export function KeepRunningButton({ testId, className = '', ...rest }: React.ComponentPropsWithRef<'button'> & { testId: string }) {
   return <button type="button" className={`kr-btn inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs ${className}`} data-testid={testId} {...rest} />
 }
 
@@ -75,11 +79,6 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
 
 /** More chips than this: counts by harness and by machine instead. */
 export const CHIPS_MAX = 8
-
-/** A tab's session name: the one the user gave it, else its config's. */
-export function tabName(t: KeepRunningTab): string {
-  return t.customName?.trim() || t.label?.trim() || ''
-}
 
 /** How many of `tabs` an update now keeps running here (main's answer, as
  *  Save sessions read it); a quit keeps none here. Null while asked. */

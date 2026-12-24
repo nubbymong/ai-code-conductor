@@ -89,10 +89,10 @@ export function SessionTray({ testId, children }: { testId: string; children: Re
   )
 }
 
-/** The chips two abreast in the tray. */
-export function ChipGrid({ testId, label, children }: { testId: string; label: string; children: React.ReactNode }): React.ReactElement {
+/** The chips two abreast in the tray. `role`: a list by default; the Resume sessions window's chips are checkboxes, so its grids are not lists. */
+export function ChipGrid({ testId, label, role = 'list', children }: { testId: string; label?: string; role?: string; children: React.ReactNode }): React.ReactElement {
   return (
-    <div role="list" aria-label={label} className="grid grid-cols-2" style={{ gap: 3 }} data-testid={testId}>
+    <div role={role} aria-label={label} className="grid grid-cols-2" style={{ gap: 3 }} data-testid={testId}>
       {children}
     </div>
   )
@@ -122,12 +122,12 @@ export function SummaryCapsule({ testId, parts }: { testId: string; parts: Reado
 
 /** What stands in a chip: the harness mark, the session's name, its machine (with a word about it after) and what stands at its end. `wide`: the chip
  *  carries a word at its end (the cover's kept one), so its machine takes the room and the name does not. */
-export function ChipBody({ tab, machine, part, end, after, wide = false }: { tab: ChipTab; machine: string; part: string; end?: React.ReactNode; after?: React.ReactNode; wide?: boolean }): React.ReactElement {
+export function ChipBody({ tab, machine, part, end, after, wide = false, wholeMachine = false }: { tab: ChipTab; machine: string; part: string; end?: React.ReactNode; after?: React.ReactNode; wide?: boolean; wholeMachine?: boolean }): React.ReactElement {
   return (
     <>
       <HarnessPill harness={tabHarness(tab)} />
       <span className="min-w-0 truncate text-xs font-semibold" style={{ flex: wide ? '0 1 auto' : '1 1 0', lineHeight: '18px', color: 'var(--text-primary)' }} data-testid={`${part}-name`}>{tabName(tab)}</span>
-      <span className="truncate text-[10.5px]" style={{ flex: wide ? '1 1 0' : '0 1 auto', minWidth: wide ? 24 : undefined, maxWidth: wide ? undefined : 92, textAlign: wide ? 'right' : undefined, color: 'var(--text-secondary)' }} data-testid={`${part}-machine`}>{machine}</span>
+      <span className="truncate text-[10.5px]" style={{ flex: wide ? '1 1 0' : wholeMachine ? '0 0 auto' : '0 1 auto', minWidth: wide ? 24 : undefined, maxWidth: wide ? undefined : 92, textAlign: wide ? 'right' : undefined, color: 'var(--text-secondary)' }} data-testid={`${part}-machine`}>{machine}</span>
       {after}
       {end}
     </>

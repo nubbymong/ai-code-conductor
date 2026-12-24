@@ -34,4 +34,15 @@ export const APP_FEATURES = [
       { id: 'app.close.go-to-tab', name: 'Go to tab', anchor: { testid: 'keep-running-row-goto' }, kinds: ['action'], does: 'Puts the dialog away and shows the tab' },
     ],
   },
+  {
+    id: 'app.resume',
+    name: 'Resume sessions, at a start',
+    files: [R + 'components/ResumeWindow.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'app.resume.chip', name: '[data]', anchor: { testid: 'resume-chip' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'Whether it attaches or opens its conversation, or stays running or in history' },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

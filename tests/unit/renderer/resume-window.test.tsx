@@ -306,4 +306,9 @@ describe('when it opens', () => {
     expect(shownGate('resume', false)).toBe('resume')
   })
 
+  it('App draws it on the drawn resume turn, with the app behind it inert, so no terminal under it can take a key', () => {
+    const app = readFileSync(join(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
+    expect(app).toMatch(/bootGate === 'resume' && <ResumeWindow/)
+    expect(app).toMatch(/const appCovered = [^\n]*bootGate === 'resume'/)
+  })
 })
