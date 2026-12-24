@@ -212,6 +212,23 @@ describe('a store of an earlier version is saved again once', () => {
     expect(w.record()).toEqual({ done: [], complete: false })
   })
 
+  it('ends a store whose write is not answered in time, and goes on to the next store', async () => {
+    const stores = { 'account-a': new FakeStore([value({ name: 'one' }), value({ name: 'two' })]), 'account-b': new FakeStore([value()]) }
+    stores['account-a'].onWrite = () => new Promise<void>(() => {})
+    const w = world(stores)
+    vi.useFakeTimers()
+    try {
+      const run = rewriteStores(w.deps)
+      await vi.advanceTimersByTimeAsync(60_000)
+      await run
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(stores['account-a'].writes).toHaveLength(1)
+    expect(stores['account-a'].closed).toBe(1)
+    expect(w.record()).toEqual({ done: ['account-b'], complete: false })
+  })
+
   it('stops nothing when a store cannot be opened', async () => {
     const stores = { 'account-a': new FakeStore([value()]), 'account-b': new FakeStore([value()]) }
     const w = world(stores, { open: async (name) => { if (name === 'account-a') throw new Error('gone'); return stores['account-b'].page() } })
