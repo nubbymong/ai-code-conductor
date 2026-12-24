@@ -88,19 +88,19 @@ ADR-009 note
 
 Left for a later change
 
-- The surface lines below. No new setting and no new word on screen here.
+- Nothing of this entry: its surface lines went in with the merge into the
+  beta.43 aggregate. No new setting and no new word on screen.
 
 Surface lines
 
 - app-knowledge's known issue "On macOS, text the app types into a Codex
-  session while Codex writes a reply can be taken back and not sent": it can go
-  for a canvas note (held until the reply ends; the unit tests in
-  codex-composer-turn.test.ts over the recorded macOS screens). It also names
-  Compact and Plan mode's /plan, which are not held and were not measured, and
-  a Watchdog retry, which is held only to its own few seconds, so in a longer
-  reply it is still taken back. So the later change that updates the known
-  issues should narrow it to these three, not delete it.
-- Changelog, fixes: on a Mac a canvas note sent while Codex replies now goes
-  once the reply ends; on macOS and Linux a helper a Codex run leaves behind is
-  ended at the run's end.
+  session while Codex writes a reply can be taken back and not sent": done at
+  the merge. It now names Compact, Plan mode's /plan and a Watchdog retry only.
+  A canvas note is held until the reply ends (the unit tests in
+  codex-composer-turn.test.ts over the recorded macOS screens). Compact and
+  /plan are not held and were not measured; a Watchdog retry is held only to
+  its own few seconds, so in a longer reply it is still taken back.
+- Changelog, fixes (in the beta.43 entry): on a Mac a canvas note sent while
+  Codex replies now goes once the reply ends; on macOS and Linux a helper a
+  Codex run leaves behind is ended at the run's end.
 - Tips and the Feature Guide: nothing.
