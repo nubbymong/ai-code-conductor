@@ -169,7 +169,13 @@ export async function rewriteStores(deps: RewriteDeps): Promise<void> {
 /** A partition's folder name as the app's own partitions are named (lower case, no escapes). */
 const STORE_NAME = /^[a-z0-9_-]+$/
 
-const isFile = (path: string): Promise<boolean> => stat(path).then((s) => s.isFile(), () => false)
+/** Only these mean there is nothing there. Any other failure is let through: a store that cannot be looked at is not no store. */
+const absent = (err: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException)?.code ?? '')
+
+const isFile = (path: string): Promise<boolean> => stat(path).then((s) => s.isFile(), (err) => {
+  if (absent(err)) return false
+  throw err
+})
 
 const holdsStore = async (folder: string): Promise<boolean> =>
   (await isFile(join(folder, 'Network', 'Cookies'))) || (await isFile(join(folder, 'Cookies')))
@@ -182,7 +188,7 @@ export async function storesUnder(sessionData: string): Promise<string[]> {
   try {
     entries = await readdir(root, { withFileTypes: true })
   } catch (err) {
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return out
+    if (absent(err)) return out
     throw err
   }
   for (const entry of entries) {
