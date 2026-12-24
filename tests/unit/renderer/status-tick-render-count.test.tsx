@@ -93,22 +93,25 @@ const { useStatuslineSubscription } = await import('../../../src/renderer/hooks/
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { snapshot: accountsSnapshot } = await import('./accounts-snapshot-harness')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 
 const IDS = ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']
-/** Eight sessions on two accounts (A: s0 to s3, B: s4 to s7), and Ask Conductor's own tab, which turns the publisher on. */
-function tabs(): any[] {
+/** Eight sessions on two accounts (A: s0 to s3, B: s4 to s7), and Ask Conductor's own tab, which turns the publisher on.
+ *  `first`: what account A's sessions run on and how their account is known. */
+function tabs(first: Record<string, unknown>): any[] {
   const list: any[] = IDS.map((id, i) => ({
     id, label: `session ${id}`, workingDirectory: 'C:\\work', model: 'x', color: '#89b4fa', status: 'idle', createdAt: 1,
-    sessionType: 'local', provider: 'claude',
-    accountEmail: i < 4 ? 'a@example.com' : 'b@example.com', accountColour: i < 4 ? 'orchid' : 'rose',
+    sessionType: 'local',
+    ...(i < 4 ? first : { provider: 'claude', accountEmail: 'b@example.com', accountColour: 'rose' }),
   }))
   list.push({ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:\\help', model: 'x', color: '#a6e3a1', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' })
   return list
 }
 
-/** One status of a working Claude session, i ticks on: its figures move, what it runs on does not. */
-const report = (id: string, i: number) => ({
+/** One status of a working Claude Code session, i ticks on: its figures move, what it runs on does not. */
+const claudeReport = (id: string, i: number): Record<string, unknown> => ({
   sessionId: id,
   model: 'Opus 5', effortLevel: 'high', fastMode: false,
   contextUsedPercent: 1 + i, contextWindowSize: 200_000, inputTokens: 2_000 * (i + 1), outputTokens: 10 * i,
@@ -119,6 +122,39 @@ const report = (id: string, i: number) => ({
     { key: 'weekly', label: '7d', group: 'weekly', percent: 30 + i, resetsAt: WEEK, severity: 'normal' },
   ],
 })
+
+/** One status of the other shape, as main sends a Codex session's: the same figures, its allowance with the time of its
+ *  reading, and the account's credits, whose balance moves as the session spends them. */
+const codexReport = (id: string, i: number): Record<string, unknown> => ({
+  sessionId: id, conversationId: 'conv-1',
+  model: 'gpt-5.6', reasoningEffort: 'high',
+  contextUsedPercent: 1 + i, contextWindowSize: 200_000, inputTokens: 2_000 * (i + 1), outputTokens: 10 * i,
+  costUsd: (i + 1) / 10, totalDurationMs: 1_000 * (i + 1), linesAdded: i, linesRemoved: i,
+  allowanceReported: true, allowanceCredits: { hasCredits: true, unlimited: false, balance: 1_250 - i },
+  rateLimitCurrent: 20 + i, rateLimitCurrentResets: SOON, rateLimitWeekly: 30 + i, rateLimitWeeklyResets: WEEK, rateLimitsAt: NOW + i * 1_000,
+  usageBuckets: [
+    { key: 'session', label: '5h', group: 'session', percent: 20 + i, resetsAt: SOON, severity: 'normal' },
+    { key: 'weekly', label: '7d', group: 'weekly', percent: 30 + i, resetsAt: WEEK, severity: 'normal' },
+  ],
+})
+
+/** The two shapes a status comes in, each with the sessions of account A that send it. */
+const SHAPES = [
+  {
+    name: 'a Claude Code report',
+    report: claudeReport,
+    first: { provider: 'claude', accountEmail: 'a@example.com', accountColour: 'orchid' },
+    ownColour: 'orchid',
+    snapshot: null,
+  },
+  {
+    name: 'a Codex report, its credit balance moving',
+    report: codexReport,
+    first: { provider: 'codex', providerAccountId: 'acc-work' },
+    ownColour: 'indigo',
+    snapshot: accountsSnapshot(),
+  },
+]
 
 let roots: Array<{ root: Root; el: HTMLDivElement }> = []
 function mount(node: React.ReactElement): HTMLDivElement {
@@ -154,22 +190,24 @@ const readable = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:').
 
 function reset(): void { h.typo = {}; h.rows = {}; h.colour = {}; h.parts = {} }
 
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
-  clock = NOW
-  vi.setSystemTime(NOW)
-  composeRendererProviders()
-  useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
-  useConfigStore.setState({ configs: [], groups: [], sections: [] })
-  useSessionStore.setState({ sessions: tabs(), activeSessionId: 's0', renamingSessionId: null })
-  mount(createElement(Hooks))
-  // The first status sets what the session runs on (its model and effort): a change to the record, which is drawn.
-  send(report('s0', 0))
-  await flush()
-})
 afterEach(() => { unmountAll(); vi.useRealTimers() })
 
-describe('a status tick that changes only figures', () => {
+describe.each(SHAPES)('a status tick that changes only figures: $name', ({ report, first, snapshot, ownColour }) => {
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    clock = NOW
+    vi.setSystemTime(NOW)
+    composeRendererProviders()
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+    useProviderAccountsStore.setState({ snapshot })
+    useConfigStore.setState({ configs: [], groups: [], sections: [] })
+    useSessionStore.setState({ sessions: tabs(first), activeSessionId: 's0', renamingSessionId: null })
+    mount(createElement(Hooks))
+    // The first status sets what the session runs on (its model and effort): a change to the record, which is drawn.
+    send(report('s0', 0))
+    await flush()
+  })
+
   it('draws the ticking session\'s own strip and card, and no other part of the window', async () => {
     const sidebar = mount(sidebarEl())
     const bar = mount(counted('tabBar', tabBarEl()))
@@ -222,7 +260,7 @@ describe('a status tick that changes only figures', () => {
 
   it('draws its own account\'s pill in the footer, and no other account\'s', async () => {
     // The other account has windows of its own to show (and to age).
-    send(report('s4', 0))
+    send(claudeReport('s4', 0))
     const footer = mount(createElement(MultiAccountStatusline))
     await flush()
     expect(footer.querySelectorAll('[data-testid="multi-account-pill"]')).toHaveLength(2)
@@ -231,7 +269,7 @@ describe('a status tick that changes only figures', () => {
     for (let i = 1; i <= 20; i++) send(report('s0', i))
     await flush()
 
-    expect({ own: h.colour.orchid ?? 0, other: h.colour.rose ?? 0 }).toEqual({ own: 20, other: 0 })
+    expect({ own: h.colour[ownColour] ?? 0, other: h.colour.rose ?? 0 }).toEqual({ own: 20, other: 0 })
     const live = readable(footer)
     unmountAll()
     const again = mount(createElement(MultiAccountStatusline))

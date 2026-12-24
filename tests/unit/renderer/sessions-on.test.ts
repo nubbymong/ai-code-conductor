@@ -55,6 +55,7 @@ describe('two records alike besides their figures (2.1.3-beta.43: what every par
     costUsd: 9, totalDurationMs: 9, linesAdded: 9, linesRemoved: 9,
     rateLimitCurrent: 9, rateLimitCurrentResets: 'x', rateLimitWeekly: 9, rateLimitWeeklyResets: 'x', rateLimitExtra: { pct: 1 }, rateLimitExtraAt: 9,
     usageBuckets: [{ key: 'weekly', percent: 9 }], usageReadAt: 9, usageTimeUnknown: true,
+    allowanceCredits: { hasCredits: true, unlimited: false, balance: 9 },
   }
 
   it('names the figures and no more: a field read by a tab, a card\'s look or a start is not one', () => {
