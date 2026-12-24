@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { startKit, type Kit } from './waiting-places-kit'
 import ResumeWindow, { RESUME_WORDS } from '../../../src/renderer/components/ResumeWindow'
 import { shownGate } from '../../../src/renderer/lib/splash-hold'
+import { resumeWindowUp } from '../../../src/renderer/lib/resume-window-up'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import type { OfferStandingView } from '../../../src/renderer/hooks/useOfferStanding'
@@ -316,6 +317,15 @@ describe('when it opens', () => {
   it('only at splash-gone: while the splash is up the resume turn draws nothing', () => {
     expect(shownGate('resume', true)).toBeNull()
     expect(shownGate('resume', false)).toBe('resume')
+  })
+
+  it('says it is up while it is drawn, so the global shortcuts leave what is under it alone, and says it has gone after', async () => {
+    expect(resumeWindowUp()).toBe(false)
+    await draw()
+    expect(resumeWindowUp()).toBe(true)
+    kit.end()
+    expect(resumeWindowUp()).toBe(false)
+    kit = startKit()
   })
 
   it('App draws it on the drawn resume turn, with the app behind it inert, so no terminal under it can take a key', () => {

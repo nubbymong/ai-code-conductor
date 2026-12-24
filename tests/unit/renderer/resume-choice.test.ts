@@ -134,6 +134,15 @@ describe('only what is chosen comes back', () => {
     expect(killed).toEqual(['a'])
   })
 
+  it('a tab open and in front keeps no place for a saved front that was left out: the first chosen one is in front', async () => {
+    // A live tab, brought back before the window, is in front of the app; the saved front tab is not ticked.
+    useSessionStore.setState({ sessions: [liveTab('live')], activeSessionId: 'live' })
+    const offer = atTheWindow(offerOf([saved({ id: 'a' }), saved({ id: 'b' })], { activeSessionId: 'a' }))
+    await answer(offer, ['b'])
+    expect(open()).toEqual(['b', 'live'])
+    expect(useSessionStore.getState().activeSessionId).toBe('b')
+  })
+
   it('the front tab left out: the first chosen one is in front', async () => {
     const offer = atTheWindow(offerOf([saved({ id: 'a' }), saved({ id: 'b' }), saved({ id: 'c' })], { activeSessionId: 'a' }))
     await answer(offer, ['c', 'b'])
