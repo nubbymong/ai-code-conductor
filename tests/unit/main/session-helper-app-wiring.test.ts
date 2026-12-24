@@ -6,7 +6,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // started.
 
 const h = vi.hoisted(() => ({
-  settings: {} as Record<string, unknown> | null,
   made: [] as Array<{ deps: Record<string, unknown>; start: ReturnType<typeof vi.fn>; shutdown: ReturnType<typeof vi.fn>; noteSavedTabs: ReturnType<typeof vi.fn>; noteWindowStall: ReturnType<typeof vi.fn>; releaseForUpdate: ReturnType<typeof vi.fn>; reclaim: ReturnType<typeof vi.fn>; tabsKeptThroughUpdate: ReturnType<typeof vi.fn> }>,
   /** The saved session file as peekSessionState reads it; an Error: it does not read. */
   savedState: null as { sessions: unknown[] } | null | Error,
@@ -29,14 +28,12 @@ const h = vi.hoisted(() => ({
   serveStream: vi.fn((_id: string, _link: unknown) => true),
   switchMcp: vi.fn((_a: unknown) => 'switched'),
   providers: {} as Record<string, unknown>,
-  /** 2.1.3-beta.15 (B1): what readConfigChecked says of a settings file that gives nothing (settings null). */
-  settingsOutcome: 'failed' as 'absent' | 'unparseable' | 'failed',
 }))
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => 'C:\\app' } }))
+// No reader of the settings file is given: the wiring reads none (2.1.3-beta.44,
+// no setting is left), and one that did would fail here.
 vi.mock('../../../src/main/config-manager', () => ({
-  readConfig: () => { if (h.settings === null) throw new Error('unreadable'); return h.settings },
-  readConfigChecked: () => (h.settings === null ? { value: null, outcome: h.settingsOutcome } : { value: h.settings, outcome: 'ok' }),
   // 2.1.3-beta.38: the saved file's own reader of each tab entry, marked so a
   // case sees the records' entries went through it.
   migrateConfigToProviderShape: (c: Record<string, unknown>) => ({ provider: 'claude', ...c, readBy: 'migrateConfigToProviderShape' }),
@@ -88,7 +85,6 @@ import {
 } from '../../../src/main/session-helper/app-wiring'
 
 beforeEach(() => {
-  h.settings = {}
   h.quitAnswer = null
   h.made.length = 0
   h.current = null
@@ -96,15 +92,13 @@ beforeEach(() => {
   h.savedState = null
   h.savedStateReads = 0
   h.updateEnds = Promise.resolve()
-  h.settingsOutcome = 'failed'
   h.cliVersion = null
   h.peekCli.mockClear()
   setClaudeVersionSource(h.peekCli)
 })
 
 describe('session helper wiring', () => {
-  it('at start-up: one manager, plugged into the Machines page, started as a start-up (crash re-attach), whatever is saved', () => {
-    h.settings = { plainTerminalsThroughHelper: false, agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }
+  it('at start-up: one manager, plugged into the Machines page, started as a start-up (crash re-attach), no settings file read', () => {
     initSessionHelper(() => {})
     initSessionHelper(() => {})
     expect(h.made).toHaveLength(1)
