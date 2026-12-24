@@ -30,6 +30,19 @@
 const fs = require('fs');
 const http = require('http');
 
+// The new turn: every message since the model's last answer, as one text. A CLI
+// may put messages of its own after the typed one (seen with Claude Code on the
+// first turn of a session), so the last message alone does not say what was typed.
+function newTurn(messages) {
+  const all = Array.isArray(messages) ? messages : [];
+  let from = all.length;
+  while (from > 0 && all[from - 1] && all[from - 1].role !== 'assistant') from--;
+  return JSON.stringify(all.slice(from));
+}
+module.exports = { newTurn };
+// Required (the unit test): nothing is read and nothing listens.
+if (require.main !== module) return;
+
 const scenarioPath = process.argv[2];
 if (!scenarioPath) { process.stderr.write('usage: node p19-model-stand-in.cjs <p19-scenarios.json>\n'); process.exit(2); }
 const scenario = JSON.parse(fs.readFileSync(scenarioPath, 'utf8'));
@@ -146,15 +159,14 @@ const srv = http.createServer((req, res) => {
     // `kind` and `of` say which reply a turn gets and how many lines it has.
     const turnInfo = (turn) => (turn ? { reply: 'turn', kind: named.kind, of: named.lines.length } : { reply: 'ok', of: 1 });
     if (req.method === 'POST' && path === '/v1/messages') {
-      // A turn whose newest message says `p19 error 429` or `p19 error 529`
+      // A turn whose new messages say `p19 error 429` or `p19 error 529`
       // is refused with that status, so the recording shows how the CLI draws
       // an error right under a sent message. Claude Code carries a message that
       // got no answer into its next request, so the scenario asks for the 429
       // in a launch that types nothing else. A 429 to a request signed in with
       // a token (no API key) also says a subscription's limit was reached, in
       // the response headers Claude Code reads it from.
-      const newest = JSON.stringify(Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null);
-      const refused = tools > 0 ? /p19 error (429|529)/.exec(newest) : null;
+      const refused = tools > 0 ? /p19 error (429|529)/.exec(newTurn(body.messages)) : null;
       if (refused) {
         const status = Number(refused[1]);
         const signedIn = /^Bearer /i.test(req.headers.authorization || '') && !req.headers['x-api-key'];

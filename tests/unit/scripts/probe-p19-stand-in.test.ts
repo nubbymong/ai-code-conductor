@@ -22,7 +22,8 @@ describe('P19 stand-in: what a refused request is told', () => {
       const ask = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/v1/messages`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', ...headers },
-        body: JSON.stringify({ model: 'p19', stream: true, tools: [{}], messages: [{ role: 'user', content: 'p19 error 429 say anything' }] }),
+        // The typed message is not the last one: a CLI may put one of its own after it.
+        body: JSON.stringify({ model: 'p19', stream: true, tools: [{}], messages: [{ role: 'user', content: 'p19 error 429 say anything' }, { role: 'user', content: 'a note of the CLI\'s own' }] }),
       })
       const token = await ask({ authorization: 'Bearer made-up-token' })
       const key = await ask({ 'x-api-key': 'made-up-key' })
