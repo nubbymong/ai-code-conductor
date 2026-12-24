@@ -13,6 +13,7 @@ import { readTextOffThread } from './config-read-offthread'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDirForWrite, hardenCredentialDirOffThread, hardenCredentialFile } from './account-profiles'
 import { configSaves } from './config-saves'
+import { GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SECRET_CONFIG_DIR_FILES } from './config-dir-files'
 import { unknownAssistantOf } from '../shared/providers/ids'
 
 // All config file names
@@ -117,15 +118,17 @@ function modeFor(key: ConfigKey): number | undefined {
   return SECRET_CONFIG_KEYS.has(key) ? SECRET_FILE_MODE : undefined
 }
 
-/** The on-disk file NAMES of the secret configs -- used to re-harden a secret
- *  file after it is copied into a daily backup (copyFileSync preserves the
- *  source mode, but a pre-fix 0644 copy must not survive in the backup). */
+/** The on-disk file NAMES in CONFIG that hold secrets (the secret keys' files and
+ *  github-config.json) -- used to re-harden one after it is copied (the daily
+ *  backup, the folder move): copyFileSync preserves the source mode, but a
+ *  pre-fix 0644 copy must not survive. */
 const SECRET_FILE_NAMES: ReadonlySet<string> = new Set(
-  [...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]),
+  [...[...SECRET_CONFIG_KEYS].map((k) => CONFIG_FILES[k]), ...SECRET_CONFIG_DIR_FILES],
 )
 
-/** True for the file name of a secret config (conductor-secret.json,
- *  ssh-credentials.json): a copy of one is re-hardened to owner-only. */
+/** True for the name of a CONFIG file that holds secrets (conductor-secret.json,
+ *  ssh-credentials.json, github-config.json): a copy of one is re-hardened to
+ *  owner-only. */
 export function isSecretConfigFileName(name: string): boolean {
   return SECRET_FILE_NAMES.has(name)
 }
@@ -202,8 +205,8 @@ export function proveConfigDirOffThread(): Promise<boolean> {
 // ── Daily safety-net backups ──
 //
 // CONFIG/_backups/YYYY-MM-DD/ keeps a copy of each file the app knows by name
-// (CONFIG_FILES, the secret ones among them), not of every *.json in CONFIG
-// (2.1.3-beta.43). Idempotent per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
+// (DAILY_COPY_FILES), not of every *.json in CONFIG (2.1.3-beta.43). Idempotent
+// per day, prunes to BACKUP_RETENTION_DAYS most recent. Run once at
 // app startup BEFORE anything writes to CONFIG, so a destructive write on day N
 // still leaves day N-1 intact.
 //
@@ -224,6 +227,13 @@ const BACKUP_RETENTION_DAYS = 7
  *  settings have loaded (nothing in the main process writes it at start), so a
  *  daily backup that holds it was taken at a start after a finished setup. */
 export const APP_META_FILE_NAME: string = CONFIG_FILES.appMeta
+
+/** What the daily copy takes: config-manager's own files, and the others that hold what a person chose or that decide which account a session
+ *  runs on (config-dir-files.ts). Left out: only what is fetched or read again. */
+const DAILY_COPY_FILES: readonly string[] = [
+  ...Object.values(CONFIG_FILES),
+  GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE,
+]
 
 export function snapshotConfig(): void {
   try {
@@ -251,7 +261,7 @@ export function snapshotConfig(): void {
     hardenCredentialDir(todayDir)
 
     let copied = 0
-    for (const name of Object.values(CONFIG_FILES)) {
+    for (const name of DAILY_COPY_FILES) {
       const src = join(configDir, name)
       try {
         if (!statSync(src, { throwIfNoEntry: false })?.isFile()) continue

@@ -13,6 +13,7 @@ import { isCapabilityKey, isOpaqueId, isProviderId } from '../shared/providers'
 import type { AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
 import { defaultAccountName, isCalendarDay, type AccountDashboardFields } from '../shared/account-types'
 import { getConfigDir } from './config-manager'
+import { ACCOUNT_DASHBOARD_FILE } from './config-dir-files'
 import { atomicWriteFileSync } from './atomic-write'
 import { bringSettingsAtStart } from './account-settings'
 import { noteRegistryReading } from './usage/usage-history'
@@ -229,7 +230,7 @@ export function _setAccountsServiceForTest(s: AccountsService | null): void {
 // (AccountView & AccountDashboardFields), so the page reads both stores'
 // accounts the same way.
 
-export const ACCOUNT_DASHBOARD_FILE = 'account-dashboard.json'
+export { ACCOUNT_DASHBOARD_FILE }
 
 /** The provider whose accounts are the app's own profiles (the package that
  *  carries the legacy accounts port), or null when none does. Found by what

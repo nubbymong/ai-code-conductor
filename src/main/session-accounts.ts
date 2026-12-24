@@ -52,10 +52,11 @@ import { REMOTE_DID_RE } from '../shared/remote-machines'
 import { REATTACH_TAB_ID } from '../shared/machines'
 import { stripSpoofableText } from '../shared/safe-text'
 import type { SessionAccountEntry } from '../shared/account-types'
+import { SESSION_ACCOUNTS_FILE } from './config-dir-files'
 
 export type { SessionAccountEntry } from '../shared/account-types'
 
-export const SESSION_ACCOUNTS_FILE = 'session-accounts.json'
+export { SESSION_ACCOUNTS_FILE }
 /** The most entries kept. */
 export const ENTRIES_MAX = 500
 /** The longest title kept (account-profiles' name bound). */
