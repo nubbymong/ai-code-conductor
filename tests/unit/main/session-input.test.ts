@@ -562,10 +562,16 @@ describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s q
   // more, so a longer question stayed typed and unsent.
   /** What the tab's view answers when main reads its prompt. */
   let reading: { ok: boolean; reason?: string; images?: number; draft?: true } = { ok: true, images: 0 }
+  /** What the view answers for a screen whose prompt is not up, by the rule that held it (claudeWhyTag). */
+  const notUp = (why: 'blocking-words' | 'no-prompt-box'): { ok: false; reason: string } => ({ ok: false, reason: `not at the prompt ${claudeWhyTag(why, { rows: 40, footerRows: 0 })}` })
+  let reads = 0
   beforeEach(() => {
     reading = { ok: true, images: 0 }
+    reads = 0
     setClaudeMarkerSender((ask) => {
-      if (ask.mode === 'read') resolveClaudeMarkerAnswer({ requestId: ask.requestId, ...reading })
+      if (ask.mode !== 'read') return true
+      reads++
+      resolveClaudeMarkerAnswer({ requestId: ask.requestId, ...reading })
       return true
     })
   })
@@ -595,13 +601,89 @@ describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s q
   })
 
   it.each([
-    ['a question on the screen', { ok: false, reason: 'not at the prompt' }],
+    ['a question on the screen', notUp('blocking-words')],
     ['text at the prompt that was not sent', { ok: true, images: 0, draft: true as const }],
-  ])('%s: nothing is typed, and the answer says the prompt was not free', async (_what, answer) => {
+  ])('%s: refused at once, nothing is typed, and the answer says the prompt was not free', async (_what, answer) => {
     const term = await claudeAskSession()
     reading = answer
     expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(reads).toBe(1)
     expect(term.writes).toEqual([])
+  })
+
+  // 2.1.3-beta.43: while Claude Code is still starting there is no prompt box yet, so the same question is pressed again.
+  it('a question asked while Claude Code is still starting is sent once its prompt is up, and typed once', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(reads).toBe(2)
+    expect(term.writes).toEqual([])
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(1_000 + PROMPT_ENTER_DELAY_MS)
+    expect(await answer).toEqual({ delivered: true })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(term.writes).toEqual(['what now', '\r'])
+  })
+
+  it('a prompt that never comes: the last refusal after 20 seconds, nothing typed', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    let answered: unknown
+    void handOffAskQuestion(fakeWin, SID, 'what now').then((a) => { answered = a })
+    await vi.advanceTimersByTimeAsync(19_999)
+    expect(answered).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answered).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(reads).toBe(21)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(reads).toBe(21)
+    expect(term.writes).toEqual([])
+  })
+
+  it('the same question asked again while the first waits for the prompt is typed once', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const first = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(500)
+    const second = handOffAskQuestion(fakeWin, SID, 'what now')
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(term.writes).toEqual(['what now', '\r'])
+    expect(await first).toEqual({ delivered: true })
+    expect(await second).toEqual({ delivered: true })
+  })
+
+  it.each([
+    ['ends', (): void => { killPty(SID) }],
+    ['is no longer Ask Conductor\'s', (): void => { _resetAskLaunchesForTest() }],
+  ])('a tab that %s while its question waits: the session gone, nothing typed', async (_what, happen) => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(500)
+    happen()
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await answer).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(term.writes).toEqual([])
+  })
+
+  it('a tab started again while its question waits: nothing typed into the new process', async () => {
+    await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await tick(50)
+    killPty(SID)
+    const next = await claudeSession(SID)
+    markAskLaunch(SID, null)
+    reading = { ok: true, images: 0 }
+    expect(await answer).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(next.writes).toEqual([])
   })
 
   it('a question refused and asked again at once is typed once, not answered as sent while nothing went', async () => {
