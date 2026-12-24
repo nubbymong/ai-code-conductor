@@ -13,7 +13,7 @@ import {
   captureClaudeAccount,
   getClaudeAccount,
   getClaudeProfileId,
-  recheckSessionIdentity,
+  recheckSessionIdentityAsync,
   startWatchingAccountIdentity,
   stopWatchingAccountIdentity,
   isProfileInUseByLiveSession,
@@ -41,7 +41,7 @@ function writeProfileEmail(profileId: string, email: string, mtimeSec: number): 
   utimesSync(file, mtimeSec, mtimeSec) // deterministic mtime for the mtime guard
 }
 
-describe('recheckSessionIdentity (mid-session /login account change, shared profile home)', () => {
+describe('recheckSessionIdentityAsync (mid-session /login account change, shared profile home)', () => {
   let sandbox: string
 
   beforeEach(() => {
@@ -56,51 +56,51 @@ describe('recheckSessionIdentity (mid-session /login account change, shared prof
     rmSync(sandbox, { recursive: true, force: true })
   })
 
-  it('detects a profile account change after /login and updates the map', () => {
+  it('detects a profile account change after /login and updates the map', async () => {
     const sid = 's1', pid = 'profile-x'
-    // Seed the PROFILE home (the source recheckSessionIdentity reads from).
+    // Seed the PROFILE home (the source the watch reads).
     writeProfileEmail(pid, 'old@x.com', 1_000_000)
     captureClaudeAccount(sid, pid)
     expect(getClaudeAccount(sid)).toBe('old@x.com')
 
     // No change yet -> null (and seeds the mtime guard).
-    expect(recheckSessionIdentity(sid, pid)).toBeNull()
+    expect(await recheckSessionIdentityAsync(sid, pid)).toBeNull()
 
     // /login rewrote the shared profile home's .claude.json with a new account.
     writeProfileEmail(pid, 'new@y.com', 2_000_000)
-    expect(recheckSessionIdentity(sid, pid)).toBe('new@y.com')
+    expect(await recheckSessionIdentityAsync(sid, pid)).toBe('new@y.com')
     expect(getClaudeAccount(sid)).toBe('new@y.com')
 
-    // No further change -> null (mtime-guarded, no re-parse).
-    expect(recheckSessionIdentity(sid, pid)).toBeNull()
+    // No further change -> null (stat-guarded, no re-parse).
+    expect(await recheckSessionIdentityAsync(sid, pid)).toBeNull()
   })
 
-  it('two sessions sharing one profile home both observe the change', () => {
+  it('two sessions sharing one profile home both observe the change', async () => {
     const a = 'sA', b = 'sB', pid = 'profile-shared'
     writeProfileEmail(pid, 'live@x.com', 1_000_000)
     captureClaudeAccount(a, pid)
     captureClaudeAccount(b, pid)
-    expect(recheckSessionIdentity(a, pid)).toBeNull() // seed guards
-    expect(recheckSessionIdentity(b, pid)).toBeNull()
+    expect(await recheckSessionIdentityAsync(a, pid)).toBeNull() // seed guards
+    expect(await recheckSessionIdentityAsync(b, pid)).toBeNull()
 
     writeProfileEmail(pid, 'icloud@x.com', 2_000_000)
     // Both sessions read the SAME shared file and see the new account.
-    expect(recheckSessionIdentity(a, pid)).toBe('icloud@x.com')
-    expect(recheckSessionIdentity(b, pid)).toBe('icloud@x.com')
+    expect(await recheckSessionIdentityAsync(a, pid)).toBe('icloud@x.com')
+    expect(await recheckSessionIdentityAsync(b, pid)).toBe('icloud@x.com')
   })
 
-  it('returns null when the identity file is missing', () => {
-    expect(recheckSessionIdentity('s2', 'no-such-profile')).toBeNull()
+  it('returns null when the identity file is missing', async () => {
+    expect(await recheckSessionIdentityAsync('s2', 'no-such-profile')).toBeNull()
   })
 
-  it('does not report a change when the email is unchanged even if mtime moved', () => {
+  it('does not report a change when the email is unchanged even if mtime moved', async () => {
     const sid = 's3', pid = 'profile-y'
     writeProfileEmail(pid, 'same@x.com', 1_000_000)
     captureClaudeAccount(sid, pid)
 
     // Same email, newer mtime -> the file is re-read but no change is reported.
     writeProfileEmail(pid, 'same@x.com', 3_000_000)
-    expect(recheckSessionIdentity(sid, pid)).toBeNull()
+    expect(await recheckSessionIdentityAsync(sid, pid)).toBeNull()
     expect(getClaudeAccount(sid)).toBe('same@x.com')
   })
 })

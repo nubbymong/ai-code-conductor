@@ -21,7 +21,7 @@
   "src/main/carry-marks-port.ts": 7,
   "src/main/channel-attachments.ts": 6,
   "src/main/channel-storage.ts": 11,
-  "src/main/claude-account-identity.ts": 2,
+  "src/main/claude-account-identity.ts": 1,
   "src/main/claude-backup.ts": 11,
   "src/main/claude-headless.ts": 1,
   "src/main/cloud-agent-manager.ts": 6,

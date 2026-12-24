@@ -55,7 +55,7 @@
       "captured",
       "remoteProfileBySession",
       "watched",
-      "lastMtimeMs"
+      "lastReadBySession"
     ],
     "src/main/attention-state.ts": [
       "idleMarks",

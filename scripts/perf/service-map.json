@@ -56,7 +56,7 @@
     {
       "id": "identity",
       "label": "Account identity (the 5 s poll's stat of each session's .claude.json, and every read and parse of a .claude.json, the poll's and any other caller's: the Accounts page, usage, start-up)",
-      "within": ["^(?:recheckAllAsync|recheckAllAsyncInner|recheckSessionIdentityAsync|recheckSessionIdentity|recheckAll|followCredentialRotation|credentialRotationStamp|readEmailFromFile|readProfileAccountEmail|readCanonicalIdentityEmail|getDefaultAccountEmail)(?:\\$\\d+)?$"]
+      "within": ["^(?:recheckAllAsync|recheckAllAsyncInner|recheckSessionIdentityAsync|recheckSessionIdentity|recheckAll|identityNow|emailOfIdentity|defaultCredentialStamp|followCredentialRotation|credentialRotationStamp|readEmailFromFile|readProfileAccountEmail|readCanonicalIdentityEmail|getDefaultAccountEmail)(?:\\$\\d+)?$"]
     },
     {
       "id": "accounts",
