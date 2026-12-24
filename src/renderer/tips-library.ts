@@ -2415,6 +2415,23 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
+  // 2.1.3-beta.43 (#825): leaving one session out at a start.
+  {
+    id: 'tip.resume-choose',
+    map: 'app.resume.chip',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 30,
+    variants: {
+      primary: {
+        shortText: 'Leave a session out when the app opens',
+        title: 'Choose What Comes Back',
+        body: 'When the app opens again, **Resume sessions** lists every saved session as a chip, all ticked. **Press a chip** to leave that session out, then **Resume**.\n\nOne under **Running** that you leave out keeps running on its machine and stands under **Left running**. One under **Saved** stays in your history. **Don\'t open** opens none of them, and nothing is ended or deleted.',
+        actionLabel: 'Got it',
+      },
+    },
+  },
+
   // 2.1.3-beta.34 (lane NS): the tab's name is Claude Code's session name.
   {
     id: 'tip.session-name',

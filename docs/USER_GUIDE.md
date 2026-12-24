@@ -53,6 +53,14 @@ instance of it. You can run many sessions from the same config.
   a resume prompt) and **Go to tab**. Nothing waits for an answer: close when you are
   ready. A close asks each session on this computer to exit and stops what still
   runs after 5 seconds.
+- **Open the app again** and **Resume sessions** lists your saved sessions, each
+  with its machine, all ticked. Sessions a machine keeps running are under
+  **Running**, the others under **Saved**. Untick one to leave it out, then
+  **Resume**: the rest come back together behind one **Restoring** cover. A
+  Running one you leave out stays running and stands under **Left running**; a
+  Saved one stays in your history. **Don't open** opens none; nothing is ended
+  or deleted. After an update where you chose **Keep running**, they come back
+  with nothing asked.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
   (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open

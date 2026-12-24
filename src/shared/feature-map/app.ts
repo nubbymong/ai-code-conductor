@@ -38,7 +38,7 @@ export const APP_FEATURES = [
     id: 'app.resume',
     name: 'Resume sessions, at a start',
     files: [R + 'components/ResumeWindow.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'sessions', starts: 'Resume sessions. When the app opens again', covers: 'Press a chip to leave that session out' }],
     guide: [],
     tour: [],
     elements: [

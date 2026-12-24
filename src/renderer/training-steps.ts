@@ -77,7 +77,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
       '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation, on this computer or on a machine; every press asks first, with **Tell session** for a busy one, and a tab its machine keeps has **Reconnect** beside it',
       'Closing or updating the app lists each session it would end that is still working, with **Tell session** (asks it to stop its background agents and commands, then write a resume prompt) and **Go to tab**',
-      'After an update or **Resume**, every session comes back together behind one **Restoring** cover; a notice at the top right of the tabs names a session that stopped in the update. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
+      'When the app opens again, **Resume sessions** lists your saved sessions: untick one to leave it out. After **Resume**, as after an update, they come back together behind one **Restoring** cover; a notice at the top right of the tabs names a session that stopped in the update. The tab\'s name is the session\'s name: **/rename** in Claude Code renames the tab',
     ],
     howToTrigger: [
       { label: 'Create', value: 'Saved tab → + New → Config' },
@@ -105,7 +105,7 @@ export const trainingSteps: TrainingStep[] = [
         '**Multi spawn**, in the config\'s **Session behaviour** group, decides whether the config can run more than one session at a time. Off by default: its row then gets a copy count you can launch several at once from, and without it a running config declines a second launch and says so',
         '**Restart**, at the right of every session\'s status line, ends the assistant where it runs and starts it again on the same conversation; every press asks first, with **Tell session** for a busy one',
         'Closing or updating the app lists each session it would end that is still working, with **Tell session** and **Go to tab**',
-        'After an update or **Resume**, every session comes back together behind one **Restoring** cover; a notice at the top right of the tabs names a session that stopped in the update',
+        'When the app opens again, **Resume sessions** lists your saved sessions: untick one to leave it out. After **Resume**, as after an update, they come back together behind one **Restoring** cover; a notice at the top right of the tabs names a session that stopped in the update',
       ],
       bullets: [
         'Create **saved configs** with custom working directories and models',
