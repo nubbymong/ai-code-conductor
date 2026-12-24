@@ -150,3 +150,27 @@ describe('the turn held at the model over the update', () => {
     expect(J.heldTurnFaults({ at: 90, by: 'the old app ended' }, true)).toEqual(['R10: not proven, Codex gave the held turn up by itself before the model answered'])
   })
 })
+
+describe('the approval and sandbox of a turn after the update', () => {
+  const mode = { approval: 'on-request', sandbox: 'workspace-write' }
+  const rollout = (o: Partial<J.Rollout> = {}): J.Rollout => ({ file: 'rollout-a.jsonl', mode, runs: ['say-before-1'], turns: 1, ...o })
+  const after = (o: Partial<J.Rollout> = {}) => rollout({ runs: ['say-before-1', 'say-after-1'], turns: 2, ...o })
+  const judge = (before: J.Rollout | undefined, now: J.Rollout[]) => J.restFaults(before, now, 'say-after-1')
+
+  it('passes the same ones, read before the update and in the later turn of the same conversation', () => {
+    expect(judge(rollout(), [after()])).toEqual([])
+  })
+
+  it('faults another approval or sandbox', () => {
+    expect(judge(rollout(), [after({ mode: { approval: 'never', sandbox: 'workspace-write' } })])).toEqual(['R6: the turn after the update has another approval or sandbox (["on-request","workspace-write"] then, ["never","workspace-write"] now)'])
+  })
+
+  it('is not proven, not passed, without the reading before the update or a turn of its own after it', () => {
+    expect(judge(undefined, [after()])).toEqual(['R6: not proven, the approval and sandbox before the update were not read'])
+    expect(judge(rollout({ mode: null }), [after()])).toEqual(['R6: not proven, the approval and sandbox before the update were not read'])
+    expect(judge(rollout({ mode: { approval: 'on-request' } }), [after()])).toEqual(['R6: not proven, the approval and sandbox before the update were not read'])
+    expect(judge(rollout(), [after({ turns: 1 })])).toEqual(['R6: not proven, the turn after the update wrote no approval and sandbox of its own'])
+    expect(judge(rollout(), [after({ mode: null })])).toEqual(['R6: not proven, the turn after the update wrote no approval and sandbox of its own'])
+    expect(judge(rollout(), [rollout({ file: 'rollout-b.jsonl', runs: ['say-after-1'] }), rollout()])).toEqual(['R6: the message sent after the update is not in the conversation it was before'])
+  })
+})

@@ -123,3 +123,9 @@ export function heldTurnFaults(released: Release | null, gaveUp: boolean): strin
   if (released.by !== 'the old app ended') return [`R10: not proven, the turn ended before the old app did (${released.by} let it go at ${released.at} s)`]
   return gaveUp ? ['R10: not proven, Codex gave the held turn up by itself before the model answered'] : []
 }
+
+export interface Rollout { file: string; mode: { approval?: unknown; sandbox?: unknown } | null; runs: readonly string[]; turns: number }
+
+export function restFaults(_before: Rollout | undefined, _after: readonly Rollout[], _later: string): string[] {
+  return []
+}
