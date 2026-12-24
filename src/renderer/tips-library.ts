@@ -1945,7 +1945,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The tray icon says how your sessions are',
         title: 'The icon by the clock',
-        body: 'With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays if the app closes. Green means running, amber means sessions are waiting for the app, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.',
+        body: 'With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'The icons by the clock',
