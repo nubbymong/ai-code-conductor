@@ -245,6 +245,24 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     expect(named(c)).toEqual([['Build tab', true]])
   })
 
+  it('opened while it is away, then its link comes back: what was kept stands, not dimmed, while the first read since is under way', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), NOW + HELPER_HEALTH_READ_EVERY_MS))
+    const c = await render(v)
+    const drawn = () => [lines(block(c, 'helper')), lines(block(c, 'sessions')), text(block(c, 'time'))]
+    const kept = drawn()
+    expect(kept[0]).toEqual([['Helper', '0.1%', '13 MB']])
+    api.machineUsage.mockImplementation((key: string) => (key === BOX ? new Promise<MachineUsage>(() => {}) : Promise.resolve(USAGE[key])))
+    api.helpers.mockResolvedValue(snapshot())
+    await tick()
+    expect(card(c).getAttribute('data-tone')).toBe('ok')
+    expect(api.machineUsage.mock.calls.filter((k) => k[0] === BOX)).toHaveLength(2)
+    expect(drawn()).toEqual(kept)
+    expect(block(c, 'time').closest('.svc-use')!.hasAttribute('data-reading')).toBe(false)
+  })
+
   it('what was kept of a machine goes when the machine is removed', async () => {
     mockApi()
     await render(v)
