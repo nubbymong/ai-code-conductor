@@ -5245,6 +5245,13 @@ describe('2.1.3-beta.43: known issues after the fault fixes', () => {
     expect(guide).not.toContain('look missing after a start (Windows)')
   })
 
+  // 2.1.3-beta.43: a question not sent is kept on either assistant, and told in the Ask tab while the card cannot be seen.
+  it('says for both assistants that a question to an open Ask tab that was not sent is kept', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'ask-conductor')!.body
+    expect(body).toContain('could not be sent, on Claude Code as on Codex, stays on the Ask Conductor card with Send again and Copy')
+    expect(body).toContain("the Ask tab's own notice says it instead")
+  })
+
   it('says what to do when a Codex sign-in cannot save its file', () => {
     expect(k()).toContain("If a Codex sign-in ends with credentials could not be saved locally, Codex's sign-in file is read-only or another program has it open.")
     expect(k()).toContain('choose Sign out on that account, then sign in again.')
