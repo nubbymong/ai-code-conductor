@@ -6,8 +6,9 @@
  * and the priority).
  *
  * Only in the packaged app: the switch that turns the engine's encryption on is
- * not in the development program. It starts once the sessions are back, and
- * nothing waits for it. No default export.
+ * not in the development program. It starts after a restore that nobody was
+ * asked about, otherwise 15 s after the window is ready, and nothing waits for
+ * it. No default export.
  */
 import { app, session, webContents, WebContentsView } from 'electron'
 import { join } from 'node:path'
@@ -18,7 +19,7 @@ import { logError, logInfo } from '../debug-logger'
 import { keptPartition, keptSession, keyDoorOpen, openKeyStore } from './door'
 import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
 
-/** How long after the sessions are back it starts. */
+/** How long after the window's word that no restore is under way it starts. */
 export const SETTLE_MS = 15_000
 /** When it starts in a run whose window said no word (no splash). */
 export const SILENT_MS = 90_000

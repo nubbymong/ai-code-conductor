@@ -10,8 +10,9 @@ WEBS43, pull request 1 (2.1.3-beta.43).
 - The key is filed under the app's name (`claude-conductor`): the name must
   not change without a plan for the key, and a test holds it.
 - On the first start of this version each sign-in store of an earlier version
-  is saved again, once (`src/main/browser-store/`). One store at a time, after
-  the sessions are back, never beside a sign-in or an open page of that account,
+  is saved again, once (`src/main/browser-store/`). One store at a time, after a
+  restore that nobody was asked about, otherwise 15 s after the window is ready,
+  never beside a sign-in or an open page of that account,
   and every value and attribute as it was. A store that cannot be written again stays as it was
   and is tried at the next start. `browser-store.json` in the app's own browser
   data folder records what is done. The log says counts only.
