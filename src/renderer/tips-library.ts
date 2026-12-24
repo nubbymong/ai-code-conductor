@@ -675,7 +675,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'How the status line gets its figures',
         title: 'What the status line reads',
-        body: "Each Claude Code session runs a small script of the app's to show its figures, and your own Claude settings are not changed. The script reads your Claude sign-in token to ask Anthropic for your limits. Turn the status line off in **Settings, Status Line** and new sessions start without it.",
+        body: "Each Claude Code session runs a small script of the app's to show its figures, and the script reads your Claude sign-in token to ask Anthropic for your limits. Your own Claude settings are not changed, apart from taking out an entry an older version of the app left there. Turn the status line off in **Settings, Status Line** and new sessions start without it.",
       },
     },
   },
@@ -690,7 +690,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'What Agent tools add to a session',
         title: "Where your assistants' tools come from",
-        body: 'Agent tools give your sessions a browser, the **Agent Canvas** and reviews through a connection only this computer can reach. Your own Claude settings are not changed. A session on another machine reaches them through its session helper.',
+        body: 'Agent tools give your sessions a browser, the **Agent Canvas** and reviews through a connection only this computer can reach. Your own Claude settings are not changed, apart from taking out an entry an older version of the app left there. A session on another machine reaches them through its session helper.',
       },
     },
   },
