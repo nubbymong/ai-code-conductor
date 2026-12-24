@@ -26,7 +26,9 @@
 // 2.1.3-beta.20 section 3 (Sign in on this machine): a tab whose account is
 // signed in on the host in a folder of its own (`~/.aicc/accounts/<profile
 // id>/`, core's) runs with that folder as the CLI's config folder
-// (CLAUDE_CONFIG_DIR, `configDir`), and its session file carries the host
+// (CLAUDE_CONFIG_DIR, `configDir`; on a Linux machine the CLI is given that
+// folder by its `.claude` name, a link in it to itself, `cliConfigDir`,
+// where the folder has that name), and its session file carries the host
 // user's own settings made fit for an account's folder, as the folder's own
 // settings file does (CLAUDE_SETTINGS, the package's settings part, which
 // this computer's account homes are built from). A sign-in tab (`signIn`) runs the CLI's own

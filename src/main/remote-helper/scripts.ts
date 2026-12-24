@@ -1337,6 +1337,10 @@ const SPECS = {
    *  changed`. A link, a folder, or a file no tool here hashes is never the
    *  file read; with `any` a link there is replaced, never written through.
    *  Its sign-in files are the CLI's own, never written.
+   *  Its second name `C` (`-`: none; #862, Linux): a link in the folder to
+   *  itself, made where nothing stands under that name, and answered
+   *  `config-link ok`, `taken` (something else is there, left as it is) or
+   *  `failed` (no link could be made); neither of the last two stops the run.
    *  The app names only its own accounts' profile ids here, so a folder with
    *  the marker of the builds before the install id was in it is this
    *  computer's: its marker is rewritten (`adopted old`). One with another
