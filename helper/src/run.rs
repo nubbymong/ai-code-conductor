@@ -1221,6 +1221,30 @@ mod tests {
         assert!(read_request(&mut &at[..]).unwrap_err().contains("over 2 MiB"));
     }
 
+    /// The limits reading starts its program on a connection's thread of a holder whose clock may bind its endpoint again with the
+    /// umask changed (`umask.rs`): the start waits while the umask is not the process's own, as the start of a terminal's child
+    /// does. A program started then would keep that mask, and every folder it made would have no search bit.
+    #[cfg(unix)]
+    #[test]
+    fn a_quiet_start_waits_while_the_umask_is_not_the_processs_own() {
+        let held = crate::umask::steady();
+        let (tx, rx) = mpsc::channel();
+        let start = thread::spawn(move || {
+            let request = Request { argv: vec!["/bin/sh".to_string(), "-c".to_string(), "exit 0".to_string()], cwd: "/".to_string(), env: Vec::new(), line: None };
+            let started = start_quiet(&request);
+            let _ = tx.send(());
+            started.map(|(mut program, exit)| {
+                exit.wait();
+                program.end()
+            })
+        });
+        let early = rx.recv_timeout(Duration::from_millis(300)).is_ok();
+        drop(held);
+        let ended = start.join().expect("the start").expect("the program");
+        assert!(!early, "the program was started while the umask could be another's");
+        assert_eq!(ended.0, Some(0));
+    }
+
     #[test]
     fn the_result_line_is_the_documented_shape() {
         let n = "0123456789abcdef0123456789abcdef";
