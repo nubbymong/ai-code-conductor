@@ -44,6 +44,16 @@ export type ReachState = (typeof REACH_STATES)[number]
  *  question of ssh's nobody answered (cancelled, timed out, or never asked). Read from the exec's own sign-in, never from words. */
 export type SignInMissed = 'password' | 'not-given'
 
+/** How far a failed Check's try got, as its machine's record keeps it and the Machines page is given it. */
+export interface CheckReach { how: ReachState; missed?: SignInMissed }
+
+/** A stored CheckReach, read strictly: a state this build knows, or none. */
+export function readCheckReach(v: unknown): CheckReach | undefined {
+  const r = v as { how?: unknown; missed?: unknown } | null | undefined
+  const how = REACH_STATES.find((s) => s === r?.how)
+  return how ? { how, ...(r?.missed === 'password' || r?.missed === 'not-given' ? { missed: r.missed } : {}) } : undefined
+}
+
 /** The states that are final as soon as they are read. 'helper' is not one: it is final only at the third in a row. */
 export const REACH_FINAL: readonly ReachState[] = ['sign-in', 'host-key', 'this-pc']
 

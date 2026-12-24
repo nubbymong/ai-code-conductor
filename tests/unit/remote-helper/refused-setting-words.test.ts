@@ -2,8 +2,8 @@
  * 2.1.3-beta.42 (lane MACP41, stage 9, #814): where a machine whose record already knows its system refuses a connection, the
  * note of a tab that started nothing names the setting no Check can read and its place, as something to check. A machine whose
  * system is not known yet, a Linux machine and a refusal of another kind say the built words alone. A Check's answer names no
- * setting: the only surface that draws it is the Machines page's toast, one cut line that goes in 4 s and takes no hover, so a
- * setting named there reaches nobody. PURE: the real RemoteMachines and the real tab start over a fake ssh; nothing reaches a
+ * setting (the page draws it in a toast of one cut line that goes in 4 s and takes no hover); its record keeps how far the try
+ * got, so the machine's bar names it (lane MACP43: machines-owner-needs-check.test.tsx). PURE: the real RemoteMachines and the real tab start over a fake ssh; nothing reaches a
  * machine.
  */
 import { describe, it, expect, afterEach } from 'vitest'
@@ -308,6 +308,9 @@ describe('a Check of a machine that refused the connection', () => {
     expect(r.message?.endsWith(' did not pass its check: mac.lan could not be reached: it refused the connection.')).toBe(true)
     expect(r.message).not.toContain('Remote Login')
     expect(m.list()[0].check.detail).toBe('mac.lan could not be reached: it refused the connection.')
+    // Lane MACP43: how far it got is kept, closed, and the card is given it with its last Check.
+    expect(m.list()[0].check.reach).toEqual({ how: 'refused' })
+    expect(m.views(() => SHA)[0].lastCheck.reach).toEqual({ how: 'refused' })
   })
 
   it('at Add, with no record yet, nothing is added to the words', async () => {

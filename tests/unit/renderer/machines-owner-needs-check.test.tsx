@@ -123,3 +123,53 @@ describe('the bar names the owner\'s reason, not the record\'s', () => {
     }
   })
 })
+
+// Lane MACP43: after a Check a machine refused, the bar names the setting to look at and where it is, the words a tab's note gives
+// (shared/machine-setup-rows.ts refusalPlaceOf), before the reason it had; nothing where that function says nothing.
+describe('a refused Check names its setting in the bar', () => {
+  const LOGIN = 'Check Remote Login: System Settings, General, Sharing, Remote Login'
+  const KEY = 'For an administrator, check the key file: C:\\ProgramData\\ssh\\administrators_authorized_keys'
+  const REFUSED = 'mac.lan could not be reached: it refused the connection.'
+  /** As the page draws data: with no full stop (shared/machine-reason-words.ts reasonDataText). */
+  const SHOWN = REFUSED.slice(0, -1)
+  const failed = (c: string, o: Record<string, unknown>, reach?: Record<string, string>) => machine({ did: did(c), label: 'mac-box', target: 'dev@mac.lan:22', kind: 'macos', os: 'macOS 15.1', reachable: false, checked: false, lastSeen: undefined, lastCheck: { at: T0, ok: false, detail: REFUSED, ...(reach ? { reach } : {}) }, ...o } as never)
+  const lineFor = async (m: ReturnType<typeof machine>): Promise<string> => {
+    install({ remote: remoteState([m]) })
+    await mount(page())
+    await click(card('mac-box'))
+    return visible($('machines-bar-needs-check-line'))
+  }
+
+  it('a Mac that answered before: the setting, then when it last answered, the whole line on hover', async () => {
+    const line = await lineFor(failed('d', { lastSeen: T0 - 60_000 }, { how: 'refused' }))
+    expect(line.startsWith(`${LOGIN}. Last seen `)).toBe(true)
+    expect($('machines-bar-needs-check-line')?.querySelector('[data-reason="data"]')?.getAttribute('title')).toBe(line)
+  })
+
+  it('a Mac never seen: the setting, then the reason its Check gave', async () => {
+    expect(await lineFor(failed('d', {}, { how: 'refused' }))).toBe(`${LOGIN}. ${SHOWN}`)
+  })
+
+  it('a Windows PC that refused the key: the key file', async () => {
+    const line = await lineFor(failed('d', { kind: 'windows', os: 'Windows', reachable: true }, { how: 'sign-in' }))
+    expect(line.startsWith(`${KEY}. `)).toBe(true)
+  })
+
+  it.each([
+    ['a Linux machine', { kind: 'linux', os: 'Linux' }, { how: 'refused' }],
+    ['a sign-in that was not given', {}, { how: 'sign-in', missed: 'not-given' }],
+    ['a Check that did not say how far it got', {}, undefined],
+  ] as const)('%s: the reason alone', async (_name, over, reach) => {
+    expect(await lineFor(failed('d', over, reach))).toBe(SHOWN)
+  })
+
+  it('the owner\'s word names it too where the Check stopped at the same, and only there', async () => {
+    install({ remote: remoteState([failed('d', { reachable: true }, { how: 'sign-in' })]) })
+    await mount(page())
+    await say([needsCheck(did('d'), 'sign-in')])
+    await click(card('mac-box'))
+    expect(visible($('machines-bar-needs-check-line'))).toBe(`${LOGIN}. Sign-in refused`)
+    await say([needsCheck(did('d'), 'host-key')])
+    expect(visible($('machines-bar-needs-check-line'))).toBe('Host key changed')
+  })
+})
