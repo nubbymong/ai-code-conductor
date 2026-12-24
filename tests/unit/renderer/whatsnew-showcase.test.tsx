@@ -529,9 +529,10 @@ describe('O1/O2: the summary and showcase diff from the anchor', () => {
 
   it('the sub-line is singular for one line, and counts pages honestly', () => {
     const sub = (W as any).whatsNewSubLine
-    expect(sub(1, 0, false)).toBe('1 thing worth knowing, in one line.')
-    expect(sub(13, 5, false)).toBe('13 things worth knowing, in one line each, and 5 of them have a page of their own, just behind this one.')
-    expect(sub(2, 1, false)).toBe('2 things worth knowing, in one line each, and 1 of them has a page of its own, just behind this one.')
+    expect(sub(1, 0, false)).toBe('1 thing worth knowing.')
+    expect(sub(13, 5, false)).toBe('13 things worth knowing, and 5 of them have a page of their own, just behind this one.')
+    expect(sub(2, 1, false)).toBe('2 things worth knowing, and 1 of them has a page of its own, just behind this one.')
+    expect(sub(43, 0, false)).toBe('43 things worth knowing.')
     expect(sub(1, 0, true)).toBe('This update is fixes and polish.')
   })
 
@@ -683,7 +684,6 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / One Restart.': '2.1.3-beta.34',
     'Sessions / A notice after an update.': '2.1.3-beta.34',
     'Sessions / Tab name, session name.': '2.1.3-beta.34',
-    'Across the app / Usage by machine.': '2.1.3-beta.36',
     'Across the app / Sentinel beside Services.': '2.1.3-beta.36',
     'Sessions / A partner on This computer.': '2.1.3-beta.36',
     'Sessions / Buttons run where they say.': '2.1.3-beta.36',
@@ -695,10 +695,17 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Across the app / Agent tools.': '2.1.3-beta.38',
     'Across the app / One menu.': '2.1.3-beta.38',
     'Across the app / Orchestration preview.': '2.1.3-beta.39',
-    'Across the app / Logs open at once.': '2.1.3-beta.39',
+    'Across the app / Transcripts open at once.': '2.1.3-beta.39',
     'Across the app / One Statuses button.': '2.1.3-beta.40',
     'Across the app / One page tab.': '2.1.3-beta.40',
-    'Across the app / Logs by conversation.': '2.1.3-beta.40',
+    'Across the app / Transcripts by conversation.': '2.1.3-beta.40',
+    'Across the app / One card per machine.': '2.1.3-beta.43',
+    'Across the app / Browser sign-ins.': '2.1.3-beta.43',
+    'Sessions / Sessions come back.': '2.1.3-beta.42',
+    'Sessions / Send while Codex works.': '2.1.3-beta.42',
+    'Sessions / Resume sessions window.': '2.1.3-beta.43',
+    'Sessions / Lighter long tabs.': '2.1.3-beta.43',
+    'Sessions / Persistent in Codex.': '2.1.3-beta.43',
     'Accounts & usage / Codex credits.': '2.1.3-beta.38',
     'Sessions / Sessions through the helper.': '2.1.3-beta.38',
     'Sessions / Model and Effort menus.': '2.1.3-beta.38',
@@ -832,24 +839,24 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
   })
 
   // 2.1.3-beta.36 (the release sweep before the cut): its headline features,
-  // the Services usage read, Sentinel beside Services, the partner on This
-  // computer and where a button runs, each told to an upgrader, and by no
-  // build before beta.36. beta.35 was fixes only, so a beta.35 user reads
-  // these four and nothing else new.
+  // Sentinel beside Services, the partner on This computer and where a button
+  // runs, each told to an upgrader, and by no build before beta.36. beta.35 was
+  // fixes only, so a beta.35 user reads these three and nothing else new. (Its
+  // Services usage line is told as beta.43's one card for each machine now.)
   it('beta.36 tells its headline features to someone coming from beta.35, and no build before it does', () => {
     const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.35', currentVersion: '2.1.3-beta.36', releases: changelog })
     expect(anchor).toBeDefined()
     const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
-    const B36 = ['Usage by machine.', 'Sentinel beside Services.', 'A partner on This computer.', 'Buttons run where they say.']
+    const B36 = ['Sentinel beside Services.', 'A partner on This computer.', 'Buttons run where they say.']
     const at36 = titlesAt(view, '2.1.3-beta.36')
     const at35 = titlesAt(view, '2.1.3-beta.35')
     for (const t of B36) {
       expect(at36, t).toContain(t)
       expect(at35, t).not.toContain(t)
     }
-    // Someone who has the beta.35 page already seen is told only these four.
+    // Someone who has the beta.35 page already seen is told only these three.
     expect(titlesAt({ ...view, anchor: '2.1.3-beta.35' }, '2.1.3-beta.36')).toEqual(B36)
     // A fresh install keeps its introduction: they are told against a before.
     for (const t of B36) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.36'), t).not.toContain(t)
@@ -920,7 +927,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
-    const B39 = ['Orchestration preview.', 'Logs open at once.', 'One config editor.', 'Containers on the helper.']
+    const B39 = ['Orchestration preview.', 'Transcripts open at once.', 'One config editor.', 'Containers on the helper.']
     const at39 = titlesAt(view, '2.1.3-beta.39')
     const at38 = titlesAt(view, '2.1.3-beta.38')
     for (const x of B39) {
@@ -934,7 +941,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     expect(W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).filter((i) => i.since === '2.1.3-beta.39').map((i) => i.title)).toEqual(B39)
   })
 
-  // 2.1.3-beta.40 (the release sweep before the cut): the Statuses button, the one page tab, Logs by conversation and the
+  // 2.1.3-beta.40 (the release sweep before the cut): the Statuses button, the one page tab, Transcripts by conversation and the
   // list before a close, each told to an upgrader, and by no build before it.
   it('beta.40 tells its headline features to someone coming from beta.39, and no build before it does', () => {
     const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.39', currentVersion: '2.1.3-beta.40', releases: changelog })
@@ -942,7 +949,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
     const titlesAt = (v: typeof view, version: string): string[] =>
       W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
-    const B40 = ['One Statuses button.', 'One page tab.', 'Logs by conversation.', 'A list before you close.']
+    const B40 = ['One Statuses button.', 'One page tab.', 'Transcripts by conversation.', 'A list before you close.']
     const at40 = titlesAt(view, '2.1.3-beta.40')
     const at39 = titlesAt(view, '2.1.3-beta.39')
     for (const x of B40) {
@@ -956,31 +963,89 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     expect(W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).filter((i) => i.since === '2.1.3-beta.40').map((i) => i.title)).toEqual(B40)
   })
 
+  // 2.1.3-beta.42 and beta.43 (the page after an update): what each first build
+  // brought, told to an upgrader, and by no build before it.
+  it('beta.42 and beta.43 tell what they brought, each from its own build on, with Claude Code off too', () => {
+    const view = { anchor: '2.1.2', fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B42 = ['Sessions come back.', 'Send while Codex works.']
+    const B43 = ['One card per machine.', 'Browser sign-ins.', 'Resume sessions window.', 'Lighter long tabs.', 'Persistent in Codex.']
+    const at41 = titlesAt(view, '2.1.3-beta.41')
+    const at42 = titlesAt(view, '2.1.3-beta.42')
+    const at43 = titlesAt(view, '2.1.3-beta.43')
+    for (const x of B42) {
+      expect(at42, x).toContain(x)
+      expect(at41, x).not.toContain(x)
+    }
+    for (const x of B43) {
+      expect(at43, x).toContain(x)
+      expect(at42, x).not.toContain(x)
+    }
+    // Someone who has the beta.42 page already seen is told only beta.43's, with Claude Code off too.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.42' }, '2.1.3-beta.43')).toEqual(B43)
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.42', withClaude: false }, '2.1.3-beta.43')).toEqual(B43)
+    for (const x of [...B42, ...B43]) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.43'), x).not.toContain(x)
+  })
+
+  it('the sign-in line says the agreed words and no more, and no 2.1.3 line or the 2.1.1 ones says Logs for Transcripts', () => {
+    const items = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items)
+    expect(items.find((i) => i.title === 'Browser sign-ins.')!.desc).toBe("The built-in browser keeps its sign-ins encrypted with this computer's own key store.")
+    for (const i of items) if (finalRelease(i.since) !== '2.1.0') expect(`${i.title} ${i.desc}`, i.title).not.toMatch(/\bLogs\b/)
+  })
+
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {
     for (const t of [...Object.values(LINE_TAGS), ...Object.values(PAGE_TAGS)]) expect(finalRelease(t), t).not.toBeNull()
   })
 
-  // A release that is fixes only is named here, frozen like the tags above:
-  // its page shows the fixes line (the fixes-only cases above) and no
-  // curated set, on purpose rather than by accident.
-  const FIXES_ONLY_RELEASES: readonly string[] = ['2.1.2']
+  // The drift guard (2.1.3-beta.43): every release that brought something new
+  // (a feature or an improvement) tells it in a line of its own, tagged with
+  // that release, or is named here with why. It used to ask for any line of the
+  // FINAL release, so once beta.1 had lines, every later beta passed on them:
+  // beta.41, beta.42 and beta.43 all did. A release of fixes alone needs none.
+  const NO_LINE_OF_ITS_OWN: Readonly<Record<string, string>> = {}
 
-  it('DRIFT GUARD: the newest changelog release has curated lines for upgraders, or is a fixes-only release named here', () => {
-    // A release cannot ship with the page falling back to the fixes line by
-    // accident, the way the "Changelog in sync" check guards the changelog.
+  type Release = { version: string; changes: ReadonlyArray<{ type: string }> }
+  type Lines = ReadonlyArray<{ items: ReadonlyArray<{ since: string; freshOnly?: boolean }> }>
+
+  /** What is wrong with the newest changelog entry that brought something new (the list is newest first), or null. */
+  function driftProblem(log: ReadonlyArray<Release>, sections: Lines, named: Readonly<Record<string, string>>): string | null {
+    const news = log.find((e) => e.changes.some((c) => c.type !== 'fix'))
+    if (!news) return 'no changelog entry has a feature or an improvement'
+    const own = sections.flatMap((s) => s.items).filter((it) => !it.freshOnly && it.since === news.version).length
+    const why = named[news.version]
+    if (why === undefined) return own > 0 ? null : `no What's New line of ${news.version}'s own`
+    if (!why.trim()) return `${news.version} is named with no reason`
+    return own === 0 ? null : `${news.version} is named as having no line, and it has ${own}`
+  }
+
+  it('DRIFT GUARD: the newest changelog release with something new has a line of its own for upgraders, or is named here with why', () => {
     // Writing the next release's changelog entry fails this until its lines
-    // (tagged with its first build) are added here, or, for a release whose
-    // every change is a fix, until it is named in FIXES_ONLY_RELEASES.
-    const release = finalRelease(changelog[0].version)
-    const curated = ALL_SECTIONS.flatMap((s) => s.items).filter((it: any) => !it.freshOnly && finalRelease(it.since) === release)
-    if (FIXES_ONLY_RELEASES.includes(String(release))) {
-      expect(curated, `${release} is named fixes only, so it has no curated lines`).toEqual([])
-      const changes = changelog.filter((e) => finalRelease(e.version) === release).flatMap((e) => e.changes)
-      expect(changes.length, `${release} has no changelog lines`).toBeGreaterThan(0)
-      expect(changes.filter((c) => c.type !== 'fix'), `${release} is named fixes only`).toEqual([])
-      return
+    // (tagged with its own version) are added, or its reason is written above.
+    expect(driftProblem(changelog, ALL_SECTIONS, NO_LINE_OF_ITS_OWN)).toBeNull()
+    for (const v of Object.keys(NO_LINE_OF_ITS_OWN)) expect(changelog.some((e) => e.version === v), `${v} is not a changelog entry`).toBe(true)
+  })
+
+  it('DRIFT GUARD: an older beta\'s line never covers a newer beta, and only a release of fixes alone needs none', () => {
+    const fix = { type: 'fix' }
+    const better = { type: 'improvement' }
+    const sets: Lines = [{ items: [{ since: '2.1.3-beta.40' }] }]
+    const older = { version: '2.1.3-beta.40', changes: [better] }
+    // The hole: the same final release has lines, and the newest release has none of its own.
+    for (const type of ['improvement', 'feature']) {
+      expect(driftProblem([{ version: '2.1.3-beta.42', changes: [fix, { type }] }, older], sets, {})).toBe('no What\'s New line of 2.1.3-beta.42\'s own')
     }
-    expect(curated.length, `no What's New lines for ${release}`).toBeGreaterThan(0)
+    // Fixes alone on top: the release under it that brought something is the one asked about.
+    const fixesOnTop = { version: '2.1.3-beta.41', changes: [fix] }
+    expect(driftProblem([fixesOnTop, older], sets, {})).toBeNull()
+    expect(driftProblem([fixesOnTop, { version: '2.1.3-beta.42', changes: [better] }, older], sets, {})).toBe('no What\'s New line of 2.1.3-beta.42\'s own')
+    // A line for fresh installs only tells an upgrader nothing.
+    expect(driftProblem([older], [{ items: [{ since: '2.1.3-beta.40', freshOnly: true }] }], {})).toBe('no What\'s New line of 2.1.3-beta.40\'s own')
+    // Named with why, it passes; a name with no reason, or for a release that has a line, does not.
+    const bare = [{ version: '2.1.3-beta.42', changes: [better] }]
+    expect(driftProblem(bare, sets, { '2.1.3-beta.42': 'nothing a person sees' })).toBeNull()
+    expect(driftProblem(bare, sets, { '2.1.3-beta.42': ' ' })).toBe('2.1.3-beta.42 is named with no reason')
+    expect(driftProblem([older], sets, { '2.1.3-beta.40': 'why' })).toBe('2.1.3-beta.40 is named as having no line, and it has 1')
   })
 })
 
