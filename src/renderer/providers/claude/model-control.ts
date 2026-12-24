@@ -2,8 +2,8 @@
 // ADR-053): the member the status strip's Model and Effort controls read
 // (shared/providers/model-control.ts). How a choice is applied is unchanged:
 // a model types "/model <value>" and a level "/effort <value>" at Claude
-// Code's ready, empty prompt (lib/claudePrompt.ts typeAtClaudePrompt, the
-// line and its newline), and a level is kept on the session only once it was
+// Code's ready, empty prompt (lib/claudePrompt.ts typeAtClaudePrompt, which
+// adds the Enter), and a level is kept on the session only once it was
 // typed. A value outside isWritablePickerValue builds no line.
 //
 // The rows are the registry's (resources/model-registry.json, which the
@@ -91,7 +91,7 @@ export const claudeModelControl: SessionModelControl = {
       const runs = !s.effortLevel || effortsForModel(registry, resolvePickedModelId(registry, id) ?? id).some((e) => e.value === s.effortLevel && !e.disabled)
       return { kind: 'nextStart', save: { model: id, ...(runs ? {} : { effortLevel: undefined }) } }
     }
-    return isWritablePickerValue(id) ? { kind: 'line', line: `/model ${id}\n` } : { kind: 'refused', why: NOT_OFFERED }
+    return isWritablePickerValue(id) ? { kind: 'line', line: `/model ${id}` } : { kind: 'refused', why: NOT_OFFERED }
   },
   applyLevel: (registry, s, id) => {
     if (forNextStart(s)) {
@@ -99,7 +99,7 @@ export const claudeModelControl: SessionModelControl = {
       return levelsOf(registry, s).some((l) => l.id === id) ? { kind: 'nextStart', save: { effortLevel: id as Session['effortLevel'] } } : { kind: 'refused', why: NOT_OFFERED }
     }
     return isWritablePickerValue(id)
-      ? { kind: 'line', line: `/effort ${id}\n`, keep: { effortLevel: id as Session['effortLevel'] } }
+      ? { kind: 'line', line: `/effort ${id}`, keep: { effortLevel: id as Session['effortLevel'] } }
       : { kind: 'refused', why: NOT_OFFERED }
   },
   send: (s, what) => {

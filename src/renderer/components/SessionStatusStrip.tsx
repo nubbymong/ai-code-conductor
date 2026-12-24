@@ -313,7 +313,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     setCommandNote(typing.typed ? null : (typing.reason ?? null))
   }
   const onCompact = () => {
-    if (isClaude) { typeForClaude('/compact\n'); return }
+    if (isClaude) { typeForClaude('/compact'); return }
     // Main's answer is said only while the strip still shows the tab it was
     // pressed on.
     const pressedOn = sessionId

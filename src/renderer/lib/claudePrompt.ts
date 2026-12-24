@@ -5,7 +5,9 @@
  * session's live screen (src/shared/claude-screen.ts), at rest or while a turn
  * runs (#880: Claude Code takes what is typed then); on any other screen
  * nothing is typed and the caller is told why, in words for the user.
- * The line and its newline go in one write, as before.
+ * The line and its Enter go in one write. The Enter is a carriage return:
+ * Claude Code takes a line feed as a new row of the composer, and the command
+ * would stay there unsent.
  *
  * After a line is typed, another line for the same session within
  * CLAUDE_SETTLE_MS is not typed (it is not queued either) and the caller is
@@ -35,6 +37,9 @@ export const CLAUDE_BUSY_NOW = 'Claude Code is busy with a turn, so nothing was 
 export const CLAUDE_TEXT_IN_PROMPT = 'Something is already typed at the Claude Code prompt, so nothing was added.'
 export const CLAUDE_SCROLLED_BACK = 'The terminal is scrolled back, so nothing was sent. Scroll to the bottom, then try again.'
 export const CLAUDE_SENT_JUST_NOW = 'A command was just sent to Claude Code, so nothing more was sent.'
+
+/** The Enter a line is sent to Claude Code with. */
+const CLAUDE_ENTER = String.fromCharCode(13)
 
 /** How long after a typed line the session takes no other. */
 export const CLAUDE_SETTLE_MS = 1000
@@ -69,8 +74,7 @@ export interface ClaudeTyping {
 }
 
 /**
- * Type `line` (a slash command or a canvas marker, and its newline; a marker
- * for a tab through the session helper comes without it) into the session's Claude
+ * Type `line` (a slash command) and its Enter into the session's Claude
  * Code prompt when, and only when, the live screen shows that prompt up and
  * empty, and no line was typed into the session in the last CLAUDE_SETTLE_MS.
  * Otherwise types nothing and says why.
@@ -82,7 +86,7 @@ export function typeAtClaudePrompt(
 ): ClaudeTyping {
   const refusal = claudePromptRefusal(sessionId, readClaudeForTyping(deps.readScreen(sessionId)), deps)
   if (refusal) return { typed: false, reason: refusal }
-  writeAtClaudePrompt(sessionId, line, deps)
+  writeAtClaudePrompt(sessionId, line + CLAUDE_ENTER, deps)
   return { typed: true }
 }
 
@@ -127,10 +131,6 @@ function markerRefusal(sessionId: string, deps: ClaudePromptDeps): string | null
 
 /** No request id or session id is anywhere near this long. */
 const MAX_ID = 200
-/** The Enter a marker line is submitted with, as main's programmatic lines
- *  into Claude Code always were. */
-const MARKER_ENTER = String.fromCharCode(13)
-
 /** How many typed markers are remembered. Main types one at a time per
  *  session, so this is far more than one late answer needs. */
 const TYPED_MARKERS_KEPT = 256
@@ -206,7 +206,7 @@ export function answerClaudeMarkerAsk(raw: unknown, deps: ClaudePromptDeps = def
   // write, as before, when typeAtClaudePrompt read the screen a second time.
   const refusal = markerRefusal(ask.sessionId, deps)
   if (refusal) return { requestId, ok: false, reason: refusal }
-  writeAtClaudePrompt(ask.sessionId, ask.enterApart === true ? ask.line : ask.line + MARKER_ENTER, deps)
+  writeAtClaudePrompt(ask.sessionId, ask.enterApart === true ? ask.line : ask.line + CLAUDE_ENTER, deps)
   rememberTyped(typedMarkers, key)
   return { requestId, ok: true }
 }
