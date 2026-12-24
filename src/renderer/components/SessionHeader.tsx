@@ -35,7 +35,7 @@ import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useProviderAccountChip, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { sessionProviderAccount } from '../utils/accountChip'
-import { codexWebActionAccountId } from '../lib/claude-web-targets'
+import { codexWebActionAccountId, showClosedSignIn } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import { useHeldLinkStore } from '../utils/heldLink'
 
@@ -510,6 +510,7 @@ function ClaudeGroup({ session, status, profileId, refresh }: {
     let error: string | null = null
     try {
       const r = await window.electronAPI.accountWeb.signIn(profileId)
+      showClosedSignIn(r, session.id, { profileId })
       if (!r.ok) error = r.error
       else if (r.state?.phase === 'failed') error = typeof r.state.error === 'string' && r.state.error ? r.state.error : SIGN_IN_DID_NOT_FINISH
     } catch {
@@ -611,7 +612,7 @@ function CodexGroup({ session }: { session: Session }) {
           testId="session-pill-chatgpt"
         >
           {web !== undefined && web !== 'active' && (
-            <CapAction label="Sign in" onPress={() => { void useCodexWebStore.getState().signIn(webId) }} testId="session-chatgpt-sign-in" />
+            <CapAction label="Sign in" onPress={() => { void useCodexWebStore.getState().signIn(webId).then((r) => showClosedSignIn(r, session.id, { accountId: webId })) }} testId="session-chatgpt-sign-in" />
           )}
         </CapPart>
       )}

@@ -213,9 +213,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   /** Acquire this account's claude.ai web session, then refresh the menu state. */
   const authenticateWebForSession = React.useCallback(async (profileId: string, sessionId: string) => {
-    showClosedSignIn(await window.electronAPI.accountWeb.signIn(profileId), sessionId, profileId)
+    if (showClosedSignIn(await window.electronAPI.accountWeb.signIn(profileId), sessionId, { profileId })) onViewChange('sessions')
     await refreshWebSessions(profileId, true)
-  }, [refreshWebSessions])
+  }, [refreshWebSessions, onViewChange])
+
+  /** The same for a Codex session's account and its chatgpt.com. */
+  const authenticateCodexWebForSession = React.useCallback(async (accountId: string, sessionId: string) => {
+    if (showClosedSignIn(await useCodexWebStore.getState().signIn(accountId), sessionId, { accountId })) onViewChange('sessions')
+  }, [onViewChange])
   const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null)
   const [sectionRenameValue, setSectionRenameValue] = useState('')
   const [sessionSectionCollapsed, setSessionSectionCollapsed] = useState<Record<string, boolean>>({})
@@ -2275,7 +2280,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             }
             // P4.6 (row 58): a Codex session's own account's chatgpt.com
             // sign-in (codexWebActionAccountId: the account it runs under).
-            onCodexWebSignIn={codexWebId ? () => { void useCodexWebStore.getState().signIn(codexWebId) } : undefined}
+            onCodexWebSignIn={codexWebId ? () => { void authenticateCodexWebForSession(codexWebId, s.id) } : undefined}
             codexWebSignedIn={!!codexWebId && codexWebByAccount[codexWebId]?.status === 'active'}
             codexWebUnavailable={codexWebId ? codexWebByAccount[codexWebId]?.unavailable ?? null : null}
           />

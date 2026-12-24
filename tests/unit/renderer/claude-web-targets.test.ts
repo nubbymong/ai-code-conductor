@@ -217,11 +217,11 @@ describe('the key store does not answer', () => {
   })
 
   it("a sign-in from a session's menu shows the pane only for that answer", () => {
-    showClosedSignIn({ ok: false, error: SENTENCE }, 's-local', 'profile-1')
+    showClosedSignIn({ ok: false, error: SENTENCE }, 's-local', { profileId: 'profile-1' })
     expect(openAccountPane).toHaveBeenCalledWith('s-local', 'profile-1')
     openAccountPane.mockClear()
-    showClosedSignIn({ ok: false, error: 'another reason' }, 's-local', 'profile-1')
-    showClosedSignIn({ ok: true }, 's-local', 'profile-1')
+    showClosedSignIn({ ok: false, error: 'another reason' }, 's-local', { profileId: 'profile-1' })
+    showClosedSignIn({ ok: true }, 's-local', { profileId: 'profile-1' })
     expect(openAccountPane).not.toHaveBeenCalled()
   })
 })
