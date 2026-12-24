@@ -30,7 +30,7 @@ import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { registryHostAccounts, registryHostNamer, sessionHostAccountId, signsInByRegistry } from '../utils/hostProviderAccounts'
 import { NOT_HELD_ACCOUNT } from '../../shared/host-accounts'
 import type { ProviderId } from '../../shared/types'
-import { switchHelperTabNoted } from '../hooks/useSwitchAccount'
+import { switchHelperTabAfterWork } from '../hooks/useSwitchAccount'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton, useDialogEscape,
 } from './ui/Dialog'
@@ -81,7 +81,7 @@ function HostRunner({ run }: { run: HostRun }) {
     } else {
       // A switch answered "Start a new conversation" starts a new
       // one; one that carries it notes where the tab came from (L5.4, Switch back).
-      switchHelperTabNoted(session, run.profileId, restart, run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
+      switchHelperTabAfterWork(session, run.profileId, restart, run.newConversation === true ? { carry: false, newConversation: true } : { carry: run.carry })
     }
   })
   return null

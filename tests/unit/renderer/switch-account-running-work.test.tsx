@@ -31,8 +31,7 @@ composeRendererProviders()
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice } = await import('../../../src/renderer/hooks/useSwitchAccount')
-const { useSwitchWaitStore, cancelSwitchWait } = await import('../../../src/renderer/stores/switchWaitStore')
+const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, cancelSwitchWait, switchHelperTabAfterWork } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
@@ -91,8 +90,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   cancelSwitchWait('s1')
-  useSwitchWaitStore.setState({ asking: null })
-  useSwitchChoiceStore.getState().clear()
+  useSwitchChoiceStore.setState({ request: null, work: null })
   await act(async () => { root.unmount() })
   el.remove()
   vi.useRealTimers()
@@ -142,7 +140,7 @@ for (const k of KINDS) {
       work(true)
       await press(k)
       await click('switch-work-wait')
-      expect(useSwitchWaitStore.getState().waiting.s1).toBe(true)
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
       await flush(10_000)
       expect(kill).not.toHaveBeenCalled()
       work(false)
@@ -151,7 +149,7 @@ for (const k of KINDS) {
       await flush(3000)
       await answerCarry()
       expect(accountOf()).toBe(nextAccount(k))
-      expect(useSwitchWaitStore.getState().waiting.s1).toBeUndefined()
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
     })
 
     it('Wait for it, then Cancel: nothing switches when the work ends', async () => {
@@ -175,16 +173,66 @@ for (const k of KINDS) {
       work(false)
       await flush(20_000)
       expect(kill).not.toHaveBeenCalled()
-      expect(useSwitchWaitStore.getState().waiting.s1).toBeUndefined()
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
     })
   })
 }
+
+describe('other ways a switch comes to run', () => {
+  const k = KINDS[2]
+
+  const otherTab = () => ({ ...tab(KINDS[0]), id: 'another' })
+  const askOfAnother = async () => {
+    await act(async () => {
+      useSessionStore.setState((s) => ({ sessions: [...s.sessions, otherTab()] }) as never)
+      useSwitchChoiceStore.getState().ask({ sessionId: 'another', fromName: 'a', toName: 'b', proceed: () => {} })
+    })
+  }
+
+  it('a wait holds while another tab\'s switch question is up', async () => {
+    await start(KINDS[1])
+    work(true)
+    await press(KINDS[1])
+    await click('switch-work-wait')
+    work(false)
+    await askOfAnother()
+    await flush(20_000)
+    expect(kill).not.toHaveBeenCalled()
+    await act(async () => { useSwitchChoiceStore.getState().clear() })
+    await flush(3000)
+    expect(accountOf()).toBe('a2')
+  })
+
+  it('a switch that comes while another tab\'s question is up waits, and leaves that question as it is', async () => {
+    await start(KINDS[1])
+    await askOfAnother()
+    work(true)
+    await press(KINDS[1])
+    expect(useSwitchChoiceStore.getState().work).toBeNull()
+    expect(useSwitchChoiceStore.getState().request?.sessionId).toBe('another')
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBe(true)
+    expect(kill).not.toHaveBeenCalled()
+  })
+
+  it('the switch a not-signed-in notice goes on to asks too, while work runs', async () => {
+    await start(k)
+    work(true)
+    const restart = vi.fn(() => true)
+    await act(async () => { switchHelperTabAfterWork(useSessionStore.getState().getSession('s1')!, 'p2', restart, { carry: true }) })
+    await flush()
+    expect(byTest('switch-work-dialog')).not.toBeNull()
+    expect(restart).not.toHaveBeenCalled()
+    await click('switch-work-now')
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('a card whose switch waits', () => {
   it('says Switch waiting in place of Switch account, with Cancel', () => {
     const cancel = vi.fn()
     const items = sessionMenu({ provider: 'claude', onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, hasGroup: false, switchAccount: { groups: [], onSwitch: () => {}, onOtherAccounts: () => {} }, switchWaiting: { cancel } } as never)
-    const item = items.find((e) => (e as { id?: string }).id === 'switch') as { label: string; sub: Array<{ label: string; run?: () => void }> }
+    // The rule above it has the same id: the item is the one with words.
+    const item = items.find((e) => (e as { id?: string }).id === 'switch' && 'label' in e) as { label: string; sub: Array<{ label: string; run?: () => void }> }
     expect(item.label).toBe('Switch waiting')
     expect(item.sub.map((s) => s.label)).toEqual(['Cancel'])
     item.sub[0].run!()

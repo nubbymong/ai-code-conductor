@@ -37,7 +37,7 @@ import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useHostAccountsStore, type HostNotice } from '../../stores/hostAccountsStore'
 import { useRestartSession } from '../../hooks/useRestartSession'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
-import { switchHelperTabNoted, useSwitchAccount, useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
+import { switchHelperTabAfterWork, useSwitchAccount, useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
 import { openHostSignInTab } from '../../utils/hostSignIn'
 import { sessionHostAccountId } from '../../utils/hostProviderAccounts'
 import { DialogFooter, DialogButton, DialogOverlay, DialogPanel } from '../ui/Dialog'
@@ -75,8 +75,9 @@ export function SwitchAccountDialog({ sessionId, notice }: { sessionId: string; 
   const colourOf = useRowColour()
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
-  // The carry question for this tab is up: it has the keyboard (its own trap).
-  const asking = useSwitchChoiceStore((s) => s.request?.sessionId === sessionId)
+  // A switch question for this tab is up: it has the keyboard (its own trap).
+  const asking = useSwitchChoiceStore((s) => s.request?.sessionId === sessionId || s.work?.sessionId === sessionId)
+  const waits = useSwitchChoiceStore((s) => !!s.waiting[sessionId])
   // The account a press switched to: the dialog goes once the tab is on it.
   const [picked, setPicked] = useState<string | null>(null)
   const [problem, setProblem] = useState<{ text: string; title: string } | null>(null)
@@ -109,11 +110,11 @@ export function SwitchAccountDialog({ sessionId, notice }: { sessionId: string; 
   useEffect(() => { void useHostAccountsStore.getState().load() }, [])
   // A tab closed meanwhile: nothing to ask about.
   useEffect(() => { if (!session) close() })
-  // The tab is on the account a press switched it to: the dialog has done
-  // its part. The carry question a press asks (D48) sits over the dialog
+  // The tab is on the account a press switched it to, or that switch now
+  // waits for its work to end: the dialog has done its part. The carry question a press asks (D48) sits over the dialog
   // until then: Cancel leaves the dialog as it was, as the approved mockup's.
   const onAccount = session ? sessionHostAccountId(session) : undefined
-  useEffect(() => { if (picked && onAccount === picked) close() }, [picked, onAccount, close])
+  useEffect(() => { if (picked && (onAccount === picked || waits)) close() }, [picked, onAccount, waits, close])
 
   if (!session || !list) return null
 
@@ -124,7 +125,7 @@ export function SwitchAccountDialog({ sessionId, notice }: { sessionId: string; 
       // The notice's other account: its question was answered already.
       useHostAccountsStore.getState().closeNotice(sessionId)
       useSwitchDialogStore.getState().close()
-      switchHelperTabNoted(session, row.id, restart, notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
+      switchHelperTabAfterWork(session, row.id, restart, notice.newConversation === true ? { carry: false, newConversation: true } : { carry: notice.carry === true })
       return
     }
     setPicked(row.id)

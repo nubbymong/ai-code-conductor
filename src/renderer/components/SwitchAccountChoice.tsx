@@ -25,6 +25,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import {
   answerSwitchChoice,
+  answerSwitchWork,
   claudeAccountName,
   claudeSwitchBackTarget,
   forgetClaudeSwitchBack,
@@ -33,6 +34,7 @@ import {
   switchClaudeTabBack,
   useSwitchChoiceStore,
   type SwitchChoiceRequest,
+  type SwitchWorkQuestion,
 } from '../hooks/useSwitchAccount'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { PortalOnScreen } from '../stores/paneOcclusionStore'
@@ -48,7 +50,7 @@ import {
 import { DialogButton, DialogFooter, DialogOverlay, DialogPanel } from './ui/Dialog'
 import { useRowAccounts } from './MachineRows'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, SWITCH_TO } from './accounts/words'
+import { CANCEL, CARRY_CONVERSATION, NEW_CONVERSATION, SWITCH_NOW, SWITCH_TO, WAIT_FOR_IT, WORK_RUNNING } from './accounts/words'
 
 /** How often a tab's screen is read for Claude Code's account prompt: the
  *  tab in front, and the others. L5r: a read is quiet (readTabScreen), so a
@@ -97,6 +99,48 @@ function sameReading(a: ClaudeAccountPromptReading | null, b: ClaudeAccountPromp
   return a.selected === b.selected && a.answers.length === b.answers.length && a.answers.every((x, i) => x === b.answers[i])
 }
 
+/** Left and Right step through a question's buttons, as the mockup's. */
+function stepButtons(panel: React.RefObject<HTMLDivElement | null>, e: React.KeyboardEvent<HTMLDivElement>): void {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  const stops = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])
+  const i = stops.indexOf(document.activeElement as HTMLElement)
+  if (!stops.length) return
+  e.preventDefault()
+  stops[e.key === 'ArrowRight' ? (i + 1) % stops.length : i <= 0 ? stops.length - 1 : i - 1].focus()
+}
+
+/** 2.1.3-beta.44: before a switch ends running work, in the same frame: the
+ *  chips of Restart's warning, then Cancel, Switch now and Wait for it, which
+ *  has the focus (it ends nothing). */
+function RunningWorkDialog({ question }: { question: SwitchWorkQuestion }) {
+  const titleId = useId()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const waitRef = useRef<HTMLButtonElement>(null)
+  const cancel = useCallback(() => answerSwitchWork('cancel'), [])
+  useFocusTrap(panelRef, true, cancel, { onBody: true })
+  useEffect(() => { waitRef.current?.focus() }, [])
+  return createPortal(
+    <PortalOnScreen>
+      <DialogOverlay z="z-[70]" testId="switch-work-overlay" className="pane-fade-in">
+        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-work-dialog" onKeyDown={(e) => stepButtons(panelRef, e)}>
+          <div className="px-[18px] pt-4">
+            <h2 id={titleId} className="text-sm font-semibold leading-5" style={{ color: 'var(--text-primary)' }}>{WORK_RUNNING}</h2>
+            <div className="restart-dlg-chips">
+              {question.chips.map((c) => <span key={c.kind} className="restart-chip" data-kind={c.kind} data-tone={c.tone}>{c.text}</span>)}
+            </div>
+          </div>
+          <DialogFooter plain>
+            <DialogButton variant="secondary" onClick={cancel} testId="switch-work-cancel">{CANCEL}</DialogButton>
+            <DialogButton variant="secondary" onClick={() => answerSwitchWork('now')} testId="switch-work-now">{SWITCH_NOW}</DialogButton>
+            <DialogButton ref={waitRef} variant="primary" onClick={() => answerSwitchWork('wait')} testId="switch-work-wait">{WAIT_FOR_IT}</DialogButton>
+          </DialogFooter>
+        </DialogPanel>
+      </DialogOverlay>
+    </PortalOnScreen>,
+    document.body,
+  )
+}
+
 /** L5.1: the question before a Switch Account of a tab on a conversation.
  *  2.1.3-beta.33 (plan D48; the approved
  *  "Switch Account menu and dialog" mockup v3): cut to its title, "Switch to
@@ -113,19 +157,10 @@ export function SwitchChoiceDialog({ request }: { request: SwitchChoiceRequest }
   useFocusTrap(panelRef, true, cancel, { onBody: true })
   useEffect(() => { carryRef.current?.focus() }, [])
   const dot = useToAccountColour(request.toId)
-  // Left and Right step through the three actions, as the mockup's.
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-    const stops = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('button:not([disabled])') ?? [])
-    const i = stops.indexOf(document.activeElement as HTMLElement)
-    if (!stops.length) return
-    e.preventDefault()
-    stops[e.key === 'ArrowRight' ? (i + 1) % stops.length : i <= 0 ? stops.length - 1 : i - 1].focus()
-  }
   return createPortal(
     <PortalOnScreen>
       <DialogOverlay z="z-[70]" testId="switch-choice-overlay" className="pane-fade-in">
-        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-choice-dialog" onKeyDown={onKeyDown}>
+        <DialogPanel labelledBy={titleId} panelRef={panelRef} width="w-[400px]" role="alertdialog" testId="switch-choice-dialog" onKeyDown={(e) => stepButtons(panelRef, e)}>
           <div className="px-[18px] pt-4 pb-1">
             <h2 id={titleId} className="text-sm font-semibold leading-5 truncate" style={{ color: 'var(--text-primary)' }} title={`${SWITCH_TO} ${request.toName}?`} data-testid="switch-choice-title">
               {SWITCH_TO}{' '}
@@ -166,13 +201,15 @@ const cardStyle = (accent: string): React.CSSProperties => ({
 })
 
 /**
- * One tab's Switch Account surfaces (a Claude Code tab only): the question
+ * One tab's Switch Account surfaces: the question before a switch ends running
+ * work (any assistant's tab); and, on a Claude Code tab only, the question
  * while it asks, the note while Claude Code's account prompt is on its
  * screen, and the end note when Claude Code ended there.
  */
 export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; shown: boolean }) {
   const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
   const request = useSwitchChoiceStore((s) => (s.request?.sessionId === sessionId ? s.request : null))
+  const work = useSwitchChoiceStore((s) => (s.work?.sessionId === sessionId ? s.work : null))
   const { restart } = useRestartSession(session, false)
   const claude = isClaudeCodeTab(session)
   const exited = session?.ptyExited === true
@@ -246,10 +283,12 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
   // NIT (review): a closed tab's record of where a switch took it from goes with it.
   useEffect(() => () => { if (!useSessionStore.getState().getSession(sessionId)) forgetClaudeSwitchBack(sessionId) }, [sessionId])
 
-  if (!session || !claude) return null
+  const running = session && work ? <RunningWorkDialog question={work} /> : null
+  if (!session || !claude) return running
   const back = endedThere ? claudeSwitchBackTarget(session) : null
   return (
     <>
+      {running}
       {request && <SwitchChoiceDialog request={request} />}
       {reading && !exited && !noteHidden && <AccountPromptNote reading={reading} onHide={() => setNoteHidden(true)} />}
       {endedThere && exited && !endHidden && (

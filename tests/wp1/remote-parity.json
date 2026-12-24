@@ -2514,7 +2514,7 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "useSwitchAccount",
+   "in": "switchNow",
    "asks": "session.sshConfig",
    "nth": 1,
    "entry": "D85",
@@ -2522,7 +2522,7 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "useSwitchAccount",
+   "in": "switchNow",
    "asks": "session.sshConfig",
    "nth": 2,
    "entry": "K10",
@@ -2530,11 +2530,25 @@
   },
   {
    "file": "src/renderer/hooks/useSwitchAccount.ts",
-   "in": "useSwitchAccount",
+   "in": "switchNow",
    "asks": "session.sshConfig",
    "nth": 3,
    "entry": "K10",
    "why": "The carry of the conversation on a switch is offered for a remote tab through the helper, where it is a carry of the machine’s own journals, and for a local one by the local carry."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "switchWouldGo",
+   "asks": "session.sshConfig",
+   "entry": "K10",
+   "why": "Running work is asked about before a switch that would go ahead: the machine’s route says so for a remote tab, the account lists for a local one; the question is the same."
+  },
+  {
+   "file": "src/renderer/hooks/useSwitchAccount.ts",
+   "in": "waitThenGo",
+   "asks": "tab.sessionType === 'ssh'",
+   "entry": "K10",
+   "why": "A switch that waits for work to end does not take a remote tab’s ended connection for the end of its work, which may run on there; a local tab’s ended process is the end of it."
   },
   {
    "file": "src/renderer/lib/askAppState.ts",
