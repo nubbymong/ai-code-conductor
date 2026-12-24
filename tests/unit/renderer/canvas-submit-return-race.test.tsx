@@ -95,14 +95,13 @@ describe('the store-owned submit hand-back', () => {
     expect(flag()).toBe(false)
   })
 
-  it('reset cancels an in-flight hand-back with the session', () => {
+  it('a session swept while its hand-back is in flight is not brought back by the landing', () => {
     useExcalidrawStore.getState().setOpen(SID, true)
     useExcalidrawStore.getState().beginSubmitReturn(SID)
-    useExcalidrawStore.getState().reset(SID)
-    expect(flag()).toBe(false)
+    useExcalidrawStore.getState().reconcile([])
     vi.advanceTimersByTime(SUBMIT_RETURN_DELAY_MS * 2)
-    // The session state is gone; the landing must not resurrect it.
     expect(useExcalidrawStore.getState().bySessionId[SID]).toBeUndefined()
+    expect(flag()).toBe(false)
   })
 })
 

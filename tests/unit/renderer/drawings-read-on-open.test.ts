@@ -91,13 +91,6 @@ describe('the saved drawings are read when a canvas is first opened', () => {
     expect(written.bySessionId.s1.drawings).toHaveLength(1)
   })
 
-  it('a session dropped before the read is dropped from what is read', async () => {
-    store().reset('gone')
-    await settle()
-    expect(Object.keys(store().bySessionId)).toEqual(['s1'])
-    expect(Object.keys((drawingSaves().at(-1) as typeof SAVED).bySessionId)).toEqual(['s1'])
-  })
-
   it('a read that fails holds the config\'s writes and writes nothing', async () => {
     load.mockResolvedValue({ value: null, failed: true })
     store().setOpen('s1', true)

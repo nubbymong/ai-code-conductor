@@ -77,8 +77,6 @@ interface Actions {
   deleteDrawing: (sessionId: string, drawingId: string) => void
   /** Autosave-friendly scene update (debounced persistence). */
   updateScene: (sessionId: string, drawingId: string, scene: unknown) => void
-  /** Drop session state — call on session removal. */
-  reset: (sessionId: string) => void
   /** Drop entries for any sessionId not in the provided live set. Use to
    * sweep orphans left behind by removed/expired sessions so the
    * persisted JSON doesn't grow unbounded. No-op when nothing to drop. */
@@ -336,19 +334,6 @@ export const useExcalidrawStore = create<State & Actions>((set, get) => ({
     }
     set(next)
     persist(next) // debounced
-  },
-
-  reset: (sessionId) => {
-    get().cancelSubmitReturn(sessionId)
-    const drop = () => {
-      const next = { ...get().bySessionId }
-      delete next[sessionId]
-      set({ bySessionId: next })
-      persist({ bySessionId: next }, true)
-    }
-    drop()
-    // Not read yet: dropped again from what is read.
-    if (get().drawingsRead !== 'read') void get().readDrawings().then(drop)
   },
 
   reconcile: (liveSessionIds) => {
