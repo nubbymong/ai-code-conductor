@@ -889,7 +889,8 @@ input[type="range"] {
    room, so the card a key or the search brings into view never ends under one. */
 .slist, .lr-cards { scrollbar-width: none; scroll-padding-block: 28px; }
 .slist::-webkit-scrollbar, .lr-cards::-webkit-scrollbar { display: none; }
-.ledges { position: relative; display: flex; flex-direction: column; min-height: 0; }
+/* A layer of its own: what lies over a list from outside it (the search's suggestions) lies over its chevrons too. */
+.ledges { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 0; }
 /* Over the list's own edge: it takes no room of the column. */
 .ledge { position: absolute; left: 0; right: 0; margin: 0 auto; z-index: 5; display: grid; place-items: center; width: 40px; height: 24px; padding: 0; border-radius: 7px; border: 1px solid var(--tab-line); background-color: var(--tab-surface); color: var(--text-secondary); cursor: pointer; }
 .ledge:hover { background-color: var(--tab-surface-hover); color: var(--text-primary); }
