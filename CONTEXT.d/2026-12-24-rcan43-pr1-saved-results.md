@@ -13,6 +13,8 @@ itself, and Claude Code is given that name as `CLAUDE_CONFIG_DIR`. The package d
 reads the same sign-in under both names. Every read the app makes, and Sign out, keep the folder's own path.
 A folder that will not take the name (something else stands there, or no link can be made) stops no start:
 the CLI is given the folder's own name, as before, and the app's log says so once.
+Allowing the folder, as the CLI's question offers, does not spare a later session (measured in the same run), so
+the known issue for a Mac and a Windows machine now says only to answer Yes.
 
 Left for later: a Mac (ADR-030 P13) and a Windows machine are as before, and the known issue says so. A
 result an earlier session saved, named by the old path, can still ask. The find, grep and backup tools a
