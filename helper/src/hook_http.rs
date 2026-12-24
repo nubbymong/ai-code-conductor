@@ -219,12 +219,12 @@ impl Server {
             Ok(length) => length,
             Err(status) => return answer(stream, status),
         };
-        if stream.set_nonblocking(false).is_err() {
-            return;
-        }
-        let mut chunk = vec![0u8; 64 * 1024];
         // From here the token was right and the head was this port's: the
         // answer is the empty 200, and a body that is not kept is counted.
+        if stream.set_nonblocking(false).is_err() {
+            return self.not_kept(stream);
+        }
+        let mut chunk = vec![0u8; 64 * 1024];
         if length > BODY_MAX {
             // Read and thrown away, so the answer reaches the caller.
             let mut left = length.saturating_sub(body.len());
