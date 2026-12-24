@@ -367,6 +367,9 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
   let putKeychainsBack: (() => void) | null = null
   const sessionData = path.join(data, 'session')
   seedCleanConfig(data)
+  const appLog = path.join(data, 'debug', 'app.log')
+  /** The app log's lines on the save of the stores, each with its time: they hold counts, and no name or value. */
+  const saveLines = () => (fs.existsSync(appLog) ? fs.readFileSync(appLog, 'utf8').split(/\r?\n/).filter((l) => l.includes('browser sign-ins')) : [])
 
   const sent: string[] = []
   const server = http.createServer((req, res) => {
@@ -419,8 +422,6 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
       try { return JSON.parse(fs.readFileSync(recordFile, 'utf8')) } catch { return null }
     }
     while (!saved()?.complete && Date.now() - startedAt < SAVE_MS) await sleep(2_000)
-    const appLog = path.join(data, 'debug', 'app.log')
-    const saveLines = () => (fs.existsSync(appLog) ? fs.readFileSync(appLog, 'utf8').split(/\r?\n/).filter((l) => l.includes('browser sign-ins')) : [])
     record('first-start', { seconds: Math.round((Date.now() - startedAt) / 1000), record: saved(), lines: saveLines().map((l) => l.slice(l.indexOf('browser sign-ins'))) })
     if (mac) record('keychain-item-after-the-new-build-unsigned', keychainItem())
     expect(saved()?.complete, 'every store was saved again').toBe(true)
@@ -498,6 +499,8 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     }
     record('result', 'passed')
   } finally {
+    // A run that did not pass says what the app's log said of the save, and when.
+    if (readings.result !== 'passed') record('save-lines-at-failure', saveLines())
     server.close()
     putKeychainsBack?.()
   }
