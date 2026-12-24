@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   saved: [] as Array<{ sessions: Array<{ id: string; resumeUuid?: string; resumeCwd?: string }> }>,
   runStarts: [] as string[],
   searches: 0,
+  /** What the search for an unnamed transcript finds ('' for nothing). */
+  found: '',
   forked: 0,
   /** Where the launch's settings files go (each test's own folder). */
   settingsDir: '',
@@ -69,7 +71,7 @@ vi.mock('../../../src/main/logging/fork-transcripts-worker', () => ({ forkTransc
 // The real transcript discovery, its search for an unnamed transcript counted.
 vi.mock('../../../src/main/logging/transcript-discovery', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/logging/transcript-discovery')>()),
-  makeHeuristicBinder: () => ({ bindOnce: () => { h.searches++; return null }, forget: () => {} }),
+  makeHeuristicBinder: () => ({ bindOnce: () => { h.searches++; return h.found ? { path: h.found, confidence: 'heuristic' } : null }, forget: () => {} }),
 }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 0, registerCodexReviewSession: () => {}, registerClaudeReviewSession: () => {}, unregisterCodexReviewSession: () => {}, releaseMcpSessionProvider: () => {} }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
@@ -186,6 +188,7 @@ beforeEach(() => {
   h.saved = []
   h.runStarts = []
   h.searches = 0
+  h.found = ''
   h.forked = 0
   durability = createAppSessionDurability()
 })
@@ -281,6 +284,35 @@ describe('a Claude Code tab whose run has nothing to report a move', () => {
       expect(lastResume()).toBe('none')
     })
   }
+
+  it('a new tab whose search finds a file is saved with none, and a Restart starts on none (Transcripts on)', () => {
+    h.gatewayOn = false
+    h.settings = nothing
+    writeConversation(Y)
+    h.found = transcriptOf(Y)
+    start()
+    const id = newId()
+    spawn(id)
+    vi.advanceTimersByTime(200_000)
+    expect(h.searches).toBeGreaterThan(0)
+    none(save(id))
+    expect(h.recorded).toEqual([])
+    killPty(id, { reason: 'restart' })
+    spawn(id)
+    expect(lastResume()).toBe('none')
+  })
+
+  it('the file a search finds is the tab\'s where something can report a move (the control)', () => {
+    h.gatewayOn = false
+    writeConversation(Y)
+    h.found = transcriptOf(Y)
+    h.settings = {}
+    start()
+    const id = newId()
+    spawn(id)
+    vi.advanceTimersByTime(200_000)
+    expect(save(id)).toMatchObject({ resumeUuid: Y, resumeCwd: project })
+  })
 
   it('the conversation it was started on stays its own while it runs: no other tab takes it', () => {
     h.gatewayOn = false
