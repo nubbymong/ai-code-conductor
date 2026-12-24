@@ -140,6 +140,9 @@ describe('a tab on an account that started nothing because the machine refused t
   it('a tab its machine keeps, refused the sign-in: the setting is named once', async () => {
     const note = await noteOf(MAC, 'dev@mac.lan: Permission denied (publickey,password,keyboard-interactive).\r\n', { ...ON_AN_ACCOUNT, kind: 'until-ended' })
     expect(note.split(LOGIN)).toHaveLength(2)
+    // Lane MACP43: the next step once too, and no doubled full stop.
+    expect(note.split('Press Check on the Machines page')).toHaveLength(2)
+    expect(note).not.toContain('..')
   })
 })
 

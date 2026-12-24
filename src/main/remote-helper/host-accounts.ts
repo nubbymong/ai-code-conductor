@@ -488,9 +488,10 @@ export function stoppedAccountText(profiles: readonly HostProfile[] | null, prof
  * a refusal that a new start may mend names (NotePress). `place`: the
  * setting a refused connection names, where the accounts read did not reach
  * the machine (shared/machine-setup-rows.ts refusalPlaceOf), said before the
- * next step; '' where none is known.
+ * next step; '' where none is known. `stepSaid`: the note that shows this text
+ * says the next step itself (a tab its machine keeps), so it is not said here.
  */
-export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart', place = ''): AccountBinding {
+export function accountBinding(accounts: HostMachineAccounts, profileId: string, m: Pick<RemoteMachineRecord, 'home' | 'did' | 'flavour'>, name: string, profiles: readonly HostProfile[] | null, aliases?: Readonly<Record<string, string>>, press: NotePress = 'Restart', place = '', stepSaid = false): AccountBinding {
   const a = accounts.accounts.find((x) => x.profileId === profileId)
   if (a?.state === 'signed-in-here') return { via: 'folder', configDir: accountFolder(m, profileId) }
   if (a?.state === 'machine-own') return { via: 'own' }
@@ -505,7 +506,7 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
     return { refused: { ...base, state: 'not-read', text: `This computer's accounts could not be read, so this tab started nothing. ${press} it to try again.` } }
   }
   if (!accounts.ok) {
-    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing.${place ? ` ${place}.` : ''} Press Check on the Machines page, then ${press}.` } }
+    return { refused: { ...base, state: 'not-read', text: `The accounts on ${name} could not be read (${accounts.why ?? 'no answer'}), so this tab started nothing${place ? `. ${place}` : ''}${stepSaid ? '' : `. Press Check on the Machines page, then ${press}.`}` } }
   }
   // Final review round 3 (F3-1): named as every surface names an account this
   // computer does not hold, never by its profile id; nothing here signs it in.

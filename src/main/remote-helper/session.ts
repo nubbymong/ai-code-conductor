@@ -3065,7 +3065,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.accountsMissed = profiles !== null ? read.missed : undefined
     this.accountsAnswered = accounts.ok
     // MACP41 stage 9: a read that never reached the machine names the setting to check there, as a start's note does.
-    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed))
+    const bound = accountBinding(accounts, a.profileId, m, machineName(m), profiles, a.aliases, this.press(this.accountsAnswered), refusalPlaceOf(m, this.accountsUnreached, this.accountsMissed), this.accountsUnreached !== undefined && this.waitsOnOwner)
     if ('refused' in bound) return bound.refused
     if (bound.via === 'own') {
       // After the accounts read answered: the machine is there, this is the app's own decision.
