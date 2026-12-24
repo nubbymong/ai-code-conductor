@@ -426,13 +426,16 @@ export interface EndedTabSession {
   sshConfig?: { host: string; port: number; username: string }
 }
 
+/** A tab for another machine that started: what endedTabsByMachine and isTabOn both count. */
+const startedSshTab = (s: EndedTabSession): boolean => s.sessionType === 'ssh' && s.neverStarted !== true
+
 /** Each added machine's tabs still open in the app whose process has ended
  *  (a link given up on ends its tab; so does a CLI that finished), by the
  *  machine's device id. A tab that never started is not one. */
 export function endedTabsByMachine(sessions: readonly EndedTabSession[], machines: readonly RemoteMachineView[]): Map<string, number> {
   const out = new Map<string, number>()
   for (const s of sessions) {
-    if (s.sessionType !== 'ssh' || s.ptyExited !== true || s.neverStarted === true) continue
+    if (!startedSshTab(s) || s.ptyExited !== true) continue
     const m = sessionMachine(s, machines)
     if (m) out.set(m.did, (out.get(m.did) ?? 0) + 1)
   }
@@ -448,7 +451,7 @@ export interface MachineHere {
 
 /** A tab the app still has open on an added machine, ended or not; one that never started is not one. */
 export function isTabOn(s: EndedTabSession, did: string, machines: readonly RemoteMachineView[]): boolean {
-  return s.sessionType === 'ssh' && s.neverStarted !== true && sessionMachine(s, machines)?.did === did
+  return startedSshTab(s) && sessionMachine(s, machines)?.did === did
 }
 
 /** Is this machine away? The one case in which what was kept of it is drawn: a card with a link is not; one without is

@@ -88,7 +88,7 @@ export function registerServiceHealthHandlers(
   })
   ipcMain.handle(IPC.MACHINE_USAGE_GET, async (_e, machine: unknown): Promise<MachineUsage> => {
     const key = typeof machine === 'string' && machine.length > 0 && machine.length <= USAGE_MACHINE_KEY_MAX ? machine : ''
-    if (key === '') return { machine: '', at: Date.now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }
+    if (key === '') return { machine: '', at: Date.now(), helper: { cpu: null, mem: null }, sessions: [] }
     return reads.machine(key)
   })
 }

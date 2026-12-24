@@ -158,7 +158,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       if (!had || (!had.usage && link.usage)) holders.set(key, link)
     }
     const list = [...holders.values()]
-    if (list.length === 0) return { machine, at: now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }
+    if (list.length === 0) return { machine, at: now(), helper: { cpu: null, mem: null }, sessions: [] }
     const asked = list.filter((l) => l.usage)
     const got = new Map<UsageLink, [HelperUsageReport, HelperUsageReport]>()
     const readOne = (l: UsageLink): Promise<HelperUsageReport | null> => {
@@ -176,7 +176,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       let late = false
       // One chain per holder: its first read, its own gap, its second read. A
       // holder that answers both counts whatever the others do; one that does
-      // not answer in time, or fails a read, is unread alone.
+      // not answer in time, or fails a read, has no figures, alone.
       const chain = async (l: UsageLink): Promise<void> => {
         const first = await readOne(l)
         if (late || !first) return
@@ -205,12 +205,10 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       late = true
     }
     let helper: UsageFigure = { cpu: null, mem: null }
-    let unread = 0
     const sessions: MachineUsageSession[] = []
     for (const l of list) {
       const pair = got.get(l)
       if (!pair) {
-        unread++
         sessions.push({ session: l.holder.session, cpu: null, mem: null })
         continue
       }
@@ -218,7 +216,7 @@ export function createMachineUsageReader(o: MachineUsageReaderOptions): { read: 
       helper = { cpu: plus(helper.cpu, f.own.cpu), mem: plus(helper.mem, f.own.mem) }
       sessions.push({ session: l.holder.session, cpu: f.session.cpu, mem: f.session.mem })
     }
-    return { machine, at: now(), helper, sessions, unread }
+    return { machine, at: now(), helper, sessions }
   }
 
   return {

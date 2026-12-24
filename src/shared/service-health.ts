@@ -424,9 +424,7 @@ export interface MachineUsage {
   at: number
   helper: UsageFigure
   /** Every holder of the machine the app has a link to, oldest link first:
-   *  null figures where it gave none. */
+   *  null figures where it gave none (a helper before 0.4.0, or one that did
+   *  not answer both readings in time). */
   sessions: MachineUsageSession[]
-  /** Of them, those that gave no figures: a helper before 0.4.0, or one
-   *  that did not answer both readings in time. */
-  unread: number
 }

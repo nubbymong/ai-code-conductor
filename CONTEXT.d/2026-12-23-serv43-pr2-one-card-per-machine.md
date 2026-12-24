@@ -12,11 +12,14 @@ service that needs the user under this computer's.
   page is open is read then; Check now reads a card again. Nothing polls.
 - A machine that is away keeps its last figures under their read time and its
   helper's curves stop with its reports, also after the page was shut and opened
-  again (kept in memory only). Away is a card that needs the user or is on its
-  way back, or no link while the app still has a session there. A machine here
+  again (kept in memory only). Away is a card with no link that needs the user,
+  is on its way back, or where the app still has a session. A machine here
   again with nothing there shows dashes and keeps nothing, and so does a removed
   one. With nothing ever read, dashes beside the sessions' names, ended tabs
-  still open included.
+  still open included. What was read over a link goes from the page with it, so
+  a link that comes back brings no older read: what stood stays until the new
+  one answers, and a linked helper not yet read says no figure on its card's
+  line.
 - A card's sum never looks whole when a part of it is missing: the sessions its
   line counts that the read did not answer with both figures are said as no
   report, and where no such words say what is missing a running helper's missing

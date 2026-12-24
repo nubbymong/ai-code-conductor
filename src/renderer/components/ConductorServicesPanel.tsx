@@ -321,7 +321,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         ? Promise.resolve().then(() => api.appUsage()).catch(() => null).then((a) => a ?? { at: Date.now(), main: NONE, window: NONE, gpu: NONE, started: null })
         : Promise.resolve(null),
       c.linked
-        ? Promise.resolve().then(() => api.machineUsage(c.key)).catch(() => null).then((m) => m ?? { machine: c.key, at: Date.now(), helper: NONE, sessions: [], unread: 0 })
+        ? Promise.resolve().then(() => api.machineUsage(c.key)).catch(() => null).then((m) => m ?? { machine: c.key, at: Date.now(), helper: NONE, sessions: [] })
         : Promise.resolve(null),
     ])
     return { app, machine }
@@ -387,7 +387,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     // A link whose first read is under way has no figure of the machine yet (this computer's card draws the app's beside it).
     const underWay = card.running && read?.pending === true && !figures
     // Nothing read and nothing to wait for: every figure is a dash, its sessions still named. It has no time of its own (0).
-    const machine: MachineUsage | null = figures ?? (reading || underWay ? null : { machine: card.key, at: 0, helper: NONE, sessions: [], unread: 0 })
+    const machine: MachineUsage | null = figures ?? (reading || underWay ? null : { machine: card.key, at: 0, helper: NONE, sessions: [] })
     const named = usageNames(card, machine)
     const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)
     return {
