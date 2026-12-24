@@ -49,6 +49,10 @@ const levelsOf = (registry: ModelRegistry, s: Session): LevelChoice[] => efforts
   .filter((e) => !e.disabled)
   .map((e) => ({ id: e.value, label: e.label || e.value }))
 
+// Claude Code takes an Enter as a key only in a read under 64 characters, and a line typed into a live session reaches
+// it as one read with its Enter: a longer one would stay typed and unsent, so it is not typed.
+const fitsOneRead = (line: string): boolean => `${line}\r`.length < 64
+
 export const claudeModelControl: SessionModelControl = {
   models: (registry) => models(registry),
   // The levels the model runs; a model the registry cannot place exactly
@@ -91,14 +95,14 @@ export const claudeModelControl: SessionModelControl = {
       const runs = !s.effortLevel || effortsForModel(registry, resolvePickedModelId(registry, id) ?? id).some((e) => e.value === s.effortLevel && !e.disabled)
       return { kind: 'nextStart', save: { model: id, ...(runs ? {} : { effortLevel: undefined }) } }
     }
-    return isWritablePickerValue(id) ? { kind: 'line', line: `/model ${id}` } : { kind: 'refused', why: NOT_OFFERED }
+    return isWritablePickerValue(id) && fitsOneRead(`/model ${id}`) ? { kind: 'line', line: `/model ${id}` } : { kind: 'refused', why: NOT_OFFERED }
   },
   applyLevel: (registry, s, id) => {
     if (forNextStart(s)) {
       if (id === DEFAULT_CHOICE) return { kind: 'nextStart', save: { effortLevel: undefined } }
       return levelsOf(registry, s).some((l) => l.id === id) ? { kind: 'nextStart', save: { effortLevel: id as Session['effortLevel'] } } : { kind: 'refused', why: NOT_OFFERED }
     }
-    return isWritablePickerValue(id)
+    return isWritablePickerValue(id) && fitsOneRead(`/effort ${id}`)
       ? { kind: 'line', line: `/effort ${id}`, keep: { effortLevel: id as Session['effortLevel'] } }
       : { kind: 'refused', why: NOT_OFFERED }
   },

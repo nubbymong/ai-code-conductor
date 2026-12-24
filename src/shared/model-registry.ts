@@ -710,14 +710,9 @@ export function isCodexModelId(v: unknown): v is string {
  */
 export const PICKER_VALUE_RE = /^[a-zA-Z0-9._[\]-]+$/
 
-/** The longest such value. Claude Code takes an Enter as a key only in a read
- *  under 64 characters, and the line with its Enter is one read: `/model ` or
- *  the longer `/effort `, the value and the Enter stay under it. */
-const PICKER_VALUE_MAX = 54
-
 /** True when `v` is safe to write into a PTY as a slash-command argument. */
 export function isWritablePickerValue(v: unknown): v is string {
-  return typeof v === 'string' && v.length > 0 && v.length <= PICKER_VALUE_MAX && PICKER_VALUE_RE.test(v)
+  return typeof v === 'string' && v.length > 0 && v.length <= 64 && PICKER_VALUE_RE.test(v)
 }
 
 /** A model name (an entry's id or one of its aliases) as the model picker of
