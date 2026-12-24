@@ -11,7 +11,9 @@
  * never from `percentCPUUsage`, which is the share since the last call of
  * anyone's and so moves with whoever else asked. Memory is the working set at
  * the newer point alone, whichever point the older one is: a process that is
- * gone by then counts for nothing, a new one for memory and not CPU.
+ * gone by then counts for nothing, a new one for memory and not CPU. The same
+ * process at both points is the same id, creation time and kind, so an id used
+ * again within the minute is a new process (as the minute reading pairs them).
  *
  * The processes are grouped as the overlay draws them: the window (Tab), the
  * GPU process (GPU), and main: the main process (Browser) with every other
@@ -36,6 +38,7 @@ export { groupOf }
 export interface AppMetric {
   pid: number
   type: string
+  creationTime?: number
   cpu: { cumulativeCPUUsage?: number }
   /** Kilobytes, as Electron gives it. */
   memory: { workingSetSize: number }
@@ -66,13 +69,14 @@ export function groupAppUsage(first: readonly MinuteMetric[], second: readonly M
   const add = (g: AppUsageGroup, key: keyof UsageFigure, v: number) => {
     out[g][key] = Math.min(MAX, (out[g][key] ?? 0) + v)
   }
-  const before = new Map<number, MinuteMetric>()
-  for (const m of first) before.set(m.pid, m)
+  const same = (m: MinuteMetric): string => `${m.pid}:${m.creationTime ?? 0}`
+  const before = new Map<string, MinuteMetric>()
+  for (const m of first) before.set(same(m), m)
   for (const m of second) {
     const g = groupOf(m.type)
     if (finite(m.memory?.workingSetSize)) add(g, 'mem', Math.round(m.memory.workingSetSize * 1024))
-    const was = before.get(m.pid)
-    // The same process at both points: the same id and the same kind.
+    const was = before.get(same(m))
+    // The same process at both points: the same id, creation time and kind.
     if (!was || was.type !== m.type || !(dtMs > 0)) continue
     const a = was.cpu?.cumulativeCPUUsage
     const b = m.cpu?.cumulativeCPUUsage
