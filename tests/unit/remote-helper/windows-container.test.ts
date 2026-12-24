@@ -24,7 +24,7 @@ import { containerDidOf, openContainer, provisionalRecord, resetContainers, swee
 import { hostScriptCommand, type ScriptContainer } from '../../../src/main/remote-helper/host-scripts'
 import type { BundledHelpers, RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, type BundledHostHelper } from '../../../src/main/remote-helper/manifest'
-import { SCRIPT_NAMES, scriptCommand, scriptText } from '../../../src/main/remote-helper/scripts'
+import { SCRIPT_NAMES, scriptCommand, scriptOnInput, scriptText } from '../../../src/main/remote-helper/scripts'
 import {
   WINDOWS_COMMAND_PREFIX, WINDOWS_CONTAINER_FRAME, WINDOWS_LATER, WINDOWS_SCRIPT_MAX, WINDOWS_SCRIPT_NAMES, hasWindowsScript,
   windowsContainerExecCommand, windowsContainerExecText, windowsContainerExecValues, windowsScriptText,
@@ -282,11 +282,26 @@ describe('a container exec run from a Windows machine', () => {
     expect(stdinHead?.toString('ascii')).toBe(`${scriptText('probe')}\n`)
   })
 
-  it('every other script\'s command is as it was: its text in the command, nothing on the input', () => {
-    for (const [name, values] of Object.entries(SAMPLES)) {
+  it('every other script\'s command is as it was: its text in the command, nothing on the input; the first contact alone goes on the input', () => {
+    // The machine's own scripts, which no container runs, with values each takes (SAMPLES has the rest).
+    const own: Record<string, string[]> = {
+      container: [N, D, I, 'inspect', 'docker', 'plain', 'maps-dev'],
+      accounts: [N, D, I, FOLDER, SHA, '.claude.json', '.claude/.credentials.json', '.claude.json', '.credentials.json', 'oauthAccount.emailAddress', 'a.b,c.d'],
+      account: [N, D, I, 'work-1', 'make', '.claude', 'projects,todos', 'history.jsonl', 'settings.json', 'keep', 'any'],
+      signout: [N, D, I, 'folder', 'work-1', 'CLAUDE_CONFIG_DIR', 'claude', 'auth,logout'],
+      journals: [N, D, I, '.claude', '-home-dev-work', '7399b534-0d3c-4b55-9f2a-0123456789ab', '8043ebbf-1e2d-4c3b-8a79-ba9876543210'],
+      reviewread: [N, D, I],
+      run: [N, D, I, FOLDER, SHA, '60'],
+      setup: [N, D, I],
+    }
+    expect(Object.keys(own).sort()).toEqual([...MACHINE_ONLY].sort())
+    const all: Record<string, string[]> = { ...SAMPLES, ...own }
+    for (const name of SCRIPT_NAMES) {
+      expect(scriptOnInput(name), name).toBe(name === 'probe')
       if (name === 'probe') continue
-      expect(scriptCommand(name as never, values), name).toBe(`/bin/sh -c '${scriptText(name as never)}' aicc ${values.join(' ')}`)
-      expect(hostScriptCommand(name as never, values, { flavour: 'posix' }), name).toEqual({ command: scriptCommand(name as never, values), status: { kind: 'posix' } })
+      const command = scriptCommand(name, all[name])
+      expect(command, name).toBe(`/bin/sh -c '${scriptText(name)}' aicc ${all[name].join(' ')}`)
+      expect(hostScriptCommand(name, all[name], { flavour: 'posix' }), name).toEqual({ command, status: { kind: 'posix' } })
     }
   })
 })
