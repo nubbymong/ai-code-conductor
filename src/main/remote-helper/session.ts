@@ -2832,7 +2832,7 @@ export class RemoteDriver implements HelperPtyDriver {
     const signals = this.signals
     const tab = limitsTabOf({
       conn, did: this.o.machine.did, file, take: (report, at) => this.signals?.limits(report, at),
-      ...(run ? { reading: { minimumVersion: run.minimumVersion, ...(run.paused ? { paused: () => run.paused!() } : {}), facts: () => signals.facts() } } : {}),
+      ...(run ? { reading: { minimumVersion: run.minimumVersion, ...(run.paused ? { paused: () => run.paused!() } : {}), facts: () => signals.facts(run.versionOf) } } : {}),
     })
     if (tab) this.signals.limitsFrom(tab)
     else if (!conn.limits && file) this.readOlderHolderCopy(file)

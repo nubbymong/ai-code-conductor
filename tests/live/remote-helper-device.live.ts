@@ -2088,11 +2088,15 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
         await until('the figure from the unlocked keychain', () => renewed('e2e-reading-unlocked'), 60_000)
         expect(lines('runs').at(-1)).toBe(keychainToken)
         expect(lines('post-ran')).toEqual(['ran'])
+        // Recorded only, as K5 was: the same run over a connection of its own, which unlocked nothing.
+        const over = sshRun(`'${d}/claude' -p /usage >/dev/null 2>&1; tail -n 1 '${d}/runs'`).out.trim()
+        note('reading-keychain-new-connection', { found: over === keychainToken ? 'unlocked' : over })
         await close(unlocked)
         // The control: the same tab without the command finds the keychain locked, and the copy is not renewed.
         expect(sshRun(`security lock-keychain '${keychain}' && echo ok`).out.trim()).toBe('ok')
+        const sofar = lines('runs').length
         const locked = await open('e2e-reading-locked')
-        await until('the run that finds it locked', () => lines('runs').length === before + 2, 150_000)
+        await until('the run that finds it locked', () => lines('runs').length === sofar + 1, 150_000)
         await new Promise((r) => setTimeout(r, 5_000))
         expect(lines('runs').at(-1)).toBe('locked')
         expect(renewed('e2e-reading-locked')).toBe(false)

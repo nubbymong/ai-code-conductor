@@ -56,6 +56,9 @@ const SSH_TAB: SSHOptions = { host: 'linux-box.lan', port: 22, username: 'dev', 
  *  which every run writes the synced skills and plugins again. */
 const RUN_ARGS = ['-p', '/usage', '--output-format', 'json', '--no-session-persistence', '--setting-sources', '', '--strict-mcp-config', '--tools', '']
 
+const VERSION_OF = (status: Readonly<Record<string, unknown>>): string | null =>
+  claudeRemoteLaunch.limitsReading!(O, MACHINE, remoteHelperCommands(MACHINE, SID))!.versionOf(status)
+
 describe('the provider package builds the reading\'s line: the session\'s program, sign-in folder and variables', () => {
   const helper = remoteHelperCommands(MACHINE, SID)
 
@@ -74,6 +77,11 @@ describe('the provider package builds the reading\'s line: the session\'s progra
     expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
     expect(args[args.indexOf('--tools') + 1]).toBe('')
     expect(args).not.toContain('--bare')
+  })
+
+  it('the version is the status\'s own word: three short numbers, and nothing else is one', () => {
+    expect(VERSION_OF({ version: '2.1.332' })).toBe('2.1.332')
+    for (const version of [undefined, 2, '2.1', '2.1.332-beta', 'v2.1.332', '2.1.1234567', ' 2.1.332']) expect(VERSION_OF({ version })).toBeNull()
   })
 
   it('none for a sign-in tab; none for a provider with no such run', () => {
@@ -287,28 +295,28 @@ describe('what the tab\'s signals know of the session, for the reading\'s clocks
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(5_000_000)
     const s = signals()
-    expect(s.facts()).toEqual({ since: null, workedAt: null, apiKey: false })
+    expect(s.facts(VERSION_OF)).toEqual({ since: null, workedAt: null, apiKey: false })
     s.started('launch')
     const c = conn()
     s.connected(c)
     vi.setSystemTime(5_010_000)
     status(c, 1, 0)
-    expect(s.facts()).toEqual({ since: 5_000_000, version: '2.1.332', workedAt: null, apiKey: false })
+    expect(s.facts(VERSION_OF)).toEqual({ since: 5_000_000, version: '2.1.332', workedAt: null, apiKey: false })
     vi.setSystemTime(5_020_000)
     status(c, 2, 0)
-    expect(s.facts().workedAt).toBeNull()
+    expect(s.facts(VERSION_OF).workedAt).toBeNull()
     vi.setSystemTime(5_030_000)
     status(c, 3, 25)
-    expect(s.facts().workedAt).toBe(5_030_000)
+    expect(s.facts(VERSION_OF).workedAt).toBe(5_030_000)
     s.stop()
-    expect(s.facts()).toEqual({ since: null, workedAt: null, apiKey: false })
+    expect(s.facts(VERSION_OF)).toEqual({ since: null, workedAt: null, apiKey: false })
   })
 
   it('a tab signed in with an API key has no limits to read', () => {
     const s = signals()
     s.signInMethod('apiKey')
-    expect(s.facts().apiKey).toBe(true)
+    expect(s.facts(VERSION_OF).apiKey).toBe(true)
     s.signInMethod('account')
-    expect(s.facts().apiKey).toBe(false)
+    expect(s.facts(VERSION_OF).apiKey).toBe(false)
   })
 })

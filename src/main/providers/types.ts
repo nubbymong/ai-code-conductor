@@ -582,6 +582,9 @@ export interface RemoteLimitsReading {
   env: Record<string, string>
   /** The oldest version of the CLI on the machine that answers it; the session's own status says which one is there. */
   minimumVersion: string
+  /** The CLI's version as its status payload says it (the kept fields of one status); null: it says none. A field of the status
+   *  the machine posts, not of the strip's: main reads it for this run alone. */
+  versionOf(status: Readonly<Record<string, unknown>>): string | null
   /** True while this computer's own reads of the service the run asks are paused by a rate limit: nothing is run then. Absent: never. */
   paused?(): Promise<boolean>
 }

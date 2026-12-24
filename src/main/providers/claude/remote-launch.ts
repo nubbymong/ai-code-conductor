@@ -568,8 +568,6 @@ export function claudeRemoteStatusLine(payload: Readonly<Record<string, unknown>
     // (display text; the renderer cleans and cuts it before a tab takes it),
     // its first 128 characters, inside the watcher's bound on a status string.
     sessionName: nameText(payload.session_name),
-    // PARI42 PR 9: the version the session's machine runs, for the rules of its own reading (machine-limits.ts).
-    cliVersion: typeof payload.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(payload.version) ? payload.version : undefined,
     // 2.1.3-beta.34 (lane NS, review finding 1): the conversation the status
     // is from (`session_id`, Claude Code's own id shape only), which a
     // /clear or a /resume there changes. The status carries no transcript
@@ -668,6 +666,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     args: [...CLAUDE_USAGE_RUN_ARGS],
     env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     minimumVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
+    // Its status line says which version runs there, as `version`; from untrusted input, three short numbers or nothing.
+    versionOf: (status) => (typeof status.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(status.version) ? status.version : null),
     // The usage service this computer asks too: a rate limit it is under pauses the machine's run.
     paused: async () => {
       const { USAGE_HOST, usageHostPauses } = await import('../../usage/usage-rate-limit')

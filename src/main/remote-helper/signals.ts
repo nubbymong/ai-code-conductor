@@ -165,7 +165,7 @@ export class RemoteSignals {
   private asker: LimitsAsker | null = null
   /** PARI42 PR 9: what the run of the tab has said of its session, for the machine's own reading (facts()). */
   private since: number | null = null
-  private version: string | undefined
+  private said: Readonly<Record<string, unknown>> | undefined
   private figures: string | undefined
   private workedAt: number | null = null
   private apiKey = false
@@ -311,7 +311,7 @@ export class RemoteSignals {
     this.shown = false
     this.windows = ''
     this.since = null
-    this.version = undefined
+    this.said = undefined
     this.figures = undefined
     this.workedAt = null
     this.apiKey = false
@@ -335,25 +335,22 @@ export class RemoteSignals {
   }
 
   /** PARI42 PR 9: what the tab's session has said of itself in this run (machine-limits.ts reads it at each look). */
-  facts(): LimitsSessionFacts {
-    return { since: this.since, ...(this.version !== undefined ? { version: this.version } : {}), workedAt: this.workedAt, apiKey: this.apiKey }
+  facts(versionOf: (status: Readonly<Record<string, unknown>>) => string | null): LimitsSessionFacts {
+    const version = this.said ? versionOf(this.said) : null
+    return { since: this.since, ...(version !== null ? { version } : {}), workedAt: this.workedAt, apiKey: this.apiKey }
   }
 
-  /** PARI42 PR 9: a status says the version there and, when a figure the session's own work moves has moved, that it worked. The
-   *  first status of a run is where its figures start: what a kept session did before is not this run's to count. */
-  private noteSession(line: RemoteStatusLine): void {
-    let news = false
-    if (typeof line.cliVersion === 'string' && line.cliVersion !== this.version) {
-      this.version = line.cliVersion
-      news = true
-    }
+  /** PARI42 PR 9: a status is what the session says of itself (`said`, its kept fields, where the provider reads the version) and,
+   *  when a figure the session's own work moves has moved, that it worked. The first status of a run is where its figures start:
+   *  what a kept session did before is not this run's to count. */
+  private noteSession(said: Readonly<Record<string, unknown>>, line: RemoteStatusLine): void {
+    const first = this.said === undefined
+    this.said = said
     const figures = [line.inputTokens, line.outputTokens, line.costUsd, line.linesAdded, line.linesRemoved].join('|')
-    if (this.figures !== undefined && figures !== this.figures) {
-      this.workedAt = Date.now()
-      news = true
-    }
+    const worked = this.figures !== undefined && figures !== this.figures
+    if (worked) this.workedAt = Date.now()
     this.figures = figures
-    if (news) try { this.asker?.look() } catch { /* the asker's own */ }
+    if (first || worked) try { this.asker?.look() } catch { /* the asker's own */ }
   }
 
   /** PARI42 PR 8: windows other than the last status line's are new ones. */
@@ -382,15 +379,17 @@ export class RemoteSignals {
       if (s.seq <= this.lastStatus) return
       this.lastStatus = s.seq
       let line: RemoteStatusLine | null = null
+      let said: Readonly<Record<string, unknown>> = {}
       try {
-        line = this.o.via.statusLine?.(keepFields(s.payload, this.launch.statusKeep)) ?? null
+        said = keepFields(s.payload, this.launch.statusKeep)
+        line = this.o.via.statusLine?.(said) ?? null
       } catch (err) {
         this.o.log(`[remote-helper] ${appPtyId}: a status line did not read (${(err as Error).message})`)
       }
       if (!line) return
       this.shown = true
       this.stopWaiting()
-      this.noteSession(line)
+      this.noteSession(said, line)
       this.noteWindows(line)
       if (kept) {
         try { deps.relinked?.(appPtyId) } catch (err) { this.o.log(`[remote-helper] ${appPtyId}: a link that came back did not reach the tab (${(err as Error).message})`) }
