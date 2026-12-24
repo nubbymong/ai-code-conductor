@@ -242,11 +242,12 @@ describe('a note held in a reply the screen does not show (macOS)', () => {
     expect(codex.submitted.map((s) => s.text)).toEqual(['after the turn'])
   }, 30_000)
 
-  it('a "/" line that a message comes in behind is answered while the reply still runs', async () => {
+  // Also with the message straight behind: a line that waits for no turn counts as waiting while it asks for the keys back.
+  it.each([50, 1_500])('a "/" line that a message comes in %d ms behind is answered while the reply still runs', async (behind) => {
     const codex = fakeCodex({ unseen: true })
     const { note } = await noteHeld(codex)
     const line = press(SID, '/review x')
-    await pause(1_500)
+    await pause(behind)
     const message = submit('into the turn')
     // The reply is not ended: a line that waits for no turn never stands behind the note.
     expect(await Promise.race([line, pause(20_000).then(() => 'held back' as const)])).toMatchObject({ outcome: 'not-sent' })
