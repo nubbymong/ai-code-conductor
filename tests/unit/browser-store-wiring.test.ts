@@ -46,6 +46,8 @@ const state = vi.hoisted(() => ({
   /** While set, a page's load and each reading of its values clean up memory and note whether its view is there. */
   cleanUp: null as null | ((view: WeakRef<object>) => Promise<void>),
   alive: [] as boolean[],
+  /** While set, a page's load never ends. */
+  stuck: false,
 }))
 
 setFlagsFromString('--expose-gc')
@@ -82,7 +84,7 @@ vi.mock('electron', () => ({
         partition,
         session: sessionOf(partition ?? ''),
         isDestroyed: () => false,
-        loadURL: vi.fn(async () => { await state.cleanUp?.(self) }),
+        loadURL: vi.fn(async () => { if (state.stuck) await new Promise<void>(() => {}); await state.cleanUp?.(self) }),
         close: vi.fn(),
         debugger: {
           attach: vi.fn(), detach: vi.fn(),
@@ -129,7 +131,7 @@ beforeEach(async () => {
   // A new run of the app: the door has not opened.
   vi.resetModules()
   ;({ startBrowserStoreRewrite, SETTLE_MS, SILENT_MS } = await import('../../src/main/browser-store/wiring'))
-  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], followed: [], quit: [], removal: null, views: [], cleanUp: null, alive: [] })
+  Object.assign(state, { packaged: true, pages: [], others: [], sent: [], key: true, tag: 'v10', signingIn: false, lines: [], followed: [], quit: [], removal: null, views: [], cleanUp: null, alive: [], stuck: false })
   runOn('win32')
   state.sessions.clear()
   seed()
@@ -164,6 +166,27 @@ describe('the save of the stores, in the app', () => {
     // Once closed, a view is held no longer.
     await cleanUpMemory()
     expect(state.views.map((view) => view.deref())).toEqual([undefined, undefined])
+  })
+
+  it('gives up on a page whose load never ends: closed after the time limit of one answer, and held no longer', async () => {
+    state.stuck = true
+    startBrowserStoreRewrite()(false)
+    await vi.advanceTimersByTimeAsync(SETTLE_MS)
+    // waitFor turns the fake clock a little at each look, while the store list is read for real.
+    await vi.waitFor(() => expect(state.pages).toHaveLength(1))
+    const first = (state.pages as Page[])[0]
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(first.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(first.close).toHaveBeenCalledOnce()
+    await cleanUpMemory()
+    expect(state.views[0].deref()).toBeUndefined()
+    // The next store goes the same way, and the run ends.
+    await vi.waitFor(() => expect(state.pages).toHaveLength(2))
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect((state.pages as Page[])[1].close).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(state.lines.join('\n')).toContain('0 of 2 store(s) saved again'))
+    expect(record()).toEqual({ version: 1, done: [], complete: false })
   })
 
   it('saves the stores on Linux under a key store of its own', async () => {
