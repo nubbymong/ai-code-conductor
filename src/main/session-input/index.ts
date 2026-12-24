@@ -2,8 +2,8 @@
 // 3's submit): the one door through which main types into a session on its
 // own initiative. Main decides here what goes in for the Watchdog's retry
 // (submitRetry), an Agent Canvas marker (submitMarker) and Ask
-// Conductor's question on Codex (askQuestion, handOffAskQuestion), and nowhere
-// else. A Claude Code marker is the one main does not type itself: the
+// Conductor's question (askQuestion for a launch, handOffAskQuestion for a
+// live tab), and nowhere else. A Claude Code marker is the one main does not type itself: the
 // Claude Code package hands it to canvas/claude-marker-typing.ts, which has
 // the renderer type it at main's request (in a tab through the session helper
 // on its machine the renderer types the line alone, and the package types its
@@ -130,7 +130,7 @@ export interface SessionInputPorts {
    *  read it), or null: a plain shell, or no session. Every door types
    *  through that provider's run screen, and only through it. */
   providerOf: (sessionId: string) => ProviderId | null
-  /** Whether the PTY manager recorded the session as an Ask Conductor launch whose later questions this module types (its codexAskSessions: today only a Codex session launched as Ask; a Claude Code Ask session is not recorded, so its hand-off takes nothing here, and a new provider's Ask launch must be recorded there before its ask member is reached). */
+  /** Whether main launched the session as Ask Conductor, so that its later questions are typed here (a provider's own record of the run, or the Ask launch pty:spawn marked: ask-conductor/ask-sessions.ts). */
   isAskSession: (sessionId: string) => boolean
 }
 
@@ -814,20 +814,19 @@ export async function askQuestion(win: BrowserWindow, sessionId: string, questio
 }
 
 /**
- * WP2 PR 4, P4.3: a question for a LIVE Ask session on Codex
- * (askConductor:handOff), through the same door as the launch's. Only a
- * running session that launched as Ask, of a provider with an ask member
- * (2.1.3-beta.18 section 4: today Codex's), takes one; anything else is the
- * session gone, and nothing is typed (one log line for an Ask session whose
- * provider has no ask member).
+ * WP2 PR 4, P4.3: a question for a LIVE Ask session (askConductor:handOff), of either assistant since 2.1.3-beta.43. Only a running
+ * session that launched as Ask takes one; anything else is the session gone, and nothing is typed. A provider with an ask member takes it
+ * through the same door as the launch's (askQuestion). Any other takes it through its prompt member, as a prompt button's Send goes
+ * (submitPrompt: the text, then Enter as its own write, only while its prompt is up with nothing typed there), whatever "Type it only"
+ * says; the answer is that press's, in SubmitTextResult's words. A provider with neither takes nothing.
  */
 export function handOffAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<SubmitTextResult> {
   if (!port().isAskSession(sessionId)) return Promise.resolve({ delivered: false, reason: 'session-gone' })
-  if (!screenOf(sessionId)?.ask) {
-    notTaken(sessionId, 'an Ask question')
-    return Promise.resolve({ delivered: false, reason: 'session-gone' })
-  }
-  return askQuestion(win, sessionId, question)
+  if (screenOf(sessionId)?.ask) return askQuestion(win, sessionId, question)
+  // Dropped: the same question is already on its way.
+  return submitPrompt(sessionId, question, 'send').then((answer) => answer.outcome !== 'not-sent'
+    ? { delivered: true }
+    : { delivered: false, reason: answer.reason, ...(answer.typed ? { typed: answer.typed } : {}) })
 }
 
 // Per-session FIFO paste queues for channel envelopes (P3.1).

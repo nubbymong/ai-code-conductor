@@ -11,7 +11,8 @@
 // Main reads no Claude Code screen (S13): `has` is false; open, feed and
 // resize do nothing, and close only forgets the session's last retry (the
 // PTY manager opens a pane for a Codex run only);
-// there is no `submit`, and no Ask member (Ask Conductor runs on Codex).
+// there is no `submit`, and no Ask member (a question for a running Ask tab
+// goes through `prompt`).
 // Each member types only through the run its door hands it (RunScreenTyping,
 // the module's write port), never through the PTY manager.
 import type { HeldScreenRows, RunScreenClipboardResult, RunScreenTyping, ScreenQuestionReading, SessionRunScreen } from '../types'

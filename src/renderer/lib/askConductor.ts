@@ -3,7 +3,6 @@ import { generateId } from '../utils/id'
 import { NEW_RUN_CLEARED, useSessionStore, type Session } from '../stores/sessionStore'
 import { useAccountGateStore } from '../stores/accountGateStore'
 import { clearSpawned } from '../ptyTracker'
-import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
 import { ASK_CLAUDE_OFF, askConductorProviderNow, askProviderIsOn, askTabProviderOff, isAskConductorBlocked } from './askConductorGate'
 import { ASK_HELP_FOLDER_FAILED, type AskConductorProvider } from '../../shared/ask-conductor-provider'
 import { TOAST_WORDS } from './tab-toast-words'
@@ -60,10 +59,10 @@ const CONTROLS_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu
  * One line, bounded, and free of control characters. Newlines are collapsed
  * rather than preserved because the same question has to work down two very
  * different paths: as a positional argument on a fresh spawn, and as keystrokes
- * typed into an ALREADY-RUNNING Claude TUI.
+ * typed into an ALREADY-RUNNING session.
  *
- * On that second path the question is not text, it is KEY INPUT — the write
- * below appends `\r` and submits it. Collapsing whitespace alone left every
+ * On that second path the question is not text, it is KEY INPUT — main types
+ * it at the prompt and submits it. Collapsing whitespace alone left every
  * other control character intact, so a pasted question could carry ESC (which
  * the TUI reads as interrupt/clear), CSI sequences like back-tab that drive its
  * mode chords, `\x03`, or a bracketed-paste terminator. `<input>` strips CR and
@@ -188,12 +187,13 @@ export const useAskNoticeStore = create<AskNoticeState>((set) => ({
   dismiss: () => set({ notice: null }),
 }))
 
+/** Why a question was not sent, in words true of either assistant. */
 const NOT_DELIVERED: Record<SubmitNotDeliveredReason, string> = {
-  'busy-timeout': 'Codex was still working, and its prompt did not come free in time.',
-  'prompt-on-screen': 'the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the Ask tab first.',
-  'too-tall': 'it is too long to check in Codex\'s prompt at this pane size. Make the pane taller, or the question shorter.',
-  'not-drawn': 'the app could not confirm it in Codex\'s prompt. If it is still there, send it or clear it in the Ask tab.',
-  'refused-text': 'it holds characters Codex\'s prompt cannot take.',
+  'busy-timeout': 'the assistant was still working, and its prompt did not come free in time.',
+  'prompt-on-screen': 'the prompt was not ready, so nothing was typed. In the Ask tab, answer any question on the screen and send or clear any text at the prompt first.',
+  'too-tall': 'it is too long to check in the prompt at this pane size. Make the pane taller, or the question shorter.',
+  'not-drawn': 'the app could not confirm it in the prompt. If it is still there, send it or clear it in the Ask tab.',
+  'refused-text': 'it holds characters the prompt cannot take.',
   'session-gone': 'the Ask session closed before it could be typed.',
 }
 
@@ -258,23 +258,15 @@ export function _resetAskNoticesForTest(): void {
 /**
  * Hand a question to the RUNNING Ask session `id`, kept for the dock first.
  *
- * An Ask session on Codex gets it through main's submit primitive (askConductor:handOff,
- * WP2 PR 4, P4.3), never as the raw question and Enter: Codex submits no
- * such write (PB3), and the primitive types only at its ready, empty prompt,
- * never into a trust, sandbox or approval screen. Main removes the characters
- * Codex's prompt would drop and says so, and says when the question was not
- * sent; the answer is shown here too, so a notice main could not push still
- * lands. The answer is about THIS question, so a not-delivered one keeps it
- * again: Send again and Copy then offer the question that was not sent, not
- * one handed over while it was being typed. A Claude tab keeps the PTY write
- * a command button uses (its TUI submits the line and its Enter).
+ * Main types it (askConductor:handOff, WP2 PR 4, P4.3), by the running assistant's own rule, never as the question and Enter in
+ * one write: Codex submits no such write (PB3), and Claude Code takes an Enter as a key only in a read under 64 characters. It types
+ * only at a ready prompt, never into a question's screen. Main removes the characters Codex's prompt would drop and says so, and says
+ * when the question was not sent; the answer is shown here too, so a notice main could not push still lands. The answer is about THIS
+ * question, so a not-delivered one keeps it again: Send again and Copy then offer the question that was not sent, not one handed over
+ * while it was being typed.
  */
-function handQuestionToRunning(id: string, provider: Session['provider'] | undefined, question: string): void {
+function handQuestionToRunning(id: string, question: string): void {
   useAskNoticeStore.getState().keep(id, question)
-  if (provider !== 'codex') {
-    writeSessionInput(id, question + '\r')
-    return
-  }
   const notDelivered = (reason: SubmitNotDeliveredReason, mainAnswered = false, typed = false): void => {
     useAskNoticeStore.getState().keep(id, question)
     // Main answered that it has no such running session while the tab is
@@ -339,14 +331,10 @@ export function launchAskConductor(question?: string): Promise<string> {
     // Join the launch already running. A question typed on the second click
     // still has to land, and the session it belongs to is the one being staged,
     // so hand it over once that resolves -- the same hand-over the
-    // already-running branch does (a PTY write on Claude Code, main's submit
-    // primitive on Codex).
+    // already-running branch does (through main).
     const askPrompt = normaliseQuestion(question)
     return inFlightLaunch.then((id) => {
-      if (id && askPrompt) {
-        const session = useSessionStore.getState().sessions.find((s) => s.id === id)
-        handQuestionToRunning(id, session?.provider, askPrompt)
-      }
+      if (id && askPrompt) handQuestionToRunning(id, askPrompt)
       return id
     })
   }
@@ -361,8 +349,7 @@ export function _resetAskLaunchForTest(): void {
 
 /**
  * Hand a question to the Ask session that is running (handQuestionToRunning):
- * the spawn route is spawn-time only, so mid-session a Claude tab gets the
- * PTY write a command button uses, and one on Codex main's submit primitive.
+ * the spawn route is spawn-time only, so mid-session main types it.
  *
  * The tab keeps the assistant it started on. When that assistant has been
  * switched off since, nothing is typed into it (nothing is typed into an
@@ -378,7 +365,7 @@ function handOverToLive(existing: Session, askPrompt: string | undefined): strin
   }
   useAskErrorStore.getState().setError(null)
   store.setActiveSession(existing.id)
-  if (askPrompt) handQuestionToRunning(existing.id, existing.provider, askPrompt)
+  if (askPrompt) handQuestionToRunning(existing.id, askPrompt)
   return existing.id
 }
 

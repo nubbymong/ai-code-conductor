@@ -984,10 +984,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
   })
   ipcMain.handle(IPC.REMOTE_REACH_READ, (e) => (fromApp(e) ? remoteReachView() : null))
 
-  // WP2 PR 4, P4.3 (row 53): a question for a LIVE Ask session on Codex,
-  // typed through the run screen and its submit primitive (session-input
-  // handOffAskQuestion), never the raw question and Enter. Only a running
-  // Codex session that launched as Ask takes one; the app's window only.
+  // WP2 PR 4, P4.3 (row 53): a question for a LIVE Ask session, typed through
+  // its run screen (session-input handOffAskQuestion), never the question and
+  // Enter in one write. Only a running session that launched as Ask takes
+  // one; the app's window only.
   ipcMain.handle(IPC.ASK_CONDUCTOR_HAND_OFF, async (e, args: unknown): Promise<SubmitTextResult> => {
     if (!fromApp(e)) return { delivered: false, reason: 'session-gone' }
     const parsed = askHandOffSchema.safeParse(args)

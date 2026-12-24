@@ -177,6 +177,5 @@ describe('a running Claude Code Ask tab', () => {
     await flush()
     expect(askNoticeText(useAskNoticeStore.getState().notice!)).toMatch(/still starting/)
     expect(useAskNoticeStore.getState().kept).toEqual({ sessionId: ASK_ID, question: 'are you there?' })
-    expect(handOff).not.toHaveBeenCalled()
   })
 })

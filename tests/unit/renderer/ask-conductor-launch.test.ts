@@ -499,7 +499,7 @@ describe('the notice state (P4.3)', () => {
     _resetAskLaunchForTest()
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS } })
-    ;(globalThis as any).window.electronAPI = { help: { workspace: () => Promise.resolve('C:/res/help') }, pty: { write: ptyWrite } }
+    ;(globalThis as any).window.electronAPI = { help: { workspace: () => Promise.resolve('C:/res/help') }, pty: { write: ptyWrite }, askConductor: { handOff } }
   })
 
   it('a first launch keeps its question against the new session; a new question replaces it and clears the last notice', async () => {
