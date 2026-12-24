@@ -16,6 +16,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { Profiler, act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { remoteState, thisStatus } from './machines-harness'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -63,19 +64,31 @@ const NOW = new Date('2026-12-23T12:00:00.000Z').getTime()
 const SOON = new Date(NOW + 3 * 3_600_000).toISOString()
 const WEEK = new Date(NOW + 4 * 86_400_000).toISOString()
 
+/** What the Machines page and the services panel read at mount, as main answers with nothing to show. */
+const ANSWERS: Record<string, () => unknown> = {
+  'api.machines.status': () => thisStatus(),
+  'api.machines.tools': () => ({ ok: true, reading: { at: NOW, tools: [] } }),
+  'api.machines.remote.state': () => remoteState(),
+  'api.machines.remote.sessions': () => ({ machines: [] }),
+  'api.machines.remote.accounts': () => ({ machines: [] }),
+}
+
 /** The bridge the parts read at mount: every call answers nothing, every subscription takes its handler and returns a release.
  *  The status line's handler is kept, to hand the reports to. */
 function stubApi(): any {
-  const make = (path: string): any => new Proxy(function () {}, {
+  // One object for each path, as the preload's own are: a part that reads a bridge object again finds the same one.
+  const made = new Map<string, any>()
+  const make = (path: string): any => made.get(path) ?? made.set(path, new Proxy(function () {}, {
     get: (_t, p) => (p === 'then' ? undefined : make(`${path}.${String(p)}`)),
     apply: (_t, _self, args) => {
       if (path === 'api.statusline.onUpdate') { h.report = args[0]; return () => {} }
       if (/\.on[A-Z][A-Za-z]*$/.test(path)) return () => {}
+      if (path in ANSWERS) return Promise.resolve(ANSWERS[path]())
       // Main's view of the machines is not read here: the store keeps its empty one.
       if (path === 'api.pty.readRemoteReach') return Promise.reject(new Error('not read in this test'))
       return Promise.resolve(undefined)
     },
-  })
+  })).get(path)
   return make('api')
 }
 ;(window as any).electronAPI = stubApi()
@@ -97,6 +110,16 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { snapshot: accountsSnapshot } = await import('./accounts-snapshot-harness')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
+// The pages and panes that read the session list while they are open.
+const { default: LogsPane } = await import('../../../src/renderer/components/LogsPane')
+const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
+const { default: AgentToolsPage } = await import('../../../src/renderer/components/AgentToolsPage')
+const { default: MemoryPage } = await import('../../../src/renderer/components/MemoryPage')
+const { useAccountsPageData } = await import('../../../src/renderer/components/accounts/useAccountsPageData')
+const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
+const { SwitchAccountDialog } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { AnnounceBox } = await import('../../../src/renderer/components/command-bar/AnnounceBox')
+const { default: BroadcastChooser } = await import('../../../src/renderer/components/command-bar/BroadcastChooser')
 
 const IDS = ['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7']
 /** Eight sessions on two accounts (A: s0 to s3, B: s4 to s7), and Ask Conductor's own tab, which turns the publisher on.
@@ -287,6 +310,46 @@ describe.each(SHAPES)('a status tick that changes only figures: $name', ({ repor
     const later = mount(createElement(MultiAccountStatusline))
     await flush()
     expect(readable(later)).toBe(aged)
+  })
+})
+
+describe('an open page or pane that shows no figure draws nothing on a tick of figures', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    clock = NOW
+    vi.setSystemTime(NOW)
+    composeRendererProviders()
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
+    useProviderAccountsStore.setState({ snapshot: null })
+    useAccountProfilesStore.setState({ profiles: [] })
+    useConfigStore.setState({ configs: [], groups: [], sections: [] })
+    useSessionStore.setState({ sessions: tabs(SHAPES[0].first), activeSessionId: 's0', renamingSessionId: null })
+    mount(createElement(Hooks))
+    send(claudeReport('s0', 0))
+    await flush()
+  })
+
+  it('the Transcripts pane, the four pages, the services panel, the account dialog, the announce box and the chooser', async () => {
+    const Accounts = () => { useAccountsPageData(); return null }
+    const open: Record<string, React.ReactElement> = {
+      transcriptsPane: createElement(LogsPane, { sessionId: 's0' }),
+      machinesPage: createElement(MachinesPage, { active: true, onClose: () => {} }),
+      agentToolsPage: createElement(AgentToolsPage, { active: true, onClose: () => {} }),
+      memoryPage: createElement(MemoryPage, {}),
+      accountsData: createElement(Accounts),
+      servicesPanel: createElement(ConductorServicesPanel, { open: true, onClose: () => {} } as any),
+      switchDialog: createElement(SwitchAccountDialog, { sessionId: 's0', notice: null }),
+      announceBox: createElement(AnnounceBox, { rect: { left: 0, top: 0, bottom: 0 } as DOMRect, draft: '', typeOnly: false, side: 'all', onSide: () => {}, onDraft: () => {}, onSend: () => {}, onChoose: () => {}, onClose: () => {} } as any),
+      broadcastChooser: createElement(BroadcastChooser, { label: 'go', listed: IDS, pressedId: 's0', onAnswer: () => {} }),
+    }
+    for (const [name, node] of Object.entries(open)) mount(counted(name, node))
+    await flush()
+    reset()
+
+    for (let i = 1; i <= 20; i++) send(claudeReport('s0', i))
+    await flush()
+
+    expect(Object.fromEntries(Object.keys(open).map((n) => [n, h.parts[n] ?? 0]))).toEqual(Object.fromEntries(Object.keys(open).map((n) => [n, 0])))
   })
 })
 
