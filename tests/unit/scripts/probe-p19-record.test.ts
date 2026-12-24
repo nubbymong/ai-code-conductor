@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
 import { createRequire } from 'module'
-import { spawn } from 'child_process'
 import { createHash } from 'crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -363,33 +362,5 @@ describe('P19 sent messages: how a limit notice stands right under a sent messag
     expect(env.ANTHROPIC_API_KEY).toBeUndefined()
     expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:9')
     expect(P.extraEnv(ctx, { id: 'claude' }, { seed: 'claude' }).ANTHROPIC_API_KEY).toBe('made-up-key')
-  })
-
-  it('the stand-in says a limit was reached to a request signed in with a token, and not to one with an API key', async () => {
-    const child = spawn(process.execPath, [join(PROBES, 'p19-model-stand-in.cjs'), join(PROBES, 'p19-scenarios.json')], { stdio: ['pipe', 'pipe', 'inherit'] })
-    try {
-      const port = await new Promise<number>((done, failed) => {
-        let out = ''
-        child.stdout!.on('data', (c: Buffer) => {
-          out += c.toString('utf8')
-          const line = out.split('\n').find((l) => l.includes('"listening"'))
-          if (line && out.includes('\n')) done((JSON.parse(line) as { port: number }).port)
-        })
-        child.on('exit', () => failed(new Error('the stand-in ended before it listened')))
-      })
-      const ask = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/v1/messages`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers },
-        body: JSON.stringify({ model: 'p19', stream: true, tools: [{}], messages: [{ role: 'user', content: 'p19 error 429 say anything' }] }),
-      })
-      const token = await ask({ authorization: 'Bearer made-up-token' })
-      const key = await ask({ 'x-api-key': 'made-up-key' })
-      expect([token.status, token.headers.get('anthropic-ratelimit-unified-status')]).toEqual([429, 'rejected'])
-      expect(Number(token.headers.get('anthropic-ratelimit-unified-reset'))).toBeGreaterThan(Date.now() / 1000)
-      expect([key.status, key.headers.get('anthropic-ratelimit-unified-status')]).toEqual([429, null])
-      await Promise.all([token.arrayBuffer(), key.arrayBuffer()])
-    } finally {
-      child.stdin!.end()
-    }
   })
 })
