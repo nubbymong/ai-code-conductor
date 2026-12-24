@@ -17,6 +17,7 @@ pub mod client;
 pub mod cmdline;
 pub mod codex_status;
 pub mod consoles;
+pub mod conversation;
 pub mod detach;
 pub mod field;
 pub mod frame;

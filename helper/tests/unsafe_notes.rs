@@ -2,17 +2,18 @@
 //! L4.5 and L4.6), of the holder's own report (helper 0.3.0, plan
 //! 2.1.3-beta.32 lane L17), of the usage read (helper 0.4.0, lane SVB), of
 //! the tray icon (2.1.3-beta.37, lane TRAY37) and of its notice window
-//! (2.1.3-beta.38, RECP3 PR 2) and of a Mac's picture writer (helper 0.5.0,
-//! lane MACP41): every unsafe block or function in
-//! `src/run.rs`, `src/hostclip.rs`, `src/health.rs`, `src/usage.rs`,
-//! `src/tray.rs`, `src/notice.rs` and `src/picture.rs` has a note of its own saying why it
+//! (2.1.3-beta.38, RECP3 PR 2), of a Mac's picture writer (helper 0.5.0,
+//! lane MACP41) and of the conversation read (helper 0.7.0): every unsafe
+//! block or function in `src/run.rs`, `src/hostclip.rs`, `src/health.rs`,
+//! `src/usage.rs`, `src/tray.rs`, `src/notice.rs`, `src/picture.rs` and
+//! `src/conversation.rs` has a note of its own saying why it
 //! is sound: a comment block directly above it (an attribute may sit
 //! between) with a `SAFETY:` line in it, or, for a function, a `# Safety`
 //! section in its docs. A note above some other line, or shared by two
 //! blocks, does not count. The files are read as text, so this runs on every
 //! OS the Helper job runs on, though most of the blocks are one system's own.
 
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 8] = [
     ("src/run.rs", include_str!("../src/run.rs")),
     ("src/hostclip.rs", include_str!("../src/hostclip.rs")),
     ("src/health.rs", include_str!("../src/health.rs")),
@@ -20,6 +21,7 @@ const FILES: [(&str, &str); 7] = [
     ("src/tray.rs", include_str!("../src/tray.rs")),
     ("src/notice.rs", include_str!("../src/notice.rs")),
     ("src/picture.rs", include_str!("../src/picture.rs")),
+    ("src/conversation.rs", include_str!("../src/conversation.rs")),
 ];
 
 /// The code on `line`: nothing for a comment line, and without a comment at its end.

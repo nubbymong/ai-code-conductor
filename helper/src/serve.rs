@@ -223,8 +223,21 @@
 //! lock is only tried, never waited for (`Holder::session_usage`): while
 //! another step holds it, the session has no figure that time. It is
 //! read-only, as the report is.
+//!
+//! The conversation files (capability `conversation`, from helper 0.7.0;
+//! `conversation.rs`): a launch may say which members of a hook event name
+//! its conversation's files; each event kept (`keep_event`, both ways) then
+//! has its names noted, and the app's connection that acked `conversation`
+//! beside `local` lists them (`conversation.list`) and reads them
+//! (`conversation.read`, bytes on channel 3). One request at a time runs, on a
+//! thread of its own that ends with it; nothing runs or is measured at rest.
+//! The files' lock (`Serve::conversation`) is taken alone, never with another
+//! lock held, and never while the disk is read or a connection written. A
+//! piece of a read waits for terminal output being written (at most
+//! `TERMINAL_FIRST`) before it goes.
 
 use crate::codex_status;
+use crate::conversation;
 use crate::frame::{self, Body, Direction, Frame, FrameError};
 use crate::health;
 use crate::hello::{self, Hello, PROTO_VERSIONS};
@@ -375,8 +388,16 @@ pub const HOOK_HTTP_CAP: &str = hook_http::CAP;
 /// before `sudo`, and it offers `limits` last, the limits read
 /// (`LIMITS_CAP`); no helper mode acks it. From helper 0.6.0 it offers
 /// `hook-http` last: the loopback port for the session's tool events
-/// (`HOOK_HTTP_CAP`); no helper mode acks it.
-pub const HOLDER_CAPS: [&str; 17] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP];
+/// (`HOOK_HTTP_CAP`); no helper mode acks it. From helper 0.7.0 it offers
+/// `conversation` last: the list and the read of the session's own
+/// conversation files (`CONVERSATION_CAP`); no helper mode acks it.
+pub const HOLDER_CAPS: [&str; 18] = ["core", "local", HOOKS_CAP, MCP_CAP, AWAY_CAP, SCREEN_CAP, TITLE_CAP, STATUS_CAP, PASTE_CAP, APP_CAP, SYSTEM_CAP, SUDO_CAP, INBOX_CAP, HEALTH_CAP, USAGE_CAP, LIMITS_CAP, HOOK_HTTP_CAP, CONVERSATION_CAP];
+/// The capability that allows `conversation.list` and `conversation.read`
+/// (from helper 0.7.0; `conversation.rs`), asked for only beside `local`.
+pub const CONVERSATION_CAP: &str = conversation::CAP;
+/// The longest a piece of a conversation read waits for terminal output
+/// being written to the same connection before it goes.
+const TERMINAL_FIRST: Duration = Duration::from_millis(50);
 /// The least time between two rounds of `status` (10 a second for the
 /// session, protocol section 12); a status posted between two rounds waits
 /// for the next, and only the newest goes.
@@ -582,6 +603,9 @@ struct Conn {
     /// (`health.rs`, from helper 0.3.0): one more for each this connection
     /// is sent. A report reads it and never changes it.
     errors: Arc<AtomicU64>,
+    /// Terminal output being written to this connection now: a conversation
+    /// read lets it go first.
+    terminal: AtomicUsize,
 }
 
 impl Conn {
@@ -662,10 +686,24 @@ impl Conn {
 
     /// Terminal bytes on channel 1, at most 64 KiB a frame.
     fn send_terminal(&self, bytes: &[u8]) -> io::Result<()> {
+        self.terminal.fetch_add(1, Ordering::SeqCst);
+        let mut sent = Ok(());
         for chunk in bytes.chunks(frame::MAX_RAW) {
-            self.send_frame(&Frame::raw(TERMINAL_CHANNEL, chunk.to_vec()))?;
+            sent = self.send_frame(&Frame::raw(TERMINAL_CHANNEL, chunk.to_vec()));
+            if sent.is_err() {
+                break;
+            }
         }
-        Ok(())
+        self.terminal.fetch_sub(1, Ordering::SeqCst);
+        sent
+    }
+
+    /// Wait, for at most `TERMINAL_FIRST`, while terminal output is written.
+    fn let_terminal_go_first(&self) {
+        let until = Instant::now() + TERMINAL_FIRST;
+        while self.terminal.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// `term.exit`, once per connection; the caller holds `live`.
@@ -1007,6 +1045,12 @@ struct Serve {
     /// for its status from that file. Taken alone, never with another lock
     /// held.
     turn_watch: Mutex<Option<codex_status::Watch>>,
+    /// The session's conversation files (from helper 0.7.0;
+    /// `conversation.rs`). Taken alone, never with another lock held, and
+    /// never while the disk is read or a connection written.
+    conversation: Mutex<conversation::Files>,
+    /// A conversation list or read is running: one at a time for the session.
+    conversation_busy: AtomicBool,
 }
 
 /// The sudo asks the holder passed to the app (`sudo.rs`), each open until
@@ -1298,6 +1342,21 @@ fn say_ended(conn: &Conn, re: u64, code: Option<i32>) {
     drop(live);
 }
 
+/// A conversation request taken: the list, or one read.
+enum Ask {
+    List(u64),
+    Read(conversation::ReadAsk),
+}
+
+impl Ask {
+    fn id(&self) -> u64 {
+        match self {
+            Ask::List(id) => *id,
+            Ask::Read(read) => read.id,
+        }
+    }
+}
+
 /// What an ack asked for besides the types it allows: a stream the
 /// connection opens kept while the app is away (`away`, which counts only
 /// beside `mcp`), the title in its screen reads (`title`, which counts
@@ -1321,6 +1380,9 @@ struct Asked {
     limits: bool,
     /// `hook-http` beside `local` (from helper 0.6.0): `hook.listen`.
     listen: bool,
+    /// `conversation` beside `local` (from helper 0.7.0): the list and the
+    /// read of the session's conversation files.
+    conversation: bool,
 }
 
 /// Check the first frame: a `hello.ack` with exactly `t`, `proto` and `caps`,
@@ -1368,6 +1430,7 @@ fn check_ack(v: &Value) -> Result<(Allowed, Asked), Refusal> {
             usage: seen.contains(&USAGE_CAP),
             limits: seen.contains(&LIMITS_CAP),
             listen: allowed.local && seen.contains(&HOOK_HTTP_CAP),
+            conversation: allowed.local && seen.contains(&CONVERSATION_CAP),
         },
     ))
 }
@@ -1434,6 +1497,9 @@ impl Serve {
         if let Some(watch) = lock(&self.turn_watch).as_mut() {
             watch.hook(&kind, &payload, Instant::now());
         }
+        // The files this session's events name, for both ways (from helper
+        // 0.7.0); with no word at its launch nothing is read.
+        lock(&self.conversation).note(&payload);
         self.post_hook(kind, payload, bytes, spent)
     }
 
@@ -2539,6 +2605,7 @@ impl Serve {
             sudo: AtomicBool::new(false),
             inbox: AtomicBool::new(false),
             errors: self.health.errors(),
+            terminal: AtomicUsize::new(0),
         });
         let admitted = {
             let mut st = lock(&self.state);
@@ -2767,7 +2834,7 @@ impl Serve {
             Some(f) => f,
             None => return,
         };
-        let (allowed, pictures, asks_sudo, asks_health, asks_usage, asks_limits, asks_listen) = match &first.body {
+        let (allowed, pictures, asks_sudo, asks_health, asks_usage, asks_limits, asks_listen, asks_conversation) = match &first.body {
             Body::Json(v) if first.channel == 0 => match check_ack(v) {
                 Ok((allowed, asked)) => {
                     conn.away.store(asked.away, Ordering::SeqCst);
@@ -2778,7 +2845,7 @@ impl Serve {
                     // `inbox` beside `local`: the inbox frames, while it is
                     // the attached connection (`inbox_app`).
                     conn.inbox.store(asked.inbox && allowed.local, Ordering::SeqCst);
-                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health, asked.usage, asked.limits, asked.listen)
+                    (allowed, asked.paste, asked.sudo && !allowed.local, asked.health, asked.usage, asked.limits, asked.listen, asked.conversation)
                 }
                 Err(r) => {
                     let _ = conn.refuse(&r);
@@ -3000,6 +3067,20 @@ impl Serve {
                         }
                         continue;
                     }
+                    // The session's conversation files (`conversation`,
+                    // helper 0.7.0): only on a connection that acked it
+                    // beside `local`. Each request runs on a thread of its
+                    // own, so no frame of this connection waits for a disk.
+                    if asks_conversation && (t == Some(conversation::LIST) || t == Some(conversation::READ)) {
+                        let asked = if t == Some(conversation::LIST) { request::parse_id_only(&v).map(Ask::List) } else { conversation::parse_read(&v).map(Ask::Read) };
+                        if let Err(r) = asked.and_then(|ask| self.conversation_ask(conn, ask)) {
+                            let _ = conn.refuse(&r);
+                            if counts_toward_budget(&r) && over_budget(&mut refusals) {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
                     // The session's canvas decisions (`inbox`, 2.1.3-beta.31):
                     // the app's `inbox.put`, `inbox.take` and `inbox.list` are
                     // read here, only on a connection that acked `inbox`
@@ -3052,6 +3133,60 @@ impl Serve {
                 }
             }
         }
+    }
+
+    /// Run `ask` on a thread of its own, one at a time for the session; a
+    /// second one while it runs is refused `busy`.
+    fn conversation_ask(self: &Arc<Self>, conn: &Arc<Conn>, ask: Ask) -> Result<(), Refusal> {
+        let id = ask.id();
+        let busy = |text: &str| Refusal { code: request::CODE_BUSY, re: Some(id), text: text.to_string(), why: None };
+        if self.conversation_busy.swap(true, Ordering::SeqCst) {
+            return Err(busy("one conversation list or read at a time"));
+        }
+        let serve = Arc::clone(self);
+        let carried = Arc::clone(conn);
+        let started = thread::Builder::new().spawn(move || match ask {
+            Ask::List(id) => serve.answer_list(&carried, id),
+            Ask::Read(read) => serve.answer_read(&carried, &read),
+        });
+        if started.is_err() {
+            self.conversation_busy.store(false, Ordering::SeqCst);
+            return Err(busy("the holder could not start the read; ask again"));
+        }
+        Ok(())
+    }
+
+    /// The list, made with no lock held while the disk is read. The slot is
+    /// free before the answer goes, so the next ask finds it so.
+    fn answer_list(&self, conn: &Conn, id: u64) {
+        let walk = lock(&self.conversation).begin();
+        let walked = walk.run();
+        let listing = lock(&self.conversation).finish(walked, id);
+        self.conversation_busy.store(false, Ordering::SeqCst);
+        let _ = conn.send_json(listing);
+    }
+
+    /// A read: its bytes a frame at a time, each after any terminal output
+    /// being written, then its closing message.
+    fn answer_read(&self, conn: &Conn, ask: &conversation::ReadAsk) {
+        let entry = lock(&self.conversation).entry(ask.gen, ask.n);
+        let opened = entry.and_then(|(path, identity)| conversation::open_entry(&path, identity));
+        let Some((mut file, len)) = opened else {
+            self.conversation_busy.store(false, Ordering::SeqCst);
+            let _ = conn.send_error(Some(ask.id), request::CODE_NOT_FOUND, "no such entry in the newest list; ask for the list again");
+            return;
+        };
+        let sent = conversation::send_from(&mut file, ask.from, ask.max, |piece| {
+            conn.let_terminal_go_first();
+            conn.send_frame(&Frame::raw(conversation::CHANNEL, piece.to_vec())).is_ok()
+        });
+        let size = file.metadata().map_or(len, |md| md.len());
+        drop(file);
+        self.conversation_busy.store(false, Ordering::SeqCst);
+        let _ = match sent {
+            Some(sent) => conn.send_json(conversation::chunk_message(ask, sent, size)),
+            None => conn.send_error(Some(ask.id), frame::CODE_IO, "the file could not be read"),
+        };
     }
 
     fn handle(self: &Arc<Self>, conn: &Arc<Conn>, req: Request, allowed: Allowed) -> Flow {
@@ -3274,6 +3409,8 @@ impl Serve {
         *lock(&self.picture_reader) = l.pictures;
         // A Codex session's file is watched while its turns run.
         *lock(&self.turn_watch) = codex_status::Watch::new(&env, l.own_env.is_some());
+        // Set before the program starts, so its first event's file is kept.
+        lock(&self.conversation).start(l.conversation.clone());
         // A launch on the bundled ConPTY that cannot load it fails here,
         // before anything is started, and is answered `io` below.
         let opts = SpawnOptions {
@@ -3322,6 +3459,7 @@ impl Serve {
                     st.hook_kinds = None;
                     st.inbox = false;
                 }
+                lock(&self.conversation).start(None);
                 let _ = conn.send_error(Some(l.id), frame::CODE_IO, &format!("could not start the program: {e}"));
             }
         }
@@ -3762,6 +3900,8 @@ pub fn run(opts: Options) -> io::Result<()> {
         health: meter,
         began: Instant::now(),
         turn_watch: Mutex::new(None),
+        conversation: Mutex::new(conversation::Files::default()),
+        conversation_busy: AtomicBool::new(false),
     });
     let clock = Arc::clone(&serve);
     if let Err(e) = thread::Builder::new().spawn(move || clock.clock()) {
@@ -4453,13 +4593,13 @@ mod tests {
         }
     }
 
-    /// `hook-http` (helper 0.6.0, ADR-061) is offered last, on every system:
-    /// the ask for the tool events port. Only an ack of it beside `local` asks
+    /// `hook-http` (helper 0.6.0, ADR-061) is offered before `conversation`,
+    /// on every system: the ask for the tool events port. Only an ack of it beside `local` asks
     /// for anything, so for a connection without `local` `hook.listen` is a
     /// type it does not allow (a close). No helper mode acks it.
     #[test]
-    fn hook_http_is_offered_last_and_is_asked_for_only_beside_local() {
-        assert_eq!(HOLDER_CAPS.last(), Some(&HOOK_HTTP_CAP));
+    fn hook_http_is_offered_before_conversation_and_is_asked_for_only_beside_local() {
+        assert_eq!(HOLDER_CAPS.iter().rev().nth(1), Some(&HOOK_HTTP_CAP));
         assert_eq!(HOOK_HTTP_CAP, "hook-http");
         let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
         let none = Allowed::default();
@@ -4474,6 +4614,21 @@ mod tests {
         }
         for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
             assert!(!caps.contains(&HOOK_HTTP_CAP));
+        }
+    }
+
+    /// `conversation` (helper 0.7.0) is offered last, on every system, and
+    /// asked for only beside `local`; no helper mode acks it.
+    #[test]
+    fn conversation_is_offered_last_and_is_asked_for_only_beside_local() {
+        assert_eq!(HOLDER_CAPS.last(), Some(&CONVERSATION_CAP));
+        assert_eq!(CONVERSATION_CAP, "conversation");
+        let local = Allowed { local: true, hooks: false, mcp: false, screen: false, status: false };
+        let asked = Asked { conversation: true, ..Asked::default() };
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"conversation\"]}"), Ok((local, asked)));
+        assert_eq!(acked_asked("{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"conversation\"]}"), Ok((Allowed::default(), Asked::default())));
+        for caps in [&crate::relay::ACK_CAPS[..], &crate::hook::ACK_CAPS[..], &crate::hook::INBOX_ACK_CAPS[..], &crate::status::ACK_CAPS[..]] {
+            assert!(!caps.contains(&CONVERSATION_CAP));
         }
     }
 

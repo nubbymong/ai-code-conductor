@@ -1006,7 +1006,7 @@ describe('session helper protocol: the session\'s picture (capability picture, h
 
   it('every system offers one list, its own capability at index 10, before sudo', () => {
     const first = ['core', 'local', HOOKS_CAP, MCP_CAP, 'away', SCREEN_CAP, TITLE_CAP, 'status', PASTE_CAP, APP_CAP]
-    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits', 'hook-http']
+    const last = [SUDO_CAP, INBOX_CAP, 'health', 'usage', 'limits', 'hook-http', 'conversation']
     const own = { linux: PICTURE_CAP, windows: PICTURE_CAP, macos: PICTURE_CAP }
     for (const system of ['linux', 'windows', 'macos'] as const) {
       expect(P.offered[system], system).toEqual([...first, own[system], ...last])

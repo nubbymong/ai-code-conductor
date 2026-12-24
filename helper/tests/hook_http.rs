@@ -414,10 +414,10 @@ fn hook_run(store_dir: &Folder, sid: &str, input: &str) -> Vec<u8> {
 }
 
 #[test]
-fn the_capability_is_offered_last_and_the_older_order_stays() {
+fn the_capability_keeps_its_place_and_the_older_order_stays() {
     let older = ["core", "local", "hooks", "mcp", "away", "screen", "title", "status", "paste", "app", "picture", "sudo", "inbox", "health", "usage", "limits"];
-    assert_eq!(HOLDER_CAPS.last().copied(), Some("hook-http"), "{HOLDER_CAPS:?}");
-    assert_eq!(&HOLDER_CAPS[..HOLDER_CAPS.len() - 1], &older[..]);
+    assert_eq!(HOLDER_CAPS.get(older.len()).copied(), Some("hook-http"), "{HOLDER_CAPS:?}");
+    assert_eq!(&HOLDER_CAPS[..older.len()], &older[..]);
 }
 
 #[test]

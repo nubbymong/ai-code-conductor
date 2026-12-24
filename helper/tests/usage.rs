@@ -285,7 +285,7 @@ fn a_holder_reads_its_own_and_its_sessions_usage_only_when_asked() {
     let held = Held(hold(&store_dir, sid));
     let mut app = App::connect(&held.0, &APP_CAPS);
     assert_eq!(app.client.hello.caps, HOLDER_CAPS.iter().map(|c| c.to_string()).collect::<Vec<String>>());
-    assert_eq!(app.client.hello.caps.iter().rev().nth(2).map(String::as_str), Some("usage"), "`limits` and `hook-http` come after it");
+    assert_eq!(app.client.hello.caps.iter().rev().nth(3).map(String::as_str), Some("usage"), "`limits`, `hook-http` and `conversation` come after it");
 
     // Before a launch: the holder's own figures, and no session.
     let first = app.report();
