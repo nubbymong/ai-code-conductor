@@ -2767,7 +2767,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each kept session waits for its tab however long those pages stay open.')
     expect(body('machines')).toContain('If the new version asks with the Resume sessions window instead (an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
     const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
-    expect(line).toContain('the new version reopens your tabs with nothing asked (no resume prompt, no account picker)')
+    expect(line).toContain('the new version reopens your tabs with nothing asked (no Resume sessions window, no account picker)')
     // The wording the review replaced is gone from every surface.
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     const surfaces = [

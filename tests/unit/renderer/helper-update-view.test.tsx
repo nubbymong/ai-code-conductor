@@ -19,7 +19,7 @@
  * - a re-attach whose session was gone: the tab's toast, Start new;
  * - the review round (lane L15 review): each chip is the mockup's (harness
  *   logo, the session's name, the machine's own name from its record, never
- *   the config's; a kept one lit in the session's colour with the kept mark,
+ *   the config's; a kept one ticked with the kept mark,
  *   two abreast, 540 px; a Terminal only tab's harness is Terminal), counts
  *   as logos and numbers; a start that re-attaches holds the screen back,
  *   and the app's own Restart of a lost terminal reads Restarting.

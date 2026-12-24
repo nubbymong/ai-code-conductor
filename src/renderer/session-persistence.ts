@@ -361,7 +361,7 @@ export function markSavedForUpdate(state: SessionState, version: string): Sessio
  * How this start offers the saved set. `atOnce` when it
  * was saved for an app update (markSavedForUpdate) by a version older than
  * this one (`currentVersion`): the start that follows that update reopens it
- * with no resume prompt, each tab on the account it was on (App's
+ * with no Resume sessions window, each tab on the account it was on (App's
  * restoring turn, restoreSavedSessions' `afterUpdate`). Anything else
  * (a quit's save, a crash's autosave, the same version starting again, an
  * older one, a mark that does not read) is offered as before. `offer` never
@@ -386,7 +386,7 @@ export function restoreOfferAtStart(saved: SessionState, currentVersion: string)
  * once: before any page of the boot chain, and long before the restore saves.
  * A quit then (closeWithNoSessions leaves the file alone while the restore is
  * still to come) or a crash leaves a set the next start asks about with the
- * resume prompt, whatever version starts. Best effort: a write that fails
+ * Resume sessions window, whatever version starts. Best effort: a write that fails
  * leaves the file as it was, and the restore's own save drops the mark.
  */
 export async function dropUpdateMarkOnDisk(saved: SessionState, offer: SessionState): Promise<void> {
@@ -602,7 +602,7 @@ function keepDeclinedRemotes(sessions: ReadonlyArray<SavedSession | null | undef
 }
 
 /**
- * the Resume sessions window's Don't open: the set it offered is dropped. 2.1.3-beta.38
+ * The Resume sessions window's Don't open: the set it offered is dropped. 2.1.3-beta.38
  * (a fix of its own): a tab open now (one restored live at once, or one
  * launched while the window was up) is saved, not cleared with the rest, so a
  * crash from here still brings it back; with none open, as before

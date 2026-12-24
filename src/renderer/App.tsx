@@ -389,9 +389,9 @@ export default function App() {
   // the saved tabs whose session main kept live (restorePlanAtStart). Set
   // with pendingRestore at the startup load: at the restoring turn they are
   // restored with nothing asked (resumeLive), each on its
-  // own account, and the prompt then offers the rest alone.
+  // own account, and the Resume sessions window then offers the rest alone.
   const [liveAtOnce, setLiveAtOnce] = useState<ReadonlySet<string> | null>(null)
-  // The live tabs restored before the prompt's answer, for its tally.
+  // The live tabs restored before the window's answer, for its tally.
   const liveBackRef = useRef<SessionState['sessions']>([])
   // 2.1.3-beta.42 (#825): every session back behind one cover. From the moment a restore is decided (Resume, or the turn of one that asks nothing) until
   // the cover has gone: the restoring turn stands, the app under it is inert, the launch dialogs wait, and app:ready says a restore is under way.
@@ -405,7 +405,7 @@ export default function App() {
   // ended before this start), which the restore notice names after Resume.
   const savedOrderRef = useRef<ReadonlyArray<string> | null>(null)
   const crashStoppedRef = useRef<ReadonlySet<string> | null>(null)
-  // P3.5 (a C item): while the prompt is unanswered, every write of the
+  // P3.5 (a C item): while the offer is unanswered, every write of the
   // session file keeps the set it offers (session-persistence), so a tab
   // launched meanwhile never overwrites it on disk.
   useEffect(() => { setUnansweredRestore(pendingRestore) }, [pendingRestore])
@@ -862,7 +862,7 @@ export default function App() {
         // brought back is the left-running registry just hydrated.
         else setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
         // R7 (Codex finding 4): startup load + registry hydration completed. From
-        // here a zero-session close is a real decision (the prompt, if any, is up
+        // here a zero-session close is a real decision (the window, if any, is up
         // and covered by pendingRestore); the transient-empty window is over.
         restoreUnsettledRef.current = false
       } catch (err) {
@@ -977,7 +977,7 @@ export default function App() {
     // card would never arm this page and hold the boot chain (PR 4 VM final).
     if (shouldShowWhatsNew()) return
     // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
-    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the prompt, the run or the notice.
+    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the window, the run or the notice.
     if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
     const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
     return () => clearTimeout(t)
@@ -1029,7 +1029,7 @@ export default function App() {
         // newer version's start reopens the set with nothing asked. A pending
         // autosave would write the set again without the mark.
         cancelSessionAutosave()
-        // Only with no resume offer pending: while the prompt is unanswered
+        // Only with no offer pending: while the Resume sessions window is unanswered
         // the set written keeps the tabs it offers (buildSessionState, P3.5),
         // which nobody answered and the update dialog did not count. Unmarked,
         // the newer version asks about the set as before.
@@ -1512,7 +1512,7 @@ export default function App() {
     // restored before it (2.1.3-beta.38, resumeLive).
     setRestoreTally({ sessions: [...liveBackRef.current, ...saved.sessions], detached: saved.detachedRemotes ?? [] })
     // ADR-009 (Lens C, R7): mark the restore in flight BEFORE clearing
-    // the prompt, so a close before it lands keeps the saved file.
+    // the offer, so a close before it lands keeps the saved file.
     restoreUnsettledRef.current = true
     beginRestoreRun()
     setPendingRestore(null)
@@ -1578,7 +1578,7 @@ export default function App() {
   // 2.1.3-beta.38 (crash recovery phase 3): at the restoring turn after a run
   // that did not quit, the live tabs are restored with nothing asked, each
   // on its own account (the restore after an update's, `afterUpdate`), and
-  // the prompt then offers the rest alone. The rest stays offered on disk
+  // the Resume sessions window then offers the rest alone. The rest stays offered on disk
   // meanwhile (the offer is the whole set until this restore's own save).
   // None left: the restore is the whole answer (resumeSaved). Fix round 1:
   // the offer's saved order is kept (savedOrderRef), so the rest's restore

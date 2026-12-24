@@ -53,9 +53,6 @@ export type KeepRunningTab = WhereTab
 
 /** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
  *  the approved mockup's .btn, with its hover), so it is a plain button and
- *  not a DialogButton, whose variants write their own colours inline. */
-/** One of the footer's buttons. Its look is the stylesheet's alone (.kr-btn,
- *  the approved mockup's .btn, with its hover), so it is a plain button and
  *  not a DialogButton, whose variants write their own colours inline. The
  *  Resume sessions window's buttons are these. */
 export function KeepRunningButton({ testId, className = '', ...rest }: React.ComponentPropsWithRef<'button'> & { testId: string }) {
