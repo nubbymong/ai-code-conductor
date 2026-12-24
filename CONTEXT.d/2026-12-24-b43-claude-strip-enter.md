@@ -35,6 +35,9 @@ After an independent review of those commits, the same day:
   level while a turn runs, and sends a long line through the prompt member. It
   does not reach Ask Conductor's own door, which needs the PTY manager: the
   unit tests hold that part.
+- That case's first run showed that Claude Code 2.1.278, for a level picked
+  during a turn, takes it when the turn ends and then asks "Change effort
+  level?" in the terminal. The status line already shows the picked level.
 - The three lists of network calls also say that a machine is asked where
   there is no figure for the account yet.
 - The page that saves a store is held until it is done. The save's log line
