@@ -125,6 +125,13 @@ describe('every button of a tip leads somewhere', () => {
     expect(bad).toEqual([])
   })
 
+  it('a button that goes nowhere only closes the card, and says so', () => {
+    const bad = said
+      .filter((s) => s.content.actionLabel !== undefined && s.content.actionTarget === undefined && s.content.actionLabel !== 'Got it')
+      .map((s) => `${s.id} ${s.variant}: ${s.content.actionLabel}`)
+    expect(bad).toEqual([])
+  })
+
   it('a button that says Open goes somewhere', () => {
     const bad = said
       .filter((s) => /^Open\b/.test(s.content.actionLabel ?? '') && s.content.actionTarget === undefined)
