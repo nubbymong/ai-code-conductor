@@ -3776,6 +3776,10 @@ export class RemoteDriver implements HelperPtyDriver {
    *  home folder, cwdFallback). */
   onNote: ((text: string) => void) | undefined
 
+  /** A session stood at the holder for this link, whether or not it was ever said attached (HeldDriver.attachTaken). */
+  holderTookAttach = false
+  attachTaken(_sid: string): void { this.holderTookAttach = true }
+
   attachedChanged(_sid: string, attached: boolean): void {
     // The Machines page reads tabs and list mode, not attaches; a kept
     // session shown once may be ended from here only by End.
@@ -3979,7 +3983,7 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
     this.stepRunning = false
     // Closed, or ended, while the step ran: nothing of the container is read.
     if (this.early.killed) throw new NothingStartedError('the tab was closed while it started')
-    if (!step.everShown) {
+    if (!step.everRan) {
       // Said by the app itself: the step's own start says why, and only on the tab.
       this.o.log(`[remote-helper] ${this.o.appPtyId}: its post-connect command did not run on the machine; the tab ends with that start's exit status ${end.exitCode}`)
       throw new StepNotRun(end.exitCode)
@@ -4116,6 +4120,8 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
   get attachedToKept(): boolean { return this.held?.attach === true }
   /** The tab showed its session at least once. */
   get everShown(): boolean { return this.driver.wasAttached }
+  /** Its session stood at the holder: shown, or its program ran and was over before the link said attached (a very short step). */
+  get everRan(): boolean { return this.driver.wasAttached || this.driver.holderTookAttach }
   /** This start's link dropped at least once (a kept tab's wait on the owner, or any tab's own attach again). */
   get linkDropped(): boolean { return this.driver.linkDropped || this.inner?.everLostLink === true }
   /** The tab is attached to its session now (the press says linked). */

@@ -138,6 +138,10 @@ export interface HelperPtyDriver {
   ending(sid: string, done: Promise<void>): void
   /** This terminal is attached to its tab, or no longer is. */
   attachedChanged(sid: string, attached: boolean): void
+  /** 2.1.3-beta.43: the holder took an attach: its reply was read, before any
+   *  frame behind it. A very short program's end can be read ahead of
+   *  attachedChanged(true), which then is never called. */
+  attachTaken?(sid: string): void
   /** 2.1.3-beta.31 fix round 1: the
    *  holder answered this terminal's `term.attach` on `conn` (a launch's, a
    *  take-over's, an attach again's): `conn` is now the connection attached
@@ -1048,6 +1052,7 @@ export class HelperPty implements IPty {
     let reply: Record<string, unknown>
     try {
       reply = await conn.request({ t: 'term.attach', from, ...(appPid !== undefined ? { appPid } : {}) }, (m) => {
+        this.driver.attachTaken?.(this.sid)
         // Before the replay that follows the reply: the offset starts where
         // the holder starts, and a cut (the ring no longer holds `from`) ends
         // a character split there. With no new gap, a cut character still
