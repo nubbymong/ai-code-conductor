@@ -641,6 +641,24 @@ describe('O2: the fixes-only page is decided AFTER the cohort, provider and Code
 })
 
 // ── the tags themselves ───────────────────────────────────────────────
+describe('an upgrader reads the newest lines first', () => {
+  const line = (since: string, title: string) => ({ since, title, desc: 'x' })
+  const sets = [
+    { heading: 'App', items: [line('2.1.3-beta.1', 'one'), line('2.1.3-beta.40', 'forty, first'), line('2.1.3-beta.40', 'forty, second'), line('2.1.3-beta.9', 'nine')] },
+    { heading: 'App', items: [line('2.1.3-beta.43', 'forty-three')] },
+  ]
+  const titles = (fresh: boolean) =>
+    (W as any).summarySections({ anchor: fresh ? undefined : '2.1.2', fresh, withClaude: true, withCodex: true }, sets).map((s: any) => s.items.map((i: any) => i.title))
+
+  it('in each section, by release; lines of one release keep the order they were written in', () => {
+    expect(titles(false)).toEqual([['forty-three', 'forty, first', 'forty, second', 'nine', 'one']])
+  })
+
+  it('a first install reads them as they were written', () => {
+    expect(titles(true)).toEqual([['one', 'forty, first', 'forty, second', 'nine', 'forty-three']])
+  })
+})
+
 describe('since tags: pinned, parseable, and curated for the newest release', () => {
   // FROZEN. Adding a line or page, or retagging one, fails this until the
   // table is updated, which is where the rule is read again: tag with the
