@@ -29,6 +29,8 @@ export const HOOK_LISTEN = 'hook.listen'
 export const HOOK_LISTENING = 'hook.listening'
 /** The one path the port takes, and the header its token goes in (helper/src/hook_http.rs). */
 export const HOOK_HTTP_PATH = '/event'
+/** The kinds a holder takes from that port (helper/src/hook_http.rs). */
+export const HOOK_HTTP_KINDS: readonly string[] = Object.freeze(['PreToolUse', 'PostToolUse'])
 export const HOOK_HTTP_TOKEN_HEADER = 'X-CCC-Hook-Token'
 const HOOK_HTTP_TOKEN_RE = /^[0-9a-f]{64}$/
 

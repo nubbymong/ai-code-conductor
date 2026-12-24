@@ -6,6 +6,7 @@ import {
   HELPER_HOOK_KINDS,
   HOOKS_CAP,
   HOOK_HTTP_CAP,
+  HOOK_HTTP_KINDS,
   HOOK_HTTP_PATH,
   HOOK_HTTP_TOKEN_HEADER,
   HOOK_LISTEN,
@@ -1084,6 +1085,7 @@ describe('session helper protocol: the tool events port (capability hook-http, h
     expect(HOOK_LISTEN).toBe(P.listen)
     expect(HOOK_LISTENING).toBe(P.listening)
     expect(HOOK_HTTP_PATH).toBe(P.path)
+    expect([...HOOK_HTTP_KINDS]).toEqual(P.kinds)
     expect(HOOK_HTTP_TOKEN_HEADER).toBe(P.header)
   })
 

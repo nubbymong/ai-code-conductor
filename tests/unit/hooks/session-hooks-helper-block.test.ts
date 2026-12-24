@@ -436,6 +436,44 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
   })
 })
 
+describe('2.1.3-beta.43 (ADR-061): the two tool events by http to the holder\'s port', () => {
+  const post = { port: 50123, token: 'ab'.repeat(32) }
+  const http = { type: 'http', url: 'http://127.0.0.1:50123/event', headers: { 'X-CCC-Hook-Token': post.token }, timeout: 5 }
+
+  it('with the address, PreToolUse and PostToolUse post to the port and every other kind runs the command; without it all are commands', () => {
+    const plain = buildHelperHooksBlock(win, HOOK_ARGS_MIN_CLAUDE)!
+    const block = buildHelperHooksBlock({ ...win, post }, HOOK_ARGS_MIN_CLAUDE)!
+    expect(Object.keys(block)).toEqual(Object.keys(plain))
+    for (const kind of ['PreToolUse', 'PostToolUse']) expect(block[kind], kind).toEqual([{ matcher: '', hooks: [http] }])
+    for (const kind of Object.keys(block).filter((k) => k !== 'PreToolUse' && k !== 'PostToolUse')) expect(block[kind], kind).toEqual(plain[kind])
+    for (const kind of Object.keys(plain)) expect(JSON.stringify(plain[kind]), kind).toContain('"type":"command"')
+    // By its number, never by a name, and on a path the clean-up of an older build takes for no gateway file.
+    expect(JSON.stringify(block)).not.toContain('localhost')
+    expect(JSON.stringify(block)).not.toContain('/hook/')
+  })
+
+  it('the switch writes it, and the way back after a refused launch leaves neither the token nor the port', () => {
+    w.failWrites = false
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'helper-hooks-post-'))
+    try {
+      const file = path.join(dir, `settings-${APP_ID}.json`)
+      const spawned = JSON.stringify({ hooks: buildHooksBlock(APP_ID, PORT, SECRET) }, null, 2)
+      fs.writeFileSync(file, spawned)
+      let back: (() => boolean) | null = null
+      expect(switchHooksToHelper({ settingsPath: file, sessionId: APP_ID, target: { ...win, post }, claudeVersion: HOOK_ARGS_MIN_CLAUDE, onSwitched: (b) => { back = b } })).toBe('switched')
+      const after = JSON.parse(fs.readFileSync(file, 'utf8'))
+      expect(after.hooks.PreToolUse).toEqual([{ matcher: '', hooks: [http] }])
+      expect(back!()).toBe(true)
+      const text = fs.readFileSync(file, 'utf8')
+      expect(text).not.toContain(post.token)
+      expect(text).not.toContain('50123')
+      expect(JSON.parse(text).hooks).toEqual(JSON.parse(spawned).hooks)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('switchHooksToHelper with the program form', () => {
   let dir: string
   let file: string
