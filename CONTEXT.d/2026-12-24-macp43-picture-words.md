@@ -16,6 +16,8 @@
   Check got). The machine's record keeps it, read strictly. No new channel. The
   Needs check line of the Machines bar then names the setting and its place
   with the same function a tab's note uses.
+  It names none where the machine is now listed out for another reason, and that
+  one line wraps, so the place is read with no hover.
 - A kept tab whose accounts read is refused says the next step once.
 - CI: the Linux legs of the remote helper job run
   picture-bin-real-shell.test.ts in the step that runs the other login shell
