@@ -461,6 +461,36 @@ describe.each(VIEWS)('a link that comes back while the page is open (%s)', (v) =
   })
 })
 
+/** This computer's helper holds no link now. */
+const awayHere = () => ({ capturedAt: NOW + HELPER_HEALTH_READ_EVERY_MS, since: NOW - 86_400_000, machines: [machine({ id: 'this-computer' }), box()] })
+
+describe.each(VIEWS)('this computer, opened while its helper is away (%s)', (v) => {
+  it('keeps what was kept of it while the status is late to answer', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    api.helpers.mockResolvedValue(awayHere())
+    let answer: (s: MachineStatus) => void = () => {}
+    ;(window as any).electronAPI.machines.status.mockReturnValue(new Promise<MachineStatus>((done) => { answer = done }))
+    const c = await render(v)
+    await act(async () => { answer(STATUS()) })
+    await settle()
+    expect(lines(block(c, 'helper', 'this-computer'))).toEqual([['Helper', '0.4%', '63 MB']])
+  })
+
+  it('is still reading until the app\'s own figures come, whatever is kept of its helper', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    api.helpers.mockResolvedValue(awayHere())
+    api.appUsage.mockImplementation(() => new Promise<AppUsage>(() => {}))
+    const c = await render(v)
+    expect(lines(block(c, 'helper', 'this-computer'))).toEqual([['Helper', '0.4%', '63 MB']])
+    expect(block(c, 'time', 'this-computer').closest('.svc-use')!.hasAttribute('data-reading')).toBe(true)
+    expect(lines(block(c, 'app', 'this-computer'))[0]).toEqual(['AICC app', '', ''])
+  })
+})
+
 describe.each(VIEWS)('this computer\'s helper stops while the page is open (%s)', (v) => {
   it('its card checked again keeps the helper\'s and sessions\' last figures, under their time', async () => {
     const api = mockApi()

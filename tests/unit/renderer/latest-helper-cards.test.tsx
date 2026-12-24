@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useHelperCards } from '../../../src/renderer/components/services/useHelperCards'
-import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
+import { keepRead, useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import type { HelperCardModel } from '../../../src/renderer/components/services/servicesModel'
 
@@ -59,6 +59,14 @@ describe('latestHelperCards', () => {
 
   // 2.1.3-beta.43 (#850): the title bar keeps reports by the page's rule. A machine here again, with no link and nothing
   // there, keeps none; one that needs the user keeps it, and so does one where a tab is still open, ended or not.
+  it('keeps a read that has any figure, a session\'s alone or memory alone, and nothing of a read with none', () => {
+    const none = { cpu: null, mem: null }
+    keepRead('a-session', { machine: 'a-session', at: 1, helper: none, sessions: [{ session: 's', cpu: 1, mem: null }] })
+    keepRead('memory', { machine: 'memory', at: 1, helper: { cpu: null, mem: 5 }, sessions: [] })
+    keepRead('nothing', { machine: 'nothing', at: 1, helper: none, sessions: [{ session: 's', ...none }] })
+    expect([...useLatestHelperCards.getState().last.keys()].sort()).toEqual(['a-session', 'memory'])
+  })
+
   it('keeps nothing of a machine that is here again with nothing there', async () => {
     const report = (id: string) => ({ id, holders: 1, answered: 1 }) as never
     useLatestHelperCards.setState({ cards: null, last: new Map(['this-computer', 'box-idle', 'box-down', 'box-tab'].map((id) => [id, { report: report(id) }])) })

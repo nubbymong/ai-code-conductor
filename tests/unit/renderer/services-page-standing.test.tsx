@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { createInitialHealth, type AppUsage, type MachineUsage, type ServiceHealth, type ServiceState, type ServiceHost } from '../../../src/shared/service-health'
 import {
-  cardSum, machineUsageGroups, pageStanding, terminalRank,
+  cardSum, machineAway, machineUsageGroups, pageStanding, terminalRank,
   type HelperCardModel, type ItemState, type ItemTone, type UsageName,
 } from '../../../src/renderer/components/services/servicesModel'
 import { holdWrong, worstService } from '../../../src/renderer/lib/services-reading'
@@ -134,6 +134,16 @@ describe('a card\'s sum', () => {
 
   it('a machine with no link says no figure on its line: its last ones are old and the line has no time', () => {
     expect(cardSum({ remote: true, running: false, sessions: 2 }, { app: null, machine: MACHINE() })).toEqual({ cpu: null, mem: null, noReport: 0 })
+  })
+})
+
+describe('a machine with no link that is on its way back', () => {
+  it('is away, whatever the app has there: this computer with its helper starting and nothing in its status', () => {
+    const none = { status: null, sessions: [], machines: [] }
+    const local = (tone: ItemTone) => ({ key: 'this-computer', remote: false, running: false, state: { tone, word: tone } as ItemState })
+    expect(machineAway(local('busy'), none)).toBe(true)
+    // With nothing there and nothing to wait for it is not away.
+    expect(machineAway(local('ok'), none)).toBe(false)
   })
 })
 
