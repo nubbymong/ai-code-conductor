@@ -83,6 +83,22 @@ describe('the bridge counters in the app window', () => {
     expect(r.react).toBeNull()
   })
 
+  // DRAW43: how the output of one piece reaches the window shows in how soon each message follows the one before.
+  it('counts, per session, the terminal data messages that came within 1, 4 and 17 ms of the one before', () => {
+    const { win, emit } = bridgeStub()
+    let now = 0
+    win.performance = { now: () => now }
+    P.installBridgeProbe(win, ['a', 'b'])
+    // a: the first, then 0.5 ms, 2 ms, 16 ms, 17 ms and 40 ms after the one before; b between them counts on its own.
+    for (const [at, id] of [[100, 'a'], [100.5, 'a'], [101, 'b'], [102.5, 'a'], [118.5, 'a'], [135.5, 'a'], [175.5, 'a'], [200, 'b']] as Array<[number, string]>) {
+      now = at
+      emit('data:' + id, 'x')
+    }
+    const r = P.readPageProbes(win)
+    expect(r.bridge!.gaps).toEqual({ a: { under1: 1, under4: 2, under17: 3 }, b: { under1: 0, under4: 0, under17: 0 } })
+    expect(r.bridge!.data.a).toEqual({ n: 6, chars: 6 })
+  })
+
   it('installs once: a second call adds only the sessions it has not seen, never a second listener', () => {
     const { win, listeners } = bridgeStub()
     P.installBridgeProbe(win, ['a'])
@@ -228,6 +244,18 @@ describe('the rates from two readings', () => {
     expect(r.dataSessions).toBe(2)
     expect(r.dataCallsPerSessionPerSec).toBeCloseTo(15, 9)
     expect(r.dataKbPerSessionPerSec).toBeCloseTo(10, 9)
+  })
+
+  it('turns the gap counts into messages a second a session that came within 1, 4 and 17 ms of the one before', () => {
+    const at = (n: number, under1: number, under4: number, under17: number) => ({ installedAt: 1, health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: { s1: { n, chars: 0 }, s2: { n, chars: 0 } }, gaps: { s1: { under1, under4, under17 }, s2: { under1: 0, under4: 0, under17: 0 } } })
+    const r = Q.bridgeRates(reading(0, at(0, 0, 0, 0)), reading(10_000, at(400, 100, 120, 160)))
+    expect(r.dataCallsPerSessionPerSec).toBeCloseTo(40, 9)
+    expect(r.dataUnder1PerSessionPerSec).toBeCloseTo(5, 9)
+    expect(r.dataUnder4PerSessionPerSec).toBeCloseTo(6, 9)
+    expect(r.dataUnder17PerSessionPerSec).toBeCloseTo(8, 9)
+    // A reading with no gap counts gives none, never zero.
+    const bare = { installedAt: 1, health: { n: 0, chars: 0, max: 0 }, status: { n: 0, bySession: {} }, data: { s1: { n: 0, chars: 0 } } }
+    expect(Q.bridgeRates(reading(0, bare), reading(10_000, bare)).dataUnder1PerSessionPerSec).toBeNull()
   })
 
   it('gives no figure across a reload (installed again) or with no time between the readings', () => {

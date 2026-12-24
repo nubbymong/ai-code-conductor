@@ -1014,6 +1014,16 @@ describe('the figures a drawing reading is judged by', () => {
     expect(figures(reading(80, 40), null)).toMatchObject({ draw: 120, commits: null, frames: null })
   })
 
+  // DRAW43: the terminal engine shows in what reaches the window and in what the console hosts cost.
+  it('carries the messages that reached the window and the console hosts of the tabs', () => {
+    const cell = { ...reading(80, 40), roles: [...reading(80, 40).roles, { ...role('pty-host', 6, 'cycles'), privateMb: 55 }] }
+    const rates = { dataCallsPerSessionPerSec: 40, dataUnder1PerSessionPerSec: 5, dataUnder4PerSessionPerSec: 6, dataUnder17PerSessionPerSec: 8 }
+    const f = (figures as unknown as (c: unknown, n: unknown, b: unknown) => Record<string, number | null>)(cell, counts, rates)
+    expect(f).toMatchObject({ arrivals: 40, gap1: 5, gap4: 6, gap17: 8, hostMb: 5.5, hostCpu: 6 })
+    // No counts from the window and no console host seen: not read, never zero.
+    expect(figures(reading(80, 40), counts)).toMatchObject({ arrivals: null, gap1: null, hostMb: null, hostCpu: null })
+  })
+
   it('lets a switch that took both away count as proved against the readings on either side of it', () => {
     const at = (sw: string | null, c: ReturnType<typeof reading>) => ({ switch: sw, figures: figures(c, counts) })
     const { rows } = D.compareSwitches([at(null, reading(80, 40)), at('no-effects', reading(60, 20)), at(null, reading(84, 38))])
