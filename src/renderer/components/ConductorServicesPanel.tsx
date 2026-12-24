@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useReachStore } from '../stores/reachStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
@@ -144,7 +144,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const theme = useResolvedTheme()
   const alive = useRef(true)
   const noteTimer = useRef<number | null>(null)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const reach = useReachStore((s) => s.view.machines)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)

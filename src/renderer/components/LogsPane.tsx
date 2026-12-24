@@ -7,7 +7,7 @@ import ViewSwitch from './logs/ViewSwitch'
 import { useLogsView } from '../hooks/useLogsView'
 import { useWindowedTurns } from '../hooks/useWindowedTurns'
 import { useLogsStore } from '../stores/useLogsStore'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
 import { sessionCapabilities } from '../lib/session-capabilities'
 import { useConfigStore } from '../stores/configStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -44,7 +44,7 @@ interface Props {
  */
 export default function LogsPane({ sessionId }: Props) {
   const togglePane = useLogsStore((s) => s.togglePane)
-  const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId))
+  const session = useSessionBesidesFigures((sessions) => sessions.find((x) => x.id === sessionId))
   const config = useConfigStore((s) => s.configs.find((c) => c.id === session?.configId))
   const globalLogging = useSettingsStore((s) => s.settings.loggingEnabled)
   const provider = session?.provider ?? 'claude'
