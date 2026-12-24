@@ -47,7 +47,6 @@
  * Never throws or rejects. No default export (project convention).
  */
 
-import { session as electronSession } from 'electron'
 import { CLAUDE_SESSION_COOKIE, webPartitionForProfile, type AccountWebSession } from '../../shared/account-web-session'
 import { logError, logInfo } from '../debug-logger'
 import { webSessionFromElectronCookies } from './cookie-harvest'

@@ -874,7 +874,7 @@ export interface ElectronAPI {
     openExternal: (url: string) => Promise<boolean>
     /** Emergency: destroy every WebContentsView. Used by the global Esc / "Close webview" pill. */
     closeAll: () => Promise<boolean>
-    /** Ask this computer's key store before a page is shown; false means the page stays closed. */
+    /** Ask this computer's key store before a page is shown; answers how the door stands for it (KeyStoreState). */
     askKeyStore: (page: KeptPage) => Promise<KeyStoreState>
     /**
      * Subscribe to "user pressed Esc inside a WebContentsView". Without

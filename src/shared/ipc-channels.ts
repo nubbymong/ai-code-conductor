@@ -543,7 +543,7 @@ export const IPC = {
   WEBVIEW_OPEN_EXTERNAL: 'webview:openExternal',  // hand a (validated http/https) URL to the OS browser
   WEBVIEW_NAVIGATED: 'webview:navigated',         // main → renderer: { sessionId, url, title, canGoBack, canGoForward, loading }
   WEBVIEW_AGENT_PUSH: 'webview:agentPush',        // main → renderer: { sessionId, url } — the agent pushed a page to the USER's in-app browser (raises the Browser-tool pill; never navigates the active view)
-  BROWSER_STORE_ASK: 'browserStore:ask',          // ask this computer's key store before a page of the built-in browser is shown; answers yes or no
+  BROWSER_STORE_ASK: 'browserStore:ask',          // ask this computer's key store before a page of the built-in browser is shown; answers how the door stands (KeyStoreState)
 
   // Per-account claude.ai web session (#216): sign in via the system browser,
   // hold the cookies in a per-account partition, open artifacts as that account.

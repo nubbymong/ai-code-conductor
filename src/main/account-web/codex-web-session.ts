@@ -39,7 +39,6 @@
  * No default export (project convention).
  */
 
-import { session as electronSession } from 'electron'
 import { logError, logInfo } from '../debug-logger'
 import {
   CODEX_WEB_SERVICE,
