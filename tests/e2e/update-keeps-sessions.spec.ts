@@ -29,6 +29,8 @@ import { nextFirstScreen, codexAtRest, codexStandInConfig, FIRST_SCREENS, type F
 import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept-sessions'
 import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './helpers/claude-ready'
 import { alive, attachApp, endTree, mainProcessesOf, processes, under, type Proc, type RunningApp } from './helpers/running-app'
+import { countSizesInMain, sizesToldInMain, watchCover, type CoverSeen, type SizeTold } from './helpers/restoring-cover'
+import { coverFaults } from './helpers/update-judges'
 import { createMessagesStandIn } from '../integration/claude-messages-stand-in'
 import { createToolStandIn, type ScriptedStep, type ToolStandInEvent } from '../integration/codex-tool-stand-in'
 
@@ -634,8 +636,12 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       if (version !== EXPECT) fault(`update: the app that came up says ${version}, not ${EXPECT}`)
 
       // Every size the window tells a session from here on (a redraw it asks for).
-      await next.main("(() => { globalThis.__uksSizes = []; process.mainModule.require('electron').ipcMain.on('pty:resize', (_e, id, cols, rows) => globalThis.__uksSizes.push([id, cols, rows])); return true })()")
-      const sizesTold = async (id: string): Promise<number> => (await next.main<Array<[string, number, number]>>('globalThis.__uksSizes')).filter((s) => s[0] === id).length
+      await next.main(`(${countSizesInMain})(process.mainModule.require('electron'))`)
+      const sizesTold = async (id: string): Promise<number> => (await next.main<SizeTold[]>(`(${sizesToldInMain})()`)).filter((s) => s.id === id).length
+      // The cover is watched from the window's first answer: it stands and goes
+      // before the pages a new version opens with are pressed.
+      await until('the new window answers', 120_000, () => next.page(() => true, null), 250)
+      await next.page(watchCover, null)
 
       /* The window is back: what it shows with no click on any tab. */
       let seenPrompt = false
@@ -647,34 +653,37 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const back = at()
       record('window-back', { secondsAfterSetup: back - setupEnded })
       await next.screenshot(path.join(OUT, 'new-window.png'))
-      // The pages the new version opens with (What's new) cover the window: closed
-      // by their own buttons, which is not a click on a tab.
-      // Each page's primary button (button.cta: "Continue", "Set it up", "Next");
-      // never one that starts something else (the tour, an account to add).
-      const closed: string[] = []
-      for (let quietRounds = 0, rounds = 0; quietRounds < 4 && rounds < 40; rounds++) {
-        const pressed = await next.page(() => {
-          const button = [...document.querySelectorAll<HTMLElement>('button')].filter((e) => e.checkVisibility({ visibilityProperty: true }))
-            .find((e) => {
-              const words = (e.textContent ?? '').trim()
-              return e.classList.contains('cta') ? /^(Set it up|Continue|Next|Done|Finish)\b/.test(words) : /^(Continue|Got it|Done)$/.test(words)
-            })
-          button?.click()
-          return button ? (button.textContent ?? '').trim() : ''
-        }, null)
-        if (pressed) closed.push(pressed)
-        quietRounds = pressed ? 0 : quietRounds + 1
-        await sleep(1_000)
-      }
-      record('opening-pages', { closed, stillUp: await next.page((words: string) => document.body.innerText.includes(words), "What's new since") })
-      let seenCover = false
+      // For 60 seconds: the pages the new version opens with (What's new) cover
+      // the window and are closed by their own buttons, which is not a click on a
+      // tab. Each page's primary button (button.cta: "Continue", "Set it up",
+      // "Next"), and the finish step's skip; never one that starts something else
+      // (the tour, an account to add). Nothing is pressed while the cover stands.
+      const pressPage = () => next.page(() => {
+        const button = [...document.querySelectorAll<HTMLElement>('button')].filter((e) => e.checkVisibility({ visibilityProperty: true }))
+          .find((e) => {
+            const words = (e.textContent ?? '').trim()
+            return e.classList.contains('cta') ? /^(Set it up|Continue|Next|Done|Finish)\b/.test(words) : /^(Continue|Got it|Done|Skip to the app)$/.test(words)
+          })
+        button?.click()
+        return button ? (button.textContent ?? '').trim() : ''
+      }, null)
+      const closed: Array<{ second: number; button: string }> = []
+      const notices: string[] = []
       for (const end = Date.now() + 60_000; Date.now() < end;) {
         const w = await readWindow(next)
         seenPrompt ||= w.resumePrompt
-        seenCover ||= w.cover
-        await sleep(2_000)
+        if (w.notice && !notices.includes(w.notice)) notices.push(w.notice)
+        if (!w.cover) {
+          const button = await pressPage()
+          if (button) closed.push({ second: at() - back, button })
+        }
+        await sleep(1_000)
       }
+      const cover = await next.page(() => (window as unknown as { __cover?: CoverSeen }).__cover ?? null, null)
+      const pageStillUp = await next.page(() => [...document.querySelectorAll<HTMLElement>('.ob-root')].some((e) => e.checkVisibility({ visibilityProperty: true })), null)
       let quiet = await readWindow(next)
+      record('opening-pages', { closed, pageStillUp, cover })
+      for (const why of coverFaults({ cover, coverStillUp: quiet.cover, pageStillUp })) fault(why)
       await next.screenshot(path.join(OUT, 'new-after-60s.png'))
       if (Object.values(quiet.cards).every((c) => c === null)) {
         // The sidebar shows another list: the Running one is opened (no tab is clicked).
@@ -685,7 +694,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       const takeOvers = Object.fromEntries(TABS.map((t) => [t.id, sessionLines(root).filter((l) => l.includes(`tab ${t.id} takes over the ${t.assistant.provider} session`)).length]))
       record('after-60s-no-click', {
         cards: quiet.cards, screens: Object.fromEntries(Object.entries(quiet.screens).map(([k, v]) => [k, tail(v)])),
-        resumePrompt: seenPrompt, coverSeen: seenCover, coverStill: quiet.cover, notice: quiet.notice, dialogs: quiet.dialogs, takeOvers, strip: quiet.strip,
+        resumePrompt: seenPrompt, coverStill: quiet.cover, notice: quiet.notice, notices, dialogs: quiet.dialogs, takeOvers, strip: quiet.strip,
       })
       if (seenPrompt) fault('update: the new version asked whether to resume before it brought the tabs back')
       const promised = order(EXPECT, '2.1.3-beta.43') >= 0

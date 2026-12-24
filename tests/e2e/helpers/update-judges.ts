@@ -6,6 +6,10 @@
  */
 import type { CoverSeen } from './restoring-cover'
 
-export function coverFaults(_read: { cover: CoverSeen | null; coverStillUp: boolean; pageStillUp: boolean }): string[] {
-  return []
+/** The Restoring cover went (where it was seen at all), and no page a new version opens with is left standing. */
+export function coverFaults(read: { cover: CoverSeen | null; coverStillUp: boolean; pageStillUp: boolean }): string[] {
+  const faults: string[] = []
+  if (read.coverStillUp || (read.cover?.seen && !read.cover.gone)) faults.push('update: the Restoring cover never went')
+  if (read.pageStillUp) faults.push('update: a page the new version opened with still stands 60 s after the window is back')
+  return faults
 }
