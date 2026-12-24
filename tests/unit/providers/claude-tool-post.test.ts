@@ -103,6 +103,16 @@ describe('the settings files the CLI reads', () => {
     expect(await refusal()).toBeNull()
   })
 
+  it('a file saved as UTF-16 is read as Claude Code reads it', async () => {
+    const file = join(cwd, '.claude', 'settings.json')
+    const utf16 = (value: unknown): Buffer => Buffer.from(String.fromCharCode(0xfeff) + JSON.stringify(value), 'utf16le')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, utf16({ model: 'opus' }))
+    expect(await refusal()).toBeNull()
+    writeFileSync(file, utf16({ sandbox: { enabled: true } }))
+    expect(await refusal()).toBe('a settings file it reads has the sandbox on')
+  })
+
   it('a file that is there and cannot be read as settings keeps the commands', async () => {
     const file = join(cwd, '.claude', 'settings.json')
     put(file, '{ not json')
