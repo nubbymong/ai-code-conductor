@@ -70,18 +70,21 @@ describe('the look of an edge (styles.css)', () => {
   })
 })
 
-// The browser's own frame round a list the keys are on is thick and takes the system's colour.
+// The browser's own frame round a list the keys are on is thick and takes the system's colour. A list's own outline is
+// painted under the cards that lie on its edges, so the app's frame is drawn over the list's box instead.
 describe('the frame of a list the keys are on (styles.css)', () => {
-  it('is the app\'s focus colour, thin, inside the box', () => {
-    const frame = rule('.slist:focus-visible, .lr-cards:focus-visible')
-    expect(frame).toContain('outline: 1px solid var(--accent)')
-    expect(frame).toContain('outline-offset: -1px')
+  const overlay = '.ledges:has(> .slist:focus-visible, > .lr-cards:focus-visible)::after'
+
+  it('takes the system\'s frame away and is the app\'s focus colour, thin, inside the box', () => {
+    expect(rule('.slist:focus-visible, .lr-cards:focus-visible')).toContain('outline: none')
+    const frame = rule(overlay)
+    for (const say of ["content: ''", 'position: absolute', 'inset: 0', 'border: 1px solid var(--accent)', 'pointer-events: none']) expect(frame).toContain(say)
   })
 
-  it('stays in sight at the two edges, the fades inset by it', () => {
-    expect(rule('.slist:focus-visible ~ .ledge-fade')).toContain('left: 1px; right: 1px')
-    expect(rule('.slist:focus-visible ~ .ledge-fade[data-edge="above"]')).toContain('top: 1px')
-    expect(rule('.slist:focus-visible ~ .ledge-fade[data-edge="below"]')).toContain('bottom: 1px')
+  it('lies over the cards and the fades, and under the chevrons', () => {
+    const z = (body: string) => Number(/z-index: (\d+)/.exec(body)?.[1])
+    expect(z(rule(overlay))).toBeGreaterThan(z(rule('.ledge-fade')))
+    expect(z(rule(overlay))).toBeLessThan(z(rule('.ledge')))
   })
 })
 

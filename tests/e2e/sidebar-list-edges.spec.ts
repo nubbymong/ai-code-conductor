@@ -199,10 +199,13 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
       await expect.poll(() => place(running(), card(n)), { message: `down to card ${n}` }).toEqual(clear)
     }
     await expect(down(running())).toHaveCount(0)
-    // The list the keys are on has the app's own frame, thin and inside its box, not the system's.
-    await expect(running()).toHaveCSS('outline-style', 'solid')
-    await expect(running()).toHaveCSS('outline-width', '1px')
-    await expect(running()).toHaveCSS('outline-offset', '-1px')
+    // The list the keys are on has the app's own frame, thin and inside its box, not the system's; it is drawn over the box,
+    // so that a card on an edge does not paint over it (the pictures of Running show it).
+    await expect(running()).toHaveCSS('outline-style', 'none')
+    expect(await running().evaluate((el) => {
+      const frame = getComputedStyle(el.parentElement!, '::after')
+      return { line: `${frame.borderTopWidth} ${frame.borderTopStyle}`, position: frame.position, pointer: frame.pointerEvents }
+    })).toEqual({ line: '1px solid', position: 'absolute', pointer: 'none' })
     for (const n of [...NUMBERS].reverse().slice(1)) {
       await page().keyboard.press('ArrowUp')
       await expect.poll(() => place(running(), card(n)), { message: `up to card ${n}` }).toEqual(clear)
