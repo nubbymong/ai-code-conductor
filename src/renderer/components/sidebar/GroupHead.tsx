@@ -6,7 +6,7 @@ import React from 'react'
  * canvas 5b62f2d2c19a90a247b94b0e, its .grp-head): the fold, the name as the
  * user typed it at 10px on 16px (no capitals forced on it), then the group's
  * own actions, there under the pointer or the keys (.grp-acts, .grp-act).
- * A section, a group, "Ungrouped" and Quick Start all draw it, in Saved and
+ * A group, "Ungrouped" and Quick Start all draw it, in Saved and
  * in Running, so no header can differ from another (the owner's note of
  * 2026-12-09: "the top section has s different font to the reduced ones they
  * should all be slall"). The look is styles.css's alone.

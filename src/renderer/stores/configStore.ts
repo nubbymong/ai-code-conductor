@@ -23,7 +23,7 @@ export interface TerminalConfig {
   /** Terminal-only launcher options (command / args / secret / elevated). */
   terminalOptions?: TerminalOptions
   groupId?: string     // Group this config belongs to
-  sectionId?: string   // Section this config belongs to (only used when ungrouped)
+  sectionId?: string   // An earlier version's section, left on the record; only utils/foldSections reads it
   partnerTerminalPath?: string  // Optional partner shell terminal path
   partnerElevated?: boolean     // Run partner terminal as admin (requires gsudo)
   sshConfig?: {
@@ -104,22 +104,15 @@ export interface ConfigGroup {
   id: string
   name: string
   collapsed?: boolean
-  sectionId?: string   // Section this group belongs to
-}
-
-export interface ConfigSection {
-  id: string
-  name: string
-  collapsed?: boolean
+  sectionId?: string   // An earlier version's section, left on the record; only utils/foldSections reads it
 }
 
 interface ConfigState {
   configs: TerminalConfig[]
   groups: ConfigGroup[]
-  sections: ConfigSection[]
   isLoaded: boolean
   /** `sectionsToWrite`: the lists given are sections of an earlier version mapped into groups, not yet on the disk. */
-  hydrate: (configs: TerminalConfig[], groups: ConfigGroup[], sections: ConfigSection[], sectionsToWrite?: boolean) => void
+  hydrate: (configs: TerminalConfig[], groups: ConfigGroup[], sectionsToWrite?: boolean) => void
   addConfig: (config: TerminalConfig) => void
   updateConfig: (id: string, updates: Partial<TerminalConfig>) => void
   removeConfig: (id: string) => void
@@ -128,12 +121,6 @@ interface ConfigState {
   removeGroup: (groupId: string) => void
   toggleGroupCollapsed: (groupId: string) => void
   moveConfigToGroup: (configId: string, groupId: string | undefined) => void
-  addSection: (section: ConfigSection) => void
-  renameSection: (sectionId: string, name: string) => void
-  removeSection: (sectionId: string) => void
-  toggleSectionCollapsed: (sectionId: string) => void
-  moveGroupToSection: (groupId: string, sectionId: string | undefined) => void
-  moveConfigToSection: (configId: string, sectionId: string | undefined) => void
   togglePinned: (configId: string) => void
   duplicateConfig: (configId: string) => TerminalConfig | undefined
   /** Put the configs in a new order (the sidebar's drag and Alt+Up/Down).
@@ -143,8 +130,7 @@ interface ConfigState {
    *  store's own (newest) record; only the order is taken from `reordered`. */
   reorderConfigs: (reordered: TerminalConfig[]) => void
   /** 2.1.3-beta.37 lane DR37: move group `dragId` just before or after
-   *  `targetId` among the groups one sidebar list draws (`scopeIds`: the
-   *  groups of one section, or the groups in no section), by the sidebar's
+   *  `targetId` among the groups one sidebar list draws (`scopeIds`), by the sidebar's
    *  drag of a group header or Alt+Up/Down on it. The move is offered only
    *  when it changes the order of that list (utils/reorderWithinScope), and
    *  is made as a move of `dragId` alone on the live array at the moment of
@@ -195,13 +181,12 @@ function write(key: 'configs' | 'configGroups', data: TerminalConfig[] | ConfigG
 export const useConfigStore = create<ConfigState>((set, get) => ({
   configs: [],
   groups: [],
-  sections: [],
   isLoaded: false,
 
-  hydrate: (configs, groups, sections, sectionsToWrite = false) => {
+  hydrate: (configs, groups, sectionsToWrite = false) => {
     foldToWrite = sectionsToWrite
     writesUnderWay = null
-    set({ configs, groups, sections, isLoaded: true })
+    set({ configs, groups, isLoaded: true })
   },
 
   addConfig: (config) =>
@@ -264,63 +249,6 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     set((state) => {
       const configs = state.configs.map((c) =>
         c.id === configId ? { ...c, groupId } : c
-      )
-      write('configs', configs)
-      return { configs }
-    }),
-
-  addSection: (section) =>
-    set((state) => {
-      const sections = [...state.sections, section]
-      saveConfigNow('configSections', sections)
-      return { sections }
-    }),
-
-  renameSection: (sectionId, name) =>
-    set((state) => {
-      const sections = state.sections.map((s) => (s.id === sectionId ? { ...s, name } : s))
-      saveConfigNow('configSections', sections)
-      return { sections }
-    }),
-
-  removeSection: (sectionId) =>
-    set((state) => {
-      // Unset sectionId on all groups and configs in this section
-      const groups = state.groups.map((g) =>
-        g.sectionId === sectionId ? { ...g, sectionId: undefined } : g
-      )
-      const configs = state.configs.map((c) =>
-        c.sectionId === sectionId ? { ...c, sectionId: undefined } : c
-      )
-      const sections = state.sections.filter((s) => s.id !== sectionId)
-      write('configGroups', groups)
-      write('configs', configs)
-      saveConfigNow('configSections', sections)
-      return { groups, configs, sections }
-    }),
-
-  toggleSectionCollapsed: (sectionId) =>
-    set((state) => {
-      const sections = state.sections.map((s) =>
-        s.id === sectionId ? { ...s, collapsed: !s.collapsed } : s
-      )
-      saveConfigDebounced('configSections', sections)
-      return { sections }
-    }),
-
-  moveGroupToSection: (groupId, sectionId) =>
-    set((state) => {
-      const groups = state.groups.map((g) =>
-        g.id === groupId ? { ...g, sectionId } : g
-      )
-      write('configGroups', groups)
-      return { groups }
-    }),
-
-  moveConfigToSection: (configId, sectionId) =>
-    set((state) => {
-      const configs = state.configs.map((c) =>
-        c.id === configId ? { ...c, sectionId } : c
       )
       write('configs', configs)
       return { configs }

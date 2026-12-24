@@ -161,7 +161,6 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home', collapsed: true }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home', label: 'alpha one' }), cfg('c2', { label: 'beta' }), cfg('c3', { label: 'alpha three' })],
     } as any)
   })

@@ -30,7 +30,6 @@ export function useMachineParts(): MachinePart[] {
   const sessions = useSessionsKept(SAME_PART_SESSIONS)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
-  const sections = useConfigStore((s) => s.sections)
   const machines = useHostAccountsStore((s) => s.machines)
   const heldLinks = useHeldLinkStore((s) => s.tabs)
   const cards = useLatestHelperCards((s) => s.cards)
@@ -44,7 +43,7 @@ export function useMachineParts(): MachinePart[] {
       pressed,
       waited,
       // The tabs in the order of the tab bar, so the first of a machine's is the first on the bar.
-      sessions: sidebarSessionOrder(sessions, { configs, groups, sections }),
+      sessions: sidebarSessionOrder(sessions, { configs, groups }),
       machines,
       heldLinks,
       cards,
@@ -53,6 +52,6 @@ export function useMachineParts(): MachinePart[] {
       leftRunning,
       platform: window.electronPlatform,
     }),
-    [incidents, pressed, waited, sessions, configs, groups, sections, machines, heldLinks, cards, reach, outMachines, leftRunning],
+    [incidents, pressed, waited, sessions, configs, groups, machines, heldLinks, cards, reach, outMachines, leftRunning],
   )
 }

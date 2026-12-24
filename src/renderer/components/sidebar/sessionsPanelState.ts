@@ -12,14 +12,14 @@
 // A config with live sessions shows a COUNT indicator instead, and Quick
 // Start keeps showing pinned configs while they run (spawn as many as you
 // like). What remains guarded: DELETE while sessions run (removing the
-// template under live sessions), and group/section launch-all still fills in
+// template under live sessions), and group launch-all still fills in
 // only what is not already running (bring-up semantics — it never doubles a
 // whole group silently; doubling is the single row's deliberate act).
 //
 // Everything decidable without a DOM lives here so it unit-tests flat.
 // Running detection reuses runningConfigCounts from savedConfigsView.ts.
 
-import type { TerminalConfig, ConfigGroup } from '../../stores/configStore'
+import type { TerminalConfig } from '../../stores/configStore'
 
 /** The two modes of the left panel. */
 export type PanelTab = 'saved' | 'running'
@@ -160,25 +160,6 @@ export function launchableInGroup(
   running: ReadonlyMap<string, number>,
 ): TerminalConfig[] {
   return configs.filter((c) => c.groupId === groupId && !running.get(c.id))
-}
-
-/**
- * Launch-all targets for a SECTION: configs in its groups plus its loose
- * configs, minus anything already running (same bring-up rule as the group).
- */
-export function launchableInSection(
-  configs: ReadonlyArray<TerminalConfig>,
-  groups: ReadonlyArray<ConfigGroup>,
-  sectionId: string,
-  running: ReadonlyMap<string, number>,
-): TerminalConfig[] {
-  const sectionGroupIds = new Set(groups.filter((g) => g.sectionId === sectionId).map((g) => g.id))
-  return configs.filter((c) => {
-    if (running.get(c.id)) return false
-    if (c.groupId && sectionGroupIds.has(c.groupId)) return true
-    if (!c.groupId && c.sectionId === sectionId) return true
-    return false
-  })
 }
 
 /**

@@ -90,9 +90,8 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const tabs = useMemo(() => harnessTabs(gate), [gate])
   const machines = useHostAccountsStore((s) => s.machines)
   const machinesLoaded = useHostAccountsStore((s) => s.loaded)
-  // The group and section lists: a change of either redraws the lines that name them.
+  // The group list: a change of it redraws the lines that name one.
   useConfigStore((s) => s.groups)
-  useConfigStore((s) => s.sections)
 
   const persistentReason = usePersistentHeldReason()
   const [d, setD] = useState<Draft>(() => openDraft(initial, { registry, firstChoosable: firstChoosable(tabs, initialProvider), defaultFolder: useSettingsStore.getState().settings.defaultWorkingDirectory, firstHarnessOff: !!persistentReason }))

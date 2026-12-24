@@ -479,7 +479,7 @@ export function hydrateStores(configData: Record<string, unknown>): void {
   // maps them into groups (utils/foldSections). config-sections.json is never written.
   const sections = appMeta.sectionsFolded === true ? [] : coerceArray(configData.configSections, 'configSections', warnings)
   const shown = foldSections(configs as unknown as TerminalConfig[], groups as unknown as ConfigGroup[], sections as unknown as SavedSection[])
-  useConfigStore.getState().hydrate(shown.configs, shown.groups, [], sections.length > 0)
+  useConfigStore.getState().hydrate(shown.configs, shown.groups, sections.length > 0)
 
   const magicButtons = coerceObject(configData.magicButtons, 'magicButtons', warnings)
   useMagicButtonStore.getState().hydrate(magicButtons as any)

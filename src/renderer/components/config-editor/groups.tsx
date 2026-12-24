@@ -168,11 +168,8 @@ function ArgsRow({ d, update, problem, notes, chipNote }: { d: Draft; update: Gr
 
 function OrganiseRows({ d, update }: Pick<GroupsProps, 'd' | 'update'>) {
   const groups = useConfigStore((s) => s.groups)
-  const sections = useConfigStore((s) => s.sections)
   const addGroup = useConfigStore((s) => s.addGroup)
-  const addSection = useConfigStore((s) => s.addSection)
   const [newGroup, setNewGroup] = useState<string | null>(null)
-  const [newSection, setNewSection] = useState<string | null>(null)
   return (
     <>
       <MoreRow
@@ -181,7 +178,7 @@ function OrganiseRows({ d, update }: Pick<GroupsProps, 'd' | 'update'>) {
         title={HINTS.group}
         under={newGroup !== null ? (
           <InlineAdd value={newGroup} onChange={setNewGroup} ariaLabel="New group" mono={false} addLabel="Create" inputTestId="organise-group-new" addTestId="organise-group-commit"
-            onAdd={() => { const name = newGroup.trim(); if (!name) return; const id = generateId(); addGroup({ id, name }); update((x) => ({ ...x, groupId: id, sectionId: undefined })); setNewGroup(null) }} />
+            onAdd={() => { const name = newGroup.trim(); if (!name) return; const id = generateId(); addGroup({ id, name }); update((x) => ({ ...x, groupId: id })); setNewGroup(null) }} />
         ) : undefined}
       >
         <NativeSelect
@@ -191,38 +188,12 @@ function OrganiseRows({ d, update }: Pick<GroupsProps, 'd' | 'update'>) {
           onChange={(v) => {
             if (v === '__new__') { setNewGroup(''); return }
             setNewGroup(null)
-            update((x) => ({ ...x, groupId: v || undefined, sectionId: v ? undefined : x.sectionId }))
+            update((x) => ({ ...x, groupId: v || undefined }))
           }}
         >
           <option value="">None</option>
           {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
           <option value="__new__">New group{'…'}</option>
-        </NativeSelect>
-      </MoreRow>
-      <MoreRow
-        name="Section"
-        uxId="organise-section"
-        disabled={!!d.groupId}
-        title={d.groupId ? HINTS.sectionHeld : HINTS.section}
-        under={newSection !== null && !d.groupId ? (
-          <InlineAdd value={newSection} onChange={setNewSection} ariaLabel="New section" mono={false} addLabel="Create" inputTestId="organise-section-new" addTestId="organise-section-commit"
-            onAdd={() => { const name = newSection.trim(); if (!name) return; const id = generateId(); addSection({ id, name }); update((x) => ({ ...x, sectionId: id })); setNewSection(null) }} />
-        ) : undefined}
-      >
-        <NativeSelect
-          value={d.groupId ? '' : (d.sectionId ?? '')}
-          label="Section"
-          disabled={!!d.groupId}
-          userText
-          onChange={(v) => {
-            if (v === '__new__') { setNewSection(''); return }
-            setNewSection(null)
-            update((x) => ({ ...x, sectionId: v || undefined }))
-          }}
-        >
-          <option value="">None</option>
-          {sections.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          <option value="__new__">New section{'…'}</option>
         </NativeSelect>
       </MoreRow>
     </>

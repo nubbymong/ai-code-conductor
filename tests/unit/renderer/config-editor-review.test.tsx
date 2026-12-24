@@ -187,18 +187,14 @@ describe('REVIEW PERMISSIONS: one row named Mode, a native select', () => {
   })
 })
 
-describe('REVIEW ORGANISE: Group and Section are the button dialog\'s native select', () => {
-  it('both are .cb-pick .cb-select with the caret; Section, held while a group is chosen, says why on its hover', async () => {
-    useConfigStore.setState({ groups: [{ id: 'g1', name: 'Maps' }], sections: [] } as never)
+describe('REVIEW ORGANISE: Group is the button dialog\'s native select', () => {
+  it('is .cb-pick .cb-select with the caret', async () => {
+    useConfigStore.setState({ groups: [{ id: 'g1', name: 'Maps' }] } as never)
     const n = await mount({ initial: savedConfig({ groupId: 'g1' }) })
-    for (const row of ['organise-group', 'organise-section']) {
-      const sel = n.ux(row)!.querySelector('select')!
-      expect(sel.className, row).toContain('cb-select')
-      expect(sel.parentElement!.className, row).toContain('cb-select-at')
-      expect(sel.parentElement!.querySelector('.cb-caret'), row).not.toBeNull()
-    }
-    expect(n.ux('organise-section')!.title.length).toBeGreaterThan(3)
-    expect(n.ux('organise-section')!.title).not.toBe('The group\u2019s own section')
+    const sel = n.ux('organise-group')!.querySelector('select')!
+    expect(sel.className).toContain('cb-select')
+    expect(sel.parentElement!.className).toContain('cb-select-at')
+    expect(sel.parentElement!.querySelector('.cb-caret')).not.toBeNull()
   })
 
   it('a new group is made with Create', async () => {
@@ -330,7 +326,7 @@ describe('REVIEW SESSION: Persistent, Copies and Elevated', () => {
 
   it('the help hints are hovers on their rows', async () => {
     const local = await mount({ initial: savedConfig({ provider: FIRST }) })
-    for (const id of ['field-folder', 'field-model', 'field-effort', 'startup-arguments', 'organise-group', 'organise-section']) expect(dir(local.ux(id)).length, id).toBeGreaterThan(8)
+    for (const id of ['field-folder', 'field-model', 'field-effort', 'startup-arguments', 'organise-group']) expect(dir(local.ux(id)).length, id).toBeGreaterThan(8)
     local.unmount()
     const far = await mount({ machines: [buildBox()], initial: remote({}, { provider: FIRST }) })
     for (const id of ['startup-after-connecting']) expect(dir(far.ux(id)).length, id).toBeGreaterThan(8)

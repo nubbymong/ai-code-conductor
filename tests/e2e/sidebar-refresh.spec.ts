@@ -55,22 +55,21 @@
  *   rows.
  *
  * - The cards' one left edge (the owner's report on the released
- *   2.1.3-beta.33, "the alignment of the left panels is now off"): the
- *   pinned config two tabs started from is in a section, and one more tab
- *   started from a config of the group Services, outside any section, so
- *   Running draws a section of two cards, a group's card (the lit one for a
- *   moment, the owner's own pair: an unlit card in a section beside a lit
- *   card in a group outside it) and the Ungrouped tail's. Every card's left
- *   edge, width and content start are measured equal in the cards' shot,
- *   with the beta.33 drawing put back for a moment as the measure's own
- *   mutant (the section's body stepped in, ml-2: its cards 8px right); under
- *   the pointer and the keys' ring; on the narrowed sidebar; and in the
- *   compact view. Saved's rows are read the same way (its step of its own:
- *   a section's loose row at 16px, a group outside a section's rows at 20px,
- *   a row of a group in a section at 28px, a loose row at 8px): a loose row
- *   of the section, a row of a group inside it, the group outside any
- *   section and the Ungrouped loose row are measured equal in the Saved shot,
- *   with the same mutant, under the pointer, and in the compact view.
+ *   2.1.3-beta.33, "the alignment of the left panels is now off"). The seed is
+ *   still an earlier version's, with a section, so the built app maps it into
+ *   groups at start (utils/foldSections, 2.1.3-beta.44): the pinned config two
+ *   tabs started from is then in the group the section became, and one more
+ *   tab started from a config of the group Services, so Running draws a group
+ *   of two cards, another group's card (lit for a moment: the owner's own pair,
+ *   an unlit card beside a lit card of another group) and the Ungrouped tail's.
+ *   Every card's left edge, width and content start are measured equal in the
+ *   cards' shot, with a step put in for a moment as the measure's own mutant
+ *   (the first group's block, ml-2: its cards 8px right); under the pointer and
+ *   the keys' ring; on the narrowed sidebar; and in the compact view. Saved's
+ *   rows are read the same way: a row of the group that was a section, of the
+ *   group that was in it, of a group that had no section and the Ungrouped
+ *   loose row are measured equal in the Saved shot, with the same mutant, under
+ *   the pointer, and in the compact view.
  *
  * - left-running-default.png, left-running-light.png, left-running-narrow.png, left-running-compact.png, left-running-window.png and
  *   left-running-end.png (2.1.3-beta.42, REACH41 PR 7): the Left running group with one card of each state, in a second app of its own (the
@@ -101,9 +100,9 @@ const OUT = process.env.SIDEBAR_E2E_OUT ?? path.resolve(__dirname, '../../test-r
 /** The four tabs: the shown one, one beside the longest account, one that
  *  will need the user, one at work. Two were started from the pinned config
  *  `qs-app`, so its Quick Start row counts two. The third was started from
- *  `sv-1`, a saved config of the group Services (outside any section), so
- *  Running draws its card under that group's heading, between the section's
- *  cards and the Ungrouped tail's one (the order of this list). */
+ *  `sv-1`, a saved config of the group Services (a group that had no section), so
+ *  Running draws its card under that group's heading, between the first
+ *  group's cards and the Ungrouped tail's one (the order of this list). */
 const TABS = [
   { id: 'sidebar-e2e-1', label: 'App Dev', key: 'slate-blue', config: 'qs-app', model: 'Opus 5.5', effort: 'xhigh', email: 'dev@example.com' },
   { id: 'sidebar-e2e-2', label: 'Research', key: 'pink', config: 'qs-app', model: 'Sonnet 4.6', effort: 'high', email: 'team-research-shared-seat-04@example.com' },
@@ -113,12 +112,12 @@ const TABS = [
 /** Saved configs seeded beside the three pins, in one group (2.1.3-beta.33 lane SB). */
 const SAVED_EXTRA = 20
 const SAVED_GROUP = { id: 'grp-services', name: 'Services' }
-/** The section the pinned `qs-app` is in: in Running, its two tabs' cards
- *  sit under it, above the Ungrouped tail (the owner's report on 2.1.3-beta.33). */
+/** A section as an earlier version saved it, holding the pinned `qs-app`: the
+ *  start maps it into a group of its name, under which Running draws the two
+ *  tabs' cards (the owner's report on 2.1.3-beta.33). */
 const RUNNING_SECTION = { id: 'sec-dev', name: 'Conductor Dev' }
-/** A group inside that section, holding the pinned `qs-term`: in Saved, one
- *  more place a row can be (loose in a section, in a group in a section, in a
- *  group outside any section, loose at the top). */
+/** A group that was in that section, holding the pinned `qs-term`: it keeps its
+ *  name and stands before the group the section became. */
 const SECTION_GROUP = { id: 'grp-core', name: 'Core', sectionId: RUNNING_SECTION.id }
 const SHOWN = TABS[0].id
 const LONG = TABS[1].id
@@ -189,7 +188,8 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now() }, null, 2))
   // `qs-app` runs two copies, so it is a Multi Spawn pin (as the start's
   // migration would make it); its row ends in its x N control. It is in a
-  // section, so Running draws its two cards under that section's heading.
+  // section, as an earlier version saved it, so Running draws its two cards
+  // under the heading of the group the section becomes.
   const pins = [
     { id: 'qs-app', label: 'App Dev', identityColorKey: 'slate-blue', allowMultiSpawn: true, sectionId: RUNNING_SECTION.id },
     { id: 'qs-docs', label: 'Docs site', identityColorKey: 'rose' },
@@ -363,8 +363,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     await ptyWrite(WORKING, 'g')
     await expect(card(WORKING).getByTestId('working-badge')).toHaveCount(1, { timeout: 15_000 })
     // The owner's own pair (the shot of the report on 2.1.3-beta.33): an
-    // unlit card in a section beside a LIT card in a group outside any
-    // section. The Docs card is drawn under the group Services, so it is lit
+    // unlit card beside a LIT card of another group. The Docs card is drawn under the group Services, so it is lit
     // for a moment (before its needs-you is sent: opening a tab clears that
     // mark) and every card's edges are read with it lit.
     await card(ASKING).click()
@@ -394,17 +393,14 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(cardWidth).toBe('256px')
     expect(cardFits[SHOWN], JSON.stringify(cardFits)).toBe('full')
     // The cards' one left edge (the owner's report on 2.1.3-beta.33): the
-    // two cards in the section (the shown one among them, lit), the one in
-    // the group Services outside any section (lit, as read above) and the
-    // one in the Ungrouped tail start at one edge, are one width and start
-    // their content at one place.
-    const inSection = (id: string) => card(id).locator('xpath=ancestor::*[@data-testid="running-section-body"]')
-    await expect(inSection(SHOWN)).toHaveCount(1)
-    await expect(inSection(LONG)).toHaveCount(1)
-    await expect(inSection(ASKING)).toHaveCount(0)
+    // two cards of the group the section became (the shown one among them,
+    // lit), the one in the group Services (lit, as read above) and the one in
+    // the Ungrouped tail start at one edge, are one width and start their
+    // content at one place.
+    await expect(page().getByTestId('running-list').getByTestId('group-header-name')).toHaveText([RUNNING_SECTION.name, SAVED_GROUP.name])
     await expect(page().getByTestId('ungrouped-sessions-header')).toHaveCount(1)
-    // The Docs card is under its own group's heading (Services, outside any
-    // section), and the Build card in the Ungrouped tail, under none.
+    // Each card is under its own group's heading, and the Build card in the
+    // Ungrouped tail, under none.
     const groupOf = (id: string) => card(id).evaluate((el) => {
       for (let n = el.parentElement; n && n.getAttribute('data-testid') !== 'running-list'; n = n.parentElement) {
         const name = n.querySelector('[data-testid="group-header-name"]')
@@ -412,18 +408,21 @@ test.describe('The sidebar, beside mockup v8', () => {
       }
       return null
     })
+    expect(await groupOf(SHOWN)).toBe(RUNNING_SECTION.name)
+    expect(await groupOf(LONG)).toBe(RUNNING_SECTION.name)
     expect(await groupOf(ASKING)).toBe(SAVED_GROUP.name)
     expect(await groupOf(WORKING)).toBeNull()
     const lined = await edges()
     await aside().screenshot({ path: path.join(OUT, 'sidebar-cards.png'), animations: 'disabled' })
-    // The measure's own mutant: the beta.33 drawing (the section's body
-    // stepped in, ml-2) puts the section's two cards right of the tail's, and
-    // the measure says so; then it is taken out again.
-    const body = page().getByTestId('running-section-body')
+    // The measure's own mutant: a step (the first group's block, ml-2) puts its
+    // two cards right of the tail's, and the measure says so; then it is taken
+    // out again.
+    const body = page().getByTestId('running-list').locator('.grp-block').filter({ has: page().locator(`[data-session-id="${SHOWN}"]`) })
+    await expect(body).toHaveCount(1)
     await body.evaluate((el) => el.classList.add('ml-2'))
     const stepped = await edges()
     await body.evaluate((el) => el.classList.remove('ml-2'))
-    // Under the pointer: an unlit card in the section, then the lit one.
+    // Under the pointer: an unlit card of the first group, then the lit one.
     await card(LONG).hover()
     await page().waitForTimeout(400)
     const hoverUnlit = await edges()
@@ -445,7 +444,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     const step = edgeOf(stepped, SHOWN).left - edgeOf(stepped, ASKING).left
     record('edges', { lined, litInGroup, stepped: { step, edges: stepped }, hoverUnlit, hoverLit, ring })
     expect(oneEdge(lined), JSON.stringify(lined)).toBe(true)
-    // The owner's pair: the group's card lit, an unlit card of the section beside it.
+    // The owner's pair: one group's card lit, an unlit card of another beside it.
     expect(oneEdge(litInGroup), JSON.stringify(litInGroup)).toBe(true)
     expect(litInGroup, JSON.stringify(litInGroup)).toEqual(lined)
     expect(oneEdge(stepped), JSON.stringify(stepped)).toBe(false)
@@ -792,29 +791,27 @@ test.describe('The sidebar, beside mockup v8', () => {
       search: await side().getAttribute('data-search'),
     })
     // The rows' one left edge (the owner's report on 2.1.3-beta.33): the four
-    // places a row can be (loose in a section, in a group in a section, in a
-    // group outside any section, loose at the top) start at one edge, are one
-    // width and start their content at one place.
+    // places a row can be (in the group that was a section, in the group that
+    // was in it, in a group that had no section, loose at the top) start at one
+    // edge, are one width and start their content at one place.
     const savedRow = (id: string) => page().getByTestId('saved-list').locator(`[data-config-id="${id}"]`)
-    const inSection = (id: string) => savedRow(id).locator('xpath=ancestor::*[@data-testid="saved-section-body"]')
-    await expect(inSection('qs-app')).toHaveCount(1)
-    await expect(inSection('qs-term')).toHaveCount(1)
-    // The Terminal row is in the group Core, which is itself in the section.
-    await expect(savedRow('qs-term').locator('xpath=ancestor::div[contains(@class,"mb-1")][1]').getByTestId('group-header-name')).toHaveText(SECTION_GROUP.name)
-    await expect(inSection('sv-1')).toHaveCount(0)
-    await expect(inSection('qs-docs')).toHaveCount(0)
+    const blockOf = (id: string) => page().getByTestId('saved-list').locator('.grp-block').filter({ has: page().locator(`[data-config-id="${id}"]`) })
+    await expect(page().getByTestId('saved-list').getByTestId('group-header-name')).toHaveText([SECTION_GROUP.name, RUNNING_SECTION.name, SAVED_GROUP.name])
+    await expect(blockOf('qs-term').getByTestId('group-header-name')).toHaveText(SECTION_GROUP.name)
+    await expect(blockOf('qs-app').getByTestId('group-header-name')).toHaveText(RUNNING_SECTION.name)
+    await expect(blockOf('sv-1').getByTestId('group-header-name')).toHaveText(SAVED_GROUP.name)
+    await expect(blockOf('qs-docs')).toHaveCount(0)
     await expect(page().getByTestId('ungrouped-configs-header')).toHaveCount(1)
     const lined = await savedEdges()
     await side().screenshot({ path: path.join(OUT, 'sidebar-saved.png'), animations: 'disabled' })
-    // The measure's own mutant: the section's body stepped in again (ml-2, as
-    // Saved had it) puts the section's two rows right of the others, and the
-    // measure says so; then it is taken out again.
-    const body = page().getByTestId('saved-section-body')
+    // The measure's own mutant: a step (one group's block, ml-2) puts its row
+    // right of the others, and the measure says so; then it is taken out again.
+    const body = blockOf('qs-app')
     await expect(body).toHaveCount(1)
     await body.evaluate((el) => el.classList.add('ml-2'))
     const stepped = await savedEdges()
     await body.evaluate((el) => el.classList.remove('ml-2'))
-    // Under the pointer: a row in the section, then a row of the group outside any.
+    // Under the pointer: a row of one group, then a row of another.
     await savedRow('qs-app').hover()
     await page().waitForTimeout(400)
     const hoverIn = await savedEdges()
@@ -828,7 +825,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(oneEdge(lined, SAVED_ROWS), JSON.stringify(lined)).toBe(true)
     expect(oneEdge(stepped, SAVED_ROWS), JSON.stringify(stepped)).toBe(false)
     expect(step, JSON.stringify(stepped)).toBeGreaterThan(0)
-    expect(edgeOf(stepped, 'qs-term').left - edgeOf(stepped, 'qs-docs').left, JSON.stringify(stepped)).toBe(step)
+    expect(edgeOf(stepped, 'qs-term'), JSON.stringify(stepped)).toEqual(edgeOf(lined, 'qs-term'))
     expect(edgeOf(stepped, 'sv-1'), JSON.stringify(stepped)).toEqual(edgeOf(lined, 'sv-1'))
     expect(hoverIn, JSON.stringify(hoverIn)).toEqual(lined)
     expect(hoverOut, JSON.stringify(hoverOut)).toEqual(lined)

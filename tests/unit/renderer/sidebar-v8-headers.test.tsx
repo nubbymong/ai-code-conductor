@@ -30,9 +30,7 @@ vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (importOriginal) =>
 }))
 
 const { default: GroupHeader } = await import('../../../src/renderer/components/sidebar/GroupHeader')
-const { default: SectionHeader } = await import('../../../src/renderer/components/sidebar/SectionHeader')
 const { default: SessionGroupHeader } = await import('../../../src/renderer/components/sidebar/SessionGroupHeader')
-const { default: SessionSectionHeader } = await import('../../../src/renderer/components/sidebar/SessionSectionHeader')
 const { default: UngroupedConfigsHeader } = await import('../../../src/renderer/components/sidebar/UngroupedConfigsHeader')
 const { default: UngroupedSessionsHeader } = await import('../../../src/renderer/components/sidebar/UngroupedSessionsHeader')
 const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
@@ -50,7 +48,6 @@ function ruleOf(selector: string): Record<string, string> {
 }
 
 const noop = () => {}
-const section = { id: 'sec', name: 'my Work', collapsed: false } as any
 const group = { id: 'g', name: 'api Tools', collapsed: false } as any
 const rename = { isRenaming: false, renameValue: '', renameRef: { current: null }, onRenameChange: noop, onRenameFinish: noop, onRenameCancel: noop, onToggleCollapse: noop, onStartRename: noop, onLaunchAll: noop, onDelete: noop }
 const pin = (id: string, over: Record<string, unknown> = {}) => ({ id, label: id, workingDirectory: `/x/${id}`, color: '', sessionType: 'local', provider: 'claude', pinned: true, ...over })
@@ -61,10 +58,8 @@ describe('one group header in both views (mockup v8)', () => {
   afterEach(() => { act(() => root.unmount()); container.remove() })
 
   const cases = (): [string, React.ReactElement, string][] => [
-    ['saved section', React.createElement(SectionHeader as any, { section, ...rename }), 'my Work'],
-    ['saved group', React.createElement(GroupHeader as any, { group, ...rename, onContextMenu: noop }), 'api Tools'],
+    ['saved group', React.createElement(GroupHeader as any, { group, ...rename }), 'api Tools'],
     ['saved ungrouped', React.createElement(UngroupedConfigsHeader as any, { onToggleCollapse: noop }), 'Ungrouped'],
-    ['running section', React.createElement(SessionSectionHeader as any, { section, onToggleCollapse: noop, onCloseAll: noop }), 'my Work'],
     ['running group', React.createElement(SessionGroupHeader as any, { name: 'api Tools', onToggleCollapse: noop, onCloseAll: noop }), 'api Tools'],
     ['running ungrouped', React.createElement(UngroupedSessionsHeader as any, { onToggleCollapse: noop, onCloseAll: noop }), 'Ungrouped'],
     ['quick start', React.createElement(QuickStartPanel as any, { configs: [pin('a')], running: new Map(), onLaunch: noop, onContextMenu: noop, onStartAll: noop }), 'Quick Start'],
@@ -100,13 +95,9 @@ describe('one group header in both views (mockup v8)', () => {
 
   it('each header has the actions v8 draws: Saved Start all and Delete, Running Close, both Ungrouped none', () => {
     const titles = () => [...container.querySelectorAll('.grp-act')].map((b) => b.getAttribute('title'))
-    act(() => root.render(React.createElement(GroupHeader as any, { group, ...rename, onContextMenu: noop })))
-    expect(titles()).toEqual(['Start all', 'Delete'])
-    act(() => root.render(React.createElement(SectionHeader as any, { section, ...rename })))
+    act(() => root.render(React.createElement(GroupHeader as any, { group, ...rename })))
     expect(titles()).toEqual(['Start all', 'Delete'])
     act(() => root.render(React.createElement(SessionGroupHeader as any, { name: 'x', onToggleCollapse: noop, onCloseAll: noop })))
-    expect(titles()).toEqual(['Close'])
-    act(() => root.render(React.createElement(SessionSectionHeader as any, { section, onToggleCollapse: noop, onCloseAll: noop })))
     expect(titles()).toEqual(['Close'])
     act(() => root.render(React.createElement(UngroupedConfigsHeader as any, { onToggleCollapse: noop })))
     expect(titles()).toEqual([])
@@ -123,7 +114,7 @@ describe('one group header in both views (mockup v8)', () => {
 
   it('an action does its job and says what it is to a reader', () => {
     const launch = vi.fn(); const del = vi.fn(); const close = vi.fn()
-    act(() => root.render(React.createElement(GroupHeader as any, { group, ...rename, onLaunchAll: launch, onDelete: del, onContextMenu: noop })))
+    act(() => root.render(React.createElement(GroupHeader as any, { group, ...rename, onLaunchAll: launch, onDelete: del })))
     act(() => (container.querySelector('[data-testid="group-header-start-all"]') as HTMLButtonElement).click())
     act(() => (container.querySelector('[data-testid="group-header-delete"]') as HTMLButtonElement).click())
     expect(launch).toHaveBeenCalledTimes(1)

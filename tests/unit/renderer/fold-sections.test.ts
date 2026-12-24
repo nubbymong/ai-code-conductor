@@ -69,7 +69,7 @@ describe('no card and no tab moves: a section with two groups and two loose conf
 
   it('Running, and the tabs with it, draw the cards in the order they did', () => {
     const out = foldSections(configs, groups, sections)
-    const drawn = sidebarSessionOrder(sessions, { configs: out.configs, groups: out.groups, sections: [] }).map((s) => s.id)
+    const drawn = sidebarSessionOrder(sessions, { configs: out.configs, groups: out.groups }).map((s) => s.id)
     expect(drawn).toEqual(TABS_BEFORE)
   })
 })

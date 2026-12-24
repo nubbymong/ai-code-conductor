@@ -1379,7 +1379,7 @@ button.grp-tw:hover { color: var(--text-primary); }
   .side[data-density="compact"] .cd-bar { gap: 0; }
 }
 
-/* ---------- a closed heading's flags (SessionGroupHeader, SessionSectionHeader) ---------- */
+/* ---------- a closed heading's flags (SessionGroupHeader) ---------- */
 /* Closed, a heading says how many of its cards need you, in amber, and how
    many carry an alert, in the worst one's colour: red, or lime for a
    Watchdog retry (mockup v7 .grp-flags, .flag). */

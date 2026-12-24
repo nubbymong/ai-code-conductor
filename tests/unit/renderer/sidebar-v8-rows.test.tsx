@@ -138,14 +138,14 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
   const items = () => [...document.querySelectorAll('[role^="menuitem"][data-testid^="ctx-"]')].map((b) => b.getAttribute('data-testid'))
 
   it('a ready Saved row: Start, then Pin, Edit, Duplicate, Delete; Select is Quick Start\'s and the control row\'s', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a')] } as any)
     render()
     more('a')
     expect(items()).toEqual(['ctx-start', 'ctx-pin', 'ctx-edit', 'ctx-duplicate', 'ctx-delete'])
   })
 
   it('a running one-at-a-time row: Open and Start another; Start another raises the Multi Spawn prompt, it does not start', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'a')], activeSessionId: 's1' })
     render()
     more('a')
@@ -157,7 +157,7 @@ describe('the row\'s menu starts with what a click does (mockup v8)', () => {
   })
 
   it('on a Quick Start row, Select turns Select on and ticks the row', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { pinned: true }), cfg('b', { pinned: true })] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a', { pinned: true }), cfg('b', { pinned: true })] } as any)
     render()
     act(() => { (container.querySelector('[data-testid="panel-tab-running"]') as HTMLButtonElement).click() })
     act(() => { (container.querySelector('[data-config-id="b"] [data-testid="quick-start-more"]') as HTMLElement).click() })

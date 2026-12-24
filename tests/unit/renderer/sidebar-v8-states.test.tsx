@@ -10,8 +10,7 @@
 // plain cursor while Select is on, the starting line fills once and is no
 // loop, the tip says card, and an Escape that closes a menu does not also
 // leave Select.
-// The VM review of the installed 2.1.3-beta.33 candidate: Running nests a
-// section's headings as Saved does (its finding 6), and Saved and Running
+// The VM review of the installed 2.1.3-beta.33 candidate: Saved and Running
 // change by a fade (its finding 8). The owner's report on the released
 // 2.1.3-beta.33: every card in Running and every row in Saved keeps the
 // list's one left edge, and a card's states never move its box.
@@ -124,7 +123,7 @@ describe('an entry that cannot start cannot be ticked (review finding 1; v8 act(
   })
 
   it('Select says how many will start: an entry that went off while ticked is not counted, and is not launched', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { shellOnly: true }), cfg('b')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a', { shellOnly: true }), cfg('b')] } as any)
     const render = () => act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     render()
     act(() => { (m.container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
@@ -154,7 +153,7 @@ describe('the row menu follows v8 state by state (review findings 2 and 3)', () 
 
   it('Start is drawn and does nothing for an entry whose provider is off (aria-disabled, with its reason); no dead start control', () => {
     settings.claudeEnabled = false
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('b')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('b')] } as any)
     render(); tab('saved')
     moreOf('[data-config-id="b"] [data-testid="config-row-more"]')
     const start = document.querySelector('[data-testid="ctx-start"]') as HTMLElement
@@ -166,7 +165,7 @@ describe('the row menu follows v8 state by state (review findings 2 and 3)', () 
   })
 
   it('Select is a Quick Start row\'s, while it does not run; Duplicate and Delete are not drawn there', () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { pinned: true }), cfg('b', { pinned: true })] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a', { pinned: true }), cfg('b', { pinned: true })] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'b')], activeSessionId: 's1' })
     render(); tab('running')
     moreOf('[data-config-id="a"] [data-testid="quick-start-more"]')
@@ -179,7 +178,7 @@ describe('the row menu follows v8 state by state (review findings 2 and 3)', () 
   })
 
   it('Start another on a Multi Spawn entry starts ONE more, whatever count its row starts', async () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 3 })] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a', { allowMultiSpawn: true, multiSpawnCount: 3 })] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'a')], activeSessionId: 's1' })
     render(); tab('saved')
     moreOf('[data-config-id="a"] [data-testid="config-row-more"]')
@@ -198,7 +197,7 @@ describe('a start that failed, and a session on its way, are said on the row (re
   // A start follows the session to Running (Sidebar.launchFromConfig): look at Saved again.
   const saved = () => act(() => { (m.container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
   const render = () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a')] } as any)
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     saved()
   }
@@ -220,7 +219,7 @@ describe('a start that failed, and a session on its way, are said on the row (re
 
   it('failed is not drawn for an entry that is off: its reason is the one said', () => {
     settings.claudeEnabled = false
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'a', { neverStarted: true })], activeSessionId: 's1' })
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     saved()
@@ -290,7 +289,7 @@ describe('the remote e2e helpers\' contract with the row (review finding 8)', ()
   const helper = (name: string) => { const at = spec.indexOf(`async function ${name}(`); return spec.slice(at, spec.indexOf('\n}\n', at)) }
   const rowOf = (label: string) => [...m.container.querySelectorAll('[data-testid="config-row"]')].find((r) => r.textContent!.includes(label)) as HTMLElement
   const draw = () => {
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('a', { label: 'alpha one' })] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('a', { label: 'alpha one' })] } as any)
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     act(() => { (m.container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
   }
@@ -325,7 +324,7 @@ describe('the headers\' menus, and Ungrouped plain (review finding 6)', () => {
     settings.sessionsPanelDefaultTab = 'running'
     useTabLinkStore.setState({ links: {} })
     useConfigStore.setState({
-      groups: [{ id: 'g1', name: 'Backend' }], sections: [],
+      groups: [{ id: 'g1', name: 'Backend' }],
       configs: [cfg('c1', { groupId: 'g1' }), cfg('c2'), cfg('c3', { groupId: 'g1' })],
     } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: 's1' })
@@ -372,7 +371,7 @@ describe('the search list is built only while it is wanted (review finding 11)',
   let m: ReturnType<typeof mount>
   beforeEach(() => {
     m = mount(); orderCalls.mockClear(); settings.sessionsPanelDefaultTab = 'running'
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1'), cfg('c2')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('c1'), cfg('c2')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2')], activeSessionId: 's1' })
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   })
@@ -448,7 +447,7 @@ describe('Escape closes a menu and does not also leave Select (the recheck, find
   beforeEach(() => {
     m = mount(); settings.sessionsPanelDefaultTab = 'running'
     useTabLinkStore.setState({ links: {} })
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1', { pinned: true }), cfg('c2')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('c1', { pinned: true }), cfg('c2')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'c2')], activeSessionId: 's1' })
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
   })
@@ -491,62 +490,6 @@ describe('Escape closes a menu and does not also leave Select (the recheck, find
   })
 })
 
-// 2.1.3-beta.33's VM review of the candidate, finding 6: in Running, a
-// section, its group and its "Ungrouped" heading sat at one indent in one
-// style, so the list read as four equals and a mid-list Ungrouped looked
-// like a top-level bucket. Saved nests a section's groups and loose rows one
-// step (ml-2); Running now nests a section's headings the same way, and the
-// true Ungrouped tail stays at the top level. Its cards keep the list's edge
-// (the owner's report on 2.1.3-beta.33, the next block).
-describe('Running nests a section\'s headings one step, as Saved does (VM review, finding 6)', () => {
-  let m: ReturnType<typeof mount>
-  beforeEach(() => {
-    m = mount()
-    useConfigStore.setState({
-      sections: [{ id: 'sec', name: 'Platform' }],
-      groups: [{ id: 'g1', name: 'Core', sectionId: 'sec' }],
-      configs: [cfg('c1', { groupId: 'g1' }), cfg('c2', { sectionId: 'sec' }), cfg('c3')],
-    } as any)
-    useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: 's1' })
-    act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
-  })
-  afterEach(() => { m.done() })
-  const tab = (name: 'saved' | 'running') => act(() => { (m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLButtonElement).click() })
-  /** How many nesting steps (ml-2) lie between a heading and its list. */
-  const steps = (testId: string, at = 0): number => {
-    const list = m.container.querySelector('.slist') as HTMLElement
-    const head = (m.container.querySelectorAll(`[data-testid="${testId}"]`)[at] as HTMLElement).closest('.grp-head') as HTMLElement
-    let n = 0
-    for (let e = head.parentElement; e && e !== list; e = e.parentElement) if (e.classList.contains('ml-2')) n++
-    return n
-  }
-
-  it('the section heading at the top level; its group and its Ungrouped one step in; the last Ungrouped at the top level', () => {
-    tab('running')
-    expect(m.container.querySelectorAll('[data-testid="ungrouped-sessions-header"]')).toHaveLength(2)
-    expect(steps('section-header-name')).toBe(0)
-    expect(steps('group-header-name')).toBe(1)
-    expect(steps('ungrouped-sessions-header', 0)).toBe(1)
-    expect(steps('ungrouped-sessions-header', 1)).toBe(0)
-    // A loose card of the section is under it too, in its body; the body
-    // itself is not stepped in, so the card keeps the list's edge.
-    const loose = m.container.querySelector('[data-session-id="s2"]') as HTMLElement
-    expect(loose.closest('[data-testid="running-section-body"]')).not.toBeNull()
-    expect(m.container.querySelector('[data-testid="running-section-body"]')!.classList.contains('ml-2')).toBe(false)
-  })
-
-  it('Saved draws the same nesting', () => {
-    tab('saved')
-    expect(steps('section-header-name')).toBe(0)
-    expect(steps('group-header-name')).toBe(1)
-    // Its section's rows are under it, in its body; the body itself is not
-    // stepped in, so a row keeps the list's edge (the owner's report, below).
-    const body = m.container.querySelector('[data-testid="saved-section-body"]') as HTMLElement
-    expect(body.querySelector('[data-config-id="c2"]')).not.toBeNull()
-    expect(body.classList.contains('ml-2')).toBe(false)
-  })
-})
-
 /** A Tailwind class that moves a box sideways: a margin or a padding on the
  *  left, the right, both, or all sides (ml-2, mx-1, -ms-2, p-1, px-2, ps-3...);
  *  mb-1, pt-2, space-y-0.5 move nothing sideways. */
@@ -565,27 +508,25 @@ const insetsOf = (el: HTMLElement, listTestId: string): string[] => {
 }
 
 // The owner's report on the released 2.1.3-beta.33, with a shot: "the
-// alignment of the left panels is now off". In Running, the cards of a
-// section sat one step (ml-2, 8px) right of every other card: finding 6 above
-// nested the section's whole body, its cards with its headings, while a
-// group outside a section, and the Ungrouped tail, keep theirs on the list's
-// edge. A section and a group wear the same heading, so the cards' left
-// edges stepped in and out down the list; the shot's lit card, in a group,
-// sat 8px left of the unlit one above it, in a section. Now only the
-// section's headings nest; every card keeps the list's one left edge, and a
+// alignment of the left panels is now off". In Running, some cards sat one
+// step (ml-2, 8px) right of every other card, so the cards' left edges stepped
+// in and out down the list. Every card keeps the list's one left edge, and a
 // card's states change its colour, its line and its surface, never its box.
+// The layout is the one of the report as 2.1.3-beta.44 draws it: its two
+// sections are groups there (utils/foldSections), and no heading is stepped in
+// either.
 describe('every card in Running keeps the list\'s one left edge (owner report on 2.1.3-beta.33)', () => {
   let m: ReturnType<typeof mount>
-  /** A section of loose cards only (the shot's first heading), a section
-   *  with a group and an Ungrouped heading, two groups outside any section
-   *  (the lit card in the first, a remote card in the second), and the
-   *  Ungrouped tail. */
+  /** Five groups (the lit card in the fourth, a remote card in the fifth) and
+   *  the Ungrouped tail. The first and third were sections. */
   const seedOwnerLayout = () => {
     useConfigStore.setState({
-      sections: [{ id: 'sec-a', name: 'Conductor Dev' }, { id: 'sec-b', name: 'Platform' }],
-      groups: [{ id: 'g-core', name: 'Core', sectionId: 'sec-b' }, { id: 'g-web', name: 'Website' }, { id: 'g-dsl', name: 'Rune DSL' }],
+      groups: [
+        { id: 'section-sec-a', name: 'Conductor Dev' }, { id: 'g-core', name: 'Core' }, { id: 'section-sec-b', name: 'Platform' },
+        { id: 'g-web', name: 'Website' }, { id: 'g-dsl', name: 'Rune DSL' },
+      ],
       configs: [
-        cfg('c1', { sectionId: 'sec-a' }), cfg('c2', { groupId: 'g-core' }), cfg('c3', { sectionId: 'sec-b' }),
+        cfg('c1', { groupId: 'section-sec-a' }), cfg('c2', { groupId: 'g-core' }), cfg('c3', { groupId: 'section-sec-b' }),
         cfg('c4', { groupId: 'g-web' }), cfg('c5', { groupId: 'g-dsl', sessionType: 'ssh' }), cfg('c6'),
       ],
     } as any)
@@ -605,17 +546,15 @@ describe('every card in Running keeps the list\'s one left edge (owner report on
   const cards = () => [...m.container.querySelectorAll('[data-testid="running-list"] .session-card')] as HTMLElement[]
   const insetOf = () => Object.fromEntries(cards().map((c) => [c.getAttribute('data-session-id'), insets(c)]))
 
-  it('the owner\'s layout: a section of cards, a section with a group and an Ungrouped heading, two groups (one lit, one remote) and the tail; no card is stepped in, the lit one included', () => {
+  it('the owner\'s layout: five groups (one lit, one remote) and the tail; no card and no heading is stepped in, the lit card included', () => {
     render()
     expect(cards().map((c) => c.getAttribute('data-session-id'))).toEqual(['s1', 's2', 's3', 's4', 's5', 's6'])
     expect(m.container.querySelector('[data-session-id="s4"]')!.getAttribute('aria-current')).toBe('true')
     expect(m.container.querySelector('[data-session-id="s5"] [data-testid="card-state-pill"]')!.getAttribute('data-conn')).toBe('ssh')
     expect(insetOf()).toEqual({ s1: [], s2: [], s3: [], s4: [], s5: [], s6: [] })
-    // The section's headings still nest one step (finding 6): its group's and
-    // its Ungrouped's, not the section's own, nor a group's outside it.
     const nested = (head: Element) => { let n = 0; for (let e = head.parentElement; e && e.getAttribute('data-testid') !== 'running-list'; e = e.parentElement) if (e.classList.contains('ml-2')) n++; return n }
     const heads = [...m.container.querySelectorAll('[data-testid="running-list"] .grp-head')].map((h) => [h.querySelector('.grp-name')!.textContent, nested(h)])
-    expect(heads).toEqual([['Conductor Dev', 0], ['Platform', 0], ['Core', 1], ['Ungrouped', 1], ['Website', 0], ['Rune DSL', 0], ['Ungrouped', 0]])
+    expect(heads).toEqual([['Conductor Dev', 0], ['Core', 0], ['Platform', 0], ['Website', 0], ['Rune DSL', 0], ['Ungrouped', 0]])
   })
 
   it('the lit card wears the same classes as an unlit one: its state is in its attributes, which the stylesheet colours and never moves', () => {
@@ -645,23 +584,21 @@ describe('every card in Running keeps the list\'s one left edge (owner report on
 })
 
 // The same report, Saved's half (the owner's rule: a bug that was already
-// there is fixed). Saved had a step of its own: a section's loose row sat at
-// 16px (ml-2), a group outside any section's rows at 20px (ml-3), a row of a
-// group inside a section at 28px, a loose row at 8px (the list's own padding),
-// so the rows' left edges stepped in and out down the list as Running's cards
-// did. Now only the headings nest (a section's groups, one step); every row,
-// under any heading, keeps the list's one left edge.
+// there is fixed). Saved had steps of its own, so the rows' left edges stepped
+// in and out down the list as Running's cards did. Every row, under any
+// heading, keeps the list's one left edge.
 describe('every row in Saved keeps the list\'s one left edge (owner report on 2.1.3-beta.33)', () => {
   let m: ReturnType<typeof mount>
-  /** A section of one loose row, a section with a group (one row) and a loose
-   *  row, two groups outside any section, and the loose rows under their
-   *  Ungrouped heading. */
+  /** Five groups of one row each and the loose row under its Ungrouped
+   *  heading. The first and third groups were sections. */
   const seedLayout = () => {
     useConfigStore.setState({
-      sections: [{ id: 'sec-a', name: 'Conductor Dev' }, { id: 'sec-b', name: 'Platform' }],
-      groups: [{ id: 'g-core', name: 'Core', sectionId: 'sec-b' }, { id: 'g-web', name: 'Website' }, { id: 'g-dsl', name: 'Rune DSL' }],
+      groups: [
+        { id: 'section-sec-a', name: 'Conductor Dev' }, { id: 'g-core', name: 'Core' }, { id: 'section-sec-b', name: 'Platform' },
+        { id: 'g-web', name: 'Website' }, { id: 'g-dsl', name: 'Rune DSL' },
+      ],
       configs: [
-        cfg('c1', { sectionId: 'sec-a' }), cfg('c2', { groupId: 'g-core' }), cfg('c3', { sectionId: 'sec-b' }),
+        cfg('c1', { groupId: 'section-sec-a' }), cfg('c2', { groupId: 'g-core' }), cfg('c3', { groupId: 'section-sec-b' }),
         cfg('c4', { groupId: 'g-web' }), cfg('c5', { groupId: 'g-dsl', sessionType: 'ssh', sshConfig: { host: 'remote-host.example', username: 'dev', port: 22 } }), cfg('c6'),
       ],
     } as any)
@@ -675,15 +612,13 @@ describe('every row in Saved keeps the list\'s one left edge (owner report on 2.
   const insetOf = () => Object.fromEntries(rows().map((r) => [r.getAttribute('data-config-id'), insetsOf(r, 'saved-list')]))
   const NONE = { c1: [], c2: [], c3: [], c4: [], c5: [], c6: [] }
 
-  it('a loose row of a section, a row of its group, a group outside any section and the Ungrouped tail: no row is stepped in, in any of the four places', () => {
+  it('a row of any group and the Ungrouped tail: no row and no heading is stepped in', () => {
     render()
     expect(rows().map((r) => r.getAttribute('data-config-id'))).toEqual(['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
     expect(insetOf()).toEqual(NONE)
-    // The headings still nest as before: a section's group one step, the
-    // section, a group outside it and the Ungrouped heading at the top.
     const nested = (head: Element) => { let n = 0; for (let e = head.parentElement; e && e.getAttribute('data-testid') !== 'saved-list'; e = e.parentElement) if (e.classList.contains('ml-2')) n++; return n }
     const heads = [...m.container.querySelectorAll('[data-testid="saved-list"] .grp-head')].map((h) => [h.querySelector('.grp-name')!.textContent, nested(h)])
-    expect(heads).toEqual([['Conductor Dev', 0], ['Platform', 0], ['Core', 1], ['Website', 0], ['Rune DSL', 0], ['Ungrouped', 0]])
+    expect(heads).toEqual([['Conductor Dev', 0], ['Core', 0], ['Platform', 0], ['Website', 0], ['Rune DSL', 0], ['Ungrouped', 0]])
   })
 
   it('every row wears the same classes, wherever it is: a row\'s place is in no class of its own', () => {
@@ -699,13 +634,13 @@ describe('every row in Saved keeps the list\'s one left edge (owner report on 2.
     expect(insetOf()).toEqual(NONE)
   })
 
-  it('the check finds a step (its own mutant): the section\'s body, or a group\'s rows, stepped in again', () => {
+  it('the check finds a step (its own mutant): a group\'s block, or one row, stepped in again', () => {
     render()
-    const bodies = [...m.container.querySelectorAll('[data-testid="saved-section-body"]')]
-    expect(bodies).toHaveLength(2)
-    for (const b of bodies) b.classList.add('ml-2')
-    expect(insetOf()).toMatchObject({ c1: ['ml-2'], c2: ['ml-2'], c3: ['ml-2'], c4: [], c6: [] })
-    for (const b of bodies) b.classList.remove('ml-2')
+    const blocks = [...m.container.querySelectorAll('[data-testid="saved-list"] .grp-block')]
+    expect(blocks).toHaveLength(5)
+    for (const b of blocks) b.classList.add('ml-2')
+    expect(insetOf()).toMatchObject({ c1: ['ml-2'], c2: ['ml-2'], c5: ['ml-2'], c6: [] })
+    for (const b of blocks) b.classList.remove('ml-2')
     rows().find((r) => r.getAttribute('data-config-id') === 'c4')!.parentElement!.classList.add('ml-3')
     expect(insetOf()).toMatchObject({ c4: ['ml-3'], c5: [] })
   })
@@ -836,7 +771,7 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     m = mount()
     reduced = false
     ;(window as any).matchMedia = (q: string) => ({ matches: q.includes('reduce') ? reduced : false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
-    useConfigStore.setState({ groups: [], sections: [], configs: [cfg('c1')] } as any)
+    useConfigStore.setState({ groups: [], configs: [cfg('c1')] } as any)
     useSessionStore.setState({ sessions: [sess('s1', 'c1')], activeSessionId: 's1' })
     act(() => m.root.render(React.createElement(Sidebar, { currentView: 'sessions', onViewChange: () => {} } as any)))
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
@@ -917,32 +852,32 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     expect(document.querySelector('[data-testid="new-menu"]')).not.toBeNull()
   })
 
-  it('New, Section from Running puts the cursor in the section name once Saved has come up', () => {
+  it('New, Group from Running puts the cursor in the group name once Saved has come up', () => {
     tab('running')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('running')).not.toBeNull()
     act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
-    act(() => { (document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    act(() => { (document.querySelector('[data-testid="new-menu-group"]') as HTMLButtonElement).click() })
     advance(DENSITY_SWAP_MS + 40)
-    const input = m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement
+    const input = m.container.querySelector('input[placeholder="Group name"]') as HTMLInputElement
     expect(input).not.toBeNull()
     expect(document.activeElement).toBe(input)
   })
 
-  // The recheck of that round: the cursor goes to the section name when New,
-  // Section ASKS for it, not whenever the input is drawn. It stays open, with
+  // The recheck of that round: the cursor goes to the group name when New,
+  // Group ASKS for it, not whenever the input is drawn. It stays open, with
   // its text, while Running shows, and is drawn again with Saved.
-  const sectionInput = () => m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement | null
+  const groupInput = () => m.container.querySelector('input[placeholder="Group name"]') as HTMLInputElement | null
   const typeInto = (input: HTMLInputElement, value: string) => act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   // As a person does: the menu item has the focus when it is pressed, and the
   // menu is gone, with it, after.
-  const pressSection = () => {
+  const pressGroup = () => {
     const newButton = m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
     act(() => { newButton.focus(); newButton.click() })
-    const item = document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement
+    const item = document.querySelector('[data-testid="new-menu-group"]') as HTMLButtonElement
     act(() => { item.focus(); item.click() })
   }
   const arrow = (from: 'saved' | 'running', key: 'ArrowLeft' | 'ArrowRight') => act(() => {
@@ -950,32 +885,32 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
   })
   const tabButton = (name: 'saved' | 'running') => m.container.querySelector(`[data-testid="panel-tab-${name}"]`) as HTMLElement
 
-  it('New, Section pressed again, with a name typed, puts the cursor back in the section name that is open', () => {
-    pressSection()
-    const input = sectionInput()!
+  it('New, Group pressed again, with a name typed, puts the cursor back in the group name that is open', () => {
+    pressGroup()
+    const input = groupInput()!
     expect(document.activeElement).toBe(input)
     typeInto(input, 'Work')
-    pressSection()
+    pressGroup()
     // The same input, its text kept, and the cursor in it (the menu that held
     // the focus is gone).
-    expect(sectionInput()).toBe(input)
+    expect(groupInput()).toBe(input)
     expect(input.value).toBe('Work')
     expect(document.activeElement).toBe(input)
   })
 
-  it('back to Saved by ArrowLeft leaves the cursor on the tab, with a section name still open', () => {
-    pressSection()
-    typeInto(sectionInput()!, 'Work')
+  it('back to Saved by ArrowLeft leaves the cursor on the tab, with a group name still open', () => {
+    pressGroup()
+    typeInto(groupInput()!, 'Work')
     arrow('saved', 'ArrowRight')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('running')).not.toBeNull()
-    expect(sectionInput()).toBeNull()
+    expect(groupInput()).toBeNull()
     arrow('running', 'ArrowLeft')
     expect(document.activeElement).toBe(tabButton('saved'))
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('saved')).not.toBeNull()
     // Drawn again, with its text, and the cursor still on the tab.
-    expect(sectionInput()!.value).toBe('Work')
+    expect(groupInput()!.value).toBe('Work')
     expect(document.activeElement).toBe(tabButton('saved'))
   })
 
@@ -983,7 +918,7 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     tab('running')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('running')).not.toBeNull()
-    pressSection()
+    pressGroup()
     // Saved is on its way (its fade out has begun); Running is pressed back.
     tab('running')
     advance(DENSITY_SWAP_MS + 40)
@@ -994,24 +929,24 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     expect(panel('saved')).not.toBeNull()
     // The empty input the dropped request had opened went with it: it was
     // never focused, so its blur would never have closed it.
-    expect(sectionInput()).toBeNull()
+    expect(groupInput()).toBeNull()
     expect(document.activeElement).toBe(tabButton('saved'))
   })
 
-  it('a request that Saved never came up for does not close a section name that has text', () => {
-    pressSection()
-    typeInto(sectionInput()!, 'Work')
+  it('a request that Saved never came up for does not close a group name that has text', () => {
+    pressGroup()
+    typeInto(groupInput()!, 'Work')
     tab('running')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('running')).not.toBeNull()
-    pressSection()
+    pressGroup()
     tab('running')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('saved')).toBeNull()
     arrow('running', 'ArrowLeft')
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('saved')).not.toBeNull()
-    expect(sectionInput()!.value).toBe('Work')
+    expect(groupInput()!.value).toBe('Work')
     expect(document.activeElement).toBe(tabButton('saved'))
   })
 })

@@ -147,9 +147,9 @@ describe('how an assistant this version does not have is drawn', () => {
   it("its config's menu renames it in place; no editor opens for it", () => {
     const onEdit = vi.fn()
     const items = configMenu({
-      running: false, renameOnly: true, pinned: false, groups: [], sections: [], startWhy: 'Not available', startHover: SENTENCE, naming: null,
+      running: false, renameOnly: true, pinned: false, groups: [], startWhy: 'Not available', startHover: SENTENCE, naming: null,
       onStart: noop, onOpen: noop, onStartAnother: noop, onSelect: noop, onPin: noop, onEdit, onRename: noop, onNameRename: noop, onDuplicate: noop, onDelete: noop,
-      onMoveToGroup: noop, onNameGroup: noop, onCreateGroup: noop, onMoveToSection: noop, onNameSection: noop, onCreateSection: noop, onStopNaming: noop,
+      onMoveToGroup: noop, onNameGroup: noop, onCreateGroup: noop, onStopNaming: noop,
     } as never) as Array<{ id?: string }>
     const ids = items.map((i) => i.id)
     expect(ids).toContain('rename')

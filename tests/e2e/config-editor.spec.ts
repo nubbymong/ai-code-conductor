@@ -26,7 +26,7 @@
  *   Secrets group is saved (the row says Saved when it is opened again), the
  *   config file holds the flag and never the value, and the launched shell
  *   got the value as a real argument.
- * - Organise: shut until pressed, then a Group and a Section to pick.
+ * - Organise: shut until pressed, then a Group to pick.
  * - a config made by picking the machine (no host is typed): the saved
  *   target is the machine's.
  *
@@ -285,7 +285,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await closeEditor()
   })
 
-  test('Organise is a real group: shut until pressed, then a Group and a Section to pick', async () => {
+  test('Organise is a real group: shut until pressed, then a Group to pick', async () => {
     await openNewConfigEditor(page(), 30_000)
     await pickEditorHarness(page(), 'claude')
     await openEditorMore(page())
@@ -294,7 +294,6 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await expect(hasUx('organise-group')).toBeHidden()
     await openEditorGroup(page(), 'organise')
     await expect(hasUx('organise-group')).toBeVisible()
-    await expect(hasUx('organise-section')).toBeVisible()
     await closeEditor()
   })
 

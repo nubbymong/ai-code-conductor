@@ -2,8 +2,8 @@
 // drag to reorder inside a group, in the sidebar.
 //
 // The owner (2026-12-07): "I want to beable to drag to reorder items within a
-// group." Rows are dragged inside their own list only (a group, a section's
-// loose list, the loose list); a drop on another list does nothing and is not
+// group." Rows are dragged inside their own list only (a group, or the loose
+// list); a drop on another list does nothing and is not
 // even offered. The real session and config stores are used, so each case
 // reads the order the store ends with and the order the sidebar then draws.
 import React from 'react'
@@ -67,7 +67,6 @@ describe('Sidebar drag to reorder: the Running tab', () => {
     // Two groups, interleaved in the array as launches in any order leave them.
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
@@ -151,17 +150,17 @@ describe('Sidebar drag to reorder: the Running tab', () => {
   })
 
   it('the group is the config\'s group: a session follows its config\'s group, not its own launch order', () => {
-    // A section's loose list is its own scope too.
+    // A group added above the others is a list of its own too.
     useConfigStore.setState({
-      sections: [{ id: 'sec', name: 'Sec' }],
-      configs: [...useConfigStore.getState().configs, cfg('cs1', { sectionId: 'sec' }), cfg('cs2', { sectionId: 'sec' })],
+      groups: [{ id: 'third', name: 'Third' }, ...useConfigStore.getState().groups],
+      configs: [...useConfigStore.getState().configs, cfg('cs1', { groupId: 'third' }), cfg('cs2', { groupId: 'third' })],
     })
     useSessionStore.setState({ sessions: [sess('t1', 'cs1'), ...useSessionStore.getState().sessions, sess('t2', 'cs2')] })
     render()
     expect(drawn()).toEqual(['t1', 't2', 's1', 's2', 's3', 'w1', 'l1'])
     expect(dragAndDrop('t2', 't1', TOP).defaultPrevented).toBe(true)
     expect(drawn()).toEqual(['t2', 't1', 's1', 's2', 's3', 'w1', 'l1'])
-    // The section's loose list and the unsectioned loose list are not one list.
+    // That group's list and the loose list are not one list.
     expect(dragAndDrop('t1', 'l1', TOP).defaultPrevented).toBe(false)
   })
 })
@@ -174,7 +173,6 @@ describe('Sidebar drag to reorder: the Saved tab', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [
         cfg('c1', { groupId: 'home', label: 'alpha one' }), cfg('cw', { groupId: 'work' }), cfg('c2', { groupId: 'home', label: 'beta' }),
         cfg('l1'), cfg('c3', { groupId: 'home', label: 'alpha three' }), cfg('l2'),
@@ -228,10 +226,10 @@ describe('Sidebar drag to reorder: the Saved tab', () => {
     expect(stored()).toEqual(['c1', 'cw', 'c2', 'l2', 'c3', 'l1'])
   })
 
-  it('a section\'s loose list is a list of its own', () => {
+  it('a third group, above the others, is a list of its own', () => {
     useConfigStore.setState({
-      sections: [{ id: 'sec', name: 'Sec' }],
-      configs: [...useConfigStore.getState().configs, cfg('s1', { sectionId: 'sec' }), cfg('s2', { sectionId: 'sec' })],
+      groups: [{ id: 'third', name: 'Third' }, ...useConfigStore.getState().groups],
+      configs: [...useConfigStore.getState().configs, cfg('s1', { groupId: 'third' }), cfg('s2', { groupId: 'third' })],
     })
     render()
     expect(drawn()).toEqual(['s1', 's2', 'c1', 'c2', 'c3', 'cw', 'l1', 'l2'])
@@ -300,7 +298,6 @@ describe('Sidebar Alt+Up and Alt+Down: the Running tab', () => {
     restoreFocusRule = loseFocusOnMove()
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
@@ -503,7 +500,6 @@ describe('Sidebar Alt+Up and Alt+Down: the Saved tab', () => {
     useSessionStore.setState({ sessions: [], activeSessionId: null })
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('c2', { groupId: 'home' }), cfg('l1'), cfg('c3', { groupId: 'home' }), cfg('l2')],
     })
   })
@@ -575,7 +571,6 @@ describe('Sidebar drop line (L9.5)', () => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' }), cfg('cw', { groupId: 'work' }), cfg('cl')],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('w1', 'cw'), sess('s2', 'c2'), sess('l1', 'cl'), sess('s3', 'c3')], activeSessionId: null })
@@ -693,7 +688,6 @@ describe('the card a key rings or moves is brought into sight', () => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     useConfigStore.setState({
       groups: [{ id: 'home', name: 'Home' }],
-      sections: [],
       configs: [cfg('c1', { groupId: 'home' }), cfg('c2', { groupId: 'home' }), cfg('c3', { groupId: 'home' })],
     })
     useSessionStore.setState({ sessions: [sess('s1', 'c1'), sess('s2', 'c2'), sess('s3', 'c3')], activeSessionId: null })

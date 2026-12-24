@@ -27,7 +27,7 @@ describe('#280 -- TerminalConfig persists githubIntegration on the template', ()
   beforeEach(() => {
     saveNowMock.mockClear()
     saveDebouncedMock.mockClear()
-    useConfigStore.getState().hydrate([], [], [])
+    useConfigStore.getState().hydrate([], [])
   })
 
   it('updateConfig writes githubIntegration to the config and triggers a save', () => {

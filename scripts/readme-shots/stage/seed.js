@@ -227,7 +227,6 @@ function seedConfig() {
   })
   writeJson(`${CONFIG}/configs.json`, configs)
   writeJson(`${CONFIG}/config-groups.json`, C.GROUPS)
-  writeJson(`${CONFIG}/config-sections.json`, C.SECTIONS)
 
   const sessions = C.SESSIONS.map((s) => {
     const c = cfg(s.configKey)

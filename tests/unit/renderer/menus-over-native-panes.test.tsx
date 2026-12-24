@@ -20,7 +20,7 @@ import { act } from 'react'
 
 const { usePaneOcclusionStore, nativePaneCover } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
-const { configMenu, dockRowMenu, groupMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
+const { configMenu, dockRowMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
 const { default: MultiSpawnPopover } = await import('../../../src/renderer/components/sidebar/MultiSpawnPopover')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { default: ArgsPopover } = await import('../../../src/renderer/components/command-bar/ArgsPopover')
@@ -75,13 +75,10 @@ const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
   ['the sidebar config menu, on the one menu part', () => (
     <ItemMenu
       label="Config"
-      items={configMenu({ running: false, groups: [], sections: [], ...Object.fromEntries(['onStart', 'onOpen', 'onStartAnother', 'onSelect', 'onPin', 'onEdit', 'onDuplicate', 'onDelete', 'onMoveToGroup', 'onNameGroup', 'onCreateGroup', 'onMoveToSection', 'onNameSection', 'onCreateSection', 'onStopNaming'].map((k) => [k, noop])) } as any)}
+      items={configMenu({ running: false, groups: [], ...Object.fromEntries(['onStart', 'onOpen', 'onStartAnother', 'onSelect', 'onPin', 'onEdit', 'onDuplicate', 'onDelete', 'onMoveToGroup', 'onNameGroup', 'onCreateGroup', 'onStopNaming'].map((k) => [k, noop])) } as any)}
       at={{ x: 0, y: 0, from: document.body }}
       onClose={noop}
     />
-  )],
-  ['the sidebar group menu, on the one menu part', () => (
-    <ItemMenu label="Group" items={groupMenu({ sections: [], naming: false, onMoveToSection: noop, onNameSection: noop, onCreateSection: noop, onStopNaming: noop })} at={{ x: 0, y: 0, from: document.body }} onClose={noop} />
   )],
   ['the dock row menu, on the one menu part', () => <DockMenu />],
   ['the needs-Multi-Spawn popover', () => (
