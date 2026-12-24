@@ -135,6 +135,8 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     noticeCb = null
     askConductor._resetAskNoticesForTest()
     askConductor._resetAskLaunchForTest()
+    handOff.mockReset()
+    handOff.mockResolvedValue({ delivered: true })
     ;(globalThis as any).window.electronAPI = {
       pty: { kill: vi.fn(), write: vi.fn() },
       help: { workspace: () => Promise.resolve('C:/res/help') },
@@ -213,15 +215,14 @@ describe('the Ask Conductor dock row (P4.3)', () => {
     useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' } as never] })
     renderDock()
     await act(async () => { await askConductor.launchAskConductor('how do I hide tips?') })
-    const write = (globalThis as any).window.electronAPI.pty.write as ReturnType<typeof vi.fn>
-    write.mockClear()
+    handOff.mockClear()
     act(() => { noticeCb!({ sessionId: 'ask', kind: 'not-delivered', reason: 'prompt-on-screen' }) })
-    expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was not sent: the assistant was showing a question of its own (such as folder trust, an approval, or a warning it shows when it starts), so nothing was typed. Answer it in the Ask tab first.')
+    expect(q('sidebar-ask-notice-line')!.textContent).toBe('Your question was not sent: the prompt was not ready, so nothing was typed. In the Ask tab, answer any question on the screen and send or clear any text at the prompt first.')
     // 2.1.3-beta.31 (#544 L16.4): this Ask tab runs on Claude Code, whose prompt gate gives this reason too.
     expect(q('sidebar-ask-notice-line')!.textContent).not.toMatch(/codex/i)
     expect(q('sidebar-ask-notice-question')!.textContent).toBe('"how do I hide tips?"')
     await act(async () => { (q('sidebar-ask-notice-send') as HTMLButtonElement).click() })
-    expect(write).toHaveBeenCalledWith('ask', 'how do I hide tips?\r')
+    expect(handOff).toHaveBeenCalledWith({ sessionId: 'ask', question: 'how do I hide tips?' })
     expect(q('sidebar-ask-notice')).toBeNull()
   })
 

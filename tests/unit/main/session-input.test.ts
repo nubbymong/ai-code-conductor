@@ -38,6 +38,9 @@
 //    never as the raw question and Enter; the characters Codex's prompt drops
 //    are removed first and the dock told; the log names a question by its
 //    length only.
+//  - handOffAskQuestion on Claude Code (2.1.3-beta.43): a live Ask tab takes
+//    one as a prompt button's Send does: the text, then Enter as its own
+//    write, only while its prompt is up with nothing typed there.
 //  - pasteEnvelope (a channel message, beta.9 section A2): each session's envelopes go
 //    out whole and in order, each through the 256-byte, 12 ms chunked writer
 //    with no duplicate guard; with one in flight and 16 waiting the next drops
@@ -256,6 +259,8 @@ const fakeWin = {
 const HOME = path.resolve(os.tmpdir(), 'ccc-session-input-home')
 const codexLaunch = () => ({ lease: { release: vi.fn() }, executable: '/proven/codex', env: { CODEX_HOME: HOME }, sessionsDir: path.join(HOME, 'sessions'), home: HOME }) as unknown as SpawnOpts['codexLaunch']
 const EMOJI = String.fromCodePoint(0x1f680)
+const { markAskLaunch, _resetAskLaunchesForTest } = await import('../../../src/main/ask-conductor/ask-sessions')
+const { setClaudeMarkerSender, resolveClaudeMarkerAnswer } = await import('../../../src/main/canvas/claude-marker-typing')
 const MARKER = 'Approved v2 on the canvas'
 const CANVAS = 'c1c2c3c4c5c6c7c8c9c0d1d2'
 
@@ -547,6 +552,61 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     expect(await askQuestion(fakeWin, SID, 'hello')).toEqual({ delivered: false, reason: 'session-gone' })
     expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'session-gone' }])
     expect(term.writes).toEqual([])
+  })
+})
+
+describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s question as a prompt button\'s Send does', () => {
+  // 2.1.3-beta.43: the window used to write the question and its Enter in one
+  // write, which Claude Code takes as text once the two are 64 characters or
+  // more, so a longer question stayed typed and unsent.
+  /** What the tab's view answers when main reads its prompt. */
+  let reading: { ok: boolean; reason?: string; images?: number; draft?: true } = { ok: true, images: 0 }
+  beforeEach(() => {
+    reading = { ok: true, images: 0 }
+    setClaudeMarkerSender((ask) => {
+      if (ask.mode === 'read') resolveClaudeMarkerAnswer({ requestId: ask.requestId, ...reading })
+      return true
+    })
+  })
+  afterEach(() => _resetAskLaunchesForTest())
+
+  /** A live Claude Code tab, marked as Ask Conductor's as pty:spawn marks its launch. */
+  async function claudeAskSession(): Promise<PtyRecord> {
+    const term = await claudeSession()
+    markAskLaunch(SID, null)
+    return term
+  }
+
+  it('a question of 200 characters goes as its text, then its Enter as a write of its own', async () => {
+    const term = await claudeAskSession()
+    const question = 'how do I add an account? '.repeat(8)
+    expect(question).toHaveLength(200)
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, question)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(term.writes).toEqual([question])
+    await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
+    expect(term.writes).toEqual([question, '\r'])
+    expect(await answer).toEqual({ delivered: true })
+    expect(h.submits).toEqual([])
+    expect(h.notices).toEqual([])
+    expect(h.infos.join('\n')).not.toContain('add an account')
+  })
+
+  it.each([
+    ['a question on the screen', { ok: false, reason: 'not at the prompt' }],
+    ['text at the prompt that was not sent', { ok: true, images: 0, draft: true as const }],
+  ])('%s: nothing is typed, and the answer says the prompt was not free', async (_what, answer) => {
+    const term = await claudeAskSession()
+    reading = answer
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(term.writes).toEqual([])
+  })
+
+  it('a tab with no run: the session gone', async () => {
+    await claudeAskSession()
+    killPty(SID)
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'session-gone' })
   })
 })
 

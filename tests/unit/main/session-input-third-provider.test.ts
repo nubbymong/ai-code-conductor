@@ -201,6 +201,17 @@ describe('a provider with a rule for a door gets its own, at each of the four do
     expect(h.queued).toEqual([])
   })
 
+  // 2.1.3-beta.43: a live question for a provider with no ask member goes through its prompt member.
+  it('the Ask door with no ask member: its prompt member, sent, whole', async () => {
+    delete h.third!.ask
+    const id = fresh()
+    const run = startRun(id)
+    expect(await input.handOffAskQuestion(win, id, 'how do I add an account?')).toEqual({ delivered: true })
+    expect(calls.map((c) => c.door)).toEqual(['prompt'])
+    expect(run.writes).toEqual(['<third>how do I add an account?</third>'])
+    expect(notices).toEqual([])
+  })
+
   it('the Ask door: its ask member, with the door\'s wait, and its "removed" count told to the dock', async () => {
     const id = fresh()
     startRun(id)
