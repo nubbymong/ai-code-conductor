@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useSessionStore, type Session } from '../stores/sessionStore'
+import type { Session } from '../stores/sessionStore'
+import { useSessionBesidesFigures, useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -38,7 +39,7 @@ export function liveLocalAsk(sessions: readonly Session[]): Session | undefined 
  * is read and nothing is sent.
  */
 export function AskAppStatePublisher() {
-  const ask = useSessionStore((s) => liveLocalAsk(s.sessions))
+  const ask = useSessionBesidesFigures(liveLocalAsk)
   return ask ? <Publisher ask={ask} /> : null
 }
 
@@ -49,7 +50,7 @@ function Publisher({ ask }: { ask: Session }) {
   // a second run of them beside it (latestHelperCards.ts).
   const cards = useLatestHelperCards((s) => s.cards) ?? NO_CARDS
   const list = useSwitchList(ask)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const machines = useHostAccountsStore((s) => s.machines)
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)

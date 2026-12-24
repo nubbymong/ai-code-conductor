@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTipsStore, countUnseenTips } from '../../stores/tipsStore'
 import { TIP_PROVIDER_NAMES } from '../../tips-library'
@@ -56,7 +56,7 @@ interface Props {
 }
 
 export default function AskConductorDock({ collapsed, onOpened, isActive, onShowTip }: Props) {
-  const askSession = useSessionStore((s) => findAskSession(s.sessions))
+  const askSession = useSessionBesidesFigures(findAskSession)
   // Ask runs on the assistant that is on: with neither on it cannot open, and
   // the row says so instead of doing nothing. Read live from the settings, so
   // the launcher's own "off" error is not shown twice, nor left behind once a

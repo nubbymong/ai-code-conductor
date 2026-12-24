@@ -1,5 +1,5 @@
 import React, { useRef } from 'react'
-import { Session } from '../../stores/sessionStore'
+import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
 import { cardConnOf, cardStateOf, cardWorking } from './cardState'
 import { containerNameOf } from './transportBadge'
@@ -114,13 +114,15 @@ function meterClass(pct: number): string {
  */
 export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine, dim }: SessionRowProps) {
   const theme = useResolvedTheme()
+  // The card's one figure, read from its own record: the sidebar's list is not told of a status tick (lib/sessionsOn.ts).
+  const contextPercent = useSessionStore((s) => (s.sessions?.find((x) => x.id === session.id) ?? session).contextPercent)
   const identity = identityOf(session, theme)
   // The share used, the one the status strip shows: the tokens over Claude
   // Code's auto-compact level where the session has one below its window,
   // else over the window (statusContextReading). The card's
   // percentage, its meter and the meter's colour all read it, so the card
   // reads 64% where the strip reads "258k / 400k (1.0m)" and 64%.
-  const pct = session.contextPercent ?? 0
+  const pct = contextPercent ?? 0
   // The share as shown, a whole percent. The share itself is unrounded (the
   // tokens over the level or the window), so the meter's
   // colour reads the shown figure: 69.6 shows as 70% in the 70% colour, as
@@ -338,7 +340,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
             <span className="cd-track" data-testid="context-meter-row">
               <span className={`meter-fill ${meterClass(shownPct)}`} style={{ width: meterWidth(pct) }} data-testid="context-meter-fill" />
             </span>
-            <span className="cd-pct meta" data-testid="card-percent">{session.contextPercent != null ? `${shownPct}%` : ''}</span>
+            <span className="cd-pct meta" data-testid="card-percent">{contextPercent != null ? `${shownPct}%` : ''}</span>
           </span>
         )}
 

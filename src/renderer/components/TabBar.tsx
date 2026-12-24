@@ -1,6 +1,7 @@
 import React from 'react'
 import { requestCloseSession } from '../stores/sshCloseStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
@@ -380,7 +381,9 @@ interface TabBarProps {
 }
 
 export default function TabBar({ activeView, openPageTabs, pinnedPages, onActivateSession, onActivatePage, onClosePage, onPinPage }: TabBarProps) {
-  const { sessions, activeSessionId } = useSessionStore()
+  // The strip shows no figure of the moment, so a status tick does not draw it (lib/sessionsOn.ts).
+  const sessions = useSessionsBesidesFigures()
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
   // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
   // bottom is this strip's left to right, live as sessions move or regroup.
   const configs = useConfigStore((s) => s.configs)

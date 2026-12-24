@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { useSessionStore, Session } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../stores/configStore'
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { listenForReach } from '../stores/reachStore'
@@ -136,7 +137,12 @@ function dragStaysInside(e: React.DragEvent): boolean {
 export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip, tourActive }: Props) {
   const launchConfig = useLaunchConfig()
   const sideType = useRegionTypography('sidebar')
-  const { sessions: allSessions, activeSessionId, setActiveSession, updateSession } = useSessionStore()
+  // The list without the figures of the moment (lib/sessionsOn.ts): each card reads its own record, so a status tick draws
+  // the one card and not this whole panel.
+  const allSessions = useSessionsBesidesFigures()
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
+  const setActiveSession = useSessionStore((s) => s.setActiveSession)
+  const updateSession = useSessionStore((s) => s.updateSession)
   // Ask Conductor is docked at the BOTTOM of the sidebar, apart from your
   // project sessions — that separation is the whole point of the design. It is
   // split out here, once, rather than at each of the four bucketing expressions

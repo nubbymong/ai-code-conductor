@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCommandStore, CustomCommand, CommandSection } from '../stores/commandStore'
 import { bandMembers, type CommandBand } from '../lib/command-bands'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
 import { useConfigStore } from '../stores/configStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
@@ -338,7 +339,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   // The session this bar belongs to. The PTY id may differ from the session id
   // (the partner pane is its own PTY), so resolve the session by its id first.
-  const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === webviewKey) ?? s.sessions.find((sess) => sess.id === sessionId))
+  const session = useSessionBesidesFigures((list) => list.find((sess) => sess.id === webviewKey) ?? list.find((sess) => sess.id === sessionId))
   const machines = useHostAccountsStore((s) => s.machines)
   /** A session on another machine's machine, by its own name (tabWhere.ts
    *  tabMachine): the Partner menu's row, a chip's hover, the dialog's row. */

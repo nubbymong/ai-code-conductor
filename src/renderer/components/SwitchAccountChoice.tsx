@@ -19,6 +19,7 @@
 import React, { useCallback, useEffect, useId, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useRestartSession } from '../hooks/useRestartSession'
 import {
@@ -169,7 +170,7 @@ const cardStyle = (accent: string): React.CSSProperties => ({
  * screen, and the end note when Claude Code ended there.
  */
 export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; shown: boolean }) {
-  const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId))
+  const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
   const request = useSwitchChoiceStore((s) => (s.request?.sessionId === sessionId ? s.request : null))
   const { restart } = useRestartSession(session, false)
   const claude = isClaudeCodeTab(session)

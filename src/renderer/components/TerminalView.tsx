@@ -33,6 +33,7 @@ import {
   type StaleGlyphRepainter,
 } from './terminal/staleGlyphRepaint'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSessionBesidesFigures } from '../lib/sessionsOn'
 import { useRestartSession, restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { useSandboxNotice } from '../hooks/useSandboxNotice'
 import { persistLastUsedAccount, persistSessionProviderAccount } from '../session-persistence'
@@ -430,7 +431,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     repainterRef.current?.strongIfStale(ACTIVATION_MAX_STALE_MS)
   }, [isActive])
   const updateSession = useSessionStore((s) => s.updateSession)
-  const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === sessionId))
+  // Without the figures: a status tick does not draw this tab's view (the bar under it reads its own record).
+  const session = useSessionBesidesFigures((list) => list.find((sess) => sess.id === sessionId))
   // item 5 (resume cascade): the overlay's "no host" Retry re-spawns the whole
   // session (a dead PTY can't be recovered by re-writing the claude command).
   // #86: the partner shell of an SSH session connects to the host too, and has

@@ -1,5 +1,6 @@
 import React from 'react'
 import { useSessionStore } from '../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../lib/sessionsOn'
 import { DialogButton } from './ui/Dialog'
 import { HANDOVER_WORDS, handoverNotice, useHandoverNoticeStore, type HandoverNoticeModel, type HandoverRow } from '../lib/update-handover'
 
@@ -62,7 +63,7 @@ function parts(n: HandoverNoticeModel): React.ReactNode[] {
 
 export default function UpdateHandoverNotice() {
   const report = useHandoverNoticeStore((s) => s.report)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   if (!report) return null
   const n = handoverNotice(report.outcomes, sessions, report.afterCrash === true)
   if (!n) return null

@@ -27,6 +27,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../../stores/sessionStore'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useSessionsBesidesFigures } from '../../lib/sessionsOn'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useProviderAccountsStore } from '../../stores/providerAccountsStore'
@@ -139,7 +140,7 @@ export function useSwitchList(session: Session | null | undefined, did?: string,
   const aliases = useSettingsStore((s) => s.settings.accountAliases)
   const colourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  const sessions = useSessionStore((s) => s.sessions)
+  const sessions = useSessionsBesidesFigures()
   const machines = useHostAccountsStore((s) => s.machines)
   const byProvider = useHostAccountsStore((s) => s.byProvider)
   const entries = useDetachedRemotesStore((s) => s.entries)

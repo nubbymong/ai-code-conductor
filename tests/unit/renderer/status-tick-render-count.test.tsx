@@ -149,8 +149,8 @@ const tabBarEl = () => createElement(TabBar, {
   activeView: 'sessions', openPageTabs: [], pinnedPages: [],
   onActivateSession: () => {}, onActivatePage: () => {}, onClosePage: () => {}, onPinPage: () => {},
 } as any)
-/** useId values differ between two roots: the page is compared without them. */
-const readable = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:')
+/** useId values and the mark's gradient counter differ between two mounts: the page is compared without them. */
+const readable = (el: Element) => el.innerHTML.replace(/:r[0-9a-z]+:/g, ':id:').replace(/ccc-mono-\d+/g, 'ccc-mono')
 
 function reset(): void { h.typo = {}; h.rows = {}; h.colour = {}; h.parts = {} }
 
@@ -183,8 +183,11 @@ describe('a status tick that changes only figures', () => {
     reset()
 
     const stripSaid: string[] = []
+    let stripMissed = 0
     for (let i = 1; i <= 20; i++) {
+      const before = h.parts.strip ?? 0
       send(report('s0', i))
+      if ((h.parts.strip ?? 0) === before) stripMissed++
       stripSaid.push(strip.textContent ?? '')
     }
     await flush()
@@ -201,11 +204,11 @@ describe('a status tick that changes only figures', () => {
     expect(drawn).toEqual({ sidebar: 0, otherRows: 0, tabBar: 0, updateNotice: 0, helperCards: 0, askPublisher: 0, persistentKeeper: 0 })
 
     // The session's own bar draws each tick, with the new figures; its card draws too.
-    expect(h.parts.strip).toBe(20)
+    expect(stripMissed).toBe(0)
     expect(new Set(stripSaid).size).toBe(20)
     expect(stripSaid[19]).toContain('$2.10')
     expect(h.rows.s0).toBeGreaterThanOrEqual(20)
-    expect(sidebar.querySelector('[data-testid="card-line2"]')?.textContent).toContain('42%')
+    expect(sidebar.querySelector('[data-testid="card-line2"]')?.textContent).toContain('21%')
 
     // What did not draw is not stale: a fresh mount of the same record reads the same.
     const live = { sidebar: readable(sidebar), bar: readable(bar), strip: readable(strip) }

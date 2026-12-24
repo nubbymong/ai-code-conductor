@@ -8,7 +8,7 @@
  * identity (the equal sshConfig of a status line); a changed length or order read as equal.
  */
 import { describe, it, expect } from 'vitest'
-import { sessionsEqualOn, MACHINE_PART_SESSION_FIELDS, ENDED_TAB_SESSION_FIELDS } from '../../../src/renderer/lib/sessionsOn'
+import { sessionsEqualOn, MACHINE_PART_SESSION_FIELDS, ENDED_TAB_SESSION_FIELDS, FIGURE_SESSION_FIELDS, sameBesidesFigures, sameListBesidesFigures } from '../../../src/renderer/lib/sessionsOn'
 
 const base = (id: string, extra: Record<string, unknown> = {}): any => ({
   id, label: `label-${id}`, sessionType: 'ssh', configId: 'cfg-1', kind: undefined,
@@ -46,5 +46,44 @@ describe.each([
     expect(equal(a, [base('t0')])).toBe(false)
     expect(equal(a, [...a, base('t2')])).toBe(false)
     expect(equal(a, [base('t1'), base('t0')])).toBe(false)
+  })
+})
+
+describe('two records alike besides their figures (2.1.3-beta.43: what every part but the bar and the card reads)', () => {
+  const figures: Record<string, unknown> = {
+    contextPercent: 77, contextWindowSize: 400_000, inputTokens: 5, autoCompactLevel: 9, autoCompactBounds: { low: 1 },
+    outputTokens: 5, costUsd: 9, totalDurationMs: 9, linesAdded: 9, linesRemoved: 9,
+    rateLimitCurrent: 9, rateLimitCurrentResets: 'x', rateLimitWeekly: 9, rateLimitWeeklyResets: 'x', rateLimitExtra: { pct: 1 }, rateLimitExtraAt: 9,
+    usageBuckets: [{ key: 'weekly', percent: 9 }], usageReadAt: 9, usageTimeUnknown: true,
+  }
+
+  it('names the figures and no more: a field read by a tab, a card\'s look or a start is not one', () => {
+    expect([...FIGURE_SESSION_FIELDS].sort()).toEqual(Object.keys(figures).sort())
+  })
+
+  it.each(Object.entries(figures))('a change of %s alone, and on the whole list, is no change', (field, value) => {
+    expect(sameBesidesFigures(base('t0'), base('t0', { [field]: value })), field).toBe(true)
+    expect(sameListBesidesFigures([base('t0'), base('t1')], [base('t0'), base('t1', { [field]: value })])).toBe(true)
+  })
+
+  it.each(Object.entries({
+    label: 'renamed', customName: 'n', status: 'idle', modelName: 'Opus 5', reasoningEffort: 'high', effortLevel: 'max', fastMode: true,
+    accountEmail: 'a@example.com', profileId: 'p', sandboxState: 's', rights: { turn: 1 }, ptyExited: true, sshConfig: { host: 'other', port: 22, username: 'dev' },
+    aFieldAddedLater: 1,
+  }))('a change of %s is a change (a field not named a figure reaches every reader)', (field, value) => {
+    expect(sameBesidesFigures(base('t0'), base('t0', { [field]: value })), field).toBe(false)
+  })
+
+  it('compares by value: an object delivered fresh is the same, and a field set to undefined is the same as one left out', () => {
+    expect(sameBesidesFigures(base('t0'), base('t0', { sshConfig: { host: 'build-box', port: 22, username: 'dev' } }))).toBe(true)
+    expect(sameBesidesFigures(base('t0'), base('t0', { rights: undefined }))).toBe(true)
+    expect(sameBesidesFigures(base('t0', { rights: undefined }), base('t0'))).toBe(true)
+  })
+
+  it('a record there on one side only, and a list added to or re-ordered, is a change', () => {
+    expect(sameBesidesFigures(base('t0'), undefined)).toBe(false)
+    expect(sameBesidesFigures(undefined, undefined)).toBe(true)
+    expect(sameListBesidesFigures([base('t0')], [base('t0'), base('t1')])).toBe(false)
+    expect(sameListBesidesFigures([base('t0'), base('t1')], [base('t1'), base('t0')])).toBe(false)
   })
 })
