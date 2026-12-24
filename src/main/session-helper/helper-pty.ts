@@ -1349,7 +1349,7 @@ export class HelperPty implements IPty {
    * the next one), then all the held text, as it came (#848: the window keeps the newest 1,000 lines of it, and main's
    * copy keeps it all, so nothing is cut and the cursor is not moved). A take-over that has shown nothing yet tells the
    * copy of the gap first (replayGapNotice); an attach again does not, as the copy already holds what came before.
-   * Held text that is the start of live output (a frame that carries the replay's end and more) is part of the piece.
+   * Held text that is the start of live output (an output that carries the replay's end and more) is part of the piece.
    */
   private showHeld(): void {
     const held = this.held
@@ -1514,7 +1514,7 @@ export class HelperPty implements IPty {
       text += this.decode(cut > 0 ? bytes.subarray(cut) : bytes)
       const held = this.held
       if (held) {
-        // A frame that carries the replay's end and live output after it is
+        // An output that carries the replay's end and live output after it is
         // held whole.
         if (text) held.parts.push(text)
         if (this.offset >= held.end) {

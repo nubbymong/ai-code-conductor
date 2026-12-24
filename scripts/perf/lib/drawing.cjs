@@ -345,6 +345,8 @@ function nodeIdsOf(events, pid, max = 400) {
 const FIGURES = Object.freeze([
   ['draw', 'window and GPU process, % of a core'], ['renderer', 'window'], ['gpu', 'GPU process'], ['main', 'main'], ['app', 'the app'],
   ['layouts', 'layouts/s'], ['styles', 'style/s'], ['commits', 'frames made/s'], ['frames', 'frames drawn/s'],
+  ['arrivals', 'output messages/s, a tab'], ['gap1', 'of them within 1 ms of the one before'], ['gap4', 'within 4 ms of the one before'], ['gap17', 'within 17 ms of the one before'],
+  ['hostMb', 'console host, private MB a tab'], ['hostCpu', 'console hosts, % of a core'],
 ])
 
 /**

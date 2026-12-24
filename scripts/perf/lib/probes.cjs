@@ -30,7 +30,8 @@ function median(values) {
  * The preload bridge's streams between two readings of the page's counters (readPageProbes):
  * Services health pushes a minute, their mean size as JSON (KB) and KB a minute; status-line
  * updates a second, in all and per session that sent one; terminal data calls and KB a second per
- * session, the mean over the sessions counted at both ends. Null when either reading has no
+ * session, and of those calls a second the ones that came within 1, 4 and 17 ms of the one before,
+ * the mean over the sessions counted at both ends. Null when either reading has no
  * bridge, when the two are from different installs, or when no time passed.
  */
 function bridgeRates(a, b) {
@@ -60,6 +61,10 @@ function bridgeRates(a, b) {
     dataSessions: sessions.length,
     dataCallsPerSessionPerSec: meanOf(sessions.map((id) => perSession[id].callsPerSec)),
     dataKbPerSessionPerSec: meanOf(sessions.map((id) => perSession[id].kbPerSec)),
+    ...Object.fromEntries([1, 4, 17].map((ms) => [`dataUnder${ms}PerSessionPerSec`, meanOf(sessions.map((id) => {
+      const g = A.gaps && A.gaps[id], h = B.gaps && B.gaps[id]
+      return g && h ? per(grew(g[`under${ms}`], h[`under${ms}`]), seconds) : null
+    }))])),
     perSession,
   }
 }

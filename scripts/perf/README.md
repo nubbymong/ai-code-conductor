@@ -509,6 +509,10 @@ refused). It runs the probes' load at 1 and at 10 busy tabs and reads:
   each. A build without the part is said to have none, and that switch is not read; a switch that could not be put on is an
   error of its run, and the run goes on with the next.
 
+Each window also gives what reached it: the terminal output messages a second a tab and, of those, how many came within
+1, 4 and 17 ms of the one before (the parts of one piece of output come close together), and the console hosts of the
+tabs (`conhost.exe` or `OpenConsole.exe`): their private memory a tab and their processor.
+
 A switch counts only when it moves the window's and the GPU process's processor together by more than the two readings
 on either side of it differ, and by more than a point. The table at the top of the output puts the builds side by side
 at each count of tabs. Its processor figures compare only within one leg, like the probes'; its counts, the frames and
@@ -534,6 +538,27 @@ It is run from a dispatch, never by hand on a desktop:
 
     gh workflow run ci.yml --ref <branch> -f perf_measure=true -f perf_parts=drawing -f perf_builds=2.1.2,candidate -f windows_installer=true
     (add -f perf_quick=true to see that it runs: about 35 minutes for one build, and not to be quoted)
+
+## The parts of a piece (2.1.3-beta.43, DRAW43)
+
+`output-parts.cjs` answers one question: a program writes one piece of output in one write; in how many
+parts does a reader of its terminal get it, and how far apart? It runs the program (itself, `--write`: 30 pieces a second in
+the shapes of the stand-in CLI's busy chunks, each write's time kept) on a terminal held the two ways a tab's
+is, `node-pty` in the reading process (2.1.2's way) and the session helper (2.1.3's; its parts are the raw
+frames it sends on the terminal channel, one for each read it makes of its console), each on Windows' own
+console engine and on the bundled one. The app hands the frames that one read of the holder's link brought
+on as one output, so the table also counts outputs: the frames of one read as one. It holds, for each: parts
+a piece, the pieces that came in more than one part, parts a second, the time between the parts of a piece,
+the same four for outputs, the time from a write to its first part, and the time from a key to its echo while output flows and when it is quiet. It starts neither the app nor Electron, writes only
+inside `--work`, and prints no byte of the terminal as it came.
+
+```
+node scripts/perf/output-parts.cjs --work <new folder> --helper <aicc-helper.exe> [--seconds 20]
+```
+
+It is run by hand (it needs the built helper, and `--node-pty` to name a node-pty that has the bundled engine
+when the checkout's own has not). It compares ways of reading a terminal, not builds of the app: how many
+frames one read brings depends on how busy the reader is.
 
 ## Reading a closed page (2.1.3-beta.39, TK1)
 
