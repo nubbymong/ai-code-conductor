@@ -11,7 +11,7 @@ export default function UnavailableAssistantPane({ session }: { session: Session
     <div className="flex-1 flex items-center justify-center" data-testid="unavailable-assistant-pane">
       <div className="text-center max-w-md px-6">
         <h2 className="text-base font-semibold text-text mb-1 break-words">{session.customName?.trim() || session.label}</h2>
-        <p className="text-xs text-overlay0 mb-3">{UNAVAILABLE_ASSISTANT_TAG}</p>
+        <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>{UNAVAILABLE_ASSISTANT_TAG}</p>
         <p className="text-sm text-subtext0">{unavailableAssistantMessage(missing)}</p>
       </div>
     </div>
