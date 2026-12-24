@@ -156,6 +156,18 @@ describe('launchAskConductor', () => {
     expect(useSessionStore.getState().activeSessionId).toBe(first)
   })
 
+  it('writes no question into an Ask tab whose start was refused: it has no process, so it is started again with it', async () => {
+    const first = await launchAskConductor()
+    useSessionStore.getState().updateSession(first, { neverStarted: true })
+    ptyWrite.mockClear()
+
+    expect(await launchAskConductor('my question')).toBe(first)
+
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(useSessionStore.getState().sessions).toHaveLength(1)
+    expect(useSessionStore.getState().sessions[0].askPrompt).toBe('my question')
+  })
+
   it('revives a dead Ask session even with no question, and does not duplicate it', async () => {
     const first = await launchAskConductor()
     useSessionStore.getState().updateSession(first, { ptyExited: true })

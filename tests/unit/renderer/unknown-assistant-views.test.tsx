@@ -30,6 +30,9 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { configMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
+const { default: AskConductorDock } = await import('../../../src/renderer/components/sidebar/AskConductorDock')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 
 const SENTENCE = 'This version of the app does not have futureai. Update the app to use this session.'
 const session: any = {
@@ -40,6 +43,18 @@ const config: any = { id: 'c-f', label: 'Parts bin', workingDirectory: 'C:/work'
 const noop = () => {}
 
 afterEach(cleanup)
+
+describe('the Ask Conductor row beside a saved Ask tab of it', () => {
+  it('does not read it as running or as Claude: it shows the assistant Ask starts on next', () => {
+    useSettingsStore.getState().hydrate({ claudeEnabled: true, codexEnabled: true, askConductorProvider: 'codex' } as never)
+    useSessionStore.setState({ sessions: [{ ...session, kind: 'ask' }] as never, activeSessionId: null })
+    const { container } = render(<AskConductorDock onOpened={noop} isActive={false} />)
+    expect(container.querySelector('[data-testid="type-badge-codex"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="type-badge-claude"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Running"]')).toBeNull()
+    useSessionStore.setState({ sessions: [] })
+  })
+})
 
 describe('how an assistant this version does not have is drawn', () => {
   it("a config row: its own name, the sentence, the neutral mark, no Claude mark", () => {

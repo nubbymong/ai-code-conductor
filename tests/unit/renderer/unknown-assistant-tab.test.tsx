@@ -54,6 +54,8 @@ const { matchDetachedRemotes, pairDetachedEntry } = await import('../../../src/r
 const { launchableInGroup } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { keptRows } = await import('../../../src/renderer/utils/keptRows')
+const { launchAskConductor, _resetAskLaunchForTest } = await import('../../../src/renderer/lib/askConductor')
+const { liveLocalAsk } = await import('../../../src/renderer/components/AskAppStatePublisher')
 
 const FUTURE = 'futureai'
 const SENTENCE = 'This version of the app does not have futureai. Update the app to use this session.'
@@ -200,6 +202,24 @@ describe('the card a remote tab of it leaves, whichever way it is left', () => {
     await endRemoteAndClose(REMOTE)
     saysWhichAndNoOtherTakesIt()
     delete (window as any).electronAPI.machines
+  })
+})
+
+describe('Ask Conductor beside a saved Ask tab of it', () => {
+  it('a question starts a new Ask session; nothing is written to the old tab, which is saved as read', async () => {
+    const write = vi.fn()
+    ;(window as any).electronAPI.pty.write = write
+    ;(window as any).electronAPI.help = { workspace: async () => 'C:/help' }
+    const old = { ...localTab(), kind: 'ask' }
+    await restore(old)
+    _resetAskLaunchForTest()
+    const id = await launchAskConductor('How do I add an account?')
+    expect(id).not.toBe(LOCAL)
+    expect(sessionOf(id).provider).toBe('claude')
+    expect(write).not.toHaveBeenCalled()
+    expect(written(LOCAL)).toEqual(old)
+    // What Ask reads of the app is the new one's, never the old tab's.
+    expect(liveLocalAsk(useSessionStore.getState().sessions)?.id).toBe(id)
   })
 })
 
