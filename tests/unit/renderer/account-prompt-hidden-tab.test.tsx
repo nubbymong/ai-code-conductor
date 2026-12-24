@@ -115,7 +115,7 @@ vi.mock('../../../src/renderer/components/terminal/geometryResync', () => ({
   createGeometryResync: () => ({ fire() {}, dispose() {} }),
 }))
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: Object.assign((sel: any) => sel(H.sessionState), { getState: () => H.sessionState }),
+  useSessionStore: Object.assign((sel: any) => sel(H.sessionState), { getState: () => H.sessionState, subscribe: () => () => {} }),
 }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: () => {} }) }))
 // The reads of a tab's screen, counted: what the check reads, and when.
@@ -214,6 +214,7 @@ const {
 } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { HIDDEN_OUTPUT_FLUSH_MS } = await import('../../../src/renderer/components/terminal/hiddenOutputQueue')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { setupActiveListeners, teardownActiveListeners } = await import('../../../src/renderer/stores/activeStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
 const { snapshot } = await import('./accounts-snapshot-harness')
@@ -262,7 +263,10 @@ const render = (shown: boolean, host = true) => {
 const settle = async () => {
   for (let i = 0; i < 8; i++) await act(async () => { flushRaf(); await Promise.resolve(); await Promise.resolve() })
 }
-/** Mount the tab of a running Claude Code session. The view settles on real
+/** The listeners to the tab's output before its Switch Account host is mounted: the view's, and the activity store's. */
+let listenersBeforeHost = 0
+
+/** Mount the tab of a running Claude Code session, watched by the activity store as App sets it up. The view settles on real
  *  timers; the host mounts on fake ones (Date and performance too: the live
  *  window after a read runs on performance.now()), so its reads are the
  *  test's to time. Time 0 is the host's first read. */
@@ -274,6 +278,8 @@ const mount = async (shown: boolean) => {
   await settle()
   expect(sendData, 'the view listens for the PTY output').not.toBeNull()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+  setupActiveListeners()
+  listenersBeforeHost = dataListeners.size
   render(shown, true)
   H.log.length = 0
 }
@@ -301,6 +307,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   act(() => { root.unmount() })
+  teardownActiveListeners()
   vi.useRealTimers()
   container.remove()
 })
@@ -447,6 +454,20 @@ describe('a hidden tab that prints nothing is not read again', () => {
     H.sessionState.sessions = [{ ...claudeSession, ptyExited: true }]
     render(false)
     expect(EXIT_SHOWN(), 'the end note').not.toBeNull()
+  })
+
+  it('adds no listener of its own to the tab\'s output', async () => {
+    await mount(false)
+    expect(dataListeners.size).toBe(listenersBeforeHost)
+  })
+
+  it('reads a tab the activity store does not watch every time', async () => {
+    await mount(false)
+    teardownActiveListeners()
+    advance(5_000)
+    H.reads = 0
+    advance(60_000)
+    expect(H.reads).toBe(60_000 / ACCOUNT_PROMPT_POLL_HIDDEN_MS)
   })
 
   it('reads the tab in front every time, printing or not', async () => {
