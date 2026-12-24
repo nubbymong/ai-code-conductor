@@ -451,7 +451,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
 
       webSignIn: (key) => guard(async () => {
         // The account's store opens only once this computer's key store has answered.
-        if (!(await askKeyStore())) return { ok: true, note: KEY_STORE_CLOSED }
+        if ((await askKeyStore()) !== 'open') return { ok: true, note: KEY_STORE_CLOSED }
         if (key.source === 'registry') {
           await useCodexWebStore.getState().signIn(key.id)
           const error = useCodexWebStore.getState().errors[key.id]
@@ -501,7 +501,7 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       }),
 
       openArtifacts: (key) => guard(async () => {
-        if (!(await askKeyStore())) return { ok: true, note: KEY_STORE_CLOSED }
+        if ((await askKeyStore()) !== 'open') return { ok: true, note: KEY_STORE_CLOSED }
         const r = await window.electronAPI.accountWeb.openArtifacts(key.id)
         return r.ok ? OK : failed(r.error)
       }),

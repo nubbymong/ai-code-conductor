@@ -13,7 +13,7 @@ import { app, session, webContents, WebContentsView } from 'electron'
 import { join } from 'node:path'
 import { signInInFlight } from '../account-web/sign-in-flight'
 import { logError, logInfo } from '../debug-logger'
-import { keptPartition, keptSession, keyDoorOpen, openKeyDoor } from './door'
+import { keptPartition, keptSession, keyDoorOpen, openKeyStore } from './door'
 import { afterRestore, recordAt, rewriteStores, storesUnder, type RewriteDeps, type StoredValue, type StorePage } from './rewrite'
 
 /** How long after the sessions are back it starts. */
@@ -68,7 +68,7 @@ export function startBrowserStoreRewrite(): (restoring: boolean) => void {
     const deps: RewriteDeps = {
       stores: () => storesUnder(sessionData),
       record: recordAt(join(sessionData, 'browser-store.json')),
-      keyReady: openKeyDoor,
+      keyReady: async () => (await openKeyStore()) === 'open',
       sessionOf,
       open,
       busy,

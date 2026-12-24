@@ -14,7 +14,7 @@ import { TOAST_WORDS } from '../lib/tab-toast-words'
 import heroUrl from '../assets/aicc-browser-http.svg'
 import { WaitEdge } from './ui/Waiting'
 import { askKeyStore } from '../lib/key-store'
-import { KEY_STORE_CLOSED, SIGN_IN_KEPT } from '../../shared/browser-store'
+import { CLOSED_PAGE_WORDS, type KeyStoreState } from '../../shared/browser-store'
 
 const ExcalidrawModal = lazy(() => import('./ExcalidrawModal'))
 
@@ -274,8 +274,9 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // This computer's key store is asked before the pane shows a page (never for the start page, nor for a
   // session that is not on screen). The view effects below wait for its answer.
   const keyStore = useKeyStore(!!state?.isOpen && shown && (!!state.accountPane || !!currentUrl))
-  const storeOpenRef = useRef(keyStore.answer === true)
-  storeOpenRef.current = keyStore.answer === true
+  const storeOpenRef = useRef(keyStore.answer === 'open')
+  storeOpenRef.current = keyStore.answer === 'open'
+  const keyClosed = keyStore.answer === null || keyStore.answer === 'open' ? null : keyStore.answer
 
   // ── View lifecycle ────────────────────────────────────────────────────
   // ONE WebContentsView per pane mount, created lazily the first time there
@@ -479,7 +480,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   // Parked opens go ahead once the key store has answered.
   useEffect(() => {
-    if (keyStore.answer !== true) return
+    if (keyStore.answer !== 'open') return
     tryOpenRef.current?.()
     accountTryOpenRef.current?.()
   }, [keyStore.answer])
@@ -685,7 +686,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
           <span className="text-xs font-medium text-[var(--text-primary)] shrink-0" data-testid="account-pane-service">{serviceLabel}</span>
           <span className="flex items-center gap-1.5 min-w-0 flex-1">
             <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: authDot }} aria-hidden />
-            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? (keyStore.answer === false ? null : <WaitEdge word="checking" appearAfterMs={0} testId="account-pane-checking-wait" />)}</span>
+            <span className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} data-testid="account-pane-auth">{shownAuthWord ?? (keyClosed ? null : <WaitEdge word="checking" appearAfterMs={0} testId="account-pane-checking-wait" />)}</span>
             {page?.loading && <span className="text-[10px] shrink-0"><WaitEdge word="loading" testId="account-pane-loading-wait" /></span>}
           </span>
           <button onClick={() => { void window.electronAPI.accountWeb?.paneReload?.(sessionId) }} className={`${toolBtn} ${toolBtnIdle}`} title="Reload" aria-label="Reload" data-testid="account-pane-reload">{Icon.reload}</button>
@@ -710,7 +711,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             view's still image while a menu is over it (#501). */}
         <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="account-pane-viewport">
           {still?.mode === 'account' && <PaneStill src={still.image} />}
-          {keyStore.answer === false && <KeyStoreClosed onRetry={keyStore.retry} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} />}
         </div>
         {/* Same always-reachable escape hatch as the ordinary view. */}
         <button
@@ -909,7 +910,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         // the view's still image while a menu is over it (#501).
         <div ref={containerRef} className="flex-1 min-h-0 bg-[var(--surface-stage)] relative" data-testid="browser-viewport">
           {still?.mode === 'page' && <PaneStill src={still.image} />}
-          {keyStore.answer === false && <KeyStoreClosed onRetry={keyStore.retry} />}
+          {keyClosed && <KeyStoreClosed stands={keyClosed} onRetry={keyStore.retry} />}
         </div>
       ) : (
         <StartPage
@@ -973,26 +974,28 @@ function PaneStill({ src }: { src: string }) {
  * The key store's answer for this pane: asked when a page is first needed, and
  * again at Try again. null until the first answer; a yes is not asked again.
  */
-function useKeyStore(needed: boolean): { answer: boolean | null; retry: () => void } {
-  const [answer, setAnswer] = useState<boolean | null>(() => (typeof window.electronAPI.webview?.askKeyStore === 'function' ? null : true))
+function useKeyStore(needed: boolean): { answer: KeyStoreState | null; retry: () => void } {
+  const [answer, setAnswer] = useState<KeyStoreState | null>(() => (typeof window.electronAPI.webview?.askKeyStore === 'function' ? null : 'open'))
   const [asks, setAsks] = useState(0)
   useEffect(() => {
-    if (!needed || answer === true) return
+    if (!needed || answer === 'open') return
     let live = true
-    void askKeyStore().then((open) => { if (live) setAnswer(open) })
+    void askKeyStore().then((stands) => { if (live) setAnswer(stands) })
     return () => { live = false }
-    // `answer` is not a reason to ask: a no is asked again only when the page is needed anew, or at Try again.
+    // `answer` is not a reason to ask: a closed door is asked again only when the page is needed anew, or at Try again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needed, asks])
   return { answer, retry: () => setAsks((n) => n + 1) }
 }
 
-/** In the place where the page would be, in a run whose key store gave no key. */
-function KeyStoreClosed({ onRetry }: { onRetry: () => void }) {
+/** In the place where the page would be, while the door is closed. A refusal holds for the run: no button. */
+function KeyStoreClosed({ stands, onRetry }: { stands: Exclude<KeyStoreState, 'open'>; onRetry: () => void }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="browser-store-closed">
-      <p className="text-[12px] leading-5 max-w-[420px] text-[var(--text-secondary)]">{`${KEY_STORE_CLOSED} ${SIGN_IN_KEPT}`}</p>
-      <button type="button" onClick={onRetry} className="px-3 py-1 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors" data-testid="browser-store-retry">Try again</button>
+      <p className="text-[12px] leading-5 max-w-[420px] text-[var(--text-secondary)]">{CLOSED_PAGE_WORDS[stands]}</p>
+      {stands === 'waiting' && (
+        <button type="button" onClick={onRetry} className="px-3 py-1 text-xs rounded border border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors" data-testid="browser-store-retry">Try again</button>
+      )}
     </div>
   )
 }

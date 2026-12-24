@@ -21,7 +21,7 @@ import {
 import { readSavedTabIds } from '../session-state'
 import { closeAccountPane, closeAllAccountPanes } from '../account-web/account-pane'
 import { ownAddressOfAnotherMachine } from './terminal-link-handlers'
-import { openKeyDoor } from '../browser-store/door'
+import { openKeyStore } from '../browser-store/door'
 import { appWindowSender } from './trusted-sender'
 
 // Restrict to plain web schemes — without this the user could
@@ -57,7 +57,7 @@ export function registerWebviewHandlers(getWindow: () => BrowserWindow | null): 
   void sweepLeftoverWebviewProfiles(() => readSavedTabIds())
   // The window asks before it shows a page (browser-store/door.ts); the app window only.
   const fromAppWindow = appWindowSender(getWindow)
-  ipcMain.handle(IPC.BROWSER_STORE_ASK, async (e) => (fromAppWindow(e) ? openKeyDoor() : false))
+  ipcMain.handle(IPC.BROWSER_STORE_ASK, async (e) => (fromAppWindow(e) ? openKeyStore() : 'refused'))
   ipcMain.handle(IPC.WEBVIEW_CHECK, async (_event, url: string) => {
     try {
       urlSchema.parse(url)

@@ -18,6 +18,7 @@ import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
+import type { KeyStoreState } from '../shared/browser-store'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type { AgentToolsInUse } from '../shared/agent-tools'
@@ -874,7 +875,7 @@ export interface ElectronAPI {
     /** Emergency: destroy every WebContentsView. Used by the global Esc / "Close webview" pill. */
     closeAll: () => Promise<boolean>
     /** Ask this computer's key store before a page is shown; false means the page stays closed. */
-    askKeyStore: () => Promise<boolean>
+    askKeyStore: () => Promise<KeyStoreState>
     /**
      * Subscribe to "user pressed Esc inside a WebContentsView". Without
      * this, key events go to the embedded webContents and never reach

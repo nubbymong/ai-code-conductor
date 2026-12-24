@@ -40,7 +40,7 @@ import {
 } from '../account-web/codex-web-session'
 import { codexWebStoreIsNewer, codexWebViewFor, NEWER_STORE_REASON, saveCodexWebSession } from '../account-web/codex-web-store'
 import { flushPartitionCookies } from '../account-web/flush-cookies'
-import { openKeyDoor } from '../browser-store/door'
+import { openKeyStore } from '../browser-store/door'
 import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 import { openCodexAccountPane } from '../account-web/account-pane'
 import { closeWebview } from '../webview-manager'
@@ -131,7 +131,7 @@ export function registerCodexWebHandlers(getWindow: () => BrowserWindow | null, 
       // record: refused up front, with the reason, before any window opens.
       if (codexWebStoreIsNewer()) return { ok: false, error: NEWER_STORE_REASON }
       // No window opens on the account's store until the key store has answered.
-      if (!(await openKeyDoor())) return { ok: false, error: KEY_STORE_CLOSED }
+      if ((await openKeyStore()) !== 'open') return { ok: false, error: KEY_STORE_CLOSED }
       const state = await runCodexWebSignIn({ accountId: el.id })
       if (state.phase === 'done' && state.session) {
         // RE-CHECKED after the human-paced run: an archive (or removal) that

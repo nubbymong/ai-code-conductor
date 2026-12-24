@@ -25,14 +25,15 @@ import { app, safeStorage, session, type Session } from 'electron'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { logInfo } from '../debug-logger'
-import { KEY_STORE_CLOSED } from '../../shared/browser-store'
+import { KEY_STORE_CLOSED, type KeyStoreState } from '../../shared/browser-store'
 import { storesUnder } from './rewrite'
 
 /** How long the key store may take to answer: a Mac may be asking the user. */
 export const KEY_MS = 120_000
 
 let opened = false
-let asking: Promise<boolean> | null = null
+let refused = false
+let asking: Promise<KeyStoreState> | null = null
 let told = false
 /** The stores being removed, by their folder's name. */
 const removing = new Map<string, Promise<void>>()
@@ -53,9 +54,14 @@ const answered = (): boolean => opened || !enforced()
 /** Whether the store of `partition` may be opened now. Asks nothing. */
 export const keyDoorOpen = (partition: string): boolean => answered() && !removing.has(folderOf(partition))
 
-/** Ask this computer's key store, once for all who ask at a time. A yes holds for the run; after a no, the next call asks again. */
-export function openKeyDoor(): Promise<boolean> {
-  if (answered()) return Promise.resolve(true)
+/**
+ * Ask this computer's key store, once for all who ask at a time. A yes and a
+ * refusal hold for the run; a question nothing answered in time stands, and the
+ * next call asks it again.
+ */
+export function openKeyStore(): Promise<KeyStoreState> {
+  if (answered()) return Promise.resolve('open')
+  if (refused) return Promise.resolve('refused')
   asking ??= ask().finally(() => { asking = null })
   return asking
 }
@@ -92,31 +98,33 @@ async function sameKind(cipher: Buffer): Promise<boolean> {
   return true
 }
 
-async function ask(): Promise<boolean> {
+async function ask(): Promise<KeyStoreState> {
   let cipher: Buffer
   try {
     cipher = await inTime(safeStorage.encryptStringAsync('probe'))
   } catch (err) {
-    return closed(err === NO_ANSWER ? 'no answer' : 'refused')
+    if (err === NO_ANSWER) return closed('no answer', 'waiting')
+    refused = true
+    return closed('refused', 'refused')
   }
   try {
-    if (!(await sameKind(cipher))) return closed('another kind')
+    if (!(await sameKind(cipher))) return closed('another kind', 'waiting')
   } catch (err) {
-    return closed((err as NodeJS.ErrnoException)?.code ?? 'no code')
+    return closed((err as NodeJS.ErrnoException)?.code ?? 'no code', 'waiting')
   }
   opened = true
-  return true
+  return 'open'
 }
 
 /** One line for a run that stays closed: a count and a code. */
-function closed(code: string): false {
+function closed(code: string, stands: KeyStoreState): KeyStoreState {
   if (!told) {
     told = true
     void storesUnder(app.getPath('sessionData'))
       .then((stores) => stores.filter((store) => store !== '').length, () => 'unknown')
       .then((count) => logInfo(`[account-web] browser sign-ins: no key from this computer's key store (${code}); stores left closed: ${count}`))
   }
-  return false
+  return stands
 }
 
 /** A window's web preference for a kept partition; throws while the door is closed for it. */

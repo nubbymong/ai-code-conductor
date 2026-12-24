@@ -41,7 +41,7 @@ import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
 import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
 import { openSignInLink } from '../account-web/sign-in-link'
-import { openKeyDoor } from '../browser-store/door'
+import { openKeyStore } from '../browser-store/door'
 import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 import { listProfiles } from '../account-profiles'
 import {
@@ -170,7 +170,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       // record: refused up front, with the reason, before any window opens.
       if (claudeWebStoreIsNewer()) return { ok: false, error: NEWER_WEB_STORE_REASON }
       // No window opens on the account's store until the key store has answered.
-      if (!(await openKeyDoor())) return { ok: false, error: KEY_STORE_CLOSED }
+      if ((await openKeyStore()) !== 'open') return { ok: false, error: KEY_STORE_CLOSED }
       const state = await runSignIn({
         profileId: id,
         dataDir: getDataDirectory(),
@@ -279,7 +279,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
     if (!trusted(e)) return refused('openArtifacts')
     try {
       const id = profileIdSchema.parse(profileId)
-      if (!(await openKeyDoor())) return { ok: false, error: KEY_STORE_CLOSED }
+      if ((await openKeyStore()) !== 'open') return { ok: false, error: KEY_STORE_CLOSED }
       // Parented on the app window itself, never on the window a request came from.
       const res = openArtifacts(id, getWindow() ?? undefined)
       return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'could not open artifacts' }
