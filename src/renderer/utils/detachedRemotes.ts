@@ -88,6 +88,8 @@ export function matchDetachedRemotes(entries: DetachedRemote[], config: Launchab
     ? entries.filter((e) => e.configId === config.id && (theirs(e) === undefined || theirs(e) === unavailableAssistantOf(config)) && detachedDestinationAgrees(e, ssh))
     : []
   if (byConfig.length > 0) return byConfig
+  // Such a config takes only cards of its own config id: by destination it would take another config's session, and it can start none.
+  if (unavailableAssistantOf(config) !== undefined) return []
   return entries.filter((e) => theirs(e) === undefined && detachedDestinationAgrees(e, ssh))
 }
 
