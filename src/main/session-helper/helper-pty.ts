@@ -86,6 +86,7 @@ import type { PictureKey } from './picture-press'
 import { LAUNCH_LIMITS, type HolderRecord, type LaunchSpec, type PictureReader, type ScreenRows } from './protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { ReplayQueryFilter } from './replay-queries'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT, guardPtyIo } from '../pty-input-guard'
 import { carryStartFailure } from '../pty-start-failure'
@@ -131,8 +132,8 @@ export interface HelperPtyDriver {
    *  is started, never that it starts the usual way. */
   startsNothing?: true
   /** True: a tab (not a run of the app's own): when it starts the usual way
-   *  after all, it says so in one plain line before its program's output
-   *  (notHeldLine; 2.1.3-beta.19 fix round), not only in the log. */
+   *  after all, its toast says so, once (setNotHeldNotice; 2.1.3-beta.44), not
+   *  only the log. */
   notHeldNote?: true
   /** This terminal is ending; the next holder for the same session waits for it. */
   ending(sid: string, done: Promise<void>): void
@@ -278,7 +279,7 @@ export interface HelperPtyOptions {
 }
 
 /**
- * The one line a tab shows when the session helper could not hold it and it
+ * The words a tab is told when the session helper could not hold it and it
  * starts the usual way (2.1.3-beta.19 fix round: a new Codex session after an
  * update said so only in the log). The reason is the log's, up to its first
  * bracket or colon (after either come paths and error text), without a full
@@ -287,15 +288,10 @@ export interface HelperPtyOptions {
  * when it is plain words (letters, spaces, commas, apostrophes; four words or
  * more); anything else is left to the log (2.1.3-beta.19 fix round 5).
  */
-export function notHeldLine(why: string): string {
-  return `\r\n[${notHeldSentence(why)}]\r\n`
-}
-
-/** The line's words alone, for a start's note (markNotHeld). */
-function notHeldSentence(why: string): string {
+export function notHeldSentence(why: string): string {
   const head = stripSpoofableText(String(why).replace(/^the helper could not hold it:\s*/, '').split(/ \(|: /)[0], 160).trim().replace(/[\s.]+$/, '')
   const reason = /^[A-Za-z][A-Za-z ,']*$/.test(head) && head.split(/\s+/).length >= 4 ? head : ''
-  return `Not held by the session helper${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.`
+  return `${NOT_HELD_LEAD}${reason ? `: ${reason}` : ''}. This tab runs the usual way and ends when the app closes.`
 }
 
 /**
@@ -318,6 +314,19 @@ export function takeNotHeldNote(pty: object | null | undefined): string | undefi
   const note = marked.notHeldNote
   delete marked.notHeldNote
   return note
+}
+
+/**
+ * 2.1.3-beta.44: a start that falls back after its answer has gone (the set-up
+ * failed while the tab waited, or a holder was taken and did not hold it) tells
+ * its tab here, in the words a start's answer carries (markNotHeld). Not written
+ * into the terminal, where a first screen or a clear would erase it. The PTY
+ * handlers send it on the tab's start-note channel (ipc/pty-handlers.ts).
+ */
+export type NotHeldNotice = (sessionId: string, sentence: string) => void
+let notHeldNotice: NotHeldNotice | undefined
+export function setNotHeldNotice(notice: NotHeldNotice | undefined): void {
+  notHeldNotice = notice
 }
 
 /** An exit code for a terminal whose holder could no longer be reached. */
@@ -1999,8 +2008,8 @@ export class HelperPty implements IPty {
     }
     this.inner = inner
     this.guardInner(inner)
-    // A tab says it is not held, in one line before its program's output.
-    if (this.driver.notHeldNote && !nothing && !this.driver.startsNothing) this.dataEmitter.fire(notHeldLine(why))
+    // A tab is told it is not held: its start's answer has gone.
+    if (this.driver.notHeldNote && !nothing && !this.driver.startsNothing) notHeldNotice?.(this.label, notHeldSentence(why))
     inner.onData((d) => this.dataEmitter.fire(d))
     // This terminal stands in for the new one, so a start of it that did not connect is said as this one's (#870).
     inner.onExit((e) => { carryStartFailure(inner, this); this.finish(e.exitCode, e.signal); this.resolveEnded() })

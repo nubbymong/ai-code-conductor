@@ -39,7 +39,8 @@ import { collectCommandSecrets } from '../command-secrets'
 import { bindSshToSavedConfig, argSecretAllowed, findSavedConfig } from '../spawn-credential-binding'
 import { logWarn } from '../debug-logger'
 import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
-import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, takeNotHeldNote, type HandReconnect } from '../session-helper/helper-pty'
+import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setNotHeldNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, takeNotHeldNote, type HandReconnect } from '../session-helper/helper-pty'
+import { sendStartNote } from '../start-notes'
 import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -930,6 +931,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     win.webContents.send(IPC.PTY_HELD_TERMINAL_LOST, sessionId)
+  })
+
+  // 2.1.3-beta.44: a start the session helper did not take, known only after its
+  // answer (the set-up failed while the tab waited): said in the tab's toast.
+  setNotHeldNotice((sessionId, sentence) => {
+    const win = getWindow()
+    if (win) sendStartNote(win, sessionId, sentence)
   })
 
   // 2.1.3-beta.34 (the approved "Restart session" mockup v2): a tab's own
