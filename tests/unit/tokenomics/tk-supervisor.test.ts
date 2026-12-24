@@ -1278,6 +1278,24 @@ describe("a worker that cannot answer for a while (TKST43)", () => {
     expect(ran).toEqual(["now", "back", "gone"])
   })
 
+  it("a back that says another long step follows: the clocks run between the two, and what waits for the worker waits for both", async () => {
+    const w = quiet()
+    const ran: string[] = []
+    const q = w.ask()
+    w.t.emitToMain({ type: "away" })
+    w.sup!.whenBack(() => ran.push("asked during the first"))
+    await vi.advanceTimersByTimeAsync(60_000)
+    w.t.emitToMain({ type: "back", again: true })
+    w.sup!.whenBack(() => ran.push("asked between"))
+    expect(ran).toEqual([])
+    // Between the two it answers, so a question's clock runs.
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(q.error).toMatch(/timed out/)
+    w.t.emitToMain({ type: "away" })
+    w.t.emitToMain({ type: "back" })
+    expect(ran).toEqual(["asked during the first", "asked between"])
+  })
+
   it("the open says whether the page is on screen, and each change is told once", () => {
     const w = quiet()
     const open = w.t.workerMessages.find((m) => m.type === "open") as { onScreen?: boolean }

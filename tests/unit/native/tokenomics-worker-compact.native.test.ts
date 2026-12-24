@@ -102,7 +102,7 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     }
     const said = (): string[] => msgs.flatMap((m) => (m.type === 'log' ? [m.entry.message] : []))
     /** What it said of being able to answer, in order, with the line that says the space is given back. */
-    const words = (): string[] => msgs.flatMap((m) => (m.type === 'away' || m.type === 'back' ? [m.type]
+    const words = (): string[] => msgs.flatMap((m) => (m.type === 'away' || m.type === 'back' ? [m.type === 'back' && m.again ? 'back, another follows' : m.type]
       : m.type === 'log' && m.entry.message.startsWith('stored usage made smaller') ? ['made smaller'] : []))
     const send = (m: ToTkWorker): void => fake.post(m)
     return { w, ask, said, words, send }
@@ -182,7 +182,7 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     expect(a.words()).toEqual([])
     a.send({ type: 'page', onScreen: false })
     await until(() => state() === 'done')
-    expect(a.words()).toEqual(['away', 'back', 'away', 'made smaller', 'back'])
+    expect(a.words()).toEqual(['away', 'back, another follows', 'away', 'made smaller', 'back'])
     expect(a.ask('index-status').eventsTotal).toBe(TURNS)
   })
 
@@ -197,10 +197,10 @@ describe('the usage worker makes its store smaller (TKST43)', () => {
     await until(() => shape() === 'view')
     for (let i = 0; i < 50; i++) await new Promise<void>((r) => setImmediate(r))
     expect(state()).toBe('vacuum')
-    expect(a.words()).toEqual(['away', 'back'])
+    expect(a.words()).toEqual(['away', 'back, another follows'])
     a.send({ type: 'page', onScreen: false })
     await until(() => state() === 'done')
-    expect(a.words()).toEqual(['away', 'back', 'away', 'made smaller', 'back'])
+    expect(a.words()).toEqual(['away', 'back, another follows', 'away', 'made smaller', 'back'])
   })
 
   it('turns that arrive with the page on screen, after the copy is complete, are copied, and the switch takes each one once', async () => {

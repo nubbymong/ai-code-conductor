@@ -501,6 +501,20 @@ describe('Tokenomics asleep (TK1)', () => {
       expect(forks).toHaveLength(1)
     })
 
+    it('the grace ending during the first of two long steps: it is not stopped between them, but after the second', async () => {
+      initTokenomics({ emit: () => {} })
+      holdTokenomics()()
+      await flush()
+      forks[0].emitToMain({ type: 'away' })
+      await settle(GRACE)
+      forks[0].emitToMain({ type: 'back', again: true })
+      expect(forks[0].killed).toBe(false)
+      forks[0].emitToMain({ type: 'away' })
+      forks[0].emitToMain({ type: 'back' })
+      expect(forks[0].killed).toBe(true)
+      expect(isTokenomicsAsleep()).toBe(true)
+    })
+
     it('switched off while it cannot answer, it is stopped at once', async () => {
       initTokenomics({ emit: () => {} })
       holdTokenomics()
