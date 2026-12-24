@@ -1892,7 +1892,7 @@ capability adds the messages below. Fixtures: `helper/fixtures/local.json`.
 **Starting a holder.** The app runs
 
 ```
-aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes <n>] --detach
+aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes <n>] [--hook-port] --detach
 ```
 
 and reads one line from stdout: the holder's record (below). Exit 0 means the
@@ -1910,7 +1910,10 @@ once; an unknown one fails. `--detach` makes the store folder if it is missing
 by its full path, so the holder keeps no folder of the app's open. The holder
 keeps none of the app's handles either: on Windows it is started with a
 handle list that names only its standard error pipe, and on macOS and Linux it
-closes every descriptor from 3 up as it starts.
+closes every descriptor from 3 up as it starts. `--hook-port` (from helper
+0.6.0, ADR-061), given only for a session on the app's own computer, lets the
+holder open the tool events port when asked (below), and `--detach` passes it
+on; without it the holder opens no port.
 
 The holder runs in a new session (Unix `setsid`). On Windows it runs as a
 detached process outside the app's job when that job lets a process leave it;
@@ -2132,7 +2135,9 @@ makes no window, and uses no PowerShell and no WMI. Its window-manager DLLs
 code calls user32 alone, and its process also loads gdi32, which user32
 itself imports.
 
-**Endpoint: only this user can connect.** No network socket is opened.
+**Endpoint: only this user can connect.** The endpoint is no network socket.
+The one network socket a holder can open is the tool events port (below), on
+the app's own computer only.
 
 - **Windows:** the named pipe `\\.\pipe\aicc-helper-<sid>-<32 hex>`. Its
   security descriptor is `O:<the user's SID>D:P(A;;GA;;;<the user's SID>)`:
@@ -2312,7 +2317,8 @@ after `sudo` (the session's inbox, below), and from helper 0.3.0
 report, below), and from helper 0.4.0 (2.1.3-beta.36) the same with `usage`
 after `health`, last (the usage read, below), and from helper 0.5.0
 (2.1.3-beta.42) the same with `limits` after `usage`, last (the limits read,
-below),
+below), and from helper 0.6.0 (2.1.3-beta.43) the same with `hook-http` after
+`limits`, last (the tool events port, below),
 `session.state` is `new` before a launch and `live`
 after. `app` is only offered: it says the holder takes `appPid` in a
 launch and in an attach (below), and an ack of it allows nothing more.
@@ -2333,7 +2339,7 @@ beside `local`, the sudo asks passed to the app, or, without `local`, an
 asker's own, and `inbox`, beside `local`, the session's inbox, and `health`,
 with or without `local`, the holder's report, and `usage`, with or without
 `local`, the usage read, and `limits`, with or without `local`, the limits
-read (all below). A
+read, and `hook-http`, beside `local`, the tool events port (all below). A
 first frame that is raw, or JSON off channel 0, gets `bad-frame`; another type
 `unknown-type`, another version `proto-mismatch`, anything else `bad-field`;
 then the holder closes the connection. With no `hello.ack` in 10 s it sends
@@ -2398,6 +2404,7 @@ the last column of section 8's table):
 | `health.read` | `health.report` `{re, version, up, started, held, cpu, mem, errors, history}` | from helper 0.3.0, `health` (the holder's report, below): `{id}`; on any connection that acked `health`, with or without `local`, attached or not, before a launch and after; read-only |
 | `usage.read` | `usage.report` `{re, at, own, session}` | from helper 0.4.0, `usage` (the usage read, below): `{id}`; on any connection that acked `usage`, with or without `local`, attached or not, before a launch and after; read-only |
 | `limits.read` | `limits.report` `{re, now, copy, account}` | from helper 0.5.0, `limits` (the limits read, below): `{id, file}`; on any connection that acked `limits`, with or without `local`, attached or not, before a launch and after; read-only |
+| `hook.listen` | `hook.listening` `{re, port, token}` | from helper 0.6.0, `hook-http` (the tool events port, below): `{id}`; only on a connection that acked `hook-http` beside `local`, in a holder started with `--hook-port`, once, before the launch |
 
 Ids are even, as in section 9, and at most 2^53 - 1. Every message has exactly
 its fields; `code` is present only once the program has exited. The tool
@@ -2810,12 +2817,74 @@ treats the payload as untrusted text. Fixtures: the `hooks` part of
   `hook.event` carried `spent` carries, after `lost`, all three of: `spent`,
   as its hook mode said; `held`, the whole milliseconds it waited in the
   queue, from its `seq` to its write; and `refused`, how many connections
-  the door turned away (`busy`) since the holder last wrote an event, with
-  the numbers or without. Each is a whole number up to 2^53 - 1. An event
+  the door turned away (`busy`) and, from helper 0.6.0, how many events the
+  tool events port did not keep (below), together, since the holder last wrote
+  an event, with the numbers or without. Each is a whole number up to
+  2^53 - 1. An event
   whose `hook.event` had no `spent` (a hook mode from before) carries none
   of them, and a connection that did not ack `inbox` is sent an event as
   before, whatever its hook mode said. They are for reading how hook modes
   fare under load: none changes what the holder does.
+
+**The tool events port (capability `hook-http`, from helper 0.6.0,
+ADR-061).** A held session's CLI can post its two tool events to the session's
+holder over HTTP on this computer, so that a tool call starts no process of the
+helper's. It is for a holder on the app's own computer only: a holder on
+another machine is never started with `--hook-port`, and opens no port. The
+app does not ask for it yet. Fixtures: the `hook_listen` part of
+`helper/fixtures/local.json`, and `hook_http` in
+`helper/fixtures/limits.json`.
+
+- **Asking.** `hook.listen` `{id}`, from a connection that acked `hook-http`
+  beside `local`, in a holder started with `hold --hook-port`, before the
+  launch and once. The holder listens on 127.0.0.1, on a port the system picks,
+  and answers `hook.listening` `{re, port, token}`: `port` the number, `token`
+  32 random bytes as 64 hex digits, made then. It refuses with `bad-field`
+  without `--hook-port`, `busy` when asked a second time or once a launch is
+  taken or under way, `not-found` while the session is ending, and `io` when no
+  port could be opened. On a connection that did not ack `hook-http` beside
+  `local` the type is one it does not allow.
+- **Life.** The port stays bound until the holder's process ends, whatever the
+  app's connection does and whatever taking a connection reports: a port that
+  was let go could be taken by another program, which the CLI would then ask
+  before a tool call. The token is in the holder's memory only. The holder
+  writes neither the token nor the port in its record, its report, a log line
+  or a file.
+- **A request.** One request a connection, answered `Connection: close`; a
+  second one on the same connection is not read. Only `POST /event`, HTTP/1.x.
+  The head is at most 8 KiB; one `Content-Length` is needed, and the body at
+  most 4 MiB. All is checked from the head, before any of the body is looked at
+  or waited for (what of a refused request's body came in the same read as the
+  head is thrown away),
+  in this order: its size (431); exactly one `X-CCC-Hook-Token` header equal to
+  the token, compared in constant time (401); the request line (400), the
+  method (405) and the path (404); a `Host` of exactly `127.0.0.1:<port>` and
+  no `Origin` header (403); no `Transfer-Encoding`, no line without a colon
+  and no second `Content-Length` (400), one `Content-Length` (411) of digits
+  only (400). A head that is not UTF-8 gets 400.
+- **Time and room.** The whole request has 2 s from the moment its connection
+  is taken; a caller that has not sent its head by then is cut, with no
+  answer. At most 32 connections and 8 MiB of bodies at once. With no place
+  free, the oldest connection that has not shown the token gives its own up
+  once it is 100 ms old; with all 32 shown, a new one waits. A body waits for
+  room until its 2 s are up.
+- **The answer.** Once the token was right and the head was this port's, the
+  answer is an empty 200, whether the event is kept or not. No answer has a
+  body, none carries a decision, and the inbox is never offered here. So a
+  body that found no room before its time was up, and one that had not come
+  whole by then, is not kept, is counted in `refused` and gets that same 200,
+  as the 2 s end.
+- **The event.** The body is the payload the CLI would give its hook command,
+  read exactly as the hook mode reads it (above): a name given twice refuses
+  it, broken text is mended, and a large event is cut to its kept fields. Only
+  `PreToolUse` and `PostToolUse` are taken, and only where the launch declared
+  them, or declared none. It is queued as a `hook.event` is, with the session's
+  next `seq`, and the 200 is sent once it is in the queue, never after the app
+  has it. One that is over 4 MiB, is not such a payload or is of another kind
+  is dropped and counted in `refused`, the count an event carries (the numbers,
+  above); nothing of it is written. While the session is ending nothing is
+  kept. An event that came this way has `spent`, the whole milliseconds since
+  its connection was taken.
 
 **The status line (capability `status`, from 2.1.3-beta.18).** A session's
 status line can reach the app through its holder. A holder from 2.1.3-beta.18

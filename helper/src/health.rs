@@ -34,7 +34,6 @@
 
 use crate::holder::lock;
 use crate::json::Value;
-use crate::request::{keys_fit, request_id, Refusal, CODE_BAD_FIELD};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -285,17 +284,9 @@ pub fn report_message(re: u64, f: &Figures) -> Value {
     ])
 }
 
-/// Check a `health.read`: exactly `t` and an even `id`, each once.
-pub fn parse_read(v: &Value) -> Result<u64, Refusal> {
-    let id = match request_id(v) {
-        Some(id) => id,
-        None => return Err(Refusal { code: CODE_BAD_FIELD, re: None, text: "id must be an even whole number up to 2^53 - 1".to_string(), why: None }),
-    };
-    if !keys_fit(v, &["t", "id"], &[]) {
-        return Err(Refusal { code: CODE_BAD_FIELD, re: Some(id), text: "a field is unknown, missing or given twice".to_string(), why: None });
-    }
-    Ok(id)
-}
+/// Check a `health.read`: exactly `t` and an even `id`, each once
+/// (`request::parse_id_only`); its id.
+pub use crate::request::parse_id_only as parse_read;
 
 /// The samples so far.
 struct Samples {
@@ -423,6 +414,7 @@ mod tests {
     use super::*;
     use crate::frame::{self, Direction, Frame};
     use crate::json;
+    use crate::request::CODE_BAD_FIELD;
 
     /// A `/proc/self/status` as a Linux 6.8 kernel writes it for a small
     /// process, cut to its first lines and the memory ones.

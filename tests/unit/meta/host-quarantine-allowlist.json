@@ -70,6 +70,10 @@
       "reason": "Reads and parses source files only: the process calls the rules see are text inside its self-test strings, never run. No process starts."
     },
     {
+      "path": "tests/unit/scripts/helper-ci-job.test.ts",
+      "reason": "Starts one program, bash (Git bash on Windows, never the WSL one), to run the text of the ci.yml No networking step over copies of the helper source in a temp folder of its own: the step is grep, sed and echo, its output is captured and not printed, and nothing outside that folder is written. It reads the workflow as text; no app code runs."
+    },
+    {
       "path": "tests/unit/scripts/helper-packaging.test.ts",
       "reason": "Runs read-only git (check-ignore) against this checkout to see which helper files a rule ignores, and reads package.json and the release workflow; changes nothing, makes no link and no folder."
     },
