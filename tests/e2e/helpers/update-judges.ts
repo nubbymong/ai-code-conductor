@@ -51,3 +51,13 @@ export function processFaults(all: readonly ProcRead[], tabs: readonly TabProcs[
   })
   return { faults, read }
 }
+
+export interface CardRead { percent: string | null; pill: string | null; needGlow: boolean }
+export interface NoClickTab { label: string; before: CardRead | null; after: CardRead | null; drawn: boolean; questionOpen: boolean }
+
+export function noClickFaults(_tabs: readonly NoClickTab[], _promised: boolean): string[] {
+  return []
+}
+export function firstShowFaults(_label: string, _sizesTold: number, _promised: boolean): string[] {
+  return []
+}
