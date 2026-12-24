@@ -377,9 +377,16 @@ describe('isWritablePickerValue — the charset the PTY boundary enforces (#404)
     expect(isWritablePickerValue('claude-opus-5 && rm -rf /')).toBe(false)
     expect(isWritablePickerValue('claude-opus-5;whoami')).toBe(false)
     expect(isWritablePickerValue('')).toBe(false)
-    expect(isWritablePickerValue('x'.repeat(65))).toBe(false)
     expect(isWritablePickerValue(undefined)).toBe(false)
     expect(isWritablePickerValue(42)).toBe(false)
+  })
+
+  // Claude Code takes an Enter as a key only in a read under 64 characters, and a line typed for it is one read.
+  it('takes no value whose /model or /effort line, with its Enter, would reach 64 characters', () => {
+    const longest = 'x'.repeat(54)
+    expect(isWritablePickerValue(longest)).toBe(true)
+    for (const command of ['/model ', '/effort ']) expect(`${command}${longest}\r`.length).toBeLessThan(64)
+    expect(isWritablePickerValue('x'.repeat(55))).toBe(false)
   })
 
   it('an overlay-injected id reaches the picker but is not writable', () => {
