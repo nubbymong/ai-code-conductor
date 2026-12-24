@@ -1,7 +1,7 @@
 /**
  * #862: on a Linux machine an account's folder holds a link to itself under a name its CLI takes as its own
  * (RemoteAccounts.configLink), and a start on the account gives the CLI the folder by that name. One rule in core,
- * each package declaring only its name: held here for both packages. The script that makes the link is held on a
+ * each package declaring only its name: held here for both packages and a made-up third one. The script that makes the link is held on a
  * real sh (account-config-link-sh.test.ts); that Claude Code then does not ask is held against the real CLI
  * (tests/integration/claude-account-folder.test.ts).
  */
@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest'
 import type { ProviderRemoteLaunch, RemoteAccounts, RemoteSpawnOptions } from '../../../src/main/providers/types'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CODEX_REMOTE_ACCOUNTS, codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
+import { remoteConfigDir } from '../../../src/main/providers/remote-config-dir'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { accountConfigLink, accountFolder, accountLaunchFolder } from '../../../src/main/remote-helper/host-accounts'
 import { remoteSessionId } from '../../../src/main/remote-helper/session'
@@ -28,9 +29,21 @@ const FOLDER = '.aicc/accounts/profile-work'
 const PROFILE = 'profile-work'
 
 interface Package { name: string; via: ProviderRemoteLaunch; accounts: RemoteAccounts; options: RemoteSpawnOptions; link: string | undefined }
+/** A made-up third package that declares a second name: what core gives every package, and what the one shared rule
+ *  (remoteConfigDir) puts in its own variable. */
+const THIRD_ACCOUNTS: RemoteAccounts = { ...CLAUDE_REMOTE_ACCOUNTS, configVar: 'THIRD_HOME', configLink: '.third' }
+const thirdRemoteLaunch = {
+  hostReads: () => [],
+  accounts: () => THIRD_ACCOUNTS,
+  launch: (o: Parameters<typeof remoteConfigDir>[0]) => {
+    const dir = remoteConfigDir(o)
+    return { program: '/usr/local/bin/third', args: [], env: dir === undefined ? {} : { THIRD_HOME: dir }, files: [], statusKeep: [], hookKeep: [] }
+  },
+} as unknown as ProviderRemoteLaunch
 const PACKAGES: readonly Package[] = [
   { name: 'Claude Code', via: claudeRemoteLaunch, accounts: CLAUDE_REMOTE_ACCOUNTS, options: { ssh: SSH_TAB }, link: '.claude' },
   { name: 'Codex', via: codexRemoteLaunch, accounts: CODEX_REMOTE_ACCOUNTS, options: { ssh: SSH_TAB, provider: 'codex', codexOptions: { model: 'gpt-5.5', permissionsPreset: 'standard' } }, link: undefined },
+  { name: 'a third package', via: thirdRemoteLaunch, accounts: THIRD_ACCOUNTS, options: { ssh: SSH_TAB }, link: '.third' },
 ]
 
 /** A start on the account's folder, given what the app's own two call sites give (accountLaunchFolder). */
@@ -62,6 +75,13 @@ describe('the folder a CLI is given on a machine (#862): one rule, each package 
     expect(accountConfigLink(CLAUDE_REMOTE_ACCOUNTS, { os: 'Darwin' })).toBeNull()
     expect(accountConfigLink(CLAUDE_REMOTE_ACCOUNTS, { os: 'Windows' })).toBeNull()
     expect(accountConfigLink(CODEX_REMOTE_ACCOUNTS, { os: 'Linux' })).toBeNull()
+  })
+
+  it('the one rule a package puts in its variable: the second name where core gives one, else the folder, and nothing on no folder', () => {
+    expect(remoteConfigDir({ configDir: '/h/.aicc/accounts/p', cliConfigDir: '/h/.aicc/accounts/p/.third' })).toBe('/h/.aicc/accounts/p/.third')
+    expect(remoteConfigDir({ configDir: '/h/.aicc/accounts/p' })).toBe('/h/.aicc/accounts/p')
+    expect(remoteConfigDir({})).toBeUndefined()
+    expect(remoteConfigDir({ cliConfigDir: '/h/.aicc/accounts/p/.third' })).toBeUndefined()
   })
 
   it('a folder handed to a start with no name is given as it is, on Linux too: no name without the link behind it', () => {
