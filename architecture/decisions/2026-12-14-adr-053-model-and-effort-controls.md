@@ -48,7 +48,8 @@ can apply at once, as a Claude Code pick does.
 4. **Claude Code.** The five aliases (Opus, Opus 1M, Fable, Sonnet,
    Haiku), each ending in the version it runs, then the 16 pinned models
    under More versions. Lines `/model <v>` and `/effort <v>` through
-   `typeAtClaudePrompt`, as the pill typed them, byte for byte, each value
+   `typeAtClaudePrompt`, which adds the Enter that runs them (2.1.3-beta.43:
+   a carriage return, not the line feed the pill ended them with), each value
    held to `isWritablePickerValue`; a level is kept on the record only once
    typed.
 5. **Codex.** The registry's Codex rows in Codex's order. Older: a model's

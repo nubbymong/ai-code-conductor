@@ -9,10 +9,10 @@
 // letter is typed and deleted (the way round the guide gives). And a model and
 // levels picked in the status line (one while a turn runs), typed by the app's
 // own function, and a long line sent as a prompt button and an Ask Conductor
-// question are: each runs. The CLI's hooks,
-// as the app writes them, go to the app's own gateway, and each event to the
-// app's own rule, which reads this terminal's screen as it does a held run's. It runs
-// in CI's `claude-conformance` job, on its Windows legs (the job sets
+// question are: each runs. The CLI's hooks, as the app writes them, go to the
+// app's own gateway, and each event to the app's own rule, which reads this
+// terminal's screen as it does a held run's. It runs in CI's
+// `claude-conformance` job, on its Windows legs (the job sets
 // CCC_CLAUDE_CONFORMANCE_BIN); elsewhere every case is skipped. No sign-in, no
 // network beyond loopback, a made-up API key, and fresh folders for every case.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
@@ -217,7 +217,7 @@ async function start(name: string, o: { turnDown?: boolean } = {}): Promise<Run>
   return run
 }
 
-describe.skipIf(!LIVE)('Needs you from the real Claude Code\'s own hooks (Windows)', () => {
+describe.skipIf(!LIVE)('The real Claude Code: Needs you from its own hooks, and lines the app types (Windows)', () => {
   beforeAll(async () => {
     version = (execFileSync(BIN, ['--version'], { encoding: 'utf8', timeout: 30_000, windowsHide: true }).match(/\d+\.\d+\.\d+/) ?? [''])[0]
     await new Promise<void>((r) => standIn.listen(0, '127.0.0.1', r))

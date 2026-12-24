@@ -205,11 +205,11 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     expect(titles).not.toContain('Guided setup.')
   })
 
-  it('shows everything to someone arriving from 1.x, oldest first', () => {
+  it('shows everything to someone arriving from 1.x; the raw sets are held oldest first', () => {
     const titles = titlesFor('1.5.45')
     expect(titles).toContain('Guided setup.')
     expect(titles).toContain('New name.')
-    // Oldest first: the order the app actually changed in.
+    // Held in the order the app changed; the page turns each section about.
     expect(titles.indexOf('Guided setup.')).toBeLessThan(titles.indexOf('New name.'))
     expect(titles.indexOf('New name.')).toBeLessThan(titles.indexOf('Codex, no longer Beta.'))
   })

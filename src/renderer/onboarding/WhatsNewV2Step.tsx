@@ -90,10 +90,11 @@ export const RENAME_SHIPPED_IN = '2.1.0-beta.6'
 // WHICH lines a user sees is decided per line by its `since` tag against the
 // anchor (O1/O2, 2026-10-11): everything newer than where they come from, and
 // nothing they have already been told. Sets are listed oldest first here, and
-// an upgrader reads each section newest first (summarySections). A new release adds its own lines, tagged with its own
-// version; the drift guard in whatsnew-showcase.test.tsx fails while the newest
-// changelog release with something new has none (a release of fixes alone needs
-// none), unless the test names it with why.
+// an upgrader reads each section newest first (summarySections). A new release
+// adds its own lines, tagged with its own version; the drift guard in
+// whatsnew-showcase.test.tsx fails while the newest changelog release with
+// something new has none (a release of fixes alone needs none), unless the test
+// names it with why.
 const SECTIONS_20: WhatsNewSection[] = [
   {
     heading: 'Setup & privacy',

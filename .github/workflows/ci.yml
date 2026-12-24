@@ -3815,9 +3815,11 @@ jobs:
 
       # #861: Needs you from the real CLI's own hooks, through the app's gateway
       # and its rule: a permission question of the main agent, Esc at one, and
-      # one of a background agent. Windows only: it drives a pseudo-terminal
-      # with node-pty's prebuilt binaries, with no rebuild.
-      - name: A permission question holds Needs you until it is answered
+      # one of a background agent. And the lines the app types: the status
+      # line's model and effort picks, and a long line sent as a prompt button's.
+      # Windows only: it drives a pseudo-terminal with node-pty's prebuilt
+      # binaries, with no rebuild.
+      - name: Needs you holds until answered, and lines the app types run
         if: matrix.os == 'windows-2025'
         env:
           CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
