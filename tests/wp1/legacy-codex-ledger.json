@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "ceecb7575314639ea469ca560adae91a362e6fc3ae3caaaad454cd8e65d0c7e9",
-  "manifestHead": "d519510bc1eefdf85f917586f6f8a6ed5cbf397d",
+  "manifestHead": "86e7203114a1985b2d205d85f72e92c0ff728300",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10913,7 +10913,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-transcripts-off-restore.test.ts): through the real pty:spawn handler, a Claude Code tab with Transcripts off keeps the conversation it moved to in the saved state and a Restart starts on it, a late end of the old process does not free the new run, and nothing is indexed or searched for; a config with Transcripts on is the control (WP1.68); tests/unit/main/pty-transcripts-off-restore.test.ts",
+      "evidence": "new 2.1.3-beta.43 test (tests/unit/main/pty-transcripts-off-restore.test.ts): through the real spawnPty, a Claude Code tab with Transcripts off keeps the conversation it moved to in the saved state and a Restart starts on it, a late end of the old process does not free the new run, and nothing is indexed or searched for; a run with neither the Hooks Gateway nor the status line keeps no conversation it was only started on; a config with Transcripts on is the control (WP1.68); tests/unit/main/pty-transcripts-off-restore.test.ts",
       "note": "created by 2.1.3-beta.43; the P13 hit is the Codex stand-ins the pty manager needs; node-pty is faked, no process started"
     },
     {
