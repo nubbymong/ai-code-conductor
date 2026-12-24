@@ -45,4 +45,15 @@ export const APP_FEATURES = [
       { id: 'app.resume.chip', name: '[data]', anchor: { testid: 'resume-chip' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'Whether it attaches or opens its conversation, or stays running or in history' },
     ],
   },
+  {
+    id: 'app.crash',
+    name: 'Something went wrong, after a crash',
+    files: [R + 'components/ErrorBoundary.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'app.crash.page', name: 'Something went wrong', anchor: { testid: 'crash-page' }, kinds: ['notice'] },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
-import { buildLogTheme } from '../lib/terminal-theme'
+import { getTerminalTheme } from './terminal/terminalTheme'
 import {
   DialogOverlay,
   DialogPanel,
@@ -114,7 +114,7 @@ function useEmbeddedTerminal(
   useEffect(() => {
     if (!sessionId) return
     const term = new Terminal({
-      theme: buildLogTheme(),
+      theme: getTerminalTheme(),
       fontSize: 13,
       fontFamily: "'Cascadia Code', 'Consolas', monospace",
       cursorBlink: true,

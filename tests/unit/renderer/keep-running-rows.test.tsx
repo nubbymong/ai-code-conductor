@@ -78,7 +78,7 @@ beforeEach(() => {
   registered.clear()
   Object.values(calls).forEach((f) => f.mockReset())
   calls.submit.mockResolvedValue({ outcome: 'sent' })
-  calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+  calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
   ;(window as any).electronAPI = {
     pty: { submitPrompt: calls.submit },
     window: { cancelClose: calls.cancelClose, allowClose: calls.allowClose },
@@ -519,7 +519,7 @@ describe('only sessions the close would end are rows', () => {
   // and kills the held sessions: update-handlers.ts installAndRestart, app-wiring.ts releaseHeldTerminalsForUpdate).
   // So a kept session that works is a row; Close all takes the danger tint; Keep running, which keeps it, does not.
   it('Update and restart: a session the update keeps is still a row, as Close all ends it; Close all is tinted, Keep running is not', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: ['a', 'b'], terminals: [] })
     show('a', S.BUSY)
     show('b', S.BUSY)
     await open('update', [A, B])
@@ -533,7 +533,7 @@ describe('only sessions the close would end are rows', () => {
     act(() => { root.unmount() })
     root = createRoot(container)
     // An update that keeps none: the same rows, and both buttons tinted (each would end them).
-    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
     await open('update', [A, B])
     expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b'])
     expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(true)
@@ -547,7 +547,7 @@ describe('only sessions the close would end are rows', () => {
   // nothing visible said which rows Keep running would leave running. The row draws the chip's mark, at an update only,
   // and no new word.
   it('Update and restart: a row Keep running keeps draws the chip\'s kept mark and no new word; a row it would end, and a close, draw none', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: ['a', 'b'], terminals: [] })
     show('a', S.BUSY)
     show('b', S.BUSY)
     await open('update', [A, B])
@@ -566,7 +566,7 @@ describe('only sessions the close would end are rows', () => {
     act(() => { root.unmount() })
     root = createRoot(container)
     // An update that keeps none: the same rows, and no mark.
-    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
     await open('update', [A, B])
     expect(rows()).toHaveLength(2)
     expect(all('keep-running-row-kept'), 'a row the update ends is not marked kept').toHaveLength(0)
@@ -581,7 +581,7 @@ describe('only sessions the close would end are rows', () => {
   // The merge check's NIT (QWARN40): a kept chip's mark drops to 0.28 opacity while Close all is pointed at or has the keyboard (the dialog passes
   // quiet={closingAll}), because Close all would end that session. A kept row kept its full mark under the same pointer.
   it('Update and restart: while Close all is pointed at or focused, a kept row\'s mark fades as the chip\'s does (0.28), and returns after', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: ['a', 'b'], terminals: [] })
     show('a', S.BUSY)
     show('b', S.BUSY)
     await open('update', [A, B])
@@ -598,7 +598,7 @@ describe('only sessions the close would end are rows', () => {
   })
 
   it('Update and restart: a kept session with background tasks only is a row, and tints neither button', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: ['a', 'b'], terminals: [] })
     show('a', TWO_TASKS)
     show('b', S.READY)
     await open('update', [A, B])
@@ -608,7 +608,7 @@ describe('only sessions the close would end are rows', () => {
   })
 
   it('Update and restart: a session its machine keeps is never a row, as neither button ends it', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
     show('k', S.BUSY)
     show('a', S.READY)
     await open('update', [KEPT, A])
@@ -618,14 +618,14 @@ describe('only sessions the close would end are rows', () => {
   })
 
   it('Update and restart: the rows are drawn when main has answered; focus goes to the first Tell then, if the keyboard was left where it opened', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
     show('a', S.BUSY)
     await open('update', [A, B])
     expect(active()).toBe('keep-running-row-tell')
   })
 
   it('an update asks the same rows the same Tell: the closing text', async () => {
-    calls.sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
     show('a', S.BUSY)
     await open('update', [A])
     click(part('a', 'tell'))
@@ -688,7 +688,7 @@ describe('only sessions the close would end are rows', () => {
         expect(r.style.getPropertyValue('--own'), when).not.toBe('')
       }
     }
-    calls.sessionsKept.mockResolvedValue({ agents: 2, terminals: 0 })
+    calls.sessionsKept.mockResolvedValue({ agents: ['a', 'b'], terminals: [] })
     show('a', S.BUSY)
     show('b', S.BUSY)
     await open('update', [A, B])
@@ -708,6 +708,39 @@ describe('only sessions the close would end are rows', () => {
     expect(rows()).toHaveLength(5)
     expect(byTest('keep-running-rows')!.style.maxHeight).not.toBe('')
     expect(byTest('keep-running-rows')!.style.overflowY).toBe('auto')
+  })
+})
+
+describe('Update and restart: the tabs main names, and only those, are marked kept (2.1.3-beta.43, FLT43 PR 7)', () => {
+  const THIRD = { id: 'e', createdAt: 6, sessionType: 'local', provider: 'claude', label: 'Lint', identityColorKey: 'teal' }
+  const marked = () => ['a', 'b', 'e'].filter((id) => part(id, 'kept') !== null)
+  const ofThree = async (answer: unknown): Promise<void> => {
+    calls.sessionsKept.mockResolvedValue(answer)
+    for (const id of ['a', 'b', 'e']) show(id, S.BUSY)
+    await open('update', [A, B, THIRD])
+    expect(rows().map((r) => r.getAttribute('data-session-id'))).toEqual(['a', 'b', 'e'])
+  }
+
+  it('three agent tabs with one not kept: two are marked and the capsule says 2, as its ticks', async () => {
+    await ofThree({ agents: ['a', 'b'], terminals: [] })
+    expect(marked()).toEqual(['a', 'b'])
+    expect(byTest('keep-running-kept')!.textContent).toBe('2 kept')
+    // Keep running ends the third, which works: it takes the danger colour, as Close all does.
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
+    expect(byTest('close-dialog-discard')!.hasAttribute('data-danger')).toBe(true)
+  })
+
+  it('an id the dialog did not ask about is not counted and marks nothing', async () => {
+    await ofThree({ agents: ['a', 'never-asked'], terminals: ['b'] })
+    expect(marked()).toEqual(['a'])
+    expect(byTest('keep-running-kept')!.textContent).toBe('1 kept')
+  })
+
+  it('a malformed answer (the two counts an older main sent) marks none', async () => {
+    await ofThree({ agents: 3, terminals: 0 })
+    expect(marked()).toEqual([])
+    expect(byTest('keep-running-kept')).toBeNull()
+    expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
   })
 })
 

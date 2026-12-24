@@ -544,17 +544,22 @@ describe('7. a turn that ends on one lone frame', () => {
   ])('on %s, a message the door takes while Codex works, %s, is sent once within its own 5 s wait', async (system, _what, text) => {
     const real = Object.getOwnPropertyDescriptor(process, 'platform')!
     Object.defineProperty(process, 'platform', { value: system, configurable: true })
+    // A clock of the test's own, set before the run opens: every wait is a step of it, so a slow runner changes nothing.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     try {
       const codex = ended()
       // The door does not count a turn's time in its wait, so the 5 s of the name are held here, on the clock.
-      const began = performance.now()
-      expect(await screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' })).toMatchObject({ delivered: true })
-      expect(performance.now() - began).toBeLessThan(5_000)
+      let result: unknown
+      const sending = screen.submitCodexText(SID, text, { readyWaitMs: 5_000, whileWorking: 'take' }).then((r) => { result = r })
+      for (let waited = 0; result === undefined && waited < 5_000; waited += 50) await vi.advanceTimersByTimeAsync(50)
+      expect(result, 'sent within 5 s of the clock').toMatchObject({ delivered: true })
+      await sending
       expect(codex.sent).toEqual(inTurn(text))
       expect(codex.submitted).toEqual([text])
       expect(infos().filter((l) => l.includes('the wait for a ready prompt gave up'))).toEqual([])
       codex.dispose()
     } finally {
+      vi.useRealTimers()
       Object.defineProperty(process, 'platform', real)
     }
   }, 30_000)

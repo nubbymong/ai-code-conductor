@@ -15,7 +15,7 @@ import { machineSystems, remoteHelperLiveness, restoredTabStanding } from '../re
 import { handoverOutcomes, holdersGone, readOnce, savedSshOf } from '../update-handover'
 import { credentialReader } from '../credential-store'
 import { IPC } from '../../shared/ipc-channels'
-import { NOTHING_KEPT, updateKeepTabsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
+import { noKeptTabs, updateKeepTabsFrom, type UpdateKeepTabs } from '../../shared/update-keep'
 import { handoverTabsFrom, type HandoverOutcome } from '../../shared/update-handover'
 import { hardExitTeardown } from '../hard-exit'
 import { killedEndsWait } from '../sessions/process-gone'
@@ -141,20 +141,20 @@ export function registerUpdateHandlers(): void {
     return cachedRelease?.displayVersion || cachedRelease?.version || null
   })
 
-  // The update dialog's counts. How many of the open local
+  // The update dialog's kept tabs. Which of the open local
   // tabs the renderer names (by kind) an update now would keep running, by
   // the rule the install below lets go of held sessions by
   // (releasesHeldSessions, then the session helper's own rule). Read-only:
-  // nothing is let go of, written or started. Counts only: no id or path goes
-  // back. The question is read through updateKeepTabsFrom, so a malformed
-  // one is a question about no tab.
-  ipcMain.handle(IPC.UPDATE_SESSIONS_KEPT, async (_event, tabs?: unknown): Promise<UpdateKeepCounts> => {
-    if (!releasesHeldSessions()) return { ...NOTHING_KEPT }
+  // nothing is let go of, written or started. Only ids the window named go
+  // back, and no path. The question is read through updateKeepTabsFrom, so a
+  // malformed one is a question about no tab.
+  ipcMain.handle(IPC.UPDATE_SESSIONS_KEPT, async (_event, tabs?: unknown): Promise<UpdateKeepTabs> => {
+    if (!releasesHeldSessions()) return noKeptTabs()
     try {
       return sessionsKeptThroughUpdate(updateKeepTabsFrom(tabs))
     } catch (err) {
-      logError('[update] The sessions an update keeps could not be counted:', err)
-      return { ...NOTHING_KEPT }
+      logError('[update] The sessions an update keeps could not be named:', err)
+      return noKeptTabs()
     }
   })
 
@@ -531,7 +531,7 @@ export function registerUpdateHandlers(): void {
     // A release that fails stops nothing: what it did not let go of ends.
     const releasing = releasesHeldSessions()
     // The cover's Sessions step names how many this update keeps, read before the work (the hardening, the let-go and the kill) starts, and it is
-    // the number the update dialog showed (its keptCount): the sessions their machine keeps (SSH Persistent tabs and tabs attached to a kept
+    // the number the update dialog showed (its capsule): the sessions their machine keeps (SSH Persistent tabs and tabs attached to a kept
     // session), which an update lets go of on every system and whichever way it is answered, plus the local ones handed to the session helper
     // (none on macOS and Linux, none for Close sessions). It stands before the hardening: the cover must not read the step before while that runs.
     say({ step: 'keeping', kept: (releasing ? keptThroughThisUpdate({ discarded }) : 0) + keptRemoteSessions() })

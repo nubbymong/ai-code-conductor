@@ -11,54 +11,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.43] - 2026-12-23
 
-> The window gives back the memory a terminal took while it was wider.
+> After an update your sessions come back by themselves, Services shows one card for each machine, and the window needs far less memory.
 
 ### Changed
 - When the app opens again, a Resume sessions window lists your saved sessions with their machines. Untick any you do not want; nothing is ended or deleted.
+- Services shows one card for each machine, with everything that runs there and its CPU and memory, read as the page opens. A machine that cannot be reached says so, with Reconnect, and keeps its last figures.
+- In Services, the freeze tables are now one line at the foot of this computer's card, and Copy gives each cause and report.
+- PTY integrity, Session Watchdog, the event log and Show log are gone from Services. Open logs folder, at the top, opens the app log, where their findings now go.
+- A terminal keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less memory. Scroll to the top to read earlier lines again (kept in memory only), or open the tab's Transcripts for the rest.
 - The window has less to read before it draws at start: the Agent Canvas, its drawing library and the browser pane now load the first time you open them, and saved drawings are read then too. The code read at start is about a fifth smaller, 9.8 MB down to 7.7 MB.
-- The app's own record of the notes it sends to sessions, with their pictures, is now removed after 30 days.
-- Settings, Terminal: each switch now says when it does not reach one of the assistants you use, and what that assistant does instead. The old Classic terminal copy/paste switch now says what it does.
-- Where Codex offers its Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and press it again to go back to the level before it.
-- On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later), as it does on macOS and Linux.
-- A terminal now keeps 1,000 lines on screen instead of 10,000, so a long-running tab takes far less of the window's memory. Scroll to the top and the app draws the earlier lines again from its own copy of what the terminal was sent (kept in memory only), where you can select and copy them and open their links. They reach back some hours of a working session, or 10,000 lines of plain output. Where they do not reach back to the start, Earlier in this conversation at the top opens the tab's Transcripts, which hold the rest. When a session kept through the session helper printed more than the helper holds, its tab now takes all the helper still holds, not only the last 10,000 lines of it.
-- One place cleans every line of the log before it is written. The Verbose switch is gone, and what it wrote with it. Settings, General, App log has one button, Open logs folder.
-- A line of the app log now says what it is about: the session, its config, machine and account, and the part of the app that wrote it. A line names an account and a machine by their names, never by an address.
-- Services, Advanced no longer draws PTY integrity, Session Watchdog or the event log, and its menus no longer have Show log. What the services did, and what the terminal check finds, is in the app log: Open logs folder, at the top of Services, opens its folder.
-- Services shows one card for each machine, with everything that runs there: on this computer the app, its session helper, your sessions and the app's services; on another machine its helper and sessions. The CPU and memory are read once as the page opens, so the arrows you pressed to read them are gone. Advanced shows the cards open, side by side, with the sessions in the sidebar's order, and Simple one line for each machine. A machine that cannot be reached says so, with Reconnect, and keeps the figures it last read under their time.
-- The Freezes today and This week tables in Services are one line on every build, at the foot of this computer's card, with how many freezes the last seven days had and how long they held the app; its Copy gives each cause and each of today's freeze reports, and Slow opens at it. Open logs folder is now a button. A press that fails shows its reason in the note.
-- The app log now has one line a minute, starting [minute]: the memory and processor use of each part of the app, how many sessions, agents and workflows there were, whether the window was in front, behind or hidden, and what happened in that minute, such as a paste, a compaction or your screens changing. So one file shows why memory grew and what came just before. Each machine's session helper gives one line a minute too, and after a time without a link, what it measured meanwhile.
-- On a beta, the app no longer writes freeze-counts.jsonl beside the log: the minute lines have its memory and processor figures, on every build. In Services, This week, the rows for a background process now count from when the app started.
-- When a prompt sent to many sessions misses exactly one, the tab you pressed in now names it, for example Not delivered to api, where it said Not delivered to 1 session, so it is not taken for the tab you are reading.
-- The app now keeps one sign-in for each Claude account, in the account's own folder, where Claude Code keeps it. When it starts, it removes the second copies earlier versions kept, and your accounts stay signed in. The one-time backup of your Claude Code settings keeps settings, not a sign-in: from a backup an earlier version made, the app also takes out the sign-in file and the token fields of the identity file.
-- After an update that keeps your sessions running, the Restoring screen now stays until each tab is drawn at its own size, so a tab is not still catching up when you first open it. From the update after this one it also waits until a card shows the status it had. A tab that takes too long is marked Not ready, as before.
+- The app log says more: a line says which session, machine and account it is about (by name, never an address), and one line a minute shows memory and processor use. The Verbose switch is gone, and Settings, General, App log has one button, Open logs folder.
+- After an update that keeps your sessions running, the Restoring screen stays until each tab is drawn at its own size. A tab that takes too long is marked Not ready.
+- Settings, Terminal: each switch now says when it does not reach one of the assistants you use, and what that assistant does instead.
+- Where Codex offers Persistent mode for the model, the Effort menu ends with Persistent: press it to turn the mode on, and again to go back.
+- On Windows, text with digits, tabs or line breaks now goes into a working Codex session (Codex 0.174.0 and later).
+- The app keeps one sign-in for each Claude account, in the account's own folder, and removes the second copies earlier versions kept, in its backup of your Claude Code settings too. You stay signed in.
+- The built-in browser keeps its sign-ins encrypted with this computer's own key store. If that key store does not answer, a page of the built-in browser stays closed and says so, and the sign-in is kept: press Try again, or restart the app where there is no button. On Linux, a page saved with another key store of this computer offers Start again, which empties that one page's sign-in, and if you have removed the key store for good, Sign out on the Accounts page frees an account. A Linux computer with no key store has none to use, and its sign-ins are protected only by a key built into the browser engine.
+- The usage history behind Tokenomics now takes about a fifth of the disk it did, and nothing of it is lost. A history you already have is made smaller once you have opened Tokenomics and left it again; after that, 2.1.3-beta.42 or earlier cannot show it.
+- When a prompt sent to many sessions misses exactly one, the tab you pressed in now names it.
 - The app no longer downloads a spelling dictionary. On Linux there is no spelling check in its text boxes; Windows and macOS use their own.
+- The app's own record of the notes it sends to sessions, with their pictures, is now removed after 30 days.
 - The serif font is gone: headings use Inter, and a saved Serif choice reads as Inter.
 - Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.
-- The usage history behind Tokenomics now takes about a fifth of the disk it did, and nothing of it is lost. A history you already have is made smaller once you have opened Tokenomics and left it again; after that, 2.1.3-beta.42 or earlier cannot show it.
-- The built-in browser keeps its sign-ins encrypted with this computer's own key store. If that key store does not answer, a page of the built-in browser stays closed and says so, and the sign-in is kept: press Try again, or restart the app where there is no button. On Linux, a page saved with another key store of this computer offers Start again, which empties that one page's sign-in, and if you have removed the key store for good, Sign out on the Accounts page frees an account. A Linux computer with no key store has none to use, and its sign-ins are protected only by a key built into the browser engine.
 
 ### Fixed
-- A terminal that was widened and then narrowed again kept its lines at the wider width in memory until its tab closed. Now, a moment after its width changes, it keeps them at the width it has, so the window gives that memory back.
-- A tab you are not looking at now takes the window's new width by itself, a second after the width stops changing. Before, it kept the old width, and the memory its wider lines held, until you clicked it, and was then resized and drawn again. After you widen or narrow the window, showing a tab no longer changes its width. A terminal takes a new width once the output made for the old one is in.
-- When you leave a tab, or close the earlier lines, the app now gives back the graphics memory that terminal was using straight away. Before, the graphics process could keep it until the window next tidied its memory, so switching between tabs could leave several terminals' worth held. A tab you go back to draws as before.
-- When your screens sleep or are unplugged, the window goes back to the screen it was on once that screen returns, where and as you left it. While that screen is still away the window stays where the system put it. Under Linux with Wayland the app cannot place its window, so it stays there.
-- From Codex 0.162.0, one notch of the mouse wheel moved a Codex session one row, where it moves a Claude Code session about three. A notch now moves both about as far as each other at the same font. If you set tui.mouse_scroll_speed to 3 to make up for the slow wheel, take that line out. Codex's other scrolling parts, such as a long prompt in its input box or a side panel, now move further for a notch than before.
-- After an update that keeps your sessions running, a question still on a session's screen raises Needs you again. So does one on the screen of a session taken over after a crash or attached to on another machine.
-- On Windows, a Codex session started from a global npm or pnpm install of Codex now runs on through an app update, and such an install now starts in a network folder too. A session an earlier version started still ends once, on the update to this version, and its tab resumes the conversation.
-- While a Codex conversation has a goal, prompt buttons, broadcasts, Snap and the picks in the status line reach Codex again. Before, they were refused with Prompt not readable. The app now holds back when a question or a list is open, or when your own unsent text is at the prompt.
-- The list of Codex conversations to resume now shows the ones you started, the one used last first. Before, conversations Codex writes for its sub-agents and for its own use could fill it.
-- A tab the app itself starts again now starts whether you are looking at it or not, for example a tab on another machine whose session helper is updated first after an app update. Before, it could wait until you clicked it, and the Restoring cover could count it as back before it had started. A tab whose start would ask you something still waits for your click.
-- After an app update that keeps your sessions running, the card of a Claude Code session on this computer shows its last status again, without waiting for the session to say something new. This starts with the update after this one, because the version you update from is the one that lets the sessions go.
-- Auto mode's "Run anyway?" box, shown when Claude Code stopped without a command auto mode blocked, now shows Needs you, also for a command of a sub-agent or a workflow, on this computer and on a machine you added. It clears when you allow or deny it, send a new message, or the session ends. The prompt under it stays free, so buttons and broadcasts type as before.
-- Codex: a new session on this computer no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
-- A terminal that could not start closed with no reason. The tab now says that it did not start and why, as far as Windows says, and Restart tries again.
-- On a Mac, a canvas note sent while Codex was replying could be taken back and reported as not sent. It now waits and is sent once the reply ends.
-- On macOS and Linux, programs that a Codex run in the background (a review, an analysis, a Cloud Agent or an Insights run) left running are now ended when the run is over.
-- Sentinel's model check reads the page where Anthropic lists every model with its state. When it cannot read it, the check says so, and the notice about an old model list is gone.
-- On a Mac or Linux, Claude Code, Codex and Node.js are now found when only your .zshrc, .bashrc or nvm.fish sets them up, and reviews and the sign-in check use the same folders. A line your shell profile prints is no longer mistaken for a program's location.
-- A tab, config or account saved by a newer version of the app, for an assistant this version does not have, is now named and left alone: it is never started or treated as Claude Code, and it is saved back unchanged.
-- On a Linux machine, Claude Code no longer asks before an agent works with its own saved tool results, in a tab on an account you added. A session kept there from before can ask until it is restarted, and a result saved before this version can still ask.
-- A container tab whose post-connect command finished at once could end there instead of opening its container. It now goes on to open it.
+- Selected text in a terminal is much easier to see, in both themes.
+- The Something went wrong page has minimize, maximize and close buttons on Windows and Linux, and closing from it asks about your running sessions as usual.
+- The Update and restart question ticks exactly the sessions it will keep running.
+- A terminal that was widened and then narrowed no longer holds its wider lines in memory, and a tab you are not looking at takes the window's new width by itself.
+- Leaving a tab now gives back the graphics memory its terminal used straight away.
+- When your screens sleep or are unplugged, the window goes back to its screen once that screen returns (not under Linux with Wayland).
+- After an update that keeps your sessions running, a question still on a session's screen raises Needs you again. From the update after this one, Claude Code cards also show their last status straight away.
+- A tab the app itself starts again now starts whether you are looking at it or not.
+- With Transcripts off, a restored tab now comes back on its own conversation while the Hooks Gateway or the status line is on.
+- With the Hooks Gateway and the status line both off, a restored Claude Code tab opens the resume list rather than a conversation you may have left.
+- Auto mode's "Run anyway?" box now shows Needs you, on this computer and on a machine you added.
+- The Watchdog no longer takes an error or a limit notice in your own message or draft for the real thing.
+- A notch of the mouse wheel now moves a Codex session about as far as a Claude Code session. If you set tui.mouse_scroll_speed to 3 to make up for it, take that line out.
+- While a Codex conversation has a goal, prompt buttons, broadcasts, Snap and the picks in the status line reach Codex again.
+- The list of Codex conversations to resume shows the ones you started, the one used last first.
+- A new Codex session no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).
+- On Windows, a Codex session from a global npm or pnpm install now runs on through an app update, and such an install now starts in a network folder. A session an earlier version started still ends once and resumes.
+- On a Mac, a canvas note sent while Codex is replying now waits and is sent once the reply ends.
+- A canvas decision sent to a Codex session that ends before taking it is now shown on the canvas as not sent.
+- On macOS and Linux, programs left running by a background Codex run are now ended when the run is over.
+- On a Mac or Linux, Claude Code, Codex and Node.js are now found when only your .zshrc, .bashrc or nvm.fish sets them up, and a line your shell profile prints is no longer taken for a program's location.
+- On Windows, a data or resources folder whose path holds accents, a curly apostrophe or Chinese or Japanese characters is found. If the app could not find your folder before, what you made then is in a folder with the changed characters; the app does not move or delete it.
+- A mapped drive that no longer answers no longer holds up a session's resume list after the app has given up on it.
+- A terminal that could not start now says so, and why, instead of closing. Restart tries again.
+- An account's page no longer stays blank until you press Reload.
+- Sign out is offered on an account after a sign-in that failed.
+- Opening the Claude Code setup screen again no longer leaves a second setup terminal running.
+- Adding a Windows machine whose ssh shell is cmd.exe no longer runs pieces of the app's Linux question there as commands.
+- On a Linux machine, Claude Code no longer asks before an agent works with its own saved tool results. A session kept from before can ask until it is restarted.
+- A container tab whose post-connect command finished at once now goes on to open its container.
+- Sentinel's model check reads the page where Anthropic lists every model. When it cannot, it says so.
+- A tab, config or account saved by a newer version, for an assistant this version does not have, is named and left alone, never started as Claude Code.
+- Browser data left behind by closed tabs is removed when the app starts.
 
 ## [2.1.3-beta.42] - 2026-12-23
 

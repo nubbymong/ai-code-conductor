@@ -63,7 +63,9 @@ const { OnboardingHarness } = await import('../../../src/renderer/onboarding/Onb
 const { HelloCodexTakeover, helloCodexShowing } = await import('../../../src/renderer/onboarding/HelloCodex')
 const { useHelloCodexStore } = await import('../../../src/renderer/onboarding/hello-codex')
 const { tabStops } = await import('../../../src/renderer/onboarding/contain-focus')
-const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -232,7 +234,7 @@ describe('Hello Codex, the takeover and a replay, keep Tab in', () => {
     const onCancel = vi.fn()
     await render(h(React.Fragment, null,
       h(HelloCodexTakeover, { replay: true, onClose, onStartSession: vi.fn() }),
-      h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel })))
+      h(KeepRunningDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel })))
     const dialog = document.querySelector('[role="dialog"][aria-modal="true"]:not([data-testid="hello-codex"])') as HTMLElement
     const buttons = Array.from(dialog.querySelectorAll('button'))
     buttons[buttons.length - 1].focus()
@@ -301,8 +303,12 @@ describe('the app behind is inert while a covering surface shows', () => {
       // The wrapper closes right after the bottom bar's own wrapper.
       const after = APP.slice(bottom).split('\n').slice(1, 4).map((l) => l.trim())
       expect(after).toEqual(['</div>', '</div>', "{bootGate === 'training' && ("])
-      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog', '<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
-        expect(APP.indexOf(dialog), `${dialog} is outside the inert part`).toBeLessThan(open)
+      for (const surface of ['<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
+        expect(APP.indexOf(surface), `${surface} is outside the inert part`).toBeLessThan(open)
+      }
+      // The close dialogs stand after the app's whole boundary, in one of their own (crash-page-close.test.tsx).
+      for (const dialog of ['<SshCloseDialog />', '<KeepRunningDialog']) {
+        expect(APP.indexOf(dialog), `${dialog} is outside the app's boundary`).toBeGreaterThan(APP.indexOf('</ErrorBoundary>', open))
       }
       expect(APP.match(/inert=\{/g)!.length, 'one inert site').toBe(1)
     })

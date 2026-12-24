@@ -333,23 +333,24 @@ describe('the start-up clean-up of old helper copies (B1)', () => {
   })
 })
 
-describe("the update dialog's count", () => {
+describe("which tabs the update dialog is told an update keeps", () => {
   it('with no helper this run: nothing is kept, and nothing is made or read', () => {
     initSessionHelper(() => {})
-    expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: 0, terminals: 0 })
+    expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: [], terminals: [] })
     expect(h.made).toHaveLength(0)
     expect(h.savedStateReads).toBe(0)
   })
 
-  it("with the helper on: the manager is asked about every tab once, and its answer is counted by the kind the dialog asked under; it lets go of nothing", () => {
+  it("with the helper on: the manager is asked about every tab once, and the ids it keeps are answered by the kind the dialog asked under; it lets go of nothing", () => {
     h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
-    const counts = sessionsKeptThroughUpdate({
+    const kept = sessionsKeptThroughUpdate({
       agents: ['abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef21'],
       terminals: ['abcdef0123456789abcdef11', 'abcdef0123456789abcdef12'],
     })
-    expect(counts).toEqual({ agents: 2, terminals: 1 })
+    // The fake manager keeps the ids that end in 1: two agent tabs of the three, one terminal of the two.
+    expect(kept).toEqual({ agents: ['abcdef0123456789abcdef01', 'abcdef0123456789abcdef21'], terminals: ['abcdef0123456789abcdef11'] })
     expect(m.tabsKeptThroughUpdate).toHaveBeenCalledTimes(1)
     expect([...(m.tabsKeptThroughUpdate.mock.calls[0][0] as ReadonlySet<string>)].sort()).toEqual([
       'abcdef0123456789abcdef01', 'abcdef0123456789abcdef02', 'abcdef0123456789abcdef11', 'abcdef0123456789abcdef12', 'abcdef0123456789abcdef21',

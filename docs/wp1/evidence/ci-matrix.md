@@ -15,7 +15,7 @@ Workflow: `.github/workflows/ci.yml`. On a pull request both jobs need the `ci-r
 - Runners: `windows-2025`, `macos-latest`, `ubuntu-latest`.
 - Steps per runner:
   - `npm ci --ignore-scripts`, then the Electron binary;
-  - on macOS and Linux, node-pty and better-sqlite3 rebuilt from source (Windows uses the shipped N-API prebuilds);
+  - on macOS and Linux, node-pty rebuilt from source (Windows uses the shipped N-API prebuilds). better-sqlite3 is passed to the same rebuild, which compiles nothing while its package ships a prebuild for the machine (corrected 24 Dec 2026: this line said it was built from source);
   - `npm run typecheck`;
   - the WP1 ledger's bound commit fetched (`scripts/wp1/fetch-ledger-commit.mjs`);
   - `npx vitest run`, the whole suite, which includes WP1.30's tests: `tests/wp1/codex-realm-folders.test.ts`, `tests/wp1/codex-realm-isolation.test.ts`, and, since 2026-10-13, the owner-only folder rule's tests `tests/unit/providers/codex/realm-folders-owner-only-wiring.test.ts`, `tests/unit/main/owner-only-folders-real.test.ts` (the real Windows rights) and `tests/unit/main/owner-only-folders-native.test.ts` (the Constrained Language Mode route, on an in-memory fake); ADR-026, settled point 5. `tests/wp1/realm-paths.test.ts` is no longer a WP1.30 file: it has no ACL or mode case;

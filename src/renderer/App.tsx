@@ -1672,6 +1672,7 @@ export default function App() {
   const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
 
   return (
+    <>
     <ErrorBoundary>
       <div className="flex flex-col h-screen bg-base text-text">
         {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring, or the run is under way (true while it is, false
@@ -1830,39 +1831,6 @@ export default function App() {
           onStartSession={requestCodexSession}
         />
 
-        <SshCloseDialog />
-        {closeDialog && (
-          // 2.1.3-beta.32 (lane L15):
-          // the approved mockup's Update and restart, and Close the app.
-          // Keep running saves the sessions (Save sessions before), Close
-          // all closes them (Close sessions before).
-          <KeepRunningDialog
-            mode={closeDialog}
-            // The tabs as the store holds them now. The
-            // shell's own list skips changes that are not structural, such as
-            // an SSH tab's run state; the dialog reads them once, when it opens.
-            tabs={useSessionStore.getState().sessions}
-            onKeepRunning={handleSaveAndClose}
-            onCloseAll={handleCloseWithoutSaving}
-            onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
-          />
-        )}
-        {/* What End could not do by itself (Claude left running in a rootful
-            container that needs a sudo password): the one surface for it. On
-            the same top layer (WINDOW_CLOSE_Z) and AFTER both close dialogs,
-            so it paints above them and has the keys (it can open while
-            either is showing). */}
-        <SshEndNoticeDialog />
-
-        {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
-            the onboarding pages and the introduction too. */}
-        {isClosing && (
-          <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
-            {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read
-                through its words). It says the steps main sends (app:step) and the window's own first one, Saving sessions. */}
-            <ClosingCover updating={isUpdating} saves={closeSaves} />
-          </DialogOverlay>
-        )}
         {/* The app behind the window-covering surfaces (appCovered): inert
             while one of them shows. display: contents, so the layout is
             exactly what it was; the dialogs above them are siblings, not
@@ -1994,6 +1962,47 @@ export default function App() {
             so no boot gate can be painted over by it. */}
       </div>
     </ErrorBoundary>
+    {/* The layers of a close, in a boundary of their own (2.1.3-beta.43, FLT43 PR 7): after a crash of the app they
+        still stand, so a close asks what it always asks, over the crash page. They stand AFTER the app's: what covers
+        the window in the app (the Resume sessions window, the restoring cover) is on their layer (WINDOW_CLOSE_Z) too,
+        and on one layer the later one paints above and has the keys. The end notice still takes Escape first: it
+        listens from a layout effect, before the passive effects of the app's dialogs run. */}
+    <ErrorBoundary>
+      <SshCloseDialog />
+      {closeDialog && (
+        // 2.1.3-beta.32 (lane L15):
+        // the approved mockup's Update and restart, and Close the app.
+        // Keep running saves the sessions (Save sessions before), Close
+        // all closes them (Close sessions before).
+        <KeepRunningDialog
+          mode={closeDialog}
+          // The tabs as the store holds them now. The
+          // shell's own list skips changes that are not structural, such as
+          // an SSH tab's run state; the dialog reads them once, when it opens.
+          tabs={useSessionStore.getState().sessions}
+          onKeepRunning={handleSaveAndClose}
+          onCloseAll={handleCloseWithoutSaving}
+          onCancel={() => { setCloseDialog(null); window.electronAPI.window.cancelClose() }}
+        />
+      )}
+      {/* What End could not do by itself (Claude left running in a rootful
+          container that needs a sudo password): the one surface for it. On
+          the same top layer (WINDOW_CLOSE_Z) and AFTER both close dialogs,
+          so it paints above them and has the keys (it can open while
+          either is showing). */}
+      <SshEndNoticeDialog />
+
+      {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
+          the onboarding pages and the introduction too. */}
+      {isClosing && (
+        <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
+          {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read
+              through its words). It says the steps main sends (app:step) and the window's own first one, Saving sessions. */}
+          <ClosingCover updating={isUpdating} saves={closeSaves} />
+        </DialogOverlay>
+      )}
+    </ErrorBoundary>
+    </>
   )
 }
 /** The one writer of the front-cover flag (hooks/useTellFrontShown.ts), a child of App for the reason RestoreCoverHold is. */

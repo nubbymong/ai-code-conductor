@@ -390,7 +390,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
     expect(chips).toEqual(['App Dev, Claude Code, This computer', 'Voice, Claude Code, rocky-box, kept'])
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent)
     expect(buttons).toEqual(['Close all', 'Cancel', 'Keep running'])
-    // CloseDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
+    // KeepRunningDialog's test ids, which the real-app checks press (tests/e2e/remote-app-machine.spec.ts E4).
     expect(container.querySelector('[data-testid="close-dialog"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="close-dialog-save"]')?.textContent).toBe('Keep running')
     expect(document.activeElement?.textContent).toBe('Keep running')
@@ -450,7 +450,7 @@ describe('Update and restart, and Close the app (the mockup\'s dialogs)', () => 
   })
 
   it('Update and restart: its title, and the version it installs on its right', async () => {
-    ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async () => ({ agents: 1, terminals: 0 }) } }
+    ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.33', sessionsKept: async (q: { agents: string[] }) => ({ agents: q.agents.slice(0, 1), terminals: [] }) } }
     render('update')
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve() })
     expect(container.querySelector('h2')?.textContent).toBe('Update and restart')

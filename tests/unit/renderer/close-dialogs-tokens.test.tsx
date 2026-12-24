@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #360 — CloseDialog and SshCloseDialog on the E5 dialog primitives.
+ * #360 — the close dialog (KeepRunningDialog) and SshCloseDialog on the E5 dialog primitives.
  *
  * The two "are you sure" dialogs a user sees most: closing the app with live
  * sessions, and closing a persistent SSH tab. Both were `bg-surface0
@@ -28,9 +28,11 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({
   leaveRunningAndClose: ssh.leaveRunningAndClose,
 }))
 
-const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+composeRendererProviders()
 
 let container: HTMLDivElement
 let root: Root
@@ -46,148 +48,70 @@ afterEach(() => { act(() => { root.unmount() }); container.remove() })
 const byTest = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const click = (el: HTMLElement | null) => act(() => { el!.click() })
 
-describe('CloseDialog', () => {
-  function render(mode: 'close' | 'update' = 'close') {
-    const props = { onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel: vi.fn() }
-    act(() => { root.render(React.createElement(CloseDialog, { mode, tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], ...props })) })
+describe('the close dialog', () => {
+  type Tab = { id: string; sessionType: 'local' | 'ssh'; shellOnly?: boolean; transient?: boolean; neverStarted?: boolean; sshConfig?: { detachable?: boolean } }
+  const two: Tab[] = [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }]
+  const sessionsKept = vi.fn<(q: unknown) => Promise<unknown>>()
+  beforeEach(() => {
+    sessionsKept.mockReset()
+    sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
+    ;(window as any).electronAPI = { update: { getVersion: async () => '2.1.3-beta.43', sessionsKept } }
+  })
+  afterEach(() => { delete (window as any).electronAPI })
+  async function show(mode: 'close' | 'update' = 'close', tabs: Tab[] = two) {
+    const props = { onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel: vi.fn() }
+    await act(async () => { root.render(React.createElement(KeepRunningDialog, { mode, tabs: tabs as never, ...props })) })
+    await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve() })
     return props
   }
 
-  it('is the raised panel by token, with a brand primary and no palette class', () => {
-    render()
+  it('is the raised panel by token, with no palette class', async () => {
+    await show()
     expectRaisedPanel(container.querySelector('[role="dialog"]'))
-    expectBrandButton(byTest('close-dialog-save'))
-    expect(paletteSurvivors(byTest('close-dialog')!)).toEqual([])
+    // The assistant's own logo keeps the colours its package gives it; everything else is by token.
+    expect(paletteSurvivors(byTest('close-dialog')!).filter((x) => !x.includes('provider-mark-'))).toEqual([])
   })
 
-  it('the overlay has no click-to-close; Escape cancels', () => {
-    const p = render()
+  it('the overlay has no click-to-close; Escape cancels', async () => {
+    const p = await show()
     expectNoBackdropClose(byTest('close-dialog'), () => byTest('close-dialog') !== null && !p.onCancel.mock.calls.length)
     pressEscape()
     expect(p.onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('the three buttons still call the three handlers', () => {
-    const p = render('update')
+  it('the three buttons call the three handlers', async () => {
+    const p = await show('update')
     expect(container.textContent).toContain('Update and restart')
-    click(byTest('close-dialog-save')); expect(p.onSaveAndClose).toHaveBeenCalledTimes(1)
-    click(byTest('close-dialog-discard')); expect(p.onCloseWithoutSaving).toHaveBeenCalledTimes(1)
+    click(byTest('close-dialog-save')); expect(p.onKeepRunning).toHaveBeenCalledTimes(1)
+    click(byTest('close-dialog-discard')); expect(p.onCloseAll).toHaveBeenCalledTimes(1)
     click(byTest('close-dialog-cancel')); expect(p.onCancel).toHaveBeenCalledTimes(1)
   })
-})
 
-describe('CloseDialog says what each choice does to the tabs open', () => {
-  type Tab = { id: string; sessionType: 'local' | 'ssh'; shellOnly?: boolean; transient?: boolean; neverStarted?: boolean; sshConfig?: { detachable?: boolean } }
-  const tabs: Tab[] = [
-    { id: 'a1', sessionType: 'local' }, { id: 'a2', sessionType: 'local' }, { id: 'a3', sessionType: 'local' },
-    { id: 't1', sessionType: 'local', shellOnly: true },
-    { id: 's1', sessionType: 'ssh', sshConfig: {} }, { id: 's2', sessionType: 'ssh', sshConfig: {} },
-    { id: 'x1', sessionType: 'local', shellOnly: true, transient: true },
-  ]
-  const lines = () => Array.from(byTest('close-dialog-lines')?.querySelectorAll('p') ?? []).map((p) => p.textContent)
-  const sessionsKept = vi.fn<(q: unknown) => Promise<unknown>>()
-  beforeEach(() => {
-    sessionsKept.mockReset()
-    ;(window as any).electronAPI = { update: { sessionsKept } }
-  })
-  afterEach(() => { delete (window as any).electronAPI })
-  async function show(mode: 'close' | 'update', open: Tab[] = tabs) {
-    const props = { onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel: vi.fn() }
-    await act(async () => { root.render(React.createElement(CloseDialog, { mode, tabs: open, ...props })) })
-    await act(async () => { await Promise.resolve() })
-  }
-
-  it('update: asks main once, about the local saved tabs by id only, and shows a line per kind with its count', async () => {
-    sessionsKept.mockResolvedValue({ agents: 2, terminals: 1 })
-    await show('update')
+  it('an update asks main once, about the local saved tabs by id only; a tab that has not started is not asked about', async () => {
+    await show('update', [
+      { id: 'a1', sessionType: 'local' }, { id: 'n1', sessionType: 'local', neverStarted: true },
+      { id: 't1', sessionType: 'local', shellOnly: true }, { id: 's1', sessionType: 'ssh', sshConfig: {} },
+      { id: 'x1', sessionType: 'local', shellOnly: true, transient: true },
+    ])
     expect(sessionsKept).toHaveBeenCalledTimes(1)
-    expect(sessionsKept).toHaveBeenCalledWith({ agents: ['a1', 'a2', 'a3'], terminals: ['t1'] })
-    expect(container.textContent).toContain('You have 7 active sessions.')
-    expect(lines()).toEqual([
-      'With Save sessions:',
-      '3 keep running through the update and come back in the same tabs.',
-      '2 SSH sessions keep running on their hosts and reconnect.',
-      '1 restarts and picks up its conversation.',
-      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
-      'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
-    ])
-    expect(byTest('close-dialog-lead')?.textContent).toBe('With Save sessions:')
-    expect(container.textContent).not.toContain('Save them and they come back')
+    expect(sessionsKept).toHaveBeenCalledWith({ agents: ['a1'], terminals: ['t1'] })
   })
 
-  it('update: shows no line until main has answered (never a guess that it then takes back)', async () => {
-    let answer: (v: unknown) => void = () => {}
-    sessionsKept.mockReturnValue(new Promise((r) => { answer = r }))
-    await show('update')
-    expect(byTest('close-dialog-lines')).toBeNull()
-    await act(async () => { answer({ agents: 0, terminals: 0 }) })
-    expect(lines().slice(0, 2)).toEqual(['With Save sessions:', '2 SSH sessions keep running on their hosts and reconnect.'])
-  })
-
-  it('update: an answer that does not read, or a failed question, reads as nothing kept', async () => {
-    sessionsKept.mockResolvedValue({ agents: 'all', terminals: 1 })
-    await show('update')
-    expect(lines()).not.toContain('3 keep running through the update and come back in the same tabs.')
-    expect(lines()).toContain('3 restart and pick up their conversations.')
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    sessionsKept.mockRejectedValue(new Error('gone'))
-    await show('update')
-    expect(lines()).toContain('3 restart and pick up their conversations.')
-    expect(lines()).toContain('1 terminal restarts as a new terminal.')
-  })
-
-  it('update with no local tab: main is not asked', async () => {
-    await show('update', [{ id: 's1', sessionType: 'ssh', sshConfig: {} }])
-    expect(sessionsKept).not.toHaveBeenCalled()
-    expect(lines()).toEqual([
-      'With Save sessions:',
-      'It keeps running on its host and reconnects.',
-      'Close sessions closes its tab; the SSH session keeps running on its host.',
-    ])
-  })
-
-  it('quit: main is not asked, held sessions end, and the wording is for the next launch', async () => {
+  it('a close asks main nothing, and neither does an update with no local tab', async () => {
     await show('close')
     expect(sessionsKept).not.toHaveBeenCalled()
-    expect(lines()).toEqual([
-      'With Save sessions:',
-      '2 SSH sessions keep running on their hosts and reconnect at the next launch.',
-      '3 stop now and pick up their conversations at the next launch.',
-      '1 terminal closes and opens again as a new terminal at the next launch.',
-      '1 tab the app opened to sign in on a machine you added, or to install or update a program, closes and does not come back.',
-      'Close sessions ends 5 and closes every tab; the 2 SSH sessions keep running on their hosts.',
-    ])
-  })
-
-  it('a tab that has not started: main is not asked about it, and each dialog says it comes back as it is', async () => {
-    const open: Tab[] = [
-      { id: 'a1', sessionType: 'local' },
-      { id: 'n1', sessionType: 'local', neverStarted: true }, { id: 'n2', sessionType: 'local', neverStarted: true },
-    ]
-    sessionsKept.mockResolvedValue({ agents: 0, terminals: 0 })
-    await show('update', open)
-    expect(sessionsKept).toHaveBeenCalledWith({ agents: ['a1'], terminals: [] })
-    expect(lines()).toEqual([
-      'With Save sessions:',
-      '1 restarts and picks up its conversation.',
-      '2 tabs that have not started come back as they are.',
-      'Close sessions ends 1 and closes every tab.',
-    ])
     act(() => { root.unmount() })
     root = createRoot(container)
-    await show('close', open)
-    expect(lines()).toEqual([
-      'With Save sessions:',
-      '1 stops now and picks up its conversation at the next launch.',
-      '2 tabs that have not started come back as they are at the next launch.',
-      'Close sessions ends 1 and closes every tab.',
-    ])
+    await show('update', [{ id: 's1', sessionType: 'ssh', sshConfig: {} }])
+    expect(sessionsKept).not.toHaveBeenCalled()
+    // The SSH Persistent tab is kept by its machine: it is counted with no question.
+    expect(byTest('keep-running-kept')!.textContent).toBe('1 kept')
   })
 
-  it('no kind with none open: two Claude Code tabs at a quit read the lead-in, one line and the Close sessions line', async () => {
-    await show('close', [{ id: 'a1', sessionType: 'local' }, { id: 'a2', sessionType: 'local' }])
-    expect(lines()).toEqual(['With Save sessions:', 'All 2 stop now and pick up their conversations at the next launch.', 'Close sessions ends all 2 and closes their tabs.'])
+  it('a question that fails marks no tab here kept', async () => {
+    sessionsKept.mockRejectedValue(new Error('gone'))
+    await show('update')
+    expect(byTest('keep-running-kept')).toBeNull()
   })
 })
 

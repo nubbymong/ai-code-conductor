@@ -9,7 +9,7 @@ import { NO_WATCH, canTell, isWorking, stepWatch, type RowWatch, type Signs } fr
 import { goToSession } from '../lib/goToSession'
 import type { HostMachineRef } from '../utils/hostAccounts'
 import { sshKeepsRunning, updateKeepQuestion } from '../utils/closeDialogText'
-import { NOTHING_KEPT, updateKeepCountsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
+import { updateKeptFrom } from '../../shared/update-keep'
 import { TAB_WHERE_WORDS, tabHarness, type WhereTab } from '../utils/tabWhere'
 import { CHIP_WORDS, HarnessPill, SessionChip, SessionTray, ChipGrid, SummaryCapsule, chipMachine, harnessKey, readTheme, useChipMachines } from './SessionChips'
 import { SessionRow } from './CloseSessionRow'
@@ -42,7 +42,7 @@ import { SessionRow } from './CloseSessionRow'
  * button is tinted only for a working row it would end.
  * Keep running saves the sessions and goes on (what Save sessions did); Close
  * all closes them (Close sessions). A click on the dim does not close it;
- * Escape is Cancel. Its overlay and buttons keep CloseDialog's test ids
+ * Escape is Cancel. Its overlay and buttons keep the close dialog's test ids
  * (close-dialog, -save, -discard, -cancel), which the real-app checks
  * (tests/e2e/remote-app-machine.spec.ts E4) press.
  */
@@ -76,22 +76,25 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
 /** More chips than this: counts by harness and by machine instead. */
 export const CHIPS_MAX = 8
 
-/** How many of `tabs` an update now keeps running here (main's answer, as
- *  Save sessions read it); a quit keeps none here. Null while asked. */
-function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>): UpdateKeepCounts | null {
-  const [kept, setKept] = useState<UpdateKeepCounts | null>(mode === 'update' ? null : NOTHING_KEPT)
+/** No tab. */
+const NONE: ReadonlySet<string> = new Set()
+
+/** The tabs of `tabs` an update now keeps running here, as main names them
+ *  (only ids it was asked about count); a quit keeps none here. Null while asked. */
+function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>): ReadonlySet<string> | null {
+  const [kept, setKept] = useState<ReadonlySet<string> | null>(mode === 'update' ? null : NONE)
   useEffect(() => {
     const question = updateKeepQuestion(tabs)
     const ask = window.electronAPI?.update?.sessionsKept
     if (mode !== 'update' || !ask || question.agents.length + question.terminals.length === 0) {
-      setKept(NOTHING_KEPT)
+      setKept(NONE)
       return
     }
     let live = true
     setKept(null)
     Promise.resolve()
       .then(() => ask(question))
-      .then((answer) => { if (live) setKept(updateKeepCountsFrom(answer) ?? NOTHING_KEPT) }, () => { if (live) setKept(NOTHING_KEPT) })
+      .then((answer) => { if (live) setKept(updateKeptFrom(answer, question)) }, () => { if (live) setKept(NONE) })
     return () => { live = false }
   }, [mode, tabs])
   return kept
@@ -102,22 +105,10 @@ function sshKeptIds(tabs: ReadonlyArray<KeepRunningTab>): Set<string> {
   return new Set(tabs.filter((t) => t.sessionType === 'ssh' && sshKeepsRunning(t)).map((t) => t.id))
 }
 
-/** Which tabs Keep running keeps: an SSH tab its machine keeps, and here, in
- *  an update, each kind whose every tab main says is kept. */
-export function keptTabIds(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>, here: UpdateKeepCounts): Set<string> {
-  const ids = sshKeptIds(tabs)
-  if (mode === 'update') {
-    const q = updateKeepQuestion(tabs)
-    if (q.agents.length > 0 && here.agents >= q.agents.length) for (const id of q.agents) ids.add(id)
-    if (q.terminals.length > 0 && here.terminals >= q.terminals.length) for (const id of q.terminals) ids.add(id)
-  }
-  return ids
-}
-
-/** The kept count: SSH tabs kept there, and those an update keeps here. */
-export function keptCount(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>, here: UpdateKeepCounts): number {
-  const remote = tabs.filter((t) => t.sessionType === 'ssh' && sshKeepsRunning(t)).length
-  return remote + (mode === 'update' ? here.agents + here.terminals : 0)
+/** Which tabs Keep running keeps: the SSH tabs their machine keeps, and those
+ *  main names here. The capsule's number is the size of this set, as the ticks are. */
+export function keptTabIds(tabs: ReadonlyArray<KeepRunningTab>, here: ReadonlySet<string>): Set<string> {
+  return new Set([...sshKeptIds(tabs), ...here])
 }
 
 /** The tabs a close can list as rows: an agent tab that runs (not Terminal only, not a sign-in or install tab, started). */
@@ -201,12 +192,12 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
     if (typeof get === 'function') Promise.resolve().then(() => get()).then((v) => { if (live && typeof v === 'string' && v) setVersion(v) }, () => {})
     return () => { live = false }
   }, [mode])
-  const kept = useMemo(() => (here ? keptTabIds(mode, open, here) : new Set<string>()), [here, mode, open])
+  const kept = useMemo(() => (here ? keptTabIds(open, here) : new Set<string>()), [here, open])
   // What Close all leaves running: only what its machine keeps, at a close and at an update alike. At an update main
   // lets go of nothing for Close all and ends the held sessions at once (update-handlers.ts installAndRestart), so a
   // session Keep running would keep there is still one Close all ends.
   const keptByBoth = useMemo(() => sshKeptIds(open), [open])
-  const keptN = here ? keptCount(mode, open, here) : null
+  const keptN = here ? kept.size : null
   const many = open.length > CHIPS_MAX
   // QWARN40: the sessions this close would end that work or hold background tasks; at an update, also those that
   // only Close all would end (round 2: the orchestrator's decision on the check's MAJOR, D3 kept for a close).

@@ -75,7 +75,7 @@ const { DEFAULT_SHORTCUTS } = await import('../../../src/renderer/utils/shortcut
 const { default: ConfigEditor } = await import('../../../src/renderer/components/ConfigEditor')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 composeRendererProviders()
-const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
+const { default: KeepRunningDialog } = await import('../../../src/renderer/components/KeepRunningDialog')
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
 const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
 const { ProvidersCard } = await import('../../../src/renderer/components/settings/accounts/ProvidersCard')
@@ -883,7 +883,7 @@ describe('Hello Codex: review round 1', () => {
     const onCancel = vi.fn()
     const both = (withDialog: boolean) => h(React.Fragment, null,
       h(HelloCodexTakeover, { onClose, onStartSession: vi.fn() }),
-      withDialog ? h(CloseDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onSaveAndClose: vi.fn(), onCloseWithoutSaving: vi.fn(), onCancel }) : null)
+      withDialog ? h(KeepRunningDialog, { mode: 'close', tabs: [{ id: 'a', sessionType: 'local' }, { id: 'b', sessionType: 'local' }], onKeepRunning: vi.fn(), onCloseAll: vi.fn(), onCancel }) : null)
     await renderArmed(both(true))
     await key('Escape')
     expect(onCancel).toHaveBeenCalledTimes(1)
