@@ -8,9 +8,14 @@
   assistant's mark, its name, its machine and a tick.
 - A choice of some is possible. The ticked sessions come back through the same
   restore run as the whole set. Each one left out goes by its own rule: a
-  session its machine keeps stands under Left running, any other stays in the
-  history, a session main held for it is closed. Don't open is the same
-  function with none ticked.
+  session its machine keeps stands under Left running; a Saved one is not opened
+  and its conversation stays where its assistant keeps it (of this computer: the
+  Transcripts page, while Indexing is on; of another machine: start its config
+  and type /resume there); a Terminal only one stays closed; a session main held
+  for one of this computer is closed. Don't open is the same function with none
+  ticked.
+- While the window stands, the account choice and the sign-in confirm wait, no
+  tab says it is shown, and the title bar behind it still drags the window.
 - The window asks which saved sessions each machine still holds
   (`session:offerStanding`, no argument). Main takes the ids and the machines
   from its own saved file, looks once at each machine, joins the look the start
@@ -24,8 +29,8 @@
 - Checking and Unreachable are still words, as drawn. The window never waits
   for a machine; an unreachable one is marked No answer on the Restoring cover
   and is not asked again by the run.
-- A machine is asked once per run of the app. Only one that was not reached is
-  asked again, and not within a minute.
+- A machine is looked at once per run of the app. Only one that was not reached
+  is looked at again, once a minute while the window waits.
 - A session that ended on its machine and is left out gets no Left running
   entry: there is nothing left to attach to.
 - Close all while the window is still unanswered keeps the offered sessions in

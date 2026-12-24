@@ -57,10 +57,13 @@ instance of it. You can run many sessions from the same config.
   with its machine, all ticked. Sessions a machine keeps running are under
   **Running**, the others under **Saved**. Untick one to leave it out, then
   **Resume**: the rest come back together behind one **Restoring** cover. A
-  Running one you leave out stays running and stands under **Left running**; a
-  Saved one stays in your history. **Don't open** opens none; nothing is ended
-  or deleted. After an update where you chose **Keep running**, they come back
-  with nothing asked.
+  Running one you leave out stays running and stands under **Left running**. A
+  Saved one you leave out is not opened and nothing of it is deleted: a
+  conversation of this computer is on the **Transcripts** page (while Indexing
+  is on), one of another machine stays on that machine (start its config and
+  type `/resume` there), and a Terminal only one stays closed. **Don't open**
+  opens none; nothing is ended or deleted. After an update where you chose
+  **Keep running**, they come back with nothing asked.
 - **Pages open in one page tab** (from 2.1.3-beta.40). A page from the left rail
   (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open

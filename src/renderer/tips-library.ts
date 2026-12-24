@@ -2426,7 +2426,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Leave a session out when the app opens',
         title: 'Choose What Comes Back',
-        body: 'When the app opens again, **Resume sessions** lists every saved session as a chip, all ticked. **Press a chip** to leave that session out, then **Resume**.\n\nOne under **Running** that you leave out keeps running on its machine and stands under **Left running**. One under **Saved** stays in your history. **Don\'t open** opens none of them, and nothing is ended or deleted.',
+        body: 'When the app opens again, **Resume sessions** lists every saved session as a chip, all ticked. **Press a chip** to leave that session out, then **Resume**.\n\nOne under **Running** that you leave out keeps running on its machine and stands under **Left running**. One under **Saved** is not opened: a conversation of this computer is on the **Transcripts** page, one of another machine stays there (start its config and type /resume), and a Terminal only one stays closed. **Don\'t open** opens none of them, and nothing is ended or deleted.',
         actionLabel: 'Got it',
       },
     },
