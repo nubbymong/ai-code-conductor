@@ -9,7 +9,13 @@
  *     local test server is sent its value;
  *   - every made-up value is kept encrypted in the store files (the same
  *     search finds the names, so it reads the right files);
- *   - a second start changes nothing.
+ *   - a second start changes nothing;
+ *   - a third start reads every value back through the engine, from the
+ *     files, and the page is sent its value again;
+ *   - on Windows, a start whose key store gives no key leaves the kept stores'
+ *     files as they were and says so where the page would be, and the next
+ *     start with a key has every value. A Mac would put a question on the
+ *     screen that nobody there answers; the door's unit tests stand for it.
  *
  * The app under test is the installed program in a data folder of its own
  * (CCC_E2E_DATA_DIR), on a machine that is thrown away: the spec refuses any
@@ -18,7 +24,7 @@
  * the signed release: the readings say so. The Keychain is one made for the run:
  * the app's home is a folder of the run's, which names no keychain of its own.
  */
-import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -164,13 +170,13 @@ function saveTab(data: string): void {
   }, null, 2))
 }
 
-/** `splash`: a user's start shows one, and the window then says when the sessions are back, which the save waits for. */
-async function start(program: string, data: string, splash: boolean): Promise<ElectronApplication> {
+/** `splash`: a user's start shows one, and the window then says when the sessions are back, which the save waits for. `bin`: a folder put first on PATH. */
+async function start(program: string, data: string, splash: boolean, bin?: string): Promise<ElectronApplication> {
   saveTab(data)
   const app = await electron.launch({
     executablePath: program,
     args: [`--user-data-dir=${path.join(data, 'electron-userdata')}`],
-    env: isolatedLaunchEnv(data, { CCC_FORCE_SPLASH: splash ? '1' : '0' }),
+    env: isolatedLaunchEnv(data, { CCC_FORCE_SPLASH: splash ? '1' : '0', ...(bin ? { PATH: [bin, env.PATH ?? env.Path ?? ''].join(path.delimiter) } : {}) }),
     timeout: START_MS,
   })
   // The app's own window, not the splash's: the splash closes on its own.
@@ -195,6 +201,52 @@ async function quit(app: ElectronApplication, which: string): Promise<void> {
     else child.kill('SIGKILL')
   }
   await sleep(3_000)
+}
+
+/** A local test page on `partition`, loaded by a view of its own; answers its title. */
+function loadPage(app: ElectronApplication, partition: string, url: string): Promise<string> {
+  return app.evaluate(async (electronModule, arg: { partition: string; url: string }) => {
+    const view = new electronModule.WebContentsView({ webPreferences: { partition: arg.partition, sandbox: true } })
+    try {
+      await view.webContents.loadURL(arg.url)
+      return view.webContents.getTitle()
+    } finally {
+      view.webContents.close()
+    }
+  }, { partition, url })
+}
+
+/** A stand-in for the assistant, so the restored tab comes up on a runner that has none (Windows). */
+function standIn(folder: string): string {
+  const bin = path.join(folder, 'stand-in')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" -e "setInterval(function(){},1000)"\r\n`)
+  return bin
+}
+
+/** The saved tab's browser pane, opened on `url` as a user opens it. */
+async function openTabPage(app: ElectronApplication, url: string): Promise<Page> {
+  const page = app.windows().find((w) => w.url().includes('/renderer/'))!
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const window = await app.browserWindow(page)
+  await window.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(1280, area.width), height: Math.min(720, area.height) })
+  await page.getByRole('dialog', { name: /Resume previous sessions/i }).getByRole('button', { name: 'Resume' }).click({ timeout: 60_000 })
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await page.locator(`[data-session-id="${TAB}"]`).click()
+  await page.getByTestId('browser-toggle').click()
+  await page.getByTestId('browser-address').fill(url)
+  await page.getByTestId('browser-address').press('Enter')
+  return page
+}
+
+/** The `Local State` files of the run's own folders that hold the key's entry (Windows). */
+function keyFiles(data: string): string[] {
+  const held = filesUnder(data).filter((f) => {
+    if (path.basename(f) !== 'Local State') return false
+    try { return typeof JSON.parse(fs.readFileSync(f, 'utf8')).os_crypt?.encrypted_key === 'string' } catch { return false }
+  })
+  expect(held.length, 'a file of the run holds the key entry').toBeGreaterThan(0)
+  return held
 }
 
 /* ---------- the machine ---------- */
@@ -373,18 +425,12 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
 
     const after = await throughTheEngine(app, partitions, null)
     expect(differences(before, after), 'every value and attribute is as it was').toEqual([])
-    const page = await app.evaluate(async (electronModule, arg: { partition: string; url: string }) => {
-      const view = new electronModule.WebContentsView({ webPreferences: { partition: arg.partition, sandbox: true } })
-      try {
-        await view.webContents.loadURL(arg.url)
-        return view.webContents.getTitle()
-      } finally {
-        view.webContents.close()
-      }
-    }, { partition: `persist:webview-${TAB}`, url: `http://127.0.0.1:${port}/` })
-    expect(page).toBe('made up')
-    const pane = rows[`persist:webview-${TAB}`][0]
-    expect(sent.some((c) => c.includes(`${pane.name}=${pane.value}`)), 'the page was sent its value').toBe(true)
+    const paneStore = `persist:webview-${TAB}`
+    const url = `http://127.0.0.1:${port}/`
+    expect(await loadPage(app, paneStore, url)).toBe('made up')
+    const pane = rows[paneStore][0]
+    const sentItsValue = () => sent.some((c) => c.includes(`${pane.name}=${pane.value}`))
+    expect(sentItsValue(), 'the page was sent its value').toBe(true)
     await quit(app, 'new')
 
     const all = Object.values(rows).flat()
@@ -392,7 +438,8 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     const named = new Set(foundInFiles(sessionData, all.map((r) => ({ name: String(r.name), text: String(r.name) }))).map((f) => f.name))
     expect([...named].sort(), 'the same search finds the names in the store files').toEqual(all.map((r) => String(r.name)).sort())
 
-    // The second start.
+    // The second start. The app's own store opens with its window at every start, so it is not among
+    // the files compared by their bytes; its values are read through the engine at the third start.
     const stores = digests(sessionData)
     const lines = saveLines().length
     app = await start(program, data, true)
@@ -402,6 +449,51 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     record('second-start', { filesCompared: Object.keys(stores).length, changed, newSaveLines: Math.max(0, saveLines().length - lines) })
     expect(changed, 'the second start changed no store file and not the record').toEqual([])
     expect(saveLines().length).toBeLessThanOrEqual(lines)
+
+    // The third start: every value of all four stores, read from the files, and the page sent its value again.
+    sent.length = 0
+    app = await start(program, data, false)
+    expect(differences(before, await throughTheEngine(app, partitions, null)), 'every value is read back from the files').toEqual([])
+    expect(await loadPage(app, paneStore, url)).toBe('made up')
+    expect(sentItsValue(), 'the page was sent its value after a restart').toBe(true)
+    await quit(app, 'third')
+    record('third-start', { storesRead: partitions.length })
+
+    if (!mac) {
+      // A run whose key store gives no key: the key's entry is one the engine does not take.
+      const originals = keyFiles(data).map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }))
+      for (const { file, text } of originals) {
+        const changed = JSON.parse(text)
+        changed.os_crypt.encrypted_key = Buffer.concat([Buffer.from('OTHER'), Buffer.from(changed.os_crypt.encrypted_key, 'base64')]).toString('base64')
+        fs.writeFileSync(file, JSON.stringify(changed))
+      }
+      record('key-entry-files', originals.map((o) => path.relative(data, o.file)))
+      const kept = digests(sessionData)
+      const linesBefore = saveLines().length
+      sent.length = 0
+      app = await start(program, data, false, standIn(work))
+      const page = await openTabPage(app, url)
+      await expect(page.getByTestId('browser-store-closed')).toContainText("This computer's key store did not answer, so the page stays closed. Your sign-in is kept.", { timeout: 60_000 })
+      await sleep(5_000)
+      const sentWhileClosed = sent.filter((c) => c.includes(String(pane.value))).length
+      await quit(app, 'no-key')
+      const changedWithout = Object.keys({ ...kept, ...digests(sessionData) }).filter((f) => kept[f] !== digests(sessionData)[f])
+      const said = saveLines().slice(linesBefore).map((l) => l.slice(l.indexOf('browser sign-ins')))
+      record('no-key-start', { filesCompared: Object.keys(kept).length, changed: changedWithout, requestsWithTheValue: sentWhileClosed, lines: said })
+      expect(changedWithout, 'a run with no key changed no kept store and not the record').toEqual([])
+      expect(sentWhileClosed, 'no page was sent a value').toBe(0)
+
+      // The next start with a key.
+      for (const { file, text } of originals) fs.writeFileSync(file, text)
+      sent.length = 0
+      app = await start(program, data, false)
+      const keptBefore = Object.fromEntries(Object.entries(before).filter(([partition]) => partition !== ''))
+      expect(differences(keptBefore, await throughTheEngine(app, Object.keys(keptBefore), null)), 'every kept value is there').toEqual([])
+      expect(await loadPage(app, paneStore, url)).toBe('made up')
+      expect(sentItsValue(), 'the page was sent its value').toBe(true)
+      await quit(app, 'key-again')
+      record('key-again-start', { storesRead: Object.keys(keptBefore).length })
+    }
     record('result', 'passed')
   } finally {
     server.close()
