@@ -1,10 +1,9 @@
 // src/main/channel-ledger.ts
-import { readdir } from 'fs/promises'
-import { join } from 'path'
 import type { LedgerRecord } from '../shared/channel-types'
 import { appendLine, channelsDir } from './channel-storage'
 import { redactHookPayload } from './hooks/hook-payload-redactor'
-import { isRealFolder, reapAttachments, removeFile } from './channel-attachments'
+import { reapAttachments } from './channel-attachments'
+import { isRealFolder, removeLeftoverFiles } from './leftover-files'
 import { logInfo, logWarn } from './debug-logger'
 
 let seq = 0
@@ -90,14 +89,9 @@ function ledgerDay(name: string): number | null {
 export async function rotateLedgers(now: Date = new Date(), retentionDays = 30): Promise<{ ledgers: number; attachments: number }> {
   const dir = channelsDir()
   if (!(await isRealFolder(dir))) return { ledgers: 0, attachments: 0 }
-  const cutoff = now.getTime() - retentionDays * DAY_MS
   const today = ledgerFileForDate(now)
-  let ledgers = 0
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    // A link or a folder is not a file, whatever it is named.
-    const day = entry.isFile() && entry.name !== today ? ledgerDay(entry.name) : null
-    if (day === null || day + DAY_MS > cutoff) continue
-    if (await removeFile(join(dir, entry.name))) ledgers++
-  }
+  // A day's file is left over once its whole day is older than the keeping; today's never is.
+  const rule = { name: LEDGER_RE, olderThanMs: (retentionDays + 1) * DAY_MS, leftAt: (name: string) => (name === today ? null : ledgerDay(name)) }
+  const { removed: ledgers } = await removeLeftoverFiles(dir, [rule], now.getTime())
   return { ledgers, attachments: await reapAttachments(now, retentionDays) }
 }
