@@ -740,15 +740,17 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   one paste and is sent. On Windows, Codex drops a character it cannot take,
   such as an emoji, from that paste: the prompt is sent without it, and the
   tab's toast says how many characters were left out.
+- The left panel has saved configs and groups: **New** makes a **Config** or a
+  **Group**. Sections from an earlier version are shown as groups, in the same
+  order. The lists have no scrollbar: a chevron at an edge says there is more
+  that way, and a press on it moves the list.
 - In the sidebar, **drag** a session card or a saved config to a new place in
   its own group or list, or give it the focus and press **Alt+Up** or
   **Alt+Down**. A row moves only inside the list it is in: to put a config in
-  another group, right-click it and choose **Move to group** or **Move to
-  section**. A session is drawn in its config's group, and a new session joins
-  the bottom of its group.
+  another group, right-click it and choose **Move to group**. A session is
+  drawn in its config's group, and a new session joins the bottom of its group.
 - Drag a group by its header, a group of one too, to move it, with everything
-  in it, above or below another group of its own list (the groups of one
-  section, or the groups in no section). With the focus on its header,
+  in it, above or below another group. With the focus on its header,
   **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab
   bar follows the sidebar's order.
 

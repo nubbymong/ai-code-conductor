@@ -579,7 +579,7 @@ describe('the user-facing surfaces say it (2.1.3-beta.37)', () => {
   it('the user guide says it where it covers moving sidebar rows: the header drag, a group of one, its own list, the keys, and the tab bar', () => {
     const md = fs.readFileSync(path.resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const rows = md.indexOf('In the sidebar, **drag** a session card or a saved config')
-    const group = md.indexOf('- Drag a group by its header, a group of one too, to move it, with everything in it, above or below another group of its own list (the groups of one section, or the groups in no section). With the focus on its header, **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab bar follows the sidebar\'s order.')
+    const group = md.indexOf('- Drag a group by its header, a group of one too, to move it, with everything in it, above or below another group. With the focus on its header, **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab bar follows the sidebar\'s order.')
     expect(rows, 'the guide\'s bullet on moving sidebar rows').toBeGreaterThan(-1)
     expect(group, 'the guide\'s bullet on moving a whole group').toBeGreaterThan(rows)
     expect(md.slice(rows, group)).not.toContain('## ')

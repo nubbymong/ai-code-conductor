@@ -1335,8 +1335,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       }}
     >
       {/* #461: drag the right edge to resize; width persists on release.
-          Sits astride the aside's edge (right: -4px) fully CLEAR of the
-          session list's 6px scrollbar — grabbing the scrollbar must scroll. */}
+          Sits astride the aside's edge (right: -4px), clear of the lists inside
+          it and their chevrons. */}
       <div
         onPointerDown={startSidebarResize}
         onDoubleClick={() => {
