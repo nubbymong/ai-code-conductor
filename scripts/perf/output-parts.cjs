@@ -11,9 +11,13 @@
 // of the stand-in CLI's busy chunks (scripts/readme-shots/stage/fake-mode.js chunkKind: 20 status line
 // updates, 9 lines of a reply and 1 tool call a second), one write each, records the time of each write on
 // the clock every process of this machine shares (process.hrtime), and echoes each key it is sent. The
-// readers record the time and size of every part that arrives: node-pty's onData (what reaches main on
-// that way), or each raw frame a session holder sends on the terminal channel (one frame for each send of
-// the holder, so what main's door is handed). A part belongs to the last piece written before it arrived.
+// readers record the time and size of every part that arrives: node-pty's onData, or each raw frame a
+// session holder sends on the terminal channel (one frame for each read the holder makes of its console).
+// A part belongs to the last piece written before it arrived. The app hands the terminal frames that one
+// read of the holder's link brought on as one output (session-helper/connection.ts), so a part keeps which
+// read brought it, and the figures count both: parts, and outputs (the parts of one read as one). On the
+// node-pty way each call of onData is one output. How many frames a read brings depends on how busy the
+// reader is, and this script is not the app.
 //
 // Nothing here starts the app or Electron. Every process it starts is hidden, gets data and home folders
 // inside --work, and is ended before this exits. It writes only inside --work (and --json, --md), and it
@@ -206,7 +210,9 @@ async function viaHelper(o) {
   let buf = Buffer.alloc(0)
   let keys = null
   const sock = net.connect(record.endpoint)
+  let reads = 0
   const onData = (chunk) => {
+    const read = ++reads
     buf = Buffer.concat([buf, chunk])
     if (!hello) {
       const nl = buf.indexOf(10)
@@ -221,7 +227,7 @@ async function viaHelper(o) {
       const channel = buf.readUInt32BE(5)
       const payload = Buffer.from(buf.subarray(9, 4 + len))
       buf = buf.subarray(4 + len)
-      if (kind === KIND_RAW) { if (channel === 1) { const x = part(payload); parts.push(x); if (keys) keys.saw(x) } continue }
+      if (kind === KIND_RAW) { if (channel === 1) { const x = { ...part(payload), read }; parts.push(x); if (keys) keys.saw(x) } continue }
       const m = JSON.parse(payload.toString('utf8'))
       if (m.re !== undefined) replies.set(m.re, m)
       if (m.t === 'term.exit') exitCode = m.code === undefined ? -1 : m.code
@@ -268,6 +274,13 @@ const fix = (v, d = 2) => (v === null || v === undefined ? 'none' : Number(v).to
 /** A part that holds a key's echo and no other text: it belongs to no piece. */
 const echoOnly = (text) => /<k\d{4}>/.test(text) && text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[@-~]|\x1b[78]|<k\d{4}>|\s/g, '') === ''
 
+/** How far apart, counted: under 1 ms, to 4 ms, to a frame (17 ms), more. */
+const buckets = (gaps) => ({ under1: gaps.filter((g) => g < 1).length, under4: gaps.filter((g) => g >= 1 && g < 4).length, under17: gaps.filter((g) => g >= 4 && g < 17).length, over17: gaps.filter((g) => g >= 17).length })
+
+/** The parts of a piece as the outputs the app hands on: the first part of each read of the link (a part
+ *  that names no read is an output of its own). */
+const outputsOf = (parts) => parts.filter((x, k) => !k || x.read === undefined || x.read !== parts[k - 1].read)
+
 /** One run's figures. The first and last second of the flow are left out. */
 function figures(log, got) {
   const began = BigInt(log.began)
@@ -283,6 +296,10 @@ function figures(log, got) {
   const inSpan = pieces.filter((q) => q.t >= from && q.t <= to)
   const parts = inSpan.flatMap((q) => q.parts)
   const gaps = inSpan.flatMap((q) => q.parts.slice(1).map((x, k) => ms(x.t - q.parts[k].t)))
+  const outputs = inSpan.map((q) => outputsOf(q.parts))
+  const outputGaps = outputs.flatMap((o) => o.slice(1).map((x, k) => ms(x.t - o[k].t)))
+  // A read that brought the end of one piece and the start of the next is one output of the two.
+  const handedOn = new Set(parts.map((x) => (x.read === undefined ? x : x.read))).size
   const spreads = inSpan.filter((q) => q.parts.length > 1).map((q) => ms(q.parts[q.parts.length - 1].t - q.parts[0].t))
   const first = inSpan.filter((q) => q.parts.length).map((q) => ms(q.parts[0].t - q.t))
   const byKind = {}
@@ -308,8 +325,12 @@ function figures(log, got) {
     piecesASecond: inSpan.length / secs,
     bytesAPart: at(parts.map((x) => x.bytes), 0.5),
     gapMid: at(gaps, 0.5), gap95: at(gaps, 0.95), gapMax: at(gaps, 1),
-    // How far apart the parts of a piece are, counted: under 1 ms, to 4 ms, to a frame (17 ms), more.
-    gaps: { under1: gaps.filter((g) => g < 1).length, under4: gaps.filter((g) => g >= 1 && g < 4).length, under17: gaps.filter((g) => g >= 4 && g < 17).length, over17: gaps.filter((g) => g >= 17).length },
+    gaps: buckets(gaps),
+    outputsAPiece: outputs.reduce((n, o) => n + o.length, 0) / inSpan.length,
+    piecesInMoreThanOneOutput: outputs.filter((o) => o.length > 1).length / inSpan.length,
+    outputsASecond: handedOn / secs,
+    outputGapMid: at(outputGaps, 0.5), outputGap95: at(outputGaps, 0.95),
+    outputGaps: buckets(outputGaps),
     spreadMid: at(spreads, 0.5), spread95: at(spreads, 0.95),
     firstMid: at(first, 0.5), first95: at(first, 0.95),
     echoFlowMid: at(echo.flowing, 0.5), echoFlow95: at(echo.flowing, 0.95), echoFlowing: echo.flowing.length,
@@ -331,6 +352,11 @@ const COLUMNS = [
   ['parts a second (pieces a second)', (r) => `${fix(r.f.partsASecond, 1)} (${fix(r.f.piecesASecond, 1)})`],
   ['between parts of a piece, middle / 95th (ms)', (r) => `${fix(r.f.gapMid)} / ${fix(r.f.gap95)}`],
   ['gaps under 1 / 4 / 17 ms, and more', (r) => `${r.f.gaps.under1} / ${r.f.gaps.under4} / ${r.f.gaps.under17} / ${r.f.gaps.over17}`],
+  ['outputs a piece (frames of one read as one)', (r) => fix(r.f.outputsAPiece)],
+  ['pieces in more than one output', (r) => `${fix(r.f.piecesInMoreThanOneOutput * 100, 1)} %`],
+  ['outputs a second', (r) => fix(r.f.outputsASecond, 1)],
+  ['between outputs of a piece, middle / 95th (ms)', (r) => `${fix(r.f.outputGapMid)} / ${fix(r.f.outputGap95)}`],
+  ['output gaps under 1 / 4 / 17 ms, and more', (r) => `${r.f.outputGaps.under1} / ${r.f.outputGaps.under4} / ${r.f.outputGaps.under17} / ${r.f.outputGaps.over17}`],
   ['write to first part, middle / 95th (ms)', (r) => `${fix(r.f.firstMid)} / ${fix(r.f.first95)}`],
   ['key to echo while flowing, middle / 95th (ms)', (r) => `${fix(r.f.echoFlowMid)} / ${fix(r.f.echoFlow95)} (${r.f.echoFlowing})`],
   ['key to echo when quiet, middle / most (ms)', (r) => `${fix(r.f.echoQuietMid)} / ${fix(r.f.echoQuietMax)} (${r.f.echoQuiet})`],

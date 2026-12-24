@@ -542,22 +542,23 @@ It is run from a dispatch, never by hand on a desktop:
 ## The parts of a piece (2.1.3-beta.43, DRAW43)
 
 `output-parts.cjs` answers one question: a program writes one piece of output in one write; in how many
-parts does it reach the app, and how far apart? It runs the program (itself, `--write`: 30 pieces a second in
+parts does a reader of its terminal get it, and how far apart? It runs the program (itself, `--write`: 30 pieces a second in
 the shapes of the stand-in CLI's busy chunks, each write's time kept) on a terminal held the two ways a tab's
 is, `node-pty` in the reading process (2.1.2's way) and the session helper (2.1.3's; its parts are the raw
-frames it sends on the terminal channel, one for each send), each on Windows' own console engine and on the
-bundled one. The table holds, for each: parts a piece, the pieces that came in more than one part, parts a
-second, the time between the parts of a piece, the time from a write to its first part, and the time from a
-key to its echo while output flows and when it is quiet. It starts neither the app nor Electron, writes only
+frames it sends on the terminal channel, one for each read it makes of its console), each on Windows' own
+console engine and on the bundled one. The app hands the frames that one read of the holder's link brought
+on as one output, so the table also counts outputs: the frames of one read as one. It holds, for each: parts
+a piece, the pieces that came in more than one part, parts a second, the time between the parts of a piece,
+the same four for outputs, the time from a write to its first part, and the time from a key to its echo while output flows and when it is quiet. It starts neither the app nor Electron, writes only
 inside `--work`, and prints no byte of the terminal as it came.
 
 ```
 node scripts/perf/output-parts.cjs --work <new folder> --helper <aicc-helper.exe> [--seconds 20]
 ```
 
-CI runs it in the Helper job's windows-2025 leg on a dispatch with `helper`, against the helper that leg
-built; the table is in the job summary. It compares reading ways, not builds of the app: main is busier than
-this script, so the app gathers at least as much as the script does on the node-pty way.
+It is run by hand (it needs the built helper, and `--node-pty` to name a node-pty that has the bundled engine
+when the checkout's own has not). It compares ways of reading a terminal, not builds of the app: how many
+frames one read brings depends on how busy the reader is.
 
 ## Reading a closed page (2.1.3-beta.39, TK1)
 
