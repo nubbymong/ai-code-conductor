@@ -796,8 +796,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
 
   /**
    * 2.1.3-beta.44: `conversation.read`, at most `max` bytes (1 MiB) from `from` of entry `n` of list generation `gen`, one read at
-   * a time. Resolves the bytes and the file's length. The bytes come on their own channel: more than asked for, or any with no
-   * read open, close the connection. Rejects with nothing sent on a connection that did not ack it, an ask out of bounds
+   * a time. Resolves the bytes and the file's length. The bytes come on their own channel: more than asked for, an empty piece,
+   * or any with no read open, close the connection. Rejects with nothing sent on a connection that did not ack it, an ask out of bounds
    * (`bad-field`) and a second read while one is open (`busy`); on the holder's refusal; and on a closing message that does not
    * match the ask and the bytes.
    */
@@ -819,10 +819,10 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     return done
   }
 
-  /** A piece of the open read; one with no read open, or past what was asked, ends the connection. */
+  /** A piece of the open read; one with no read open, empty (the holder never sends one) or past what was asked ends the connection. */
   private takeConversation(bytes: Buffer): void {
     const slot = this.reading
-    if (!slot || slot.got + bytes.length > slot.max) {
+    if (!slot || bytes.length === 0 || slot.got + bytes.length > slot.max) {
       this.close()
       return
     }

@@ -4123,8 +4123,8 @@ in a request and never answered, in an error text either.
   connection goes first (a frame of a read waits for it up to 50 ms). Nothing
   runs or is kept at rest but the names.
 
-The app takes a read's bytes only up to what it asked: more, or any with no
-read open, end the connection. Code: `helper/src/conversation.rs`,
+The app takes a read's bytes only up to what it asked: more, an empty piece (the
+holder never sends one), or any with no read open, end the connection. Code: `helper/src/conversation.rs`,
 `helper/src/serve.rs`; tests: `helper/tests/conversation.rs`,
 `helper/tests/hook_http.rs`, the cases in `helper/src/conversation.rs`,
 `tests/unit/main/helper-conversation-files.test.ts`, and on real machines
