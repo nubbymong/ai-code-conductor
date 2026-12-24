@@ -52,6 +52,14 @@ const noop = () => {}
 afterEach(cleanup)
 
 describe('the header of a tab of it', () => {
+  it('shows its machine with a hollow dot, never green: it runs nothing', () => {
+    const here = render(<SessionHeader session={session as never} />)
+    expect(here.container.querySelector('[data-testid="local-machine"]')?.getAttribute('data-s')).toBe('off')
+    const far = { ...session, id: 's-far', sessionType: 'ssh', sshConfig: { host: 'host.example', port: 22, username: 'sam', remotePath: '~' } }
+    const there = render(<SessionHeader session={far as never} />)
+    expect(there.container.querySelector('[data-testid="ssh-machine"]')?.getAttribute('data-s')).toBe('off')
+  })
+
   it('offers no GitHub settings; a Claude Code tab\'s offers them', () => {
     const theirs = render(<SessionHeader session={session as never} />)
     expect(theirs.container.querySelector('[data-testid="session-group-github"]')).toBeNull()
