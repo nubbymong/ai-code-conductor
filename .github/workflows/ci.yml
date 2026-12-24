@@ -4066,6 +4066,16 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
         run: npx vitest run tests/integration/claude-question-attention.test.ts
 
+      # #862: an account's folder on a Linux machine, as the app's own script
+      # makes it, and whether the real CLI asks the user about its own saved
+      # results there. A loopback model stand-in, no sign-in. Linux only: it
+      # runs the script with /bin/sh.
+      - name: An agent works with its saved results in an account's folder without asking the user
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/claude-account-folder.test.ts
+
   # QWARN40: the quit types no answer to Claude Code's own question about
   # background work, against the real CLI. With a background shell, a Monitor, a
   # background agent or a scheduled task running, `/exit` does not end Claude Code:
