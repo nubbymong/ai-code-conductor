@@ -167,7 +167,10 @@ function codexSignIn(root: string, realm: string): void {
 }
 
 /** The old version's folder: the shared seed, stamped with the old version, with the helper's route at its default, one command button and the tabs its Resume prompt offers. */
-function seed(root: string, codexPort: number): { project: string } {
+/** Each tab's own work folder: a second Codex tab in one folder is asked which of its conversations to resume (run 51496803543). */
+const projectOf = (root: string, t: Tab): string => path.join(root, `project-${t.id}`)
+
+function seed(root: string, codexPort: number): void {
   fs.mkdirSync(root, { recursive: true })
   seedCleanConfig(root)
   const config = path.join(root, 'resources', 'CONFIG')
@@ -183,8 +186,8 @@ function seed(root: string, codexPort: number): { project: string } {
   // later version reads it.
   const registry = path.join(root, 'resources', 'providers', 'registry.json')
   fs.writeFileSync(registry, JSON.stringify({ ...readJson(registry), schemaVersion: 4 }, null, 2))
-  const project = path.join(root, 'project')
-  fs.mkdirSync(project, { recursive: true })
+  const projects = TABS.map((t) => projectOf(root, t))
+  for (const p of projects) fs.mkdirSync(p, { recursive: true })
   const realm = realmDirOf(root)
   fs.writeFileSync(path.join(realm, 'config.toml'), [
     '# update-keeps-sessions (#871): TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
@@ -204,9 +207,7 @@ function seed(root: string, codexPort: number): { project: string } {
     '[windows]',
     'sandbox = "unelevated"',
     '',
-    `[projects.'${project}']`,
-    'trust_level = "trusted"',
-    '',
+    ...projects.flatMap((p) => [`[projects.'${p}']`, 'trust_level = "trusted"', '']),
     '[analytics]',
     'enabled = false',
     '',
@@ -218,21 +219,20 @@ function seed(root: string, codexPort: number): { project: string } {
   codexSignIn(root, realm)
   fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify([{ id: CAST.id, label: CAST.label, kind: 'prompt', target: 'claude', prompt: CAST_PROMPT, color: '#89B4FA', scope: 'global', order: 0 }], null, 2))
   const sessions = TABS.map((t) => ({
-    id: t.id, label: t.label, workingDirectory: project, color: '#89b4fa', sessionType: 'local', provider: t.assistant,
+    id: t.id, label: t.label, workingDirectory: projectOf(root, t), color: '#89b4fa', sessionType: 'local', provider: t.assistant,
     ...(t.assistant === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
   }))
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TABS[0].id, savedAt: Date.now() }, null, 2))
-  seedClaude(project)
+  seedClaude(projects)
   reg('DataDirectory', root)
   reg('ResourcesDirectory', path.join(root, 'resources'))
-  return { project }
 }
 
-/** Claude Code's first-run questions answered beforehand (the runner's own profile, which is thrown away): onboarding done, the made-up key approved, the project trusted. */
-function seedClaude(project: string): void {
+/** Claude Code's first-run questions answered beforehand (the runner's own profile, which is thrown away): onboarding done, the made-up key approved, the work folders trusted. */
+function seedClaude(folders: readonly string[]): void {
   const trusted = { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true, projectOnboardingSeenCount: 1, allowedTools: [] }
-  const spellings = new Set<string>([project])
-  try { spellings.add(fs.realpathSync.native(project)) } catch { /* the name given */ }
+  const spellings = new Set<string>(folders)
+  for (const p of folders) { try { spellings.add(fs.realpathSync.native(p)) } catch { /* the name given */ } }
   const projects: Record<string, typeof trusted> = {}
   for (const p of spellings) { projects[p] = trusted; projects[p.replace(/\\/g, '/')] = trusted }
   const file = path.join(os.homedir(), '.claude.json')
@@ -410,10 +410,13 @@ function codexWrote(realm: string): Array<{ file: string; mode: unknown; runs: s
       try { row = JSON.parse(line) } catch { continue }
       const p = row.payload ?? {}
       if (row.type === 'turn_context') mode = { approval: p.approval_policy, sandbox: (p.sandbox_policy as { type?: string; mode?: string } | undefined)?.type ?? (p.sandbox_policy as { mode?: string } | undefined)?.mode, model: p.model, effort: p.effort ?? p.reasoning_effort }
-      if (row.type === 'event_msg' && p.type === 'user_message') {
-        const run = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})/.exec(String(p.message ?? ''))?.[1]
-        if (run) runs.push(run)
-      }
+      // The user's words, in either of the two histories Codex writes (codex-rollout-normalizer.ts).
+      const item = p.item as { type?: string; content?: Array<{ text?: string }> } | undefined
+      const said = row.type !== 'event_msg' ? ''
+        : p.type === 'user_message' ? String(p.message ?? '')
+          : p.type === 'item_completed' && item?.type === 'UserMessage' ? (item.content ?? []).map((c) => c?.text ?? '').join(' ') : ''
+      const run = /p11 probe ([a-z]+-[a-z]+(?:-[a-z]+)?-\d{1,2})/.exec(said)?.[1]
+      if (run) runs.push(run)
     }
     return { file: path.basename(file), mode, runs }
   })
@@ -509,7 +512,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
     let holdTimer: NodeJS.Timeout | undefined
     const codexStandIn = createToolStandIn(script(held1), (e) => { events.push({ ...e, at: at() }) })
     const claudeStandIn = createMessagesStandIn({ slowMs: 20_000 })
-    const project = path.join(root, 'project')
+    const project = projectOf(root, CLAUDE_REST)
     const answered = (run: string) => events.some((e) => e.run === run && (e.step === 'reply' || e.step === 'answer'))
     let oldProc: ChildProcess | null = null
     let presser: ChildProcess | null = null
@@ -638,6 +641,10 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       record('new-app', { version, boot: bootLines(root).slice(-2) })
       if (version !== EXPECT) fault(`update: the app that came up says ${version}, not ${EXPECT}`)
 
+      // Every size the window tells a session from here on (a redraw it asks for).
+      await next.main("(() => { globalThis.__uksSizes = []; process.mainModule.require('electron').ipcMain.on('pty:resize', (_e, id, cols, rows) => globalThis.__uksSizes.push([id, cols, rows])); return true })()")
+      const sizesTold = async (id: string): Promise<number> => (await next.main<Array<[string, number, number]>>('globalThis.__uksSizes')).filter((s) => s[0] === id).length
+
       /* The window is back: what it shows with no click on any tab. */
       let seenPrompt = false
       await until('the new window with its tabs', 120_000, async () => {
@@ -647,6 +654,18 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       }, 500)
       const back = at()
       record('window-back', { secondsAfterSetup: back - setupEnded })
+      await next.screenshot(path.join(OUT, 'new-window.png'))
+      // The pages the new version opens with (What's new) cover the window: closed
+      // by their own buttons, which is not a click on a tab.
+      const closed: string[] = []
+      for (let quietRounds = 0, rounds = 0; quietRounds < 4 && rounds < 40; rounds++) {
+        let pressed = ''
+        for (const words of ['Continue', 'Got it', 'Done']) if (!pressed && await click(next, 'button', words)) pressed = words
+        if (pressed) closed.push(pressed)
+        quietRounds = pressed ? 0 : quietRounds + 1
+        await sleep(1_000)
+      }
+      record('opening-pages', { closed, stillUp: await next.page((words: string) => document.body.innerText.includes(words), "What's new since") })
       let seenCover = false
       for (const end = Date.now() + 60_000; Date.now() < end;) {
         const w = await readWindow(next)
@@ -673,12 +692,26 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         const card = quiet.cards[t.id]
         const shows = !!card && !!(card.pill || card.percent)
         const drawn = screenText(quiet, t.id).trim() !== ''
-        record(`no-click-${t.id}`, { card: shows, screen: drawn, judged: promised })
+        const front = t === TABS[0]
+        record(`no-click-${t.id}`, { card: shows, ...(front ? { screen: drawn } : {}), judged: promised })
         if (promised && !shows) fault(`update: the card of ${t.label} shows no status 60 s after the window is back, with no click`)
-        if (promised && !drawn) fault(`update: the terminal of ${t.label} shows no screen 60 s after the window is back, with no click`)
+        if (promised && front && !drawn) fault(`update: the terminal of ${t.label} shows no screen 60 s after the window is back, with no click`)
       }
-      // What the window says once: closed by its own button before the tabs are used.
-      for (const words of ['Got it', 'Continue', 'Close', 'Done']) await click(next, '[role="dialog"] button', words)
+      // A hidden tab's rows are painted when it is shown. Showing it is the only
+      // click: its screen is to be there without the session being told a size.
+      for (const t of TABS.slice(1)) {
+        await step(`first show of ${t.label}`, next, async () => {
+          const told = await sizesTold(t.id)
+          await show(next, t.id)
+          await sleep(1_500)
+          const rows = tail((await readWindow(next)).screens[t.id] ?? [])
+          const asked = await sizesTold(t.id) - told
+          record(`first-show-${t.id}`, { sizesTold: asked, rows })
+          if (promised && rows.length === 0) fault(`update: the terminal of ${t.label} shows no screen when it is first shown`)
+          if (promised && asked > 0) fault(`update: showing ${t.label} told its session a size ${asked} times`)
+        })
+      }
+      await show(next, TABS[0].id)
 
       /* R0 after, R1, R2: the same processes, taken over once, nothing started beside them. */
       const after = await held()
@@ -788,7 +821,10 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
         await show(next, CLAUDE_REST.id)
         await submit(next, CLAUDE_REST.id, 'qa main q1')
         await until('Needs you on the card', TURN_MS, async () => (await readWindow(next)).cards[CLAUDE_REST.id]?.needGlow)
-        record('R5-claude-asked', { rows: tail((await readWindow(next)).screens[CLAUDE_REST.id] ?? []) })
+        const asked = tail((await readWindow(next)).screens[CLAUDE_REST.id] ?? [])
+        record('R5-claude-asked', { rows: asked })
+        // Yes is not always the highlighted answer: 2.1.351 highlights No where its own check cannot run.
+        if (asked.some((l) => /\u276f\s*(?:\d+\.\s*)?No\b/.test(l))) { await type(next, CLAUDE_REST.id, '\u001b[B'); await sleep(500) }
         await type(next, CLAUDE_REST.id, '\r')
         await until('Needs you gone after the answer', TURN_MS, async () => fs.existsSync(path.join(project, 'qa-q1.txt')) && !(await readWindow(next)).cards[CLAUDE_REST.id]?.needGlow)
       })
