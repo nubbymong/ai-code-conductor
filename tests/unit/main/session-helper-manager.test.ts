@@ -3774,10 +3774,20 @@ describe('Claude Code sessions: hooks through the holder (2.1.3-beta.8, plan sec
     })
 
     it('a take-over asks for no port and starts no look: it launched nothing', async () => {
+      const id = 'abcdef0123456789abcdefe0'
       const m = await startedWith(postManager(), ON_AGENTS)
-      const route = (m as unknown as { hookRoute: (ctx: object, sid: string, takenOver: boolean) => { opensPort?: true; prepare?: unknown } }).hookRoute(claudeTab('abcdef0123456789abcdefe0'), 'ag' + '0'.repeat(30), true)
+      setSessionHelper(m)
+      const route = (m as unknown as { hookRoute: (ctx: object, sid: string, takenOver: boolean) => { opensPort?: true; prepare?: unknown; event: (e: object) => void } }).hookRoute(claudeTab(id), 'ag' + '0'.repeat(30), true)
       expect(route.opensPort).toBeUndefined()
       expect(route.prepare).toBeUndefined()
+      // More turns than the look counts, none with a tool event.
+      for (let seq = 1; seq <= 12; seq++) {
+        const kind = seq % 2 ? 'UserPromptSubmit' : 'Stop'
+        route.event({ t: 'event', seq, kind, payload: { hook_event_name: kind } })
+      }
+      expect(events.filter(([of]) => of === id)).toHaveLength(12)
+      expect(logs.filter((l) => LOOK.test(l))).toEqual([])
+      expect((await launchOne(m, 'abcdef0123456789abcdefe1', true)).h.listenAsked).toBe(1)
     })
 
     it('settings that turn every hook off stay as they are', async () => {
