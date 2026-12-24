@@ -186,6 +186,8 @@ const SHAPES = [
     first: { provider: 'claude', accountEmail: 'a@example.com', accountColour: 'orchid' },
     ownColour: 'orchid',
     snapshot: null,
+    /** Whether Settings' status line tab says its settings apply to Codex sessions too, with this shape's session in front. */
+    codexNote: false,
   },
   {
     name: 'a Codex report, its credit balance moving',
@@ -193,6 +195,7 @@ const SHAPES = [
     first: { provider: 'codex', providerAccountId: 'acc-work' },
     ownColour: 'indigo',
     snapshot: accountsSnapshot(),
+    codexNote: true,
   },
 ]
 
@@ -332,7 +335,7 @@ describe.each(SHAPES)('a status tick that changes only figures: $name', ({ repor
 /** A GitHub account that the first session's repo is linked to, so its panel in Settings names that session. */
 const GH_PROFILE = { id: 'gh-a', kind: 'oauth', label: 'Work', username: 'work-user', scopes: [], capabilities: [], createdAt: 0, lastVerifiedAt: 0, expiryObservable: false } as any
 
-describe.each(SHAPES)('an open page or pane that shows no figure draws nothing on a tick of figures: $name', ({ report, first, snapshot }) => {
+describe.each(SHAPES)('an open page or pane that shows no figure draws nothing on a tick of figures: $name', ({ report, first, snapshot, codexNote }) => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     clock = NOW
@@ -381,7 +384,7 @@ describe.each(SHAPES)('an open page or pane that shows no figure draws nothing o
     expect(shown.commandsTab.textContent).toContain('Hidden in 1 session (session s0)')
     expect(shown.githubAccountPanel.textContent).toContain('1 live session: session s0')
     // The note about Codex is on the status line tab where the front session is a Codex one, and not otherwise.
-    expect(shown.statusLineTab.querySelector('[data-testid="statusline-codex-note"]') !== null).toBe(first.provider === 'codex')
+    expect(shown.statusLineTab.querySelector('[data-testid="statusline-codex-note"]') !== null).toBe(codexNote)
     const settings = ['commandsTab', 'githubAccountPanel', 'statusLineTab']
     const live = settings.map((n) => readable(shown[n]))
     unmountAll()
