@@ -65,7 +65,7 @@ async function typeRead(app: ElectronApplication, page: Page, text: string, data
     ])
     const readings = clean(JSON.stringify({ main, renderer, frames }))
     await test.info().attach('typing-stall', { body: readings, contentType: 'application/json' })
-    throw new Error(`${place}: no answer in ${press.ms} ms (issue #816); ${readings}`)
+    throw new Error(`${place}: no answer in ${press.ms} ms; ${readings}`)
   }
 }
 
