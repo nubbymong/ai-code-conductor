@@ -191,33 +191,19 @@ interface Outcome {
   version: string
   /** `asked`: the CLI was about to show the user a permission question. `by`: what refused a call that was refused. */
   calls: Record<string, { asked: boolean; by: string | null; classified: boolean; ran: boolean; result: string }>
+  /** What each question offered to allow from then on. */
+  offered: Offer[]
 }
+interface Offer { type?: string; behavior?: string; mode?: string; directories?: string[]; rules?: Array<{ toolName: string; ruleContent?: string }> }
 
-/** A hook that keeps each question and answers it yes, keeping what the CLI itself offers to allow for the project
- *  (the dialog's "Yes, and always allow ... from this project"). */
-const ANSWER_ALWAYS = `const fs = require('fs')
-let text = ''
-process.stdin.on('data', (d) => { text += d })
-process.stdin.on('end', () => {
-  fs.appendFileSync(process.argv[2], text.split('\\n').join(' ') + '\\n')
-  const offered = (JSON.parse(text).permission_suggestions || []).map((s) => ({ ...s, destination: 'localSettings' }))
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow', updatedPermissions: offered } } }))
-})
-`
-
-/** `quiet`: nothing of the run is written to the log. `always`: each question is answered yes, always for the project. */
-async function claude(label: string, h: Home, configDir: string, { mode = 'auto', steps = SAVED_OUTPUT, quiet = false, always = false }: { mode?: string; steps?: readonly Step[]; quiet?: boolean; always?: boolean } = {}): Promise<Outcome> {
+/** `quiet`: nothing of the run is written to the log. `permissions`: what the run's settings allow besides, as a
+ *  settings file keeps an answer given earlier. */
+async function claude(label: string, h: Home, configDir: string, { mode = 'auto', steps = SAVED_OUTPUT, quiet = false, permissions = {} }: { mode?: string; steps?: readonly Step[]; quiet?: boolean; permissions?: Block } = {}): Promise<Outcome> {
   run = { saved: '', waiting: null, steps, calls: new Map(), notes: [], shapes: [] }
   const asked = path.join(h.home, `asked-${++count}.jsonl`)
   const settings = path.join(h.home, 'rc-settings.json')
   // The CLI's own hook for "about to show a permission question"; it answers nothing, so the CLI does as it would.
-  let command = `cat >> '${asked}'; echo >> '${asked}'`
-  if (always) {
-    const script = path.join(h.home, 'rc-answer.cjs')
-    fs.writeFileSync(script, ANSWER_ALWAYS)
-    command = `node '${script}' '${asked}'`
-  }
-  fs.writeFileSync(settings, JSON.stringify({ hooks: { PermissionRequest: [{ matcher: '', hooks: [{ type: 'command', command }] }] } }))
+  fs.writeFileSync(settings, JSON.stringify({ permissions, hooks: { PermissionRequest: [{ matcher: '', hooks: [{ type: 'command', command: `cat >> '${asked}'; echo >> '${asked}'` }] }] } }))
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h.home, LANG: 'C.UTF-8', SHELL: '/bin/bash', TERM: 'dumb',
     CLAUDE_CONFIG_DIR: configDir, ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: API_KEY,
@@ -241,7 +227,7 @@ async function claude(label: string, h: Home, configDir: string, { mode = 'auto'
   const end = messages.find((m) => m.type === 'result')
   const hook = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n').filter((l) => l.trim().length > 0) : []
   const calls: Outcome['calls'] = {}
-  const askedFor = hook.flatMap((l) => { try { return [JSON.parse(l) as { tool_name?: string; tool_input?: Block }] } catch { return [] } })
+  const askedFor = hook.flatMap((l) => { try { return [JSON.parse(l) as { tool_name?: string; tool_input?: Block; permission_suggestions?: Offer[] }] } catch { return [] } })
   const target = (input: Block | undefined): unknown => input?.command ?? input?.file_path
   for (const [id, c] of run.calls) {
     const refusal = denied.find((m) => m.tool_use_id === id)
@@ -251,7 +237,8 @@ async function claude(label: string, h: Home, configDir: string, { mode = 'auto'
       classified: c.classified > 0, ran: !c.error && c.result.length > 0, result: c.result,
     }
   }
-  const outcome: Outcome = { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls }
+  const offered = askedFor.flatMap((a) => a.permission_suggestions ?? [])
+  const outcome: Outcome = { saved: run.saved, mode: String(init?.permissionMode), version: String(init?.claude_code_version), calls, offered }
   if (quiet) return outcome
   // What a reader of the job's log needs to check the outcome by eye: the runner's own temporary paths, nothing else.
   console.log(`[account-folder] ${label}: exit ${out.code}, mode ${String(init?.permissionMode)}, config folder ${configDir.slice(h.home.length)}`)
@@ -347,17 +334,24 @@ describe.skipIf(!LIVE)('#862: the real Claude Code and an account folder that re
     }, 2 * RUN_MS + 60_000)
   }
 
-  // The known issue's workaround, on the folder's own name (what a Mac's CLI is given): the question answered yes, always
-  // for the project, and then the next session in that project.
-  it('answered yes, always for the project: what the next session there is asked', async () => {
+  // The known issue's workaround, on the folder's own name (what a Mac's CLI is given): what the question offers to
+  // always allow, kept as a settings file keeps it, and the next session in that project. And the same with every folder
+  // the saved results are under, more than any one question offers.
+  it('what the question offers to always allow, kept: what the next session is asked', async () => {
     const h = remoteHome()
-    const first = await claude('the folder itself, answered always', h, h.account, { always: true })
-    const next = await claude('the folder itself, the next session', h, h.account)
-    const kept = path.join(h.work, '.claude', 'settings.local.json')
-    console.log(`[account-folder] answered always: kept for the project ${fs.existsSync(kept) ? fs.readFileSync(kept, 'utf8').split(h.home).join('~').replace(/\s+/g, ' ').slice(0, 600) : 'nothing'}`)
-    expect(first.calls.write).toBeDefined()
+    const first = await claude('the folder itself, to see what is offered', h, h.account)
+    const kept: Record<string, unknown[]> = {}
+    for (const o of first.offered) {
+      if (o.type === 'addDirectories') kept.additionalDirectories = [...(kept.additionalDirectories ?? []), ...(o.directories ?? [])]
+      if (o.type === 'addRules') kept[o.behavior ?? 'allow'] = [...(kept[o.behavior ?? 'allow'] ?? []), ...(o.rules ?? []).map((r) => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName))]
+    }
+    console.log(`[account-folder] offered ${JSON.stringify(first.offered).split(h.home).join('~')}`)
+    const next = await claude('the folder itself, the next session with that kept', h, h.account, { permissions: kept })
+    const all = [path.join(h.account, 'projects'), path.join(h.home, '.claude', 'projects')]
+    const wide = await claude('the folder itself, every folder of the saved results allowed', h, h.account, { permissions: { additionalDirectories: all, allow: all.map((f) => `Edit(/${f}/**)`) } })
     expect(next.calls.write).toBeDefined()
-  }, 2 * RUN_MS + 30_000)
+    expect(wide.calls.write).toBeDefined()
+  }, 3 * RUN_MS + 30_000)
 
   it('the CLI finds the same sign-in under either name, so no account signs in again', () => {
     const h = remoteHome('.claude')
