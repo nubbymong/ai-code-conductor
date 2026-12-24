@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T12:21:02.524Z",
-  "head": "1ab9f07cdad2862b39ca0c0f2655c63c74b9744e",
-  "tree": "754b3aa1b3f95d61bed20514b73cf6b0fd2e99bc",
+  "generatedAt": "2026-12-24T12:46:27.019Z",
+  "head": "4443a86d94eddc3fcfd5571492696a9937270f37",
+  "tree": "a29eb109ab553b987325d9e1959e6dd1a3686928",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6442,
-  "excludedFileCount": 1194,
-  "scannedFileCount": 5248,
+  "trackedFileCount": 6481,
+  "excludedFileCount": 1197,
+  "scannedFileCount": 5284,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1428,
-  "pathDigest": "857c1e3731a4b3ac62d71b497d6bf06b0e8fef97fcae9a5b1573a0e0f91d8105",
+  "matchedPathCount": 1439,
+  "pathDigest": "f3bb2173e2c5bbd206a0b963b9c8b886e8adf3ac14dbff8a4f94966cc5370066",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1935,7 +1935,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 56
+      "lineCount": 58
     },
     {
       "path": "src/main/ipc/github-handlers.ts",
@@ -1989,6 +1989,13 @@
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/main/ipc/webview-handlers.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "src/main/logging/codex-folder-key.ts",
@@ -3214,7 +3221,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 18
+      "lineCount": 21
     },
     {
       "path": "src/renderer/components/TerminalView.tsx",
@@ -3239,7 +3246,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 49
+      "lineCount": 50
     },
     {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",
@@ -3605,7 +3612,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 15
+      "lineCount": 16
     },
     {
       "path": "src/renderer/lib/codexComposer.ts",
@@ -4248,6 +4255,13 @@
       "lineCount": 37
     },
     {
+      "path": "src/shared/feature-map/browser.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/shared/feature-map/index.ts",
       "predicates": [
         "P14"
@@ -4592,6 +4606,13 @@
         "P13"
       ],
       "lineCount": 76
+    },
+    {
+      "path": "tests/e2e/web-signin-update.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
@@ -5643,6 +5664,13 @@
       "lineCount": 13
     },
     {
+      "path": "tests/unit/account-web-pane-view.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/architecture/codex-one-typing-door.test.ts",
       "predicates": [
         "P01",
@@ -5693,6 +5721,20 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/browser-store-ask.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/browser-store-closed-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/channel-rules-gateway-order.test.ts",
@@ -5779,7 +5821,7 @@
         "P02",
         "P13"
       ],
-      "lineCount": 122
+      "lineCount": 131
     },
     {
       "path": "tests/unit/codex-web-pane.test.ts",
@@ -6723,6 +6765,13 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/main/config-daily-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/main/conversation-running-time.test.ts",
@@ -7879,6 +7928,13 @@
       "lineCount": 25
     },
     {
+      "path": "tests/unit/native/tk-db-compact.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
       "path": "tests/unit/native/tk-db-downgrade.native.test.ts",
       "predicates": [
         "P13"
@@ -7934,6 +7990,13 @@
         "P13"
       ],
       "lineCount": 49
+    },
+    {
+      "path": "tests/unit/native/tokenomics-worker-compact.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/native/tokenomics-worker-hardening.native.test.ts",
@@ -9094,7 +9157,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 18
     },
     {
       "path": "tests/unit/renderer/accounts-snapshot-harness.ts",
@@ -10728,11 +10791,25 @@
       "lineCount": 3
     },
     {
+      "path": "tests/unit/renderer/web-sign-in-closed.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/renderer/webview-pane-browser.test.tsx",
       "predicates": [
         "P13"
       ],
       "lineCount": 44
+    },
+    {
+      "path": "tests/unit/renderer/webview-pane-key-store.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 10
     },
     {
       "path": "tests/unit/renderer/whatsnew-anchor-harness.test.tsx",
