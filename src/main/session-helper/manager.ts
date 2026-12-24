@@ -1698,7 +1698,7 @@ export class SessionHelperManager implements MachinesSource {
     const sid = this.sidFor(ctx.sessionId)
     // While an update goes on nothing is taken over either: the kill that
     // follows would end it, and the next version shows it again.
-    const adopt = typeof args === 'string' || this.quitting || this.updating || this.live.has(sid) ? undefined : this.adoptable.get(sid)
+    const adopt = this.quitting || this.updating || this.live.has(sid) ? undefined : this.adoptable.get(sid)
     if (adopt && Array.isArray(args)) {
       this.adoptable.delete(sid)
       this.reclaimed.delete(sid)
@@ -3443,10 +3443,10 @@ export class SessionHelperManager implements MachinesSource {
    * null); when it is missing or does not read, the records decide, and each
    * one's saved tab entry is kept for the session load (tabsFromRecords). The
    * ones still ended, each with its reason logged and its tab offered
-   * resumed: its holder is gone; its provider has no take-over; the agent
-   * not on Windows; its tab is not among the
-   * saved tabs when the saved file reads. Answers the sessions it ended, each
-   * with its line logged, so the sweep after it names none of them again.
+   * resumed: its holder is gone; its provider has no take-over; this is not
+   * Windows; its tab is not among the saved tabs when the saved file reads.
+   * Answers the sessions it ended, each with its line logged, so the sweep
+   * after it names none of them again.
    * Each ended one's tab is answered stopped (its holder gone) or, after a
    * crash only, notKept (any other reason: this start's own rule) to the
    * restore notice (handoverOutcomes; fix rounds 2 and 3). Right after an
