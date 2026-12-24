@@ -25,8 +25,9 @@
  *   machines; the cards scroll under the head and fade at the foot while there
  *   is more below; at the end the fade is gone (and at 1100 px both views are
  *   measured again).
- * - services-helper-off.png: the helper off: This computer's card says off with
- *   no button; the app's own figures stand.
+ * - services-helper-failed.png: the helper failed: This computer's card says
+ *   failed with Start; the app's own figures stand. (There is no Off from
+ *   2.1.3-beta.44: the helper is always on.)
  * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
  *   -light.png, services-slow-now-dark.png and -light.png (2.1.3-beta.40,
  *   lane STAT40; the week in one line, 2.1.3-beta.43): the title bar's Services
@@ -287,7 +288,7 @@ const readRows = (): Promise<Rows> => page().evaluate(() => (window as never as 
  *  once a second, so it gets these same rows each time), and the helper's row
  *  keeps this state in every update main sends after it (main sends only when
  *  something seen outside the page flips); one is sent at once. */
-async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
+async function serviceRows(helper: 'listening' | 'crashed'): Promise<void> {
   await expect.poll(async () => (await readRows()).services.filter((r) => r.id !== 'helper' && (r.state === 'starting' || r.state === 'restarting')).map((r) => r.id), { timeout: 45_000 }).toEqual([])
   const snap = await readRows()
   const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: helper } : r)) }
@@ -319,13 +320,13 @@ const away = (): Promise<void> => page().mouse.move(2, 2)
 const SID_1 = 'pt' + 'a'.repeat(30)
 const SID_2 = 'pt' + 'b'.repeat(30)
 
-function status(state: 'ready' | 'off'): Record<string, unknown> {
+function status(state: 'ready' | 'failed'): Record<string, unknown> {
   const now = Date.now()
   return {
     id: 'this-computer',
     name: 'This computer',
     helper: { state, version: '0.4.0' },
-    sessions: state === 'off' ? [] : [
+    sessions: state === 'failed' ? [] : [
       { id: SID_1, kind: 'plain', label: 'App Dev', startedAt: now - 3_600_000, attached: true, tabOpen: true, tabId: TABS[0].id },
       { id: SID_2, kind: 'plain', label: 'Docs', startedAt: now - 1_800_000, attached: true, tabOpen: true, tabId: TABS[1].id },
     ],
@@ -576,16 +577,16 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await size(1600, 1000)
   })
 
-  test('The helper off: This computer\'s card says off with no button, and the app\'s own figures stand', async () => {
+  test('The helper failed: This computer\'s card says failed with Start, and the app\'s own figures stand', async () => {
     test.setTimeout(60_000)
     await shut()
-    await answer({ 'machines:status': status('off'), 'serviceHealth:helpers': { ...helpers(), machines: [] } })
-    await serviceRows('stopped')
+    await answer({ 'machines:status': status('failed'), 'serviceHealth:helpers': { ...helpers(), machines: [] } })
+    await serviceRows('crashed')
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
     const card = panel().locator('[data-helper="this-computer"]')
-    await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'off', { timeout: 25_000 })
-    await expect(card.locator('[data-testid="services-card-action-this-computer"]')).toHaveCount(0)
+    await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'failed', { timeout: 25_000 })
+    await expect(card.locator('[data-testid="services-card-action-this-computer"]')).toHaveText('Start')
     await expect(card.locator('[data-testid="svc-helper-this-computer-usage-app-total"] [data-cell="mem"]')).toHaveText(/\d/, { timeout: 15_000 })
     // Nothing is held and nothing is linked: the earlier figures are not this machine's now. Dashes, and no session line.
     const cardBlock = (part: string) => card.locator(`[data-testid="svc-helper-this-computer-usage-${part}"]`)
@@ -593,12 +594,12 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(cardBlock('sessions').locator('[data-session]')).toHaveCount(0)
     await away()
     await page().waitForTimeout(500)
-    await panel().screenshot({ path: path.join(OUT, 'services-helper-off.png') })
+    await panel().screenshot({ path: path.join(OUT, 'services-helper-failed.png') })
     // Simple says it too, and the view is left as the user had chosen it before these tests.
     await panel().locator('[data-testid="services-view-simple"]').click()
     await expect(panel()).toHaveAttribute('data-view', 'simple')
-    await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'off')
-    record('helper-off', { state: 'off' })
+    await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'failed')
+    record('helper-failed', { state: 'failed' })
     await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
     await serviceRows('listening')
   })
@@ -842,7 +843,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await shut()
     await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers() })
     await slowRows(null)
-    // The helper's row is listening (asked again: the helper-off test stops it), so This computer's card is healthy.
+    // The helper's row is listening (asked again: the failed-helper test puts it down), so This computer's card is healthy.
     await serviceRows('listening')
     // Nothing lost: nothing said, and a held tab on a machine that is well is not news.
     await expect(part()).toHaveCount(0)
