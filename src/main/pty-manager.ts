@@ -2028,13 +2028,11 @@ function spawnPtyResolved(
     })
     // The session's end ends its logging run (finishSession's loggingRun row).
     run.logSup = logSup
-    // Logs v2 (Task 8): a local run of an assistant whose conversations the
-    // transcript binder records tells the binder it started, Logging on or off:
-    // its key is what keeps the late end of an older run from ending this one's,
-    // and a tab started on a conversation it knows is on it at once. Only a run
-    // the log service indexes (logSup, the shouldRegisterRun decision) is
-    // searched for a transcript that no exact source names: the hooks and the
-    // status line bind first, else the newest one of the folder ~20s later.
+    // Logs v2 (Task 8): a local run of an assistant whose conversations the binder
+    // records tells it the run started, Logging on or off: its key keeps an older
+    // run's late end from ending this one's, and a known conversation is bound at
+    // once. Only a run the log service indexes (logSup, shouldRegisterRun) is
+    // searched: hooks and status line first, else the folder's newest ~20s later.
     if (localLaunch?.provider.recordedByTranscriptBinder && effectiveLaunchCwd) {
       // FIX 4: the effective launch cwd (the resume override when active), the
       // folder the conversation runs in.
