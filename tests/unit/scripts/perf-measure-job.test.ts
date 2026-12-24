@@ -72,10 +72,11 @@ describe('ci.yml: the perf measure runs only on a dispatch that names it', () =>
   })
 
   it('says in the job comment that the plan has a drawing leg when it is named, and that the probes count frames too', () => {
-    const text = read('.github/workflows/ci.yml')
-    const comment = text.slice(text.indexOf('# 2.1.3-beta.40 (OPT40 PR 1, the proof in CI)'), text.indexOf('perf-report: the table, one column per build'))
-    expect(comment.replace(/\s*\n\s*#\s*/g, ' ')).toMatch(/ONE probes leg for every build, one day leg for each and, when named, one drawing leg/)
-    expect(comment.replace(/\s*\n\s*#\s*/g, ' ')).toMatch(/Their busy windows also count how often the window draws/)
+    // The job's long comment stands in docs/ci-notes.md, under its own heading.
+    const text = read('docs/ci-notes.md')
+    const comment = text.slice(text.indexOf('2.1.3-beta.40 (OPT40 PR 1, the proof in CI)'), text.indexOf('perf-report: the table, one column per build'))
+    expect(comment.replace(/\s*\n\s*/g, ' ')).toMatch(/ONE probes leg for every build, one day leg for each and, when named, one drawing leg/)
+    expect(comment.replace(/\s*\n\s*/g, ' ')).toMatch(/Their busy windows also count how often the window draws/)
   })
 
   it('never starts on a pull request or a push, whatever the action or the labels', () => {
