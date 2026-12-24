@@ -273,6 +273,16 @@ describe.each(VIEWS)('a machine that does not answer (%s)', (v) => {
     expect(text(block(c, 'time'))).toBe('')
   })
 
+  it('a kept report says its age by the clock, whenever the reports the page holds were read', async () => {
+    const api = mockApi()
+    await render(v)
+    await shutPage()
+    vi.setSystemTime(NOW + 7_200_000)
+    api.helpers.mockResolvedValue(snapshot(box({ holders: 0, answered: 0, held: 0, cpu: null, mem: null, linkedAt: NOW, history: { cpu: [], mem: [] } }), NOW))
+    const c = await render(v)
+    expect(text(block(c, 'helper'))).toContain('Report2h')
+  })
+
   it('what was kept of a machine goes when the machine is removed', async () => {
     mockApi()
     await render(v)
