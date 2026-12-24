@@ -174,6 +174,10 @@ function library() {
   const active = canvas(ME, 'Billing settings')
   note(ME, active.versionId)
   const foreign = canvas(PEER, 'Peer only secret')
+  // Ownerless and approved, with a rounds file: settled, which only its review debt can say.
+  const approved = canvas(GONE, 'Approved and left')
+  reviews.submitReview(GONE, note(GONE, approved.versionId), [], 'approve')
+  store.setVersionVerdict(GONE, approved.versionId, { state: 'approved' }, 'user')
   const ownerless = canvas(GONE, 'Left behind')
   note(GONE, ownerless.versionId)
   const ownerlessUnreadable = canvas(GONE, 'Left behind, broken')
@@ -181,7 +185,7 @@ function library() {
   for (const id of [unreadable.canvasId, ownerlessUnreadable.canvasId]) spoilRounds(id)
   reviews._resetCanvasReviewStoreForTest()
   h.counted.length = 0
-  const ids = { owned, completed, unreadable, unnoted, active, foreign, ownerless, ownerlessUnreadable, elsewhere }
+  const ids = { owned, completed, unreadable, unnoted, active, foreign, approved, ownerless, ownerlessUnreadable, elsewhere }
   return Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.canvasId])) as Record<keyof typeof ids, string>
 }
 
@@ -236,6 +240,17 @@ describe('what a button shows', () => {
     const text = JSON.stringify(await call(IPC.CANVAS_TOTALS, { sessionIds: [ME, PEER] }))
     expect(text).not.toContain(JSON.stringify(h.dir).slice(1, -1))
     for (const key of ['"cwd"', '"note"', '"annotations"', '"path"', '"distRoot"', '"htmlPath"']) expect(text).not.toContain(key)
+  })
+
+  it('offers no canvas of a tab still on screen to resume, though its program has ended', async () => {
+    const lib = library()
+    const offered = async (openTileSessionIds: string[]): Promise<string[]> => {
+      const answer = await call(IPC.CANVAS_TOTALS, { sessionIds: [ME], openTileSessionIds })
+      return answer.bySessionId[ME].resumables.map((r: { canvasId: string }) => r.canvasId).sort()
+    }
+    expect(await offered([ME, GONE])).toEqual([])
+    // Its tab closed: they are offered, all but the approved one.
+    expect(await offered([ME])).toEqual([lib.ownerless, lib.ownerlessUnreadable].sort())
   })
 
   it('still offers a closed tab\'s other canvases after a change that names that tab', async () => {
