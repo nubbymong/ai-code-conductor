@@ -1402,9 +1402,9 @@ describe('ci.yml: the Snap e2e dispatch also runs the first launch after an upda
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
   })
 
-  it('is named in the text of the dispatch input that starts it, and the spec reads the prompt before the notes', () => {
+  it('is named in the text of the dispatch input that starts it, and the spec reads the Resume sessions window before the notes', () => {
     expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('the first launch after an update check')
-    expect(read(SPEC_FILE)).toContain("test('the resume prompt comes first and the notes wait behind it")
+    expect(read(SPEC_FILE)).toContain("test('the Resume sessions window comes first and the notes wait behind it")
   })
 })
 

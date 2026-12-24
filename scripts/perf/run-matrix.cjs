@@ -978,7 +978,7 @@ async function doRestore(run, stage) {
     s = sampler(`restore-n${run.n}`, 480, 2)
     runRec.resume = await cdp.resume(120, PORT)
     log('  resume: ' + JSON.stringify(runRec.resume))
-    if (!runRec.resume || !runRec.resume.clicked) throw new Error('the Resume prompt did not come: ' + JSON.stringify(runRec.resume))
+    if (!runRec.resume || !runRec.resume.clicked) throw new Error('the Resume sessions window did not come: ' + JSON.stringify(runRec.resume))
     const resumedAt = Date.now()
     const read = () => mainInspector.readRestoreProbe(INSPECT).catch(() => null)
     let probe = null

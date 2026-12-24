@@ -31,7 +31,7 @@ const APP_VERSION = JSON.parse(
  * 1. It must be >= the NEWEST step `sinceVersion` (still `commandBar` at
  *    2.1.0-beta.17), so `stepsNewSince` returns nothing and the What's-New
  *    page is the WHOLE upgrade run (but see 4) — which is what keeps this spec to
- *    the resume prompt and then the notes. beta.14 (the value before beta.17) was
+ *    the Resume sessions window and then the notes. beta.14 (the value before beta.17) was
  *    older than that, so the run also included the commandBar setup step: the
  *    last CTA read "Set it up →", not "Continue", and the notes handed to that
  *    step rather than ending their run — the staleness #448 is about.
@@ -107,8 +107,8 @@ test.beforeAll(async () => {
       updateChannel: 'stable',
       updateChannelChosen: true,
       // The one-time "Do you use Codex?" page (codex-reconfirm-gate) comes
-      // before the sessions; answered here, so the resume prompt is the first
-      // thing up, and it comes before the notes, as this spec pins.
+      // before the sessions; answered here, so the Resume sessions window is the
+      // first thing up, and it comes before the notes, as this spec pins.
       codexAnswered: true,
       // Agent sessions through the session helper off, past the one-time move
       // to the 2.1.3-beta.38 default, as seedCleanConfig saves it.
@@ -116,14 +116,14 @@ test.beforeAll(async () => {
       agentHelperDefaultOnMigrated: true,
     }),
   )
-  // Retire the legacy GitHub onboarding modal. It comes after the resume prompt
+  // Retire the legacy GitHub onboarding modal. It comes after the Resume sessions window
   // (and after the notes), so left armed it would stand over the app the last
   // test hands over to.
   fs.writeFileSync(
     path.join(config, 'github-config.json'),
     JSON.stringify({ ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' }),
   )
-  // Saved sessions, so the resume prompt is genuinely pending at the same
+  // Saved sessions, so the Resume sessions window is genuinely pending at the same
   // moment the notes are due. Without this the stacking cannot be reproduced
   // and the test would pass for the wrong reason.
   fs.writeFileSync(
@@ -157,7 +157,7 @@ test.afterAll(async () => {
   try { fs.rmSync(dataDir, { recursive: true, force: true }) } catch { /* ignore */ }
 })
 
-test('the resume prompt comes first and the notes wait behind it: sessions are decided before the notes are read', async () => {
+test('the Resume sessions window comes first and the notes wait behind it: sessions are decided before the notes are read', async () => {
   // 2.1.3-beta.42 (#825, every session back behind one cover): the restore, and the prompt that asks for it, come BEFORE the release notes, so
   // the sessions are back (or declined) by the time the notes are read. Only the pages that decide how a session starts stay ahead of the prompt
   // (none is due in this seed). One surface at a time: with the prompt up the notes are not drawn at all. Don't open ends the prompt here so the
@@ -198,7 +198,7 @@ test('the notes open on the summary page of the multi-page showcase', async () =
   await expect(page.locator('.ob-root .crumbs')).toHaveCount(0)
 })
 
-test('the resume prompt does not paint over it', async () => {
+test('the Resume sessions window does not paint over it', async () => {
   // THE REPORTED DEFECT. The resume prompt stood aside only for the onboarding
   // harness — and the release notes were a SEPARATE gate, so that guard never
   // covered them. It is now a gate of its own, and (2.1.3-beta.42) it is ahead

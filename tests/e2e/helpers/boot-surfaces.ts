@@ -4,7 +4,7 @@
  * Until this version every start pressed Escape three times once the shell had drawn, whether anything stood or not. On Windows runners the
  * first press at times got no answer (the key never reached the page) and the start failed there. A start needs no key, so it presses none:
  * it asks the page which of these stands and presses that one's own button, as a click in the page, which sends no input event. These are the
- * surfaces an Escape press closed. The others a start can meet (the Resume card, the onboarding pages, the "Do you use Codex?" page) do not
+ * surfaces an Escape press closed. The others a start can meet (the Resume sessions window, the onboarding pages, the "Do you use Codex?" page) do not
  * close on Escape and are left standing, as before.
  *
  * Only what stands when the shell has drawn is closed. A surface that comes up later is not (the GitHub sidebar notice is armed a moment
