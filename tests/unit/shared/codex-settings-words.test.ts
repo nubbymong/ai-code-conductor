@@ -82,6 +82,9 @@ describe('the known issues of this release', () => {
     expect(issues).toContain('saved tool results, in auto mode too. Workaround: answer Yes when it asks. On a Linux machine')
     expect(issues).not.toContain('always allow access')
     expect(issues).toContain('On a Linux machine the app gives that account\'s folder a name Claude Code takes as its own')
+    // It can still ask there, and the issue says where: a name that is taken already, and a session kept from before.
+    expect(issues).toContain('so it does not ask for this there (unless that account\'s folder there already holds something else named .claude)')
+    expect(issues).toContain('a session kept there from before can ask until it is restarted')
   })
 
   it('a tab kept through the update: its mode reads Not known, and no issue says a question open then is not raised again (#871)', () => {
