@@ -14,6 +14,10 @@
  * told so: until the screen has had time to show the first line, it still
  * reads as the empty prompt the first was typed into.
  *
+ * The strip's three types also while auto mode's "Run anyway?" box stands over
+ * the prompt, as a prompt button's text does: each is the user's own press
+ * (only a canvas note, which the app types by itself, waits for that box).
+ *
  * An Agent Canvas marker line into a Claude Code session goes through the same
  * gate: main holds the marker and asks, over
  * canvas:claudeMarkerAsk, for a read of the prompt (a probe, nothing typed) or
