@@ -51,15 +51,34 @@ const BODY_FIELDS = ['body', 'bodyMac', 'bodyWin'] as const
 const fields = (s: Said): Array<[string, string]> =>
   TEXT_FIELDS.flatMap((f) => (typeof s.content[f] === 'string' ? [[`${s.id} ${s.variant} ${f}`, s.content[f] as string] as [string, string]] : []))
 
-/** Sentences: a full stop or question mark at the end, or before a space and the start of the next one. */
+/** Sentences: what a full stop or question mark ends, before any space or at the end. */
 const sentences = (body: string): number =>
-  body.replace(/`[^`]*`/g, 'x').split(/[.?](?=\s+[A-Z*~(]|\s*$)/).filter((s) => s.trim() !== '').length
+  body.replace(/`[^`]*`/g, 'x').split(/[.?](?=\s|$)/).filter((s) => s.trim() !== '').length
+
+/** The words of a title that keep their capital after its first word: names of pages, products and controls. */
+const NAMES = new Set(['AI', 'Ask', 'Claude', 'Code', 'Codex', 'Conductor', 'GitHub', 'Guide', 'MEMORY.md', 'Mac', 'Machines', 'Plan', 'PowerShell', 'Snap', 'Statuses', 'Watchdog', 'Windows'])
 
 describe('every tip says one thing, shortly', () => {
   it('the walk sees the whole library', () => {
     expect(TIPS_LIBRARY.length).toBeGreaterThan(100)
     expect(new Set(TIPS_LIBRARY.map((t) => t.id)).size).toBe(TIPS_LIBRARY.length)
     for (const id of Object.keys(SHAPE_EXEMPT)) expect(TIPS_LIBRARY.some((t) => t.id === id), `exempt but gone: ${id}`).toBe(true)
+  })
+
+  it('the sentence count sees a sentence that starts with a quote, a digit or a small letter', () => {
+    expect(sentences('One. "Two". 3 three. Four?\nfive.')).toBe(5)
+  })
+
+  it('a title is in sentence style: after its first word only a name starts with a capital', () => {
+    const bad = said.flatMap((s) =>
+      s.content.title
+        .split(/\s+/)
+        .slice(1)
+        .map((w) => w.replace(/'s$|[,?:;']+$/g, ''))
+        .filter((w) => /^[A-Z]/.test(w) && !NAMES.has(w))
+        .map((w) => `${s.id} ${s.variant}: ${w}`),
+    )
+    expect(bad).toEqual([])
   })
 
   it('a body is one paragraph of at most three sentences, with at most one bold word group', () => {
@@ -137,5 +156,122 @@ describe('every button of a tip leads somewhere', () => {
       .filter((s) => /^Open\b/.test(s.content.actionLabel ?? '') && s.content.actionTarget === undefined)
       .map((s) => `${s.id} ${s.variant}: ${s.content.actionLabel}`)
     expect(bad).toEqual([])
+  })
+})
+
+// ── The network tip against PRIVACY.md's table of requests ───────────────────
+
+/** Each row of the table, found by words of its Why column, and the line or lines of the tip that say it. */
+const TABLE_ROWS: ReadonlyArray<[why: string, lines: string[]]> = [
+  ['your Claude usage allowance', ['Rate limits', 'Idle account check']],
+  ["Anthropic's public service-status page", ['Service status']],
+  ["OpenAI's public service-status page", ['Service status']],
+  ['Checks for app updates', ['Update check']],
+  ["Codex's newest published version", ["Codex's newest version"]],
+  ['public model-pricing table', ['Model pricing']],
+  ["the app's own list of models", ['Model list']],
+  ['Sentinel (off by default)', ['Sentinel']],
+  ["Codex's own usage check", ['Codex usage check']],
+  ["Codex's own model list", ['Codex usage check']],
+  ['claude.ai sign-in', ['claude.ai']],
+  ['Checks the machine', ['Your machines']],
+  ['chatgpt.com sign-in', ['chatgpt.com sign-in']],
+]
+
+/** A host the table names that the tip says in words instead: the words, and why. */
+const HOSTS_SAID_OTHERWISE: Record<string, { words: string; reason: string }> = {
+  'sdmntprsouthcentralus.oaiusercontent.com': {
+    words: "OpenAI's content storage",
+    reason: 'one long storage address that only some Codex versions reach; PRIVACY.md names it',
+  },
+}
+
+/** A line of the tip with no row, and why it has none. */
+const LINES_WITHOUT_A_ROW: Record<string, string> = {
+  'MCP server': 'it only listens on this computer: the table lists what the app asks for, and PRIVACY.md says this under it',
+}
+
+describe('the network tip says every row of the table in PRIVACY.md', () => {
+  const privacy = readFileSync(join(__dirname, '../../../PRIVACY.md'), 'utf8')
+  const table = privacy.split('## Every network request the app makes')[1].split(/\n## /)[0]
+  const rows = table
+    .split('\n')
+    .filter((l) => l.startsWith('|'))
+    .slice(2)
+    .map((l) => l.split('|').slice(1, -1).map((c) => c.trim()))
+  const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.transparency.network-activity')!.variants.primary.body!
+  const lines = new Map(
+    tip.split('\n').flatMap((l) => {
+      const name = /^• \*\*([^*]+)\*\*/.exec(l)?.[1]
+      return name === undefined ? [] : [[name, l] as [string, string]]
+    }),
+  )
+  const names = (text: string, host: string): boolean =>
+    new RegExp(`(?<![\\w.-])${host.replace(/\./g, '\\.')}(?![\\w-]|\\.[a-z])`).test(text)
+
+  it('the table and the lines of the tip were read', () => {
+    expect(rows.length).toBeGreaterThanOrEqual(13)
+    expect(lines.size).toBeGreaterThanOrEqual(12)
+  })
+
+  it('each row has its line, and each host it names is said there', () => {
+    const bad: string[] = []
+    for (const [to, why] of rows) {
+      const found = TABLE_ROWS.filter(([words]) => why.includes(words))
+      if (found.length !== 1) {
+        bad.push(`${to}: ${found.length} entries for this row`)
+        continue
+      }
+      const said = found[0][1].map((name) => lines.get(name))
+      if (said.some((l) => l === undefined)) {
+        bad.push(`${to}: the tip has no line ${found[0][1].join(' and ')}`)
+        continue
+      }
+      const text = said.join('\n')
+      for (const [, host] of to.matchAll(/`([a-z0-9-]+(?:\.[a-z0-9-]+)+)`/g)) {
+        const otherwise = HOSTS_SAID_OTHERWISE[host]
+        if (!names(text, host) && !(otherwise && text.includes(otherwise.words))) bad.push(`${host}: not in ${found[0][1].join(' or ')}`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
+  it('each entry of the list above still has its row, and each line of the tip a row or a reason', () => {
+    for (const [words] of TABLE_ROWS) expect(rows.filter(([, why]) => why.includes(words)).length, words).toBe(1)
+    const rowLines = new Set(TABLE_ROWS.flatMap(([, l]) => l))
+    expect([...lines.keys()].filter((l) => !rowLines.has(l) && !(l in LINES_WITHOUT_A_ROW))).toEqual([])
+  })
+})
+
+// ── What the review of the tips put right ───────────────────────────────
+
+describe('a tip says no less than the code does', () => {
+  const body = (id: string): string => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body!
+
+  it('the two tips about your Claude settings name the one thing that is taken out', () => {
+    for (const id of ['tip.transparency.statusline-injection', 'tip.transparency.vision-mcp']) {
+      expect(body(id), id).toContain('Your own Claude settings are not changed, apart from taking out an entry an older version of the app left there.')
+    }
+  })
+
+  it('the transcripts tip says the app keeps their text, and what Delete all keeps', () => {
+    const b = body('tip.transparency.session-logs')
+    expect(b).toContain('a searchable copy')
+    expect(b).toContain('never uploaded')
+    expect(b).toContain("removes the app's copy")
+    expect(b).toContain('a running session')
+    expect(b).toContain('leaves your conversations')
+  })
+
+  it('the Tokenomics tip names figures the page has', () => {
+    expect(body('tip.tokenomics')).toContain('cost in the last 7 days, the last 30 days and in all.')
+  })
+
+  it('the Watchdog tip says both assistants, on a machine too', () => {
+    expect(body('tip.session-watchdog')).toContain('It works for Claude Code and Codex, on a machine you added too.')
+  })
+
+  it('the network tip says the second time a machine is pinged', () => {
+    expect(body('tip.transparency.network-activity')).toContain("when this computer's network changes while it is out")
   })
 })

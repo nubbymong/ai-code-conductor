@@ -61,7 +61,7 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     const shift = tip('tip.command-broadcast-shift-click')!.variants.primary
     expect(shift.shortText).toBe('Shift+click an All configs prompt for many sessions')
     expect(shift.shortText.length).toBeLessThan(60)
-    expect(shift.body).toContain('a prompt button that shows in All configs')
+    expect(shift.body).toContain('a prompt button with no arguments that shows in All configs')
     expect(shift.body).toContain('turn on Broadcast under More')
     const oneRow = tip('tip.command-bar-one-row')!.variants.primary
     expect(oneRow.body).toContain('go into an N more pill')

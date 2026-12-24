@@ -3882,7 +3882,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // The sort is gone: the groups order the lines, Available by room.
     expect(a).not.toContain('Sort the lines')
     expect(a).not.toContain('Resets soonest')
-    const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
     expect(usageTip).not.toContain('Resets soonest')
     expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now."))).toBe(true)
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
@@ -3893,18 +3893,18 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(body('settings-scope')).toContain("A session that was refused, or that started with its project settings unchecked, shows one line in that account's details on the Accounts page (under Running), and What to do there says why and what to change. What was left out for each launch is written to the app log.")
     expect(body('settings-scope')).not.toContain('What account isolation changed')
     expect(body('settings-scope')).not.toContain("open the account's line.")
-    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
     expect(usage).not.toContain('countdown on the lines')
     expect(usage).toContain('A figure marked ~ is an estimate, because that sign-in has lapsed.')
     for (const text of [a, body('settings-scope'), usage]) expect(text).not.toContain(EM_DASH)
   })
 
   it('the tips say the same', () => {
-    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account Usage, Without the Extra Calls')!.variants.primary.body
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
     expect(usage).toContain('a slow check reads idle accounts')
     expect(usage).not.toMatch(/renews itself|Read usage again|refreshes a signed-in account/)
     const net = tip('tip.transparency.network-activity')
-    expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and none while the app waits out a rate limit.')
+    expect(net).toContain('at most once every 5 minutes for each account, only when statusline is enabled, and on this computer none while the app waits out a rate limit.')
     expect(net).toContain('one request at a time, at least 10 minutes apart, each account at most once every 3 hours')
     expect(net).toContain('only in the app\'s slow background check of idle accounts, at most once every 3 hours for each')
     expect(net).not.toMatch(/Read usage again|once per Claude Code command/)
@@ -4691,7 +4691,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering (its window or its page, with or without sessions held, or the sessions it had open for over a minute), the tray icon turns amber, and once it has been silent for 20 seconds the same window says AI Code Conductor is not responding, then Your 5 sessions are safe. Give it a minute before ending it. (with none held, Give it a minute before ending it.), with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in. It is dark, with a dark title bar, while Windows' apps are in dark mode and light otherwise, changes with that setting while it is open, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or answers (or, once it has closed, nothing is held), and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
   const K1 = 'On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).'
   const REOPEN = 'On Windows, a tab whose Claude Code or Codex session the session helper still holds is not reopened at all: it comes back on that same running session.'
-  const TRAY_TIP = "With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays if the app closes. Green means running, amber means sessions are waiting for the app, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first."
+  const TRAY_TIP = "With either session helper setting on, an **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first."
   const AGENT_TIP = 'On Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation.'
   // Fix round (review finding 1): a tab's agent hold on Windows waits 30
   // minutes whatever closed the app, an update included (manager.ts

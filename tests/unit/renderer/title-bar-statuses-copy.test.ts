@@ -74,7 +74,7 @@ describe('the tips', () => {
   it('has a tip for the Statuses button, which a user would not find alone', () => {
     const t = tip('tip.title-bar-statuses')
     expect(t).toBeDefined()
-    expect(t!.variants.primary.title).toBe('The Statuses Button')
+    expect(t!.variants.primary.title).toBe('The Statuses button')
     const text = tipText('tip.title-bar-statuses')
     expect(text).toContain('Statuses')
     expect(text).toContain('pin')
