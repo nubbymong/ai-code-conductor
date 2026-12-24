@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-24T20:23:51.200Z",
-  "head": "f83669d80490e88f2c556538394c22e62efde9f4",
-  "tree": "cc488c25d5e046dc766f16987fa21ee733d8bba1",
+  "generatedAt": "2026-12-24T21:50:45.304Z",
+  "head": "33f644b304c4d43a658f79aafdc5cc3aee86abce",
+  "tree": "484dd76d72da6c1d1fb5e4a1f689a5480ff03af9",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6520,
-  "excludedFileCount": 1207,
+  "trackedFileCount": 6521,
+  "excludedFileCount": 1208,
   "scannedFileCount": 5313,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -1967,7 +1967,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 100
+      "lineCount": 98
     },
     {
       "path": "src/main/ipc/registry-handlers.ts",
@@ -2189,7 +2189,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/main/providers/claude/spawn.ts",
@@ -2859,7 +2859,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 50
+      "lineCount": 47
     },
     {
       "path": "src/main/session-resume-enrich.ts",
@@ -3596,7 +3596,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 42
+      "lineCount": 33
     },
     {
       "path": "src/renderer/lib/askConductorGate.ts",
@@ -9276,7 +9276,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 49
+      "lineCount": 47
     },
     {
       "path": "tests/unit/renderer/ask-conductor-persistence.test.ts",
@@ -10875,7 +10875,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 142
+      "lineCount": 143
     },
     {
       "path": "tests/unit/renderer/wheel-reports-xterm.test.ts",
