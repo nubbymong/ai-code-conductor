@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app does less work while it runs. It tells the window about Services only when something shown there changes, reads each account's identity file once for each change however many sessions use it, and on Windows asks the registry for each of its keys once at start.
 - Sonnet 4.5 is no longer offered for a new session: Anthropic retired it on 30 November 2026. A config that names it keeps it.
 - When the app could not read one of its saved files, it kept a copy of it aside for good. Those copies are now removed after 30 days, except the ones a web sign-in still depends on.
+- Tips are shorter and name things as the screens do, and each was checked against what the app does.
 
 ### Fixed
 - After a Check that a Mac refused or did not answer, or in which a Windows PC refused the app's key, the bar of that machine on the Machines page now names the setting to look at there and where it is, as a tab that did not start already did.
