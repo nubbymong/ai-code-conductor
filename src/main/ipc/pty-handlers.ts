@@ -1908,7 +1908,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // #848: the window starts an empty terminal here, so the copy of what it is sent starts empty, before any line of
     // this start. A spawn with no size is given pty-manager's own.
     if (named) beginCopy(sessionId, sizeOr(options?.cols, 120), sizeOr(options?.rows, 30))
-    // #849: a start that starts nothing is said once in the log, here.
+    // #849: a start that fails or is refused within pty:spawn is said here; one that waited first is said by pty-manager.ts.
     const inLog = named ? sessionId : '(not a tab id)'
     try {
       // S34: only a spawn pty-manager took says
