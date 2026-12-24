@@ -428,7 +428,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         }} onAccent={setAddAccent} />
         : <ViewEditor view={bar.view} saved={bar.saved} providers={providersOn} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
 
-  const empty = settled && items.length === 0 && !data.profiles.loadError
+  // An account of an assistant this version does not have is one too: the page never says there are none beside it.
+  const empty = settled && items.length === 0 && !data.profiles.loadError && !snapshot?.unavailable?.length
   const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
   const leftovers = data.registry.on ? leftoversLine(snapshot) : null
   const conflicts = snapshot?.registry.mode === 'ready' ? snapshot.conflicts : []
