@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Watchdog no longer takes an error or a limit notice in your own message or draft for the real thing.
 - A notch of the mouse wheel now moves a Codex session about as far as a Claude Code session. If you set tui.mouse_scroll_speed to 3 to make up for it, take that line out.
 - In a Claude Code tab, a model or effort level picked in the status line, and Compact, now run. They could be typed at the prompt and left there unsent.
-- A longer question to an Ask Conductor tab already running on Claude Code is sent. It could be typed at the prompt and left there.
+- A longer question to an Ask Conductor tab already running on Claude Code is sent. It could be typed at the prompt and left there. One asked while Claude Code is still starting is sent once it is ready, within 20 seconds.
 - While a Codex conversation has a goal, prompt buttons, broadcasts, Snap and the picks in the status line reach Codex again.
 - The list of Codex conversations to resume shows the ones you started, the one used last first.
 - A new Codex session no longer shows the '-c is deprecated' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).

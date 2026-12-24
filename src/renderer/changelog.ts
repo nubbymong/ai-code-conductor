@@ -88,7 +88,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'The Watchdog no longer takes an error or a limit notice in your own message or draft for the real thing.' },
       { type: 'fix', description: 'A notch of the mouse wheel now moves a Codex session about as far as a Claude Code session. If you set tui.mouse_scroll_speed to 3 to make up for it, take that line out.' },
       { type: 'fix', description: 'In a Claude Code tab, a model or effort level picked in the status line, and Compact, now run. They could be typed at the prompt and left there unsent.' },
-      { type: 'fix', description: 'A longer question to an Ask Conductor tab already running on Claude Code is sent. It could be typed at the prompt and left there.' },
+      { type: 'fix', description: 'A longer question to an Ask Conductor tab already running on Claude Code is sent. It could be typed at the prompt and left there. One asked while Claude Code is still starting is sent once it is ready, within 20 seconds.' },
       { type: 'fix', description: 'While a Codex conversation has a goal, prompt buttons, broadcasts, Snap and the picks in the status line reach Codex again.' },
       { type: 'fix', description: 'The list of Codex conversations to resume shows the ones you started, the one used last first.' },
       { type: 'fix', description: 'A new Codex session no longer shows the \'-c is deprecated\' warning when your config.toml already says what its Effort and Permissions choose (Standard, Read-only and Plan still show it).' },

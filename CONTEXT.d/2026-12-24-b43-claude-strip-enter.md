@@ -29,8 +29,9 @@ After an independent review of those commits, the same day:
   which the app types by itself, waits. Claude Code keeps a model or effort
   picked this way as its default for new sessions of the account (its own
   answer says so). Both are now in the guide.
-- A picker value is at most 54 characters (it was 64), so that the longer of
-  the two lines, `/effort`, stays under 64 with its Enter.
+- A picker value is at most 64 characters, as before. Only a `/model` or
+  `/effort` line typed into a live session is held under 64 with its Enter, by
+  the line's own length.
 - The case in claude-question-attention.test.ts also picks a model, picks a
   level while a turn runs, and sends a long line through the prompt member. It
   does not reach Ask Conductor's own door, which needs the PTY manager: the
@@ -45,3 +46,13 @@ After an independent review of those commits, the same day:
 - The page that saves a store is held until it is done. The save's log line
   now says why each store was left, and a failed run of the sign-in update
   check prints the app log's lines on that save.
+
+After a second check, the same day:
+
+- A press that was refused with nothing typed is forgotten at once, so the same
+  text pressed again straight after is answered on its own, not dropped.
+- An Ask question that finds no prompt yet (Claude Code still starting) is
+  pressed again once a second for up to 20 seconds; the same question asked
+  meanwhile joins it.
+- With the Ask card hidden or the sidebar collapsed, a question not sent is
+  told in the Ask tab's own notice, with Send again.
