@@ -44,10 +44,11 @@ function make(opts: { bufferCapBytes?: number; maxRestarts?: number } = {}) {
     kids.push(kid)
     return { transport: t, kill: () => { kid.kills++ }, onExit: (cb: () => void) => { kid.exit = cb }, pid: () => 4242 }
   })
-  const sup = new LogSupervisor({
+  const sup: LogSupervisor = new LogSupervisor({
     forkChild: fork,
     dbPath: '/tmp/fake-transcripts.db',
-    emit: (channel, payload) => emitted.push({ channel, payload }),
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel, payload) => emitted.push({ channel, payload: channel === IPC.SERVICE_HEALTH_UPDATE ? sup.getDiagnosticsSnapshot() : payload }),
     now: () => Date.now() + skew,
     ...opts,
   })

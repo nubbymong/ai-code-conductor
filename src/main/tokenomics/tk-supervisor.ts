@@ -540,7 +540,7 @@ export class TokenomicsSupervisor {
   /** Tell the Services view the row changed. Goes through the same channel as
    *  the hooks and logging rows; the window may be gone during teardown. */
   private pushHealth(): void {
-    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, this.getDiagnosticsSnapshot()) } catch { /* window gone */ }
+    try { this.opts.emit(IPC.SERVICE_HEALTH_UPDATE, null) } catch { /* window gone */ }
   }
 
   /** Tell the Services view the row changed because a counter did (Events, In-flight),

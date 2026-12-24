@@ -88,6 +88,8 @@ function rejectionReason(err: unknown): string | undefined {
 /** How long the note shows what a press did; one that carries a reason stays long enough to be read. */
 const NOTE_MS = 2200
 const NOTE_WHY_MS = Math.max(NOTE_MS, 6000)
+/** How often the open page reads its picture. */
+const PICTURE_EVERY_MS = 1000
 
 interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
 
@@ -180,6 +182,17 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // Whether the first reads that draw above the week's line have answered (or have nothing to answer with): until then it
   // can stand in the box only to be pushed out of it, so it is not counted as seen.
   const [answered, setAnswered] = useState(false)
+
+  // While open: the picture every second (main pushes it only when something the
+  // title bar shows flips, so the counters drawn here are this page's to read).
+  useEffect(() => {
+    if (!open) return
+    const api = window.electronAPI
+    const picture = () => { void api.serviceHealth.get().then((s) => { if (alive.current && s) setSnap(s) }).catch(() => { /* the snapshot stays as it was */ }) }
+    picture()
+    const t = window.setInterval(picture, PICTURE_EVERY_MS)
+    return () => window.clearInterval(t)
+  }, [open])
 
   // While open: the figures held at once, then the helpers' reports (and
   // This computer's status) every 10 s, and the machines' list every third.

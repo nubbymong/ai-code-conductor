@@ -64,7 +64,9 @@ function harness(opts: { metrics?: boolean } = {}) {
     return { transport: t, kill: () => t.kill(), onExit: (cb) => { w.exits.push(cb) }, pid: () => kid.pid }
   })
   const sup = new TokenomicsSupervisor({
-    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x', emit: (channel: string, payload: unknown) => { pushes.push({ channel, payload }) },
+    forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel: string) => { pushes.push({ channel, payload: sup.getDiagnosticsSnapshot() }) },
     now: () => w.t,
     ...(opts.metrics === false ? {} : { processMetrics: () => { w.calls++; return w.list } }),
   })

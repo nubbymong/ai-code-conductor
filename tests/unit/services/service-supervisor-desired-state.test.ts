@@ -38,7 +38,8 @@ function harness(opts: { maxRestarts?: number; stableResetMs?: number; killExits
   })
   const sup = new ServiceSupervisor({
     forkChild: fork, defaultPort: 0,   // 0: a fail-open bind takes any free port, never the app's own
-    emit: (channel, payload) => emitted.push({ channel, payload }),
+    // The supervisor says only that its row changed (null): the row as it is at that moment is what a listener gets.
+    emit: (channel, payload) => emitted.push({ channel, payload: channel === IPC.SERVICE_HEALTH_UPDATE ? sup.getDiagnosticsSnapshot() : payload }),
     ...supOpts,
   })
   const proxy = sup.start()

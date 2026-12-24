@@ -121,7 +121,7 @@ import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-hand
 import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, setClaudeVersionSource, applySessionHelperSettings, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
-import { createServiceRegistry, createServiceStateLog } from './services/service-registry'
+import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
@@ -1263,14 +1263,16 @@ if (!gotTheLock) {
       // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build, raised on betas.
       week: () => freezeWeekNow(),
     })
-    // The one push: every supervisor's own push of its row comes here (emitWithMerge below). app.log
-    // says each service's change of state, once (2.1.3-beta.40): id and the two state words only.
-    const logServiceStates = createServiceStateLog((line) => logInfo(line))
-    const pushDiagnostics = () => {
-      const snap = serviceRegistry.snapshot()
-      try { logServiceStates(snap.services) } catch { /* the push goes on */ }
-      emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap)
-    }
+    // The one publisher (2.1.3-beta.43): every part that changes something a row is read from calls pushDiagnostics
+    // (the supervisors through emitWithMerge below). It sends the picture only when something seen outside the open
+    // Services page flips, which the page's own read covers while it is open. app.log says each service's change of
+    // state, once (2.1.3-beta.40): id and the two state words only.
+    const servicesPublisher = createServicesPublisher({
+      picture: () => serviceRegistry.snapshot(),
+      send: (snap) => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, snap),
+      states: createServiceStateLog((line) => logInfo(line)),
+    })
+    const pushDiagnostics = () => servicesPublisher.changed()
     // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
     onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
     const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })

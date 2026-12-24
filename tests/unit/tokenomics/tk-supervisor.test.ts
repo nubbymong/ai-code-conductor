@@ -240,7 +240,7 @@ const STABLE_MS = 5 * 60_000
 interface Kid { t: FakeTkWorkerTransport; got: ToTkWorker[]; exit: () => void; kills: number }
 
 function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady?: boolean; watching?: boolean; now?: () => number; queryTimeoutMs?: number; emit?: (channel: string, payload: unknown) => void } = {}) {
-  const { autoReady = true, ...supOpts } = opts
+  const { autoReady = true, emit: heard, ...supOpts } = opts
   const kids: Kid[] = []
   const fork = vi.fn((): ForkedTkWorker => {
     const t = new FakeTkWorkerTransport()
@@ -252,9 +252,10 @@ function harness(opts: { maxRestarts?: number; stableResetMs?: number; autoReady
     kids.push(kid)
     return { transport: t, kill: () => { kid.kills++ }, onExit: (cb: () => void) => { kid.exit = cb } }
   })
-  const sup = new TokenomicsSupervisor({
+  // The supervisor says only that its row changed (null); a test that listens gets the row as it is at that moment.
+  const sup: TokenomicsSupervisor = new TokenomicsSupervisor({
     forkChild: fork, dbPath: ':memory:', pricing: {}, configs: [], claudeProjectsDir: '/c', codexSessionsDir: '/x',
-    emit: () => {}, ...supOpts,
+    emit: (channel: string) => heard?.(channel, sup.getDiagnosticsSnapshot()), ...supOpts,
   })
   sup.start()
   const last = () => kids[kids.length - 1]

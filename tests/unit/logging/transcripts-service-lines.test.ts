@@ -35,7 +35,8 @@ function build(over: Partial<LogSupervisorOptions> = {}): void {
       return { transport: t, kill: () => {}, onExit: (cb: () => void) => { exit = cb }, pid: () => 4242 } as ForkedTranscriptsWorker
     },
     dbPath: 'fake-transcripts.db',
-    emit: (channel, payload) => { if (channel === IPC.SERVICE_HEALTH_UPDATE) state((payload as { services: Array<{ id: string; state: string }> }).services) },
+    // The supervisor says only that its row changed (null), as main reads it: the row as it is at that moment.
+    emit: (channel) => { if (channel === IPC.SERVICE_HEALTH_UPDATE) state(sup.getDiagnosticsSnapshot().services) },
     now: () => Date.now(),
     ...over,
   })

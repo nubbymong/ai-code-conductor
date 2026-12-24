@@ -220,6 +220,75 @@ export function createServiceStateLog(write: (line: string) => void): (services:
   }
 }
 
+/** What a person can see of a picture outside the open Services page: each service's state (a stopped one that only
+ *  sleeps, and the hooks row fallen back into the app, are states), the reason the helper card gives, each watched
+ *  session's quiet, monitor and sub-flow marks, today's freezes (Slow), the causes the week raised, and the last run
+ *  that did not answer. Everything else in the picture (counters, ports, costs, the week's rows) is the page's alone. */
+export function shownOutsidePage(s: DiagnosticsSnapshot): string {
+  return JSON.stringify([
+    s.services.map((r) => [r.id, r.state, r.onDemand === true, r.host, r.id === SERVICE_ID.helper ? r.lastError?.message ?? '' : '']),
+    (s.watchdog?.sessions ?? []).map((w) => [w.sessionId, w.silent === true, w.hasMonitors === true, w.hasSubflows === true]).sort(),
+    [s.freezes?.length ?? 0, s.freezes?.[s.freezes.length - 1]?.at ?? 0],
+    s.raise ?? [],
+    s.weekRead === true,
+    s.hang?.fromMs ?? null,
+  ])
+}
+
+/** A flip this soon after the one sent is held to the end of this time, and the picture as it then is goes. No mark a
+ *  person sees is later than this. */
+export const SERVICES_FLIP_HOLD_MS = 250
+
+export interface ServicesPublisher {
+  /** Something a row or a session is read from changed, or may have. */
+  changed: () => void
+  /** Drops a held send. */
+  dispose: () => void
+}
+
+/**
+ * The one place the window is told about services (2.1.3-beta.43). Every part that changes something calls changed();
+ * this alone builds the picture, writes the log's line for each change of state (`states`) and sends it, at once, when
+ * what a person can see outside the open page has flipped (shownOutsidePage), and not otherwise. The open page reads
+ * the picture itself (serviceHealth:get). The last state always arrives: a flip held back is sent even when it went
+ * back to what was sent, as the window may have read the page's picture in between.
+ */
+export function createServicesPublisher(deps: {
+  picture: () => DiagnosticsSnapshot
+  send: (snap: DiagnosticsSnapshot) => void
+  states?: (services: ReadonlyArray<{ id: string; state: string }>) => void
+}): ServicesPublisher {
+  let sent: string | null = null
+  let sentAt = 0
+  let held: ReturnType<typeof setTimeout> | null = null
+
+  const drop = (): void => {
+    if (held !== null) clearTimeout(held)
+    held = null
+  }
+
+  const look = (due: boolean): void => {
+    let snap: DiagnosticsSnapshot
+    try { snap = deps.picture() } catch { return }
+    try { deps.states?.(snap.services) } catch { /* the push goes on */ }
+    let shows: string
+    try { shows = shownOutsidePage(snap) } catch { return }
+    if (!due && (held !== null || shows === sent)) return
+    // A clock that went back holds no send for longer than the hold itself.
+    const wait = Math.min(SERVICES_FLIP_HOLD_MS, sentAt + SERVICES_FLIP_HOLD_MS - Date.now())
+    if (!due && wait > 0) {
+      held = setTimeout(() => { held = null; look(true) }, wait)
+      ;(held as { unref?: () => void }).unref?.()
+      return
+    }
+    try { deps.send(snap) } catch { return /* the window is gone: the next flip is sent */ }
+    sent = shows
+    sentAt = Date.now()
+  }
+
+  return { changed: () => look(false), dispose: drop }
+}
+
 export function createServiceRegistry(sources: ServiceRegistrySources): ServiceRegistry {
   const now = sources.now ?? (() => Date.now())
 
