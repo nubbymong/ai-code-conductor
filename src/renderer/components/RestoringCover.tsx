@@ -14,11 +14,11 @@
 import React, { useState } from 'react'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './ui/Dialog'
 import { WaitCover } from './ui/Waiting'
-import { ChipBody, EndMark, ownColour, readTheme, tabName } from './SessionChips'
+import { ChipBody, EndMark, chipMachine, ownColour, readTheme, tabName } from './SessionChips'
 import { useSessionStore } from '../stores/sessionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { tabHarness, tabMachine, harnessName } from '../utils/tabWhere'
+import { tabHarness, harnessName } from '../utils/tabWhere'
 import { RESTORE_LIMITS, type Chip, type RestoreView } from '../lib/restore-run'
 
 export const RESTORING_WORDS = Object.freeze({
@@ -49,7 +49,7 @@ function RestoreChip({ chip, theme }: { chip: Chip; theme: 'dark' | 'light' }): 
   if (!tab) return null
   const harness = tabHarness(tab)
   const name = tabName(tab)
-  const machine = tabMachine(tab, machines)
+  const machine = chipMachine(tab, machines)
   const kept = chip.state === 'kept'
   const back = chip.state === 'ready'
   const state = back ? 'back' : kept ? (chip.word ?? '') : 'on its way'

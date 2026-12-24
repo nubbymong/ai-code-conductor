@@ -151,7 +151,7 @@ describe('a session that works, or holds background tasks, is a row', () => {
     expect(byTest('keep-running-rows')!.getAttribute('role')).toBe('list')
     expect(rows()[0].getAttribute('role')).toBe('listitem')
     expect(part('a', 'name').textContent).toBe('App Dev')
-    expect(part('a', 'machine').textContent).toBe('Local')
+    expect(part('a', 'machine').textContent).toBe('This computer')
     const chip = part('a', 'state')
     expect(chip.textContent).toBe('working')
     expect(chip.classList.contains('restart-chip')).toBe(true)
@@ -180,10 +180,10 @@ describe('a session that works, or holds background tasks, is a row', () => {
     await open('close', [LONG, B])
     const title = rowOf('a').getAttribute('title')!
     expect(title.startsWith(`${LONG.label}, `), title).toBe(true)
-    expect(title).toMatch(/, Local$/)
+    expect(title).toMatch(/, This computer$/)
     expect(title.split(', ').length, 'name, harness, machine').toBeGreaterThanOrEqual(3)
     // The label is unchanged: it still says the name, the harness, the machine and the state.
-    expect(rowOf('a').getAttribute('aria-label')).toMatch(new RegExp(`^${LONG.label}, .+, Local, working$`))
+    expect(rowOf('a').getAttribute('aria-label')).toMatch(new RegExp(`^${LONG.label}, .+, This computer, working$`))
   })
 
   it('a session with no name has a title of its harness and machine alone, with no stray comma', async () => {
@@ -192,7 +192,7 @@ describe('a session that works, or holds background tasks, is a row', () => {
     await open('close', [NAMELESS, B])
     const title = rowOf('a').getAttribute('title')!
     expect(title.startsWith(','), title).toBe(false)
-    expect(title).toMatch(/, Local$/)
+    expect(title).toMatch(/, This computer$/)
     expect(title.split(', ').length, 'harness, machine').toBe(2)
   })
 

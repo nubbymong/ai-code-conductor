@@ -9,13 +9,19 @@ import { ProviderMark } from './sidebar/Badges'
 import { TerminalMark } from './TerminalMark'
 import { getResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
-import { harnessName, tabHarness, type ChipHarness, type WhereTab } from '../utils/tabWhere'
+import { harnessName, tabHarness, tabMachine, type ChipHarness, type WhereTab } from '../utils/tabWhere'
+import type { HostMachineRef } from '../utils/hostAccounts'
 
 /** A tab as a chip reads it: the session store's record (its name, colour, harness and machine; utils/tabWhere.ts). */
 export type ChipTab = WhereTab
 
-/** The word a kept session says (its title and its reader's label). */
-export const CHIP_WORDS = Object.freeze({ kept: 'kept' })
+/** The words a chip says: a kept session's, and this computer's name. */
+export const CHIP_WORDS = Object.freeze({ kept: 'kept', thisComputer: 'This computer' })
+
+/** The machine a chip (and a row) names: the machine's own name, as the user gave it (utils/tabWhere.ts tabMachine), and This computer for a session here. */
+export function chipMachine(t: ChipTab, machines: readonly HostMachineRef[]): string {
+  return tabMachine(t, machines, CHIP_WORDS.thisComputer)
+}
 
 /** A tab's session name: the one the user gave it, else its config's. */
 export function tabName(t: ChipTab): string {

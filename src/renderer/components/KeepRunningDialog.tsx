@@ -11,8 +11,8 @@ import { goToSession } from '../lib/goToSession'
 import type { HostMachineRef } from '../utils/hostAccounts'
 import { sshKeepsRunning, updateKeepQuestion } from '../utils/closeDialogText'
 import { NOTHING_KEPT, updateKeepCountsFrom, type UpdateKeepCounts } from '../../shared/update-keep'
-import { TAB_WHERE_WORDS, tabHarness, tabMachine, type WhereTab } from '../utils/tabWhere'
-import { CHIP_WORDS, HarnessPill, SessionChip, SessionTray, ChipGrid, SummaryCapsule, harnessKey, readTheme } from './SessionChips'
+import { TAB_WHERE_WORDS, tabHarness, type WhereTab } from '../utils/tabWhere'
+import { CHIP_WORDS, HarnessPill, SessionChip, SessionTray, ChipGrid, SummaryCapsule, chipMachine, harnessKey, readTheme } from './SessionChips'
 import { SessionRow } from './CloseSessionRow'
 
 /**
@@ -67,7 +67,7 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
   closeAll: 'Close all',
   cancel: 'Cancel',
   keepRunning: 'Keep running',
-  local: TAB_WHERE_WORDS.local,
+  local: CHIP_WORDS.thisComputer,
   terminal: TAB_WHERE_WORDS.terminal,
   sessions: 'Sessions',
   version: 'Version',
@@ -237,7 +237,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
     handledOpening.current = true
     if (Date.now() - openedAt.current <= OPEN_WINDOW_MS && document.activeElement === keepRef.current) firstTell.current?.focus()
   }, [rowTabs.length])
-  const machineOf = (t: KeepRunningTab): string => tabMachine(t, machines as readonly HostMachineRef[])
+  const machineOf = (t: KeepRunningTab): string => chipMachine(t, machines as readonly HostMachineRef[])
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
