@@ -263,8 +263,10 @@ const TOOL_ECHO_RESULT = /^\s*[⎿└]/ // "  ⎿  3"
 // real notice printed right under a message is drawn with a marker or flush left, and is still read. Recorded on
 // Linux, macOS and Windows (both ConPTYs), CI run 51484706369: with an API key a limit is a flush-left row of Claude
 // Code's own under a blank one; on a subscription it has the result marker, directly under the message; no indented
-// form without a marker. A row with the pointer and a numbered answer is a menu, never a message. A screen reader's screen has no such rows (see
-// canSendNow).
+// form without a marker was seen directly under a sent message. The indented two-row warning-sign notice of a limit
+// stands under the input box, below its bottom rule, which is flush left: it is no part of your draft, and is read.
+// A row with the pointer and a numbered answer is a menu, never a message. A screen reader's screen has no such rows
+// (see canSendNow).
 const startsOwnText = (lines: readonly string[], i: number): boolean =>
   !MENU_NUMBER_ROW.test(lines[i]) &&
   (USER_MESSAGE_ROW.test(lines[i]) || (i > 0 && isTopRuleRow(lines[i - 1]) && PROMPT_AT_MARGIN.test(lines[i])))

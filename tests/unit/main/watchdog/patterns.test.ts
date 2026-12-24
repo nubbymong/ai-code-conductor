@@ -1165,6 +1165,15 @@ describe('a message you sent or are typing is never read as a notice (FLT43 PR 6
     expect(isRateLimited(empty.join('\n'), [], TAIL)).toBe(false)
   })
 
+  // The two-row warning-sign notice Claude Code keeps under the input box is not part of your draft: your text ends at the
+  // box's bottom rule.
+  it('the limit notice under the input box is read below a box that holds a draft', () => {
+    const notice = ['  \u26a0 Usage limit reached \u00b7 limit resets 2:53am', '    Continuing automatically at 2:53am \u00b7 Esc to cancel', BOX[3]]
+    const draft = [RULE, `\u276f${NB}p19 short: half a sentence`, '  and its second row', RULE]
+    expect(isRateLimited([...draft, ...notice].join('\n'), [], TAIL)).toBe(true)
+    expect(isRateLimited(draft.join('\n'), [], TAIL)).toBe(false)
+  })
+
   it('a real notice right under a sent message is still seen', () => {
     // Under an elbow, on the next row and after a blank one.
     expect(rateLimited(['> please go on', `  \u23bf  ${LIMIT}`])).toBe(true)
@@ -1184,7 +1193,7 @@ describe('a message you sent or are typing is never read as a notice (FLT43 PR 6
 
   // A limit notice as recorded right under a sent message (CI run 51484706369, claude-sent-pty-limit-1 and
   // claude-sent-sub-pty-limit-1): with an API key a flush-left row under a blank one, on a subscription a row with the
-  // result marker directly under the message. No indented form without a marker was seen.
+  // result marker directly under the message. No indented form without a marker was seen directly under a sent message.
   const SENT_429 = [
     '\u276f p19 error 429 say anything: this message is long enough to wrap over two rows of a screen of 120 columns, so the',
     '  recording shows what stands right under a wrapped message.',

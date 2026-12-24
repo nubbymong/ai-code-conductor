@@ -78,8 +78,10 @@ systems): with an API key, `API Error: Request rejected (429) ...` flush left
 behind Claude Code's own mark, under a blank row (`error: ` and flush left with
 a screen reader); on a subscription, the limit row behind the result marker,
 directly under the message, then a flush-left "Usage limit reached ...
-continuing automatically" row. No indented notice without a marker was seen, so
-the mask ends where it did; both forms are test rows.
+continuing automatically" row. No indented notice without a marker stands
+directly under a sent message, so the mask ends where it did; both forms are test
+rows. The indented two-row warning-sign notice stands under the input box, below
+its flush-left bottom rule, so below a box that holds a draft it is still read.
 
 **Mend.** The tool-echo mask also covers a sent message and the draft in the
 input box. It ends at a row with a result marker, at a flush-left row, and at a

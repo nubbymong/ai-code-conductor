@@ -229,7 +229,9 @@ script's header, written before measuring.
   (both ConPTYs), Claude Code 2.1.328: under a sent message the limit is a
   flush-left API error row under a blank one (API key), an `error:` row with a
   screen reader, and on a subscription a row with the result marker directly
-  under the message; no indented row without a marker.
+  under the message; no indented row without a marker directly under a sent
+  message. The indented two-row warning-sign notice ("Usage limit reached", then
+  "Continuing automatically") stands under the input box.
 - **The console hosts, on Windows.** After each program's end its console
   hosts are counted 1, 2, 5, 10, 30 and 60 s after node-pty reported the exit,
   before anything of that run is stopped, while the next run goes on.
