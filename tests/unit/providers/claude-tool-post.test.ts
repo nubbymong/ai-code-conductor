@@ -5,7 +5,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
-import { CLAUDE_TOOL_POST_MIN, TOOL_POST_SETTINGS_MAX, claudeManagedSettingsDirs, claudeToolPostRefusal } from '../../../src/main/providers/claude/tool-post'
+import { TOOL_POST_SETTINGS_MAX, claudeManagedSettingsDirs, claudeToolPostRefusal } from '../../../src/main/providers/claude/tool-post'
+import { CLAUDE_MIN_MANAGED_CLI_VERSION } from '../../../src/main/providers/claude/managed-launch'
 import { ClaudeProvider } from '../../../src/main/providers/claude'
 import { CodexProvider } from '../../../src/main/providers/codex'
 
@@ -36,7 +37,7 @@ const env = (more: Record<string, string> = {}): Record<string, string> => ({ HO
 
 function refusal(o: { version?: string | null; env?: Record<string, string> } = {}): Promise<string | null> {
   return claudeToolPostRefusal(
-    { settingsPath, cwd, env: o.env ?? env(), version: o.version === undefined ? CLAUDE_TOOL_POST_MIN : o.version },
+    { settingsPath, cwd, env: o.env ?? env(), version: o.version === undefined ? CLAUDE_MIN_MANAGED_CLI_VERSION : o.version },
     { platform: process.platform, managedDirs: [managed] },
   )
 }
@@ -45,9 +46,9 @@ describe('the version', () => {
   it('the floor and newer are taken, an older or an unknown one is not', async () => {
     expect(await refusal()).toBeNull()
     expect(await refusal({ version: '2.1.358' })).toBeNull()
-    expect(await refusal({ version: '2.1.277' })).toBe(`the Claude Code it will run is older than ${CLAUDE_TOOL_POST_MIN}`)
+    expect(await refusal({ version: '2.1.277' })).toBe(`the Claude Code it will run is older than ${CLAUDE_MIN_MANAGED_CLI_VERSION}`)
     // Older than http hooks themselves (2.1.63).
-    expect(await refusal({ version: '2.1.62' })).toBe(`the Claude Code it will run is older than ${CLAUDE_TOOL_POST_MIN}`)
+    expect(await refusal({ version: '2.1.62' })).toBe(`the Claude Code it will run is older than ${CLAUDE_MIN_MANAGED_CLI_VERSION}`)
     expect(await refusal({ version: null })).toBe('the version of Claude Code it will run is not known yet')
   })
 

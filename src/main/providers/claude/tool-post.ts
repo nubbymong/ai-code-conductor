@@ -2,8 +2,9 @@
 // send its two tool events by http to its session's holder, with no process
 // started for them. Two facts decide, and both are this package's to know:
 //  - the version. Claude Code has had http hooks since 2.1.63; the app takes
-//    them from its own floor, the oldest version CI reads (the conformance
-//    job). An unknown version is not enough.
+//    them from its own floor (CLAUDE_MIN_MANAGED_CLI_VERSION), the oldest
+//    version CI reads (the conformance job). An unknown version is not
+//    enough.
 //  - two settings that can keep an http hook from being sent:
 //    `allowedHttpHookUrls`, which lists the addresses a hook may post to, and
 //    `sandbox.enabled`, which puts a hook's requests behind the sandbox's own
@@ -19,9 +20,7 @@ import { compareVersions } from '../../../shared/version-order'
 import { claudeConfigDirOfLaunch } from '../../account-profiles'
 import { posixCanonicalLocalSettingsRoot } from '../../git-local-settings-root'
 import type { HeldToolPost } from '../types'
-
-/** The oldest Claude Code the app gives an http hook for its tool events. */
-export const CLAUDE_TOOL_POST_MIN = '2.1.278'
+import { CLAUDE_MIN_MANAGED_CLI_VERSION } from './managed-launch'
 
 /** A settings file over this is not read; the launch keeps its commands. */
 export const TOOL_POST_SETTINGS_MAX = 1024 * 1024
@@ -82,7 +81,7 @@ const thisHost = (): ToolPostHost => ({ platform: process.platform, managedDirs:
 export async function claudeToolPostRefusal(launch: Parameters<HeldToolPost['refusal']>[0], host: ToolPostHost = thisHost()): Promise<string | null> {
   const version = launch.version
   if (version === null) return 'the version of Claude Code it will run is not known yet'
-  if (compareVersions(version, CLAUDE_TOOL_POST_MIN) < 0) return `the Claude Code it will run is older than ${CLAUDE_TOOL_POST_MIN}`
+  if (compareVersions(version, CLAUDE_MIN_MANAGED_CLI_VERSION) < 0) return `the Claude Code it will run is older than ${CLAUDE_MIN_MANAGED_CLI_VERSION}`
   const configDir = claudeConfigDirOfLaunch(launch.env, host.platform)
   const project = path.join(launch.cwd, '.claude')
   const files = [
