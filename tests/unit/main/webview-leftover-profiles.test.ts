@@ -213,6 +213,20 @@ describe('the start never removes from a folder that may not be its own', () => 
     expect(fs.existsSync(folder('webview-dead1'))).toBe(true)
   })
 
+  it('looks at the open panes again before each folder goes: one opened while another folder was removed stays', async () => {
+    profile('webview-dead1')
+    profile('webview-dead2')
+    const rm = fs.promises.rm.bind(fs.promises)
+    let asked = 0
+    vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+      if (asked++ === 0) await openPane(String(target).endsWith('dead1') ? 'dead2' : 'dead1')
+      return rm(target, options)
+    })
+
+    expect(await sweep()).toBe(1)
+    expect([fs.existsSync(folder('webview-dead1')), fs.existsSync(folder('webview-dead2'))].filter(Boolean)).toHaveLength(1)
+  })
+
   it('leaves a profile made while it was reading the saved list', async () => {
     profile('webview-dead1')
     const got = await sweepLeftoverWebviewProfiles(async () => {
