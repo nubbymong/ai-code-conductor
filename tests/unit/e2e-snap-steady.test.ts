@@ -854,7 +854,7 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     const machine = read('../e2e/remote-app-machine.spec.ts')
     const e4 = code(machine.slice(machine.indexOf("test('E4: "), machine.indexOf("test('E19: ")))
     expect(e4.length).toBeGreaterThan(0)
-    expect(machine).toContain("import { clickKept } from './helpers/launch-stall'")
+    expect(machine).toContain("import { bounded, clickKept } from './helpers/launch-stall'")
     expect(e4).toContain("await clickKept(prompt.getByRole('button', { name: 'Resume', exact: true }), 'E4-resume', () => expect(prompt).toHaveCount(0, { timeout: 15_000 }), {")
     expect(e4).toContain('dataDir, repoRoot: WATCH_REPO_ROOT, record: note,')
     expect(e4).not.toMatch(/'Resume'[^\n]*\.click\(\)/)
