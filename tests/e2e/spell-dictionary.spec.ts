@@ -12,15 +12,18 @@
  *
  * CI runs it in the Test job (Linux) and the Build and native tests job (Windows).
  */
-import { test, expect, _electron as electron } from '@playwright/test'
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { localEvidenceScrub, scrubEvidence } from './helpers/launch-evidence'
+import { bounded, countFrames, FRAME_WINDOW_MS, PRESS_ANSWER_MS, READING_LIMIT_MS, readClickPage, readMainState } from './helpers/launch-stall'
 import { NO_DICTIONARY_URL } from '../../src/main/spell-check'
 
 const PROBE = path.resolve(__dirname, 'helpers', 'spell-probe-main.cjs')
+const REPO_ROOT = path.resolve(__dirname, '../..')
 /** How long a download is given to begin: Chromium starts it as the first window's process comes up. */
 const WAIT_MS = 20_000
 /** Every address in the log that is a dictionary's: Google's download servers, a .bdic file, or the app's dead address. */
@@ -39,6 +42,31 @@ function dictionaryAddresses(netLog: string): string[] {
 
 function dictionaryFiles(userData: string): string[] {
   try { return fs.readdirSync(path.join(userData, 'Dictionaries')) } catch { return [] }
+}
+
+/**
+ * Real typing, one character at a time, each raced against the press limit (launch-stall.ts). Playwright sends a key with no limit of
+ * its own, and one that is never acknowledged (#816) holds the case for its whole limit with nothing said, as in CI run 51569346060.
+ * A character with no answer is read (main, the page, its frames) and stops the case, naming it. Nothing is typed again.
+ */
+async function typeRead(app: ElectronApplication, page: Page, text: string, dataDir: string): Promise<void> {
+  const scrub = localEvidenceScrub(dataDir, REPO_ROOT)
+  const clean = (words: string): string => scrubEvidence(words, scrub)
+  const chars = [...text]
+  for (let i = 0; i < chars.length; i++) {
+    const press = await bounded(() => page.keyboard.type(chars[i]), PRESS_ANSWER_MS, clean)
+    if (press.outcome === 'answered') continue
+    const place = `typing character ${i + 1} of ${chars.length}`
+    if (press.outcome === 'threw') throw new Error(`${place}: ${press.error}`)
+    const [main, renderer, frames] = await Promise.all([
+      bounded(() => app.evaluate(readMainState), READING_LIMIT_MS, clean),
+      bounded(() => page.evaluate(readClickPage), READING_LIMIT_MS, clean),
+      bounded(() => page.evaluate(countFrames, FRAME_WINDOW_MS), READING_LIMIT_MS, clean),
+    ])
+    const readings = clean(JSON.stringify({ main, renderer, frames }))
+    await test.info().attach('typing-stall', { body: readings, contentType: 'application/json' })
+    throw new Error(`${place}: no answer in ${press.ms} ms (issue #816); ${readings}`)
+  }
 }
 
 test.describe('the spelling check', () => {
@@ -76,7 +104,7 @@ test.describe('the spelling check', () => {
         document.body.appendChild(box)
         box.focus()
       })
-      await ctx.page.keyboard.type('teh mispelled wrod ')
+      await typeRead(ctx.app, ctx.page, 'teh mispelled wrod ', ctx.dataDir)
       await ctx.page.waitForTimeout(WAIT_MS)
       const read = await ctx.app.evaluate(({ session, app }) => ({
         enabled: session.defaultSession.isSpellCheckerEnabled(),
