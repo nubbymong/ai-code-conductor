@@ -1,12 +1,10 @@
 import { useMemo } from 'react'
-import { useStoreWithEqualityFn } from 'zustand/traditional'
-import { useSessionStore } from '../../stores/sessionStore'
 import { useConfigStore } from '../../stores/configStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { useHeldLinkStore } from '../../utils/heldLink'
 import { sidebarSessionOrder } from '../../lib/sessionOrder'
 import { machinePartsOf, useLinkRetryStore, type MachinePart } from '../../lib/linkRetry'
-import { MACHINE_PART_SESSION_FIELDS, sessionsEqualOn } from '../../lib/sessionsOn'
+import { MACHINE_PART_SESSION_FIELDS, sessionsEqualOn, useSessionsKept } from '../../lib/sessionsOn'
 import { useLatestHelperCards } from '../services/latestHelperCards'
 import { useReachStore } from '../../stores/reachStore'
 import { useDetachedRemotesStore } from '../../stores/detachedRemotesStore'
@@ -29,7 +27,7 @@ export function useMachineParts(): MachinePart[] {
   const incidents = useLinkRetryStore((s) => s.incidents)
   const pressed = useLinkRetryStore((s) => s.pressed)
   const waited = useLinkRetryStore((s) => s.waited)
-  const sessions = useStoreWithEqualityFn(useSessionStore, (s) => s.sessions, SAME_PART_SESSIONS)
+  const sessions = useSessionsKept(SAME_PART_SESSIONS)
   const configs = useConfigStore((s) => s.configs)
   const groups = useConfigStore((s) => s.groups)
   const sections = useConfigStore((s) => s.sections)

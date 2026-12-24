@@ -11,10 +11,12 @@ import { sameStatusValue } from './sameValue'
  * its helper cards re-ran, and the bar rendered, for lines that changed nothing it shows. The shell avoids the same cost with
  * its structural fields (sessionStore.ts structuralSessionsEqual); the title bar reads fewer, so it names its own.
  *
- * `sessionsEqualOn(fields)` is the equality to hand `useStoreWithEqualityFn`: two lists are alike when they hold the same
+ * `sessionsEqualOn(fields)` is the equality to hand `useSessionsKept` (below): two lists are alike when they hold the same
  * sessions in the same order and none of the named fields differs on any of them, by value (a status line delivers its
  * objects freshly, so an sshConfig of the same value is the same). A reader then keeps the list it has until one of its
- * fields changes, and a line that changes none renders nothing.
+ * fields changes, and a line that changes none renders nothing. `useSessionsKept` is the one way the window reads the list
+ * by such a rule; it is not zustand's `useStoreWithEqualityFn`, which needs the store's subscribe and getState, and tests
+ * replace the store with a plain function.
  */
 export function sessionsEqualOn(fields: readonly string[]): (a: readonly Session[], b: readonly Session[]) => boolean {
   return (a, b) => {

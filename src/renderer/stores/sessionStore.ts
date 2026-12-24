@@ -770,7 +770,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
  * because updateSession spreads a fresh session object only when a field's
  * VALUE changed — a telemetry-only patch leaves these references intact.
  */
-export function structuralSessionsEqual(a: Session[], b: Session[]): boolean {
+export function structuralSessionsEqual(a: readonly Session[], b: readonly Session[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {

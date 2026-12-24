@@ -62,7 +62,7 @@ import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { DialogOverlay, WINDOW_CLOSE_Z } from './components/ui/Dialog'
 import { ClosingCover } from './components/ClosingCover'
 import { useSessionStore, structuralSessionsEqual } from './stores/sessionStore'
-import { useStoreWithEqualityFn } from 'zustand/traditional'
+import { useSessionsKept } from './lib/sessionsOn'
 import { useConfigStore } from './stores/configStore'
 import { configsToEnableMultiSpawn, type RestoreCopyTally } from './utils/multiSpawn'
 import { sessionViewKey, tabViewKey } from './utils/tabViewKeys'
@@ -469,11 +469,7 @@ export default function App() {
   // the shell only needs to re-render on structural changes (add/remove/reorder,
   // configId, cwd, github state, …). This is the one cut that stops the whole
   // tree re-rendering per tick — see structuralSessionsEqual.
-  const sessions = useStoreWithEqualityFn(
-    useSessionStore,
-    (s) => s.sessions,
-    structuralSessionsEqual,
-  )
+  const sessions = useSessionsKept(structuralSessionsEqual)
   const webviewBySession = useWebviewStore((s) => s.bySessionId)
   const excalidrawBySession = useExcalidrawStore((s) => s.bySessionId)
   const logsBySession = useLogsStore((s) => s.bySessionId)
