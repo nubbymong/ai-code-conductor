@@ -51,6 +51,7 @@ describe('no serif family anywhere', () => {
     // Times is a face only where a font is set: a column of counts may be titled Times.
     for (const line of ["style={{ fontFamily: 'Times' }}", "ctx.font = \"12px 'Times'\""]) expect(code(line), line).toBe(1)
     expect(code("<FigureCell f={{ k: 'Times', title: 'Times' }} />")).toBe(0)
+    expect(code("const stat = { fontWeight: 600, label: 'Timestamps' }")).toBe(0)
   })
 
   it('no stylesheet or component names one', () => {
