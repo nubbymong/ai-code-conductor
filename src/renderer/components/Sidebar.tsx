@@ -568,8 +568,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
    *  everything else opens the editor straight away. Every "edit this config"
    *  entry point routes through here so the guard cannot be bypassed by one. */
   const requestEditConfig = (config: TerminalConfig) => {
-    // An assistant this version does not have: its editor cannot show what it holds, so it is not opened. Its menu renames it.
-    if (unavailableAssistantOf(config) !== undefined) return
+    if (unavailableAssistantOf(config) !== undefined) return // its editor cannot show what it holds; its menu renames it
     const { needsGuard } = configEditGuardState(config, runningCounts.get(config.id) ?? 0, detachedEntries)
     if (needsGuard) setEditGuardConfig(config)
     else setEditingConfig(config)
