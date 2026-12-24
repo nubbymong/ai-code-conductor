@@ -107,16 +107,13 @@ describe('ServiceSupervisor health', () => {
     t.emitToParent({ type: 'log', entry: { level: 'warn', code: 'x', message: 'hi' } })
     expect(vi.mocked(logWarn)).toHaveBeenCalledWith('[hooks] hi')
   })
-  it('pushes SERVICE_HEALTH_UPDATE with a snapshot on a bound transition', () => {
-    const emitted: Array<{ channel: string; payload: unknown }> = []
-    const { sup, t } = makeSup((c, p) => emitted.push({ channel: c, payload: p }))
+  it('says SERVICE_HEALTH_UPDATE on a bound transition, with the picture to read saying listening', () => {
+    const emitted: Array<{ channel: string; state: string }> = []
+    const { sup, t } = makeSup((c) => emitted.push({ channel: c, state: sup.getDiagnosticsSnapshot().services[0].state }))
     sup.start()
     emitted.length = 0   // drop the 'starting' push from onChildSpawned; assert the bound push
     t.emitToParent({ type: 'bound', port: 19430, pid: 4242 })
-    const upd = emitted.find((e) => e.channel === 'serviceHealth:update')
-    expect(upd).toBeDefined()
-    const snap = upd!.payload as import('../../../src/shared/service-health').DiagnosticsSnapshot
-    expect(snap.services[0].state).toBe('listening')
+    expect(emitted.find((e) => e.channel === 'serviceHealth:update')?.state).toBe('listening')
   })
   it('pushes SERVICE_HEALTH_UPDATE when a forwarded child log lands', () => {
     const emitted: Array<{ channel: string; payload: unknown }> = []

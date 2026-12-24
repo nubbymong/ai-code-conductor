@@ -1406,7 +1406,7 @@ const OUT: Record<string, string> = {
   'conductor-mcp-server.ts transportOwners': 'by tool transport, not by tab: a connection\'s own close (releaseMcpSessionProvider); held only while a tool stream is open, which no kind here opens',
   'hooks/per-session-settings.ts:114 launchedWithoutAppStatusLine': 'the per-session settings module is stood in here (its three files are read as files, by call)',
   'claude-account-identity.ts:73 remoteProfileBySession': HELPERS,
-  'claude-account-identity.ts:122 lastMtimeMs': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
+  'claude-account-identity.ts:158 lastReadBySession': 'written by the identity poll\'s recheck only; dropped with the watch read above (stopWatchingAccountIdentity, claude-account-identity.ts:401; no reader: its field was dropped from the export)',
   'usage/account-usage.ts:433 liveUsageBySession': 'a cache, bound 256 (plan 1.3)',
   'session-signals/helper-status.ts (helperAccounts, tabCalls)': 'a helper tab\'s account and its usage source\'s call order: let go at the tab\'s end (endHelperAccount); no reader is added here',
   'tokenomics/tk-supervisor.ts:106, tokenomics/tokenomics-service.ts:55': 'caches, bounded, oldest dropped; never at a session\'s end (plan 1.3)',

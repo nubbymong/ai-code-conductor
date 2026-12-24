@@ -35,7 +35,8 @@ function build(over: Partial<ServiceSupervisorOptions> = {}): void {
       return { transport: t, kill: () => {}, onExit: (cb) => { exit = cb } }
     },
     defaultPort: 0,
-    emit: (channel, payload) => { if (channel === IPC.SERVICE_HEALTH_UPDATE) state((payload as { services: Array<{ id: string; state: string }> }).services) },
+    // A supervisor says only that something changed; the picture is read, as index.ts's publisher reads it.
+    emit: (channel) => { if (channel === IPC.SERVICE_HEALTH_UPDATE) state(sup.getDiagnosticsSnapshot().services) },
     ...over,
   })
   sup.start()
