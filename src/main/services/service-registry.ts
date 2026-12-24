@@ -250,9 +250,9 @@ export interface ServicesPublisher {
 /**
  * The one place the window is told about services (2.1.3-beta.43). Every part that changes something calls changed();
  * this alone builds the picture, writes the log's line for each change of state (`states`) and sends it, at once, when
- * what a person can see outside the open page has flipped (shownOutsidePage), and not otherwise. The open page reads
- * the picture itself (serviceHealth:get). The last state always arrives: a flip held back is sent even when it went
- * back to what was sent, as the window may have read the page's picture in between.
+ * what a person can see outside the open page has flipped (shownOutsidePage) or it is asked to send again (resend),
+ * and not otherwise. The open page reads the picture itself (serviceHealth:get). The last state always arrives: a flip
+ * held back is sent even when it went back to what was sent, as the window may have read the page's picture in between.
  */
 export function createServicesPublisher(deps: {
   picture: () => DiagnosticsSnapshot
