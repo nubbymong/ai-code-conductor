@@ -36,6 +36,8 @@ export const TOAST_WORDS = {
   /** 2.1.3-beta.42 (REACH41 PR 4): a kept tab's start launched its program on the tab's conversation (its session was over): a state, and it goes by itself. */
   conversationResumed: 'Conversation resumed',
   sendAgain: 'Send again',
+  /** 2.1.3-beta.43: an Ask Conductor question not sent, told by the Ask tab while its card cannot be seen. */
+  questionNotSent: 'Question not sent',
   more: 'More',
   copyLine: 'Copy line',
   copied: 'Copied',

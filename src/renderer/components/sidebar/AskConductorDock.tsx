@@ -2,6 +2,8 @@ import React, { useState } from 'react'
 import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTipsStore, countUnseenTips } from '../../stores/tipsStore'
+import { usePasteHintStore } from '../../stores/pasteHintStore'
+import { TOAST_WORDS } from '../../lib/tab-toast-words'
 import { TIP_PROVIDER_NAMES } from '../../tips-library'
 import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, findAskSession, useAskNoticeStore, askNoticeText, listenForAskNotices } from '../../lib/askConductor'
 import { ASK_CLAUDE_OFF, useAskConductorBlocked, useAskConductorChoiceShown, useAskConductorProvider } from '../../lib/askConductorGate'
@@ -140,6 +142,19 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   const copyKept = () => {
     if (keptForNotice) void navigator.clipboard?.writeText(keptForNotice).catch(() => {})
   }
+  // With the card out of sight (Show Ask Conductor off, or the rail), a question not sent is told in the Ask tab's own
+  // notice, never in both places: it is taken back when the card shows again or the notice here is over.
+  const untold = (!showAsk || collapsed) && notice?.kind === 'not-delivered' ? notice : null
+  React.useEffect(() => {
+    if (!untold) return
+    usePasteHintStore.getState().notify(untold.sessionId, {
+      text: untold.typed ? TOAST_WORDS.mayBeSent : TOAST_WORDS.questionNotSent,
+      title: askNoticeText(untold), tone: 'needs', ms: null, origin: 'ask',
+      ...(keptForNotice ? { copy: keptForNotice } : {}),
+      ...(keptForNotice && !untold.typed && !askBlocked ? { action: { label: TOAST_WORDS.sendAgain, run: sendAgain } } : {}),
+    })
+    return () => usePasteHintStore.getState().resolve(untold.sessionId, 'ask')
+  }, [untold, askBlocked])
   // The harness pill every page draws (Badges.tsx HarnessPill): the logo
   // alone, in its colour.
   const typeBadge = badgeProvider && (
