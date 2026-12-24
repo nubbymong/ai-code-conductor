@@ -791,5 +791,6 @@ It builds the helper in release and runs the same programs in a plain terminal t
 alone) and through the helper: a key to its echo, a paste of 1 MiB sent in the app's slices, 20,000
 lines at once, a full-screen editor, Ctrl+C in a build and a program that ends at once. It fails when
 the helper loses output or changes an exit code, or a program or shell is not left as expected; never
-for a time. The readings, with their spread, are in the job summary and the `plain-terminal-limits-*`
+for a time. The 20,000 lines are asserted on macOS and Linux; on Windows they are only recorded, as
+its console redraws rather than passing bytes on. The readings, with their spread, are in the job summary and the `plain-terminal-limits-*`
 artifact.
