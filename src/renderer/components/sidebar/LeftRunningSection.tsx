@@ -9,7 +9,7 @@ import { useResolvedTheme } from '../../hooks/useThemeController'
 import { useLaunchSessionAction } from '../../hooks/useLaunchConfig'
 import { persistSessionState } from '../../session-persistence'
 import { endRemoteAndReport } from '../../stores/sshEndNoticeStore'
-import { filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
+import { configForDetachedEntry, filterLiveEntries, pairDetachedEntry } from '../../utils/detachedRemotes'
 import { describeDestination, effectiveRuntimeOf } from '../../../shared/detached-destination'
 import { tmuxExactTarget } from '../../../shared/ssh-tmux-persistence'
 import { cardStateOf, type CardState } from '../../utils/cardState'
@@ -430,7 +430,7 @@ export default function LeftRunningSection({ liveSessionIds, onRevealSession }: 
           label="Remote session"
           items={leftRunningMenu({
             config: pairDetachedEntry(contextMenu.entry, configs).kind,
-            press: pressOf(cardStateOf(contextMenu.entry, view)),
+            press: unavailableAssistantOf(configForDetachedEntry(contextMenu.entry, configs)) === undefined ? pressOf(cardStateOf(contextMenu.entry, view)) : null,
             onPress: () => { activateCard(contextMenu.entry) },
             onRemove: () => {
               // Every card may still have a holder there, an Ended one too (a holder with nothing launched in it, or with an away clock,

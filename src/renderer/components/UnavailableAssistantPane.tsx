@@ -4,7 +4,7 @@ import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSIST
 
 /** The pane of a tab whose assistant this version does not have (2.1.3-beta.43): its own name and the one sentence, in place of a terminal.
  *  Nothing is started for it, and nothing is wrong with the saved work, so no colour of alarm. */
-export default function UnavailableAssistantPane({ session }: { session: Session }) {
+export function UnavailableAssistantPane({ session }: { session: Session }) {
   const missing = unavailableAssistantOf(session)
   if (missing === undefined) return null
   return (
@@ -14,6 +14,16 @@ export default function UnavailableAssistantPane({ session }: { session: Session
         <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>{UNAVAILABLE_ASSISTANT_TAG}</p>
         <p className="text-sm text-subtext0">{unavailableAssistantMessage(missing)}</p>
       </div>
+    </div>
+  )
+}
+
+/** What App draws for such a tab in the place of its terminal, shown when it is the one in front; null for every other tab. */
+export function unavailableTabPane(session: Session, key: string, shown: boolean): React.ReactElement | null {
+  if (unavailableAssistantOf(session) === undefined) return null
+  return (
+    <div key={key} className="flex-1 flex flex-col" style={{ display: shown ? 'flex' : 'none', minHeight: 0 }}>
+      <UnavailableAssistantPane session={session} />
     </div>
   )
 }

@@ -14,7 +14,7 @@ import WebviewPane from './components/WebviewPane'
 import AgentCanvasPane from './components/AgentCanvasPane'
 import LogsPane from './components/LogsPane'
 import { PaneFade } from './components/PaneFade'
-import UnavailableAssistantPane from './components/UnavailableAssistantPane'
+import { unavailableTabPane } from './components/UnavailableAssistantPane'
 import { unavailableAssistantOf } from '../shared/providers/ids'
 import { terminalPaneStyle, useTerminalSizeWaitStore, useStartNowStore, tabStartsNow, TAB_STARTS_NOW_STYLE } from './components/terminal/coveredPane'
 import { terminalSize } from './components/terminal/terminalSize'
@@ -1257,13 +1257,8 @@ export default function App() {
         <div ref={terminalSize.watchRow} className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
           <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
-              if (unavailableAssistantOf(session) !== undefined) {
-                return (
-                  <div key={tabViewKey(session)} className="flex-1 flex flex-col" style={{ display: session.id === activeSessionId ? 'flex' : 'none', minHeight: 0 }}>
-                    <UnavailableAssistantPane session={session} />
-                  </div>
-                )
-              }
+              const unavailable = unavailableTabPane(session, tabViewKey(session), session.id === activeSessionId)
+              if (unavailable) return unavailable
               // Partner terminal is permanent for every config type (2 Aug):
               // no per-config opt-in. A local session's opens on this computer
               // in its working directory; an SSH session's is a plain
