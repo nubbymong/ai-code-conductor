@@ -16,6 +16,7 @@
  * read by its code instead (shared/picture-words.ts), never by its sentence.
  */
 import { LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
+import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { decisionNoticeFailed, decisionNoticeSendable, decisionNoticeText, type CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
 import { markerRefOf } from '../../shared/canvas-marker-line'
 
@@ -242,6 +243,8 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
   },
   { test: (n) => n.startsWith(LEFT_OUT_LEAD), words: () => ({ text: LAUNCH_WORDS.argsLeftOut, hint: ['edit the config'] }) },
   { test: (n) => n.startsWith('Plan mode is not on:'), words: () => ({ text: LAUNCH_WORDS.planModeOff, hint: ['read-only, type ', { code: '/plan' }] }) },
+  // 2.1.3-beta.44: a terminal the session helper did not take (session-helper/helper-pty.ts notHeldSentence).
+  { test: (n) => n.startsWith(NOT_HELD_LEAD), words: () => ({ text: LAUNCH_WORDS.notHeld, hint: ['Ends with the app'] }) },
 ]
 
 /** The states of a start's notes (NOTE_RULES). */
@@ -249,6 +252,7 @@ export const LAUNCH_WORDS = {
   notCarried: 'Conversation not carried',
   argsLeftOut: 'CLI arguments left out',
   planModeOff: 'Plan mode not on',
+  notHeld: 'Not held',
 } as const
 
 /** A note given as a sentence, in the toast's words, with the sentence as
