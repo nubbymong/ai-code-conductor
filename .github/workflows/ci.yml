@@ -507,81 +507,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # 2.1.3-beta.43 (lane WEBS43): the built-in browser keeps its sign-ins
-      # encrypted with this computer's own key store. The macOS and Linux apps
-      # are packaged unsigned, and each is read back: the switch for it is on
-      # and no other switch moved from the program as Electron ships it. That
-      # program is the control: the check must refuse it. On macOS the packaged
-      # app's signature (ad hoc here; the release signs it after the switch is
-      # set) must still verify.
+      # 2.1.3-beta.43 (WEBS43): package, read each app's switches back, and on
+      # macOS carry made-up web sign-ins over an update from 2.1.3-beta.42.
       - name: Package the app and read back its switches
         if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows' && (startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch')
-        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          set -euo pipefail
-          if [ "$RUNNER_OS" = macOS ]; then
-            npx electron-builder --mac --dir --publish never --config.npmRebuild=false
-            stock=node_modules/electron/dist/Electron.app
-            built="dist/mac-arm64/AI Code Conductor.app"
-            codesign --verify --deep --strict "$built"
-          else
-            npx electron-builder --linux --dir --publish never --config.npmRebuild=false
-            stock=node_modules/electron/dist/electron
-            built=dist/linux-unpacked/claude-conductor
-          fi
-          node scripts/ci/check-app-switches.mjs --stock "$stock" "$built"
-          if node scripts/ci/check-app-switches.mjs --stock "$stock" "$stock"; then
-            echo "::error::the check passed the program as Electron ships it, so it proves nothing"
-            exit 1
-          fi
+        run: bash scripts/ci/package-and-read-back.sh
 
-      # The Mac half of the web sign-in proof (tests/e2e/web-signin-update.spec.ts):
-      # the published 2.1.3-beta.42 used with made-up web sign-ins, replaced by the
-      # app just packaged, and each sign-in read in it. That app is not signed, so
-      # its Keychain readings are not the signed release's.
       - name: Web sign-ins over an update from 2.1.3-beta.42
         if: steps.scope.outputs.suite != 'false' && runner.os == 'macOS' && (startsWith(github.head_ref, 'release/') || github.event_name == 'workflow_dispatch')
-        shell: bash
         timeout-minutes: 35
-        run: |
-          set -euo pipefail
-          dmg="$RUNNER_TEMP/AICodeConductor-2.1.3-beta.42-macos13.dmg"
-          curl -fsSL --retry 3 -o "$dmg" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v2.1.3-beta.42/AICodeConductor-2.1.3-beta.42-macos13.dmg"
-          echo "7cba38485e024fc653001fff4fb4ee6347ce611f2c7c30dd3899049188cb06ca  $dmg" | shasum -a 256 -c -
-          mkdir -p "$RUNNER_TEMP/old-app" "$RUNNER_TEMP/old-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/old-dmg" "$dmg"
-          cp -R "$RUNNER_TEMP/old-dmg/AI Code Conductor.app" "$RUNNER_TEMP/old-app/"
-          hdiutil detach "$RUNNER_TEMP/old-dmg"
-          # A keychain of the run's, unlocked, the account's default and the
-          # only one it searches: the spec gives the app's home the same. The
-          # account's own are put back at the end.
-          K="$RUNNER_TEMP/wsu-keychain"
-          mkdir -p "$K"
-          security list-keychains -d user > "$K/search-list.before"
-          security default-keychain -d user > "$K/default.before" 2>/dev/null || : > "$K/default.before"
-          put_back() {
-            list=()
-            while IFS= read -r line; do
-              line=$(printf '%s' "$line" | tr -d ' "')
-              [ -n "$line" ] && list+=("$line")
-            done < "$K/search-list.before"
-            security list-keychains -d user -s ${list[@]+"${list[@]}"} || echo "::warning::the search list was not put back"
-            was=$(tr -d ' "' < "$K/default.before")
-            if [ -n "$was" ]; then security default-keychain -d user -s "$was" || echo "::warning::the default keychain was not put back"; fi
-            security delete-keychain "$K/run.keychain-db" || true
-          }
-          trap put_back EXIT
-          kp=$(openssl rand -hex 24); echo "::add-mask::$kp"
-          printf 'create-keychain -p "%s" "%s"\n' "$kp" "$K/run.keychain-db" | security -i >/dev/null 2>&1
-          printf 'unlock-keychain -p "%s" "%s"\n' "$kp" "$K/run.keychain-db" | security -i >/dev/null 2>&1
-          unset kp
-          security set-keychain-settings -u -t 7200 "$K/run.keychain-db"
-          security list-keychains -d user -s "$K/run.keychain-db"
-          security default-keychain -d user -s "$K/run.keychain-db"
-          WSU_KEYCHAIN="$K/run.keychain-db" WSU_OLD_APP="$RUNNER_TEMP/old-app/AI Code Conductor.app" WSU_NEW_APP="$PWD/dist/mac-arm64/AI Code Conductor.app" \
-            npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --workers=1 --reporter=list
+        env:
+          WSU_NEW_APP: dist/mac-arm64/AI Code Conductor.app
+        run: npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --reporter=list
 
       # The record a beta release reads to reuse this run instead of running the
       # suite again (ADR-028, rule 4; scripts/ci/reuse-green-ci.mjs): the LAST
@@ -1244,7 +1183,7 @@ jobs:
       (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
       || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -1381,21 +1320,8 @@ jobs:
       - name: Verify the session helper is packaged (release/* branches only)
         run: npm run verify:helper
 
-      # 2.1.3-beta.43 (lane WEBS43): the built-in browser keeps its sign-ins
-      # encrypted with this computer's own key store. Both packaged apps are
-      # read back: the switch for it is on and no other switch moved from the
-      # program as Electron ships it. That program is the control: the check
-      # must refuse it.
       - name: Read back the packaged apps' switches
-        shell: bash
-        run: |
-          set -euo pipefail
-          stock=node_modules/electron/dist/electron.exe
-          node scripts/ci/check-app-switches.mjs --stock "$stock" "dist/win-unpacked/AI Code Conductor.exe" "dist/win-arm64-unpacked/AI Code Conductor.exe"
-          if node scripts/ci/check-app-switches.mjs --stock "$stock" "$stock"; then
-            echo "::error::the check passed the program as Electron ships it, so it proves nothing"
-            exit 1
-          fi
+        run: node scripts/ci/check-app-switches.mjs --stock node_modules/electron/dist/electron.exe "dist/win-unpacked/AI Code Conductor.exe" "dist/win-arm64-unpacked/AI Code Conductor.exe"
 
       # The two-architecture installer's size beside 2.1.3-beta.29's, the last
       # one-architecture one (plan question Q9: about double is accepted; fact
@@ -1436,6 +1362,12 @@ jobs:
           path: app-files/windows-app-files.json
           if-no-files-found: error
           retention-days: 14
+
+      # 2.1.3-beta.43 (WEBS43): made-up web sign-ins over an update from 2.1.3-beta.42 to this installer.
+      - name: Web sign-ins over an update from 2.1.3-beta.42
+        env:
+          WSU_NEW_DIR: dist
+        run: npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --reporter=list
 
   # 2.1.3-beta.30 (plan step L10.5, choice C13): the release/*
   # test installer installed silently on x64 and on Windows on Arm, and checked
@@ -1675,64 +1607,6 @@ jobs:
           if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }
           if ($env:UPDATER -eq 'yes') { $mode += '--updater' }
           node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-  # 2.1.3-beta.43 (lane WEBS43): the built-in browser keeps its sign-ins
-  # encrypted with this computer's own key store. A real update from the
-  # published 2.1.3-beta.42 with made-up web sign-ins
-  # (tests/e2e/web-signin-update.spec.ts): beta.42 installed and used, this run's
-  # installer run over it, and each sign-in read in the new version. The Mac half
-  # is a step of the Test job. Same condition as the installer job.
-  web-signin-update:
-    name: Web sign-ins kept over an update (${{ matrix.os }})
-    needs: [release-windows-installer]
-    if: |
-      startsWith(github.head_ref, 'release/') &&
-      contains(github.event.pull_request.labels.*.name, 'ci-run') &&
-      github.event.action != 'unlabeled' &&
-      (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
-      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
-      || (github.event_name == 'workflow_dispatch' && inputs.windows_installer)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Download the test installer
-        uses: actions/download-artifact@v8
-        with:
-          name: windows-installer-${{ github.sha }}
-          path: installer
-
-      - name: Web sign-ins over an update from 2.1.3-beta.42
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $new = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
-          if ($new.Count -ne 1) { throw "Expected one installer, found $($new.Count)" }
-          New-Item -ItemType Directory -Force -Path old | Out-Null
-          $old = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.42.exe'
-          Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.42/AI-Code-Conductor-2.1.3-beta.42.exe" -OutFile $old
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $old).Hash.ToLowerInvariant() -ne '42b604c7b15dd0c376286b7c9bf219cc7e7d40bdbf27352f787addb40cedafb9') { throw 'the downloaded 2.1.3-beta.42 installer is not the published one' }
-          $env:WSU_OLD_INSTALLER = $old
-          $env:WSU_NEW_INSTALLER = $new[0].FullName
-          npx playwright test tests/e2e/web-signin-update.spec.ts --retries=0 --workers=1 --reporter=list
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   # The required check `Test (windows-2025)`, for the Windows suite jobs above

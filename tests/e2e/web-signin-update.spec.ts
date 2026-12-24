@@ -1,9 +1,10 @@
 /**
- * Web sign-ins over a real update (2.1.3-beta.43, lane WEBS43). ci.yml installs
- * the PUBLISHED 2.1.3-beta.42 on a GitHub-hosted Windows or macOS runner; this
- * spec saves made-up web sign-ins through that app (one Claude account's, one
- * Codex account's, the browser pane's and the app's own), updates it to this
- * run's build and reads them in the new version:
+ * Web sign-ins over a real update (2.1.3-beta.43, lane WEBS43). On a
+ * GitHub-hosted Windows or macOS runner, from ci.yml: this spec takes the
+ * PUBLISHED 2.1.3-beta.42 from its release, checked against the release's sum,
+ * saves made-up web sign-ins through it (one Claude account's, one Codex
+ * account's, the browser pane's and the app's own), updates it to this run's
+ * build and reads them in the new version:
  *   - every value and every attribute of it is as it was, and a page of a
  *     local test server is sent its value;
  *   - no file of the store holds a made-up value as text (the same search
@@ -14,9 +15,8 @@
  * (CCC_E2E_DATA_DIR), on a machine that is thrown away: the spec refuses any
  * other. Every value is made up, and none is printed. On macOS the build under
  * test is not signed, so what the Keychain asks of it is not what it asks of
- * the signed release: the readings say so. The Keychain is one the job made for
- * the run (WSU_KEYCHAIN): the app's home is a folder of the run's, which names
- * no keychain of its own.
+ * the signed release: the readings say so. The Keychain is one made for the run:
+ * the app's home is a folder of the run's, which names no keychain of its own.
  */
 import { test, expect, _electron as electron, type ElectronApplication } from '@playwright/test'
 import { createHash, randomBytes } from 'node:crypto'
@@ -34,7 +34,12 @@ const HOSTED = env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'gith
 const OLD_VERSION = '2.1.3-beta.42'
 const OUT = env.WSU_OUT ?? path.resolve(__dirname, '../../test-results/web-signin-update')
 const KEYCHAIN_SERVICE = 'claude-conductor Safe Storage'
-const KEYCHAIN = env.WSU_KEYCHAIN ?? ''
+/** The run's own keychain, once made (macOS). */
+let keychain = ''
+const PUBLISHED = {
+  win32: { file: 'AI-Code-Conductor-2.1.3-beta.42.exe', sha256: '42b604c7b15dd0c376286b7c9bf219cc7e7d40bdbf27352f787addb40cedafb9' },
+  darwin: { file: 'AICodeConductor-2.1.3-beta.42-macos13.dmg', sha256: '7cba38485e024fc653001fff4fb4ee6347ce611f2c7c30dd3899049188cb06ca' },
+}
 /** A start that does not come up, or a save that does not end, in this long is the reading: it is not tried again. */
 const START_MS = 180_000
 const SAVE_MS = 240_000
@@ -194,6 +199,47 @@ async function quit(app: ElectronApplication, which: string): Promise<void> {
 
 /* ---------- the machine ---------- */
 
+/** The published version's file for this system, downloaded into `folder` and checked against its release's sum. */
+async function published(folder: string): Promise<string> {
+  const { file, sha256 } = PUBLISHED[process.platform as 'win32' | 'darwin']
+  const url = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/releases/download/v${OLD_VERSION}/${file}`
+  let bytes: Buffer | null = null
+  for (let attempt = 1; !bytes; attempt++) {
+    try {
+      const reply = await fetch(url, { signal: AbortSignal.timeout(10 * 60_000) })
+      if (!reply.ok) throw new Error(`the download answered ${reply.status}`)
+      bytes = Buffer.from(await reply.arrayBuffer())
+    } catch (err) {
+      if (attempt === 3) throw err
+      await sleep(10_000)
+    }
+  }
+  if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error(`the downloaded ${file} is not the published one`)
+  const to = path.join(folder, file)
+  fs.writeFileSync(to, bytes)
+  return to
+}
+
+/** The one installer of this run's build in `folder`. */
+function builtInstaller(folder: string): string {
+  const found = fs.readdirSync(folder).filter((n) => /^AI-Code-Conductor-.*\.exe$/.test(n))
+  if (found.length !== 1) throw new Error(`expected one installer of this build, found ${found.length}`)
+  return path.resolve(folder, found[0])
+}
+
+/** The app in the published disk image, copied into `folder`. */
+function fromDiskImage(image: string, folder: string): string {
+  const mount = path.join(folder, 'image')
+  fs.mkdirSync(mount)
+  execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, image], { timeout: 300_000, stdio: 'ignore' })
+  try {
+    execFileSync('cp', ['-R', path.join(mount, 'AI Code Conductor.app'), folder], { timeout: 300_000 })
+  } finally {
+    spawnSync('hdiutil', ['detach', mount], { timeout: 120_000, stdio: 'ignore' })
+  }
+  return path.join(folder, 'AI Code Conductor.app')
+}
+
 /** The program Windows says is installed, from the uninstall record. */
 function installedProgram(): string {
   const ps = "$r = Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'AI Code Conductor*' } | Select-Object -First 1; if ($r.InstallLocation) { $r.InstallLocation } else { Split-Path -Parent $r.UninstallString.Split([char]34)[1] }"
@@ -207,6 +253,32 @@ function install(installer: string): string {
   return installedProgram()
 }
 
+/** `security` as the runner's account runs it. */
+function securityHere(args: string[], input?: string): { status: number | null; stdout: string } {
+  return spawnSync('/usr/bin/security', args, { encoding: 'utf8', timeout: 30_000, input })
+}
+
+/** A keychain of the run's in `folder`: unlocked, the account's default and the only one it searches. Answers how to put the account's own back. */
+function makeRunKeychain(folder: string): () => void {
+  const named = (args: string[]) => [...securityHere(args).stdout.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+  const searched = named(['list-keychains', '-d', 'user'])
+  const usual = named(['default-keychain', '-d', 'user'])[0]
+  keychain = path.join(folder, 'run.keychain-db')
+  const password = randomBytes(24).toString('hex')
+  // The password goes in on the input, not on a command line.
+  for (const command of ['create-keychain', 'unlock-keychain']) securityHere(['-i'], `${command} -p "${password}" "${keychain}"\n`)
+  if (!fs.existsSync(keychain)) throw new Error("the run's keychain was not made")
+  securityHere(['set-keychain-settings', '-u', '-t', '7200', keychain])
+  securityHere(['list-keychains', '-d', 'user', '-s', keychain])
+  securityHere(['default-keychain', '-d', 'user', '-s', keychain])
+  if (named(['default-keychain', '-d', 'user'])[0] !== keychain) throw new Error("the run's keychain is not the account's default")
+  return () => {
+    securityHere(['list-keychains', '-d', 'user', '-s', ...searched])
+    if (usual) securityHere(['default-keychain', '-d', 'user', '-s', usual])
+    securityHere(['delete-keychain', keychain])
+  }
+}
+
 /** `security` as a program with `home` as HOME runs it: only what it needs, none of the runner's environment. */
 function securityAt(home: string, args: string[]): { status: number | null; stdout: string } {
   const { username } = os.userInfo()
@@ -217,14 +289,14 @@ function securityAt(home: string, args: string[]): { status: number | null; stdo
 function useRunKeychain(home: string): void {
   for (const dir of ['Preferences', 'Keychains']) fs.mkdirSync(path.join(home, 'Library', dir), { recursive: true })
   for (const command of ['list-keychains', 'default-keychain']) {
-    if (securityAt(home, [command, '-d', 'user', '-s', KEYCHAIN]).status !== 0) throw new Error(`the app's home was not given the run's keychain (${command})`)
+    if (securityAt(home, [command, '-d', 'user', '-s', keychain]).status !== 0) throw new Error(`the app's home was not given the run's keychain (${command})`)
   }
-  if (!securityAt(home, ['default-keychain', '-d', 'user']).stdout.includes(KEYCHAIN)) throw new Error("the app's home has another default keychain")
+  if (!securityAt(home, ['default-keychain', '-d', 'user']).stdout.includes(keychain)) throw new Error("the app's home has another default keychain")
 }
 
 /** Whether the run's Keychain holds the app's item: its name alone is asked, which opens no prompt. */
 function keychainItem(): boolean {
-  return spawnSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE, KEYCHAIN], { timeout: 30_000, stdio: 'ignore' }).status === 0
+  return spawnSync('security', ['find-generic-password', '-s', KEYCHAIN_SERVICE, keychain], { timeout: 30_000, stdio: 'ignore' }).status === 0
 }
 
 const bundleOf = (program: string) => program.slice(0, program.indexOf('.app/') + 4)
@@ -233,9 +305,12 @@ const bundleOf = (program: string) => program.slice(0, program.indexOf('.app/') 
 const cookieSwitch = async (program: string) => (await getCurrentFuseWire(program.replace(/\/Contents\/MacOS\/[^/]+$/, '')))[1]
 
 test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and are kept encrypted', async () => {
-  test.skip(!HOSTED || !(env.WSU_OLD_INSTALLER || (env.WSU_OLD_APP && KEYCHAIN)), 'runs only on a GitHub-hosted runner, from ci.yml')
+  test.skip(!HOSTED || !(env.WSU_NEW_DIR || env.WSU_NEW_APP), 'runs only on a GitHub-hosted runner, from ci.yml')
   test.setTimeout(30 * 60_000)
+  // The published version's files, and the run's keychain: by their true path, which `security` answers.
+  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-websignin-old-')))
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-websignin-'))
+  let putKeychainsBack: (() => void) | null = null
   const sessionData = path.join(data, 'session')
   seedCleanConfig(data)
 
@@ -252,8 +327,12 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
   try {
     // The old version, as published.
     const mac = process.platform === 'darwin'
-    let program = mac ? path.join(env.WSU_OLD_APP!, 'Contents', 'MacOS', 'AI Code Conductor') : install(env.WSU_OLD_INSTALLER!)
-    if (mac) useRunKeychain(isolatedHomeDir(data))
+    const old = await published(work)
+    let program = mac ? path.join(fromDiskImage(old, work), 'Contents', 'MacOS', 'AI Code Conductor') : install(old)
+    if (mac) {
+      putKeychainsBack = makeRunKeychain(work)
+      useRunKeychain(isolatedHomeDir(data))
+    }
     let app = await start(program, data, false)
     expect(await app.evaluate(({ app: a }) => a.getVersion())).toBe(OLD_VERSION)
     const before = await throughTheEngine(app, partitions, rows)
@@ -265,16 +344,16 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     if (mac) {
       const bundle = bundleOf(program)
       fs.rmSync(bundle, { recursive: true, force: true })
-      execFileSync('cp', ['-R', env.WSU_NEW_APP!, bundle], { timeout: 300_000 })
+      execFileSync('cp', ['-R', path.resolve(env.WSU_NEW_APP!), bundle], { timeout: 300_000 })
       if (keychainItem()) {
         // A build that is not signed has no lasting identity, so macOS would ask
         // about an item the signed version made, and a runner has nobody to
         // answer. The item is removed; this is no reading of the signed build.
-        const removed = spawnSync('security', ['delete-generic-password', '-s', KEYCHAIN_SERVICE, KEYCHAIN], { timeout: 30_000, stdio: 'ignore' }).status === 0
+        const removed = spawnSync('security', ['delete-generic-password', '-s', KEYCHAIN_SERVICE, keychain], { timeout: 30_000, stdio: 'ignore' }).status === 0
         record('keychain-item-removed-before-the-unsigned-build', removed)
       }
     } else {
-      program = install(env.WSU_NEW_INSTALLER!)
+      program = install(builtInstaller(env.WSU_NEW_DIR!))
     }
     expect(await cookieSwitch(program), 'the new program has cookie encryption on').toBe(49)
 
@@ -326,5 +405,6 @@ test('web sign-ins made in 2.1.3-beta.42 are still there after the update, and a
     record('result', 'passed')
   } finally {
     server.close()
+    putKeychainsBack?.()
   }
 })

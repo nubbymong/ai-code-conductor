@@ -46,10 +46,21 @@ export async function main(argv, say) {
     say('usage: node scripts/ci/check-app-switches.mjs --stock <program as Electron ships it> <packaged program> [...]')
     return 2
   }
+  let stock
+  try {
+    stock = await readWire(stockPath)
+  } catch (err) {
+    say(`${stockPath}: its switches could not be read (${err?.code ?? err?.message ?? err})`)
+    return 1
+  }
+  // The control: the program as Electron ships it must itself be refused, or a pass below says nothing.
+  if (wireProblems(stock, stock).length === 0) {
+    say(`${stockPath}: it passes as Electron ships it, so this check proves nothing`)
+    return 1
+  }
   let failed = false
   for (const program of programs) {
     try {
-      const stock = await readWire(stockPath)
       const built = await readWire(program)
       const problems = wireProblems(stock, built)
       say(`${program}: ${problems.length === 0 ? `cookie encryption on, the other ${built.states.length - 1} switches as Electron ships them` : problems.join('; ')}`)

@@ -103,6 +103,10 @@ describe('the read back of a packaged program', () => {
     expect(await main(['--stock', program(STOCK), program(SET), program(SET)], say)).toBe(0)
     expect(await main(['--stock', program(STOCK), program(SET), program(STOCK)], say)).toBe(1)
     expect(await main(['--stock', program(STOCK), join(dir, 'absent')], say)).toBe(1)
+    // The control: a program as Electron ships it that already passes proves nothing.
+    expect(await main(['--stock', program(SET), program(SET)], say)).toBe(1)
+    expect(lines.at(-1)).toContain('proves nothing')
+    expect(await main(['--stock', join(dir, 'absent'), program(SET)], say)).toBe(1)
     expect(await main(['--stock', program(STOCK)], say)).toBe(2)
     expect(await main([program(SET)], say)).toBe(2)
     expect(lines.some((l) => l.includes('cookie encryption is not on'))).toBe(true)
@@ -114,48 +118,50 @@ const ci = yaml.load(read('.github/workflows/ci.yml')) as { jobs: Record<string,
 const stepsRunning = (job: string) => ci.jobs[job].steps.filter((s) => String(s.run ?? '').includes('scripts/ci/check-app-switches.mjs'))
 
 describe('CI reads each packaged program back', () => {
-  it('reads both Windows apps of the installer, and refuses the program as Electron ships it', () => {
+  it('reads both Windows apps of the installer', () => {
     const [step, ...more] = stepsRunning('release-windows-installer')
     expect(more).toEqual([])
-    expect(step.run).toContain('"dist/win-unpacked/AI Code Conductor.exe" "dist/win-arm64-unpacked/AI Code Conductor.exe"')
-    expect(step.run).toContain('if node scripts/ci/check-app-switches.mjs --stock "$stock" "$stock"; then')
+    expect(step.run).toContain('--stock node_modules/electron/dist/electron.exe "dist/win-unpacked/AI Code Conductor.exe" "dist/win-arm64-unpacked/AI Code Conductor.exe"')
   })
 
   it('packages the macOS and Linux apps in the test job and reads them back, the Mac signature with them', () => {
-    const [step, ...more] = stepsRunning('test')
+    const [step, ...more] = ci.jobs.test.steps.filter((s) => String(s.run ?? '').includes('scripts/ci/package-and-read-back.sh'))
     expect(more).toEqual([])
-    expect(step.run).toContain('electron-builder --mac --dir --publish never --config.npmRebuild=false')
-    expect(step.run).toContain('electron-builder --linux --dir --publish never --config.npmRebuild=false')
-    expect(step.run).toContain('dist/mac-arm64/AI Code Conductor.app')
-    expect(step.run).toContain('dist/linux-unpacked/claude-conductor')
-    expect(step.run).toContain('codesign --verify --deep --strict')
-    expect(step.run).toContain('if node scripts/ci/check-app-switches.mjs --stock "$stock" "$stock"; then')
     expect(step.env).toEqual({ CSC_IDENTITY_AUTO_DISCOVERY: 'false' })
+    expect(step.if).toContain("runner.os != 'Windows'")
     expect(step.if).toContain("startsWith(github.head_ref, 'release/')")
     // A dispatch starts this job only when it asks for the macOS and Linux tests.
     expect(step.if).toContain("github.event_name == 'workflow_dispatch'")
+    const script = read('scripts/ci/package-and-read-back.sh')
+    expect(script).toContain('set -euo pipefail')
+    expect(script).toContain('electron-builder --mac --dir --publish never --config.npmRebuild=false')
+    expect(script).toContain('electron-builder --linux --dir --publish never --config.npmRebuild=false')
+    expect(script).toContain('dist/mac-arm64/AI Code Conductor.app')
+    expect(script).toContain('dist/linux-unpacked/claude-conductor')
+    expect(script).toContain('codesign --verify --deep --strict')
+    expect(script.trimEnd().endsWith('node scripts/ci/check-app-switches.mjs --stock "$stock" "$app"')).toBe(true)
   })
 })
-
-/** The published 2.1.3-beta.42 the update proof starts from, by the sums of its release's CHECKSUMS.txt. */
-const BETA42 = {
-  windows: { file: 'AI-Code-Conductor-2.1.3-beta.42.exe', sha256: '42b604c7b15dd0c376286b7c9bf219cc7e7d40bdbf27352f787addb40cedafb9' },
-  mac: { file: 'AICodeConductor-2.1.3-beta.42-macos13.dmg', sha256: '7cba38485e024fc653001fff4fb4ee6347ce611f2c7c30dd3899049188cb06ca' },
-}
 
 describe('CI shows the web sign-ins kept over a real update', () => {
   const proofSteps = (job: string) => ci.jobs[job].steps.filter((s) => String(s.run ?? '').includes('tests/e2e/web-signin-update.spec.ts'))
 
-  it.each([['web-signin-update', BETA42.windows], ['test', BETA42.mac]] as const)('%s runs it once, from the published program by its sum, with no retry', (job, from) => {
+  it.each([['release-windows-installer', 'WSU_NEW_DIR', 'dist'], ['test', 'WSU_NEW_APP', 'dist/mac-arm64/AI Code Conductor.app']])('%s runs it once over its own build, with no retry', (job, name, build) => {
     const [step, ...more] = proofSteps(job)
     expect(more).toEqual([])
-    expect(step.run).toContain(`/releases/download/v2.1.3-beta.42/${from.file}`)
-    expect(step.run).toContain(from.sha256)
+    expect(step.env).toEqual({ [name]: build })
     expect(step.run).toContain('--retries=0')
   })
 
-  it('installs this run\'s own build over it', () => {
-    expect(proofSteps('web-signin-update')[0].run).toContain('$env:WSU_NEW_INSTALLER = $new[0].FullName')
-    expect(proofSteps('test')[0].run).toContain('WSU_NEW_APP="$PWD/dist/mac-arm64/AI Code Conductor.app"')
+  it('starts from the published 2.1.3-beta.42, by the sums of its release', () => {
+    const spec = read('tests/e2e/web-signin-update.spec.ts')
+    expect(spec).toContain("const OLD_VERSION = '2.1.3-beta.42'")
+    expect(spec).toContain('42b604c7b15dd0c376286b7c9bf219cc7e7d40bdbf27352f787addb40cedafb9')
+    expect(spec).toContain('7cba38485e024fc653001fff4fb4ee6347ce611f2c7c30dd3899049188cb06ca')
+  })
+
+  // GitHub takes no workflow file past this size: a run of one does not start.
+  it('keeps the workflow file within the size GitHub takes', () => {
+    expect(Buffer.byteLength(read('.github/workflows/ci.yml').replace(/\r\n/g, '\n'))).toBeLessThan(512_000)
   })
 })
