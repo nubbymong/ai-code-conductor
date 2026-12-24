@@ -172,6 +172,18 @@ describe('the ticks', () => {
     expect([...onResume.mock.calls[0][0]].sort()).toEqual(['r2', 'r3', 's1', 's2', 's3'])
   })
 
+  it('a tick alone says chosen: no chip is lit, ticked or not', async () => {
+    await draw()
+    await press(chip('Web Shop'))
+    for (const c of chips()) {
+      expect(c.className).toBe('sc-chip')
+      expect(c.hasAttribute('data-lit')).toBe(false)
+      expect(c.style.background).toBe('')
+    }
+    // Nor by a rule of the stylesheet that reads the chip's state.
+    expect(readFileSync('src/renderer/styles.css', 'utf8')).not.toMatch(/\.sc-chip[^{,]*\[aria-checked/)
+  })
+
   it('with none chosen Resume is off; Don\'t open is the way on', async () => {
     await draw([local('s1', 'Web Shop')])
     await press(chip('Web Shop'))
