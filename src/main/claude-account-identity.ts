@@ -319,7 +319,8 @@ export async function recheckSessionIdentityAsync(
       const key = `${st.mtimeMs}:${st.size}:${stamp}`
       const held = identityReads.get(file)
       now = held?.key === key ? held : { key, email: emailOfIdentity(await fsp.readFile(file, 'utf8')) }
-      identityReads.set(file, now)
+      // The account's last watch may have ended while the file was read: nothing is kept of it then.
+      if (accountWatched(profileId)) identityReads.set(file, now)
     } catch { identityReads.delete(file) }
     round.set(file, now)
   }
@@ -525,6 +526,11 @@ export function startWatchingAccountIdentity(sessionId: string, profileId: strin
   }
 }
 
+/** Whether any watched session is on this account: what is kept of an account lives only while one is. */
+function accountWatched(profileId: string | undefined): boolean {
+  return [...watched.values()].includes(profileId)
+}
+
 /** Stop polling a session (called alongside clearClaudeAccount on PTY exit). */
 export function stopWatchingAccountIdentity(sessionId: string): void {
   const profileId = watched.get(sessionId)
@@ -532,7 +538,7 @@ export function stopWatchingAccountIdentity(sessionId: string): void {
   lastReadBySession.delete(sessionId)
   // The rotation stamp and the file's reading are per account: dropped only when no watched session is left on it, so
   // the next session starts with a fresh observation, and a removed account leaves nothing.
-  if (![...watched.values()].includes(profileId)) {
+  if (!accountWatched(profileId)) {
     identityReads.delete(identityFilePath(profileId))
     if (profileId) rotationStampByProfile.delete(profileId)
   }
