@@ -195,12 +195,26 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
 
   useEffect(() => {
     if (!claude || exited) return
+    // 2.1.3-beta.43: a hidden tab's screen changes with its output, so one that printed nothing since it was last read is not
+    // read again. Output reaches the screen up to HIDDEN_OUTPUT_FLUSH_MS late, and is parsed after that: a read this much later
+    // than the last piece has seen it. No listener to the tab's output: every read is made.
+    let printedAt = Date.now()
+    let readAt = 0
+    let found = false
+    const off = shown ? undefined : window.electronAPI?.pty?.onData?.(sessionId, (data) => { if (data !== '') printedAt = Date.now() })
     const read = () => {
+      if (off && readAt >= printedAt + 2 * HIDDEN_OUTPUT_FLUSH_MS) {
+        // Nothing printed since: what that read found is still on the screen.
+        if (found) promptSeenAt.current = Date.now()
+        return
+      }
       const rows = readTabScreen(sessionId)
       // L5r: no screen now says nothing of the prompt: what the last read
       // found stands (the note, and its Hide).
       if (rows === null) return
+      readAt = Date.now()
       const next = readClaudeAccountPrompt(rows)
+      found = next !== null
       if (next !== null) promptSeenAt.current = Date.now()
       else if (claudeWentOn(rows)) promptSeenAt.current = 0
       setReading((prev) => (sameReading(prev, next) ? prev : next))
@@ -208,8 +222,8 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
     }
     read()
     const t = setInterval(read, shown ? ACCOUNT_PROMPT_POLL_MS : ACCOUNT_PROMPT_POLL_HIDDEN_MS)
-    return () => clearInterval(t)
-  }, [claude, exited, sessionId, shown])
+    return () => { clearInterval(t); if (typeof off === 'function') off() }
+  }, [claude, exited, sessionId, shown, run])
 
   // Claude Code ended: at the prompt, when the prompt is on the screen now,
   // or was seen a moment ago and nothing since showed Claude Code going on.

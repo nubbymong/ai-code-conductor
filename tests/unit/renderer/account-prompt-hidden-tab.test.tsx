@@ -80,7 +80,7 @@ const H = vi.hoisted(() => {
   const spawned = new Set<string>()
   const tokens = new Map<string, number>()
   const counter = { last: 0 }
-  return { MockTerminal, xterm, sessionState, spawned, tokens, counter, log }
+  return { MockTerminal, xterm, sessionState, spawned, tokens, counter, log, reads: 0 }
 })
 H.xterm.Headless = HeadlessTerminal
 
@@ -118,6 +118,11 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => ({
   useSessionStore: Object.assign((sel: any) => sel(H.sessionState), { getState: () => H.sessionState }),
 }))
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: () => {} }) }))
+// The reads of a tab's screen, counted: what the check reads, and when.
+vi.mock('../../../src/renderer/components/terminal/screenRegistry', async (orig) => {
+  const real = await orig<typeof import('../../../src/renderer/components/terminal/screenRegistry')>()
+  return { ...real, readSessionScreen: (id: string) => { H.reads++; return real.readSessionScreen(id) } }
+})
 vi.mock('../../../src/renderer/session-persistence', () => ({
   persistLastUsedAccount: () => {},
   persistSessionProviderAccount: () => Promise.resolve(),
@@ -160,13 +165,19 @@ vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabE
 vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 let sendData: ((data: string) => void) | null = null
+/** Every listener to the tab's output (the view's, and the account check's), as the preload's channel keeps them. */
+const dataListeners = new Set<(data: string) => void>()
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,
   pty: {
     write: vi.fn(),
     resize: vi.fn(),
     spawn: vi.fn(() => new Promise(() => {})),
-    onData: vi.fn((_id: string, cb: (data: string) => void) => { sendData = cb; return () => { if (sendData === cb) sendData = null } }),
+    onData: vi.fn((_id: string, cb: (data: string) => void) => {
+      dataListeners.add(cb)
+      sendData = (data) => { for (const listener of [...dataListeners]) listener(data) }
+      return () => { dataListeners.delete(cb); if (dataListeners.size === 0) sendData = null }
+    }),
     onExit: vi.fn(() => () => {}),
   },
   clipboard: { readText: vi.fn(async () => '') },
@@ -275,6 +286,7 @@ beforeEach(() => {
   rafQueue = []
   installRaf()
   sendData = null
+  dataListeners.clear()
   H.log.length = 0
   H.sessionState.updateSession = vi.fn()
   H.spawned.clear()
@@ -397,5 +409,50 @@ describe('a read with no screen to read keeps what the last read found (L5r)', (
     // Once xterm has parsed it, the reads see the prompt again.
     advance(ACCOUNT_PROMPT_POLL_MS)
     expect(note()).not.toBeNull()
+  })
+})
+
+// 2.1.3-beta.43: a hidden tab whose output has stopped is not read again until it prints. What the last read found stands.
+describe('a hidden tab that prints nothing is not read again', () => {
+  const EXIT_SHOWN = () => document.body.querySelector('[data-testid="claude-account-prompt-end"]')
+
+  it('stops reading a silent hidden tab, and finds the prompt it prints within 3 s', async () => {
+    await mount(false)
+    advance(5_000)
+    H.reads = 0
+    advance(60_000)
+    expect(H.reads, 'reads of a silent hidden tab').toBe(0)
+    send(PROMPT)
+    advance(FOUND_HIDDEN_BEFORE_MS)
+    expect(note(), 'the prompt found on the hidden tab').not.toBeNull()
+    // Quiet again: no more reads, and the note stands.
+    advance(5_000)
+    H.reads = 0
+    advance(60_000)
+    expect(H.reads).toBe(0)
+    expect(note()).not.toBeNull()
+  })
+
+  it('still knows Claude Code ended at the question it found before the silence', async () => {
+    await mount(false)
+    send(PROMPT)
+    advance(FOUND_HIDDEN_BEFORE_MS)
+    expect(note()).not.toBeNull()
+    // A minute of nothing, to just after a look.
+    advance(61_000)
+    // Claude Code's last frame blanks the screen (on the tab's screen before the next look), and its run ends.
+    send(CLEAR)
+    advance(ACCOUNT_PROMPT_POLL_HIDDEN_MS)
+    expect(note(), 'the blank screen was read').toBeNull()
+    H.sessionState.sessions = [{ ...claudeSession, ptyExited: true }]
+    render(false)
+    expect(EXIT_SHOWN(), 'the end note').not.toBeNull()
+  })
+
+  it('reads the tab in front every time, printing or not', async () => {
+    await mount(true)
+    H.reads = 0
+    advance(10_000)
+    expect(H.reads).toBe(10_000 / ACCOUNT_PROMPT_POLL_MS)
   })
 })
