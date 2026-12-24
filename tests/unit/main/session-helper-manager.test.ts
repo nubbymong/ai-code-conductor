@@ -376,6 +376,24 @@ describe('the helper copy: checked before every holder start', () => {
     expect(m2.serviceState().state).toBe('ready')
   })
 
+  it('2.1.3-beta.44: a helper whose version check failed is set up again when a person presses Start (the self-test), and only then', async () => {
+    let versionAsked = 0
+    const m = makeManager({
+      exec: async (file, args) => {
+        if (args[0] === 'version' && ++versionAsked === 1) return { code: 1, stdout: '', stderr: 'not a program' }
+        return helper.exec(file, args)
+      },
+    })
+    await m.start({ atStartup: false })
+    expect(m.serviceState().state).toBe('failed')
+    // Nothing on its own asks again: a terminal started now runs the usual way.
+    m.spawn({ sessionId: 'abcdef0123456789abcdef05', plain: true }, SHELL, [], opts())
+    expect(versionAsked).toBe(1)
+    expect(await m.runSelfTest()).toMatchObject({ ok: true })
+    expect(versionAsked).toBe(2)
+    expect(m.serviceState().state).toBe('ready')
+  })
+
   it('a note on the self-test\'s standard error goes in the log line, never in its result (#317)', async () => {
     // What the Windows self-test writes when its job could not be made: it
     // still runs and passes, but what it starts may outlive it.
