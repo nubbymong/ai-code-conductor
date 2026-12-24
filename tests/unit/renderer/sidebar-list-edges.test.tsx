@@ -7,6 +7,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { fakeResizeObservers, type FakeResizeObservers } from '../../helpers/fake-resize-observer'
+import fs from 'node:fs'
+import path from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const { ListEdges, listEdges, pageStep, HOLD_DELAY_MS, HOLD_STEP_MS } = await import('../../../src/renderer/components/sidebar/ListEdges')
@@ -43,6 +45,28 @@ describe('the pure rules', () => {
     expect(pageStep(400, 46)).toBe(354)
     expect(pageStep(400, 0)).toBe(400)
     expect(pageStep(60, 46)).toBe(30)
+  })
+})
+
+/** The rules of the app's stylesheet, each `selector { body }` on one line of it. */
+const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+const rule = (selector: string): string => {
+  const line = CSS.split('\n').find((l) => l.startsWith(`${selector} {`))
+  expect(line, `styles.css has no rule "${selector}"`).toBeDefined()
+  return line!.slice(line!.indexOf('{') + 1, line!.lastIndexOf('}'))
+}
+
+describe('the look of an edge (styles.css)', () => {
+  it('the fade goes from the sidebar\'s own background to nothing, 28px high, takes no pointer events and never moves', () => {
+    const fade = rule('.ledge-fade')
+    for (const say of ['position: absolute', 'height: 28px', 'pointer-events: none']) expect(fade).toContain(say)
+    expect(fade).not.toMatch(/transition|animation/)
+    expect(rule('.ledge-fade[data-edge="above"]')).toContain('background: linear-gradient(to bottom, var(--surface-panel), transparent)')
+    expect(rule('.ledge-fade[data-edge="below"]')).toContain('background: linear-gradient(to top, var(--surface-panel), transparent)')
+    // It lies under its chevron, and under a drop line at that edge.
+    const z = (body: string) => Number(/z-index: (\d+)/.exec(body)?.[1])
+    expect(z(fade)).toBeLessThan(z(rule('.ledge')))
+    expect(z(fade)).toBeLessThan(z(rule('.cd-drop')))
   })
 })
 
@@ -212,6 +236,21 @@ describe('the two chevrons of a list (ListEdges)', () => {
     expect(list().scrollTop).toBe(604)
     wheel(down()!, 100)
     expect(list().scrollTop).toBe(704)
+  })
+
+  // A row half under a button reads as a drawing fault; under a fade it reads as more to come.
+  it('a still fade lies over the edge where a chevron stands, and only there, as long as it', () => {
+    draw(1400)
+    const fade = (way: 'up' | 'down') => container.querySelector(`[data-testid="list-fade-${way}"]`)
+    const both = () => [!!fade('up'), !!fade('down')]
+    expect(both()).toEqual([false, true])
+    scrollTo(300)
+    expect(both()).toEqual([true, true])
+    scrollTo(1000)
+    expect(both()).toEqual([true, false])
+    expect(fade('up')!.getAttribute('aria-hidden')).toBe('true')
+    // Under the chevron: drawn before it, so the button stays on top of its own fade.
+    expect(fade('up')!.compareDocumentPosition(up()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('a right button does not move it', () => {

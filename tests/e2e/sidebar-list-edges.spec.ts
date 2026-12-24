@@ -8,7 +8,10 @@
  * Thirty saved Terminal configs (a saved config starts nothing) and thirty restored tabs of an assistant this version of
  * the app does not have: each tab is a card in Running and starts no process, on any system. All names are made up.
  *
- * Pictures of the left panel at the top, the middle and the end of Running, and of Saved in the middle, in dark and light,
+ * Where a chevron stands, a still fade lies under it over that edge, and takes no pointer events.
+ *
+ * Pictures of the left panel at the top, the middle and the end of Running, and at the top and in the middle of Saved, in
+ * dark and light,
  * and list-edges-readings.json go to LIST_EDGES_OUT (default test-results/list-edges). ci.yml keeps them as an artifact of
  * the run, on Windows, macOS and Linux.
  */
@@ -61,6 +64,7 @@ const saved = (): Locator => page().getByTestId('saved-list')
 /** A list's chevrons stand beside it, in the one box around both. */
 const up = (list: Locator): Locator => list.locator('xpath=..').getByTestId('list-edge-up')
 const down = (list: Locator): Locator => list.locator('xpath=..').getByTestId('list-edge-down')
+const fade = (list: Locator, way: 'up' | 'down'): Locator => list.locator('xpath=..').getByTestId(`list-fade-${way}`)
 
 interface At { top: number; client: number; scroll: number; bar: number; style: string }
 const at = (list: Locator): Promise<At> => list.evaluate((el) => ({
@@ -88,8 +92,11 @@ const place = (list: Locator, selector: string): Promise<{ cut: boolean; under: 
 async function goTo(list: Locator, where: 'top' | 'middle' | 'end'): Promise<void> {
   const { scroll, client } = await at(list)
   await scrollTo(list, where === 'top' ? 0 : where === 'end' ? scroll : Math.round((scroll - client) / 2))
-  await expect(up(list)).toHaveCount(where === 'top' ? 0 : 1)
-  await expect(down(list)).toHaveCount(where === 'end' ? 0 : 1)
+  for (const [way, chevron, there] of [['up', up(list), where !== 'top'], ['down', down(list), where !== 'end']] as const) {
+    await expect(chevron).toHaveCount(there ? 1 : 0)
+    await expect(fade(list, way)).toHaveCount(there ? 1 : 0)
+    if (there) await expect(fade(list, way)).toHaveCSS('pointer-events', 'none')
+  }
 }
 
 test.describe('The left panel with no scrollbar, thirty cards', () => {
@@ -245,15 +252,17 @@ test.describe('The left panel with no scrollbar, thirty cards', () => {
     expect(seen.size).toBe(COUNT)
   })
 
-  test('the pictures of Saved in the middle, dark and light', async () => {
+  test('the pictures of Saved at the top and in the middle, dark and light', async () => {
     await page().evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page().mouse.move(900, 400)
     const was = await page().evaluate(() => document.documentElement.dataset.theme ?? 'dark')
     for (const theme of ['dark', 'light']) {
       await page().evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
-      await goTo(saved(), 'middle')
-      await page().waitForTimeout(500)
-      await side().screenshot({ path: path.join(OUT, `saved-middle-${theme}.png`), animations: 'disabled' })
+      for (const where of ['top', 'middle'] as const) {
+        await goTo(saved(), where)
+        await page().waitForTimeout(500)
+        await side().screenshot({ path: path.join(OUT, `saved-${where}-${theme}.png`), animations: 'disabled' })
+      }
     }
     await page().evaluate((t) => { document.documentElement.dataset.theme = t }, was)
   })
