@@ -55,6 +55,9 @@ stores; no main, preload, channel, terminal start or credential code.
 Left, because it reads figures: the AI usage popover, while open, reads the
 session list whole and shows the 5h and 7d allowance shares and their reset
 times.
+Also left, because each is up only briefly: the GitHub setup dialog, the chips
+of the Restoring cover, the dialog that closes a session on another machine and
+the questions a launch asks still read their tab's whole record while open.
 
 The measure of the merged code is one run, made after the merges of this lane's
 other parts. No changelog line: nothing on screen changes.
