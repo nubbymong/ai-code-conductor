@@ -343,6 +343,14 @@ describe('a conversation main could not find: a local Claude Code tab says so in
     expect((notes[0] as { action?: unknown }).action).toBeUndefined()
   })
 
+  it('the not-held line is a start note that waits behind another notice already up, in place of taking its place (2.1.3-beta.44)', async () => {
+    const line = 'Not held by the session helper: the session helper could not be set up.'
+    ANSWER = { started: true, extraArgsLeftOut: leftOutNote('--verbose --model=x'), notHeld: line }
+    await mounted({ extraArgs: '--verbose --model=x' })
+    expect(startNotes().map((n) => [n.text, (n as { behind?: boolean }).behind ?? false])).toEqual([[leftOutNote('--verbose --model=x'), false], [line, true]])
+    expect(startNotes()[1]).toMatchObject({ queue: true, untilSeen: true, origin: 'start:s-1' })
+  })
+
   it('a terminal-only tab listens for no such note', async () => {
     await mounted({ shellOnly: true })
     expect(usualPathCb).toBeUndefined()

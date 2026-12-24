@@ -263,9 +263,11 @@ const startNoteOrigin = (ptyId: string): string => `start:${ptyId}`
  * on its title. Raised with the tab's run, so a Restart of the tab resolves
  * it; it waits behind another start note up (queue), and its time starts
  * once the tab is on show and the sessions column is on screen (untilSeen),
- * as the bar it replaces stayed until it was read.
+ * as the bar it replaces stayed until it was read. `behind`: it also waits
+ * behind another giver's notice already up (the last run's hang, with its Copy
+ * report), in place of taking its place (2.1.3-beta.44, the not-held line).
  */
-function sayStartNote(ptyId: string, sentence: string): void {
+function sayStartNote(ptyId: string, sentence: string, behind = false): void {
   const line = terminalNoteLine(sentence)
   if (!line) return
   const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
@@ -280,6 +282,7 @@ function sayStartNote(ptyId: string, sentence: string): void {
     run: tabRunStamp(tab),
     queue: true,
     untilSeen: true,
+    ...(behind ? { behind: true } : {}),
   })
 }
 
@@ -1823,7 +1826,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   ? terminalNoteLine(result.notHeld) : ''
                 if (startNote) sayStartNote(sessionId, startNote)
                 if (leftOut) sayStartNote(sessionId, leftOut)
-                if (notHeld) sayStartNote(sessionId, notHeld)
+                if (notHeld) sayStartNote(sessionId, notHeld, true)
                 // 2.1.3-beta.35: a start main
                 // could not give its token files (the batch of owner-only
                 // files failed) went without the app's hooks and tools: the
