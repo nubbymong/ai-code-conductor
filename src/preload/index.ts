@@ -38,8 +38,6 @@ import type {
   CanvasLibraryResult,
   CanvasLibraryTab,
   CanvasResumeResult,
-  ResumableRow,
-  CanvasLibraryEntry,
   CanvasTotalsAnswer,
   CanvasSnapshotRequestEvent,
   CanvasState,

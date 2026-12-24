@@ -73,7 +73,7 @@ import type {
   CanvasReviewState, CanvasSketchExport, CanvasSnapshotReply, CanvasSnapshotRequestEvent, CanvasState,
   ComposerDraftInput, EvidenceCaptureResult, EvidenceStateStamp, ForceClosures, Rect,
   CanvasDismissRefusal, CanvasDismissResult, CanvasLibraryFilter, CanvasLibraryResult, CanvasLibraryTab,
-  CanvasResumeResult, ResumableRow, CanvasTotalsAnswer,
+  CanvasResumeResult, CanvasTotalsAnswer,
   TrailEntry,
 } from '../../shared/canvas'
 export type {
