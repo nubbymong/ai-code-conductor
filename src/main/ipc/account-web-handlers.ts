@@ -172,6 +172,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       // No window opens on the account's store until the key store has answered.
       const stands = await openKeyStore(webPartitionForProfile(id))
       if (stands !== 'open') return { ok: false, error: closedSentence(stands) }
+      // That question can stand a long while: the account may be gone since.
+      if (!isKnownProfile(id)) return { ok: false, error: 'unknown account' }
       const state = await runSignIn({
         profileId: id,
         dataDir: getDataDirectory(),
