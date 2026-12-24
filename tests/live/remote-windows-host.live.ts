@@ -1470,7 +1470,8 @@ async function readingOn(r: Round): Promise<void> {
     await until('the renewed figure', () => got.limits.some((l) => l.id === id && l.report.copy?.limits[0]?.percent === 5), 60_000)
     expect(lines('runs.txt')).toEqual([token])
     expect(lines('args.txt')[0]).toContain('/usage')
-    expect(lines('args.txt')[0]).toContain('--setting-sources ""')
+    // The holder quotes every argument of a command file's line: the empty value is there as `""`, after its flag.
+    expect(lines('args.txt')[0]).toContain('"--setting-sources" ""')
     await shut(one, id)
     note(`${r.name}-reading`, { args: lines('args.txt')[0] })
 
