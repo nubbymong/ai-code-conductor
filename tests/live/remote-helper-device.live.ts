@@ -146,7 +146,7 @@ import { fieldAnswerOf, readHostForStart, type HostAccountRead } from '../../src
 import { readLimitsObject, type HelperLimitsReport } from '../../src/shared/helper-limits'
 import { drawnFromLimits } from './drawn-limits'
 import { holderLabel, scriptCommand, scriptText } from '../../src/main/remote-helper/scripts'
-import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
+import { accountFolder, accountLaunchFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -2150,7 +2150,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // folders of the run's own (their sign-in files hold no real sign-in): the
   // folder made 0700 with the app's marker and its links into ~/.claude only;
   // one read of every sign-in through the helper's field mode, which never
-  // prints a token; a launch on it with the folder as the CLI's config folder;
+  // prints a token; a launch on it as the app launches, with the folder as the
+  // CLI's config folder, by the second name the app gives it on Linux (#862);
   // and Sign out removing its own folder only. The CLI's own sign-out may not
   // be there (the CI runner has no claude): the folder goes all the same.
   it('a stand-in account folder: made with links into ~/.claude only, read without its token, launched on as the CLI\'s config folder, and signed out alone (2.1.3-beta.20 section 3)', async () => {
@@ -2169,6 +2170,10 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const secret = `e2e-not-a-token-${tag}`
     try {
       for (const id of [a, b]) expect(await prepareAccountFolder(ctx, rec, via, id, 'make', 'keep'), id).toEqual({ ok: true, own: [] })
+      // #862: on Linux each folder has its second name, a link to itself; on a Mac there is nothing of that name.
+      for (const f of [folderA, folderB]) {
+        expect(sshRun(`if [ -L "${f}/.claude" ]; then readlink "${f}/.claude"; elif [ -e "${f}/.claude" ]; then echo other; else echo none; fi`).out.trim()).toBe(rec.os === 'Linux' ? '.' : 'none')
+      }
       const shape = sshRun(`${TOOLS.modeAndUid} "${folderA}" "$HOME/.aicc/accounts"; id -u; cat "${folderA}/.aicc-account"; for n in projects memory agents skills commands plugins CLAUDE.md; do readlink "${folderA}/$n"; done`).out.trim().split('\n')
       note('account-folder', shape)
       const uid = shape[2]
@@ -2191,17 +2196,20 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(sshRun(`ln -s /dev/null "${folderA}/settings.json" && echo made`).out.trim()).toBe('made')
       expect(await prepareAccountFolder(ctx, rec, via, a, 'refresh', '{"theme":"dark"}\n')).toEqual({ ok: true, own: [] })
       expect(sshRun(`test -L "${folderA}/settings.json" && echo link || cat "${folderA}/settings.json"`).out.trim()).toBe('{"theme":"dark"}')
-      // A launch on it: the fake CLI sees the folder as its config folder.
+      // A launch on it, its folder named as the app's own start names it: the fake CLI sees that as its config folder.
       if (remoteFakeDir) {
         const m: RemoteMachineRecord = { ...rec, claudePath: `${remoteFakeDir}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
-        const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId('e2e-acct'), 100, 30, false, false, { configDir: folderA })
+        const named = accountLaunchFolder(via, m, a)
+        const given = named.cliConfigDir ?? named.configDir
+        expect(given).toBe(rec.os === 'Linux' ? `${folderA}/.claude` : folderA)
+        const plan = remoteLaunchOf(claudeRemoteLaunch, m, { model: 'e2e-model' }, null, () => true, remoteSessionId('e2e-acct'), 100, 30, false, false, named)
         const pty = new RemoteHelperPty({ appPtyId: 'e2e-acct', machine: m, installId: list.installId(), runner, spec: plan.spec, plan, log: sessionLog })
         let out = ''
         pty.onData((d) => { out += d })
         try {
           await until('the fake CLI\'s banner', () => out.includes('FAKE-CLI READY'))
           pty.write('env CLAUDE_CONFIG_DIR\r')
-          await until('its config folder', () => out.includes(`env CLAUDE_CONFIG_DIR=${folderA}`))
+          await until('its config folder', () => out.includes(`env CLAUDE_CONFIG_DIR=${given}`))
         } finally {
           pty.kill()
           await pty.ended
