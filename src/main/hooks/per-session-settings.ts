@@ -83,8 +83,9 @@ export interface WriteSessionSettingsOptions {
 /**
  * The sessions whose latest launch got no status line from the app: the
  * Status line switch was off (no resourcesDir), the command could not be set
- * up, the deployed script failed its launch check, or the settings file was
- * not written. Such a session reports no usage figure, so the Usage page
+ * up, the deployed script failed its launch check, the settings file was not
+ * written, or it turns every hook off (disableAllHooks: Claude Code then runs
+ * no status line). Such a session reports no usage figure, so the Usage page
  * fetches its account as it does an account no session uses (account-usage.ts,
  * setLiveUsageSessionReports). Set at each launch's settings
  * write, or read back when a tab takes over a session an update kept running

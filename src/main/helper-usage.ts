@@ -17,8 +17,7 @@
  * the newer reading. A holder whose two reports did not both come in time
  * and read, or that does not offer `usage` (a helper before 0.4.0: it is
  * never asked, since asking would close its link), is in the answer with no
- * figures and counted as unread. A key no open link has answers empty, and
- * nothing is sent.
+ * figures. A key no open link has answers empty, and nothing is sent.
  *
  * Bounds, each held by tests/unit/main/helper-usage.test.ts: exactly two
  * reads per holder per read; one deadline; reads for the same machine asked
