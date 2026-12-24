@@ -2275,12 +2275,12 @@ export class SessionHelperManager implements MachinesSource {
         on = true
         deps.began?.(appId)
         this.deps.log(`[session-helper] ${appId}: its hook events go through its holder, PreToolUse included`)
-        if (!post) return
-        unheard = 0
-        this.deps.log(`[session-helper] ${appId}: its tool events go to its holder by http, with no process started for them`)
         // Its canvas decisions are attached once the attach that follows is
         // answered (attached, below), not here: the holder takes the inbox
         // frames from the connection attached to the terminal alone.
+        if (!post) return
+        unheard = 0
+        this.deps.log(`[session-helper] ${appId}: its tool events go to its holder by http, with no process started for them`)
       },
       event: (e) => {
         if (!on) {

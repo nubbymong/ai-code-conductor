@@ -590,7 +590,9 @@ export interface HookEventFrame {
    *  readEventFrame takes them only for such a connection (its `counts`),
    *  and refuses an event that carries any of them on any other. `spent`:
    *  the milliseconds its hook mode had used when it sent the event, its
-   *  tries at the holder's door included. */
+   *  tries at the holder's door included; for an event posted to the holder's
+   *  tool events port (helper 0.6.0), the milliseconds from when its
+   *  connection was taken. */
   spent?: number
   /** With `spent`: the milliseconds the event waited in the holder's queue. */
   held?: number

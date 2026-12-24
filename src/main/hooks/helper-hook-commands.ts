@@ -267,10 +267,11 @@ export function claudeStartsHookWithArgs(version: unknown): boolean {
 
 /**
  * The hook entry (the object inside a `hooks` array's `hooks`) that runs the
- * helper's hook mode for a session held by it, for every kind of event: the
- * program and its arguments for a Claude Code that starts a hook with no shell
- * (claudeStartsHookWithArgs: the path, the store and the session id go in as
- * they are, nothing is quoted: no shell reads them), the command string for
+ * helper's hook mode for a session held by it, for every kind of event that is
+ * not posted to the holder (helperToolPostEntry): the program and its arguments
+ * for a Claude Code that starts a hook with no shell (claudeStartsHookWithArgs:
+ * the path, the store and the session id go in as they are, nothing is quoted:
+ * no shell reads them), the command string for
  * the launcher (helperHookCommand) otherwise. `claudeVersion` is the version
  * the tab will run: null or absent when it is not known. Null when a path
  * cannot be given to the launcher safely or the session id breaks the helper's
@@ -300,9 +301,11 @@ export function helperToolPostEntry(post: HelperToolPost): Record<string, unknow
   return { type: 'http', url: `http://127.0.0.1:${post.port}${HOOK_HTTP_PATH}`, headers: { [HOOK_HTTP_TOKEN_HEADER]: post.token }, timeout: HELPER_HOOK_POST_TIMEOUT_SECS }
 }
 
-/** The `hooks` block that runs the helper's hook mode for each of `kinds`
- *  (session-hooks-writer.ts buildHelperHooksBlock gives it MVP_EVENTS), each
- *  with helperHookEntry; null when the entry cannot be given safely. */
+/** The `hooks` block for `kinds` (session-hooks-writer.ts
+ *  buildHelperHooksBlock gives it MVP_EVENTS): each runs the helper's hook mode
+ *  (helperHookEntry), except that, where the target carries `post`, the two tool
+ *  events are posted to the holder (helperToolPostEntry); null when an entry
+ *  cannot be given safely. */
 export function helperHooksBlockFor(target: HelperHookTarget, kinds: readonly string[], claudeVersion?: string | null): Record<string, unknown[]> | null {
   const hooks: Record<string, unknown[]> = {}
   for (const kind of kinds) {
