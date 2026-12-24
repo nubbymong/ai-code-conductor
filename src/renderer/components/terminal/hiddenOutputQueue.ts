@@ -1,3 +1,5 @@
+import { HELD_OUTPUT_MS } from '../../../shared/held-output'
+
 /**
  * Output for a terminal that is not on screen, written in
  * batches.
@@ -45,6 +47,10 @@
  * `drain` writes it now).
  */
 export const HIDDEN_OUTPUT_FLUSH_MS = 1000
+
+/** How long after a piece arrives main can still be holding more of that terminal: its quarter second, and the time
+ *  a late timer and the hand-over take. */
+const HELD_MAY_BE_MS = HELD_OUTPUT_MS + 100
 
 /** How long after a screen read a hidden terminal writes each chunk at once. */
 export const SCREEN_READ_LIVE_MS = 3000
@@ -154,6 +160,8 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
    *  by when it was handed over (a steady clock). */
   const unparsed = new Map<object, number>()
   let disposed = false
+  /** When output last arrived, by the steady clock. */
+  let arrivedAt = Number.NEGATIVE_INFINITY
   /** A refused batch has been logged. */
   let warned = false
   /** A batch past PARSE_WAIT_MAX_MS has been logged. */
@@ -279,6 +287,7 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
   return {
     push(chunk) {
       if (disposed) return
+      arrivedAt = performance.now()
       // Held while a size waits for the parse: written after it, on screen too.
       if (waiter !== null) {
         queued += chunk
@@ -303,8 +312,11 @@ export function createHiddenOutputQueue(opts: HiddenOutputQueueOptions): HiddenO
       if (disposed) return { behind: false }
       // L5r: a quiet read writes nothing and opens no live window.
       if (quietReads > 0) return { behind: behind() || holding }
-      // 2.1.3-beta.43: main may hold up to a quarter second of a terminal nobody sees.
-      const onItsWay = !opts.isVisible() && opts.wake?.() === true
+      // 2.1.3-beta.43: main may hold up to a quarter second of a terminal nobody sees. It is asked for each piece at
+      // once; this read is behind only if what it held can still be on its way. A terminal that has been quiet holds
+      // nothing back, so a single read of it (a command typed into a tab nobody sees) is answered as before.
+      const asked = !opts.isVisible() && opts.wake?.() === true
+      const onItsWay = asked && performance.now() - arrivedAt < HELD_MAY_BE_MS
       // A steady clock: a wall clock set back or forward (time sync, a manual
       // change) must not stretch or cut the live window.
       liveUntil = performance.now() + SCREEN_READ_LIVE_MS

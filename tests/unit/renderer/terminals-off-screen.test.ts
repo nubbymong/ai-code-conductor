@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { forgetTerminalOnScreen, sayTerminalOnScreen, wakeTerminalOutput } from '../../../src/renderer/components/terminal/offScreenTerminals'
 import { SCREEN_READ_LIVE_MS, createHiddenOutputQueue, quietScreenRead } from '../../../src/renderer/components/terminal/hiddenOutputQueue'
+import { HELD_OUTPUT_MS } from '../../../src/shared/held-output'
 
 const said: string[][] = []
 beforeEach(() => {
@@ -69,10 +70,25 @@ describe('the terminal\'s own queue', () => {
   it('asks main when its screen is read while hidden, and answers that read as behind', () => {
     let asked = 0
     const q = queue(false, () => ++asked === 1)
+    q.push('output that has just come')
     expect(q.prepareScreenRead().behind).toBe(true)
     expect(q.prepareScreenRead().behind).toBe(false)
     expect(asked).toBe(2)
     q.dispose()
+  })
+
+  it('answers a single read of a terminal that has been quiet: main holds nothing older than a quarter second', () => {
+    let now = 1000
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now)
+    let asked = 0
+    const q = queue(false, () => { asked++; return true })
+    expect(q.prepareScreenRead().behind, 'nothing has come at all').toBe(false)
+    q.push('a prompt')
+    now += HELD_OUTPUT_MS + 200
+    expect(q.prepareScreenRead().behind, 'the last piece is long past').toBe(false)
+    expect(asked, 'it is still asked for each piece at once').toBe(2)
+    q.dispose()
+    clock.mockRestore()
   })
 
   it('asks nothing for a quiet read or a visible terminal', () => {
