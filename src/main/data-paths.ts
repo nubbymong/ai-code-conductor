@@ -351,7 +351,6 @@ export function setResourcesDirectory(resourcesDir: string): boolean {
   try {
     fs.mkdirSync(path.join(resourcesDir, 'insights'), { recursive: true })
     fs.mkdirSync(path.join(resourcesDir, 'screenshots'), { recursive: true })
-    fs.mkdirSync(path.join(resourcesDir, 'skills'), { recursive: true })
     fs.mkdirSync(path.join(resourcesDir, 'scripts'), { recursive: true })
     fs.mkdirSync(path.join(resourcesDir, 'status'), { recursive: true })
 

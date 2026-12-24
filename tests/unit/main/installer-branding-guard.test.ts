@@ -3889,7 +3889,8 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const fnBody = (src: string, name: string) => src.slice(src.indexOf(`export function ${name}(`), src.indexOf('\n}\n', src.indexOf(`export function ${name}(`)))
     const made = (src: string, v: string) => [...src.matchAll(new RegExp(`mkdirSync\\(path\\.join\\(${v}, '([^']+)'\\)`, 'g'))].map((m) => m[1])
     expect(made(fnBody(paths, 'setDataDirectory'), 'dataDir')).toEqual(['sessions', 'logs', 'debug', 'config'])
-    expect(made(fnBody(paths, 'setResourcesDirectory'), 'resourcesDir')).toEqual(['insights', 'screenshots', 'skills', 'scripts', 'status'])
+    // `skills` is no longer made (leftover-sweep.ts removes an empty one); it stays a name of the app's for the folders older installs hold.
+    expect(made(fnBody(paths, 'setResourcesDirectory'), 'resourcesDir')).toEqual(['insights', 'screenshots', 'scripts', 'status'])
     for (const n of ['sessions', 'logs', 'debug', 'config']) expect(data[n], n).toBeGreaterThan(0)
     for (const n of ['insights', 'screenshots', 'skills', 'scripts', 'status']) expect(res[n], n).toBeGreaterThan(0)
     const nsh = readNsh()

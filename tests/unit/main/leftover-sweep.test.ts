@@ -114,6 +114,26 @@ describe('copies set aside because they could not be read', () => {
   })
 })
 
+describe('the skills folder of the resources folder', () => {
+  it('goes when it is empty, and stays with anything in it', async () => {
+    mkdirSync(join(h.root, 'skills'))
+    await sweepLeftovers()
+    expect(names()).toEqual([])
+    expect(h.logged).toEqual(['[leftovers] removed 0 files and 1 empty folders'])
+
+    put('skills', 'mine', 'SKILL.md')
+    await sweepLeftovers()
+    expect(existsSync(join(h.root, 'skills', 'mine', 'SKILL.md'))).toBe(true)
+  })
+
+  // data-paths.ts and the installer's folder page made it at every start and install; nothing reads it.
+  it('is made by neither the app nor the installer', () => {
+    const root = join(__dirname, '..', '..', '..')
+    expect(readFileSync(join(root, 'src', 'main', 'data-paths.ts'), 'utf8')).not.toContain("'skills'")
+    expect(readFileSync(join(root, 'build', 'installer.nsh'), 'utf8')).not.toContain('CreateDirectory "$0\\skills"')
+  })
+})
+
 describe('the start', () => {
   it('a resources folder with none of these is left as it is, and nothing is logged', async () => {
     await sweepLeftovers(later())
