@@ -15085,6 +15085,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/services-panel-reads-while-open.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.43 lane OPT40: the open Services page reads the picture itself, a usage index walk's figures among it; the usage index is made with its two transcript folder options, which is the only place the file names either assistant; no legacy Codex code path (WP1.68); tests/unit/renderer/services-panel-reads-while-open.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/session-auth-pending.test.tsx",
       "predicates": [
         "P13"
