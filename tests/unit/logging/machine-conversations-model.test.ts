@@ -9,16 +9,18 @@
  *   b. every word said while words were on, in a conversation begun while they were on, in a tab started since they were last
  *      switched on, is in a copy, and in no more copies than the machine has had files holding it;
  *   c. with Tokenomics on, each usage record looked at is in a copy, and in no more copies than files held it;
- *   d. after Delete all, no word said before it is in any copy;
+ *   d. after Delete all, no word said before it is in any copy, and after one conversation is deleted, by hand or by Keep for,
+ *      no word said in it before that is (and what is said in it after is held to b);
  *   e. after a machine is left out, nothing of its words is on the drive; after Remove and the next start, no folder of it.
  *
  * A machine whose clock is behind may lose what was said within that lag after the switches came on or everything was deleted,
  * and the sequences do not ask for that; one whose clock is ahead has had a turn read before the steps begin. Neither do they
  * ask for what is said in a conversation that tabs of two configs have had, one with its own switch off, or in its forks.
  * A file rewritten keeps a record without a time of its own with the record it followed.
- * Left out of the sequences after a Delete all: any step that writes a file bringing earlier words along (a second file
- * written on going back, a fork, a file rewritten). The assistant writes such a file later, and it is taken as on this
- * computer.
+ * Left out of the sequences after a Delete all, and of a conversation after it is deleted: any step that writes a file bringing
+ * earlier words along (a second file written on going back, a fork, a file rewritten). The assistant writes such a file later,
+ * and it is taken as on this computer. A conversation with a fork, or that is one, is not deleted alone: they hold each other's
+ * words.
  *
  * MACHINE_MODEL_RUNS=3000 runs more seeds; MACHINE_MODEL_SEED=n runs that one alone.
  */
@@ -221,10 +223,12 @@ class World {
   deletedAt = 0
   removed = false
   deletedOnce = false
+  /** When each conversation deleted alone was deleted. */
+  gone = new Map<string, number>()
   steps: string[] = []
   private made = 0
 
-  constructor(private readonly seed: number) {
+  constructor(private readonly seed: number, private readonly deletes: boolean) {
     this.rand = seeded(seed)
     const clocks = this.rand()
     this.lead = clocks < 0.2 ? 120_000 : clocks < 0.3 ? -120_000 : 0
@@ -317,7 +321,7 @@ class World {
           if (w.decided) continue
           w.decided = true
           const lag = Math.max(0, -this.lead)
-          if (w.status !== 'never' && on && w.fresh && w.lastOn === this.lastOn && f.begin > this.lastOn + lag && w.at > this.deletedAt + lag && !this.tainted.has(f.conv)) w.status = 'must'
+          if (w.status !== 'never' && on && w.fresh && w.lastOn === this.lastOn && f.begin > this.lastOn + lag && w.at > Math.max(this.deletedAt, this.gone.get(w.conv) ?? 0) + lag && !this.tainted.has(f.conv)) w.status = 'must'
         }
         const u = line.usage
         if (u && !u.decided) { u.decided = true; if (this.usageOn) u.status = 'must' }
@@ -443,6 +447,29 @@ class World {
     }
   }
 
+  /** Words may be brought along by a new file of the conversation the tab is on. */
+  private bringsAlong(s: Session): boolean { return !!s.conv?.lines.length && !this.deletedOnce && !this.gone.has(s.conv.conv) }
+
+  /** One conversation Transcripts lists, deleted by hand or by Keep for: the worker notes its copies, main cuts them. */
+  private async deleteOne(crashAt?: number): Promise<string> {
+    if (!this.serviceUp || !this.files.length) return 'nothing'
+    const conv = this.pick(this.files).conv
+    const all = mem.filesUnder(COPIES)
+    const files = new Set(all.filter(([name]) => name.endsWith('.copy.json')).map(([, data]) => JSON.parse(data.toString())).filter((m) => m.conversation === conv).map((m) => m.file))
+    const listed = this.words.some((w) => w.conv === conv && all.some(([name, data]) => files.has(name.slice(name.lastIndexOf('/') + 1)) && data.includes(w.text)))
+    if (!listed || this.forks.some((pair) => pair.includes(conv))) return 'nothing'
+    this.clock += 500
+    const now = vi.spyOn(Date, 'now').mockReturnValue(this.clock)
+    const dids = noteCuts(COPIES, (file) => files.has(file))
+    now.mockRestore()
+    if (crashAt !== undefined) mem.armCrash(crashAt)
+    this.mc.cut(dids)
+    await this.settle()
+    this.gone.set(conv, this.clock)
+    for (const w of this.words) if (w.conv === conv) { w.status = 'never'; w.decided = true; w.byConfig = false }
+    return `conversation ${conv.slice(-3)} deleted`
+  }
+
   private async remove(crashAt?: number): Promise<void> {
     this.removed = true
     if (crashAt !== undefined) mem.armCrash(crashAt)
@@ -548,6 +575,7 @@ class World {
   async step(): Promise<string> {
     this.clock += 1000 + this.int(5000)
     const live = this.sessions.length ? this.pick(this.sessions) : null
+    if (this.deletes && live && this.chance(0.05)) return this.deleteOne()
     const roll = this.int(100)
     if (!live || roll < 8) {
       if (this.sessions.length >= 4) return 'nothing'
@@ -589,9 +617,9 @@ class World {
       if (!live.files.includes(f)) live.files.push(f)
       return `/resume file ${f.key} in ${live.appId}`
     }
-    if (roll < 64 && live.conv?.lines.length && !this.deletedOnce) { this.fork(live); return `fork to file ${live.conv!.key} in ${live.appId}` }
-    if (roll < 67 && live.conv?.lines.length && !this.deletedOnce) { this.goBack(live); return `going back to file ${live.conv!.key} in ${live.appId}` }
-    if (roll < 71 && live.conv?.lines.length && !this.deletedOnce) {
+    if (roll < 64 && this.bringsAlong(live)) { this.fork(live); return `fork to file ${live.conv!.key} in ${live.appId}` }
+    if (roll < 67 && this.bringsAlong(live)) { this.goBack(live); return `going back to file ${live.conv!.key} in ${live.appId}` }
+    if (roll < 71 && this.bringsAlong(live)) {
       this.replace(live)
       if (live.connected) { this.ask(live); await this.settle(); this.decide(live) } else live.pending = true
       return `file ${live.conv!.key} rewritten in ${live.appId}`
@@ -603,8 +631,9 @@ class World {
     if (roll < 94) { await this.restart(); return 'app closed and started' }
     if (roll < 97) {
       const at = this.int(12)
-      const what = this.pick(['delete all', 'left out', 'remove', 'a turn'] as const)
+      const what = this.pick(['delete all', 'left out', 'remove', 'a turn', ...(this.deletes ? ['delete one' as const] : [])] as const)
       if (what === 'delete all') await this.deleteAll(at)
+      else if (what === 'delete one') await this.deleteOne(at)
       else if (what === 'remove') { await this.remove(at); return `app stopped after ${at} changes of a Remove, then a start` }
       else if (what === 'left out') {
         if (this.left) return 'nothing'
@@ -629,10 +658,11 @@ class World {
     if (!live.connected) return 'nothing'
     this.write(live)
     this.ask(live)
-    const then = this.pick(['switch', 'left out', 'close'] as const)
+    const then = this.pick(['switch', 'left out', 'close', ...(this.deletes ? ['delete one' as const] : [])] as const)
     for (const w of this.words) if (!w.decided) { w.decided = true }
     for (const u of this.usage) if (!u.decided) u.decided = true
     if (then === 'switch') await this.toggle()
+    else if (then === 'delete one') await this.deleteOne()
     else if (then === 'left out' && !this.left) await this.leaveOrTick()
     else {
       live.signals.ended(live.appId, false)
@@ -676,7 +706,7 @@ interface Failure { seed: number; at: number; fault: string; steps: string[] }
 
 /** The sequence of `seed`, up to the first step after which a rule does not hold. */
 async function run(seed: number): Promise<Failure | null> {
-  const w = new World(seed)
+  const w = new World(seed, !KEPT.includes(seed))
   await w.boot()
   if (w.lead > 0) await w.firstTurn()
   const steps: string[] = []
@@ -690,8 +720,8 @@ async function run(seed: number): Promise<Failure | null> {
 
 const one = Number(process.env.MACHINE_MODEL_SEED) || 0
 const runs = one ? 1 : Number(process.env.MACHINE_MODEL_RUNS) || 1500
-/** Seeds that once broke a rule and lie past the ones run by default. */
-const KEPT = [4392, 139489]
+/** Seeds that once broke a rule: run with the steps there were then, none deleting one conversation. */
+const KEPT = [8, 10, 15, 67, 816, 1321, 1460, 4392, 139489]
 const SEEDS = one ? [one] : [...new Set([...Array.from({ length: runs }, (_, i) => i + 1), ...KEPT])]
 
 describe('conversations of other machines: the rules over sequences of steps', () => {

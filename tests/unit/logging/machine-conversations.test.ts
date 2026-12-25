@@ -1452,6 +1452,64 @@ describe('a cut noted while a read is out', () => {
   })
 })
 
+describe('words of one deleted conversation do not come back', () => {
+  /** Every copy noted as the transcripts worker does for a conversation deleted here, at the tests' time; main cuts them. */
+  function noteDeleted(): string[] {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(clock)
+    try { return noteCuts(path.join(dir, 'machine-conversations'), () => true) } finally { now.mockRestore() }
+  }
+  async function takenThenDeleted() {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('the heron word') + answered(1))
+    await t.turn()
+    mc.cut(noteDeleted())
+    await mc.settle()
+    return { mc, t }
+  }
+
+  it('not in a copy taken again once its machine is left out and ticked, and a turn said after it is kept', async () => {
+    const { mc, t } = await takenThenDeleted()
+    t.machine.more(1, said('said after the delete', LATER))
+    await t.turn()
+    for (const out of [[DID_A], []]) { settings = { transcriptsMachinesOff: out }; await mc.settingsSaved(); await mc.settle() }
+    await t.turn()
+    expect(holding('the heron word')).toEqual([])
+    expect(holding('said after the delete')).toHaveLength(1)
+  })
+
+  it('not through a second file of it that nothing had looked at when it was deleted', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('the heron word') + answered(1))
+    await t.turn()
+    // Written before the delete: the history, and one more turn of it.
+    t.machine.put(2, said('the heron word') + said('said on going back'), 'conversation', 2, sid(1))
+    mc.cut(noteDeleted())
+    await mc.settle()
+    t.machine.more(2, said('said after the delete', LATER))
+    await t.turn()
+    expect(holding('the heron word')).toEqual([])
+    expect(holding('said on going back')).toEqual([])
+    expect(holding('said after the delete')).toHaveLength(1)
+  })
+
+  it('counts from when it was deleted, though the cut is made at a later start', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('the heron word') + answered(1))
+    await t.turn()
+    noteDeleted()
+    t.machine.more(1, said('said after the delete', LATER))
+    clock = Date.parse('2026-03-01T12:00:00.000Z')
+    const again = createMachineConversations(deps())
+    await again.settingsSaved(); await again.settle()
+    await watch(again, 'tab1').turn()
+    expect(holding('the heron word')).toEqual([])
+    expect(holding('said after the delete')).toHaveLength(1)
+  })
+})
+
 describe('the bound of one machine, with more than one file', () => {
   it('counts what a machine holds afresh once a file is taken again from its start', async () => {
     const mc = createMachineConversations(deps({ machineMax: 4000 }))
