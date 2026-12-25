@@ -26,8 +26,9 @@
  *   is more below; at the end the fade is gone (and at 1100 px both views are
  *   measured again).
  * - services-helper-failed.png: the helper failed: This computer's card says
- *   failed with Start; the app's own figures stand. (There is no Off from
- *   2.1.3-beta.44: the helper is always on.)
+ *   failed with Start; the app's own figures stand, and the helper's and its
+ *   sessions' are the last read of them, with that read's time. (There is no
+ *   Off from 2.1.3-beta.44: the helper is always on.)
  * - services-this-week-dark.png and -light.png, statuses-slow-bar-dark.png and
  *   -light.png, services-slow-now-dark.png and -light.png (2.1.3-beta.40,
  *   lane STAT40; the week in one line, 2.1.3-beta.43): the title bar's Services
@@ -375,16 +376,17 @@ const MACHINE_READ = {
 const ADDED_SESSIONS = [{ session: 'pt' + 'c'.repeat(30), cpu: 20, mem: 40 * MB }, { session: 'pt' + 'd'.repeat(30), cpu: 10, mem: 36 * MB }]
 
 /** A machine's read as main answers it, each machine its own: This computer's is MACHINE_READ; an added machine's is a
- *  helper's figures and its two sessions. Held back as long as a real read takes. */
-async function machineReads(): Promise<void> {
+ *  helper's figures and its two sessions. Held back as long as a real read takes. `localAt`: the time This computer's
+ *  read says it was made, else the time it answers. */
+async function machineReads(localAt?: number): Promise<void> {
   await ctx!.app.evaluate(({ ipcMain }, a) => {
     ipcMain.removeHandler('serviceHealth:machineUsage')
     ipcMain.handle('serviceHealth:machineUsage', async (_e, key: string) => {
       await new Promise<void>((resolve) => { setTimeout(resolve, a.wait) })
       const read = key === 'this-computer' ? a.local : { machine: key, helper: a.local.helper, sessions: a.added }
-      return { ...read, at: Date.now() }
+      return { ...read, at: key === 'this-computer' && a.localAt !== null ? a.localAt : Date.now() }
     })
-  }, { wait: READ_TAKES_MS, local: MACHINE_READ, added: ADDED_SESSIONS })
+  }, { wait: READ_TAKES_MS, local: MACHINE_READ, added: ADDED_SESSIONS, localAt: localAt ?? null })
 }
 
 test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 lane SVB)', () => {
@@ -577,21 +579,37 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await size(1600, 1000)
   })
 
-  test('The helper failed: This computer\'s card says failed with Start, and the app\'s own figures stand', async () => {
+  test('The helper failed: This computer\'s card says failed with Start, the app\'s own figures stand, and the helper\'s are the last read, with its time', async () => {
     test.setTimeout(60_000)
     await shut()
+    const card = panel().locator('[data-helper="this-computer"]')
+    const cardBlock = (part: string) => card.locator(`[data-testid="svc-helper-this-computer-usage-${part}"]`)
+    // The last read of this computer before its helper fails, made an hour ago so its time is its own on the card. It is
+    // drawn once the card shows that time.
+    const readAt = Date.now() - 3_600_000
+    const readTime = await page().evaluate((ms) => {
+      const d = new Date(ms)
+      return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+    }, readAt)
+    await machineReads(readAt)
+    await pill().click()
+    await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
+    await expect(cardBlock('time')).toHaveText(readTime, { timeout: 15_000 })
+    await shut()
+    await machineReads()
     await answer({ 'machines:status': status('failed'), 'serviceHealth:helpers': { ...helpers(), machines: [] } })
     await serviceRows('crashed')
     await pill().click()
     await expect(panel()).toHaveAttribute('data-open', 'true', { timeout: 10_000 })
-    const card = panel().locator('[data-helper="this-computer"]')
     await expect(card.locator('.svc-top > .svc-st')).toHaveAttribute('aria-label', 'failed', { timeout: 25_000 })
     await expect(card.locator('[data-testid="services-card-action-this-computer"]')).toHaveText('Start')
     await expect(card.locator('[data-testid="svc-helper-this-computer-usage-app-total"] [data-cell="mem"]')).toHaveText(/\d/, { timeout: 15_000 })
-    // Nothing is held and nothing is linked: the earlier figures are not this machine's now. Dashes, and no session line.
-    const cardBlock = (part: string) => card.locator(`[data-testid="svc-helper-this-computer-usage-${part}"]`)
-    for (const part of ['helper', 'sessions']) await expect(cardBlock(part).locator('[data-cell]')).toHaveText(['-', '-'])
-    await expect(cardBlock('sessions').locator('[data-session]')).toHaveCount(0)
+    // A card that needs the user keeps what was last read of it, with that read's time (servicesModel.ts machineAway): the
+    // helper's figures and a line for each of its two sessions.
+    await expect(cardBlock('helper').locator('[data-cell]')).toHaveText(['0.3%', '76 MB'])
+    await expect(cardBlock('sessions').locator('[data-cell]')).toHaveText(['6.6%', '1.4 GB', '6.4%', '1.2 GB', '0.2%', '210 MB'])
+    await expect(cardBlock('sessions').locator('[data-session]')).toHaveCount(2)
+    await expect(cardBlock('time')).toHaveText(readTime)
     await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-helper-failed.png') })
