@@ -263,6 +263,7 @@ function forgetRunning(id: string): void {
 function forgetRun(id: string): void {
   forgetRunning(id)
   turnOn.delete(id)
+  agentsHeard.delete(id)
   toldAt.delete(id)
   promptAt.delete(id)
   onScreen.delete(id)
@@ -509,7 +510,6 @@ function isOpening(id: string, now: number): boolean {
 function dropRun(id: string): void {
   notYetDrawn.add(id)
   endedUnderAgents.delete(id)
-  agentsHeard.delete(id)
   forgetRun(id)
   publishRunning()
   if (lastOutputAt.delete(id)) publishWorking()
@@ -654,7 +654,7 @@ export function setupActiveListeners(): () => void {
   sessionUnsub = useSessionStore.subscribe((state) => {
     applyIds(state.sessions.map((s) => s.id))
     // A session that ended runs nothing, at once; a new run of a tab starts with nothing read off its screen.
-    if (listed.size === 0 && onScreen.size === 0) return
+    if (listed.size === 0 && onScreen.size === 0 && agentsHeard.size === 0) return
     for (const s of state.sessions) {
       if (s.ptyExited === true) forgetRun(s.id)
       else if (onScreen.has(s.id) && onScreen.get(s.id)!.run !== s.createdAt) onScreen.delete(s.id)
