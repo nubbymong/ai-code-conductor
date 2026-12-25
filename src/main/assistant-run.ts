@@ -49,8 +49,9 @@ export interface RunTerminal {
   onExit(listener: () => void): void
   /** The answer to a question of the installer's. */
   answer(text: string): void
-  /** Ends the terminal and every process below it. */
-  end(): void
+  /** Ends the terminal and every process below it; `now`: by force at once, for a quit. Resolves once the tree is
+   *  gone, or has been ended by force. */
+  end(now?: boolean): Promise<void>
 }
 export interface RunCommand { file: string; args: string[]; env: Record<string, string>; cwd: string; assistant: ProviderId }
 
@@ -67,6 +68,8 @@ export interface AssistantRunPorts {
 
 /** How long a stopped run is waited for before it is told as stopped all the same. */
 export const STOPPED_WAIT_MS = 10_000
+/** How long what ignored the first signal has before it is ended by force (macOS and Linux). */
+const FORCE_AFTER_MS = 2_000
 /** The longest line handed on, and the most unfinished text kept. */
 const LINE_MAX = 500
 const REST_MAX = 4_000
@@ -95,25 +98,43 @@ function cleaned(text: string): string {
   return stripSpoofableText(stripCompleteAnsi(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''), LINE_MAX).trimEnd()
 }
 
-/** Ends the terminal's whole tree. Windows: taskkill /T by its full path, then the terminal. Elsewhere the terminal's
- *  process group, which its shell leads, then SIGKILL for what did not go. */
-function endTree(proc: IPty, platform: NodeJS.Platform): void {
+/** SIGTERM to the process group `pid` leads, then SIGKILL for what is still in it after the grace, or SIGKILL at
+ *  once. Resolves when nothing is left in the group, or SIGKILL has gone to it. */
+function endGroup(pid: number, now: boolean): Promise<void> {
+  const there = (signal: NodeJS.Signals | 0): boolean => {
+    try { process.kill(-pid, signal); return true } catch (err) { return (err as NodeJS.ErrnoException).code !== 'ESRCH' }
+  }
+  there(now ? 'SIGKILL' : 'SIGTERM')
+  if (now) return Promise.resolve()
+  const force = Date.now() + FORCE_AFTER_MS
+  return new Promise((resolve) => {
+    const look = (): void => {
+      const left = there(0)
+      if (left && Date.now() < force) { setTimeout(look, 100); return }
+      if (left) there('SIGKILL')
+      resolve()
+    }
+    look()
+  })
+}
+
+/** Ends the terminal's whole tree. Windows: taskkill /T /F by its full path, which no program can ignore, then the
+ *  terminal. Elsewhere the terminal's process group, which its shell leads (endGroup). */
+export function endTree(proc: IPty, platform: NodeJS.Platform, now = false): Promise<void> {
   noteKilledOutside(proc) // a quit waits for its end too
   const close = (): void => { try { proc.kill() } catch { /* already gone */ } }
   const pid = proc.pid
   if (platform === 'win32') {
     let taskkill: string | null = null
     try { taskkill = systemTool('taskkill.exe') } catch { /* no plain system folder */ }
-    if (!taskkill || !pid) { close(); return }
-    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 }, close)
-    return
+    if (!taskkill || !pid) { close(); return Promise.resolve() }
+    return new Promise((resolve) => {
+      execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 }, () => { close(); resolve() })
+    })
   }
-  if (pid) {
-    try { process.kill(-pid, 'SIGTERM') } catch { /* no group, or gone */ }
-    const force = setTimeout(() => { try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } }, 2_000)
-    ;(force as unknown as { unref?: () => void }).unref?.()
-  }
+  const gone = pid ? endGroup(pid, now) : Promise.resolve()
   close()
+  return gone
 }
 
 /** The one thing written into an installer's terminal: the answer its recipe names. It is no session's terminal. */
@@ -140,19 +161,20 @@ export const REAL_PORTS: AssistantRunPorts = {
         })
       },
       answer: (text) => answerInstaller(proc, text),
-      end: () => endTree(proc, process.platform),
+      end: (now) => endTree(proc, process.platform, now),
     }
   },
   refreshPath: () => refreshWindowsPath(),
   addToPath: (id) => addToolFolderToPath(id),
 }
 
-interface Run { stop(): void }
+interface Run { stop(now: boolean): void }
 let current: Run | null = null
 
-/** The run under way is stopped, its whole tree with it; its listener is told when it has ended. */
-export function stopAssistantRun(): void {
-  current?.stop()
+/** The run under way is stopped, its whole tree with it; its listener is told when it has ended. `now`: the app is
+ *  quitting, so the tree is ended by force at once. */
+export function stopAssistantRun(now = false): void {
+  current?.stop(now)
 }
 
 export function assistantRunUnderWay(): boolean {
@@ -200,6 +222,8 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   let exited = false
   let told = false
   let stopTimer: ReturnType<typeof setTimeout> | undefined
+  /** Settles when the tree a Stop ended is gone. */
+  let gone: Promise<void> = Promise.resolve()
 
   const say = (part: string): void => {
     const text = cleaned(part)
@@ -227,14 +251,19 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
     listener.ended(outcome)
   }
   const run: Run = {
-    stop: () => {
-      if (stopped || told) return
+    stop: (now) => {
+      if (told) return
+      if (stopped) {
+        // A quit inside the grace: the force goes out at once.
+        if (now && (!exited || ports.platform !== 'win32')) void terminal?.end(true)
+        return
+      }
       stopped = true
       // An update whose installer has not started has nothing to end.
       if (!terminal) { tell('stopped'); return }
       // A terminal that never reports its end does not hold the next run.
       stopTimer = setTimeout(() => tell('stopped'), STOPPED_WAIT_MS)
-      if (!exited) terminal.end()
+      if (!exited) gone = terminal.end(now)
     },
   }
 
@@ -252,7 +281,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
       exited = true
       say(rest)
       rest = ''
-      if (stopped) { tell('stopped'); return }
+      if (stopped) { void gone.then(() => tell('stopped')); return }
       void cameTo(request.providerId, ports, update).then(
         (outcome) => tell(stopped ? 'stopped' : outcome),
         (err) => {
