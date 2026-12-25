@@ -148,11 +148,11 @@ describe('the worker and the copies of machines', () => {
   let stop: (() => void) | null = null
   afterEach(() => { stop?.(); stop = null })
 
-  async function copy(did: string, format: TranscriptFormat, text: string): Promise<string> {
+  async function copy(did: string, format: TranscriptFormat, text: string, accounts: Array<[number, string]> = [[0, '']]): Promise<string> {
     const root = copiesRoot(path.join(tmp, 'data'))
     const id = copyId(did, format, `h:${digestOf(Buffer.from(text.slice(0, 80)))}`, 0)
     const file = copyName(id, 0, format)
-    await writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
+    await writeCopyMeta(root, did, id, { file, format, accountKey: '', accounts, len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
     fs.writeFileSync(copyPath(root, did, file), text)
     return copyPath(root, did, file)
   }
@@ -188,6 +188,20 @@ describe('the worker and the copies of machines', () => {
     const total = await start()
     // Message 1 once, message 2 of machine A, and machine B's one turn.
     expect(await total()).toBeCloseTo(15, 5)
+  })
+
+  it('files each line of a copy under the account noted from its byte, for both formats', async () => {
+    const claude = usage(2) + usage(3)
+    const count = (n: number) => JSON.stringify({ type: 'event_msg', timestamp: `2026-06-01T10:00:${n}Z`, payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n * 1000, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 0 } } } }) + '\n'
+    const codex = JSON.stringify({ type: 'session_meta', timestamp: '2026-06-01T10:00:00Z', payload: { id: 'cx-7', model: 'claude-opus-4-8' } }) + '\n' + count(11) + count(22)
+    await copy(DID_A, 'claude-jsonl', claude, [[0, 'claude:acct-a'], [Buffer.byteLength(usage(2)), 'claude:acct-b']])
+    await copy(DID_B, 'codex-rollout', codex, [[0, 'codex:acct-c'], [Buffer.byteLength(codex) - Buffer.byteLength(count(22)), 'codex:acct-d']])
+    const total = await start()
+    await total()
+    const raw = new Database(path.join(tmp, 'data', 'tokenomics.db'))
+    const got = (raw.prepare("SELECT sessionId, accountKey FROM tk_events WHERE machine <> '' ORDER BY sessionId, ts, rowid").all() as Array<{ sessionId: string; accountKey: string }>).map((r) => r.accountKey)
+    raw.close()
+    expect(got).toEqual(['codex:acct-c', 'codex:acct-d', 'claude:acct-a', 'claude:acct-b'])
   })
 
   it('reads a copy written while it is open, and forgets a machine left out', async () => {

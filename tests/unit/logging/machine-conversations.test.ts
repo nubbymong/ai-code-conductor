@@ -85,6 +85,8 @@ let bound: Array<{ appId: string; path: string; format: string }>
 let queries: string[]
 let changed: string[]
 let service: boolean
+/** The account each tab is on, and when it was last said (session-directory.ts accountOf, accountWrittenAt). */
+let accounts: Map<string, { at: number; id: string | null }>
 let clock: number
 
 function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversationsDeps {
@@ -101,6 +103,7 @@ function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversatio
       query: async (kind) => { queries.push(kind); return [] },
     }),
     changed: (appId) => { changed.push(appId) },
+    account: (appId) => accounts.get(appId) ?? { at: 0, id: null },
     log: () => {},
     now: () => clock,
     ...extra,
@@ -147,6 +150,7 @@ beforeEach(() => {
   queries = []
   changed = []
   service = true
+  accounts = new Map()
   clock = Date.parse('2026-03-01T11:00:00.000Z')
 })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
@@ -481,6 +485,29 @@ describe('what was said while indexing was off is never words later', () => {
     await again.turn()
     expect(holding(offWords)).toEqual([])
     expect(copyText()).toContain('after it')
+  })
+})
+
+describe('whose usage it is', () => {
+  const noted = (): Array<[number, string]> => JSON.parse(fs.readFileSync(allFiles(path.join(dir, 'machine-conversations', DID_A)).find((f) => f.endsWith('.copy.json'))!, 'utf8')).accounts
+
+  it('notes from which byte of the copy each account\'s lines are, as the tab moves to another', async () => {
+    const mc = createMachineConversations(deps())
+    accounts.set('tab1', { at: 3, id: 'acct-before' })
+    const t = watch(mc, 'tab1', DID_A, { accountKey: 'claude:acct-a' })
+    t.machine.put(1, said('one') + answered(1))
+    await t.turn()
+    const first = Buffer.byteLength(copyText())
+    // A sign-in inside the tab, as the app learns of it.
+    accounts.set('tab1', { at: 4, id: 'acct-b' })
+    t.machine.more(1, said('two') + answered(2))
+    await t.turn()
+    const second = Buffer.byteLength(copyText())
+    // An account this computer does not hold.
+    accounts.set('tab1', { at: 5, id: null })
+    t.machine.more(1, answered(3))
+    await t.turn()
+    expect(noted()).toEqual([[0, 'claude:acct-a'], [first, 'claude:acct-b'], [second, '']])
   })
 })
 
