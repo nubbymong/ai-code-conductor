@@ -134,6 +134,27 @@ describe('what the window hears', () => {
     expect(w.seen.answers).toEqual(['n\r'])
   })
 
+  it('unfinished text that stands still for two seconds goes out once, and the rest of its line follows', async () => {
+    vi.useFakeTimers()
+    const w = world()
+    startAssistantRun(REQUEST, w.listener, w.ports)
+    w.say('Downloading the package')
+    await vi.advanceTimersByTimeAsync(1_900)
+    expect(w.lines).toEqual([])
+    await vi.advanceTimersByTimeAsync(200)
+    expect(w.lines).toEqual(['Downloading the package'])
+    w.say('\x1b[?25l') // a chunk that changes nothing shown
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(w.lines).toEqual(['Downloading the package'])
+    w.say(' (12 MB)')
+    await vi.advanceTimersByTimeAsync(2_100)
+    expect(w.lines).toEqual(['Downloading the package', '(12 MB)'])
+    w.say(' done\r\nEnter a folder: ')
+    await vi.advanceTimersByTimeAsync(2_100)
+    w.end()
+    expect(w.lines).toEqual(['Downloading the package', '(12 MB)', 'done', 'Enter a folder:'])
+  })
+
   it('the installer\'s own question is answered once, when the whole of it has arrived, and no other question', () => {
     const w = world()
     startAssistantRun(REQUEST, w.listener, w.ports)
