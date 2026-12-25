@@ -152,7 +152,8 @@ pages that name models:
 table headed *API model name* and *Current state*; a row counts when its first
 cell is a model's id and nothing else (`claude-<family>-<numbers>`). The
 *mythos* family is left out: Anthropic offers it only to organisations it has
-verified. The copy is every row whose state is not *Retired*. The running app
+verified. The app offers those models only to an account that is served them,
+from `resources/model-registry-where-served.json` (no price; never published). The copy is every row whose state is not *Retired*. The running app
 reads only the *Active* rows as new models, and fewer than three of them means
 the page could not be read, not that models went away.
 
