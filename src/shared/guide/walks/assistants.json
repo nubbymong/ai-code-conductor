@@ -28,8 +28,8 @@
     },
     {
       "title": "Its accounts are signed in",
-      "says": "On the Accounts page each Codex account is a line, with its sign-in and its usage.",
-      "words": "accounts page signed in usage codex account",
+      "says": "On the Accounts page your Codex accounts are listed with the Claude ones, each with its sign-in.",
+      "words": "accounts page signed in codex account list",
       "view": [
         "lines"
       ],
@@ -125,7 +125,7 @@
             "file": "src/renderer/components/ConfigEditor.tsx",
             "testid": "config-editor-name"
           },
-          "text": "site-notes",
+          "text": "gateway-docs",
           "aim": "type"
         },
         {
@@ -134,7 +134,7 @@
             "file": "src/renderer/components/ConfigEditor.tsx",
             "testid": "config-editor-folder"
           },
-          "text": "C:\\dev\\notes",
+          "text": "C:\\dev\\platform\\api-gateway",
           "aim": "type"
         }
       ]
@@ -151,7 +151,7 @@
       "shows": [
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "site-notes"
+          "session": "gateway-docs"
         },
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
@@ -204,10 +204,10 @@
           "target": {
             "terminal": "Ask Codex to do anything"
           },
-          "text": "Summarise the notes in this folder",
+          "text": "Where do the gateway docs describe promo codes?",
           "aim": "type",
           "expect": {
-            "terminal": "Summarise the notes"
+            "terminal": "gateway docs describe"
           }
         },
         {
@@ -349,16 +349,36 @@
         {
           "file": "src/renderer/components/accounts/AccountCard.tsx",
           "testid": "accounts-row",
+          "text": "sam.rivera"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "jordan"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "alex@"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
           "text": "website"
         },
         {
           "file": "src/renderer/components/accounts/AccountCard.tsx",
           "testid": "accounts-row",
           "text": "reviews"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
         }
       ],
       "min": 0.6,
-      "pad": 24
+      "max": 1,
+      "pad": 16
     },
     "dlg": {
       "parts": [
@@ -378,7 +398,7 @@
         },
         {
           "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "site-notes"
+          "session": "gateway-docs"
         }
       ],
       "min": 0.6,
@@ -397,6 +417,10 @@
         {
           "file": "src/renderer/components/strip/ModelEffortControls.tsx",
           "testid": "strip-model"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-effort"
         }
       ],
       "min": 0.6
@@ -414,6 +438,10 @@
         {
           "file": "src/renderer/components/strip/ModelEffortControls.tsx",
           "testid": "strip-model"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-effort"
         }
       ],
       "min": 0.6
