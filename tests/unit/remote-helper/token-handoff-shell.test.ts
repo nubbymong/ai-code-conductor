@@ -1,7 +1,9 @@
+// HOST QUARANTINE: starts real shells (/bin/sh, and bash, dash, zsh, ash or a ksh where present) as login shells in a temporary home. [CI] [VM] only -- never run on the owner's machine.
+vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 // 2.1.3-beta.44: a setup token reaches the program and not what the login shell's start-up files start. The launch text is run
 // here by the machine's real shells, each with start-up files of the test's own that write whether they find a token. A made-up
 // token, never printed: the programs print words only. It runs where those shells are: not on Windows.
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
