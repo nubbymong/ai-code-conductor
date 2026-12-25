@@ -186,6 +186,14 @@ jobs:
           key: ${{ needs.build.outputs.key }}
           fail-on-cache-miss: true
 
+      # The sample's reset times are shown in local time, and the strip has room
+      # for an hour of one digit: the zone is set so it is early afternoon here.
+      - name: Set the clock's zone for the recording
+        shell: pwsh
+        run: |
+          tzutil /s "$(node scripts/guide-walks/lib/clock.cjs)"
+          Get-Date -Format 'HH:mm K'
+
       - name: Record
         shell: bash
         env:

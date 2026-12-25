@@ -25,7 +25,9 @@ A recording is started by pushing to a branch named `guide-walks/<walk>` or
 **Six walks** are recorded: `session-marks`, `first-config`, `canvas`,
 `command-buttons`, `status-line`, `transcripts`. The status line walk leaves
 changed lines and duration off the strip, and hides the sidebar until its Codex
-and plain terminal steps, so each limit shows when it resets.
+and plain terminal steps, so each limit shows when it resets. The recording
+job sets the runner's time zone so it is early afternoon there: at ten, eleven
+or twelve o'clock the reset times are too long for the strip.
 
 **ADR-009 note.** Touches a workflow that only reads, holds no secret and
 publishes nothing but run artifacts; a recorder that refuses to run anywhere
