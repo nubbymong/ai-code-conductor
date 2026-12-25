@@ -366,6 +366,12 @@ describe('installer branding: assets', () => {
     }
   })
 
+  it('no art of a folder page is drawn, committed or embedded', () => {
+    expect((artManifest() as { file: string }[]).map((a) => a.file).filter((f) => /emblem/.test(f))).toEqual([])
+    expect(readdirSync(join(ROOT, 'build', 'installer-art')).sort()).toEqual(Array.from({ length: ANIM_STEPS - 1 }, (_, i) => `sidebar-${i + 1}.bmp`))
+    expect(readNsh()).not.toMatch(/emblem/i)
+  })
+
   it('the header bitmap and the folder-page emblem are drawn on the light grounds they sit on', () => {
     // Every page keeps the stock light dialog. The header band is white, and
     // the emblem's SS_CENTERIMAGE strip takes the bitmap's top-left pixel, so
@@ -425,16 +431,19 @@ describe('installer branding: assets', () => {
 })
 
 describe('installer branding: page order and interface settings', () => {
-  it('the new Welcome page is the FIRST page, ahead of the two folder pages', () => {
-    const pages = pageLines(analyse(readNsh()))
-    expect(pages[0]?.code).toBe('!insertmacro MUI_PAGE_WELCOME')
-    expect(pages[0]?.passes).toEqual(['inst'])
-    const data = pages.findIndex((l) => /^Page custom DataDirPage\b/.test(l.code))
-    const res = pages.findIndex((l) => /^Page custom ResourcesDirPage\b/.test(l.code))
-    expect(data).toBe(1)
-    expect(res).toBe(2)
-    // customWelcomePage would land AFTER the folder pages (assistedInstaller.nsh).
+  it('this script declares one page of its own, the Welcome page, and keeps no function of a page it does not declare', () => {
+    const lines = analyse(readNsh())
+    const pages = pageLines(lines)
+    expect(pages.map((l) => l.code)).toEqual(['!insertmacro MUI_PAGE_WELCOME'])
+    expect(pages[0].passes).toEqual(['inst'])
+    // A function named for a page of its own, or for a folder page's controls, with no page to run it.
+    const left = functionDefs(lines).map((d) => d.name).filter((n) => !n.startsWith('un.') && /Page(Leave)?$|Browse|FolderArt/.test(n))
+    expect(left).toEqual([])
+    expect(varDefs(lines).map((v) => v.name).filter((n) => n === 'DataDir' || n === 'ResourcesDir')).toEqual([])
+    // customWelcomePage would land after electron-builder's own pages (assistedInstaller.nsh).
     expect(readNsh()).not.toMatch(/^!macro customWelcomePage\b/m)
+    // Setup writes no data or resources folder of its own; the app's first run does.
+    expect(lines.filter((l) => l.macro === null && /^WriteRegStr\b.*"(DataDirectory|ResourcesDirectory)"/.test(l.code))).toEqual([])
   })
 
   it('the GUIINIT and Welcome hook defines all precede MUI_PAGE_WELCOME', () => {
@@ -503,39 +512,22 @@ describe('installer branding: page order and interface settings', () => {
     expect(found).toEqual([])
   })
 
-  it('in the elevated inner instance, the first page shown has no live Back button', () => {
-    // NSIS gives every page after the first a live Back button when it
-    // compiles. The inner instance aborts the Welcome page (CccWelcomePre), so
-    // the first page it shows is the second, and Back from there re-enters the
-    // aborted Welcome page, skips on backwards off the front of the wizard and
-    // ends Setup with nothing installed. That exit bypasses .onUserAbort, so a
-    // suspended uninstall record is never restored. So the page after Welcome
-    // hides and disables Back in the inner instance, before nsDialogs::Show.
-    // The inner-instance answer is $cccIsInnerInstance, recorded by preInit
-    // (see 'installer branding: plugin calls' below).
+  it('the elevated inner instance and an update the app started open past the Welcome page, and Back from the next page leads to it', () => {
+    // The page after Welcome is electron-builder's own program folder page, whose hooks the page before it takes, so this script cannot
+    // change it. Back from there runs Welcome's pre function again. Skipped a second time, the wizard would go off its front edge and end
+    // Setup with nothing installed, past .onUserAbort, so a suspended uninstall record would not be put back. So it is skipped once only.
     const lines = analyse(readNsh())
-    // An update the app started (--ccc-update) skips it too: the page
-    // that says what Setup will do is for a person who ran it.
-    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code)).toEqual(['${If} $cccIsInnerInstance == 1', '${OrIf} $cccIsUpdated == 1', 'Abort', '${EndIf}'])
-    const pages = pageLines(lines)
-    expect(pages[0]?.code).toBe('!insertmacro MUI_PAGE_WELCOME')
-    const creator = pages[1]?.code.match(/^Page custom (\w+)\b/)?.[1]
-    expect(creator, 'the page after Welcome is a custom page').toBe('DataDirPage')
-    const body = functionBody(lines, creator!)
-    const codes = body.map((l) => l.code)
-    const at = codes.indexOf('${If} $cccIsInnerInstance == 1')
-    expect(at, `${creator} has no inner-instance branch`).toBeGreaterThanOrEqual(0)
-    const block = body.slice(at, at + 5)
-    const reg = block[1]?.code.match(/^GetDlgItem (\$\w+) \$HWNDPARENT 3$/)?.[1]
-    expect(reg, 'GetDlgItem <reg> $HWNDPARENT 3 (the Back button) opens the branch').toBeDefined()
-    expect(block[0].code).toBe('${If} $cccIsInnerInstance == 1')
-    expect(block.slice(2, 4).map((l) => l.code).sort()).toEqual([`EnableWindow ${reg} 0`, `ShowWindow ${reg} \${SW_HIDE}`])
-    expect(block[4].code).toBe('${EndIf}')
-    // Installer pass only ($cccIsInnerInstance is declared in that pass only),
-    // and in force before the page runs.
-    for (const l of block) expect(l.passes, `line ${l.n}`).toEqual(['inst'])
-    expect(at).toBeLessThan(codes.indexOf('nsDialogs::Show'))
-    expect(codes.indexOf('nsDialogs::Create 1018')).toBeLessThan(at)
+    expect(functionBody(lines, 'CccWelcomePre').map((l) => l.code).filter((c) => c !== '')).toEqual([
+      '${If} $cccWelcomeSkipped != 1',
+      '${If} $cccIsInnerInstance == 1',
+      '${OrIf} $cccIsUpdated == 1',
+      'StrCpy $cccWelcomeSkipped 1',
+      'Abort',
+      '${EndIf}',
+      '${EndIf}',
+    ])
+    // Nothing takes a Back button away.
+    expect(fileScope(lines).filter((l) => /^GetDlgItem \$\w+ \$HWNDPARENT 3$/.test(l.code))).toEqual([])
   })
 
   it('both folder pages carry a title and subtitle in the header band', () => {
