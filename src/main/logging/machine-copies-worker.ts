@@ -12,15 +12,17 @@ import { CUT_END, DID_RE, KEEP_MODE, META_END, forgetLead, metaOf, type CopyMeta
 
 const names = (dir: string): string[] => { try { return readdirSync(dir) } catch { return [] } }
 
-/** Every copy there is, with what is beside it. */
-export function listCopies(root: string): Array<{ did: string; path: string; meta: CopyMeta }> {
-  const out: Array<{ did: string; path: string; meta: CopyMeta }> = []
+/** The note at `path`, as it is now; null for none. */
+export const noteAt = (path: string): CopyMeta | null => { try { return metaOf(readFileSync(path, 'utf8')) } catch { return null } }
+
+/** Every copy there is, with what is beside it (`beside`: that note's path). */
+export function listCopies(root: string): Array<{ did: string; path: string; beside: string; meta: CopyMeta }> {
+  const out: Array<{ did: string; path: string; beside: string; meta: CopyMeta }> = []
   for (const did of names(root).filter((n) => DID_RE.test(n))) {
     for (const name of names(join(root, did))) {
       if (!name.endsWith(META_END)) continue
-      let meta: CopyMeta | null = null
-      try { meta = metaOf(readFileSync(join(root, did, name), 'utf8')) } catch { /* gone */ }
-      if (meta) out.push({ did, path: join(root, did, meta.file), meta })
+      const meta = noteAt(join(root, did, name))
+      if (meta) out.push({ did, path: join(root, did, meta.file), beside: join(root, did, name), meta })
     }
   }
   return out

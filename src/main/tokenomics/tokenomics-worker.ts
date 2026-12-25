@@ -7,7 +7,7 @@ import { hasDiskRoom } from '../disk-room'
 import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
 import { accountAt, copiesRoot, type CopyMeta } from '../logging/machine-copies'
-import { listCopies, takeForgotten } from '../logging/machine-copies-worker'
+import { listCopies, noteAt, takeForgotten } from '../logging/machine-copies-worker'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
 import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
 import type { ToTkWorker, FromTkWorker, TkWorkerHostTransport } from './tk-worker-transport'
@@ -68,6 +68,9 @@ export const TK_ACTIVE_MAX = 200
 const MARK_BYTES = 256
 /** The longest run of bytes a cursor's mark is trusted to name. */
 const MARK_BYTES_MAX = 4096
+
+/** A copy of another machine's conversation, as its note says it is. */
+type CopyAsNoted = { machine: string; accounts: CopyMeta['accounts']; len: number }
 
 /** What one bounded pass over a file's byte range saw. */
 export interface StreamResult {
@@ -618,7 +621,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   }
 
   /** `copy` (2.1.3-beta.44): a machine's copy; its turns are the machine's, filed to no config of this computer. */
-  function ingestClaudeFile(file: string, copy?: { machine: string; accounts: CopyMeta['accounts'] }): number {
+  function ingestClaudeFile(file: string, copy?: CopyAsNoted): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch (err) {
       // A transcript that is gone is done with (its folder changed too, so it
@@ -629,6 +632,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       if (code !== 'ENOENT' && code !== 'ENOTDIR') { sweepFailed.add(file); logw('warn', `stat failed for ${file}: ${String(err)}`) }
       return 0
     }
+    // A copy is read no further than its note says: what lies past it has no account noted yet.
+    if (copy) st.size = Math.min(st.size, copy.len)
     const cursor = db!.getFileCursor(file)
     let offset = cursor ? cursor.lastOffset : 0
     if (cursor && st.size < cursor.lastOffset) offset = 0 // truncated/rotated -> re-read
@@ -752,9 +757,10 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * losing every turn in that range - and to price whatever it did produce as
    * 'unknown', which matches no pricing row and therefore costs nothing.
    */
-  function ingestCodexFile(file: string, accountKey: string, copy?: { machine: string; accounts: CopyMeta['accounts'] }): number {
+  function ingestCodexFile(file: string, accountKey: string, copy?: CopyAsNoted): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch { return 0 }
+    if (copy) st.size = Math.min(st.size, copy.len)
     const cursor = db!.getFileCursor(file)
     let offset = cursor ? cursor.lastOffset : 0
     let turnBase = cursor?.codexTurns ?? 0
@@ -1066,10 +1072,13 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         // The event loop is given back between copies, as between transcripts.
         if (i > 0) await new Promise<void>((r) => setImmediate(r))
         if (!db) break
+        // Its note as it is now: what was listed may have been cut or added to since.
+        const meta = noteAt(c.beside)
         // A note with no copy: what stays of a conversation of a machine that is left out.
-        if (!c.meta.len) continue
-        const copy = { machine: c.did, accounts: c.meta.accounts }
-        events += c.meta.format === 'codex-rollout' ? ingestCodexFile(c.path, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(c.path, copy)
+        if (!meta?.len) continue
+        const file = path.join(path.dirname(c.beside), meta.file)
+        const copy = { machine: c.did, accounts: meta.accounts, len: meta.len }
+        events += meta.format === 'codex-rollout' ? ingestCodexFile(file, accountAt(copy.accounts, Number.MAX_SAFE_INTEGER), copy) : ingestClaudeFile(file, copy)
       }
     } catch (err) { logw('warn', `the copies of other machines were not read: ${String(err)}`) }
     return events

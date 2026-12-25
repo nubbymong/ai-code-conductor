@@ -300,6 +300,44 @@ describe('the worker and the copies of machines', () => {
     expect(seen.slice(0, 2)).toEqual([false, true])
   })
 
+  /** The note beside the copy of machine `did`, as it is, and a way to write it anew. */
+  const noteBeside = (did: string) => {
+    const dir = path.join(copiesRoot(path.join(tmp, 'data')), did)
+    const file = path.join(dir, fs.readdirSync(dir).find((n) => n.endsWith('.copy.json'))!)
+    return { meta: JSON.parse(fs.readFileSync(file, 'utf8')), write: (meta: unknown) => fs.writeFileSync(file, JSON.stringify(meta)) }
+  }
+  const filedUnder = () => {
+    const raw = new Database(path.join(tmp, 'data', 'tokenomics.db'))
+    const rows = raw.prepare("SELECT accountKey FROM tk_events WHERE machine <> '' ORDER BY rowid").all() as Array<{ accountKey: string }>
+    raw.close()
+    return rows.map((r) => r.accountKey)
+  }
+
+  it('reads a copy no further than the length its note gives, so a line added before its note is written is filed as noted', async () => {
+    const root = copiesRoot(path.join(tmp, 'data'))
+    const file = await copy(DID_A, 'claude-jsonl', usage(2), [[0, 'claude:acct-a']])
+    // Added, and the note beside not written yet.
+    fs.appendFileSync(file, usage(3))
+    const cbs = new Map<string, (event: string, filename: string | null) => void>()
+    const total = await start(cbs)
+    await costs(total, 10)
+    expect(filedUnder()).toEqual(['claude:acct-a'])
+    const note = noteBeside(DID_A)
+    note.write({ ...note.meta, len: Buffer.byteLength(usage(2) + usage(3)), accounts: [[0, 'claude:acct-a'], [Buffer.byteLength(usage(2)), 'claude:acct-b']] })
+    cbs.get(root)!('change', path.relative(root, file))
+    await costs(total, 15)
+    expect(filedUnder()).toEqual(['claude:acct-a', 'claude:acct-b'])
+  })
+
+  it('reads a copy by its note as it is when that copy is read', async () => {
+    const first = await copy(DID_A, 'claude-jsonl', usage(2))
+    await copy(DID_B, 'claude-jsonl', usage(3), [[0, 'claude:acct-old']])
+    const note = noteBeside(DID_B)
+    await start(new Map(), (file) => { if (file === first) note.write({ ...note.meta, accounts: [[0, 'claude:acct-new']] }) })
+    await until('both turns', () => filedUnder().length === 2)
+    expect(filedUnder()).toEqual(['', 'claude:acct-new'])
+  })
+
   it('files each line of a copy under the account noted from its byte, for both formats', async () => {
     const claude = usage(2) + usage(3)
     const count = (n: number) => JSON.stringify({ type: 'event_msg', timestamp: `2026-06-01T10:00:${n}Z`, payload: { type: 'token_count', info: { total_token_usage: { input_tokens: n * 1000, cached_input_tokens: 0, output_tokens: 0 }, last_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 0 } } } }) + '\n'
@@ -336,6 +374,8 @@ describe('the worker and the copies of machines', () => {
     const total = await start(cbs)
     await costs(total, 15)
     fs.appendFileSync(file, usage(4))
+    const note = noteBeside(DID_A)
+    note.write({ ...note.meta, len: note.meta.len + Buffer.byteLength(usage(4)) })
     cbs.get(root)!('change', path.relative(root, file))
     await costs(total, 20)
     await forgetMachineCopies(root, DID_A, true)
