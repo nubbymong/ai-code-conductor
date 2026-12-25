@@ -6,9 +6,9 @@ Three things built for the beta.44 line, on top of the left panel change.
 
 - A session card's right-click menu has Restart, with the same warning as the
   status line's, opened beside the card. The tab on show stays where it is.
-  Where nothing runs in the tab the item reads Nothing is running; the status
-  line's Restart of that tab still starts it. What a press of Restart puts
-  together is one hook now (`hooks/useRestartInput.ts`) for both.
+  Where nothing runs in the tab, Restart is greyed out and says Nothing is
+  running; the status line's Restart of that tab still starts it. What a press
+  of Restart puts together is one hook now (`hooks/useRestartInput.ts`) for both.
 - A config can carry `alwaysNewConversation` (config editor, Session
   behaviour, New conversation each time). Every start of its tabs then begins a
   new conversation: a start, a Restart, a tab brought back when the app opens,
@@ -24,7 +24,9 @@ Three things built for the beta.44 line, on top of the left panel change.
   the question it asked before. A wait is held in memory only; the card's menu
   says Switch waiting, with Cancel; closing the tab ends it. The work has
   ended when two reads in a row, three seconds apart, show none. A tab with no
-  link, or whose connection ended, goes on waiting. The switch a not-signed-in
+  link, or whose connection ended, goes on waiting, and so does one with a
+  question open. A tab has one switch question or wait at a time: a new pick
+  takes its place. The switch a not-signed-in
   notice leads to asks too. The question is in the switch's own store and
   dialog file, so the one list for Switch account can take it over as it is.
 
@@ -52,6 +54,9 @@ wait that never ends, or that switches after Cancel; two questions at once.
 - The one list for Switch account (a later change of this lane).
 - A tab whose connection to its machine has ended is switched as before, with
   no question: the app cannot read what runs there.
+- A switch asked for while the assistant's own question is open in the tab, with
+  nothing else running, has no Work is still running question: the screen shows
+  no turn at work then. The close dialog reads such a tab the same way.
 - The new dialog, menu line and config switch are drawn by parts the feature
   map does not read or map yet; no figure of the map moved.
 
