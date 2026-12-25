@@ -180,6 +180,23 @@ describe('the one list', () => {
     expect(account()).toBe(pid('l4b'))
   })
 
+  it('figures that arrive late move the rows: a press on what has just moved under the pointer takes nothing', async () => {
+    let answer: (v: unknown) => void = () => {}
+    ;(window as any).electronAPI.accountUsage.lastKnown = vi.fn(() => new Promise((r) => { answer = r }))
+    await open()
+    const before = names()
+    await act(async () => { answer(Object.values(SEED.profiles.usage)) })
+    await settle()
+    expect(names()).not.toEqual(before)
+    // What now stands where another row stood.
+    const moved = rows().find((r, i) => r.getAttribute('data-action') === 'switch' && names()[i] !== before[i])!
+    await press(moved)
+    expect(account()).toBe(W)
+    later()
+    await press(moved)
+    expect(account()).toBe(moved.getAttribute('data-row'))
+  })
+
   it('a press on the tab\'s own account, and on one that cannot be chosen, does nothing; its reason shows beside it', async () => {
     await open()
     await press(row('Work'))
@@ -297,6 +314,22 @@ describe('the one panel', () => {
     await flush(20_000)
     expect(byTest('switch-ask-work')).toBeNull()
     expect(buttons()).toEqual(['Cancel', 'New conversation', 'Carry conversation'])
+    expect(account()).toBe(W)
+    later()
+    await press(byTest('switch-ask-carry')!)
+    expect(account()).toBe(pid('l4b'))
+  })
+
+  it('the part about the work goes under the pointer: a press right after it takes nothing', async () => {
+    onConversation()
+    work(true)
+    await open()
+    await press(row('Lab'))
+    later()
+    work(false)
+    for (let i = 0; i < 100 && byTest('switch-ask-work'); i++) await flush(100)
+    expect(buttons()).toEqual(['Cancel', 'New conversation', 'Carry conversation'])
+    await press(byTest('switch-ask-carry')!)
     expect(account()).toBe(W)
     later()
     await press(byTest('switch-ask-carry')!)

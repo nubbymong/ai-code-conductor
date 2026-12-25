@@ -44,7 +44,7 @@ import {
   QUESTION_OPEN, resetsInSpoken, SHOW_ACCOUNTS_ABOVE, SHOW_ACCOUNTS_BELOW, SIGN_IN, SIGNING_IN, SWITCH_ACCOUNT, SWITCH_NOW,
   SWITCH_TO, SWITCH_WAITING, THIS_SESSION_SPOKEN, usedWeekSpoken, WAIT_FOR_IT, WORK_RUNNING,
 } from '../accounts/words'
-import { switchGroups, type SwitchRow } from './model'
+import { switchGroups, type SwitchGroup, type SwitchRow } from './model'
 import { useSwitchList, type SwitchList } from './useSwitchList'
 import { GROUP_WORDS, ResetHours, RowDot, RowTick, SharePill, useRowColour } from './SwitchRows'
 import { openSwitchMenu, shownList, useSwitchMenuStore, type SwitchOpening } from './switchMenuStore'
@@ -218,9 +218,14 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     return r.current && r.action !== 'sign-in' && r.action !== 'signing-in' ? 'current' : r.action
   }
 
-  // Presses are ignored for a moment after what is under the pointer changes.
+  // Presses are ignored for a moment after what is under the pointer changes:
+  // the rows in the order and states they are drawn in, or the panel's account
+  // and parts.
   const quiet = useRef(0)
-  const shape = asking ? `ask|${busy}|${talk}` : `list|${rows.map((r) => `${r.id}:${stateOf(r)}`).join(',')}`
+  const groups = switchGroups(rows, false)
+  const shape = asking
+    ? `ask|${work ? work.toId : request!.toId}|${busy}|${talk}|${work?.questionOnly === true}|${(work?.background ?? 0) > 0}`
+    : `list|${problem?.text ?? ''}|${groups.map((g) => `${g.id}=${g.rows.map((r) => `${r.id}:${stateOf(r)}`)}`)}`
   useLayoutEffect(() => { quiet.current = Date.now() + HUSH_MS }, [shape])
   const hushed = () => Date.now() < quiet.current
 
@@ -528,7 +533,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
         ) : (
           <div className="sw-body ledges">
             <div ref={box} className="sw-scroll" role="group" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={() => setTip(null)}>
-              <Rows rows={rows} stateOf={stateOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
+              <Rows groups={groups} stateOf={stateOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
             </div>
             <ListEdges listRef={box} card=".sw-row" names={{ above: SHOW_ACCOUNTS_ABOVE, below: SHOW_ACCOUNTS_BELOW }} />
           </div>
@@ -541,8 +546,8 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
 }
 
 /** The two groups and their rows, the column heads over the first. */
-function Rows({ rows, stateOf, colourOf, onPick, onTip }: {
-  rows: SwitchRow[]
+function Rows({ groups, stateOf, colourOf, onPick, onTip }: {
+  groups: SwitchGroup[]
   stateOf: (row: SwitchRow) => Shown
   colourOf: (row: SwitchRow) => string
   onPick: (row: SwitchRow) => void
@@ -550,10 +555,10 @@ function Rows({ rows, stateOf, colourOf, onPick, onTip }: {
 }) {
   // Two accounts of one name are told apart by their address.
   const seen = new Map<string, number>()
-  for (const r of rows) seen.set(r.name, (seen.get(r.name) ?? 0) + 1)
+  for (const g of groups) for (const r of g.rows) seen.set(r.name, (seen.get(r.name) ?? 0) + 1)
   return (
     <>
-      {switchGroups(rows, false).map((g, gi) => (
+      {groups.map((g, gi) => (
         <React.Fragment key={g.id}>
           {gi > 0 && <div className="sw-sep" role="separator" />}
           <div role="group" aria-labelledby={`switch-group-${g.id}`} data-testid={`switch-account-group-${g.id}`}>
