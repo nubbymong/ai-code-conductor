@@ -139,7 +139,7 @@ async function attach() {
 }
 
 // ── targets ──────────────────────────────────────────────────────────────────
-const KEYS = ['testid', 'uxid', 'tour', 'label', 'button', 'section']
+const KEYS = ['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch']
 /** What a part is called in a failure line and in steps.json. */
 function nameOfRef(t) {
   if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}`
@@ -163,6 +163,8 @@ function locate(page, t) {
   else if (t.tour) css = `[data-tour="${t.tour}"]`
   else if (t.label) css = `[aria-label="${t.label}"]`
   else if (t.section) css = `[data-section-id="${t.section}"]`
+  // The drawing tool is a library's: its canvas, and a tool by the label round its own test id.
+  else if (t.sketch) css = t.sketch === 'canvas' ? '.excalidraw canvas.interactive' : `.excalidraw label:has(> [data-testid="toolbar-${t.sketch}"])`
   if (t.dataValue) css += `[data-value="${t.dataValue}"]`
   let found
   if (t.session) {

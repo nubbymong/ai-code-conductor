@@ -62,6 +62,9 @@ export interface PartRef {
   /** A whole section of a panel, by the id it carries (data-section-id), its
    *  heading through its last row. */
   section?: string
+  /** A part of the drawing tool (a library's, with no id of ours): its canvas,
+   *  or a tool of its bar. */
+  sketch?: 'canvas' | 'rectangle'
   /** A sample session's label: its card, or (with testid) a part of its card. */
   session?: string
   /** A line of a terminal that holds this text. */

@@ -67,13 +67,14 @@ function faults(t: PartRef): string[] {
     if (!MAP.has(t.map)) out.push(`${t.map} is not on the feature map`)
     return out
   }
-  const found = (['testid', 'uxid', 'tour', 'label', 'button', 'section'] as const).filter((k) => t[k] !== undefined)
+  const found = (['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch'] as const).filter((k) => t[k] !== undefined)
   if (!found.length && t.session === undefined) return [`nothing finds it: ${JSON.stringify(t)}`]
   if (!t.file) return found.length ? [`${JSON.stringify(t)} names no file`] : out
   if (!existsSync(join(REPO, t.file))) return [`no file ${t.file}`]
   const source = readFileSync(join(REPO, t.file), 'utf8')
   // A section's id is a short word any file holds: it is drawn where the file gives it to its frame.
-  const draws = (k: string) => (k === 'section' ? source.includes('SectionFrame') && source.includes(`id="${t.section}"`) : drawn(source, String(t[k])))
+  // The drawing tool's parts are its library's: drawn where the file holds the tool.
+  const draws = (k: string) => (k === 'section' ? source.includes('SectionFrame') && source.includes(`id="${t.section}"`) : k === 'sketch' ? source.includes('<Excalidraw') : drawn(source, String(t[k])))
   for (const k of found) if (!draws(k)) out.push(`${t.file} draws no ${k} ${t[k]}`)
   if (!found.length && !source.includes('data-session-id')) out.push(`${t.file} draws no session card`)
   return out
