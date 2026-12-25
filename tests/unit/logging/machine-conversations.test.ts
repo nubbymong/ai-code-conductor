@@ -84,6 +84,7 @@ let ended: string[]
 let bound: Array<{ appId: string; path: string; format: string }>
 let queries: string[]
 let changed: string[]
+let service: boolean
 let windows: Map<string, Array<[number, number | null]>>
 let clock: number
 
@@ -95,7 +96,7 @@ function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversatio
     settings: () => settings,
     configOff: () => configOff,
     usageOn: () => usageOn,
-    transcripts: () => ({
+    transcripts: () => (!service ? null : {
       runStart: (meta) => { runs.push(meta as unknown as Record<string, unknown>) },
       runEnd: (sessionId) => { ended.push(sessionId) },
       bindTranscript: (appId, p, _c, _v, format) => { bound.push({ appId, path: p, format: String(format) }) },
@@ -161,6 +162,7 @@ beforeEach(() => {
   bound = []
   queries = []
   changed = []
+  service = true
   windows = new Map()
   clock = Date.parse('2026-03-01T11:00:00.000Z')
 })
@@ -387,26 +389,114 @@ describe('words and numbers', () => {
     expect(t.machine.asked).toEqual(['list'])
   })
 
-  it('stops keeping words as soon as indexing is switched off, and keeps none said meanwhile', async () => {
+  it('stops keeping words as soon as indexing is switched off, and a running tab keeps none after it is on again', async () => {
     const mc = createMachineConversations(deps())
     const t = watch(mc, 'tab1')
-    t.machine.put(1, said('before', '2026-03-01T10:00:00.000Z'))
+    t.machine.put(1, said('before'))
     await t.turn()
-    clock = Date.parse('2026-03-01T12:00:00.000Z')
     settings = { loggingEnabled: false }
     void mc.settingsSaved()
     expect(ended).toEqual(['tab1'])
-    t.machine.more(1, said(SENTENCE, '2026-03-01T12:30:00.000Z') + answered(1, '2026-03-01T12:30:01.000Z'))
-    clock = Date.parse('2026-03-01T13:00:00.000Z')
+    t.machine.more(1, said(SENTENCE) + answered(1))
     settings = {}
-    void mc.settingsSaved()
-    t.machine.more(1, said('after', '2026-03-01T13:30:00.000Z'))
+    await mc.settingsSaved()
+    t.machine.more(1, said('after the switch'))
     await t.turn()
     expect(holding('heron')).toEqual([])
+    expect(holding('after the switch')).toEqual([])
     expect(copyText()).toContain('before')
-    expect(copyText()).toContain('after')
     expect(copyText()).toContain('"m1"')
+    expect(runs).toHaveLength(1)
+    // Started again: what is said from then on is kept.
+    const again = watch(mc, 'tab1')
+    await again.turn()
+    again.machine.more(1, said('after a new start'))
+    await again.turn()
+    expect(holding('heron')).toEqual([])
+    expect(holding('after the switch')).toEqual([])
+    expect(copyText()).toContain('after a new start')
     expect(runs).toHaveLength(2)
+  })
+})
+
+describe('what was said while indexing was off is never words later', () => {
+  const offWords = 'the walrus keeps the ledger'
+  /** A tab with indexing on for its config only, and the same conversation resumed by another tab. */
+  const resume = (mc: ReturnType<typeof createMachineConversations>, appId: string, did = DID_A) => watch(mc, appId, did, { configId: `cfg-${appId}` })
+
+  it('when the tab is closed and the conversation is resumed under another config, whatever the times in it say', async () => {
+    const off = new Set(['cfg-tab1'])
+    usageOn = false
+    const mc = createMachineConversations(deps({ configOff: (id) => off.has(String(id)) }))
+    const one = resume(mc, 'tab1')
+    one.machine.put(1, said(offWords, '1999-01-01T00:00:00.000Z') + answered(1), 'conversation', 1, sid(7))
+    await one.turn()
+    one.signals.ended!('tab1')
+    usageOn = true
+    const two = resume(mc, 'tab2')
+    two.machine.more(1, said('said again while on', '1999-01-01T00:00:00.000Z'))
+    await two.turn()
+    two.machine.more(1, said('and more'))
+    await two.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('and more')
+    expect(copyText()).toContain('"m1"')
+  })
+
+  it('with indexing and Tokenomics both off: only the lengths are noted, and nothing of it is taken later', async () => {
+    settings = { loggingEnabled: false }
+    usageOn = false
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords) + answered(1))
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+    expect(holding(offWords)).toEqual([])
+    settings = {}
+    usageOn = true
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    again.machine.more(1, said('before the first look'))
+    await again.turn()
+    again.machine.more(1, said('after it'))
+    await again.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(holding('before the first look')).toEqual([])
+    expect(copyText()).toContain('after it')
+    expect(copyText()).toContain('"m1"')
+  })
+
+  it('a switch off and on between two looks counts as off', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('before'))
+    await t.turn()
+    settings = { loggingEnabled: false }
+    await mc.settingsSaved()
+    t.machine.more(1, said(offWords))
+    settings = {}
+    await mc.settingsSaved()
+    await mc.settle()
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    await again.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('before')
+  })
+
+  it('in an app started with indexing off, the switch turned on counts from the next start of the app', async () => {
+    service = false
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords) + answered(1))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    service = true
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    again.machine.more(1, said('then'))
+    await again.turn()
+    again.machine.more(1, said('after it'))
+    await again.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after it')
   })
 })
 
