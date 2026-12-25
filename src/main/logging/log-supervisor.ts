@@ -137,6 +137,7 @@ export class LogSupervisor {
 
   // new-messages fan-out subscribers.
   private newMessagesSubs = new Set<(e: NewMessagesEvent) => void>()
+  private cutSubs = new Set<(dids: string[]) => void>()
 
   // LG1: whether a Logs view is on screen. State, not a lifecycle message: it is
   // kept here, posted to the worker when it is listening, and posted again at
@@ -369,6 +370,12 @@ export class LogSupervisor {
         }
         return
       }
+      case 'cut-copies': {
+        for (const cb of this.cutSubs) {
+          try { cb(m.dids) } catch { /* never let a subscriber kill routing */ }
+        }
+        return
+      }
       case 'new-messages': {
         for (const cb of this.newMessagesSubs) {
           try { cb(m) } catch { /* never let a subscriber kill routing */ }
@@ -495,6 +502,9 @@ export class LogSupervisor {
     this.retentionSent = days
     try { this.worker?.transport.post({ type: 'retention', days, ...(chosen ? { chosen } : {}) }) } catch { /* worker gone */ }
   }
+
+  /** 2.1.3-beta.44: the copies of machines the worker noted to be cut (machine-conversations.ts has them cut). */
+  onCutCopies(cb: (dids: string[]) => void): void { this.cutSubs.add(cb) }
 
   /** Subscribe to the worker's new-messages fan-out. Returns an unsubscribe. */
   onNewMessages(cb: (e: { sessionId: string; configId: string | null; count: number }) => void): () => void {

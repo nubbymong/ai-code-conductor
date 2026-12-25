@@ -50,7 +50,7 @@ const OPTION_PLACES: Record<keyof Opts, string> = {
 }
 
 export const claudeConfigForm: ConfigForm<TerminalConfig> = {
-  rows: { 'session-auto-memory': 'both', 'session-logs': 'local' },
+  rows: { 'session-auto-memory': 'both', 'session-logs': 'both' },
   optionPlaces: {
     ...OPTION_PLACES,
     ...Object.fromEntries(CLAUDE_OPTIONS_RETIRED.map((k) => [k, 'carried: retired; round-trips'])),

@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Restart is in a session's right-click menu.
 - A config can start a new conversation each time. Thanks to ssbn for the contribution.
 - A card shows what its session is running.
+- Conversations on your other machines are in Transcripts and Tokenomics.
+- A machine can be left out of Transcripts and Tokenomics, on the Machines page.
 
 ### Changed
 - The session list has no scrollbar. When there is more above or below, a chevron shows at that edge.
@@ -39,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Mac on macOS 26 or later now says beforehand what macOS may ask before a paste, and where the setting is.
 - Removing a machine takes the app's skills off it.
 - A Codex session you are not looking at shows its own model and level on its card.
+- A conversation that is not copied says why in its Transcripts pane.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.
@@ -53,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A quoted notice in your own message is not taken for a real one, in screen reader mode too.
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
 - A message that sends you to Adopt now says where it is: the account's Machines row on the Accounts page.
+- Costs that stood under a wrong model name are put right.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

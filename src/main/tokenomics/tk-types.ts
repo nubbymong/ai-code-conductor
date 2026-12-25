@@ -21,6 +21,18 @@ export function tkAccountKey(provider: TkProvider, accountId: string | null | un
   const key = [provider, accountId ?? ''].join(':')
   return tkAccountKeyOk(key) ? key : TK_ACCOUNT_NOT_RECORDED
 }
+// 2.1.3-beta.44: a session of another machine is stored under its own id and the machine's (the store's key is the session id
+// alone, and an older build opens the same file), so no turn of a machine can join, or take the account of, a session of this
+// computer or of another machine. These two are the only places that know the shape.
+export function tkStoredSessionId(sessionId: string, machine: string): string {
+  return machine ? `${sessionId}\u001f${machine}` : sessionId
+}
+/** A stored id as it is shown: the session's own, and the stored one beside it where the two differ (to ask for it again). */
+export function tkShownSession(stored: string): { sessionId: string; key?: string } {
+  const at = stored.lastIndexOf('\u001f')
+  return at < 0 ? { sessionId: stored } : { sessionId: stored.slice(0, at), key: stored }
+}
+
 /** A transcript folder and whose sessions it holds. */
 export interface TkSessionsRoot { dir: string; accountKey: TkAccountKey }
 
@@ -84,6 +96,8 @@ export interface TkEvent {
   /** Whose usage (MP9); absent = not recorded. Stamped at ingest from the
    *  folder the transcript came from. */
   accountKey?: TkAccountKey
+  /** 2.1.3-beta.44: the machine whose copy the line was in; absent = this computer. */
+  machine?: string
 }
 
 /** Per-1M-token USD pricing (cacheWrite is 0 for codex). */
@@ -121,6 +135,8 @@ export interface TkDailyPoint {
 }
 
 export interface TkSummary {
+  /** 2.1.3-beta.44: the figures hold usage of another machine. */
+  machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
   kpisByProvider: Record<TkProvider, TkKpis>
@@ -138,6 +154,8 @@ export interface TkSummary {
 
 export interface TkSessionRow {
   sessionId: string
+  /** 2.1.3-beta.44: what the session is asked for by, where that is not its id (one of another machine). */
+  key?: string
   provider: TkProvider
   configId: string | null
   configLabel: string

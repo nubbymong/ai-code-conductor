@@ -55,6 +55,8 @@ const SYNC_CALLS: readonly string[] = [
 const WORKER_FILES: readonly string[] = [
   'src/main/logging/transcripts-worker.ts',
   'src/main/tokenomics/tokenomics-worker.ts',
+  // What those two alone do with the copies of other machines' conversations.
+  'src/main/logging/machine-copies-worker.ts',
   // The hooks gateway's utility process entry (forked by services/fork-hooks-child.ts).
   'src/main/services/hooks-host.ts',
 ]

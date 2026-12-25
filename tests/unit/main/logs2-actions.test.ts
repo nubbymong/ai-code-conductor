@@ -250,8 +250,9 @@ describe('Resume: what a new tab needs', () => {
   })
 
   it('a conversation that lives on another machine says so (the page turns Resume off); one with no file at all has no id', async () => {
-    fake.places.set(1, place({ machineId: 'machine-1' }))
-    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).toMatchObject({ machineId: 'machine-1' })
+    // Its key is the id Tokenomics stored it by, which is not a UUID: Open in Tokenomics asks by it.
+    fake.places.set(1, place({ machineId: 'machine-1', files: [{ key: `${UUID_A}\u001fmachine-1`, path: join(dir, 'a.jsonl') }] }))
+    expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 1 })).toMatchObject({ machineId: 'machine-1', uuid: `${UUID_A}\u001fmachine-1`, fileThere: false })
     fake.places.set(2, place({ conversationId: 2, files: [] }))
     expect(await invoke(IPC.LOGS2_RESUME_TARGET, { conversationId: 2 })).toMatchObject({ uuid: null, fileThere: false })
   })

@@ -1742,6 +1742,14 @@ export class RemoteMachines {
 
   get(did: string): RemoteMachineRecord | undefined { return this.list().find((m) => m.did === did) }
 
+  /** Every machine the records name, whether or not its own record reads; null where there are no records that read. */
+  recordedDids(): string[] | null {
+    try {
+      const raw = this.deps.store.read() as RecordsFile | null
+      return raw && this.load() ? raw.machines.map((m) => String((m as { did?: unknown } | null)?.did)).filter((did) => DID_RE.test(did)) : null
+    } catch { return null }
+  }
+
   /**
    * 2.1.3-beta.30 (plan step L6.6; lane L6's second fix round, review MAJOR
    * F5(a)): a Windows hold's own job reading that disagrees with machine

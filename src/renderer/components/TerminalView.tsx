@@ -511,11 +511,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     if (!ssh) return
     // How the session helper holds the session its
     // start started (any other flow state, the usual path's, says neither).
-    const noteHold = (msg: { state: string; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true }) => {
+    const noteHold = (msg: { state: string; nothing?: true; unreached?: true; clear?: true; anchored?: true; noReattach?: true; conversations?: boolean; copyFull?: true }) => {
       // A clear says only that a tab that waited attached: how the helper holds its session is not in it (2.1.3-beta.42).
       if (msg.clear === true) return
       const through = msg.state === SSH_THROUGH_HELPER && msg.nothing !== true
-      noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true } : {})
+      // The usual SSH way copies no conversation (2.1.3-beta.44); the helper with nothing started yet says nothing of it.
+      noteHelperHold(sessionId, through ? { anchored: msg.anchored === true, notKept: msg.noReattach === true, conversations: msg.conversations, copyFull: msg.copyFull === true } : msg.state === SSH_THROUGH_HELPER ? {} : { conversations: false })
     }
     let pushed = false
     let cancelled = false

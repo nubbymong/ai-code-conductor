@@ -410,7 +410,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'See what your sessions cost',
         title: 'See where your money goes',
-        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Sessions on another machine are not counted. A model with no price yet reads no price, not $0.',
+        body: 'Open **Tokenomics** from the sidebar to see what Claude Code and Codex on this computer cost in the last 7 days, the last 30 days and in all. Tabs on the machines you added are counted too. A model with no price yet reads no price, not $0.',
         actionLabel: 'Open Tokenomics',
         actionTarget: 'tokenomics',
       },
@@ -1065,6 +1065,24 @@ export const TIPS_LIBRARY: Tip[] = [
         title: 'Keep a session running on its machine',
         body: 'Turn on **Persistent** under More, Session behaviour, in a config on another machine, and the session keeps running if your connection drops. When you close it, choose Leave running or End session. A machine that cannot keep it says so on the Machines page.',
         focusHint: 'Edit config: More, Session behaviour, Persistent',
+      },
+    },
+  },
+
+  {
+    id: 'tip.machine-transcripts',
+    map: 'machines.transcripts',
+    category: 'sessions',
+    complexity: 'intermediate',
+    priority: 74,
+    requires: ['sessions.session-type'],
+    variants: {
+      primary: {
+        shortText: 'Transcripts of your machines',
+        title: 'Conversations from your machines',
+        body: 'Conversations on your other machines are in Transcripts and Tokenomics. To leave a machine out, turn off **Transcripts and usage** on the Machines page.',
+        actionLabel: 'Open Machines',
+        actionTarget: 'machines',
       },
     },
   },

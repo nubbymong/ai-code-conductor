@@ -71,6 +71,7 @@ vi.mock('../../../src/main/providers/core', async (orig) => {
 })
 
 import { registerLogs2Handlers, registerLogsWipeHandlers } from '../../../src/main/ipc/logs2-handlers'
+import { setAppMachineConversations } from '../../../src/main/logging/machine-conversations'
 
 // P3.12 round 1: the app's own window and its main frame, as the handlers
 // check; `invoke` sends from there.
@@ -445,6 +446,16 @@ describe('logs2 IPC handlers', () => {
       expect(await invoke(IPC.LOGS2_CLEAR_ALL)).toEqual({ deletedRuns: 0, deletedMessages: 0 })
       expect(closedIndex.deleteClosedIndex).toHaveBeenCalledExactlyOnceWith(INDEX)
       expect(querySpy).not.toHaveBeenCalled()
+    })
+
+    it('clearAll takes the index through the copies of other machines, which note every copy first and cut it after', async () => {
+      const done: string[] = []
+      closedIndex.deleteClosedIndex.mockImplementation(async () => { done.push('index'); return { removed: [] } })
+      setAppMachineConversations({ deleteAll: async (drop: () => Promise<void>) => { done.push('noted'); await drop(); done.push('cut') } } as never)
+      try {
+        expect(await invoke(IPC.LOGS2_CLEAR_ALL)).toEqual({ deletedRuns: 0, deletedMessages: 0 })
+      } finally { setAppMachineConversations(null as never) }
+      expect(done).toEqual(['noted', 'index', 'cut'])
     })
 
     it('clearAll that cannot delete rejects with no path in the answer (a file in use, a link refused)', async () => {

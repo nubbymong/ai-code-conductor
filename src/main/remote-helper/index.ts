@@ -98,6 +98,9 @@ import { HelperUpdateWait, forgetHelperUpdateTab, retryNextStart, shellReadThisR
 import type { HolderKind } from './scripts'
 import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-files'
 import type { RemoteSignalDeps } from './signals'
+import type { MachineConversations } from '../logging/machine-conversations'
+import type { ConversationFiles } from '../session-helper/protocol'
+import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
 import { macAsksFirst } from '../../shared/machine-setup'
@@ -156,6 +159,8 @@ export interface RemoteHelperDeps {
    *  (session-input submitFirstCommand), given by
    *  ipc/remote-machines-handlers.ts. Absent: no such command is typed. */
   typeFirstCommand?: (sessionId: string, command: string, opts: { readyWaitMs: number; stillWanted: () => boolean; interrupted: () => void }) => Promise<SubmitTextResult>
+  /** 2.1.3-beta.44: what a tab's session says is copied here (logging/machine-conversations.ts). Absent: nothing is. */
+  conversations?: Pick<MachineConversations, 'watch' | 'attached' | 'full' | 'reads'>
   /** 2.1.3-beta.20 section 3.1.4: what this computer holds of an account
    *  for its sign-in, read when a sign-in tab starts: its email (so the CLI's
    *  sign-in asks for that account) and its sign-in method (fix round,
@@ -721,6 +726,11 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   }
 }
 
+/** 2.1.3-beta.44: the reads of the conversation files of this app session's open tab through the helper, or undefined. */
+export function remoteTabConversationFiles(sessionId: string): ConversationFiles | undefined {
+  return transportOf(sessionId)?.open?.conversationFiles
+}
+
 /** 2.1.3-beta.21 (ADR-032): the holder's screen read of this app session's
  *  open tab through the helper (RemoteHelperPty screenRead), for the Claude
  *  package's clipboard paste to read its placeholder there; undefined when
@@ -1007,7 +1017,7 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
-export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true } & HelperHold
+export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true; waits?: true; unreached?: true; clear?: true; resumed?: true; running?: true; conversations?: boolean; copyFull?: true } & HelperHold
 
 /** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
@@ -1028,7 +1038,17 @@ export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | nul
   const did = keptOn.get(sessionId)
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
   if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true, ...(started instanceof HelperUpdateWait ? { waits: true as const } : {}) }
-  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held }
+  // 2.1.3-beta.44: whether the tab's conversation is copied here (the window offers Transcripts): yes while its holder gives the
+  // files, no while its machine is left out or it is attached to one that gives none, and nothing is said while its machine has
+  // not answered. And whether a bound was reached.
+  const reads = deps?.conversations?.reads(sessionId)
+  const copied = reads === false ? false : remoteTabConversationFiles(sessionId) ? true : reads && part?.open?.linkUp ? false : undefined
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held, ...(copied === undefined ? {} : { conversations: copied }), ...(deps?.conversations?.full(sessionId) ? { copyFull: true as const } : {}) }
+}
+
+/** 2.1.3-beta.44: push tab `sessionId`'s flow state again (what is kept of its conversation changed). */
+export function sendRemoteFlowState(win: OutputWindow, sessionId: string): void {
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
 }
 
 /** 2.1.3-beta.32 (lane L15): tab `sessionId` waits for the
@@ -1666,6 +1686,14 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       const own = launchOn()
       account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
+    // 2.1.3-beta.44: what the session says is copied here, filed under the machine; nothing for a launch that names no files.
+    const format = plan.first.conversationFiles?.format
+    const copied = (signals: RemoteSignalDeps): RemoteSignalDeps => (format && d.conversations
+      ? d.conversations.watch(signals, {
+        appId: sessionId, did: m.did, provider: providerId, format, cwd: remoteCwd(sshHere.remotePath, mm.home), configLabel: options.configLabel ?? 'default',
+        ...(options.configId ? { configId: options.configId } : {}), ...(profileId ? { profileId } : {}), accountKey: tkAccountKey(providerId as TkProvider, profileId),
+      })
+      : signals)
     // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
     restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
     pty = helperPtyOf(d, {
@@ -1684,7 +1712,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // sign-in started on that, not on its account folder's plan). A tab in a container reads its container's own door instead (its
       // account is the container's: PARI42 PR 8's `limits.read`, for a provider that keeps a copy of the limits), and none for a
       // provider that names no notice or has no accounts on hosts.
-      ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
+      ...(d.signals ? { signals: copied(notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log }))) } : {}),
       ...(account ? { account } : {}),
       // Switch account keeps the MCP servers of a tab on the machine itself (a container tab has no sign-in there).
       ...(remote.mcpServersFile && !apart ? { servers: remote.mcpServersFile } : {}),
@@ -1862,6 +1890,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
   // plan phase 3: a Codex session's too, with Codex's own detectors).
   pty.onRunning(() => {
     if (over) return
+    d.conversations?.attached(sessionId)
     try {
       d.watchdog?.arm(sessionId, { provider: providerId, shellOnly: options.shellOnly === true, ask: options.isAsk === true, cols: pty.cols, rows: pty.rows })
     } catch (err) {
@@ -1891,7 +1920,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     const answered = restoredStart && !pty.waited
     // PARI42 PR 4, D4: `resumed` only for a launch that carried an id: with none, nothing was resumed, and the word below says so instead.
     const resumed = resumes && carriesOn && !opensList && !replacing && pty.untilEnded && !pty.attachedToKept
-    if ((answered || resumed) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
+    // 2.1.3-beta.44: a tab whose conversation is watched is told whether it is copied, one whose holder gives no files too.
+    if ((answered || resumed || d.conversations?.reads(sessionId) !== undefined) && !isPartnerPtyId(sessionId) && !win.isDestroyed()) {
       win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, { ...(remoteHelperFlowState(sessionId) ?? { state: SSH_THROUGH_HELPER, ...(pty.untilEnded ? { kept: { did: m.did } } : {}) }), ...(answered ? { running: true as const } : {}), ...(resumed ? { resumed: true as const } : {}) } satisfies RemoteHelperFlow)
     }
     // 2.1.3-beta.42 (PARI42 PR 4, D4): a start meant to carry on that carries nothing begins a new conversation, never the newest one in

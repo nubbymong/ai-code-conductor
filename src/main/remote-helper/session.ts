@@ -119,7 +119,7 @@ import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import type { PictureKey } from '../session-helper/picture-press'
 import { HelperPty, LOST_EXIT_CODE, NO_EXIT_CODE, NothingStartedError, sayRetryGaveUp, type ConnectHooks, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
+import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, checkLaunch, holdReasonLine, readListing, readRecord, type ConversationFiles, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { isFinalReach, startedNothingAs, type ReachState, type SignInMissed } from '../../shared/machine-reach'
@@ -471,7 +471,7 @@ export class WindowsStartRefused extends Error {
  * and the app starts the tab again with no step (index.ts). Throws for a name
  * outside the gate and for a Windows machine (no tmux there).
  */
-export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'pictures'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
+export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch, 'program' | 'args' | 'env' | 'pictures' | 'conversationFiles'>, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sessionFolder?: string, preLaunch?: PreLaunch, sudo?: SudoLaunch, tmuxName?: string): LaunchSpec {
   if (tmuxName !== undefined) {
     if (!TMUX_SID_RE.test(tmuxName)) throw new Error('the tmux session name is outside the gate (letters, digits, _ and -, at most 128)')
     if (hostFlavour(m) === 'windows') throw new Error(`${m.host} is a Windows machine: there is no tmux to attach to`)
@@ -563,7 +563,10 @@ export function remoteLaunchSpec(m: RemoteMachineRecord, cli: Pick<RemoteLaunch,
   const pictures = bin !== null && !m.shellIsSh && !wrapped ? 'programs-path' : namesHolderVariable(cli.pictures, env) ? undefined : cli.pictures
   // The login shell starts in the home folder, where the command runs; the
   // wrapper goes to the session's folder after it.
-  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...(pictures !== undefined ? { pictures } : {}), ...windowsLaunchFields(m) }
+  // 2.1.3-beta.44: which files are the session's conversation (the holder's part of the provider's word).
+  const files = cli.conversationFiles
+  const conversation = files && { named: files.named, ...(files.beside ? { beside: files.beside } : {}), ...(files.firstLine ? { firstLine: files.firstLine } : {}) }
+  return { argv, cwd: command !== undefined ? m.home : folder, env, cols, rows, ...(windows?.line !== undefined ? { line: windows.line } : {}), ...(pictures !== undefined ? { pictures } : {}), ...(conversation ? { conversation } : {}), ...windowsLaunchFields(m) }
 }
 
 /** 2.1.3-beta.30 (plan C11, step L6.2): cmd.exe on a Windows machine, from
@@ -4218,6 +4221,9 @@ export class RemoteHelperPty implements IPty, OwedWritesRun {
    *  through a connection that acked `screen` and `title` (a CLI that reads
    *  pictures through the stand-in), else undefined (HelperPty screenRead). */
   get screenRead(): (() => Promise<ScreenRows>) | undefined { return this.inner?.screenRead }
+
+  /** 2.1.3-beta.44: the reads of the session's conversation files, on the tab's connection now (HelperPty conversationFiles). */
+  get conversationFiles(): ConversationFiles | undefined { return this.inner?.conversationFiles }
 
   /** The next picture's number (its name's `<n>`): from the clock in seconds,
    *  so a new run of the app on a session kept there does not take the name

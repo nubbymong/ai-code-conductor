@@ -37,6 +37,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 let logsView: 'chat' | 'plain' | undefined
 // The assistants Settings turned off (the Index rows of the Logs group): provider ids, as saved.
 let offProviders: string[] | undefined
+let machinesOff: string[] = []
 const updateSettings = vi.fn()
 const settingsListeners = new Set<() => void>()
 vi.mock('../../../src/renderer/stores/settingsStore', async () => {
@@ -44,8 +45,8 @@ vi.mock('../../../src/renderer/stores/settingsStore', async () => {
   let cache: any = null
   let cacheKey = ''
   const state = () => {
-    const key = `${globalLogging}|${logsView}|${JSON.stringify(offProviders)}`
-    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView, loggingOffProviders: offProviders }, updateSettings } }
+    const key = `${globalLogging}|${logsView}|${JSON.stringify(offProviders)}|${machinesOff}`
+    if (key !== cacheKey) { cacheKey = key; cache = { settings: { loggingEnabled: globalLogging, logsView, loggingOffProviders: offProviders, transcriptsMachinesOff: machinesOff }, updateSettings } }
     return cache
   }
   const subscribe = (l: () => void) => { settingsListeners.add(l); return () => { settingsListeners.delete(l) } }
@@ -153,6 +154,55 @@ describe('LogsPane (logs2)', () => {
     session = { ...session, sessionType: 'ssh' }
     const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
     expect(emptyReason(container)).toBe('ssh')
+    cleanup()
+  })
+
+  it('an ssh session whose conversation is copied here shows it, with no line about a bound', async () => {
+    session = { ...session, sessionType: 'ssh', remoteConversations: true }
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(ingestStatus).toHaveBeenCalledWith({ sessionId: 's1' })
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    expect(emptyReason(container)).toBeUndefined()
+    expect(container.textContent).not.toContain('Too large to copy')
+    cleanup()
+  })
+
+  it('a copy that reached its bound says so where Live stands, and keeps showing what is here', async () => {
+    session = { ...session, sessionType: 'ssh', remoteConversations: true, remoteCopyFull: true }
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const chrome = container.querySelector('[data-testid="logs-pane-chrome"]') as HTMLElement
+    expect(chrome.textContent).toContain('Too large to copy')
+    expect(chrome.textContent).not.toContain('Live')
+    expect(container.querySelector('[data-testid="chat-transcript"]')).toBeTruthy()
+    cleanup()
+  })
+
+  it('an ssh session whose machine is left out says so, with the way to the Machines page', async () => {
+    machinesOff = ['m1']
+    session = { ...session, sessionType: 'ssh', remoteDid: 'm1', remoteConversations: false }
+    const asked: unknown[] = []
+    const heard = (e: Event) => asked.push((e as CustomEvent).detail)
+    window.addEventListener('app:openMachines', heard)
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    const state = container.querySelector('[data-testid="log-empty-state"]') as HTMLElement
+    expect(state.textContent).toContain('Left out on the Machines page')
+    expect(state.textContent).not.toContain('Not read')
+    const open = [...state.querySelectorAll('button')].find((b) => b.textContent === 'Open Machines')!
+    await act(async () => { open.click() })
+    expect(asked).toEqual([{ did: 'm1' }])
+    window.removeEventListener('app:openMachines', heard)
+    cleanup()
+    machinesOff = []
+  })
+
+  it('an ssh session with no line copied yet waits for one, and names no folder of the machine', async () => {
+    session = { ...session, sessionType: 'ssh', remoteConversations: true }
+    ingestStatus = vi.fn().mockResolvedValue({ transcripts: [], messageCount: 0 })
+    conversationForSession.mockResolvedValue(null)
+    bridge()
+    const { container, cleanup } = await mount(<LogsPane sessionId="s1" />)
+    expect(emptyReason(container)).toBe('no-transcript')
+    expect(container.textContent).not.toContain('C:/work')
     cleanup()
   })
 

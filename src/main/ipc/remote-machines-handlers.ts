@@ -39,6 +39,7 @@ import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { REMOTE_MEMORY_TIMEOUT_MS } from '../memory-remote'
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
+import { appMachineConversations } from '../logging/machine-conversations'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
 import { CONTAINER_SWEEP_WAIT_MS, sweepContainers, sweepContainersWithin } from '../remote-helper/container'
@@ -266,6 +267,9 @@ function savedSettings(): Record<string, unknown> | null {
 }
 
 let listMachines: (() => readonly LogMachine[]) | null = null
+let recordedDids: (() => string[] | null) | null = null
+/** Every machine the records name; null where they could not be read. */
+export const recordedMachineDids = (): string[] | null => recordedDids?.() ?? null
 /** The added machines, for the names the app log says (#849). */
 export function logMachines(): readonly LogMachine[] {
   return listMachines?.() ?? []
@@ -356,6 +360,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     // #849: a change of the list is a change of the names the app log says.
     const records = fileStore(recordsFile, keptFileIo('remote-machines'))
+    recordedDids = () => machines?.recordedDids() ?? null
     listMachines = () => machines?.list().map((m) => ({ did: m.did, name: m.label, user: m.user, host: m.host, port: m.port })) ?? []
     machines = new RemoteMachines({
       runner, store: { ...records, write: (f) => { const done = records.write(f); logNamesChanged(); sentinelMachinesChanged(); return done } },
@@ -376,7 +381,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // forgets the machine, on Remove and on Remove anyway, so a Remove that
       // outlives the door's wait (REMOTE_REMOVE_TIMEOUT_MS) is covered too.
       // 2.1.3-beta.42: and the waits on it end (the owner of the tries); a passed Check lets the owner go of what it kept.
-      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did) },
+      // 2.1.3-beta.44: and the copies of its conversations (what Transcripts and Tokenomics hold of them stays).
+      forgotten: (did) => { forgetHostAccounts(did); forgetMachineSessions(did); forgetMachineReach(did); forgetAccountSettingsPlace(did); void appMachineConversations()?.removed(did) },
       checked: noteMachineChecked,
       // 2.1.3-beta.21: a Check reads the machine's Codex
       // version and model list by the Codex package's own rules.
@@ -423,6 +429,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       // ready prompt (a Codex Plan mode launch's /plan), through the session
       // input module's door.
       typeFirstCommand: (id, command, o) => submitFirstCommand(id, command, o),
+      // 2.1.3-beta.44: what a tab's session says is copied here (made by src/main/index.ts, once its services are there).
+      conversations: {
+        watch: (signals, tab) => appMachineConversations()?.watch(signals, tab) ?? signals,
+        attached: (id) => appMachineConversations()?.attached(id),
+        full: (id) => appMachineConversations()?.full(id) === true,
+        reads: (id) => appMachineConversations()?.reads(id),
+      },
       registry: readDetachedRemotesRegistry,
       // 2.1.3-beta.42 (REACH41 PR 6): the one echo of an outage and this computer's address towards a machine: the app's own wiring gives
       // them, so no test that plugs the remote helper in starts a process or resolves a name (remote-helper/index.ts).

@@ -108,6 +108,32 @@ each machine you added. On Windows a registry key keeps the app's settings.
 - an index of your Claude Code and Codex session transcripts, used to power
   the Transcripts page (the transcript index reads a Codex session's transcript from that
   session's own Codex account folder)
+- a copy of the conversations of the Claude Code and Codex tabs on the machines
+  you added, taken over the app's SSH connection as each turn ends, so they can
+  be listed and counted here. A machine is read from when you add it until you
+  turn that off. With conversation indexing off (for the app, that assistant or
+  that config) the copy holds only the numbers usage is counted from and the
+  line that names a Codex session, and no word of a conversation; with
+  Tokenomics off too, nothing is copied. Beside each copy the app keeps a note
+  of it: how long the file on the machine was, which account was in use, from
+  where in the file words may be kept, the conversation's id, assistant and
+  config, when its words were last deleted here and, where a line is judged by
+  its time, the time of the last one. With indexing and Tokenomics both off only
+  the lengths are noted, so that what was said then is never taken later. For each machine it also keeps
+  which of these switches are off, when one was last switched on, when
+  everything was last deleted and how far the machine's clock is ahead, so that
+  a conversation it meets later is not taken from before those times. One file is copied up to 512 MB
+  and one machine's up to 2 GB. Leaving a machine out on the Machines page
+  deletes its copies and what Transcripts and Tokenomics hold of it; a note of
+  each conversation stays, with no word of it, so that what was said with
+  indexing off or while it was left out is not taken if you tick the machine
+  again, and words you deleted do not come back. Remove deletes the
+  machine's copies. Remove a machine and add it again, and it counts as a new
+  machine: its conversations are read from the start. Deleting a conversation in Transcripts, by hand or by Keep
+  for, cuts its copy to the numbers, and Delete all does that to every copy,
+  with indexing on or off; words you deleted do not come back. A copy that is in
+  use at that moment is cut at the next turn on that machine, or at the app's
+  next start
 - a record of when sessions ran with conversation indexing off, so that what
   a session wrote then is never indexed later: start and end times, each kept
   under a conversation's id, a Claude transcript's file name, or a one-way
@@ -170,7 +196,8 @@ text. None of it is sent anywhere else.
 Indexing your transcripts for the Transcripts page can be switched off in
 **Settings → General → Transcripts** (Indexing), or for one saved config in its
 own settings (Index transcripts); switching it off stops indexing at once, sessions already running
-too, and switching it on applies to sessions started after.
+too, and switching it on applies to sessions started after. The same switches apply to a tab on a
+machine you added.
 The Tokenomics cost index is separate and is not affected by that switch.
 
 ## Codex accounts and sign-ins
@@ -327,7 +354,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
 | OpenAI: `chatgpt.com`, and with Codex 0.155.1 also `sdmntprsouthcentralus.oaiusercontent.com` (OpenAI's content storage) | Codex's own usage check for a Codex account with no session open, run by the Codex command-line tool in that account's folder with that account's own sign-in. Codex reads the account's usage allowance and credits count, and on the same start refreshes its list of models and checks its plugin cache, as it does whenever it runs | Only in the app's slow background check of idle accounts: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, about a second each. Opening the Accounts page sends nothing. Never for an API-key account, for your own Codex folder, or for an account a session or review is using |
 | OpenAI: `chatgpt.com` | Codex's own model list for a Codex account with no session open, run by the Codex command-line tool (`codex debug models`) in that account's folder with that account's own sign-in, so the Codex model picker offers the models that account is offered. Codex fetches the list unless it fetched it in the last few minutes, and keeps it in that account's folder as it does whenever it runs; the app keeps only the models' names and levels (see above) | Right after that account's usage check, at most once every 6 hours for each account; and, in one idle account, whenever you press Re-run in Sentinel's panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app's own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found. Never for an API-key account, for your own Codex folder, or for an account a session or review is using |
 | `claude.ai`, and the sign-in pages it sends you to | A Claude account's claude.ai sign-in in the app, and that account's own claude.ai pages in the app (its browser pane view and its Artifacts window), with that account's own sign-in, kept in its own browser storage. An SSO account signs in in your own Chrome or Edge instead, with a separate temporary profile that is removed after | Only when you sign a Claude account in to claude.ai, or open claude.ai as that account |
-| The machines you add, over SSH, and one ping to a machine's address | Checks the machine, puts the session helper there, starts and follows your sessions there, reads which accounts are signed in there, sends the pictures you paste, and brings that machine's own Codex settings into an added account there | When you add or check a machine, when the app starts, while a tab or a kept session is on the machine, and while the app is trying an unreachable one. The ping is sent once after a machine stops answering, and once after this computer's network changes while it is out |
+| The machines you add, over SSH, and one ping to a machine's address | Checks the machine, puts the session helper there, starts and follows your sessions there, copies the conversations of your tabs there, reads which accounts are signed in there, sends the pictures you paste, and brings that machine's own Codex settings into an added account there | When you add or check a machine, when the app starts, while a tab or a kept session is on the machine, and while the app is trying an unreachable one. The ping is sent once after a machine stops answering, and once after this computer's network changes while it is out |
 | OpenAI: `chatgpt.com`, and the sign-in pages it sends you to | A Codex account's chatgpt.com sign-in in the app: its sign-in window, and that account's view of chatgpt.com in the browser pane, with that account's own sign-in. The sign-in is kept in that account's own browser storage in the app, apart from every other account, and nothing is copied from your own browser; beside it the app keeps a note of which account is signed in, its email and when, never a password, token or cookie value | Only when you sign a Codex account in to chatgpt.com, or open chatgpt.com in a Codex session's browser pane. Sign out of chatgpt.com, or archiving the account, clears that storage |
 
 The Codex usage check runs only as part of the app's background check of idle

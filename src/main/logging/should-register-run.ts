@@ -20,10 +20,10 @@
  *                                         has no transcript to tail.
  *  - NOT shellOnly                      — plain shells + the add-account /login
  *                                         flow never produce a transcript.
- *  - NOT the SSH spawn path             — remote sessions write transcripts on
- *                                         the remote host; nothing local to tail
- *                                         (same `options.ssh` signal the OSC
- *                                         sentinel SSH statusline branch keys on).
+ *  - 2.1.3-beta.44: a tab on another machine answers as a tab here (the
+ *    `ssh` of its options changes nothing). Its spawn records no run
+ *    (sessions/launch-bindings.ts): its words come with the copy of its
+ *    conversation, and the run with them (machine-conversations.ts).
  *  - NOT an Ask Conductor session       — the help session is an ephemeral
  *                                         utility surface (#465): its chatter
  *                                         must not fill the Logs index. Claude's
@@ -62,7 +62,6 @@ export function shouldRegisterRun(
   // Claude or Codex (P3.12); any other or missing provider is excluded.
   if (opts.provider !== 'claude' && opts.provider !== 'codex') return false
   if (opts.shellOnly) return false
-  if (opts.ssh) return false
   if (opts.isAsk === true) return false
   if (opts.provider === 'codex' && !(settings.loggingConsentSeen === true && typeof settings.loggingConsentVersion === 'number' && settings.loggingConsentVersion >= LOGGING_CONSENT_VERSION)) return false
   if (providerIndexingOff(settings, opts.provider)) return false
