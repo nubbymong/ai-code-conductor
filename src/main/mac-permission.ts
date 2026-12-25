@@ -153,13 +153,19 @@ async function wasSaid(kind: MacKind): Promise<boolean> {
   return saidNow.has(kind)
 }
 
-async function noteSaid(kind: MacKind): Promise<void> {
+/* The marks are written one after another: each write adds its own to what the one before it left. */
+let marksWritten: Promise<void> = Promise.resolve()
+
+function noteSaid(kind: MacKind): Promise<void> {
   saidNow.add(kind)
-  try {
-    await fs.writeFile(marksFile(), JSON.stringify({ ...await marks(), [kind]: true }))
-  } catch (err) {
-    logWarn(`[mac-permission] ${kind}: that its notice was said could not be kept (${errorName(err)})`)
-  }
+  marksWritten = marksWritten.then(async () => {
+    try {
+      await fs.writeFile(marksFile(), JSON.stringify({ ...await marks(), [kind]: true }))
+    } catch (err) {
+      logWarn(`[mac-permission] ${kind}: that its notice was said could not be kept (${errorName(err)})`)
+    }
+  })
+  return marksWritten
 }
 
 /* The notice on the screen, by kind: starts that come together share it, and only it. */
