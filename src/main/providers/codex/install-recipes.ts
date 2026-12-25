@@ -113,13 +113,13 @@ const DRAFTS: readonly Draft[] = [
   {
     id: 'codex-script-update-sh', purpose: 'update', platforms: ['darwin', 'linux'], method: 'script', updates: 'standalone',
     command: null, displayCommand: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', scriptUrl: SH_URL,
-    needsNetwork: true, mayElevate: false, autoRunAllowed: true,
+    needsNetwork: true, mayElevate: false, autoRunAllowed: true, answers: NOT_NOW,
     note: `Updates a Codex this script installed: running it again installs the latest version. ${INSTALLER} ${START_PROMPT}`,
   },
   {
     id: 'codex-script-update-ps1', purpose: 'update', platforms: ['win32'], method: 'script', updates: 'standalone',
     command: null, displayCommand: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', scriptUrl: PS1_URL,
-    needsNetwork: true, mayElevate: false, autoRunAllowed: true,
+    needsNetwork: true, mayElevate: false, autoRunAllowed: true, answers: NOT_NOW,
     note: `Updates a Codex this script installed: running it again installs the latest version. ${INSTALLER} ${START_PROMPT}`,
   },
   {

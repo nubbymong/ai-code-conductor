@@ -2,8 +2,9 @@
 // assistant's id, the recipe's id and its method, never by a line or a program the window names. Main builds the line
 // (providers/core/recipe-run-line.ts), runs it in a pseudo terminal it owns, hands cleaned lines to that window alone
 // and answers only the questions the recipe itself names, each once. Whether it worked is told by looking for the
-// program again (the package's discovery), never by the exit code. No line of output is written to the log: an
-// installer may print an address or a code.
+// program again (the package's discovery), never by the exit code; an update is judged by the version found, so that
+// version is read before its installer starts. No line of output is written to the log: an installer may print an
+// address or a code.
 import { execFile } from 'child_process'
 import * as os from 'os'
 import * as pty from 'node-pty'
@@ -30,10 +31,11 @@ export interface AssistantRunRequest {
   recipeId: string
   method: InstallRecipe['method']
 }
-export type AssistantRunOutcome = 'installed' | 'not-found' | 'stopped'
+/** not-updated: an update after which the same version is there, still too old. */
+export type AssistantRunOutcome = 'installed' | 'not-found' | 'not-updated' | 'stopped'
 export type AssistantRunStart =
   | { started: true }
-  /** busy: a run is under way. unknown: no such assistant or install recipe. not-allowed: the app only shows this one. */
+  /** busy: a run is under way. unknown: no such assistant or recipe. not-allowed: the app only shows this one. */
   | { started: false; reason: 'busy' | 'unknown' | 'not-allowed' | 'not-started' }
 /** Who hears of one run: the window that asked, and no other. */
 export interface AssistantRunListener {
@@ -157,39 +159,39 @@ export function assistantRunUnderWay(): boolean {
   return current !== null
 }
 
-/** Whether the program is there now: the package's discovery. On Windows PATH is read again first, and the
- *  installer's folder added to it the way the app already does, for an installer that left PATH alone. */
-async function foundAgain(id: ProviderId, ports: AssistantRunPorts): Promise<boolean> {
+/** What the run came to, by looking for the program again: the package's discovery. On Windows PATH is read again
+ *  first, and the installer's folder added to it the way the app already does, for an installer that left PATH alone.
+ *  `update`, with the version there before: it worked when another version answers, or the one there is no longer too
+ *  old. */
+async function cameTo(id: ProviderId, ports: AssistantRunPorts, update: { before: string | undefined } | undefined): Promise<AssistantRunOutcome> {
   if (ports.platform === 'win32') {
     try { await ports.refreshPath() } catch { /* the look runs on the PATH there is */ }
     try { await ports.addToPath(id) } catch (err) {
       logWarn(`[setup] assistant run: ${id}: its folder was not added to PATH: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
-  return (await ports.packageOf(id)?.setup?.discover())?.state === 'found'
+  const now = await ports.packageOf(id)?.setup?.discover()
+  if (now?.state !== 'found') return 'not-found'
+  if (!update) return 'installed'
+  const changed = !!now.version && !!update.before && now.version !== update.before
+  const noLongerTooOld = now.compatibility !== 'too-old' && now.compatibility !== 'unknown'
+  return changed || noLongerTooOld ? 'installed' : 'not-updated'
 }
 
-/** Starts one install recipe, for `listener` alone. */
+/** Starts one recipe of a package's, to install or to update, for `listener` alone. */
 export function startAssistantRun(request: AssistantRunRequest, listener: AssistantRunListener, ports: AssistantRunPorts = REAL_PORTS): AssistantRunStart {
   if (current) return { started: false, reason: 'busy' }
   const platform = ports.platform as CapabilityPlatform
   const recipe = ports.packageOf(request.providerId)?.setup?.installRecipes(platform)
-    .find((r) => r.id === request.recipeId && r.method === request.method && r.purpose === 'install')
+    .find((r) => r.id === request.recipeId && r.method === request.method)
   if (!recipe) return { started: false, reason: 'unknown' }
   const runLine = recipeRunLine(recipe, platform)
   if (runLine === undefined) return { started: false, reason: 'not-allowed' }
   if (quitHold<never>('an assistant installer')) return { started: false, reason: 'not-started' }
 
   const what = `${request.providerId} ${recipe.id}`
-  let terminal: RunTerminal
-  try {
-    terminal = ports.open({ ...installerCommand(runLine, ports.platform, ports.env()), cwd: os.homedir(), assistant: request.providerId })
-  } catch (err) {
-    logWarn(`[setup] assistant run: ${what}: not started: ${err instanceof Error ? err.message : String(err)}`)
-    return { started: false, reason: 'not-started' }
-  }
-  logInfo(`[setup] assistant run: ${what}: started`)
-
+  let terminal: RunTerminal | undefined
+  const update = recipe.purpose === 'update' ? { before: undefined as string | undefined } : undefined
   const answers = [...(recipe.answers ?? [])]
   let rest = ''
   let seen = ''
@@ -213,7 +215,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
       if (!shown.includes(answer.when)) continue
       answers.splice(answers.indexOf(answer), 1)
       seen = ''
-      terminal.answer(answer.send)
+      terminal?.answer(answer.send)
     }
   }
   const tell = (outcome: AssistantRunOutcome): void => {
@@ -228,35 +230,61 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
     stop: () => {
       if (stopped || told) return
       stopped = true
+      // An update whose installer has not started has nothing to end.
+      if (!terminal) { tell('stopped'); return }
       // A terminal that never reports its end does not hold the next run.
       stopTimer = setTimeout(() => tell('stopped'), STOPPED_WAIT_MS)
       if (!exited) terminal.end()
     },
   }
-  current = run
 
-  terminal.onData((data) => {
-    if (told) return
-    const parts = repainted(rest + data).split(/\r\n|\n|\r/)
-    rest = parts.pop() ?? ''
-    parts.forEach(say)
-    if (rest.length > REST_MAX) { say(rest); rest = '' }
-    reply()
-  })
-  terminal.onExit(() => {
-    if (exited) return
-    exited = true
-    say(rest)
-    rest = ''
-    if (stopped) { tell('stopped'); return }
-    void foundAgain(request.providerId, ports).then(
-      (found) => tell(stopped ? 'stopped' : found ? 'installed' : 'not-found'),
-      (err) => {
-        logWarn(`[setup] assistant run: ${what}: the program could not be looked for: ${err instanceof Error ? err.message : String(err)}`)
-        tell('not-found')
-      },
-    )
-  })
+  const listen = (running: RunTerminal): void => {
+    running.onData((data) => {
+      if (told) return
+      const parts = repainted(rest + data).split(/\r\n|\n|\r/)
+      rest = parts.pop() ?? ''
+      parts.forEach(say)
+      if (rest.length > REST_MAX) { say(rest); rest = '' }
+      reply()
+    })
+    running.onExit(() => {
+      if (exited) return
+      exited = true
+      say(rest)
+      rest = ''
+      if (stopped) { tell('stopped'); return }
+      void cameTo(request.providerId, ports, update).then(
+        (outcome) => tell(stopped ? 'stopped' : outcome),
+        (err) => {
+          logWarn(`[setup] assistant run: ${what}: the program could not be looked for: ${err instanceof Error ? err.message : String(err)}`)
+          tell('not-found')
+        },
+      )
+    })
+  }
+  const open = (): boolean => {
+    try {
+      terminal = ports.open({ ...installerCommand(runLine, ports.platform, ports.env()), cwd: os.homedir(), assistant: request.providerId })
+    } catch (err) {
+      logWarn(`[setup] assistant run: ${what}: not started: ${err instanceof Error ? err.message : String(err)}`)
+      return false
+    }
+    logInfo(`[setup] assistant run: ${what}: started`)
+    listen(terminal)
+    return true
+  }
+  /** An update: the version there now is read first, then the installer starts. */
+  const openAfterTheLook = async (): Promise<void> => {
+    try { update!.before = (await ports.packageOf(request.providerId)?.setup?.discover())?.version } catch { /* unread */ }
+    if (!stopped && !quitHold<never>('an assistant installer') && !open()) tell('not-updated')
+  }
+
+  current = run
+  if (update) void openAfterTheLook()
+  else if (!open()) {
+    current = null
+    return { started: false, reason: 'not-started' }
+  }
   return { started: true }
 }
 
