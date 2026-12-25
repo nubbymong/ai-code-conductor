@@ -186,6 +186,18 @@ jobs:
           key: ${{ needs.build.outputs.key }}
           fail-on-cache-miss: true
 
+      # The sample's reset times are shown in local time, and the strip has room
+      # for an hour of one digit: the zone is set so it is early afternoon here.
+      - name: Set the clock's zone for the recording
+        shell: pwsh
+        run: |
+          tzutil /s "$(node scripts/guide-walks/lib/clock.cjs)"
+          # WMI's providers keep the zone they started in and then give a
+          # process's start hours off, so the stage would not know its own app
+          # to end it. They start again at the next question.
+          Get-Process WmiPrvSE -ErrorAction SilentlyContinue | Stop-Process -Force
+          powershell -NoProfile -Command '$a = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").CreationDate.ToUniversalTime(); $b = (Get-Process -Id $PID).StartTime.ToUniversalTime(); $off = [math]::Round(($a - $b).TotalMinutes); Get-Date -Format "HH:mm K"; if ($off -ne 0) { Write-Host "::error::two clocks of this runner are $off minutes apart after the zone was set"; exit 1 }'
+
       - name: Record
         shell: bash
         env:
