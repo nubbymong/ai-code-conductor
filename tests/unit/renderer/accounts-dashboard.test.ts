@@ -51,12 +51,13 @@ describe('the contexts', () => {
 describe('a throwaway\'s days left on its line', () => {
   const mark = (until: string | undefined, throwaway = true) => throwawayMark({ throwaway, throwawayUntil: until }, TODAY)
 
-  it(`shows from ${THROWAWAY_SHOWN_DAYS} days out, red from ${THROWAWAY_RED_DAYS}; the day itself says Free plan`, () => {
+  it(`shows from ${THROWAWAY_SHOWN_DAYS} days out, red from ${THROWAWAY_RED_DAYS}; the day itself says Last day, a passed one Free plan`, () => {
     expect(mark('2026-12-11')).toBeNull()
     expect(mark('2026-12-10')).toEqual({ text: '7d left', title: '7 days until it drops to the free plan', red: false })
     expect(mark('2026-12-05')).toMatchObject({ text: '2d left', red: false })
     expect(mark('2026-12-04')).toEqual({ text: '1d left', title: '1 day until it drops to the free plan', red: true })
-    expect(mark('2026-12-03')).toMatchObject({ text: 'Free plan', red: true })
+    expect(mark('2026-12-03')).toEqual({ text: 'Last day', title: 'It drops to the free plan at midnight', red: true })
+    expect(mark('2026-12-02')).toMatchObject({ text: 'Free plan', red: true })
   })
 
   it('nothing with no day entered, or for an account that is not a throwaway', () => {

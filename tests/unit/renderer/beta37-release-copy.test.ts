@@ -243,10 +243,10 @@ describe('the lines brought up to date', () => {
     expect(knowledge).toContain('It opens through the session helper on its machine (see The Machines page), in the config\'s folder there')
   })
 
-  it('a throwaway account becomes inactive on its day, with the exceptions: the tip', () => {
+  it('a throwaway account becomes inactive after its day, with the exceptions: the tip', () => {
     // src/main/throwaway-expiry.ts: never the primary or the last active
     // account of its store, and a running session is left alone.
-    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on that day the account turns inactive, unless it is your primary or your last active one.')
+    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('at midnight after that day the account turns inactive, unless it is your primary or your last active one.')
   })
 
   it('the freeze the app never comes back from and Compact view: the README', () => {
