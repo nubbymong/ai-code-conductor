@@ -24,10 +24,12 @@ A recording is started by pushing to a branch named `guide-walks/<walk>` or
 
 **Six walks** are recorded: `session-marks`, `first-config`, `canvas`,
 `command-buttons`, `status-line`, `transcripts`. The status line walk leaves
-changed lines and duration off the strip, and hides the sidebar until its Codex
-and plain terminal steps, so each limit shows when it resets. The recorder
-gives the app's page a time zone in which it is early afternoon: at ten, eleven
-or twelve o'clock the reset times are too long for the strip.
+cost, tokens, changed lines and duration off the strip, and hides the sidebar
+until its Codex and plain terminal steps, so each limit shows when it resets.
+It also asks the recorder for a time zone of its page in which it is early
+afternoon: at ten, eleven or twelve o'clock the reset times are too long for
+the strip. No other walk asks, so the page's days and times agree with those
+the app's main process gives.
 
 **ADR-009 note.** Touches a workflow that only reads, holds no secret and
 publishes nothing but run artifacts; a recorder that refuses to run anywhere
