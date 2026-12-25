@@ -133,6 +133,28 @@ describe('the two entry points, on a Mac', () => {
     }
   })
 
+  it('once its notice was said and is off the screen there is nothing to wait for, and nothing before that', async () => {
+    asMac()
+    try {
+      let release: () => void = () => {}
+      dialogGate = new Promise<void>((r) => { release = r })
+      const first = mac.beforeLocalNetwork('studio.local', null)
+      await vi.waitFor(() => expect(shown).toHaveLength(1))
+      expect(mac.beforeLocalNetwork('studio.local', null), 'still on the screen').not.toBeNull()
+      release()
+      await first
+      expect(mac.beforeLocalNetwork('studio.local', null)).toBeNull()
+      // Said in a run before this one: the mark is read once, then nothing waits.
+      mac.forgetMacNoticesForTest()
+      await mac.beforeLocalNetwork('studio.local', null)
+      expect(mac.beforeLocalNetwork('studio.local', null)).toBeNull()
+      expect(shown).toHaveLength(1)
+    } finally {
+      dialogGate = null
+      back()
+    }
+  })
+
   it('a machine elsewhere, or something that is no host, shows nothing', async () => {
     asMac()
     try {
