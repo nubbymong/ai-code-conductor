@@ -28,6 +28,7 @@ const actions = require('./lib/actions.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const boxes = require('./lib/boxes.cjs')
+const clock = require('./lib/clock.cjs')
 
 const { chromium } = require(path.join(REPO, 'node_modules', 'playwright-core'))
 const STAGE_DIR = path.join(REPO, 'scripts', 'readme-shots', 'stage')
@@ -309,8 +310,10 @@ const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
  *  WebP when the step is done, so that about twelve a second can be taken). */
-async function camera(page) {
+async function camera(page, zone) {
   const cdp = await page.context().newCDPSession(page)
+  // The hours the app shows are those of this zone (lib/clock.cjs).
+  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
   // The app already draws at WINDOW.scale (CCC_STAGE_SCALE); only the size is
   // held here, whatever the runner's screen allows the window itself.
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
@@ -783,14 +786,15 @@ async function main() {
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside }
+      // One zone for the walk: a start in between keeps the same hours.
+      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneFor(new Date().getUTCHours()) }
       ctx.screen = privateText.reader(() => ctx.page)
       ctx.read = ctx.screen.read
       ctx.attach = async () => {
         const got = await attach()
         ctx.browser = got.browser
         ctx.page = got.page
-        ctx.cam = await camera(got.page)
+        ctx.cam = await camera(got.page, ctx.zone)
       }
       try {
         ctx.env = await startApp(id, walk, theme)
@@ -848,7 +852,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { recordWalk }
+module.exports = { camera, recordWalk }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
