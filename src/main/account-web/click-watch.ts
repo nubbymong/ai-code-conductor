@@ -11,7 +11,7 @@ export const CLICK_WATCH = `(() => {
   if (window.__aiccClicks) return
   const state = { at: null }
   window.__aiccClicks = state
-  window.addEventListener('click', (e) => { if (e.isTrusted === true) state.at = performance.now() }, true)
+  window.addEventListener('click', (e) => { if (e.isTrusted === true) state.at = e.timeStamp }, true)
 })()`
 
 /** How long ago, in milliseconds, that click was; null where there is none.
