@@ -26,6 +26,7 @@ const B = req('./boxes.cjs') as {
   restsOn: (step: Step) => 'before' | 'over' | 'after'
   restPicture: (step: Step) => string
   faultsOf: (step: Step, views: Views) => string[]
+  ringsOf: (step: Step) => unknown[]
   oneColourShare: (rgba: Uint8Array) => number
   stageShare: (rgba: Uint8Array, covered: number) => number
   themesAgree: (dark: Step[], light: Step[], views: { dark: Views; light: Views }) => string[]
