@@ -475,6 +475,29 @@ describe('the one panel', () => {
     expect(account()).toBe(pid('l4b'))
   })
 
+  it('work that starts again while the panel asks brings its part back: presses wait 400 ms, and the Switch now chosen before is not taken for it', async () => {
+    onConversation()
+    work(true)
+    await open()
+    await press(row('Lab'))
+    later()
+    await press(byTest('switch-when-now')!)
+    work(false)
+    for (let i = 0; i < 100 && byTest('switch-ask-work'); i++) await flush(100)
+    later()
+    work(true, 2)
+    for (let i = 0; i < 100 && !byTest('switch-ask-work'); i++) await flush(100)
+    expect(byTest('switch-ask-work-tasks')?.textContent).toBe('2 background tasks')
+    expect(byTest('switch-when-wait')!.getAttribute('aria-checked')).toBe('true')
+    await press(byTest('switch-ask-carry')!)
+    expect(ask()).not.toBeNull()
+    later()
+    await press(byTest('switch-ask-carry')!)
+    // It waits for the new work, ending nothing.
+    expect(account()).toBe(W)
+    expect(useSwitchChoiceStore.getState().waiting['sess-1']).toBe(pid('l4b'))
+  })
+
   it('with no conversation to decide on, the work\'s end switches by itself', async () => {
     work(true)
     await open()
