@@ -172,6 +172,7 @@ async function numbersAlone(bytes: Buffer, meta: CopyMeta): Promise<{ text: stri
   const out: string[] = []
   let len = 0
   let mark = 0
+  let given = 0
   for (let start = 0, lines = 1; start < bytes.length; lines++) {
     const found = bytes.indexOf(10, start)
     const end = found < 0 ? bytes.length : found
@@ -179,8 +180,8 @@ async function numbersAlone(bytes: Buffer, meta: CopyMeta): Promise<{ text: stri
     const cut = USAGE_LINE_OF[meta.format](bytes.toString('utf8', start, end))
     if (cut !== null) { out.push(`${cut}\n`); len += Buffer.byteLength(cut) + 1 }
     start = end + 1
-    // The main process: its event loop is given back as a long copy is gone through.
-    if (lines % 500 === 0) await new Promise<void>((r) => setImmediate(r))
+    // The main process: its event loop is given back as a long copy is gone through, by lines and, for long ones, by bytes.
+    if (lines % 500 === 0 || start - given >= 1024 * 1024) { given = start; await new Promise<void>((r) => setImmediate(r)) }
   }
   while (mark < marks.length) accounts.push([len, marks[mark++][1]])
   return { text: out.join(''), len, accounts }

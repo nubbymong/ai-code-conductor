@@ -1228,6 +1228,20 @@ describe('a copy is cut by one writer at a time', () => {
     expect(metaOfCopy(file)).toMatchObject({ len: Buffer.byteLength(copyText()), accounts: [[0, 'claude:a'], [Buffer.byteLength(first) + 1, 'claude:b']] })
   })
 
+  it('gives the event loop back by the bytes it goes through, however few the lines', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    // Six lines, a few megabytes in all.
+    t.machine.put(1, said('long '.repeat(120_000)).repeat(6))
+    await t.turn()
+    noteCuts(root(), () => true)
+    const given = vi.spyOn(globalThis, 'setImmediate')
+    try {
+      await cutNoted(root(), DID_A)
+      expect(given.mock.calls.length).toBeGreaterThanOrEqual(3)
+    } finally { given.mockRestore() }
+  })
+
   it('finishes a cut that stopped half way', async () => {
     const { file } = await twoAccounts()
     const meta = metaOfCopy(file)
