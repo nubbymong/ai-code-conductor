@@ -71,10 +71,13 @@ describe('the stage’s view, as the approved page takes it', () => {
 })
 
 describe('what a step rests on', () => {
-  it('a press rests on the press, a press that leaves on the picture before, everything else on the screen as it stands', () => {
+  it('a press rests on the press, whether or not the pointer then leaves; everything else on the screen as it stands', () => {
     expect(B.restsOn(step())).toBe('over')
     expect(B.restPicture(step())).toBe('o.webp')
-    expect(B.restsOn(step({ acts: [press([0, 0, 1, 1], { leave: true })] }))).toBe('before')
+    expect(B.restsOn(step({ acts: [press([0, 0, 1, 1], { leave: true })] }))).toBe('over')
+    // With no picture of the pointer on the part, the screen before the press.
+    expect(B.restsOn(step({ acts: [press([0, 0, 1, 1], { over: undefined })] }))).toBe('before')
+    expect(B.restsOn(step({ acts: [{ do: 'rest', leave: true, over: 'o.webp', target: { box: [0, 0, 1, 1] } }] }))).toBe('after')
     expect(B.restsOn(step({ rest: 'after' }))).toBe('after')
     expect(B.restsOn(step({ acts: [{ do: 'type', target: { box: [0, 0, 1, 1] } }] }))).toBe('after')
     expect(B.restsOn(step({ acts: [] }))).toBe('after')
