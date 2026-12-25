@@ -16,9 +16,10 @@ const item = (testId: string, id: string, label: string, run: () => void, more: 
 export function machineBarMenu(s: { inUse: number; busy: boolean; read: boolean }, act: { remove: () => void; setRead: (read: boolean) => void }, testId: string): MenuEntry[] {
   const why = s.inUse > 0 ? tabsOpenText(s.inUse) : s.busy ? MENU_WHY.busy : null
   return [
-    item(testId, 'transcripts', W.readTranscripts, () => act.setRead(!s.read), { check: s.read }),
+    // Written out, not through item(): the feature map reads a mapped menu's entries from these literals.
+    { id: 'transcripts', label: W.readTranscripts, check: s.read, run: () => act.setRead(!s.read), testId: `${testId}-transcripts` },
     menuRule('before-remove'),
-    item(testId, 'remove', asks(MENU_WORDS.remove), act.remove, { red: true, ...(why ? { why } : {}) }),
+    { id: 'remove', label: asks(MENU_WORDS.remove), run: act.remove, red: true, testId: `${testId}-remove`, ...(why ? { why } : {}) },
   ]
 }
 

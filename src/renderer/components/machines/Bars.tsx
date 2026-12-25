@@ -16,7 +16,7 @@ import type { ProviderId } from '../../../shared/providers'
 import { REMOTE_MACHINE_NAME_MAX } from '../../../shared/remote-machines'
 import { LineButton } from '../rows/RowParts'
 import { RightBarSection } from '../RightBar'
-import { Switch } from '../ui/DialogFormParts'
+import ToggleSwitch from '../github/config/ToggleSwitch'
 import { AccountsSection, Question, RunningSection, type BarSession } from './BarParts'
 import { SetupSection } from './SetupParts'
 import type { AccountRow, DotTone } from './model'
@@ -236,7 +236,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
           <span className="min-w-0 truncate font-mono text-[11px]" title={address} data-copy="data">{address}</span>
         </FormRow>
         <FormRow label={W.transcripts} testId="machines-bar-transcripts-row">
-          <Switch label={W.readTranscripts} checked={read} onChange={onRead} testId="machines-bar-transcripts" />
+          <ToggleSwitch label={W.readTranscripts} state={read ? 'on' : 'off'} onToggle={() => onRead(!read)} testId="machines-bar-transcripts" />
         </FormRow>
       </RightBarSection>
       <RunningSection machine={name} rows={rows} empty={MACHINE_WORDS.noSessions} busy={busy} testId="machines-bar-running" />

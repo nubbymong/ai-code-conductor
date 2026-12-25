@@ -33,7 +33,7 @@ export const LOG_WRITERS: Readonly<Record<string, readonly string[]>> = {
   'canvas.review': ['canvas', 'canvas-marker', 'canvas-store', 'canvas-review', 'canvas-reviews', 'canvas-review-store', 'canvas-plugin', 'canvas-evidence', 'canvas-completion', 'codex-canvas'],
   'browser.page': ['vision', 'vision-config', 'webview'],
   'reviews.second-opinion': ['codex-review', 'codex-review-usage', 'claude-review'],
-  'transcripts.index': ['logs', 'logs2', 'reclaim', 'tail', 'open', 'normalize', 'cleanup'],
+  'transcripts.index': ['logs', 'logs2', 'reclaim', 'tail', 'open', 'normalize', 'cleanup', 'machine-conversations'],
   'usage.index': ['tokenomics', 'tokenomics worker', 'usage-history', 'claude-telemetry', 'codex/pricing', 'codex/telemetry'],
   'insights.run': ['insights'],
   'sentinel.checks': ['sentinel'],

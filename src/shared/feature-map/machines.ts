@@ -35,4 +35,36 @@ export const MACHINES_FEATURES = [
       },
     ],
   },
+  {
+    // 2.1.3-beta.44: a machine left out of Transcripts and Tokenomics: the switch in its bar, and the same tick in the menu at the
+    // bar's head. Its question's two buttons are the page's shared ones (BarParts Question), which are not mapped yet.
+    id: 'machines.transcripts',
+    name: 'Transcripts of a machine',
+    files: [R + 'components/machines/Bars.tsx', R + 'components/machines/machineMenus.ts', R + 'components/MachinesPage.tsx', 'src/main/logging/machine-conversations.ts'],
+    knowledge: [
+      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview, from 2.1.3-beta.44)', covers: 'turn off Read its transcripts in its bar, or untick it in the menu at the head of the bar' },
+    ],
+    guide: ['logs'],
+    tour: [],
+    elements: [
+      {
+        id: 'machines.transcripts.read', name: 'Read its transcripts', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], when: { place: ['machine'] }, does: 'Reads this machine\'s conversations, or leaves it out (it asks first)',
+      },
+      {
+        id: 'machines.transcripts.menu', name: 'Machine menu', anchor: { menu: 31, testid: 'machines-bar-menu-menu' }, kinds: [],
+        items: [
+          {
+            id: 'machines.transcripts.menu.read', name: 'Read its transcripts', anchor: { menu: 31, item: 'transcripts' }, kinds: ['choice'],
+            states: ['ticked', 'unticked'], does: 'The same as the switch in the bar',
+          },
+          { id: 'machines.transcripts.menu.remove', name: 'Remove…', anchor: { menu: 31, item: 'remove' }, kinds: ['action'], does: 'Removes the machine, after asking' },
+        ],
+      },
+      {
+        id: 'machines.transcripts.saved', name: 'Machines left out', anchor: { setting: 'transcriptsMachinesOff' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], does: 'The machines left out, saved with the settings',
+      },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]
