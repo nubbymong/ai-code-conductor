@@ -175,8 +175,7 @@
         {
           "do": "wait",
           "expect": {
-            "file": "src/renderer/components/SessionStatusStrip.tsx",
-            "testid": "strip-context"
+            "terminal": "Ask Codex to do anything"
           }
         }
       ]
@@ -200,6 +199,25 @@
         }
       ],
       "acts": [
+        {
+          "do": "type",
+          "target": {
+            "terminal": "Ask Codex to do anything"
+          },
+          "text": "Summarise the notes in this folder",
+          "aim": "type",
+          "expect": {
+            "terminal": "Summarise the notes"
+          }
+        },
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        },
         {
           "do": "rest",
           "target": {
