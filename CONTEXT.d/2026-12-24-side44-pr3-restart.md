@@ -49,6 +49,16 @@ that was only attached to, here or on another machine; an old conversation
 resumed with the switch on; a Switch account that loses the conversation; a
 wait that never ends, or that switches after Cancel; two questions at once.
 
+### Proof end to end
+
+Both with stand-in programs. On this computer (the restore spec): a card that is
+not on show is restarted from its menu while the tab on show stays, and a config
+with New conversation each time names no old conversation when the app opens it
+and opens it again. On another machine (the remote app spec): after a turn, a
+Restart carries the conversation on without the switch and none with it. The real
+Claude Code and Codex are not needed for these: a start with no conversation id
+is every first start, which their jobs already prove.
+
 ### Left
 
 - The one list for Switch account (a later change of this lane).
