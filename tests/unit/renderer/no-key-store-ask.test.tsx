@@ -72,6 +72,15 @@ describe('a save on a computer with no key store', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  it.each([['none', 0], ['own', 1]] as const)('pressed before main has said what the key store is (%s): main is asked, and the save waits', async (kind, made) => {
+    await shown(kind)
+    useNoKeyStore.setState({ kind: null, pending: null })
+    const save = vi.fn()
+    await act(async () => { savingASecret(save); expect(save).not.toHaveBeenCalled() })
+    expect(save).toHaveBeenCalledTimes(made)
+    expect(q('no-key-store') !== null).toBe(made === 0)
+  })
+
   it.each(['own', 'closed'] as const)('is made at once where the key store is %s', async (kind) => {
     await shown(kind)
     const save = vi.fn()
