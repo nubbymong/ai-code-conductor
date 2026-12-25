@@ -84,10 +84,12 @@
  * CLI's own sign-out in one, then removes that folder only. Besides
  * `~/.aicc`, the only writes are the shared folders `account` makes in
  * `~/.claude` when one is missing (as the CLI would make it), what the
- * CLI's own sign-out changes, and (2.1.3-beta.33) the
+ * CLI's own sign-out changes, (2.1.3-beta.33) the
  * copies `journals` makes in `~/.claude/projects/<project folder>/`: one
  * conversation's `subagents/`, under the id a switched session goes on
- * under, never replacing a file there.
+ * under, never replacing a file there, and (2.1.3-beta.44) the app's marked
+ * skill folders that `homeskills` places in, and takes out of, a CLI's
+ * `skills` folder.
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
