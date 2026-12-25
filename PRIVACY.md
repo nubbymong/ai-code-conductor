@@ -128,7 +128,8 @@ each machine you added. On Windows a registry key keeps the app's settings.
   each conversation stays, with no word of it, so that what was said with
   indexing off or while it was left out is not taken if you tick the machine
   again, and words you deleted do not come back. Remove deletes the
-  machine's copies; deleting a conversation in Transcripts, by hand or by Keep
+  machine's copies. Remove a machine and add it again, and it counts as a new
+  machine: its conversations are read from the start. Deleting a conversation in Transcripts, by hand or by Keep
   for, cuts its copy to the numbers, and Delete all does that to every copy,
   with indexing on or off; words you deleted do not come back. A copy that is in
   use at that moment is cut at the next turn on that machine, or at the app's

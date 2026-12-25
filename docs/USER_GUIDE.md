@@ -1650,7 +1650,9 @@ computer, and the machine keeps its own. Ticking it again takes them from the
 files there, without what was said while it was left out or with Indexing off,
 and words you deleted do not come back.
 Removing the machine
-deletes its copies and keeps the rows. Deleting a conversation in Transcripts,
+deletes its copies and keeps the rows. Remove a machine and add it again, and it
+counts as a new machine: its conversations are read from the start. Deleting a
+conversation in Transcripts,
 by hand or by Keep for, cuts its copy to the numbers, and **Delete all** does
 that to every copy, with Indexing on or off; a copy in use at that moment is cut
 at the next turn on that machine or at the app's next start. Words you deleted
