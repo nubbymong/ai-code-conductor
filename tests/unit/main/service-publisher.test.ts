@@ -25,7 +25,7 @@ function world() {
   const rows: Record<string, Partial<ServiceHealth>> = { hooks: {}, logging: {}, helper: {}, mcp: {} }
   const sessions: WatchdogSessionMonitor[] = [session('a'), session('b')]
   const freezes: FreezeEntry[] = []
-  const state = { raise: [] as string[], weekRead: false, hang: null as HangNotice | null, beats: 0, fail: false }
+  const state = { raise: [] as string[], weekRead: false, hang: null as HangNotice | null, outOfStep: [] as string[], beats: 0, fail: false }
   const picture = (): DiagnosticsSnapshot => {
     if (state.fail) throw new Error('no picture')
     state.beats++
@@ -37,6 +37,7 @@ function world() {
       ...(state.raise.length ? { raise: [...state.raise] } : {}),
       ...(state.weekRead ? { weekRead: true as const } : {}),
       ...(state.hang ? { hang: state.hang } : {}),
+      ...(state.outOfStep.length ? { outOfStep: [...state.outOfStep] } : {}),
     }
   }
   return { rows, sessions, freezes, state, picture }
@@ -86,6 +87,7 @@ describe('what the window is told about services', () => {
     ['a cause the week raised', (w) => { w.state.raise = ['disk'] }],
     ['the week read whole', (w) => { w.state.weekRead = true }],
     ['the last run that did not answer', (w) => { w.state.hang = { fromMs: 5, text: 't', report: 'r' } as HangNotice }],
+    ['a terminal out of step (its tab says so)', (w) => { w.state.outOfStep = ['aaaaaaaaaaaaaaaaaaaaaaaa'] }],
   ]
 
   it.each(flips)('%s is sent at once, and once', (_name, flip) => {

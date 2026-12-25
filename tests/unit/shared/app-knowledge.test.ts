@@ -784,7 +784,8 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
     expect(all).toMatch(/The app copies its three canvas skills into your own Codex folder for an account 2\.1\.1-beta\.2 registered for the Codex sign-in already on this computer\./)
     expect(all).toMatch(/That account gets them in your own Codex skills folder \(~\/\.codex\/skills, or the skills folder inside the folder CODEX_HOME names\), where Codex lists them for every session that uses that folder, however it is started\./)
-    expect(all).toMatch(/they are removed when you turn Codex or Agent tools off, and kept up to date while both are on\./)
+    expect(all).toMatch(/they are removed when you turn Codex or Agent tools off \(the browser skill also when you turn Vision off\), and kept up to date while both are on\./)
+    expect(all).toMatch(/A Codex session on a machine you added gets the same skills in that machine's own \.codex skills folder, in folders the app marks the same way: a Codex session starting there with a switch off removes them, for sessions already running in that folder too; a Check of the machine while Codex is off in the app removes them, and so does removing the machine\. Another computer of yours that uses that machine puts them back at its next Codex start there\./)
     expect(all).toMatch(/A skill of your own with the same name \(agent-canvas, canvas-plan or conductor-vision\) is never touched/)
     // Option A's words are gone: no developer instructions, no picker clause.
     expect(all).not.toMatch(/developer_instructions|Through the resume picker, the guidance/)
@@ -916,7 +917,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   it('privacy: the staged skills, the copies in your own Codex folder and the record of it, the Memory page and log folders, and cloud agents', () => {
     expect(privacy).toMatch(/under `skills\/`/)
     const said = privacy.replace(/\s+/g, ' ')
-    expect(said).toMatch(/it writes the same three into your own Codex folder, under `skills\/`/)
+    expect(said).toMatch(/it writes the same ones into your own Codex folder, under `skills\/`/)
     expect(said).toMatch(/removes them when you turn Codex or the built-in tools off/)
     expect(said).toMatch(/notes that folder's path, and nothing else, in a small file in its own data folder/)
     expect(said).not.toMatch(/developer instructions|the app writes nothing there/)
@@ -1001,9 +1002,11 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 24 December 2026/)
-    expect(p).toMatch(/while the built-in tools are on, whichever of them are on, and removes them at that account's next launch with the built-in tools off/)
-    expect(p).not.toMatch(/while the matching built-in tool is on/)
+    expect(p).toMatch(/Last updated: 25 December 2026/)
+    // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
+    expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
+    expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
+    expect(p).toMatch(/For a Codex session on a machine you added, it writes the same ones into that machine's own `\.codex` folder, under `skills\/`; a Codex session starting there with a switch off removes them, and so do a Check of the machine while Codex is off in the app and removing the machine\./)
     expect(p).toMatch(/In either folder it rewrites or removes only the skill folders it marked as its own, never through a link, and never a skill of yours with the same name\./)
     // Option A's settings scan is gone, and PRIVACY no longer lists it.
     expect(p).not.toMatch(/cloud-config-bundle-cache\.json|without reading them|ProgramData\\OpenAI\\Codex/)

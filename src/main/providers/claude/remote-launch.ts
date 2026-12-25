@@ -677,7 +677,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
-      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text')] : []),
+      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),
     ],
     ...(o.tools ? { pluginFiles: true } : {}),
     statusKeep: CLAUDE_STATUS_KEEP,

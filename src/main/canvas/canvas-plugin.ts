@@ -18,7 +18,8 @@ import * as path from 'path'
 import { atomicWriteSecure, hardenCredentialDir, hardenCredentialDirOffThread, mkdirOnce, mkdirSecure, realFolderId } from '../account-profiles'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { logWarn } from '../debug-logger'
-import { PLUGIN_FILE_RELS, pluginFileTexts } from './canvas-plugin-text'
+import { pluginFileTexts, VISION_SKILL } from './canvas-plugin-text'
+import { skillsSwitchedOff } from '../conductor-tools-switch'
 
 /**
  * Exactly what this tree may contain, relative to the plugin root — and, for
@@ -31,7 +32,28 @@ import { PLUGIN_FILE_RELS, pluginFileTexts } from './canvas-plugin-text'
  */
 // The text is canvas-plugin-text.ts's, given a page by its path (this computer: the agent writes the file and passes the path); a
 // session on another machine is sent the same files with the page given as text (PARI42 PR 6, D45).
-const OWNED_FILES: ReadonlyArray<readonly [rel: string, bytes: Buffer]> = pluginFileTexts('path').map(([rel, text]) => [rel, Buffer.from(text, 'utf8')] as const)
+interface OwnedTree {
+  folder: string
+  files: ReadonlyArray<readonly [rel: string, bytes: Buffer]>
+  /** Every directory we create, parents first. `''` is the plugin root itself: it is in the list so the ROOT is verified to be a
+   *  real directory too; a symlink swapped in at the root passes a `readdir`-only check happily. */
+  dirs: readonly string[]
+}
+
+function ownedTree(folder: string, off: readonly string[]): OwnedTree {
+  const files = pluginFileTexts('path', off).map(([rel, text]) => [rel, Buffer.from(text, 'utf8')] as const)
+  const dirs = ['', ...new Set(files.flatMap(([rel]) => {
+    const parts = rel.split('/').slice(0, -1)
+    return parts.map((_, i) => parts.slice(0, i + 1).join('/'))
+  }))]
+  return { folder, files, dirs }
+}
+
+// A start takes the tree that fits the switches of that moment: the whole plugin, or the one without the browser skill while Vision is
+// off. Each has a folder of its own, so a switch never changes the files a running session was started with.
+const WHOLE = ownedTree('canvas-plugin', [])
+const WITHOUT_VISION = ownedTree('canvas-plugin-no-vision', [VISION_SKILL])
+const treeNow = (): OwnedTree => (skillsSwitchedOff().includes(VISION_SKILL) ? WITHOUT_VISION : WHOLE)
 
 /** The plugin's skills, each by its folder name with its SKILL.md bytes: the
  *  very Buffers the integrity check below demands, never a second copy.
@@ -55,19 +77,12 @@ function skillDescription(md: string): string {
   return out.join(' ')
 }
 
+/** Every skill the app has, whatever the switches say. */
 export function canvasSkillFiles(): ReadonlyArray<CanvasSkillFile> {
-  return OWNED_FILES
+  return WHOLE.files
     .filter(([rel]) => /^skills\/[^/]+\/SKILL\.md$/.test(rel))
     .map(([rel, bytes]) => ({ name: rel.split('/')[1], bytes, description: skillDescription(bytes.toString('utf8')) }))
 }
-
-/** Every directory we create, parents first. `''` is the plugin root itself —
- *  it is in the list so the ROOT is verified to be a real directory too; a
- *  symlink swapped in at the root passes a `readdir`-only check happily. */
-const OWNED_DIRS: readonly string[] = ['', ...new Set(PLUGIN_FILE_RELS.flatMap((rel) => {
-  const parts = rel.split('/').slice(0, -1)
-  return parts.map((_, i) => parts.slice(0, i + 1).join('/'))
-}))]
 
 /**
  * The exact directory listing each owned directory must have, DERIVED from the
@@ -81,15 +96,15 @@ const OWNED_DIRS: readonly string[] = ['', ...new Set(PLUGIN_FILE_RELS.flatMap((
  * directory whose whole purpose is that nothing unexpected lives there. Deriving
  * it means the writer, the verifier and the listing cannot disagree.
  */
-function expectedListing(): Array<[string, Set<string>]> {
-  const byDir = new Map<string, Set<string>>(OWNED_DIRS.map((d) => [d, new Set<string>()]))
+function expectedListing(tree: OwnedTree): Array<[string, Set<string>]> {
+  const byDir = new Map<string, Set<string>>(tree.dirs.map((d) => [d, new Set<string>()]))
   const add = (rel: string) => {
     const parent = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
     const name = rel.includes('/') ? rel.slice(rel.lastIndexOf('/') + 1) : rel
     byDir.get(parent)?.add(name)
   }
-  for (const dir of OWNED_DIRS) if (dir !== '') add(dir)
-  for (const [rel] of OWNED_FILES) add(rel)
+  for (const dir of tree.dirs) if (dir !== '') add(dir)
+  for (const [rel] of tree.files) add(rel)
   return [...byDir.entries()]
 }
 
@@ -152,8 +167,8 @@ function fileHasExactly(file: string, expected: Buffer): boolean {
  *  unapproved code execution in every session spawned afterwards; and one
  *  rewritten SKILL.md steers every one of them. Any mismatch is treated
  *  identically — the tree is wiped and rebuilt from these constants. */
-function treeIsPristine(pluginDir: string): boolean {
-  for (const [rel, allowed] of expectedListing()) {
+function treeIsPristine(pluginDir: string, tree: OwnedTree): boolean {
+  for (const [rel, allowed] of expectedListing(tree)) {
     let entries: string[]
     try {
       entries = fs.readdirSync(path.join(pluginDir, rel))
@@ -163,10 +178,10 @@ function treeIsPristine(pluginDir: string): boolean {
     if (entries.length !== allowed.size) return false
     for (const entry of entries) if (!allowed.has(entry)) return false
   }
-  for (const [rel, bytes] of OWNED_FILES) {
+  for (const [rel, bytes] of tree.files) {
     if (!fileHasExactly(path.join(pluginDir, rel), bytes)) return false
   }
-  for (const rel of OWNED_DIRS) {
+  for (const rel of tree.dirs) {
     try {
       if (!fs.lstatSync(path.join(pluginDir, rel)).isDirectory()) return false
     } catch {
@@ -176,7 +191,8 @@ function treeIsPristine(pluginDir: string): boolean {
   return true
 }
 
-let ensured: string | undefined
+/** The trees made in this run, by their folder's path. */
+const ensured = new Set<string>()
 
 /**
  * 2.1.3-beta.35: once main has armed the session start's work
@@ -229,21 +245,21 @@ export function rebuildCanvasPluginOffThreadOnly(): void {
  */
 export function ensureCanvasPlugin(): string | null {
   try {
-    // Recomputed every call and never read back off the memo. `ensured` used to
-    // cache an absolute path, so once `setResourcesDirectory` moved the
-    // resources dir the OLD tree kept satisfying the check and kept being
-    // handed to `--plugin-dir` — including in the one case where it matters
-    // most, a user moving their resources precisely to leave a compromised
-    // location behind. A changed path now invalidates the memo by construction.
-    const pluginDir = path.join(getResourcesDirectory(), 'canvas-plugin')
+    // The path is recomputed every call, never read back off the memo: once
+    // `setResourcesDirectory` moved the resources dir, a remembered path kept
+    // the OLD tree being handed to `--plugin-dir` — including in the one case
+    // where it matters most, a user moving their resources precisely to leave a
+    // compromised location behind. A new path is a tree not made in this run.
+    const tree = treeNow()
+    const pluginDir = path.join(getResourcesDirectory(), tree.folder)
     // VERIFIED on every call, not memoised into a one-time wipe. The memo made
     // the wipe run once per app process, so a hooks entry planted after the
     // first spawn was loaded by every session for the rest of the run — hours or
     // days in a desktop app people leave open (adversarial review round 2). The
     // check is a few readdirs and small file reads on the spawn path; a tree
     // that is not exactly ours, down to the bytes, is rebuilt from nothing.
-    if (ensured === pluginDir && treeIsPristine(pluginDir)) return ensured
-    ensured = undefined
+    if (ensured.has(pluginDir) && treeIsPristine(pluginDir, tree)) return pluginDir
+    ensured.delete(pluginDir)
     if (rebuildOffThreadOnly) {
       void ensureCanvasPluginOffThread()
       withoutPluginUnlogged++
@@ -255,10 +271,10 @@ export function ensureCanvasPlugin(): string | null {
       }
       return null
     }
-    const steps = rebuildSteps(pluginDir)
+    const steps = rebuildSteps(pluginDir, tree)
     for (let r = steps.next(); !r.done; r = steps.next(hardenCredentialDir(r.value)));
-    ensured = pluginDir
-    return ensured
+    ensured.add(pluginDir)
+    return pluginDir
   } catch (err) {
     logWarn(`[canvas-plugin] could not materialize the canvas plugin: ${String(err)}`)
     return null
@@ -289,7 +305,7 @@ export function ensureCanvasPlugin(): string | null {
  *     never a link's): an answer about another folder at that path says
  *     nothing about this one.
  */
-function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
+function* rebuildSteps(pluginDir: string, tree: OwnedTree): Generator<string, void, boolean> {
   // CCC-owned tree: anything already here is not ours (or is a stale copy
   // from an older version) and does not get to survive.
   fs.rmSync(pluginDir, { recursive: true, force: true })
@@ -300,7 +316,7 @@ function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
   /** Each folder of the tree, root first, with the identity it had when this
    *  rebuild made it. */
   const made: Array<[dir: string, id: string]> = []
-  for (const rel of OWNED_DIRS) {
+  for (const rel of tree.dirs) {
     const dir = path.join(pluginDir, rel)
     const id = mkdirOnce(dir)
     // Owner-only, explicitly, and parents first so each child is created
@@ -316,7 +332,7 @@ function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
     if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
     made.push([dir, id])
   }
-  for (const [rel, bytes] of OWNED_FILES) {
+  for (const [rel, bytes] of tree.files) {
     atomicWriteSecure(path.join(pluginDir, rel), bytes, 0o600)
   }
   // Last, before the caller hands the tree out (`ensured`): every folder, the
@@ -326,8 +342,8 @@ function* rebuildSteps(pluginDir: string): Generator<string, void, boolean> {
   }
 }
 
-/** The rebuild under way off the main thread, which a second call joins. */
-let rebuildingOffThread: Promise<string | null> | null = null
+/** The rebuilds under way off the main thread, by folder, which a second call joins. */
+const rebuildingOffThread = new Map<string, Promise<string | null>>()
 
 /**
  * ensureCanvasPlugin with each folder made owner-only off the main thread
@@ -347,23 +363,34 @@ let rebuildingOffThread: Promise<string | null> | null = null
  * second rebuild would wipe the tree under the first one's hardening.
  */
 export function ensureCanvasPluginOffThread(): Promise<string | null> {
-  if (rebuildingOffThread) return rebuildingOffThread
+  const failed = (err: unknown): null => {
+    logWarn(`[canvas-plugin] could not materialize the canvas plugin: ${String(err)}`)
+    return null
+  }
+  let tree: OwnedTree
+  let pluginDir: string
+  try {
+    tree = treeNow()
+    pluginDir = path.join(getResourcesDirectory(), tree.folder)
+  } catch (err) {
+    return Promise.resolve(failed(err))
+  }
+  const running = rebuildingOffThread.get(pluginDir)
+  if (running) return running
   const run = (async (): Promise<string | null> => {
     try {
-      const pluginDir = path.join(getResourcesDirectory(), 'canvas-plugin')
-      if (ensured === pluginDir && treeIsPristine(pluginDir)) return ensured
-      ensured = undefined
-      const steps = rebuildSteps(pluginDir)
+      if (ensured.has(pluginDir) && treeIsPristine(pluginDir, tree)) return pluginDir
+      ensured.delete(pluginDir)
+      const steps = rebuildSteps(pluginDir, tree)
       for (let r = steps.next(); !r.done; r = steps.next(await hardenCredentialDirOffThread(r.value, { readBackAfterWrite: false })));
-      ensured = pluginDir
-      return ensured
+      ensured.add(pluginDir)
+      return pluginDir
     } catch (err) {
-      logWarn(`[canvas-plugin] could not materialize the canvas plugin: ${String(err)}`)
-      return null
+      return failed(err)
     }
   })()
-  rebuildingOffThread = run
-  void run.then(() => { if (rebuildingOffThread === run) rebuildingOffThread = null })
+  rebuildingOffThread.set(pluginDir, run)
+  void run.then(() => { if (rebuildingOffThread.get(pluginDir) === run) rebuildingOffThread.delete(pluginDir) })
   return run
 }
 
@@ -372,7 +399,7 @@ export function ensureCanvasPluginOffThread(): Promise<string | null> {
  *  itself at the spawn). Starts nothing and never throws. */
 export function canvasPluginMaterialized(): boolean {
   try {
-    return ensured !== undefined && ensured === path.join(getResourcesDirectory(), 'canvas-plugin')
+    return ensured.has(path.join(getResourcesDirectory(), treeNow().folder))
   } catch {
     return false
   }
@@ -380,8 +407,8 @@ export function canvasPluginMaterialized(): boolean {
 
 /** Test seam. */
 export function _resetCanvasPluginForTest(): void {
-  ensured = undefined
-  rebuildingOffThread = null
+  ensured.clear()
+  rebuildingOffThread.clear()
   rebuildOffThreadOnly = false
   withoutPluginLoggedAt = null
   withoutPluginUnlogged = 0

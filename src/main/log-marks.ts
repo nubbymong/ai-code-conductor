@@ -14,27 +14,33 @@ import { startedOnOtherAccount } from './log-facts'
 
 /** The kinds. A kind with a `count` is written with how often; the others by what they say, once. */
 export type MarkKind =
-  | 'paste' | 'canvas' | 'page' | 'compaction' | 'account switch' | 'sign-in' | 'sign-out'
+  | 'paste' | 'canvas' | 'canvas closed' | 'canvas review' | 'canvas approved' | 'canvas rejected' | 'page'
+  | 'compaction' | 'account switch' | 'sign-in' | 'sign-out'
   | 'display' | 'locked' | 'unlocked' | 'window hidden' | 'window shown'
 
-const COUNTED: ReadonlySet<MarkKind> = new Set<MarkKind>(['paste', 'canvas', 'compaction', 'account switch', 'sign-in', 'sign-out'])
+const COUNTED: ReadonlySet<MarkKind> = new Set<MarkKind>(['paste', 'canvas', 'canvas closed', 'canvas review', 'canvas approved', 'canvas rejected', 'compaction', 'account switch', 'sign-in', 'sign-out'])
+
+/** The kinds whose detail is added up and said after the count, as one of them and as several. */
+const AMOUNTS: Partial<Record<MarkKind, readonly [string, string]>> = { paste: ['KB', 'KB'], 'canvas review': ['note', 'notes'] }
 
 /** What happened since the last take, in the order it first happened. */
-const marks = new Map<string, { kind: MarkKind; times: number; kb: number }>()
+const marks = new Map<string, { kind: MarkKind; times: number; amount: number }>()
 
-/** One more of `kind`. `detail`: a paste's size in KB, a page's id, the word a change of displays is said with. */
+/** One more of `kind`. `detail`: a paste's size in KB, a review's number of notes, a page's id, the word a change of
+ *  displays is said with. */
 export function mark(kind: MarkKind, detail?: number | string): void {
   const key = (kind === 'page' || kind === 'display') && detail !== undefined ? `${kind} ${detail}` : kind
   let of = marks.get(key)
-  if (!of) marks.set(key, of = { kind, times: 0, kb: 0 })
+  if (!of) marks.set(key, of = { kind, times: 0, amount: 0 })
   of.times++
-  if (kind === 'paste' && typeof detail === 'number' && Number.isFinite(detail) && detail > 0) of.kb += Math.round(detail)
+  if (AMOUNTS[kind] && typeof detail === 'number' && Number.isFinite(detail) && detail > 0) of.amount += Math.round(detail)
 }
 
 /** What happened since the last take, each in the words of the line, and the count starts again. */
 export function takeMarks(): string[] {
   const out = [...marks].map(([key, of]) => {
-    if (COUNTED.has(of.kind)) return `${key} ${of.times}${of.kb > 0 ? ` (${of.kb} KB)` : ''}`
+    const unit = AMOUNTS[of.kind]
+    if (COUNTED.has(of.kind)) return `${key} ${of.times}${unit && of.amount > 0 ? ` (${of.amount} ${unit[of.amount === 1 ? 0 : 1]})` : ''}`
     return of.times > 1 ? `${key} x${of.times}` : key
   })
   marks.clear()
@@ -220,7 +226,7 @@ export function noteWindowMark(kind: unknown, detail: unknown): void {
   if (at - secondFrom >= 1_000 || at < secondFrom) { secondFrom = at; inSecond = 0 }
   if (++inSecond > WINDOW_PER_SECOND) return
   if (kind === 'paste' && typeof detail === 'number' && Number.isInteger(detail) && detail >= 0 && detail <= PASTE_KB_MAX) mark('paste', detail)
-  else if (kind === 'canvas' && detail === 1) mark('canvas')
+  else if ((kind === 'canvas' || kind === 'canvas closed') && detail === 1) mark(kind)
   else if (kind === 'page' && typeof detail === 'string' && PAGES.has(detail)) mark('page', detail)
 }
 

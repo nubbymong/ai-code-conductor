@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The config editor checks the host and user name when you save.
 - On a Mac, the app tells you once what it needs before macOS asks.
 - Ask Conductor shows when your question is waiting and lets you cancel it, and keeps your last five questions that were not sent.
+- The app asks for your Claude usage under its own name, AI Dev Conductor.
+- Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them.
+- A Mac on macOS 26 or later now says beforehand what macOS may ask before a paste, and where the setting is.
+- Removing a machine takes the app's skills off it.
 
 ### Fixed
 - The canvas list no longer says a canvas could not be read when it was only never annotated.
@@ -42,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Links in an account's claude.ai or ChatGPT page open for screen readers and Voice Access.
 - On Codex, an open panel such as /status is no longer read as text at your prompt.
 - A throwaway account now works all of its last day and goes inactive at midnight after it.
+- A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

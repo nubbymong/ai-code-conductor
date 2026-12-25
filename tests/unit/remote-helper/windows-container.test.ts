@@ -163,6 +163,8 @@ const SAMPLES: Record<string, string[]> = {
   files: [N, D, I, 'session-0001', 'shot.png:1234,note.txt:0'],
   // 2.1.3-beta.42 (PARI42 PR 6, D45): the plugin's tree, moved in the container after its files are written.
   plugin: [N, D, I, 'session-0001', 'plugin.json,sk-canvas.md,sk-plan.md,sk-vision.md'],
+  // LEFT44 (c): a Codex tab's skills, placed in the container's own Codex folder after its files are written.
+  homeskills: [N, D, I, 'session-0001', '.codex', 'sk-canvas.md,sk-plan.md,sk-vision.md'],
   unsession: [N, D, I, 'session-0001'],
   reads: [N, D, I],
   field: [N, D, I, FOLDER, SHA, '.claude.json', 'oauthAccount.emailAddress'],

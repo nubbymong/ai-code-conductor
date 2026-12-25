@@ -74,8 +74,10 @@ import type { NativeImage } from 'electron'
 import { notPasted, PASTE_SENTENCE, type PasteKeyPress, type PasteKeyResult, type PasteNotPastedReason } from '../../shared/clipboard-paste'
 import type { ClipboardPasteDoorResult } from '../session-input'
 import type { PasteKey } from '../providers/types'
+import { PICTURE_MAC_ASK_NOTE } from '../../shared/picture-words'
 import { PASTE_PICTURE_MAX, PICTURE_NO_READER_WHYS, type PictureNoReaderWhy } from '../session-helper/protocol'
 import type { PictureKey } from '../session-helper/picture-press'
+import { pasteboardTaken } from '../session-helper/connection'
 import type { ClipboardWriteResult } from './clipboard-writer'
 import type { RemotePasteRoute } from './index'
 import { fromDoor } from './door-result'
@@ -104,6 +106,10 @@ export interface HelperTabPaste {
    *  connection that got `file.stored` (session-helper/picture-press.ts);
    *  absent for a tab that has none, whose key then goes as the door types. */
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
+  /** A picture showed at the tab's prompt (its placeholder was seen). */
+  shown?(): void
+  /** The tab's machine is a Mac whose macOS asks, on its own screen, before a picture is used. */
+  readonly asksFirst?: boolean
 }
 
 /** The few calls of a picture the route makes. */
@@ -157,6 +163,7 @@ export const HELPER_NO_READER_NOTES: Readonly<Record<PictureNoReaderWhy, string>
   io: 'the session\'s pictures could not be set up on that machine',
 }
 const NOT_AVAILABLE_IN_TAB = 'Image paste is not available in this tab: '
+const TAKEN_NOTE = 'Another program took that machine\'s clipboard in the same moment, so nothing was pasted.'
 
 const noteOf = (reason: PasteNotPastedReason, note: string): PasteKeyResult => ({ outcome: 'not-pasted', reason, note })
 
@@ -220,7 +227,7 @@ function refused(err: unknown, kind: 'png' | 'jpg'): { result: PasteKeyResult; c
     // A holder from before 2.1.3-beta.21, which offers no `paste`.
     case 'unknown-type': return { result: notPasted('not-available'), code }
     case 'too-large': return { result: there('too-large-to-send'), code }
-    default: return { result: there('not-written'), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
+    default: return { result: pasteboardTaken(err) ? noteOf('not-written', TAKEN_NOTE) : there('not-written'), code: /^[a-z-]{1,24}$/.test(code) ? code : 'error' }
   }
 }
 
@@ -299,7 +306,9 @@ export function helperPasteRoute(deps: HelperRouteDeps): RemotePasteRoute {
     const left = press?.settle() ?? false
     if (press && (!left || (answer !== null && SHOWED.has(answer.outcome)))) press.done()
     if (answer === null) return notPasted('session-gone')
-    return fromHelperDoor(answer, pngOnly)
+    if (SHOWED.has(answer.outcome) && !('unsure' in answer && answer.unsure)) tab.shown?.()
+    const said = fromHelperDoor(answer, pngOnly)
+    return tab.asksFirst && said.outcome === 'not-pasted' && said.reason === 'no-placeholder' ? { ...said, note: `${said.note} ${PICTURE_MAC_ASK_NOTE}` } : said
   }
 
   const press = async (sessionId: string, p: PasteKeyPress): Promise<PasteKeyResult> => {

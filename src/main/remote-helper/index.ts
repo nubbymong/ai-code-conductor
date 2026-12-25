@@ -100,6 +100,7 @@ import { HOST_READS_MAX, hostReadProblem, sessionFilesInput } from './session-fi
 import type { RemoteSignalDeps } from './signals'
 import { signInTabOf, watchingSignIn } from './sign-in-notice'
 import { logoutCleanUp, machineName, type RemoteMachineRecord, type RemoteMachines } from './machines'
+import { macAsksFirst } from '../../shared/machine-setup'
 import { updateOnMachine } from './program-update'
 import { UPDATE_FAILURE_WORDS, type ProgramUpdateResult } from '../../shared/program-update'
 import type { SshRunner, SshTarget } from './ssh-exec'
@@ -689,7 +690,10 @@ export interface RemoteTabPaste {
   readonly pngOnly?: boolean
   readonly notAvailable?: string
   readonly oldHolder?: boolean
+  /** Its machine is a Mac whose macOS asks before a picture is used. */
+  readonly asksFirst?: boolean
   put(bytes: Buffer, kind: 'png' | 'jpg'): Promise<{ name: string; sha256: string; press?: PictureKey }>
+  shown(): void
 }
 
 /** The paste of this app session's open tab through the helper, or null:
@@ -698,8 +702,19 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
+  let m: RemoteMachineRecord | undefined
+  try { m = deps?.machines.get(pty.machineDid) } catch { m = undefined }
+  const asksFirst = m?.os === 'Darwin' && macAsksFirst(m.release?.version)
   return {
-    standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
+    standIn: pty.pasteStandIn, key: pty.imagePasteKey,
+    ...(asksFirst ? { asksFirst: true as const } : {}),
+    put: (bytes, kind) => pty.putPicture(bytes, kind),
+    // 2.1.3-beta.44: a picture that has shown at the prompt of a Mac that asks is noted on the tab's machine; one shown on
+    // an older macOS is not, so what its newer one asks is still said beforehand.
+    shown: () => {
+      if (!asksFirst) return
+      try { deps?.machines.notePictureShown(pty.machineDid) } catch { /* an older store, or the record's own */ }
+    },
     ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
     ...(pty.pasteOldHolder ? { oldHolder: true } : {}),
@@ -1227,7 +1242,7 @@ function ownNameLaunch(folder: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfi
  * section 3), and the conversation the tab is on, or the user's ask to pick
  * one (2.1.3-beta.25 phase 2).
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation' | 'skillsOff'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
@@ -1259,6 +1274,7 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     cwd: remoteCwd(remotePath, m.home),
     settings,
     tools,
+    ...(launchAs.skillsOff?.length ? { skillsOff: launchAs.skillsOff } : {}),
   }
   const own = via.hostReads(launchOptions, m)
   // A start on an added account reads the user's own settings file too, for the program's settings part (ADR-068),
@@ -1595,6 +1611,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
     try { tools = d.signals?.toolsServed() === true } catch { tools = false }
+    let skillsOff: readonly string[] = []
+    try { skillsOff = d.signals?.skillsOff?.() ?? [] } catch { skillsOff = [] }
     // 2.1.3-beta.25 phase 2: for a provider that resumes by its hook events,
     // the conversation this tab's hook events named (kept across a Restart),
     // else the one a restored tab was saved on (kept at the top). Review
@@ -1627,7 +1645,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
     const sudo = apart ? undefined : sudoAnswerFor(mm, ssh, ssh.postCommand)
     const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}) }, sudo?.token, tmuxName)
+      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}), skillsOff }, sudo?.token, tmuxName)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;

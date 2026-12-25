@@ -427,16 +427,17 @@ describe.skipIf(IS_WIN)('a probe with no answer to go by keeps the path found be
 
 describe.skipIf(IS_WIN)('only a path a run may put on PATH is kept for a run (POSIX only)', () => {
   it.each([
-    ['a program of another name', '/usr/local/bin/brew'],
-    ['a path with a C1 control character in its folder', '/opt/a\x85b/claude'],
-    ['a name, not a path', 'claude'],
-  ])('%s keeps the good path found before it, and a run still starts that Claude Code', async (_label, stray) => {
+    ['a program of another name', '/usr/local/bin/brew', '/usr/local/bin/brew'],
+    ['a path with a C1 control character in its folder', '/opt/a\x85b/claude', '/opt/a\x85b/claude'],
+    ['a name, not a path', 'claude', undefined],
+  ])('%s keeps the good path found before it, and a run still starts that Claude Code', async (_label, stray, reported) => {
     const found = path.join(nativeBin, 'claude')
     h.answer = found
     await probeClaudeCli()
     h.answer = stray
-    // The probe still reports what the login shell printed, for its other uses.
-    expect((await probeClaudeCli()).path).toBe(stray)
+    // For its other uses the probe reports the full path the login shell printed; a name alone is found, with no path to run.
+    const second = await probeClaudeCli()
+    expect([second.installed, second.path]).toEqual([true, reported])
     await sleep(100)
     expect(claudeFoundByLastProbe()).toBe(found)
     const res = await spawnClaudeHeadless(['--version'], 30_000)

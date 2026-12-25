@@ -236,11 +236,11 @@ describe('TerminalView integrity report: one generation per mount (N8)', () => {
     expect(r[1].generation).toBe(r[0].generation)
   })
 
-  it('a report carries the count, the width, the mount and the session, and nothing main does not read (#849)', async () => {
+  it('a report carries the count, the size, the mount and the session, and nothing main does not read (#849)', async () => {
     const cb = await mount('a')
     deliver(cb, 'x'.repeat(100))
     const r = reports().filter((x) => x.sessionId === 's-1')
-    expect(Object.keys(r[0]).sort()).toEqual(['bytesReceived', 'cols', 'generation', 'sessionId'])
+    expect(Object.keys(r[0]).sort()).toEqual(['bytesReceived', 'cols', 'generation', 'rows', 'sessionId'])
   })
 
   it('a re-key of the same session (no respawn) reports a new generation, its count from 0', async () => {

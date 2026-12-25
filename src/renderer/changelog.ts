@@ -64,6 +64,10 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The config editor checks the host and user name when you save.' },
       { type: 'improvement', description: 'On a Mac, the app tells you once what it needs before macOS asks.' },
       { type: 'improvement', description: 'Ask Conductor shows when your question is waiting and lets you cancel it, and keeps your last five questions that were not sent.' },
+      { type: 'improvement', description: 'The app asks for your Claude usage under its own name, AI Dev Conductor.' },
+      { type: 'improvement', description: 'Each skill now follows its switch: the canvas skills with Agent tools, the browser skill with Vision too. A Codex session on another machine gets them.' },
+      { type: 'improvement', description: 'A Mac on macOS 26 or later now says beforehand what macOS may ask before a paste, and where the setting is.' },
+      { type: 'improvement', description: 'Removing a machine takes the app\'s skills off it.' },
       { type: 'fix', description: 'The canvas list no longer says a canvas could not be read when it was only never annotated.' },
       { type: 'fix', description: 'On Linux, an account page closed because the key store does not answer offers Start again when no sign-in is kept on it.' },
       { type: 'fix', description: 'A user name with an apostrophe or brackets now works on a machine you added.' },
@@ -71,6 +75,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Links in an account\'s claude.ai or ChatGPT page open for screen readers and Voice Access.' },
       { type: 'fix', description: 'On Codex, an open panel such as /status is no longer read as text at your prompt.' },
       { type: 'fix', description: 'A throwaway account now works all of its last day and goes inactive at midnight after it.' },
+      { type: 'fix', description: 'A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.' },
     ],
   },
   {

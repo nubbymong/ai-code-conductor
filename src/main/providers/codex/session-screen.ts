@@ -837,7 +837,7 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
       const draft = draftIn(shot)
       if (draft !== null && draftPlaceholders(draft) <= before) return { outcome: 'no-placeholder' }
       try { deps.log?.(`the wait for the picture ended with no composer to tell by; ${sentence === null ? 'nothing said' : 'the sentence was not sent'}`) } catch { /* a log line never breaks the rule */ }
-      return { outcome: sentence === null ? 'placeholder' : 'sentence-not-sent' }
+      return { outcome: sentence === null ? 'placeholder' : 'sentence-not-sent', unsure: true }
     }
   }
 

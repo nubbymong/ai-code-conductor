@@ -234,6 +234,8 @@ export interface RemoteLaunchOptions {
    *  section 3.2): the built-in tools are on and their server is started.
    *  False: the launch names no tool server of the app's. */
   readonly tools: boolean
+  /** The app's skills the switches keep from this start, by folder name (conductor-tools-switch.ts skillsSwitchedOff). Absent: none. */
+  readonly skillsOff?: readonly string[]
   /** 2.1.3-beta.20 section 3.1.7: the tab's account is signed in on the host
    *  in a folder of its own, and the CLI runs with this as its config
    *  folder: absolute, `<host home>/.aicc/accounts/<profile id>`. Absent: the
@@ -501,6 +503,10 @@ export interface RemoteLaunch {
    *  core then has the machine's `plugin` script move them there, after the files are written (remote-helper/session.ts
    *  pluginFilesExec). Absent or false: nothing is moved. */
   readonly pluginFiles?: boolean
+  /** Skills for a CLI that lists them only from its own folder on the host: `home` is that folder's name in the host user's home,
+   *  `names` the flat names (among `files`) to place as `skills/<name>/SKILL.md` there; the app's own marked folders not named are
+   *  taken away (the `homeskills` script). Absent: the skills there are left as they are. */
+  readonly homeSkills?: { readonly home: string; readonly names: readonly string[] }
   /** 2.1.3-beta.25 plan phase 3, fix round 1: the
    *  provider's run screen types into the session by reading its holder's
    *  screen there (Codex's composer rule: prompt buttons, broadcast, canvas
@@ -590,6 +596,9 @@ export interface RemoteLimitsReading {
  *  read (a launch whose program, arguments or variables differ is refused),
  *  only the files and keep-lists may. */
 export interface ProviderRemoteLaunch {
+  /** The folder in the home on the machine from whose `skills/` this CLI lists the app's skills (RemoteLaunch.homeSkills),
+   *  so a Remove and a Check can take them out of it. Absent: the CLI takes them another way. */
+  readonly skillsHome?: string
   /** The host files the launch needs read first, in order; none: nothing is read. */
   hostReads(options: RemoteLaunchOptions, machine: RemoteLaunchMachine): readonly RemoteHostRead[]
   /** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the CLI's
@@ -1766,7 +1775,8 @@ export type PressKey = (key: string) => Promise<'sent' | 'expired' | 'link-chang
  *  the prompt, so the hint asks for neither; review rounds 2 and 3, R2-1 and
  *  R3-1); main reads no screen for the session (`no-screen`). */
 export type RunScreenClipboardResult =
-  | { outcome: 'placeholder' | 'sent' }
+  // `unsure` (here and on `sentence-not-sent`): the placeholder was not seen, and nothing says the picture did not arrive.
+  | { outcome: 'placeholder' | 'sent'; unsure?: true }
   /** 2.1.3-beta.31 (plan S28): `why`, when the last reading
    *  found no prompt, says why in the provider's own word (Claude Code's
    *  run screen: shared/claude-screen.ts ClaudeNotReadyWhy), for the paste
@@ -1776,7 +1786,8 @@ export type RunScreenClipboardResult =
   | { outcome: 'no-placeholder'; why?: string }
   /** Lane MACP41: a tab on another machine's key could not be pressed because the link it was
    *  bound to is no longer the tab's (`not-connected`): nothing was typed. */
-  | { outcome: 'session-gone' | 'busy' | 'sentence-not-sent' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
+  | { outcome: 'session-gone' | 'busy' | 'prompt-on-screen' | 'no-screen' | 'not-connected' }
+  | { outcome: 'sentence-not-sent'; unsure?: true }
 
 /** ADR-032 (row 14): a CLI's image paste key, as the bytes of one write, or
  *  none: `unbound`, the account's keybindings took the default away and

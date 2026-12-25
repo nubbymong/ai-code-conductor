@@ -20,13 +20,15 @@ import { logInfo, logWarn } from '../debug-logger'
 import { sshProgram } from '../ssh-program'
 import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
-import { conductorToolsMasterOn } from '../conductor-tools-switch'
+import { conductorToolsMasterOn, skillsSwitchedOff } from '../conductor-tools-switch'
 import { beginHelperHooks, endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, moveHelperAccount, noteHelperLimits, noteHelperNoReading, noteHelperSignInMethod, noteHelperRelinked, noteHelperRunFacts, noteHelperStart, setHelperAccount } from '../session-signals/helper-status'
 import { forgetMachineReach, noteMachineChecked, setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
+import { listProviderPackages } from '../providers/core'
+import { providerOnNow } from '../provider-accounts'
 import { logNamesChanged, type LogMachine } from '../log-facts'
 import { sentinelMachinesChanged, setSentinelMachines } from '../sentinel'
 import { getAuthMethod } from '../account-web/session-store'
@@ -90,6 +92,7 @@ import { findSavedConfig } from '../spawn-credential-binding'
 /** A tab through the helper: its status line, hook events and tool streams. */
 const remoteSignals: RemoteSignalDeps = {
   toolsServed: () => conductorToolsMasterOn() && getConductorMcpPort() > 0,
+  skillsOff: () => skillsSwitchedOff(),
   status: (appPtyId, line) => dispatchHelperStatus(appPtyId, line),
   runFacts: (appPtyId, facts) => noteHelperRunFacts(appPtyId, facts),
   began: (appPtyId) => beginHelperHooks(appPtyId),
@@ -359,6 +362,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
       signOutAccounts: signOutForRemove, accountsLeft: accountsLeftText,
+      // LEFT44 (c): where each assistant that takes the app's skills from a folder of its own there lists them, and whether
+      // it is on in the app.
+      skillHomes: () => listProviderPackages().flatMap((p) => {
+        const home = p.session.remoteLaunch?.skillsHome
+        return home ? [{ home, on: providerOnNow(p.id) }] : []
+      }),
       // A machine off the list goes with what the app keeps of it: its
       // accounts' last read, the lines its starts left on an account's
       // details (2.1.3-beta.42), and (2.1.3-beta.31) the app's

@@ -7,8 +7,8 @@
 // One staging serves both (stageCanvasSkillsIn).
 //
 // Parity with Claude's plugin (canvas-plugin.ts, passed by --plugin-dir only
-// while the built-in tools are on): staged before a launch while the tools
-// are on, removed when they are off, and the bytes are the plugin's own
+// while the built-in tools are on): each skill staged before a launch while
+// its own switch is on, removed when it is off (skillsSwitchedOff), and the bytes are the plugin's own
 // Buffers, verified on every launch and never trusted from disk -- the first
 // session of an account (its trust and sandbox screens) does not hold its
 // preset and runs approved commands outside the sandbox (PB8), so nothing
@@ -45,17 +45,12 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { atomicWriteSecure, mkdirSecure } from '../account-profiles'
 import { canvasSkillFiles } from './canvas-plugin'
+import { STAGED_SKILL_MARK, STAGED_SKILL_MARK_TEXT } from './canvas-plugin-text'
 import { logInfo, logWarn } from '../debug-logger'
 
-/** The ownership mark's file name, inside each skill folder the app stages. */
-export const STAGED_SKILL_MARK = '.ai-code-conductor-skill'
-/** Its exact bytes, as the app writes them: a folder of the app's holding
- *  anything else there is rebuilt. Both switches that remove it are named,
- *  for a user who opens the file in their own Codex folder (review B-S7). */
-export const STAGED_SKILL_MARK_BYTES = Buffer.from(
-  'AI Code Conductor staged this skill folder. It rewrites the folder before each session while its built-in tools are on, and removes it when they are turned off or, in your own Codex folder, when Codex is turned off in the app.\n',
-  'utf8',
-)
+export { STAGED_SKILL_MARK }
+/** The mark's exact bytes, as the app writes them: a folder of the app's holding anything else there is rebuilt. */
+export const STAGED_SKILL_MARK_BYTES = Buffer.from(STAGED_SKILL_MARK_TEXT, 'utf8')
 
 /** Where a skill folder is built before it is put in place, and where one
  *  goes before it is deleted: a hidden folder of a fresh, unguessable name
@@ -385,6 +380,8 @@ export interface StageCanvasSkillsOptions {
    *  none (no skills folder made, no skill folder added): the refresh this
    *  computer's own sign-in gets between launches (codex-user-skills.ts). */
   onlyExisting?: boolean
+  /** Skills the switches keep back (conductor-tools-switch.ts skillsSwitchedOff): not staged, and the app's copy taken away. */
+  off?: readonly string[]
 }
 
 /**
@@ -435,6 +432,10 @@ export function stageCanvasSkillsIn(home: string, skillsDir: string | null, opts
     sweepStaging(io, dirOf, where, place)
     for (const skill of canvasSkillFiles()) {
       const dir = path.join(dirOf, skill.name)
+      if (opts.off?.includes(skill.name)) {
+        takeAppSkillAway(io, dirOf, skill.name, where)
+        continue
+      }
       let staging: string | null = null
       let stagingId: string | null = null
       try {
@@ -509,6 +510,20 @@ export function stageCanvasSkillsIn(home: string, skillsDir: string | null, opts
   return { outcome, skipped }
 }
 
+/** The app's copy of one skill taken out of `skillsDir`: only a folder carrying the app's mark, never through a link. */
+function takeAppSkillAway(io: RealmSkillsIo, skillsDir: string, name: string, where: string): void {
+  const dir = path.join(skillsDir, name)
+  try {
+    if (!carriesMark(io, dir)) return
+    const id = folderId(io, dir)
+    if (!id) return
+    const out = takeOut(io, skillsDir, dir, name, id, where)
+    removeStaging(io, out.staging, out.stagingId, where)
+  } catch (err) {
+    logWarn(`[codex-skills] the ${name} skill could not be removed from ${where}: ${(err as Error)?.message ?? err}`)
+  }
+}
+
 /** What is left of the app's copies in `<home>/skills`: `none` only when it is
  *  certain none is (the home is really gone -- nothing there, its parent
  *  present -- or it holds no folder carrying the app's mark and no staging
@@ -561,18 +576,7 @@ export function removeCanvasSkillsFrom(home: string, skillsDir: string | null, p
     const checked = realmChecked(io, home, skillsDir)
     if ('skillsDir' in checked && !checked.skillsMissing) {
       sweepStaging(io, checked.skillsDir, where, own)
-      for (const skill of canvasSkillFiles()) {
-        const dir = path.join(checked.skillsDir, skill.name)
-        try {
-          if (!carriesMark(io, dir)) continue
-          const id = folderId(io, dir)
-          if (!id) continue
-          const out = takeOut(io, checked.skillsDir, dir, skill.name, id, where)
-          removeStaging(io, out.staging, out.stagingId, where)
-        } catch (err) {
-          logWarn(`[codex-skills] the ${skill.name} skill could not be removed from ${where}: ${(err as Error)?.message ?? err}`)
-        }
-      }
+      for (const skill of canvasSkillFiles()) takeAppSkillAway(io, checked.skillsDir, skill.name, where)
     }
   } catch (err) {
     logWarn(`[codex-skills] the canvas skills could not be checked for removal in ${where}: ${(err as Error)?.message ?? err}`)
@@ -583,8 +587,8 @@ export function removeCanvasSkillsFrom(home: string, skillsDir: string | null, p
 /** stageCanvasSkillsIn for a managed realm, skill by skill. `managedSkillsDir`
  *  is the one the Codex package gave for `home` (null: not a managed realm's,
  *  and nothing is staged). */
-export function stageCodexRealmSkillsDetail(home: string, managedSkillsDir: string | null, io: RealmSkillsIo = realRealmSkillsIo): CanvasSkillsStaging {
-  return stageCanvasSkillsIn(home, managedSkillsDir, { place: 'managed' }, io)
+export function stageCodexRealmSkillsDetail(home: string, managedSkillsDir: string | null, io: RealmSkillsIo = realRealmSkillsIo, off: readonly string[] = []): CanvasSkillsStaging {
+  return stageCanvasSkillsIn(home, managedSkillsDir, { place: 'managed', off }, io)
 }
 
 /** The outcome alone of staging a managed realm (stageCodexRealmSkillsDetail).

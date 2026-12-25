@@ -53,6 +53,8 @@ import type { HelperLimitsReport } from '../../shared/helper-limits'
 export interface RemoteSignalDeps {
   /** The app serves its tools now: the built-in tools are on and their server is started. */
   toolsServed(): boolean
+  /** The app's skills the switches keep from a start now, by folder name. Absent: none. */
+  skillsOff?(): readonly string[]
   /** One status line for the tab `appPtyId` (session-signals/helper-status.ts
    *  dispatchHelperStatus: the sanitiser's bounds, then deliverStatus). */
   status(appPtyId: string, line: RemoteStatusLine): void

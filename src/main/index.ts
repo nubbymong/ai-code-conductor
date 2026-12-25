@@ -12,7 +12,7 @@ import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
-import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
+import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, resizePty } from './pty-manager'
 import { gatewayTokenProvider } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession, heldScreenFor } from './session-input'
@@ -123,7 +123,7 @@ import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machin
 import { initSessionHelper, setClaudeVersionSource, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
-import { PtyIntegrityMonitor, setPtyIntegrityMonitor } from './services/pty-integrity-monitor'
+import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
@@ -179,6 +179,7 @@ import { getConfigDir, snapshotConfig, proveConfigDirOffThread, readConfig, read
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser, refuseVisionStartsAtQuit } from './vision-manager'
 import { startVisionAtBoot, applyVisionSwitch, noteVisionResume, onVisionBrowserChange, visionBrowserState } from './vision-switch'
+import { holdVisionOffForDevRun } from './conductor-tools-switch'
 import { exitOnSigterm, onHardExit } from './hard-exit'
 import { stopGitHubSync, sendToAppWindow } from './github/sync-lifecycle'
 import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
@@ -1155,6 +1156,8 @@ if (!gotTheLock) {
     registerTerminalLinkHandlers(getWindow)
     registerInsightsHandlers(getWindow)
     registerNotesHandlers()
+    // `ccc --no-vision` holds Vision off for a dev run, before any door to the browser (never in a packaged app).
+    holdVisionOffForDevRun(process.env, app.isPackaged)
     registerVisionHandlers(getWindow)
     registerProviderAccountsHandlers(getWindow, getAccountsService)
     // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
@@ -1269,6 +1272,8 @@ if (!gotTheLock) {
       hang: () => lastHang(),
       // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build, raised on betas.
       week: () => freezeWeekNow(),
+      // 2.1.3-beta.44: the terminals whose width the app could not put right (the monitor made below).
+      outOfStep: () => getPtyIntegrityMonitor()?.outOfStep() ?? [],
     })
     // The one publisher (2.1.3-beta.43): every part that changes something a row is read from calls pushDiagnostics
     // (the supervisors through emitWithMerge below). It sends the picture only when something seen outside the Services
@@ -1282,7 +1287,7 @@ if (!gotTheLock) {
     const pushDiagnostics = () => servicesPublisher.changed()
     // The browser starts at a vision call and ends when it is not used (vision-switch.ts): each change is pushed to Services.
     onVisionBrowserChange(() => { try { pushDiagnostics() } catch { /* the next push carries it */ } })
-    const ptyMonitor = new PtyIntegrityMonitor({ say: logAt })
+    const ptyMonitor = new PtyIntegrityMonitor({ say: logAt, resend: resizePty, changed: () => pushDiagnostics() })
     setPtyIntegrityMonitor(ptyMonitor)
     // Before any tab can spawn (this callback runs through without a wait):
     // terminals a crash left held are kept for their tabs.

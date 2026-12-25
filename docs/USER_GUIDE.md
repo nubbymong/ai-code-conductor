@@ -150,10 +150,12 @@ instance of it. You can run many sessions from the same config.
   Conductor).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
-  places the session helper in the container for the tab and removes it when
-  the last tab there ends, so nothing of the app stays in the container. A
-  Terminal only tab is the container's login shell, and it ends when that
-  shell ends. A container that is not running says *Stopped*, with *Retry*; one
+  places the session helper in the container for the tab and, when the last tab
+  there ends, removes it and the skills it put in the container's `.codex`
+  skills folder, so nothing of the app stays in the container; a container
+  stopped by then keeps both until a later session in it ends or a Check finds
+  it running. A Terminal only tab is the container's login shell, and it ends
+  when that shell ends. A container that is not running says *Stopped*, with *Retry*; one
   that is not there says *Not found*, with *Edit config*; a Windows container
   says *Not supported*, and an engine the machine cannot run says *No engine*,
   with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container
@@ -445,7 +447,11 @@ are listed.
 
 - **The bar.** Press a card for its bar on the right: **Setup** (first, and
   only where the last Check found a setting that limits the machine: each one,
-  where to change it there, and **Check again**; the card says how many),
+  where to change it there, and **Check again**; the card says how many. A Mac
+  on macOS 26 or later also has it until a picture of the app has shown in a
+  session there (one shown on an older macOS does not count), to say that macOS may ask on that Mac: accept it on its own
+  screen or through Screen Sharing, and where the setting is: System Settings,
+  Privacy and Security, Paste from Other Apps),
   **Running** (the
   terminals and sessions there, with **Go to tab**, **Re-attach** and
   **End**), **VMs and containers**, **Accounts**, **Connection** (for another
@@ -1530,13 +1536,22 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   folder `CODEX_HOME` names), where Codex lists them for every session that
   uses that folder, started in CCC or not. CCC rewrites or removes only the skill
   folders it marked as its own, removes them when you turn Codex or
-  Agent tools off, and never touches a skill of your own with the same name, or a
+  Agent tools off (the browser skill also when you turn Vision off), and never
+  touches a skill of your own with the same name, or a
   link of yours at that name: the session then uses yours, and the canvas page
   names it. Rename yours, or run the session on a Codex account you added with
   **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
   copies stay if you uninstall CCC: turn Codex or Agent tools off
   first, or delete the three folders afterwards.
+- **Skills follow their switches.** A session is given the canvas review and
+  canvas plan skills while Agent tools are on, and the browser skill while Vision
+  is on too, here and on a machine you added. A Codex session on a machine gets
+  them in that machine's own `.codex` skills folder. A Codex session starting
+  there with a switch off removes them, for sessions already running in that
+  folder too; a Check of the machine while Codex is off in the app removes them,
+  and so does removing the machine. Another computer of yours that uses that
+  machine puts them back at its next Codex start there.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
   When the question has to be typed into Codex's prompt, CCC removes the
   characters it cannot take first, and the Ask Conductor row says how many. Say

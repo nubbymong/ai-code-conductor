@@ -62,7 +62,7 @@ export interface FakeAnswer {
   code?: number
 }
 
-const NAMES: ScriptName[] = ['probe', 'setup', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'plugin', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'carryservers', 'memory', 'container']
+const NAMES: ScriptName[] = ['probe', 'setup', 'install', 'commit', 'discard', 'remove', 'version', 'selftest', 'list', 'hold', 'anchor', 'bridge', 'reads', 'files', 'plugin', 'homeskills', 'unsession', 'sweep', 'field', 'accounts', 'account', 'signout', 'run', 'reviewread', 'cliread', 'tools', 'journals', 'carryservers', 'memory', 'container']
 
 /** Which script and values a command line runs. */
 export function parseCommand(command: string): { script: ScriptName; values: string[]; onInput?: true; container?: { engine: string; id: string; sudo: 'plain' | 'n' | 'stdin'; folders?: true } } {

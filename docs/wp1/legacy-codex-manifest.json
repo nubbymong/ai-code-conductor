@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T10:33:31.382Z",
-  "head": "482e0380d615b1de532312395a9df93f6a4025ec",
-  "tree": "21d334e447dfb80099720c97330dd26ac7173ae8",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-25T12:18:22.420Z",
+  "head": "e22188b820b0ed8a7335bbde75b3cdd7b7d9a89e",
+  "tree": "15b4a5f2a8280c6aa8996f6a5c9771e42f77cf7d",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6611,
-  "excludedFileCount": 1219,
-  "scannedFileCount": 5392,
+  "trackedFileCount": 6620,
+  "excludedFileCount": 1222,
+  "scannedFileCount": 5398,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1459,
-  "pathDigest": "221c9a0b2cb1e6593379dd5a4e9f59824317f06397c8b4e43d66e39f8ac428b0",
+  "matchedPathCount": 1467,
+  "pathDigest": "2b7e469ca87a60ecf8f7f49b854ff8b199fdf5e7f66e5a6461acd02f94c86d85",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 86
+      "lineCount": 89
     },
     {
       "path": "README.md",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 259
+      "lineCount": 264
     },
     {
       "path": "docs/ci-notes.md",
@@ -227,7 +227,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 59
+      "lineCount": 61
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -1636,7 +1636,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 4
     },
     {
       "path": "src/main/canvas/canvas-plugin.ts",
@@ -1691,7 +1691,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 38
+      "lineCount": 36
     },
     {
       "path": "src/main/canvas/codex-user-skills.ts",
@@ -1700,7 +1700,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 67
+      "lineCount": 68
     },
     {
       "path": "src/main/channel-rules-store.ts",
@@ -2475,7 +2475,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 256
+      "lineCount": 263
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -4187,7 +4187,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 328
+      "lineCount": 329
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5616,7 +5616,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 61
     },
     {
       "path": "tests/live/remote-logind.live.ts",
@@ -5661,9 +5661,10 @@
       "path": "tests/live/remote-windows-host.live.ts",
       "predicates": [
         "P04",
+        "P07",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 18
     },
     {
       "path": "tests/unit/account-usage-background-check.test.ts",
@@ -6180,7 +6181,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 54
+      "lineCount": 55
     },
     {
       "path": "tests/unit/main/canvas-codex-roots-spawn.test.ts",
@@ -6707,7 +6708,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 122
+      "lineCount": 128
     },
     {
       "path": "tests/unit/main/codex-web-archive.test.ts",
@@ -7733,6 +7734,15 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/unit/main/skills-follow-switches.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 22
     },
     {
       "path": "tests/unit/main/spawn-site-inventory.json",
@@ -8888,6 +8898,14 @@
       "lineCount": 50
     },
     {
+      "path": "tests/unit/remote-helper/container.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
       "predicates": [
         "P13"
@@ -8953,7 +8971,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 34
     },
     {
       "path": "tests/unit/remote-helper/new-conversation-kept-session.test.ts",
@@ -8987,6 +9005,22 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/remote-helper/plugin-folder-sh.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 18
+    },
+    {
+      "path": "tests/unit/remote-helper/plugin-scripts.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/unit/remote-helper/pty-manager-route-codex.test.ts",
       "predicates": [
         "P01",
@@ -8996,7 +9030,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 123
+      "lineCount": 124
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -9140,11 +9174,37 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/remote-helper/scripts-windows.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/remote-helper/sign-in-notice.test.ts",
       "predicates": [
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/remote-helper/skills-at-start.test.ts",
+      "predicates": [
+        "P04",
+        "P07",
+        "P08",
+        "P13"
+      ],
+      "lineCount": 25
+    },
+    {
+      "path": "tests/unit/remote-helper/windows-container.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 3
     },
     {
       "path": "tests/unit/remote-helper/windows-script-host.test.ts",
@@ -9153,6 +9213,14 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/remote-helper/windows-scripts-real-ps.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 18
     },
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",
@@ -11321,7 +11389,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 825,
+      "lineCount": 829,
       "truncated": true
     },
     {

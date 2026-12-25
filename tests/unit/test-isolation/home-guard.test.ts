@@ -350,6 +350,16 @@ describe('reads with a write flag, and the other entry points, aimed at a real h
     expect(drainViolations()).toEqual([])
   })
 
+  it("one of the app's own worker texts starts guarded as eval code; the same text with one character more is refused", async () => {
+    const source = readFileSync(path.join(PROJECT_ROOT, 'src', 'main', 'first-start-worker.cjs'), 'utf8')
+    expectRefused(() => new Worker(source + ' ', { eval: true }), 'worker_threads.Worker')
+    // With no request it starts nothing and says so.
+    const w = new Worker(source, { eval: true, env: {}, workerData: {} })
+    const said = await new Promise((res, rej) => { w.once('message', res); w.once('error', rej) })
+    expect(said).toMatchObject({ spawnError: 'invalid-request' })
+    expect(drainViolations()).toEqual([])
+  })
+
   it('a worker script outside node_modules is refused, however it is named', () => {
     const file = path.join(SCRATCH, 'own-worker.cjs')
     writeFileSync(file, '')

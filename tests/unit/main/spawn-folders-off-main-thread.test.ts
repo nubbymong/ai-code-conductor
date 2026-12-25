@@ -323,7 +323,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => h.resources,
   registerSetupHandlers: () => {},
 }))
-vi.mock('../../../src/main/conductor-tools-switch', () => ({ conductorToolsMasterOn: () => { h.switchAsked++; return h.conductorOn } }))
+vi.mock('../../../src/main/conductor-tools-switch', () => ({ conductorToolsMasterOn: () => { h.switchAsked++; return h.conductorOn }, skillsSwitchedOff: () => [] }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => h.mcpPort, issueMcpSessionToken: () => 'tok' }))
 vi.mock('../../../src/main/providers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/providers')>()),

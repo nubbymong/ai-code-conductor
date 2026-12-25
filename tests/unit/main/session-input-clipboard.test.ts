@@ -131,12 +131,12 @@ describe('a Claude Code session on this computer', () => {
     const id2 = fresh()
     const run2 = startRun(id2)
     h.placeholders.set(id2, [-1])
-    expect(await settle(input.pasteFromClipboard(id2, ESC_V, SENTENCE))).toEqual({ outcome: 'sentence-not-sent' })
+    expect(await settle(input.pasteFromClipboard(id2, ESC_V, SENTENCE))).toEqual({ outcome: 'sentence-not-sent', unsure: true })
     expect(datas(run2)).toEqual([ESC_V])
     const id3 = fresh()
     startRun(id3)
     h.placeholders.set(id3, [-1])
-    expect(await settle(input.pasteFromClipboard(id3, ESC_V, null))).toEqual({ outcome: 'placeholder' })
+    expect(await settle(input.pasteFromClipboard(id3, ESC_V, null))).toEqual({ outcome: 'placeholder', unsure: true })
   })
 
   it('review round 1 (R1-6): a prompt that cannot be read before the key: the first good read is the start, so an earlier picture is not taken for the new one', async () => {
@@ -148,7 +148,7 @@ describe('a Claude Code session on this computer', () => {
     const id = fresh()
     const run = startRun(id)
     h.placeholders.set(id, [-1, 1])
-    expect(await settle(input.pasteFromClipboard(id, ESC_V, SENTENCE))).toEqual({ outcome: 'sentence-not-sent' })
+    expect(await settle(input.pasteFromClipboard(id, ESC_V, SENTENCE))).toEqual({ outcome: 'sentence-not-sent', unsure: true })
     expect(datas(run)).toEqual([ESC_V])
     // A new placeholder after that first good read is the picture: sent.
     const id2 = fresh()

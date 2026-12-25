@@ -35,6 +35,7 @@ import { remoteSessionId, type RemoteHelperPty } from '../../../src/main/remote-
 import { helperPasteRoute, type RoutePicture } from '../../../src/main/paste/helper-route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { notPasted } from '../../../src/shared/clipboard-paste'
+import { setupModelOf, setupViewOf, type SetupInput } from '../../../src/shared/machine-setup-rows'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { NativeImage } from 'electron'
@@ -63,6 +64,8 @@ const OLD_HOLDER_NOTE = 'Image paste is not available in this tab: the session h
 
 let store = ''
 let logs: string[] = []
+/** What the tab's pastes told the machines store (2.1.3-beta.44). */
+let noted: Array<[string, string]> = []
 let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
@@ -81,7 +84,7 @@ function plugIn(machine: RemoteMachineRecord, asks = true): void {
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32), notePictureShown: (did: string) => { noted.push([did, 'shown']) } } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -141,6 +144,7 @@ function route(outcome: 'sent' | 'placeholder' | 'no-placeholder' = 'sent') {
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-mac-paste-'))
   logs = []
+  noted = []
 })
 afterEach(() => {
   setRemoteHelperDeps(null)
@@ -192,6 +196,59 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
     expect(snapped.typed).toEqual([{ key: KEY, sentence: 'Look at this.' }])
     // Never typed through the tab's write port: the only bytes the holder read are the two keys.
     expect(holder.input.map((b) => b.toString('utf8')).filter((t) => t !== KEY)).toEqual([])
+    pty.kill()
+    await pty.ended
+  })
+
+  // 2.1.3-beta.44: what the machine's row says of macOS asking before a paste goes only once a picture has shown there.
+  it('a Mac is noted once a picture has shown in a session there, never at the mere writing of it', async () => {
+    plugIn({ ...mac('arm64'), release: { version: '26.1' } } as RemoteMachineRecord)
+    const id = 'mac-paste-noted'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(await route('no-placeholder').r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'no-placeholder' })
+    expect(noted).toEqual([])
+    holder.storedRefusal = { code: 'io', text: 'the pasteboard refused the picture' }
+    expect(await route('placeholder').r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'not-written' })
+    expect(noted).toEqual([])
+    holder.storedRefusal = undefined
+    expect(await route('placeholder').r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
+    expect(noted).toEqual([[LINUX.did, 'shown']])
+    pty.kill()
+    await pty.ended
+  })
+
+  // 2.1.3-beta.44: macOS asks from 26 on, so only a Mac that asks is noted: a picture that showed on it before its macOS came to
+  // ask hides nothing afterwards. A version that did not read counts as one that does not ask.
+  it.each(['15.6', undefined])('a picture shown on a Mac of macOS %s notes nothing, so once it reads as 26 the row is drawn', async (version) => {
+    plugIn({ ...mac('arm64'), ...(version ? { release: { version } } : {}) } as RemoteMachineRecord)
+    const id = `mac-paste-older-${version}`
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(await route('placeholder').r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
+    expect(noted).toEqual([])
+    const setup = setupViewOf('Darwin', { desktop: 'fine', sleep: 'fine' }, '26.1')
+    const model = setupModelOf({ checked: true, reachable: true, setup, ...(noted.length > 0 ? { pictureShown: true } : {}) } as unknown as SetupInput)
+    expect(model?.rows.map((r) => r.id)).toEqual(['mac.paste-asks'])
+    pty.kill()
+    await pty.ended
+  })
+
+  it.each([['Darwin', '26.1', true], ['Darwin', '15.5', false], ['Linux', '26.1', false]] as const)('a tab on %s %s: asked first only by a Mac whose macOS asks (%s)', async (os, version, asks) => {
+    plugIn({ ...mac('arm64'), os, release: { version } } as RemoteMachineRecord)
+    const id = `mac-paste-asks-${os}-${version}`
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    expect(remoteTabPaste(id)!.asksFirst === true).toBe(asks)
     pty.kill()
     await pty.ended
   })

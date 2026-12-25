@@ -208,6 +208,8 @@ export interface DiagnosticsSnapshot {
   freezes?: FreezeEntry[]
   /** The last run's hang, when it left one: on every build. */
   hang?: HangNotice
+  /** The terminals whose width stayed apart after the app sent their size again (2.1.3-beta.44): each one's tab says so. */
+  outOfStep?: string[]
   /** The week's causes, longest first, at most 8 (2.1.3-beta.40; every build from beta.43). */
   week?: WeekRow[]
   /** The week's total: absent while main reads the freeze files, null when they could not all be read. */
@@ -226,6 +228,8 @@ export interface PtyIntegrityReport {
   sessionId: string
   bytesReceived: number
   cols: number
+  /** The rows the window told main with `cols`: what main sends the program again when the two widths stay apart. */
+  rows?: number
   /** The TerminalView mount the counts are from: a new opaque id each time the
    *  view's terminal effect starts (its counts start from 0 there). Main
    *  restarts its byte count for the session when it changes (a re-key that

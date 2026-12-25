@@ -2,7 +2,7 @@
 
 **AI Code Conductor** (the "app")
 
-Last updated: 24 December 2026
+Last updated: 25 December 2026
 
 ## The short version
 
@@ -275,15 +275,18 @@ The Tokenomics cost index is separate and is not affected by that switch.
 - **The Agent Canvas and Vision guidance.** For a Codex account you added, the
   app writes its three instruction files (the canvas review loop, canvas plans
   and the Conductor browser) into that account's own folder, under `skills/`,
-  while the built-in tools are on, whichever of them are on, and removes them at
-  that account's next launch with the built-in tools off. For an account
-  2.1.1-beta.2 registered for the sign-in already on this computer, it writes
-  the same three into your own Codex
-  folder, under `skills/`, before a session there while the built-in tools are
-  on, and removes them when you turn Codex or the built-in tools off; while both
-  are on it keeps the copies already there up to date. Codex lists them for
-  every session that uses that folder, including ones you start outside the
-  app. Before it writes into your own Codex folder the app notes that folder's
+  while the built-in tools are on, the Conductor browser one only while Vision is
+  on too, and removes each at that account's next launch with its switch off. For
+  an account 2.1.1-beta.2 registered for the sign-in already on this computer, it
+  writes the same ones into your own Codex
+  folder, under `skills/`, before a session there, and removes them when you turn
+  Codex or the built-in tools off (the browser one also when you turn Vision off);
+  while both are on it keeps the copies already there up to date. For a Codex
+  session on a machine you added, it writes the same ones into that machine's own
+  `.codex` folder, under `skills/`; a Codex session starting there with a switch
+  off removes them, and so do a Check of the machine while Codex is off in the
+  app and removing the machine. Codex lists them for every session that uses that
+  folder, including ones you start outside the app. Before it writes into your own Codex folder the app notes that folder's
   path, and nothing else, in a small file in its own data folder, so that it
   can find its copies again to remove them. In either folder it rewrites or
   removes only the skill folders it marked as its own, never through a link,

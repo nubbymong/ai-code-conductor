@@ -84,15 +84,17 @@
  * CLI's own sign-out in one, then removes that folder only. Besides
  * `~/.aicc`, the only writes are the shared folders `account` makes in
  * `~/.claude` when one is missing (as the CLI would make it), what the
- * CLI's own sign-out changes, and (2.1.3-beta.33) the
+ * CLI's own sign-out changes, (2.1.3-beta.33) the
  * copies `journals` makes in `~/.claude/projects/<project folder>/`: one
  * conversation's `subagents/`, under the id a switched session goes on
- * under, never replacing a file there.
+ * under, never replacing a file there, and (2.1.3-beta.44) the app's marked
+ * skill folders that `homeskills` places in, and takes out of, a CLI's
+ * `skills` folder.
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
-import { PLUGIN_TREE } from '../canvas/canvas-plugin-text'
+import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** A container's id as the engines print it: 64 lower-case hex. */
@@ -475,6 +477,11 @@ export const FILES_LAYOUT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}:(0|[1-9][0-9]{0
  *  `files` script wrote them: any of the closed four (canvas/canvas-plugin-text.ts PLUGIN_TREE), comma-joined, at most four. No other
  *  name is taken, here or in the script (its `case` has an arm for each of the four and refuses the rest). */
 const PLUGIN_NAME_ALTERNATIVES = PLUGIN_TREE.map(([flat]) => flat.split('.').join('\\.')).join('|')
+/** The `homeskills` script's two values: the CLI's folder name in the host user's home, and the skill files it places there
+ *  (the closed three, comma-joined, or `-` for none). */
+export const CLI_HOME_RE = /^\.[a-z][a-z0-9-]{0,31}$/
+const SKILL_NAME_ALTERNATIVES = PLUGIN_SKILLS.map(([flat]) => flat.split('.').join('\\.')).join('|')
+export const SKILL_FILES_RE = new RegExp(`^(?:-|(?:${SKILL_NAME_ALTERNATIVES})(?:,(?:${SKILL_NAME_ALTERNATIVES})){0,2})$`)
 export const PLUGIN_NAMES_RE = new RegExp(`^(?:${PLUGIN_NAME_ALTERNATIVES})(?:,(?:${PLUGIN_NAME_ALTERNATIVES})){0,3}$`)
 
 // ── 2.1.3-beta.20 section 3: accounts signed in on the machine ────────────
@@ -1247,6 +1254,35 @@ const SPECS = {
       'for m in "$@"; do pd "$m"; done',
       'mq "$R"',
       'for m in "$@"; do pd "$m"; [ -f "$Q/$m" ] && [ ! -L "$Q/$m" ] || no plugin-file-missing; y=${d%/*}; case "$y" in */*) mq "$R/${y%%/*}";; esac; mq "$R/$y"; [ -d "$R/$d" ] && no file-is-a-folder; mv -f -- "$Q/$m" "$R/$d" || no cannot-place; done',
+      // LEFT44 (c): a skill an earlier start of the tab was given, and this one was not, is taken out of its tree.
+      `for m in ${PLUGIN_SKILLS.map(([flat]) => flat).join(' ')}; do case ",$L," in *",$m,"*) continue;; esac; pd "$m"; [ -f "$R/$d" ] || continue; for f in "$R" "$R/skills" "$R/\${d%/*}"; do pv "$f" || no plugin-folder-not-private; done; rm -f -- "$R/$d" || no cannot-place; done`,
+      'r end ok',
+    ]),
+  },
+  /**
+   * LEFT44 (c): the app's skills for a CLI that lists them only from its own folder on this machine (RemoteLaunch.homeSkills): `H`
+   * that folder's name in the home, `L` the flat names, among the session's files (with their mark, `sk-mark`), to place as
+   * `skills/<name>/SKILL.md` there, or `-` for none. The app's own marked folders that are not named are taken away, all of them
+   * before any named one is placed. A folder of that name without the mark, a link at it, and a linked `H` or `skills` are never
+   * written through; each is said by its kind (`own`, `linked`, `skills linked`, and `left` for one of the app's that could not
+   * be removed). With `-` it takes away only, and asks for neither the app's folder nor a session: Remove, and a Check while the
+   * CLI's assistant is off in the app.
+   */
+  homeskills: {
+    values: [SESSION, { name: 'cli folder', re: CLI_HOME_RE }, { name: 'skill files', re: SKILL_FILES_RE }],
+    text: join([
+      'N=$1; D=$2; I=$3; X=$4; H=$5; L=$6',
+      ...CHECKS,
+      `[ "$L" = - ] || { ${EXISTING.join('; ')}; }`,
+      'umask 077',
+      `case "$X" in *${NOT_SID}*|"") no bad-session;; esac`,
+      'Q=$A/sessions/$X; C=$HOME/$H; S=$C/skills',
+      '[ "$L" = - ] || { [ -d "$Q" ] && [ ! -L "$Q" ] && pv "$Q"; } || no session-folder-not-private',
+      '[ ! -L "$C" ] && [ ! -L "$S" ] || { r skills linked; r end ok; exit 0; }',
+      // Two passes: every skill not named is taken away first, so one that cannot be placed (refused there) leaves none behind.
+      `for p in take place; do for e in ${PLUGIN_SKILLS.map(([flat, name]) => `${flat}:${name}`).join(' ')}; do m=\${e%:*}; d=$S/\${e#*:}; k=$d/${STAGED_SKILL_MARK}; o=; [ -d "$d" ] && [ ! -L "$d" ] && [ -f "$k" ] && [ ! -L "$k" ] && o=1`,
+      'case ",$L," in *",$m,"*) [ $p = place ] || continue; [ -n "$o" ] || { [ ! -L "$d" ] || { r linked skill; continue; }; [ ! -e "$d" ] || { r own skill; continue; }; }; [ ! -d "$d/SKILL.md" ] && mkdir -p -- "$d" && cp -f -- "$Q/sk-mark" "$k" && mv -f -- "$Q/$m" "$d/SKILL.md" || no cannot-place;;'
+        + ' *) [ $p = take ] && [ -n "$o" ] || continue; { rm -f -- "$d/SKILL.md" && rm -f -- "$k"; } || r left skill; rmdir -- "$d" 2>/dev/null || :;; esac; done; done',
       'r end ok',
     ]),
   },

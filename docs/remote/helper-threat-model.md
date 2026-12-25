@@ -56,7 +56,7 @@ the two share one home folder (3.4). Each claim holds from its step in 2.1.
 | Budgets per connection; consent per target with a hash of the agreed list | app, helper | R6 |
 | Payloads filtered; host paths and CLI session ids typed remote-only; remote resume runs on the host | app | R6 (status), R7 (events) |
 | A session's identity comes from its connection alone | app | R6, kept through R8 and after |
-| One closed named edit outside `~/.aicc`; no CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
+| One closed named edit outside `~/.aicc`, and the app's own marked skill folders in a CLI's skills folder (protocol 1, `homeskills`); no CLI token or app secret on the host and no forwarded port | helper; app | R7; R8 |
 | The helper opens no TCP or UDP socket (one exception, on the app's own computer only: the tool events port, 3.13) | dependency review; build checks; seccomp on Linux | R5 (checks, helper dark), R6 (shipped roles), R9 (holder) |
 | Nothing typed into a shell; no tmux; the terminal is not parsed | app | R3 (setup), R9 (no tmux), R10 (launch), R11 (sudo, no parsing) |
 | sudo release rules (3.7); shared homes found from the host side (3.4) | app, helper | R11 |
@@ -379,7 +379,7 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   person, a clipboard manager or a local session on that Mac copying something
   in the one to four seconds between `file.stored` and the assistant's read
   replaces the picture, and a clipboard manager may keep it; and macOS may ask
-  the person before an assistant reads the clipboard (macOS 15.4 and later).
+  the person before an assistant reads the clipboard (macOS 26 and later).
   An assistant that does not read its terminal for 15 to 30 s (the key may go
   up to 15 s after `file.stored`, and the turn ends 30 s after it), and then
   takes the key, may read another picture.

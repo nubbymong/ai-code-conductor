@@ -23,6 +23,8 @@
  * The browser itself is mocked: this pins what main is asked to start and stop.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const h = vi.hoisted(() => ({
   read: { outcome: 'absent', value: null } as { outcome: string; value: unknown },
@@ -66,7 +68,9 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const vm = await import('../../../src/main/vision-manager')
-const { visionBrowserWanted, visionBrowserOffReasonOf } = await import('../../../src/main/conductor-tools-switch')
+const log = await import('../../../src/main/debug-logger')
+const cfg = await import('../../../src/main/config-manager')
+const { visionBrowserWanted, visionBrowserOffReasonOf, holdVisionOffForDevRun, readConductorToolSwitches } = await import('../../../src/main/conductor-tools-switch')
 const { VISION_OFF_REASON, TOOLS_OFF_REASON, visionBrowserOffReason, visionUnavailableWords } = await import('../../../src/shared/agent-tools')
 const { visionUnavailable } = await import('../../../src/main/conductor-mcp-server')
 const { registerVisionHandlers, _resetVisionLatchForTest } = await import('../../../src/main/ipc/vision-handlers')
@@ -93,7 +97,65 @@ beforeEach(async () => {
   h.handlers.clear()
   _resetVisionLatchForTest()
   registerVisionHandlers(win)
+  holdVisionOffForDevRun({}, false)
   try { (await acting())._resetVisionSwitchForTest() } catch { /* the acting half is not there yet */ }
+})
+
+// LEFT44 (f): `ccc --no-vision` sets CCC_DISABLE_VISION for a dev run. It holds Vision off there and nowhere else,
+// and changes nothing the user saved.
+describe('a dev run launched without vision', () => {
+  const env = { CCC_DISABLE_VISION: '1' }
+  const lines = () => vi.mocked(log.logInfo).mock.calls.map((c) => String(c[0])).filter((l) => l.includes('holds Vision off'))
+
+  it.each([
+    ['the user\'s switch on', { conductorTools: { vision: true } }],
+    ['the user\'s switch off', { conductorTools: { vision: false } }],
+    ['the user\'s switch never saved', {}],
+  ])('holds Vision off with %s: the call gets the refusal of the switch being off, the browser is never started, and the switch is untouched', async (_name, settings) => {
+    saved(settings)
+    vi.mocked(log.logInfo).mockClear()
+    vi.mocked(cfg.writeConfig).mockClear()
+    vi.mocked(cfg.saveConfig).mockClear()
+    holdVisionOffForDevRun(env, false)
+    const sw = await acting()
+    await sw.startVisionAtBoot(win)
+    const answer = await firstCall(sw)
+    expect(answer).toEqual({ ok: false, error: visionUnavailableWords(VISION_OFF_REASON) })
+    expect(await h.handlers.get('vision:launch')!({}, 'chrome', 9222, undefined, true)).toEqual({ ok: false, error: VISION_OFF_REASON })
+    expect([launches(), starts()]).toEqual([0, 0])
+    expect(vi.mocked(cfg.writeConfig)).not.toHaveBeenCalled()
+    expect(vi.mocked(cfg.saveConfig)).not.toHaveBeenCalled()
+    expect(readConductorToolSwitches().switches?.vision).toBe((settings as { conductorTools?: { vision?: boolean } }).conductorTools?.vision)
+    expect(lines()).toEqual(['[vision] This dev run holds Vision off (CCC_DISABLE_VISION): the switch you saved is not changed'])
+  })
+
+  it('a packaged app never reads the variable', async () => {
+    saved({ conductorTools: { vision: true } })
+    vi.mocked(log.logInfo).mockClear()
+    holdVisionOffForDevRun(env, true)
+    expect(visionBrowserWanted(readConductorToolSwitches())).toBe(true)
+    const sw = await acting()
+    await firstCall(sw)
+    expect(launches()).toBe(1)
+    expect(lines()).toEqual([])
+  })
+
+  it('a dev run with no variable, or another value, is as ever', () => {
+    saved({ conductorTools: { vision: true } })
+    for (const e of [{}, { CCC_DISABLE_VISION: '' }, { CCC_DISABLE_VISION: '0' }]) {
+      holdVisionOffForDevRun(e, false)
+      expect(visionBrowserWanted(readConductorToolSwitches())).toBe(true)
+    }
+  })
+
+  it('main hands it the run\'s environment and whether it is packaged, before the vision handlers', () => {
+    const src = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
+    const hold = src.indexOf('holdVisionOffForDevRun(process.env, app.isPackaged)')
+    expect(hold).toBeGreaterThan(-1)
+    expect(hold).toBeLessThan(src.indexOf('registerVisionHandlers(getWindow)'))
+    // Nothing else reads the variable.
+    expect(src).not.toContain('CCC_DISABLE_VISION')
+  })
 })
 
 describe('the rule: the master on and Vision not saved off', () => {

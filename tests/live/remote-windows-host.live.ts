@@ -121,7 +121,7 @@ import { drawnFromLimits } from './drawn-limits'
 import { askHookListen } from './hook-port'
 import { readHostForStart, readLimitsCopyOnHost } from '../../src/main/remote-helper/host-reads'
 import { accountFolder, accountSettingsMergeOf, accountSettingsReadOf, prepareAccountFolder, signOutOnMachine, userSettingsReadOf } from '../../src/main/remote-helper/host-accounts'
-import { CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
+import { CODEX_REMOTE_ACCOUNTS, codexRemoteLaunch } from '../../src/main/providers/codex/remote-launch'
 import type { RemoteLaunchPlan } from '../../src/main/remote-helper/session'
 import type { HelperLimitsReport } from '../../src/shared/helper-limits'
 import { _resetMachineLimitsForTest } from '../../src/main/remote-helper/machine-limits'
@@ -136,7 +136,7 @@ import { machineSystems, plainTerminalLaunchOf, remoteLaunchOf, setRemoteHelperD
 import { configFolderRefusal, machineSystemsOfCards, withResolvedRemoteOs } from '../../src/shared/remote-os'
 import { remoteFolderRefusal, usualPathUserNameProblem } from '../../src/shared/remote-names'
 import { claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
-import { PLUGIN_TREE, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
+import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK, pluginFlatFiles } from '../../src/main/canvas/canvas-plugin-text'
 import { accountSidOf, notPrivateFolders, pluginProofReads } from './plugin-proof'
 import { HOST_HELPER_ROWS, type BundledHostHelper } from '../../src/main/remote-helper/manifest'
 import { makeWindowsBundle } from './windows-bundle'
@@ -2031,6 +2031,40 @@ async function codexSettingsOn(r: Round): Promise<void> {
   }
 }
 
+/** LEFT44 (c): a Codex tab's start puts the app's skills, with their mark, in the skills folder its CLI lists them from, and a
+ *  start with the switches off takes them away. A folder of the run's own stands for the CLI's (never the account's ~/.codex). */
+async function codexSkillsOn(r: Round): Promise<void> {
+  const home = `.aicc-e2e-skills-${newNonce().slice(0, 8)}`
+  const standIn = `${r.m.home}\\${home}`
+  const m: RemoteMachineRecord = { ...r.m, codex: { path: fakeCli, version: '0.157.1' }, check: { at: Date.now(), ok: true } }
+  const via: typeof codexRemoteLaunch = { ...codexRemoteLaunch, launch: (...a) => { const l = codexRemoteLaunch.launch(...a); return l.homeSkills ? { ...l, homeSkills: { ...l.homeSkills, home } } : l } }
+  const names = PLUGIN_SKILLS.map(([, name]) => name)
+  const skill = (name: string): string => `${standIn}\\skills\\${name}`
+  const start = async (id: string, tools: boolean, read: () => void): Promise<void> => {
+    const plan = remoteLaunchOf(via, m, { provider: 'codex', codexOptions: { model: 'e2e-model', permissionsPreset: 'standard' } }, null, () => true, remoteSessionId(id), 200, 30, tools, false, tools ? {} : { skillsOff: names })
+    const route = helperRoute(routeOf(m, r.a, { shellOnly: false, persistent: false }))
+    inUse = 1
+    const t = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, signals, log, kind: route.kind, ...(route.anchored ? { anchored: true } : {}) }))
+    try {
+      await until(`${id}'s banner`, () => t.text().includes('FAKE-CLI READY'))
+      read()
+    } finally {
+      await closeTab(t, id)
+    }
+    await untilHost(`${id}'s holder to end`, () => processesWith(plan.helper.sid), (v) => v.length === 0)
+  }
+  try {
+    await start(`e2e-${r.name}-skills`, true, () => {
+      for (const name of names) expect([existsThere(r.a, `${skill(name)}\\SKILL.md`), existsThere(r.a, `${skill(name)}\\${STAGED_SKILL_MARK}`)], name).toEqual(['file', 'file'])
+    })
+    await start(`e2e-${r.name}-skills-off`, false, () => {
+      for (const name of names) expect(existsThere(r.a, skill(name)), name).toBe('none')
+    })
+  } finally {
+    onHost(r.a, [`if ([IO.Directory]::Exists(${psLiteral(standIn)})) { [IO.Directory]::Delete(${psLiteral(standIn)}, $true) }`])
+  }
+}
+
 describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
   it('1. is the leg\'s Windows system: each account with a key signs in by it, and the host answers the leg\'s architecture', () => {
     const seen: Record<string, unknown> = {}
@@ -2197,6 +2231,9 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
           }, 600_000)
           it(`a stand-in Codex home's own settings reach an account folder there under ${SHELLS[shell].name}, written only over the file that was read (2.1.3-beta.42, #846)`, async () => {
             await codexSettingsOn(round())
+          }, 300_000)
+          it(`a Codex tab's start puts the app's skills where its CLI lists them there under ${SHELLS[shell].name}, and a start with the switches off takes them away (LEFT44)`, async () => {
+            await codexSkillsOn(round())
           }, 300_000)
           it(`a held session's own conversation file there under ${SHELLS[shell].name}: listed and read over the app's own connection (2.1.3-beta.44)`, async () => {
             await conversationOn(round())
