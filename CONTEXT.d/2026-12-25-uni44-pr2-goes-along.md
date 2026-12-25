@@ -8,7 +8,8 @@ already has is never changed; another folder's entries are left alone; the app's
 own old entries are not carried. Here: `providers/claude/carried-servers.ts`,
 before the program starts, through the one writer of that file. On a machine: a
 script of its own there (`carryservers`), so no entry comes to this computer. The
-log says counts and cleaned names only.
+log says counts and cleaned names only. A settings file there over 4 MiB is left
+as it is, so a start does not wait on a very large one.
 
 **Codex.** A switch on a machine carries nothing (the conversations are in one
 place there), said by the package and proved by a run with the real Codex in CI.
