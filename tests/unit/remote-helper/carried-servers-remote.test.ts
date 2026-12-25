@@ -89,6 +89,14 @@ describe('the carryservers script, in both tables', () => {
     expect(t).not.toMatch(/'|\\|\n/)
   })
 
+  it('the sh text counts each file its awk reads again without the zero bytes, before the merge: one that differs is left as it is', () => {
+    const t = scriptText('carryservers')
+    const counted = t.indexOf('nz "$S" && nz "$t/was" || fin nothing unreadable')
+    expect(counted).toBeGreaterThan(t.indexOf('cat "$G" > "$t/was"'))
+    expect(counted).toBeLessThan(t.indexOf('awk -f "$t/p.awk"'))
+    expect(t).toContain('LC_ALL=C tr -d "$z" < "$1" | wc -c')
+  })
+
   it('leaves a settings file over the limit as it is, on both kinds of machine, and the log says so in plain words', () => {
     const limit = 4 * 1048576
     expect(scriptText('carryservers')).toContain(`[ $((k+0)) -le ${limit} ] || fin nothing too-large`)

@@ -19,6 +19,7 @@ export const NOT_JSON: readonly SettingsCase[] = [
   text('a number with a leading zero', '{"mcpServers":{"odd":{"timeout":012}}}'),
   text('a line end inside a string', '{"mcpServers":{"odd":{"command":"x\ny"}}}'),
   text('a tab inside a string', '{"mcpServers":{"odd":{"command":"x\ty"}}}'),
+  text('a zero byte inside a string', '{"mcpServers":{"odd":{"command":"x\u0000y"}}}'),
   text('an escape JSON does not have', '{"mcpServers":{"odd":{"command":"C:\\q"}}}'),
   text('something after the last bracket', '{"mcpServers":{"odd":{"command":"x"}}} x'),
   text('a second value after the first', '{"mcpServers":{"odd":{"command":"x"}}}{}'),
