@@ -31,6 +31,7 @@ vi.mock('../../../src/main/mac-permission', () => {
   return {
     guardedFolder: (dir: string) => dir.includes('Documents'),
     beforeFolder: (dir: unknown) => (typeof dir === 'string' && dir.includes('Documents') ? wait(dir) : null),
+    beforeLocalNetwork: (host: unknown) => (typeof host === 'string' && host.endsWith('.lan') ? wait(host) : null),
   }
 })
 vi.mock('../../../src/main/ipc/setup-handlers', () => {
@@ -152,6 +153,17 @@ describe('a start in a folder macOS guards', () => {
     await answerAll()
     await Promise.all([first, second])
     expect(h.ptys).toHaveLength(1)
+  })
+
+  it('a tab on another machine waits for the local network notice, counting as starting', async () => {
+    const end = start(S(7), { cwd: os.tmpdir(), ssh: { host: 'box.lan', port: 22, username: 'builder', remotePath: '~' } }).catch((e: Error) => e)
+    await tick()
+    expect(h.told.map((t) => t.what)).toEqual(['box.lan'])
+    expect(isSessionLiveOrStarting(S(7))).toBe(true)
+    killPty(S(7))
+    await answerAll()
+    await end
+    expect(h.ptys).toHaveLength(0)
   })
 
   it('a folder macOS does not guard starts at once', async () => {
