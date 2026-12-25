@@ -246,7 +246,7 @@ doors.claude = (await import('../../../src/main/providers/claude/run-screen')).C
 doors.codexDoorMembers = (await import('../../../src/main/providers/codex/run-screen-doors')).codexDoorMembers
 
 const { spawnPty, killPty, gracefulExitPty, isSessionWritable } = await import('../../../src/main/pty-manager')
-const { submitRetry, PROMPT_ENTER_DELAY_MS, RETRY_CODEX_READY_WAIT_MS, submitMarker, askQuestion, handOffAskQuestion, ASK_READY_WAIT_MS, setSessionInputPorts, pasteEnvelope, sendExitKeys } = await import('../../../src/main/session-input')
+const { submitRetry, submitPrompt, PROMPT_ENTER_DELAY_MS, RETRY_CODEX_READY_WAIT_MS, submitMarker, askQuestion, handOffAskQuestion, cancelAskQuestion, ASK_READY_WAIT_MS, ASK_WAITING_SAID_MS, setSessionInputPorts, pasteEnvelope, sendExitKeys } = await import('../../../src/main/session-input')
 type Run = Parameters<typeof sendExitKeys>[1]
 const { MARKER_FALLBACK_FLUSH_MS } = await import('../../../src/main/canvas/canvas-marker-queue')
 const { IPC } = await import('../../../src/shared/ipc-channels')
@@ -509,7 +509,7 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
   it('a Codex Ask session: the dropped characters removed with the notice, then through the run screen\'s submit, never raw with Enter', async () => {
     const term = await codexSession({ isAsk: true })
     expect(await handOffAskQuestion(fakeWin, SID, `and then? ${EMOJI}${EMOJI}`)).toEqual({ delivered: true })
-    expect(h.notices).toEqual([{ sessionId: SID, kind: 'removed', count: 2 }])
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'removed', count: 2, question: `and then? ${EMOJI}${EMOJI}` }])
     expect(h.submits).toEqual([{ sessionId: SID, text: 'and then? ', readyWaitMs: ASK_READY_WAIT_MS }])
     expect(term.writes).toEqual([])
     expect(allWrites()).not.toContain('and then?')
@@ -519,14 +519,14 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     await codexSession({ isAsk: true })
     h.submitAnswer = { delivered: false, reason: 'prompt-on-screen' }
     expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: false, reason: 'prompt-on-screen' })
-    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen' }])
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen', question: 'what now' }])
   })
 
   it('a question that may already be at the session is told to the dock as such', async () => {
     await codexSession({ isAsk: true })
     h.submitAnswer = { delivered: false, reason: 'prompt-on-screen', typed: true }
     await handOffAskQuestion(fakeWin, SID, 'what now')
-    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen', typed: true }])
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'prompt-on-screen', typed: true, question: 'what now' }])
   })
 
   it('the log names a question by its length only', async () => {
@@ -551,8 +551,31 @@ describe('Ask Conductor on Codex: askQuestion and handOffAskQuestion', () => {
     const term = await codexSession({ isAsk: true })
     h.withRunScreen = false
     expect(await askQuestion(fakeWin, SID, 'hello')).toEqual({ delivered: false, reason: 'session-gone' })
-    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'session-gone' }])
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'not-delivered', reason: 'session-gone', question: 'hello' }])
     expect(term.writes).toEqual([])
+  })
+
+  // 2.1.3-beta.44: a question that takes a while says so, and says when it went.
+  // This door cannot be stopped once asked (the run screen's ask member has no
+  // way to), so its waiting line offers no Cancel.
+  it('a question that takes a while is told to the dock as waiting, then as sent; a quick one says neither', async () => {
+    await codexSession({ isAsk: true })
+    let answer: (v: unknown) => void = () => {}
+    h.submitAnswer = new Promise((resolve) => { answer = resolve }) as never
+    vi.useFakeTimers()
+    const asked = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(ASK_WAITING_SAID_MS - 1)
+    expect(h.notices).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'waiting', question: 'what now' }])
+    answer({ delivered: true })
+    expect(await asked).toEqual({ delivered: true })
+    expect(h.notices.at(-1)).toEqual({ sessionId: SID, kind: 'sent', question: 'what now' })
+    h.notices = []
+    h.submitAnswer = { delivered: true }
+    await handOffAskQuestion(fakeWin, SID, 'quick')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.notices).toEqual([])
   })
 })
 
@@ -563,7 +586,7 @@ describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s q
   /** What the tab's view answers when main reads its prompt. */
   let reading: { ok: boolean; reason?: string; images?: number; draft?: true } = { ok: true, images: 0 }
   /** What the view answers for a screen whose prompt is not up, by the rule that held it (claudeWhyTag). */
-  const notUp = (why: 'blocking-words' | 'no-prompt-box'): { ok: false; reason: string } => ({ ok: false, reason: `not at the prompt ${claudeWhyTag(why, { rows: 40, footerRows: 0 })}` })
+  const notUp = (why: 'blocking-words' | 'no-prompt-box' | 'no-rows'): { ok: false; reason: string } => ({ ok: false, reason: `not at the prompt ${claudeWhyTag(why, { rows: 40, footerRows: 0 })}` })
   let reads = 0
   beforeEach(() => {
     reading = { ok: true, images: 0 }
@@ -695,6 +718,107 @@ describe('Ask Conductor on Claude Code: handOffAskQuestion types a live tab\'s q
     const again = handOffAskQuestion(fakeWin, SID, 'what now')
     await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
     expect(await again).toEqual({ delivered: true })
+    expect(term.writes).toEqual(['what now', '\r'])
+  })
+
+  // 2.1.3-beta.44: what a question that waits for its prompt says, and how it is taken back.
+  it('a question that waits for its prompt tells the dock once, with Cancel, and one that goes at once says nothing', async () => {
+    const term = await claudeAskSession()
+    vi.useFakeTimers()
+    const now = handOffAskQuestion(fakeWin, SID, 'one')
+    await vi.advanceTimersByTimeAsync(PROMPT_ENTER_DELAY_MS)
+    expect(await now).toEqual({ delivered: true })
+    expect(h.notices).toEqual([])
+    reading = notUp('no-prompt-box')
+    const waits = handOffAskQuestion(fakeWin, SID, 'two')
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(h.notices).toEqual([{ sessionId: SID, kind: 'waiting', question: 'two', cancel: true }])
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await waits).toEqual({ delivered: true })
+    expect(h.notices).toHaveLength(1)
+    expect(term.writes).toEqual(['one', '\r', 'two', '\r'])
+  })
+
+  it('a question taken back while it waits is never typed, also when the prompt comes up at once', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(cancelAskQuestion(SID, 'what now')).toBe(true)
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await answer).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(term.writes).toEqual([])
+    expect(cancelAskQuestion(SID, 'what now')).toBe(false)
+    expect(cancelAskQuestion(SID, 'never asked')).toBe(false)
+  })
+
+  it('a question taken back while its prompt is being read is not typed', async () => {
+    const term = await claudeAskSession()
+    let late: (() => void) | null = null
+    setClaudeMarkerSender((ask) => {
+      if (ask.mode !== 'read') return true
+      late = () => resolveClaudeMarkerAnswer({ requestId: ask.requestId, ok: true, images: 0 })
+      return true
+    })
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await tick(20)
+    expect(cancelAskQuestion(SID, 'what now')).toBe(true)
+    late!()
+    expect(await answer).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(term.writes).toEqual([])
+  })
+
+  it('asked again after it was taken back, it is pressed anew and typed once', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    vi.useFakeTimers()
+    const first = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(500)
+    cancelAskQuestion(SID, 'what now')
+    const again = handOffAskQuestion(fakeWin, SID, 'what now')
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await first).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(await again).toEqual({ delivered: true })
+    expect(term.writes).toEqual(['what now', '\r'])
+  })
+
+  it('the same question asked again on the tab\'s new run is pressed there, not joined to the old wait', async () => {
+    await claudeAskSession()
+    reading = notUp('no-prompt-box')
+    const first = handOffAskQuestion(fakeWin, SID, 'what now')
+    await tick(50)
+    killPty(SID)
+    const next = await claudeSession(SID)
+    markAskLaunch(SID, null)
+    reading = { ok: true, images: 0 }
+    expect(await handOffAskQuestion(fakeWin, SID, 'what now')).toEqual({ delivered: true })
+    expect(next.writes).toEqual(['what now', '\r'])
+    expect(await first).toEqual({ delivered: false, reason: 'session-gone' })
+  })
+
+  it('a question dropped as the double of a button\'s press of the same words takes that press\'s answer', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('blocking-words')
+    const button = submitPrompt(SID, 'what now', 'send')
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    expect(await button).toMatchObject({ outcome: 'not-sent', reason: 'prompt-on-screen' })
+    expect(await answer).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(term.writes).toEqual([])
+  })
+
+  it('a screen that cannot be read yet is pressed again too', async () => {
+    const term = await claudeAskSession()
+    reading = notUp('no-rows')
+    vi.useFakeTimers()
+    const answer = handOffAskQuestion(fakeWin, SID, 'what now')
+    await vi.advanceTimersByTimeAsync(1_000)
+    reading = { ok: true, images: 0 }
+    await vi.advanceTimersByTimeAsync(1_000 + PROMPT_ENTER_DELAY_MS)
+    expect(await answer).toEqual({ delivered: true })
     expect(term.writes).toEqual(['what now', '\r'])
   })
 

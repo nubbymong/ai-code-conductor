@@ -301,7 +301,7 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       show(showAsk)
       await ask(collapsed)
       refused()
-      expect(tab()).toMatchObject({ text: 'Question not sent', tone: 'needs', ms: null, copy: 'how do I hide tips?' })
+      expect(tab()).toMatchObject({ text: 'Not sent: prompt not ready', tone: 'needs', ms: null, copy: 'how do I hide tips?' })
       expect(tab().title).toContain('Your question was not sent: the prompt was not ready')
       expect(tab().action!.label).toBe('Send again')
       await act(async () => { tab().action!.run(); for (let i = 0; i < 5; i++) await Promise.resolve() })
@@ -323,10 +323,205 @@ describe('the Ask Conductor dock row (P4.3)', () => {
       expect(q('sidebar-ask-notice-line')).not.toBeNull()
       expect(tab()).toBeUndefined()
       renderDock(true)
-      expect(tab()).toMatchObject({ text: 'Question not sent' })
+      expect(tab()).toMatchObject({ text: 'Not sent: prompt not ready' })
       renderDock(false)
       expect(q('sidebar-ask-notice-line')).not.toBeNull()
       expect(tab()).toBeUndefined()
+    })
+
+    // 2.1.3-beta.44: the tab's Dismiss ends the question's note everywhere, not only there.
+    it('Dismiss on the tab\'s notice ends it: no line in the rail, none in the card, none again in the tab', async () => {
+      show(false)
+      await ask(false)
+      refused()
+      act(() => { tab().onDismiss!() })
+      expect(tab()).toBeUndefined()
+      show(true)
+      expect(q('sidebar-ask-notice')).toBeNull()
+      renderDock(true)
+      expect(q('sidebar-ask-pill')!.getAttribute('title')).not.toContain('not sent')
+      expect(tab()).toBeUndefined()
+    })
+
+    it('Send again from the tab\'s notice gives the keyboard back to the tab\'s terminal', async () => {
+      show(false)
+      await ask(false)
+      refused()
+      const focus = vi.fn()
+      const onFocus = (e: Event) => focus((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId)
+      window.addEventListener('ccc:focus-terminal', onFocus)
+      await act(async () => { tab().action!.run(); for (let i = 0; i < 5; i++) await Promise.resolve() })
+      window.removeEventListener('ccc:focus-terminal', onFocus)
+      expect(focus.mock.calls).toEqual([['ask']])
+    })
+
+    it('with Ask off altogether the tab offers no Send again', async () => {
+      show(false)
+      await ask(false)
+      act(() => { useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, showAskConductor: false, claudeEnabled: false } }) })
+      refused()
+      expect(tab()).toMatchObject({ text: 'Not sent: prompt not ready' })
+      expect(tab().action).toBeUndefined()
+    })
+
+    it.each([
+      ['busy-timeout', 'Not sent: session busy'],
+      ['too-tall', 'Not sent: text too tall'],
+      ['not-drawn', 'Not sent: check the prompt'],
+      ['refused-text', 'Not sent: text refused'],
+      ['session-gone', 'Not sent: session not running'],
+    ])('the tab\'s words name the reason: %s', async (reason, words) => {
+      show(false)
+      await ask(false)
+      act(() => { noticeCb!({ sessionId: 'ask', kind: 'not-delivered', reason }) })
+      expect(tab()).toMatchObject({ text: words })
+    })
+  })
+
+  // 2.1.3-beta.44: while a question waits for the assistant, it says so, and it can be taken back.
+  describe('a question that waits for its assistant', () => {
+    const Q = 'how do I hide tips?'
+    const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+    const tab = () => usePasteHintStore.getState().notices['ask']
+    const cancel = vi.fn(async () => true)
+    const openTab = (provider: 'claude' | 'codex') => useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider, ...(provider === 'codex' ? { codexOptions: { permissionsPreset: 'read-only' } } : {}) } as never] })
+    const asked = async (provider: 'claude' | 'codex' = 'claude') => {
+      if (provider === 'codex') useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: false, codexEnabled: true, codexAnswered: true } })
+      openTab(provider)
+      renderDock()
+      await act(async () => { await askConductor.launchAskConductor(Q); await flush() })
+    }
+    const push = (n: Record<string, unknown>) => act(() => { noticeCb!({ sessionId: 'ask', question: Q, ...n }) })
+    beforeEach(() => {
+      cancel.mockClear()
+      ;(globalThis as any).window.electronAPI.askConductor.cancel = cancel
+      usePasteHintStore.setState({ hints: {}, notices: {}, held: {}, queued: {} })
+    })
+
+    it('one line names the assistant, with Cancel; Cancel takes it back, and its late answer says nothing', async () => {
+      let answer: (v: unknown) => void = () => {}
+      handOff.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      await asked()
+      expect(q('sidebar-ask-notice')).toBeNull()
+      push({ kind: 'waiting', cancel: true })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Claude Code')
+      expect(q('sidebar-ask-notice-send')).toBeNull()
+      expect(q('sidebar-ask-notice-copy')).toBeNull()
+      expect(q('sidebar-ask-notice-dismiss')).toBeNull()
+      act(() => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click() })
+      expect(cancel).toHaveBeenCalledWith({ sessionId: 'ask', question: Q })
+      expect(q('sidebar-ask-notice')).toBeNull()
+      await act(async () => { answer({ delivered: false, reason: 'session-gone' }); await flush() })
+      expect(q('sidebar-ask-notice')).toBeNull()
+    })
+
+    it('a question already written when Cancel was pressed still says it may be sent', async () => {
+      let answer: (v: unknown) => void = () => {}
+      handOff.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      act(() => { (q('sidebar-ask-notice-cancel') as HTMLButtonElement).click() })
+      await act(async () => { answer({ delivered: false, reason: 'not-drawn', typed: true }); await flush() })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('May already be sent')
+    })
+
+    it('the same words for Codex, with no Cancel where it cannot be taken back, and gone once main says it went', async () => {
+      await asked('codex')
+      push({ kind: 'waiting' })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Codex')
+      expect(q('sidebar-ask-notice-cancel')).toBeNull()
+      expect(q('sidebar-ask-notice-dismiss')).toBeNull()
+      push({ kind: 'sent' })
+      expect(q('sidebar-ask-notice')).toBeNull()
+    })
+
+    it('a removal note the wait stands over comes back once the question went', async () => {
+      await asked('codex')
+      push({ kind: 'removed', count: 2 })
+      push({ kind: 'waiting' })
+      expect(q('sidebar-ask-notice-line')!.textContent).toBe('Waiting for Codex')
+      push({ kind: 'sent' })
+      expect(q('sidebar-ask-notice-line')!.textContent).toContain('2 removed from your question.')
+    })
+
+    it('a question that waited and was not sent says why, and keeps it', async () => {
+      await asked()
+      push({ kind: 'waiting', cancel: true })
+      push({ kind: 'not-delivered', reason: 'prompt-on-screen' })
+      expect(q('sidebar-ask-notice-line')!.textContent).toContain('Your question was not sent')
+      expect(q('sidebar-ask-notice-question')!.textContent).toBe(`"${Q}"`)
+    })
+
+    it('collapsed: the rail tooltip and the tab\'s notice say the same, and the tab\'s Cancel takes it back and returns the keyboard', async () => {
+      await asked()
+      renderDock(true)
+      push({ kind: 'waiting', cancel: true })
+      expect(q('sidebar-ask-pill')!.getAttribute('title')).toContain('Waiting for Claude Code')
+      expect(tab()).toMatchObject({ text: 'Waiting for Claude Code', tone: 'info', ms: null })
+      expect(tab().action!.label).toBe('Cancel')
+      const focus = vi.fn()
+      const onFocus = (e: Event) => focus((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId)
+      window.addEventListener('ccc:focus-terminal', onFocus)
+      act(() => { tab().action!.run() })
+      window.removeEventListener('ccc:focus-terminal', onFocus)
+      expect(cancel).toHaveBeenCalledWith({ sessionId: 'ask', question: Q })
+      expect(focus.mock.calls).toEqual([['ask']])
+      expect(tab()).toBeUndefined()
+      expect(q('sidebar-ask-pill')!.getAttribute('title')).not.toContain('Waiting')
+    })
+  })
+
+  // 2.1.3-beta.44: two questions refused are both kept.
+  describe('two questions not sent', () => {
+    const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve() }
+    const openTab = () => useSessionStore.setState({ sessions: [{ id: 'ask', kind: 'ask', label: 'Ask Conductor', workingDirectory: 'C:/res/help', model: '', color: '', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude' } as never] })
+    const shown = () => q('sidebar-ask-notice-question')?.textContent
+    const askBoth = async () => {
+      openTab()
+      handOff.mockResolvedValue({ delivered: false, reason: 'prompt-on-screen' })
+      renderDock()
+      await act(async () => { await askConductor.launchAskConductor('first?'); await flush() })
+      await act(async () => { await askConductor.launchAskConductor('second?'); await flush() })
+    }
+
+    it('Dismiss on the one shown brings up the other, and then nothing', async () => {
+      await askBoth()
+      expect(shown()).toBe('"second?"')
+      act(() => { (q('sidebar-ask-notice-dismiss') as HTMLButtonElement).click() })
+      expect(shown()).toBe('"first?"')
+      act(() => { (q('sidebar-ask-notice-dismiss') as HTMLButtonElement).click() })
+      expect(q('sidebar-ask-notice')).toBeNull()
+    })
+
+    it('Send again on the one shown sends it, and the other is still there', async () => {
+      await askBoth()
+      handOff.mockResolvedValue({ delivered: true })
+      handOff.mockClear()
+      await act(async () => { (q('sidebar-ask-notice-send') as HTMLButtonElement).click(); await flush() })
+      expect(handOff.mock.calls).toEqual([[{ sessionId: 'ask', question: 'second?' }]])
+      expect(shown()).toBe('"first?"')
+    })
+
+    it('a new question on its way leaves the one not sent on show', async () => {
+      openTab()
+      handOff.mockResolvedValueOnce({ delivered: false, reason: 'prompt-on-screen' }).mockResolvedValue({ delivered: true })
+      renderDock()
+      await act(async () => { await askConductor.launchAskConductor('first?'); await flush() })
+      await act(async () => { await askConductor.launchAskConductor('second?'); await flush() })
+      expect(shown()).toBe('"first?"')
+    })
+
+    it('the list is short: the oldest one goes past five', async () => {
+      openTab()
+      handOff.mockResolvedValue({ delivered: false, reason: 'prompt-on-screen' })
+      renderDock()
+      for (let i = 1; i <= 7; i++) await act(async () => { await askConductor.launchAskConductor(`q${i}`); await flush() })
+      const seen: string[] = []
+      while (q('sidebar-ask-notice')) {
+        seen.push(shown()!)
+        act(() => { (q('sidebar-ask-notice-dismiss') as HTMLButtonElement).click() })
+      }
+      expect(seen).toEqual(['"q7"', '"q3"', '"q4"', '"q5"', '"q6"'])
     })
   })
 })

@@ -428,6 +428,22 @@ describe('announced, and on the keyboard', () => {
     expect(focusAsked).toHaveBeenCalledWith('s1')
   })
 
+  // 2.1.3-beta.44: a giver that keeps the matter elsewhere too is told of the user's own Dismiss.
+  it('the user\'s own Dismiss tells the notice\'s giver; resolve() does not', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(() => Promise.resolve()) }, configurable: true })
+    const onDismiss = vi.fn()
+    render()
+    act(() => { st().notify('s1', { text: 'Not sent: session busy', tone: 'needs', ms: null, origin: 'ask', copy: 'a question', onDismiss }) })
+    act(() => { q<HTMLButtonElement>('tab-toast-more')!.click() })
+    act(() => { q('tab-toast-dismiss')!.click() })
+    expect(st().notices.s1).toBeUndefined()
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    act(() => { st().notify('s1', { text: 'Not sent: session busy', tone: 'needs', ms: null, origin: 'ask', onDismiss }) })
+    act(() => { st().resolve('s1', 'ask') })
+    expect(st().notices.s1).toBeUndefined()
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
   // Lane L19 recheck NIT 4: with the tab's partner shell on show, the main
   // terminal's pane is hidden and does not listen, so the keyboard goes to
   // the partner (the command bar's keyboardTo rule), read from the pane that

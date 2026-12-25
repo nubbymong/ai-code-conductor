@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   spawned: [] as Array<Record<string, unknown> | undefined>,
   rebuildThrows: null as Error | null,
   handOffs: [] as Array<{ sessionId: string; question: string }>,
+  cancels: [] as Array<{ sessionId: string; question: string }>,
   // ADR-009 round 1: the runs in the help folder end, or do not, as each case says.
   endAnswer: true,
   endGate: null as Promise<void> | null,
@@ -48,6 +49,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 }))
 vi.mock('../../../src/main/session-input', () => ({
   handOffAskQuestion: vi.fn(async (_win: unknown, sessionId: string, question: string) => { h.handOffs.push({ sessionId, question }); return { delivered: true } }),
+  cancelAskQuestion: vi.fn((sessionId: string, question: string) => { h.cancels.push({ sessionId, question }); return true }),
 }))
 vi.mock('../../../src/main/help-workspace', () => ({
   ensureHelpWorkspace: vi.fn((dir: string, opts: { appVersion?: string }) => {
@@ -104,6 +106,7 @@ beforeEach(() => {
   h.spawned = []
   h.rebuildThrows = null
   h.handOffs = []
+  h.cancels = []
   h.endAnswer = true
   h.endGate = null
   h.prepCurrent = true
@@ -143,6 +146,32 @@ describe('askConductor:handOff', () => {
   ])('[host] refuses %s', async (_name, payload) => {
     expect(await handOff(fromApp, payload)).toEqual({ delivered: false, reason: 'refused-text' })
     expect(h.handOffs).toEqual([])
+  })
+})
+
+// 2.1.3-beta.44: a question that waits for its prompt is taken back from the dock.
+describe('askConductor:cancel', () => {
+  const cancel = () => h.handlers.get(IPC.ASK_CONDUCTOR_CANCEL)!
+
+  it('[host] is registered, and takes the question back at main\'s door for the app\'s window', async () => {
+    expect(await cancel()(fromApp, { sessionId: SID, question: 'and then?' })).toBe(true)
+    expect(h.cancels).toEqual([{ sessionId: SID, question: 'and then?' }])
+  })
+
+  it('[host] another sender, or a frame inside the window, takes nothing back', async () => {
+    expect(await cancel()({ sender: {}, senderFrame: mainFrame }, { sessionId: SID, question: 'x' })).toBe(false)
+    expect(await cancel()({ sender: webContents, senderFrame: { id: 'child' } }, { sessionId: SID, question: 'x' })).toBe(false)
+    expect(h.cancels).toEqual([])
+  })
+
+  it.each([
+    ['no payload', undefined],
+    ['an unknown key', { sessionId: SID, question: 'x', raw: true }],
+    ['a session id that is not one', { sessionId: '../../etc', question: 'x' }],
+    ['an empty question', { sessionId: SID, question: '' }],
+  ])('[host] refuses %s', async (_name, payload) => {
+    expect(await cancel()(fromApp, payload)).toBe(false)
+    expect(h.cancels).toEqual([])
   })
 })
 
