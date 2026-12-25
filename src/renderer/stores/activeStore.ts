@@ -84,6 +84,9 @@ export const SCREEN_REST_MS = 1500
 export const HIDDEN_READ_MS = 10_000
 /** Eleven minutes unheard and an agent's end is taken as lost: one more than the ten a command of an agent runs by default at most, silent. */
 export const AGENT_LOST_MS = 660_000
+/** How long a count an agent's end lowered to none waits for the next event: the main agent that end wakes says so a
+ *  moment later, and the card must not drop in between. */
+export const AGENT_END_HOLD_MS = 1000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
  *  the TUI repaints (focus-report response, ConPTY redraw) — output that is a
  *  REDRAW, not work. Chunks within this window of such a trigger do not START
@@ -149,6 +152,8 @@ const listed = new Map<string, RunningCount>()
 // Sessions whose main turn is on: from a prompt or a tool of the main agent until its end, its silence or the run's end.
 // While it is not on, the screen may lower what the session holds.
 const turnOn = new Set<string>()
+// Per session (epoch ms): when a lowering to none that waits for the next event is taken without one.
+const noneAt = new Map<string, number>()
 // Per session: what its screen said at the last look, where that was less than was held. The next look must agree.
 const saidLess = new Map<string, ScreenRunning>()
 // Per session (epoch ms): its last hook event, and when it was last heard as of the look that found its prompt on its
@@ -216,7 +221,7 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
 function publishWorking(): void {
   const next = new Set(lastOutputAt.keys())
   if (!setsEqual(useActiveStore.getState().activeIds, next)) useActiveStore.setState({ activeIds: next })
-  if (next.size === 0 && checkTimer !== null && !mayLower() && readDue.size === 0 && lostDue() === Infinity) { clearTimeout(checkTimer); checkTimer = null }
+  if (next.size === 0 && checkTimer !== null && !mayLower() && readDue.size === 0 && noneAt.size === 0 && lostDue() === Infinity) { clearTimeout(checkTimer); checkTimer = null }
 }
 
 const sessionOf = (id: string): Session | undefined => useSessionStore.getState().sessions?.find((s) => s.id === id)
@@ -251,6 +256,7 @@ function publishRunning(): void {
 function forgetRunning(id: string): void {
   listed.delete(id)
   saidLess.delete(id)
+  noneAt.delete(id)
 }
 
 /** Forget all of it: the run is over. */
@@ -267,7 +273,7 @@ function forgetRun(id: string): void {
 /** Hold what a session says it runs; nothing running is no entry. */
 function holdRunning(id: string, count: RunningCount): void {
   if (runningTotal(count) === 0) forgetRunning(id)
-  else listed.set(id, { agents: count.agents, shells: count.shells, watchers: count.watchers })
+  else { noneAt.delete(id); listed.set(id, { agents: count.agents, shells: count.shells, watchers: count.watchers }) }
 }
 
 /** Take what an event says is running (main's one reading). The main agent's turn's end is the truth and replaces what
@@ -278,7 +284,11 @@ function noteRunning(id: string, e: HookEventSignal): void {
   if (sessionOf(id)?.ptyExited === true) return
   if (e.event === 'SubagentStop') {
     const was = listed.get(id)
-    if (was && said) holdRunning(id, { agents: Math.min(was.agents, said.agents), shells: Math.min(was.shells, said.shells), watchers: Math.min(was.watchers, said.watchers) })
+    if (was && said) {
+      const low = { agents: Math.min(was.agents, said.agents), shells: Math.min(was.shells, said.shells), watchers: Math.min(was.watchers, said.watchers) }
+      if (runningTotal(low) === 0) noneAt.set(id, Date.now() + AGENT_END_HOLD_MS)
+      else holdRunning(id, low)
+    }
   } else if (e.agentId) {
     return
   } else if (said) {
@@ -447,12 +457,13 @@ function lowerByScreen(): void {
 }
 
 /** Set the one check: for when the next working session is due, or a count is old enough to be looked at, or
- *  CHECK_EVERY_MS on while a turn's end is kept or a count may be lowered, or when a screen is due to be read if that is
- *  sooner. A check already set stays unless this is sooner. */
+ *  CHECK_EVERY_MS on while a turn's end is kept or a count may be lowered, or when a screen is due to be read or a
+ *  lowering to none is, if that is sooner. A check already set stays unless this is sooner. */
 function armCheck(): void {
   const lowering = mayLower()
   let screen = Infinity
   for (const { at } of readDue.values()) screen = Math.min(screen, at)
+  for (const at of noneAt.values()) screen = Math.min(screen, at)
   let due = lostDue()
   if (lastOutputAt.size === 0 && !lowering && screen === Infinity && due === Infinity) return
   for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
@@ -472,6 +483,7 @@ function checkIdle(): void {
   // says so a moment later), and goes with a mark that silence ended.
   for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentsNow(id, now)) endTurn(id)
   dropLost(now)
+  for (const [id, at] of noneAt) if (now >= at) forgetRunning(id)
   lowerByScreen()
   readScreens(now)
   publishWorking()
@@ -537,7 +549,10 @@ function agentsNow(id: string, now: number): number {
 function noteTurnEvent(e: HookEventSignal): void {
   const id = e?.sessionId
   if (!id || !dataSubs.has(id)) return
+  const waiting = noneAt.get(id)
   takeTurnEvent(id, e)
+  // The next event settles a lowering to none that waits, unless it set it afresh.
+  if (waiting !== undefined && noneAt.get(id) === waiting) forgetRunning(id)
   publishRunning()
 }
 
@@ -694,6 +709,7 @@ export function teardownActiveListeners(): void {
   onScreen.clear()
   toldAt.clear()
   promptAt.clear()
+  noneAt.clear()
   unread.clear()
   hasScreen.clear()
   readAt.clear()
