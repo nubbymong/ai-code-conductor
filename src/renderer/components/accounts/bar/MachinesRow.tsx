@@ -8,12 +8,12 @@
 // root's host asks the question and runs it. A machine's name is its Open
 // only where the app can show that machine (onOpen): never a button that
 // does nothing.
-import React, { useId, useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { useOnChange } from '../../../stores/paneOcclusionStore'
 import { DotsButton, ItemMenu, type MenuEntry } from '../../ui/ItemMenu'
 import { FormRow, MUTED } from '../usage-parts'
 import type { AccountMachines } from '../machineRows'
-import { MACHINES, machinesCount, OPEN_MACHINE_TITLE, SIGN_IN_ON_ANOTHER } from '../words'
+import { MACHINES, machinesCount, OPEN_MACHINE_TITLE, SIGN_IN_ON_ANOTHER, TICK_HINT, TICK_HOVER, useTheTokenOn } from '../words'
 
 export interface MachinesRowProps {
   /** The account's key: the list closes when another account opens. */
@@ -26,6 +26,9 @@ export interface MachinesRowProps {
   onOpen?: (did: string | null) => void
   /** A control beside the count (Lend, #443, fills it later). */
   control?: React.ReactNode
+  /** 2.1.3-beta.44: with a setup token, each machine has a tick. `opened` rises when a new token's window closes: the
+   *  list opens then, on its first tick. */
+  ticks?: { on: ReadonlySet<string>; toggle: (did: string, on: boolean) => void; opened: number }
 }
 
 const chevron = (open: boolean) => (
@@ -34,7 +37,7 @@ const chevron = (open: boolean) => (
   </svg>
 )
 
-export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, control }: MachinesRowProps) {
+export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, control, ticks }: MachinesRowProps) {
   const { rows, count, offers } = machines
   // Open by itself while a sign-in tab runs (its row says Signing in).
   const signing = rows.some((r) => r.kind === 'signing-in')
@@ -42,6 +45,10 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
   // Not at a show of a hidden page: the list the reader opened stays open.
   useOnChange(() => { setOpen(signing) }, [accountKey])
   useOnChange(() => { if (signing) setOpen(true) }, [signing])
+  const focusTick = useRef(false)
+  useOnChange(() => { if (ticks?.opened) { focusTick.current = true; setOpen(true) } }, [ticks?.opened])
+  const firstTick = (el: HTMLInputElement | null) => { if (el && focusTick.current) { focusTick.current = false; el.focus() } }
+  const firstMachine = rows.find((r) => r.did !== null)?.did
   const listId = useId()
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null)
   useOnChange(() => { setMenuAt(null) }, [accountKey])
@@ -81,9 +88,17 @@ export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, c
       </FormRow>
       {open && rows.length > 0 && (
         <div role="list" id={listId} className="flex flex-col mt-0.5 mb-1 pl-[100px] min-w-0" data-testid="accounts-machines-list">
+          {ticks && <p className="text-[11px] leading-5" style={{ color: MUTED }} data-testid="accounts-machines-hint">{TICK_HINT}</p>}
           {rows.map((r) => (
             <div key={r.did ?? 'here'} role="listitem" className="flex items-center gap-2 min-h-7 text-[12px] leading-5 min-w-0" data-testid="accounts-machine-row" data-did={r.did ?? ''} data-kind={r.kind}>
-              {r.kind === 'signing-in' || !onOpen
+              {ticks && r.did !== null
+                ? (
+                  <label className="flex items-center gap-2 min-w-0 cursor-pointer" title={TICK_HOVER} data-testid="accounts-machine-pick">
+                    <input type="checkbox" ref={r.did === firstMachine ? firstTick : undefined} checked={ticks.on.has(r.did)} onChange={(e) => ticks.toggle(r.did!, e.target.checked)} aria-label={useTheTokenOn(r.name)} className="focus-ring shrink-0" data-testid="accounts-machine-tick" />
+                    <span className="truncate min-w-0" style={{ color: 'var(--text-primary)' }} data-testid="accounts-machine-name">{r.name}</span>
+                  </label>
+                )
+                : r.kind === 'signing-in' || !onOpen
                 ? <span className="truncate min-w-0" style={{ color: 'var(--text-primary)' }} data-testid="accounts-machine-name">{r.name}</span>
                 : (
                   <button type="button" onClick={() => onOpen(r.did)} title={OPEN_MACHINE_TITLE} className="truncate min-w-0 text-left rounded hover:underline focus-ring" style={{ color: 'var(--text-primary)' }} data-testid="accounts-machine-open">
