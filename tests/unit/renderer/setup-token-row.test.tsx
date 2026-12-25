@@ -64,11 +64,16 @@ describe('the Setup token row', () => {
     expect(q('setup-token-make')).toBeNull()
   })
 
-  it('while waiting it says which account to approve as, and Cancel asks main to stop', async () => {
+  it('while waiting it says which account to approve as, over the travelling light, and Cancel asks main to stop', async () => {
     bridge.make.mockImplementation(() => new Promise(() => {}))
     await show(<Row />)
     await press('setup-token-make')
     expect(q('setup-token-waiting')!.textContent).toBe('Approve in your browser as work@example.com')
+    const wait = q('setup-token-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(wait.querySelector('.wt-light')).not.toBeNull()
+    // The row's own words say it (Approve in your browser): the part draws the line alone.
+    expect(wait.querySelector('output')).toBeNull()
     await press('setup-token-cancel')
     expect(bridge.cancel).toHaveBeenCalledWith('p1')
   })
