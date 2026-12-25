@@ -67,14 +67,32 @@ const opts = (): pty.IWindowsPtyForkOptions => {
   return { name: 'xterm-256color', cols: 120, rows: 30, cwd: work, env, useConpty: true }
 }
 
+// TEMPORARY: one CI look at where a start's time goes; the next commit takes it out.
+const STAMPS = '/tmp/aicc-look-stamps.log'
+const stamp = (what: string): void => { if (!IS_WIN) fs.appendFileSync(STAMPS, `${Math.round((performance.timeOrigin + performance.now()) * 1000)} ${what}\n`) }
+function printStamps(): void {
+  if (IS_WIN || !fs.existsSync(STAMPS)) return
+  const lines = fs.readFileSync(STAMPS, 'utf8').split('\n').filter(Boolean).map((l) => ({ us: Number(l.split(' ')[0]), what: l.slice(l.indexOf(' ') + 1) })).sort((a, b) => a.us - b.us)
+  let from = 0
+  let row: string[] = []
+  const rows: string[] = []
+  for (const l of lines) {
+    if (l.what.startsWith('app-spawn')) { if (row.length) rows.push(row.join(', ')); row = [l.what]; from = l.us; continue }
+    row.push(`${l.what} ${((l.us - from) / 1000).toFixed(1)}`)
+  }
+  if (row.length) rows.push(row.join(', '))
+  console.log(['### start stamps, ms from the app\'s spawn', ...rows].join('\n'))
+}
+
 function open(way: Way, program: string, args: string[]): Term {
+  stamp(`app-spawn ${way}`)
   const id = `lim${crypto.randomBytes(12).toString('hex')}`
   const proc = way === 'usual' ? pty.spawn(program, args, opts()) : manager.spawn({ sessionId: id, plain: true }, program, args, opts())
   let text = ''
   let lastAt = performance.now()
   let tell: (() => void) | null = null
-  proc.onData((d) => { text += d; lastAt = performance.now(); tell?.() })
-  const exit = new Promise<{ exitCode: number; signal?: number }>((r) => proc.onExit((e) => r(e)))
+  proc.onData((d) => { if (!text) stamp('app-first-data'); text += d; lastAt = performance.now(); tell?.() })
+  const exit = new Promise<{ exitCode: number; signal?: number }>((r) => proc.onExit((e) => { stamp('app-exit'); r(e) }))
   let exited = false
   void exit.then(() => { exited = true })
   return {
@@ -355,6 +373,7 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
   }, 600_000)
 
   it('a program that ends at once: its output and its exit code', async () => {
+    if (!IS_WIN) fs.rmSync(STAMPS, { force: true })
     for (const way of WAYS) {
       const ms: number[] = []
       let lost = 0
@@ -373,5 +392,6 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
       }
       readings.push({ item: 'ends at once: start to exit', way, ms, note: `output lost in ${lost} of 20` })
     }
+    printStamps()
   }, 600_000)
 })
