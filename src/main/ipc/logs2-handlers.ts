@@ -228,6 +228,7 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
       await (appMachineConversations()?.deleteAll(drop) ?? drop())
       return { deletedRuns: 0, deletedMessages: 0 }
     }
+    await appMachineConversations()?.deletedAll()
     const rows = await q('clear-all', {})
     return rows[0] ?? { deletedRuns: 0, deletedMessages: 0 }
   })

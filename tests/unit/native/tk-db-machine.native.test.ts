@@ -349,7 +349,7 @@ describe('the worker and the copies of machines', () => {
     /** The app's own copying, started again each time, with Tokenomics off. */
     const turn = async () => {
       const mc = createMachineConversations({
-        dataDir: () => path.join(tmp, 'data'), settings: () => settings, configOff: () => false, usageOn: () => false,
+        dataDir: () => path.join(tmp, 'data'), settings: () => settings, configOff: () => false, configIds: () => [], machines: () => [], usageOn: () => false,
         files: () => ({
           list: async () => ({ gen: 1, cut: false, entries: [{ n: 1, kind: 'conversation', size: held.length, time: 1, id: '00000000-0000-4000-8000-000000000005' }] }),
           read: async (ask) => ({ bytes: Buffer.from(held).subarray(ask.from, ask.from + ask.max), size: held.length }),

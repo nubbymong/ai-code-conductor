@@ -131,6 +131,10 @@ export async function machineBytes(root: string, did: string): Promise<number> {
   return total
 }
 
+/** The machines something is kept of here: a folder of copies, or a note of the switches. */
+export const notedMachines = async (root: string): Promise<string[]> =>
+  [...new Set((await readdir(root).catch((): string[] => [])).map((name) => name.replace(/\.words\.json$/, '')).filter((did) => DID_RE.test(did)))]
+
 /** The machines with a folder of copies here. */
 export const machineFolders = async (root: string): Promise<string[]> => (await readdir(root).catch((): string[] => [])).filter((did) => DID_RE.test(did))
 
@@ -217,9 +221,21 @@ export async function copyNotes(dir: string): Promise<Array<[string, CopyMeta]>>
   return out
 }
 
-/** In the folder of a machine that was left out: a conversation found there later with no note may hold words said meanwhile. */
-const LEFT_OUT = 'left-out'
-export const wasLeftOut = (root: string, did: string): Promise<boolean> => stat(join(root, did, LEFT_OUT)).then(() => true, () => false)
+/** Kept beside a machine's folder: what was off at the last start or save that looked, when words were last switched on for it,
+ *  when everything here was last deleted (this computer's clock), and how far the machine's clock has been seen to be ahead. */
+export interface WordsNote { off: string[]; since: number; deleted: number; lead: number }
+const wordsPath = (root: string, did: string): string => join(root, `${did}.words.json`)
+/** As kept; with none, nothing was ever off. One that does not read counts everything until now as said before. */
+export async function readWords(root: string, did: string): Promise<WordsNote> {
+  try {
+    const kept = JSON.parse(await readFile(wordsPath(root, did), 'utf8')) as Partial<WordsNote>
+    return { off: Array.isArray(kept.off) ? kept.off : [], since: Number(kept.since) || 0, deleted: Number(kept.deleted) || 0, lead: Number(kept.lead) || 0 }
+  } catch (err) { return { off: [], since: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 0 : Date.now(), deleted: 0, lead: 0 } }
+}
+export async function writeWords(root: string, did: string, note: WordsNote): Promise<void> {
+  await mkdir(root, { recursive: true, mode: KEEP_MODE.dir })
+  await atomicWriteFileDurable(wordsPath(root, did), JSON.stringify(note))
+}
 
 /** The two stores that hold rows of a machine; each takes its own note. */
 export type MachineStore = 'transcripts' | 'usage'
@@ -239,7 +255,7 @@ export async function forgetMachineCopies(root: string, did: string, rows: boole
     const notes = new Map((await copyNotes(dir)).map(([id, meta]) => [`${id}${META_END}`, meta]))
     for (const name of await readdir(dir).catch((): string[] => [])) {
       const meta = notes.get(name)
-      if (name !== LEFT_OUT && meta?.len !== 0) held = true
+      if (meta?.len !== 0) held = true
       if (!meta?.conversation) continue
       const id = name.slice(0, -META_END.length)
       kept.set(id, meta.taken ? { ...meta, file: copyName(id, meta.rev + 1, meta.format), rev: meta.rev + 1, accounts: [], len: 0, taken: 0, skipping: false, tail: '' } : meta)
@@ -248,8 +264,6 @@ export async function forgetMachineCopies(root: string, did: string, rows: boole
   await rename(folder, gone).catch(() => {})
   if (rows && held) for (const store of ['transcripts', 'usage'] satisfies MachineStore[]) await writeFile(join(root, `${forgetLead(store)}${did}`), '', { mode: KEEP_MODE.file })
   for (const p of [folder, gone]) await rm(p, { recursive: true, force: true, maxRetries: 3 })
-  if (!rows) return
-  await mkdir(folder, { recursive: true, mode: KEEP_MODE.dir })
-  await writeFile(join(folder, LEFT_OUT), '', { mode: KEEP_MODE.file })
+  if (!rows) return rm(wordsPath(root, did), { force: true })
   for (const [id, meta] of kept) await writeCopyMeta(root, did, id, meta)
 }

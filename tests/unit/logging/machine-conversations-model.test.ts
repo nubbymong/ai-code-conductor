@@ -256,7 +256,7 @@ class World {
       files: (appId: string) => this.holder(appId),
       settings: () => ({ ...this.settings }),
       configOff: (id: string) => this.configOff.has(id),
-      configsOff: () => [...this.configOff],
+      configIds: () => [...CONFIGS],
       machines: () => (this.removed ? [] : [DID]),
       usageOn: () => this.usageOn,
       transcripts: () => (this.serviceUp ? { runStart: () => {}, runEnd: () => {}, bindTranscript: () => {}, query: async () => [] } : null),

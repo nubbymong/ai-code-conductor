@@ -120,7 +120,7 @@ import { registerGitHubHandlers } from './ipc/github-handlers'
 import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
-import { logMachines, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
+import { logMachines, recordedMachineDids, registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
 import { initSessionHelper, setClaudeVersionSource, noteSessionHelperTabs, noteSessionHelperWindow, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
@@ -1383,6 +1383,8 @@ if (!gotTheLock) {
       files: remoteTabConversationFiles,
       settings: () => readConfig('settings') ?? {},
       configOff: (configId, provider) => savedConfigLoggingOff(readConfig('configs'), configId, provider as 'claude' | 'codex') === true,
+      configIds: () => (readConfig<Array<{ id: string; sessionType: string }>>('configs') ?? []).filter((c) => c.sessionType === 'ssh').map((c) => c.id),
+      machines: recordedMachineDids,
       usageOn: () => tokenomicsEnabledIn(readConfig('settings')),
       transcripts: getLogSupervisor,
       account: (sessionId) => ({ at: accountWrittenAt(sessionId), id: accountOf(sessionId)?.id ?? null }),
@@ -1392,7 +1394,6 @@ if (!gotTheLock) {
     })
     setAppMachineConversations(conversations)
     getLogSupervisor()?.onCutCopies((dids) => conversations.cut(dids))
-    void conversations.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
     // Logs v2 read surface (the transcript-chat viewer). Registered AFTER
     // initLogging so the new-messages push can subscribe to the live supervisor;
     // the request/response handlers resolve the supervisor lazily per call and
@@ -1718,6 +1719,8 @@ if (!gotTheLock) {
     // 2.1.3-beta.17 (plan section A2): Linux machines for remote sessions
     // through the session helper, and their routing for the PTY manager.
     registerRemoteMachinesHandlers(getWindow)
+    // What is kept of other machines is brought in line with the switches as they are now, once the machines' record can be read.
+    void appMachineConversations()?.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
     // 2.1.3-beta.14 (S16 step 4): both sweeps leave the
     // files of the agent sessions the session helper keeps for this run.
     if (hooksEnabled) {

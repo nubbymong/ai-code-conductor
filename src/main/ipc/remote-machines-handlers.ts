@@ -261,6 +261,9 @@ function savedSettings(): Record<string, unknown> | null {
 }
 
 let listMachines: (() => readonly LogMachine[]) | null = null
+let recordedDids: (() => string[] | null) | null = null
+/** Every machine the records name; null where they could not be read. */
+export const recordedMachineDids = (): string[] | null => recordedDids?.() ?? null
 /** The added machines, for the names the app log says (#849). */
 export function logMachines(): readonly LogMachine[] {
   return listMachines?.() ?? []
@@ -351,6 +354,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     // #849: a change of the list is a change of the names the app log says.
     const records = fileStore(recordsFile, keptFileIo('remote-machines'))
+    recordedDids = () => machines?.recordedDids() ?? null
     listMachines = () => machines?.list().map((m) => ({ did: m.did, name: m.label, user: m.user, host: m.host, port: m.port })) ?? []
     machines = new RemoteMachines({
       runner, store: { ...records, write: (f) => { const done = records.write(f); logNamesChanged(); return done } },
