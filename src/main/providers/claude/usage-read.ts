@@ -11,6 +11,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { getProfileConfigDir } from '../../account-profiles'
 import { USAGE_HOST, parseRetryAfter } from '../../usage/usage-rate-limit'
+import { REQUEST_NAME } from '../../../shared/app-name'
 import type { ClaudeUsageRead, RawResult, UsageCredentials } from '../../usage/account-usage'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -59,6 +60,10 @@ async function readProfileToken(profileId: string, isPrimary: boolean): Promise<
   return { token: null, expiresAt: 0, credsPath: null, signedIn: fileSeen }
 }
 
+// The app's version, as the build bakes it in (electron.vite.config.ts).
+declare const __APP_VERSION__: string
+const requestAgent = (): string => (typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? `${REQUEST_NAME}/${__APP_VERSION__}` : REQUEST_NAME)
+
 /** GET api.anthropic.com/api/oauth/usage with a bearer token. Resolves the
  *  parsed JSON, or an { httpStatus, retryAfterMs } marker on a non-2xx (so
  *  401 -> token lapsed, 429 -> the caller pauses the host, usage-rate-limit.ts;
@@ -75,7 +80,7 @@ async function fetchUsageRaw(token: string): Promise<RawResult> {
           Accept: 'application/json',
           Authorization: 'Bearer ' + token,
           'anthropic-beta': 'oauth-2025-04-20',
-          'User-Agent': 'claude-code/2.1.34',
+          'User-Agent': requestAgent(),
         },
         timeout: 8000,
       },

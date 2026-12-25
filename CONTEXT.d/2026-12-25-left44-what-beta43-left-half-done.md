@@ -39,6 +39,7 @@ limit notice in screen reader mode, and measuring 25 tabs.
 
 What is new:
 
+- The app asks for your Claude usage under its own name, AI Dev Conductor.
 - A terminal whose width gets out of step is put right by the app. If that does
   not do it, the tab says so, and Restart puts it right.
 - Each skill now follows its switch: the canvas skills with Agent tools, the
