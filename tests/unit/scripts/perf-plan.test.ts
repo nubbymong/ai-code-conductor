@@ -45,7 +45,10 @@ const M = req('./run-matrix.cjs') as {
   HOOKS_RATE: number
   HOOKS_MODE_SETTLE: number
   newRunRec: (run: Run, now?: number) => Record<string, unknown>
+  strayHelper: (rows: ProcRow[]) => string | null
+  heldRows: (rows: ProcRow[], stage: { ROOT: string }, sinceMs: number) => ProcRow[]
 }
+type ProcRow = { pid: number; ppid: number; name: string; created: number; cmd: string }
 type Session = { id: string; label?: string; customName?: string; resumeUuid: string; resumeCwd?: string; workingDirectory?: string; claudeOptions?: Record<string, unknown>; shellOnly?: boolean }
 const Gs = req('./gen-sessions.cjs') as {
   planSessions: (templates: Session[], n: number) => Array<{ session: Session; from: string | null }>
@@ -785,6 +788,23 @@ describe('the hooks off/on pairs (--hooks-at)', () => {
     // A start and stop (120 s), the first settle and window, and three more of a mode settle and window, each with its sampler interval: under ten minutes of the 40 a probes run has in the CI leg.
     expect(extra).toBe(120 + (120 + 60 + 5) + 3 * (20 + 60 + 5))
     expect(extra).toBeLessThan(10 * 60)
+  })
+})
+
+describe("the session helper of a terminals run", () => {
+  const row = (pid: number, ppid: number, name: string, cmd = '', created = 2000) => ({ pid, ppid, name, created, cmd })
+
+  it('refuses a run while a session helper from before it is still running, and asks before the app is started', () => {
+    expect(M.strayHelper([row(7, 4, 'aicc-helper.exe', 'aicc-helper.exe hold'), row(8, 4, 'conhost.exe')])).toBe('a session helper is still running from before this run (pid 7)')
+    expect(M.strayHelper([row(8, 4, 'conhost.exe')])).toBeNull()
+    expect(readFileSync(join(PERF, 'run-matrix.cjs'), 'utf8')).toContain('if (terminals) noStrayHelper()')
+  })
+
+  it("takes with this run's holders what they run, which the app's own tree does not hold, and no other holder's", () => {
+    const held = (pid: number, store: string) => row(pid, 4, 'aicc-helper.exe', `"C:\\h\\aicc-helper.exe" hold --store ${store}`)
+    const rows = [held(300, 'C:\\stage\\s'), row(310, 300, 'conhost.exe'), row(311, 310, 'powershell.exe'), held(301, 'C:\\other\\s'), row(320, 301, 'conhost.exe')]
+    expect(M.heldRows(rows, { ROOT: 'C:\\stage' }, 1000).map((r) => r.pid)).toEqual([300, 310, 311])
+    expect(M.heldRows(rows, { ROOT: 'C:\\stage' }, 3000)).toEqual([])
   })
 })
 

@@ -446,7 +446,7 @@ async function coldStart(one, ops) {
   return ops.check()
 }
 
-module.exports = { RESTORE_SECONDS, RESTORE_START_WAIT_SEC, RESTORE_END_WAIT_SEC, RESTORE_AFTER_SEC, RESTORE_STEP_MS, isBusy, loadOf, newRunRec, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
+module.exports = { RESTORE_SECONDS, RESTORE_START_WAIT_SEC, RESTORE_END_WAIT_SEC, RESTORE_AFTER_SEC, RESTORE_STEP_MS, isBusy, loadOf, newRunRec, HOOKS_ORDER, HOOKS_RATE, HOOKS_MODE_SETTLE, parseOptions, planMatrix, planSeconds, writerSeconds, stopScript, runPhase, coldStart, strayHelper, heldRows, DEFAULTS, FOCUS_SETTLE, FRAMES_SEC, START_WINDOW_SEC, START_WATCH_SEC, ARM_WAIT_SEC }
 
 const S = require(path.join(STAGE_DIR, 'stage-root.js'))
 const C = require('./lib/classify-process.cjs')
@@ -546,19 +546,22 @@ function stagedProcesses(stage, sinceMs, all) {
  *  app's short --version and auth probes of the same file are not sessions). */
 const liveSessions = (stage, sinceMs) => stagedProcesses(stage, sinceMs, processSnapshot()).filter((r) => C.classifyProcess(r) === 'fake-claude').length
 
-/** The holders of this run and all under them: a holder is started detached, so main's tree does not hold it. */
-function heldTrees(stage, sinceMs) {
-  const all = processSnapshot() || []
+/** The holders of this run and all under them, in process rows: a holder is started detached, so main's tree does not hold it. */
+function heldRows(all, stage, sinceMs) {
   const pids = new Set(stagedProcesses(stage, sinceMs, all).filter((r) => C.classifyProcess(r) === 'helper-hold').flatMap((h) => [...C.processTree(all, h.pid)]))
   return all.filter((r) => pids.has(r.pid))
 }
+function heldTrees(stage, sinceMs) { return heldRows(processSnapshot() || [], stage, sinceMs) }
 
-/** The session helper outlives the app: one still running before a run would be counted as this build's. */
+/** The session helper outlives the app: one still running before a run would be counted as this build's. Why not to start, or null. */
+function strayHelper(rows) {
+  const stray = rows.filter((r) => /^aicc-helper\.exe$/i.test(r.name))
+  return stray.length ? `a session helper is still running from before this run (pid ${stray.map((r) => r.pid).join(', ')})` : null
+}
 function noStrayHelper() {
   const all = processSnapshot()
-  if (!all) throw new Error('could not list the processes')
-  const stray = all.filter((r) => /^aicc-helper\.exe$/i.test(r.name))
-  if (stray.length) throw new Error(`a session helper is still running from before this run (pid ${stray.map((r) => r.pid).join(', ')})`)
+  const why = all ? strayHelper(all) : 'could not list the processes'
+  if (why) throw new Error(why)
 }
 
 /** Stop each process in `rows`, only while it is still the same process (pid and start time). */
