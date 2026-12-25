@@ -3728,12 +3728,12 @@ last until `usage` (helper 0.4.0). The `usage` capability (helper 0.4.0,
 2.1.3-beta.36) is new and only offered, last: a connection from before it acks
 none and never asks. `usage.read` and `usage.report` are frozen with it,
 field for field and in order (the usage read's table, below); a new field
-needs a new capability. `limits` and `hook-http` came after it, each new and
-only offered. The `conversation` capability (helper 0.7.0, 2.1.3-beta.44) is
-new and only offered, last: a connection from before it acks none and never
-asks. `conversation.list`, `conversation.listing`, `conversation.read`,
-`conversation.chunk`, channel 3 and the launch's `conversation` field are
-frozen with it (the conversation files, below).
+needs a new capability. `limits`, `hook-http` and `reading` came after it,
+each new and only offered. The `conversation` capability (helper 0.7.0,
+2.1.3-beta.44) is new and only offered, last: a connection from before it acks
+none and never asks. `conversation.list`, `conversation.listing`,
+`conversation.read`, `conversation.chunk`, channel 3 and the launch's
+`conversation` field are frozen with it (the conversation files, below).
 
 **Sudo asks (capability `sudo`, from 2.1.3-beta.26).** A
 holder offers `sudo` last (from 2.1.3-beta.31, before `inbox`). A
