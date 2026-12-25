@@ -168,9 +168,9 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   const listed = Array.isArray(recipes) && recipes.some((r) => r.purpose === 'install')
   // What main said helps, once a check after an install or Check again still
   // found nothing. A hint that says what helps (the folder off PATH, a
-  // restart) leads the help in place of the still-not-found line; a restart
-  // that only may help (pathHintIsNote) is a note: the line stays and the
-  // note follows it.
+  // restart) leads the help in place of the still-not-found line and the
+  // install commands; a restart that only may help (pathHintIsNote) is a note:
+  // the line and the commands stay and the note follows them.
   const shownHint = stillMissing && !rechecking ? pathHint : undefined
   const hintReplacesLine = !!shownHint && !pathHintIsNote(shownHint)
   const hintNotice = shownHint && (
@@ -445,7 +445,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
             <DialogBody>
               <div className="space-y-3 text-sm">
                 {hintReplacesLine && hintNotice}
-                {recipes === undefined ? null : listed ? (
+                {hintReplacesLine || recipes === undefined ? null : listed ? (
                   <div className="install-recipes">
                     <InstallRecipeList
                       purpose="install"
