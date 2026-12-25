@@ -53,6 +53,7 @@
 
 use super::{check_argv, check_cwd, check_env, check_windows_fields, is_batch_file, is_renamed_by_windows, merge_env, Conpty, PtySize, SpawnOptions};
 use crate::cmdline::build_command_line;
+use crate::usage::JobPids;
 use crate::winproc::{self, close, os_error, wide, AttrList, EXTENDED_STARTUPINFO_PRESENT, STARTF_USESTDHANDLES, WAIT_OBJECT_0};
 use std::ffi::c_void;
 use std::fs::File;
@@ -73,13 +74,13 @@ use windows_sys::Win32::System::Console::{ClosePseudoConsole, CreatePseudoConsol
 use windows_sys::Win32::System::Diagnostics::Debug::{SetThreadErrorMode, SEM_FAILCRITICALERRORS};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
-    SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcess, ResumeThread, TerminateProcess, WaitForSingleObject, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOEXW,
+    CreateProcessW, GetCurrentProcess, OpenProcess, ResumeThread, TerminateProcess, WaitForSingleObject, INFINITE, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, STARTUPINFOEXW,
 };
 
 /// `CREATE_SUSPENDED`: the child runs only once it is in the job.
@@ -776,6 +777,9 @@ impl Pty {
     /// console, and what has a window or a console of its own runs on.
     pub fn end_tree(&mut self, _grace: Duration) {
         let until = Instant::now() + Duration::from_millis(END_WAIT_MS.into());
+        // Each program of the job, open from before the kill: the job counts one out as its end starts, and what it
+        // had open is let go only when it has exited. A plain terminal waits for its first program alone.
+        let programs = if self.usual_end { Vec::new() } else { programs_of(self.job) };
         if self.usual_end {
             self.close_output();
         } else {
@@ -786,10 +790,13 @@ impl Pty {
         unsafe {
             WaitForSingleObject(self.process as HANDLE, END_WAIT_MS);
         }
-        // What the first program started can still be going when it is gone,
-        // and can still hold what it had open.
-        while !self.usual_end && programs_in(self.job) > 0 && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
+        // What the first program started can still be going when it is gone.
+        for program in programs {
+            // SAFETY: `program` was opened above with the right to wait, and is closed once, here.
+            unsafe {
+                WaitForSingleObject(program, until.saturating_duration_since(Instant::now()).as_millis() as u32);
+                CloseHandle(program);
+            }
         }
     }
 
@@ -809,16 +816,17 @@ impl Pty {
     }
 }
 
-/// How many programs a job still holds; none where that cannot be read.
-fn programs_in(job: usize) -> u32 {
-    // SAFETY: the accounting holds only integers, for which all zeros is a
-    // valid value; `job` is an open job handle, and the call writes at most
-    // the size of `acct` into it and keeps nothing.
+/// The programs job `job` holds now, each opened to be waited for; none where the list cannot be read.
+fn programs_of(job: usize) -> Vec<HANDLE> {
+    // SAFETY: the list holds only integers, for which all zeros is a valid
+    // value; `job` is an open job handle, and the call writes at most the size
+    // of `list` into it and keeps nothing. A list longer than its room is cut.
     unsafe {
-        let mut acct: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = std::mem::zeroed();
-        let size = std::mem::size_of_val(&acct) as u32;
-        let ok = QueryInformationJobObject(job as HANDLE, JobObjectBasicAccountingInformation, (&mut acct as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(), size, std::ptr::null_mut());
-        if ok == 0 { 0 } else { acct.ActiveProcesses }
+        let mut list: JobPids = std::mem::zeroed();
+        let size = std::mem::size_of_val(&list) as u32;
+        QueryInformationJobObject(job as HANDLE, JobObjectBasicProcessIdList, (&mut list as *mut JobPids).cast(), size, std::ptr::null_mut());
+        let listed = (list.listed as usize).min(list.ids.len());
+        list.ids[..listed].iter().map(|&pid| OpenProcess(PROCESS_SYNCHRONIZE, 0, pid as u32)).filter(|program| !program.is_null()).collect()
     }
 }
 
