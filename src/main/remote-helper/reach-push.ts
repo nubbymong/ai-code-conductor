@@ -50,8 +50,7 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
     return null
   }
 
-  function work(): ReachView {
-    const now = deps.clock.now()
+  function work(now: number): ReachView {
     const machines: ReachViewMachine[] = []
     const seen = new Set<string>()
     for (const m of deps.machines()) {
@@ -87,10 +86,10 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
     return { machines, waiting: [...t.waiting].sort(), taken: [...t.taken].sort(), ended: [...t.ended].sort(), notMade: [...t.notMade].sort(), ...(t.check && t.check.length > 0 ? { check: [...t.check].sort() } : {}), ...(cards ? { cards } : {}) }
   }
 
-  function arm(view: ReachView): void {
+  /** `now` is the reading the view was worked from, so that every Checking it holds is given its timer. */
+  function arm(view: ReachView, now: number): void {
     if (timer !== undefined) { deps.clock.clearTimer(timer); timer = undefined }
     // A held Checking ends by itself: the view is worked out again then.
-    const now = deps.clock.now()
     let soonest = Infinity
     for (const m of view.machines) if (m.state === 'checking') soonest = Math.min(soonest, checkingUntil.get(m.did) ?? now)
     if (soonest === Infinity || soonest <= now) return
@@ -99,8 +98,11 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
 
   function changed(): void {
     if (stopped) return
-    const view = work()
-    arm(view)
+    // One reading of the clock for the view and for its timer. Read twice, a timer that fired a millisecond early and a clock
+    // that moved on between the two readings left a Checking on the window with nothing armed to end it.
+    const now = deps.clock.now()
+    const view = work(now)
+    arm(view, now)
     if (last !== null && sameReachView(last, view)) return
     last = view
     try { deps.send(view) } catch { /* the window's own */ }
@@ -108,7 +110,7 @@ export function createReachPush(deps: ReachPushDeps): ReachPush {
 
   return {
     changed,
-    current: () => last ?? work(),
+    current: () => last ?? work(deps.clock.now()),
     stop: () => {
       stopped = true
       if (timer !== undefined) { deps.clock.clearTimer(timer); timer = undefined }

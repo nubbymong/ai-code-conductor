@@ -76,6 +76,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'On Codex, an open panel such as /status is no longer read as text at your prompt.' },
       { type: 'fix', description: 'A throwaway account now works all of its last day and goes inactive at midnight after it.' },
       { type: 'fix', description: 'A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.' },
+      { type: 'fix', description: 'A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.' },
     ],
   },
   {

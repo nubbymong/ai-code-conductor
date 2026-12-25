@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Codex, an open panel such as /status is no longer read as text at your prompt.
 - A throwaway account now works all of its last day and goes inactive at midnight after it.
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
+- A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
 
 ## [2.1.3-beta.43] - 2026-12-24
 
