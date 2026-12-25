@@ -20,8 +20,8 @@ UNI44, pull request 1 (2.1.3-beta.44). Helper 0.7.0.
   remembers the numbers of the 2048 files it listed last.
 - The status line's reading opens a session's file, and checks its paths, by
   the same rule as the list and the read.
-- Size: over the plan's (about 750 product lines and 650 of tests; about 1,100
-  and 1,500 here), for the first-line rule that finds a sub-agent's file, a
+- Size: over the plan's (about 750 product lines and 650 of tests; about 1,000
+  and 1,600 here), for the first-line rule that finds a sub-agent's file, a
   file's identity on each system, and the tests of each refusal against a real
   holder.
 - On the Windows host legs the app's own reading is proved by one list and one
