@@ -218,9 +218,19 @@ describe('the config editor checks the host and user name when you save', () => 
     m.unmount()
   })
 
+  it('a machine its config names Windows takes the Windows rule: a name only that rule refuses is said', async () => {
+    const windows = savedConfig({ sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'CORP+builder', remotePath: '~', remoteOs: 'windows' } } as never)
+    const m = await mountEditor({ initial: windows })
+    expect(m.state('field-machine')).toBe('User name refused')
+    await m.save()
+    expect(m.onConfirm).not.toHaveBeenCalled()
+    m.unmount()
+  })
+
   it.each([
     ['box', 'builder'],
     ['box', ''],
+    ['box', 'CORP+builder'],
   ])('host %j, user %j: nothing is said, and Save goes', async (host, username) => {
     const m = await mountEditor({ initial: onMachine(host, username) })
     expect(m.state('field-machine')).toBeNull()
