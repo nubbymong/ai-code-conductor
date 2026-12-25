@@ -12,11 +12,12 @@ import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
 import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitions'
-import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches } from './pty-manager'
+import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, savedConfigLoggingOff } from './pty-manager'
+import { appMachineConversations, createMachineConversations, setAppMachineConversations } from './logging/machine-conversations'
 import { gatewayTokenProvider } from './sessions/launch-bindings'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession, heldScreenFor } from './session-input'
-import { isRemoteHelperTab, resumeMachineReach, suspendMachineReach } from './remote-helper'
+import { isRemoteHelperTab, remoteTabConversationFiles, resumeMachineReach, sendRemoteFlowState, suspendMachineReach } from './remote-helper'
 import { atomicWriteFileSync } from './atomic-write'
 import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type RouteReading } from './canvas/decision-inbox'
 import { registerResumeHandlers } from './ipc/resume-handlers'
@@ -111,7 +112,7 @@ import { backupRealClaudeOnce, removeSnapshotSignIns } from './claude-backup'
 import { registerCloudAgentHandlers } from './ipc/cloud-agent-handlers'
 import { registerLegacyVersionHandlers } from './ipc/legacy-version-handlers'
 import { registerMemoryHandlers } from './ipc/memory-handlers'
-import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings, isTokenomicsAsleep } from './tokenomics/tokenomics-service'
+import { initTokenomics, shutdownTokenomics, getTokenomicsSupervisor, noteTokenomicsSessionAccount, applyTokenomicsSettings, isTokenomicsAsleep, tokenomicsEnabledIn } from './tokenomics/tokenomics-service'
 import { createTranscriptAttribution, profileOfTranscript, type TkProfileFolders } from './tokenomics/tk-attribution'
 import { getClaudeProfileId, sessionsOnProfile, sessionAccountProfile } from './claude-account-identity'
 import { registerTokenomics2Handlers } from './ipc/tokenomics2-handlers'
@@ -154,7 +155,7 @@ import { startFreezeWeek, freezeWeekNow, noteFreezeForWeek, noteHourlyProcs } fr
 import { minuteCounts, startLogMinute, workerNamesByPid } from './log-minute'
 import { noteDisplayEvent, noteWindowState, watchDisplays, watchHookMarks, watchLock, watchSignIns, windowStateOf } from './log-marks'
 import { workAtWork } from './background-context'
-import { runningIds } from './sessions/session-directory'
+import { runningIds, accountOf, accountWrittenAt } from './sessions/session-directory'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
 import { setGateway, getGateway, onGateway } from './hooks'
@@ -1081,6 +1082,8 @@ if (!gotTheLock) {
         // P3.12 round 1 (V1): the logging switch turned off stops indexing the
         // sessions already running, both assistants.
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
+        // 2.1.3-beta.44: the same for the conversations of other machines, and a machine newly left out goes.
+        void appMachineConversations()?.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
         // LOGS40 PR 4: the age Keep for saved reaches the log worker, which deletes what is older in steps.
         try { applyLogRetention() } catch (err) { logError('[main] log retention failed:', err) }
         // 2.1.3-beta.4: the Tokenomics switch stops or starts its worker at
@@ -1098,6 +1101,7 @@ if (!gotTheLock) {
         // 2.1.3-beta.37 (crash recovery, phase 2): a config no longer in the
         // saved list lets its last account go (an empty list removes nothing).
         try { forgetConfigsNotIn(configs) } catch (err) { logError('[main] config accounts record not updated:', err) }
+        void appMachineConversations()?.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
       },
     })
     // 2.1.3-beta.30 (plan step L10.5): the one Windows installer
@@ -1374,6 +1378,22 @@ if (!gotTheLock) {
     } catch (err) {
       logError(`[logs] initLogging failed; session logging disabled this run: ${(err as Error)?.message ?? err}`)
     }
+    // 2.1.3-beta.44: the conversations of tabs on other machines, copied here as they run (logging/machine-conversations.ts).
+    const conversations = createMachineConversations({
+      dataDir: getDataDirectory,
+      files: remoteTabConversationFiles,
+      settings: () => readConfig('settings') ?? {},
+      configOff: (configId, provider) => savedConfigLoggingOff(readConfig('configs'), configId, provider as 'claude' | 'codex') === true,
+      usageOn: () => tokenomicsEnabledIn(readConfig('settings')),
+      transcripts: getLogSupervisor,
+      account: (sessionId) => ({ at: accountWrittenAt(sessionId), id: accountOf(sessionId)?.id ?? null }),
+      changed: (sessionId) => { const w = getWindow(); if (w) sendRemoteFlowState(w, sessionId) },
+      log: logInfo,
+      now: Date.now,
+    })
+    setAppMachineConversations(conversations)
+    getLogSupervisor()?.onCutCopies((dids) => conversations.cut(dids))
+    void conversations.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
     // Logs v2 read surface (the transcript-chat viewer). Registered AFTER
     // initLogging so the new-messages push can subscribe to the live supervisor;
     // the request/response handlers resolve the supervisor lazily per call and

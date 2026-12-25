@@ -521,6 +521,15 @@ export interface RemoteLaunch {
    *  refuses the field), and a launch that names it asks for `screen` and `title` too, as `readsScreen` does:
    *  the paste reads the CLI's placeholder on the holder's screen. Absent: the CLI reads no picture this way. */
   readonly pictures?: 'programs' | 'clipboard'
+  /** 2.1.3-beta.44 (docs/remote/helper-protocol.md section 15, "The conversation files"): which members of the CLI's hook events name
+   *  the session's own conversation files, what else is one, and the format they are written in. Core sends the first three to a holder
+   *  that offers `conversation`, and copies what it gives (logging/machine-conversations.ts). Absent (a sign-in): no files. */
+  readonly conversationFiles?: {
+    readonly named: readonly string[]
+    readonly beside?: true
+    readonly firstLine?: { readonly type: string; readonly id: string }
+    readonly format: 'claude-jsonl' | 'codex-rollout'
+  }
   /** 2.1.3-beta.21 (ADR-032, row 14; plan block 5.1): the key the app sends
    *  for the CLI's own image paste in this session, from the provider's
    *  table and what its host reads found (Claude Code: `chat:imagePaste` in

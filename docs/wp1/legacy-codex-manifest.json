@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T10:33:31.382Z",
-  "head": "482e0380d615b1de532312395a9df93f6a4025ec",
-  "tree": "21d334e447dfb80099720c97330dd26ac7173ae8",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-25T12:16:17.403Z",
+  "head": "e22188b820b0ed8a7335bbde75b3cdd7b7d9a89e",
+  "tree": "15b4a5f2a8280c6aa8996f6a5c9771e42f77cf7d",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6611,
-  "excludedFileCount": 1219,
-  "scannedFileCount": 5392,
+  "trackedFileCount": 6624,
+  "excludedFileCount": 1222,
+  "scannedFileCount": 5402,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1459,
-  "pathDigest": "221c9a0b2cb1e6593379dd5a4e9f59824317f06397c8b4e43d66e39f8ac428b0",
+  "matchedPathCount": 1465,
+  "pathDigest": "e336f67151507e5175061174d9e4bcfd7d47edc5dbfbbbe70a2406decdd0d072",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -177,7 +177,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 86
+      "lineCount": 87
     },
     {
       "path": "README.md",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 259
+      "lineCount": 262
     },
     {
       "path": "docs/ci-notes.md",
@@ -1857,7 +1857,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 50
+      "lineCount": 51
     },
     {
       "path": "src/main/insights-codex.ts",
@@ -2051,6 +2051,20 @@
       "lineCount": 5
     },
     {
+      "path": "src/main/logging/machine-conversations.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/main/logging/machine-copies.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/main/logging/session-name-sidecar.ts",
       "predicates": [
         "P14"
@@ -2085,7 +2099,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 63
+      "lineCount": 64
     },
     {
       "path": "src/main/model-registry-data.ts",
@@ -2475,7 +2489,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 256
+      "lineCount": 257
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -2661,7 +2675,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 86
+      "lineCount": 87
     },
     {
       "path": "src/main/pty-input-guard.ts",
@@ -2926,7 +2940,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 6
+      "lineCount": 10
     },
     {
       "path": "src/main/tokenomics/tk-pricing.ts",
@@ -2978,7 +2992,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 74
+      "lineCount": 75
     },
     {
       "path": "src/main/usage/account-usage.ts",
@@ -4187,7 +4201,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 328
+      "lineCount": 330
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -6020,11 +6034,18 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/logging/machine-conversations.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/logging/should-register-run.test.ts",
       "predicates": [
         "P13"
       ],
-      "lineCount": 21
+      "lineCount": 23
     },
     {
       "path": "tests/unit/logging/transcripts-db.native.test.ts",
@@ -7014,7 +7035,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 81
+      "lineCount": 82
     },
     {
       "path": "tests/unit/main/launch-lookups-off-main-thread.test.ts",
@@ -7989,6 +8010,13 @@
       "lineCount": 17
     },
     {
+      "path": "tests/unit/native/tk-db-machine.native.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
       "path": "tests/unit/native/tk-db-price-names.native.test.ts",
       "predicates": [
         "P13"
@@ -8888,6 +8916,16 @@
       "lineCount": 50
     },
     {
+      "path": "tests/unit/remote-helper/conversation-files-word.test.ts",
+      "predicates": [
+        "P07",
+        "P08",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
       "predicates": [
         "P13"
@@ -9411,6 +9449,13 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/renderer/beta34-release-copy.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/renderer/boot-gate-app-ready.test.ts",
       "predicates": [
         "P13"
@@ -9764,11 +9809,11 @@
       "lineCount": 2
     },
     {
-      "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
+      "path": "tests/unit/renderer/config-editor-index-row.test.ts",
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
@@ -11321,7 +11366,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 825,
+      "lineCount": 826,
       "truncated": true
     },
     {

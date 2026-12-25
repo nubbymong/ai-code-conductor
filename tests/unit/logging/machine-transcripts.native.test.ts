@@ -1,0 +1,156 @@
+/**
+ * Conversations of other machines in the transcripts store (2.1.3-beta.44):
+ * a run's machine stands on its conversation and in its project's key; a
+ * conversation deleted takes the words of its copy with it
+ * (logging/machine-copies.ts); a machine left out takes its rows and no
+ * other's. The worker reads a copy as any transcript.
+ */
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'fs'
+import { join } from 'path'
+import { tmpdir } from 'os'
+import Database from 'better-sqlite3'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { createTranscriptsWorker, type TranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
+import { FakeTranscriptsWorkerTransport, type FromTranscriptsWorker, type ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
+import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
+import { copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
+
+const DID_A = 'a'.repeat(32)
+const DID_B = 'b'.repeat(32)
+
+const said = (role: 'user' | 'assistant', text: string, n = 0): string =>
+  JSON.stringify({ type: role, timestamp: '2026-03-01T10:00:00.000Z', ...(role === 'assistant' ? { requestId: `r${n}` } : {}), message: { role, ...(role === 'assistant' ? { id: `m${n}`, model: 'claude-opus-4-8', usage: { input_tokens: 5, output_tokens: 1 } } : {}), content: text } }) + '\n'
+
+let dir: string
+let workers: TranscriptsWorker[] = []
+beforeEach(() => { dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'mtx-'))) })
+afterEach(() => { for (const w of workers.splice(0)) w.stop(); rmSync(dir, { recursive: true, force: true }) })
+
+const dbPath = () => join(dir, 'transcripts.db')
+
+function boot() {
+  const fake = new FakeTranscriptsWorkerTransport()
+  const out: FromTranscriptsWorker[] = []
+  fake.onMessage((m) => out.push(m))
+  const worker = createTranscriptsWorker(fake.asWorkerSide())
+  workers.push(worker)
+  const send = (m: ToTranscriptsWorker) => fake.post(m)
+  let id = 0
+  const query = (kind: string, args: Record<string, unknown> = {}): unknown[] => {
+    send({ type: 'query', id: ++id, kind, args })
+    const res = out.find((m) => m.type === 'query-result' && m.id === id) as unknown as { rows: unknown[] } | undefined
+    if (!res) throw new Error(JSON.stringify(out.slice(-6)))
+    return res.rows
+  }
+  send({ type: 'open', dbPath: dbPath() })
+  // A new database: its one-time build ends at once.
+  worker.buildStepNow()
+  return { send, query, worker, out }
+}
+
+/** A copy of machine `did` holding `text`, as machine-conversations.ts leaves it. */
+async function copy(did: string, text: string): Promise<string> {
+  const root = copiesRoot(dir)
+  const id = copyId(did, 'claude-jsonl', `h:${digestOf(Buffer.from(text))}`, 0)
+  const file = copyName(id, 0, 'claude-jsonl')
+  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accounts: [], len: Buffer.byteLength(text), taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)), wordsFrom: 0, seenOff: false })
+  writeFileSync(copyPath(root, did, file), text)
+  return copyPath(root, did, file)
+}
+
+function run(h: ReturnType<typeof boot>, sessionId: string, path: string, machine?: string): void {
+  h.send({ type: 'run-start', meta: { sessionId, configLabel: sessionId, projectCwd: '/home/pat/garden', provider: 'claude', startedAt: 100, ...(machine ? { machine } : {}) } })
+  h.send({ type: 'transcript-bind', sessionId, path, confidence: 'exact' })
+  h.worker.tickNow()
+  h.send({ type: 'run-end', sessionId, ts: 200, status: 'exited' })
+}
+
+const rows = <T>(sql: string): T[] => {
+  const raw = new Database(dbPath())
+  try { return raw.prepare(sql).all() as T[] } finally { raw.close() }
+}
+const conversations = () => rows<{ convId: number; machineId: string | null; projectKey: string }>('SELECT convId, machineId, projectKey FROM conversations ORDER BY convId')
+const local = () => { const p = join(dir, '11111111-2222-4333-8444-555555555555.jsonl'); writeFileSync(p, said('user', 'here words') + said('assistant', 'here reply', 1)); return p }
+
+/** One conversation here and one on each of two machines, all in folders of the same name. */
+async function three() {
+  const h = boot()
+  const a = await copy(DID_A, said('user', 'alpha words') + said('assistant', 'alpha reply', 2))
+  const b = await copy(DID_B, said('user', 'bravo words') + said('assistant', 'bravo reply', 3))
+  run(h, 'here', local())
+  run(h, 'on-a', a, DID_A)
+  run(h, 'on-b', b, DID_B)
+  return { h, a, b }
+}
+
+describe('conversations of other machines', () => {
+  it('stand under their machine, in a project of that machine alone', async () => {
+    await three()
+    const got = conversations()
+    expect(got.map((c) => c.machineId)).toEqual([null, DID_A, DID_B])
+    expect(new Set(got.map((c) => c.projectKey)).size).toBe(3)
+  })
+
+  it('deleting one notes its copy and leaves the cut to the main process, which alone appends to it', async () => {
+    const { h, a, b } = await three()
+    const id = conversations()[1].convId
+    expect(h.query('delete-conversation', { conversationId: id })).toEqual([expect.objectContaining({ deleted: true })])
+    expect(readFileSync(a, 'utf8')).toContain('alpha words')
+    expect(h.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A] }])
+    // A note nobody took up is said again at the next open.
+    h.worker.stop()
+    const again = boot()
+    expect(again.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A] }])
+    expect(again.query('cut-copies', { did: DID_A })).toEqual([{ cut: 1 }])
+    expect(existsSync(`${a}.tocut`)).toBe(false)
+    expect(readFileSync(a, 'utf8')).not.toContain('alpha')
+    expect(readFileSync(a, 'utf8')).toContain('"m2"')
+    expect(readFileSync(b, 'utf8')).toContain('bravo words')
+  })
+
+  it('delete all and Keep for cut the copies of what they delete', async () => {
+    const { h, a, b } = await three()
+    h.query('clear-all')
+    expect(h.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A, DID_B] }])
+    for (const did of [DID_A, DID_B]) h.query('cut-copies', { did })
+    for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
+  })
+
+  it('Keep for in the worker notes the copies of what it deletes, and they are cut', async () => {
+    const { h, a, b } = await three()
+    for (let i = 0; i < 5; i++) h.worker.buildStepNow()
+    h.send({ type: 'retention', days: 30, chosen: true })
+    for (let i = 0; i < 10; i++) h.worker.pruneStepNow()
+    expect(conversations()).toEqual([])
+    const dids = new Set(h.out.flatMap((m) => (m.type === 'cut-copies' ? m.dids : [])))
+    expect([...dids].sort()).toEqual([DID_A, DID_B])
+    for (const did of dids) h.query('cut-copies', { did })
+    for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
+  })
+
+  it('a machine left out takes its rows alone, while open and at the next open', async () => {
+    const { h } = await three()
+    await forgetMachineCopies(copiesRoot(dir), DID_A, true)
+    h.query('delete-machine')
+    expect(conversations().map((c) => c.machineId)).toEqual([null, DID_B])
+    expect(rows<{ content: string }>("SELECT content FROM messages WHERE content LIKE '%alpha%'")).toEqual([])
+    expect(rows('SELECT 1 AS x FROM runs WHERE machineId = \'' + DID_A + '\'')).toEqual([])
+    expect(readdirSync(copiesRoot(dir)).filter((n) => n.startsWith('transcripts.'))).toEqual([])
+    h.worker.stop()
+    await forgetMachineCopies(copiesRoot(dir), DID_B, true)
+    boot()
+    expect(conversations().map((c) => c.machineId)).toEqual([null])
+  })
+
+  it('a store of an earlier build takes the column, and keeps its rows', () => {
+    const h = boot()
+    run(h, 'here', local())
+    h.worker.stop()
+    const raw = new Database(dbPath())
+    raw.exec('ALTER TABLE runs DROP COLUMN machineId')
+    raw.close()
+    openTranscriptsDb(dbPath()).close()
+    expect(rows('SELECT machineId FROM runs')).toEqual([{ machineId: null }])
+    expect(conversations()).toHaveLength(1)
+  })
+})

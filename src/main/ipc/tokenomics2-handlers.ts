@@ -63,7 +63,8 @@ const sessionsSchema = filterSchema.extend({
   limit: z.number().int().positive().max(200).optional(),
 }).strict()
 
-const detailSchema = z.object({ sessionId: z.string().min(1).max(200) }).strict()
+// A session's id (200 at most), or a machine's session's stored one, which says the machine too.
+const detailSchema = z.object({ sessionId: z.string().min(1).max(240) }).strict()
 
 /** MP9: the accounts query takes nothing, or (2.1.3-beta.4) `includeExcluded`
  *  for the list Settings offers to leave out: the accounts already left out

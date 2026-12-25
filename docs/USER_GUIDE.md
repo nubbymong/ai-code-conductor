@@ -1559,7 +1559,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
-folder. The **Transcripts** tab (called Logs before 2.1.3) is a
+folder. A tab on a machine you added has its conversation copied to this
+computer and indexed the same way (below). The **Transcripts** tab (called Logs before 2.1.3) is a
 list of conversations with a chat-style transcript viewer and search beside it.
 A conversation that was resumed into a new file is one conversation, and the
 copy is hidden. A conversation is called by the name
@@ -1624,9 +1625,35 @@ many failed. A word that says a press did not do what it said (**Failed**,
 Transcripts follows a running conversation live only while a Transcripts view is on screen,
 the Transcripts tab or a session's Transcripts pane. With none on screen the app reads a
 running session's transcript about once a minute, and a view that opens catches
-up, so a conversation can trail by up to a minute until then. A session on
-another machine is not read: its Transcripts pane says the machine's name over
-**Not read**.
+up, so a conversation can trail by up to a minute until then.
+
+**Conversations of your other machines.** A Claude Code or Codex tab on a
+machine you added has its conversation copied to this computer as each turn
+ends, and as the tab starts or attaches, by the same switches as a session
+here: with Indexing off (for the app, that assistant or that config) only the
+numbers Tokenomics counts are written, never a word, and with Tokenomics off
+too nothing is copied. As for a session here, switching Indexing off stops the
+words at once and switching it on counts for tabs started after. It is listed,
+searched and exported under the machine's name, and counted in Tokenomics. No
+page waits for a machine. A file is copied up to 512 MB and one machine up to
+2 GB; past that the tab's Transcripts pane says **Too large to copy** and
+nothing more is asked for. A Claude sign-in made inside a tab is followed: what
+is used from then on counts toward the account signed in; for Codex the tab
+keeps the account it was started on.
+
+A machine is read until you turn that off. To leave one out, turn off
+**Transcripts and usage** in its bar on the Machines page (or untick **Read
+transcripts and usage** in the bar's menu) and press **Stop reading**: its
+copies and its rows in Transcripts and Tokenomics are removed from this
+computer, and the machine keeps its own. Ticking it again takes them from the
+files there. Removing the machine deletes its copies and keeps the rows.
+Deleting a conversation in Transcripts, by hand or by Keep for, cuts its copy
+to the numbers; a copy in use at that moment is cut at the next turn on that
+machine or at the app's next start. Resume from the Transcripts page is not
+offered for these (**Other machine**). The tab of a machine left out says
+**Left out on the Machines page** in its Transcripts pane, with **Open
+Machines**; a tab whose helper gives no conversations says the machine's name
+over **Not read**.
 
 **Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
@@ -1722,9 +1749,9 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
   Claude usage to the account profile a local session runs under, from this
   version on. A session resumed under another account profile counts toward
   that one from then on; what it used before keeps its account.
-- Tokenomics counts this computer only, as its header says (*This
-  computer*): a session on another machine, over SSH or through the session
-  helper, is not counted.
+- Tokenomics counts this computer and the Claude Code and Codex tabs on the
+  machines you added, as its header says (*This computer*, or *This computer and
+  machines*): a session started on a machine outside the app is not counted.
 - Older usage, sessions run outside the app and sessions with
   no account profile read *Not recorded*, and usage cannot be assigned by
   hand, with one exception: when a local session that reads *Not recorded*

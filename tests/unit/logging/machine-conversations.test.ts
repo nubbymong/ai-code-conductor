@@ -1,0 +1,792 @@
+/**
+ * machine-conversations.ts (2.1.3-beta.44): the conversations of tabs on other
+ * machines, copied to this computer as they run. A stand-in answers the two
+ * calls a connection has (`conversation.list`, `conversation.read`) from files
+ * held in memory; the copies are real files in a data folder of the test's own.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import { createMachineConversations, type MachineConversationsDeps, type MachineTab } from '../../../src/main/logging/machine-conversations'
+import { codexConversationKey } from '../../../src/shared/codex-conversation-key'
+import { cutNoted, noteCuts } from '../../../src/main/logging/machine-copies-worker'
+import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
+import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
+
+/** The notes beside copies read, by path. */
+let notesRead: string[] = []
+vi.mock('fs/promises', async (original) => {
+  const real = await original<typeof import('fs/promises')>()
+  return { ...real, readFile: (file: string, ...rest: unknown[]) => { if (String(file).endsWith('.copy.json')) notesRead.push(String(file)); return (real.readFile as (...a: unknown[]) => Promise<unknown>)(file, ...rest) } }
+})
+
+const DID_A = 'a'.repeat(32)
+const DID_B = 'b'.repeat(32)
+const SENTENCE = 'the heron counts fourteen lanterns'
+
+const said = (text: string, ts = '2026-03-01T10:00:00.000Z'): string =>
+  JSON.stringify({ type: 'user', timestamp: ts, message: { role: 'user', content: text } }) + '\n'
+const answered = (n: number, ts = '2026-03-01T10:00:01.000Z', text = SENTENCE): string =>
+  JSON.stringify({ type: 'assistant', timestamp: ts, sessionId: 's1', requestId: `r${n}`, cwd: '/home/pat/garden', message: { id: `m${n}`, model: 'claude-sonnet-4-5', content: [{ type: 'text', text }], usage: { input_tokens: 10, output_tokens: 5 } } }) + '\n'
+
+interface Held { n: number; kind: ConversationKind; time: number; bytes: Buffer; id: string | null }
+/** A conversation's own id, as an event of a session gives it. */
+const sid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+
+/** One machine's holder: the files of one session, and what was asked of it. */
+function machine() {
+  const files: Held[] = []
+  const asked: string[] = []
+  let gate: Promise<void> | null = null
+  let open = 0
+  let most = 0
+  const answer = async <T>(what: string, make: () => T): Promise<T> => {
+    asked.push(what)
+    open++
+    most = Math.max(most, open)
+    try {
+      if (gate) await gate
+      await Promise.resolve()
+      return make()
+    } finally { open-- }
+  }
+  return {
+    asked,
+    mostAtOnce: () => most,
+    put(n: number, text: string | Buffer, kind: ConversationKind = 'conversation', time = n, id: string | null = kind === 'conversation' ? sid(n) : null) {
+      const bytes = Buffer.from(text)
+      const had = files.find((f) => f.n === n)
+      if (had) had.bytes = bytes
+      else files.push({ n, kind, time, bytes, id })
+    },
+    /** The file changes its place in the listing, which is sorted by the time of the last change. */
+    touch(n: number, time: number) { files.find((f) => f.n === n)!.time = time },
+    more(n: number, text: string) {
+      const f = files.find((x) => x.n === n)!
+      f.bytes = Buffer.concat([f.bytes, Buffer.from(text)])
+    },
+    hold(): () => void {
+      let go!: () => void
+      gate = new Promise<void>((r) => { go = r })
+      return () => { gate = null; go() }
+    },
+    calls: {
+      list: () => answer('list', () => ({ gen: 1, cut: false, entries: files.map((f) => ({ n: f.n, kind: f.kind, size: f.bytes.length, time: f.time, id: f.id })) })),
+      read: (ask: ConversationAsk) => answer(`read ${ask.n} ${ask.from}`, () => {
+        const f = files.find((x) => x.n === ask.n)!
+        return { bytes: f.bytes.subarray(ask.from, ask.from + ask.max), size: f.bytes.length }
+      }),
+    },
+  }
+}
+
+let dir: string
+let machines: Map<string, ReturnType<typeof machine>>
+let tabMachine: Map<string, string>
+let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean; transcriptsMachinesOff?: string[] }
+let configOff: boolean
+let usageOn: boolean
+let runs: Array<Record<string, unknown>>
+let ended: string[]
+let bound: Array<{ appId: string; path: string; format: string }>
+let queries: string[]
+let changed: string[]
+let service: boolean
+/** The account each tab is on, and when it was last said (session-directory.ts accountOf, accountWrittenAt). */
+let accounts: Map<string, { at: number; id: string | null }>
+let clock: number
+
+function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversationsDeps {
+  return {
+    dataDir: () => dir,
+    files: (appId) => machines.get(tabMachine.get(appId) ?? '')?.calls,
+    settings: () => settings,
+    configOff: () => configOff,
+    usageOn: () => usageOn,
+    transcripts: () => (!service ? null : {
+      runStart: (meta) => { runs.push(meta as unknown as Record<string, unknown>) },
+      runEnd: (sessionId) => { ended.push(sessionId) },
+      bindTranscript: (appId, p, _c, _v, format) => { bound.push({ appId, path: p, format: String(format) }) },
+      query: async (kind) => { queries.push(kind); return [] },
+    }),
+    changed: (appId) => { changed.push(appId) },
+    account: (appId) => accounts.get(appId) ?? { at: 0, id: null },
+    log: () => {},
+    now: () => clock,
+    ...extra,
+  }
+}
+
+const quiet = (): RemoteSignalDeps => ({ toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }) as unknown as RemoteSignalDeps
+
+const tab = (appId: string, did: string, extra: Partial<MachineTab> = {}): MachineTab =>
+  ({ appId, did, provider: 'claude', format: 'claude-jsonl', cwd: '/home/pat/garden', configId: `cfg-${appId}`, configLabel: 'Garden', accountKey: '', ...extra })
+
+/** A tab of machine `did` as the app watches it: its signals, and a turn's end. */
+function watch(mc: ReturnType<typeof createMachineConversations>, appId: string, did = DID_A, extra: Partial<MachineTab> = {}) {
+  tabMachine.set(appId, did)
+  if (!machines.has(did)) machines.set(did, machine())
+  const signals = mc.watch(quiet(), tab(appId, did, extra))
+  let seq = 0
+  return {
+    machine: machines.get(did)!,
+    signals,
+    event: (kind: string) => signals.event(appId, { seq: ++seq, kind, payload: {}, lost: 0 } as never),
+    turn: async () => { signals.event(appId, { seq: ++seq, kind: 'Stop', payload: {}, lost: 0 } as never); await mc.settle() },
+  }
+}
+
+const allFiles = (root: string): string[] => fs.existsSync(root)
+  ? fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name))
+  : []
+/** The files of the whole data folder that hold `text`. */
+const holding = (text: string): string[] => allFiles(dir).filter((f) => fs.readFileSync(f, 'utf8').includes(text))
+const copies = (did = DID_A): string[] => allFiles(path.join(dir, 'machine-conversations', did)).filter((f) => f.endsWith('.jsonl')).sort()
+const copyText = (did = DID_A): string => copies(did).map((f) => fs.readFileSync(f, 'utf8')).join('')
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'mc-'))
+  machines = new Map()
+  tabMachine = new Map()
+  settings = {}
+  configOff = false
+  usageOn = true
+  runs = []
+  ended = []
+  bound = []
+  queries = []
+  changed = []
+  service = true
+  accounts = new Map()
+  clock = Date.parse('2026-03-01T11:00:00.000Z')
+})
+afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+
+describe('when a machine is asked', () => {
+  it('asks at a turn ending, a sub-agent ending, a start and an attach, and at no other time', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('hello') + answered(1))
+    for (const kind of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'SessionStart', 'Notification']) t.event(kind)
+    t.signals.status('tab1', {} as never)
+    await mc.settle()
+    expect(t.machine.asked).toEqual([])
+    for (const ask of [() => t.event('Stop'), () => t.event('StopFailure'), () => t.event('SubagentStop'),
+      () => t.signals.started!('tab1', 'launch', DID_A), () => t.signals.started!('tab1', 'attach', DID_A)]) {
+      const before = t.machine.asked.filter((a) => a === 'list').length
+      ask()
+      await mc.settle()
+      expect(t.machine.asked.filter((a) => a === 'list').length).toBe(before + 1)
+    }
+  })
+
+  it('asks from a little before the byte it has: one list and one read for a turn', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const first = said('one'.repeat(500)) + answered(1)
+    t.machine.put(1, first)
+    await t.turn()
+    t.machine.asked.length = 0
+    t.machine.more(1, said('two') + answered(2))
+    await t.turn()
+    // The last 1,024 bytes it took are read again in the same read, to know the file is the one it had.
+    expect(t.machine.asked).toEqual(['list', `read 1 ${Buffer.byteLength(first) - 1024}`])
+    expect(copyText()).toBe(t.machine.calls && first + said('two') + answered(2))
+    t.machine.asked.length = 0
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+  })
+
+  it('takes a line only when it is whole', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const whole = said('one')
+    t.machine.put(1, whole + '{"type":"user","mess')
+    await t.turn()
+    expect(copyText()).toBe(whole)
+    t.machine.put(1, whole + said('two'))
+    await t.turn()
+    expect(copyText()).toBe(whole + said('two'))
+  })
+
+  it('takes a file that became shorter again, from its start', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const head = said('one')
+    t.machine.put(1, head + said('two') + said('three'))
+    await t.turn()
+    const before = copies()
+    t.machine.put(1, head + said('again'))
+    await t.turn()
+    expect(copyText()).toBe(head + said('again'))
+    expect(copies()).not.toEqual(before)
+  })
+
+  it('has one answer at a time from a machine, and other machines do not wait', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2')
+    const other = watch(mc, 'tab3', DID_B)
+    one.machine.put(1, said('one'))
+    other.machine.put(1, said('other'))
+    const go = one.machine.hold()
+    one.event('Stop')
+    one.event('Stop')
+    two.event('Stop')
+    other.event('Stop')
+    for (let i = 0; i < 2000 && copyText(DID_B) !== said('other'); i++) await new Promise<void>((r) => setImmediate(r))
+    expect(copyText(DID_B)).toBe(said('other'))
+    expect(copies(DID_A)).toEqual([])
+    go()
+    await mc.settle()
+    expect(one.machine.mostAtOnce()).toBe(1)
+  })
+
+  it('stops when the tab is closed in the middle, and asks nothing for it after', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    const go = t.machine.hold()
+    t.event('Stop')
+    await Promise.resolve()
+    t.signals.ended!('tab1')
+    go()
+    await mc.settle()
+    expect(t.machine.asked).toEqual(['list'])
+    t.event('Stop')
+    await mc.settle()
+    expect(t.machine.asked).toEqual(['list'])
+    expect(copies()).toEqual([])
+  })
+})
+
+describe('which file is which', () => {
+  const start = said('one start')
+
+  it('takes a file put in the place of the one it had, no shorter, from its start', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, start + said('two'))
+    await t.turn()
+    const before = copies()
+    t.machine.put(1, start + said('uno') + said('dos'))
+    await t.turn()
+    expect(copyText()).toBe(start + said('uno') + said('dos'))
+    expect(copies()).not.toEqual(before)
+  })
+
+  it('keeps two conversations of one listing apart though their first lines are the same', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, start + said('of the first'))
+    t.machine.put(2, start + said('of the second'))
+    await t.turn()
+    expect(copies().map((f) => fs.readFileSync(f, 'utf8')).sort()).toEqual([start + said('of the first'), start + said('of the second')].sort())
+  })
+
+  it('goes on with the copy of the file it matches when two files carry one conversation id, over a restart too', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    const first = start + said('of the first')
+    t.machine.put(1, first, 'conversation', 1, sid(9))
+    await t.turn()
+    const one = copies()[0]
+    t.machine.put(2, start + said('of the second'), 'conversation', 2, sid(9))
+    t.machine.more(1, said('the first goes on'))
+    await t.turn()
+    expect(copies()).toHaveLength(2)
+    expect(fs.readFileSync(one, 'utf8')).toBe(first + said('the first goes on'))
+    const was = copies().map((f) => [f, fs.readFileSync(f, 'utf8')])
+    // The app starts again and the newer file is listed first: each copy still goes with its own file.
+    t.machine.touch(1, 5)
+    const again = createMachineConversations(deps())
+    const after = watch(again, 'tab1')
+    await after.turn()
+    expect(copies().map((f) => [f, fs.readFileSync(f, 'utf8')])).toEqual(was)
+  })
+
+  it('takes a conversation it has no id for, for its numbers only', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1), 'conversation', 1, null)
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('"m1"')
+    expect(runs).toEqual([])
+  })
+})
+
+describe('words and numbers', () => {
+  it('keeps the file byte for byte and tells Transcripts, once, under the machine', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1))
+    await t.turn()
+    t.machine.more(1, said('more'))
+    await t.turn()
+    expect(copyText()).toBe(said(SENTENCE) + answered(1) + said('more'))
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ sessionId: 'tab1', machine: DID_A, provider: 'claude', projectCwd: '/home/pat/garden', configId: 'cfg-tab1' })
+    expect(bound).toEqual([{ appId: 'tab1', path: copies()[0], format: 'claude-jsonl' }])
+  })
+
+  it('keeps numbers only with indexing off: no word in any file of the data folder', async () => {
+    settings = { loggingEnabled: false }
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1))
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    const lines = copyText().trim().split('\n').map((l) => JSON.parse(l))
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toEqual({ type: 'assistant', timestamp: '2026-03-01T10:00:01.000Z', sessionId: 's1', requestId: 'r1', cwd: '/home/pat/garden', message: { id: 'm1', model: 'claude-sonnet-4-5', usage: { input_tokens: 10, output_tokens: 5 } } })
+    expect(runs).toEqual([])
+    expect(bound).toEqual([])
+  })
+
+  it.each([
+    ['the config\'s own switch', () => { configOff = true }],
+    ['the switch for Claude', () => { settings = { loggingOffProviders: ['claude'] } as never }],
+  ])('keeps no word with %s off', async (_name, off) => {
+    off()
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE) + answered(1))
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copies()).toHaveLength(1)
+  })
+
+  it('reads no byte and copies nothing with indexing and Tokenomics both off', async () => {
+    settings = { loggingEnabled: false }
+    usageOn = false
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(SENTENCE))
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+    expect(copies()).toEqual([])
+    expect(holding('heron')).toEqual([])
+  })
+
+  it('takes an agent\'s file for its numbers only, and not at all without Tokenomics', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('main'))
+    t.machine.put(2, said(SENTENCE) + answered(7), 'agent')
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('"m7"')
+    usageOn = false
+    t.machine.asked.length = 0
+    t.machine.more(2, answered(8))
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+  })
+
+  it('stops keeping words as soon as indexing is switched off, and a running tab keeps none after it is on again', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('before'))
+    await t.turn()
+    settings = { loggingEnabled: false }
+    void mc.settingsSaved()
+    expect(ended).toEqual(['tab1'])
+    t.machine.more(1, said(SENTENCE) + answered(1))
+    settings = {}
+    await mc.settingsSaved()
+    t.machine.more(1, said('after the switch'))
+    await t.turn()
+    expect(holding('heron')).toEqual([])
+    expect(holding('after the switch')).toEqual([])
+    expect(copyText()).toContain('before')
+    expect(copyText()).toContain('"m1"')
+    expect(runs).toHaveLength(1)
+    // Started again: what is said from then on is kept.
+    const again = watch(mc, 'tab1')
+    await again.turn()
+    again.machine.more(1, said('after a new start'))
+    await again.turn()
+    expect(holding('heron')).toEqual([])
+    expect(holding('after the switch')).toEqual([])
+    expect(copyText()).toContain('after a new start')
+    expect(runs).toHaveLength(2)
+  })
+})
+
+describe('what was said while indexing was off is never words later', () => {
+  const offWords = 'the walrus keeps the ledger'
+  /** A tab with indexing on for its config only, and the same conversation resumed by another tab. */
+  const resume = (mc: ReturnType<typeof createMachineConversations>, appId: string, did = DID_A) => watch(mc, appId, did, { configId: `cfg-${appId}` })
+
+  it('when the tab is closed and the conversation is resumed under another config, whatever the times in it say', async () => {
+    const off = new Set(['cfg-tab1'])
+    usageOn = false
+    const mc = createMachineConversations(deps({ configOff: (id) => off.has(String(id)) }))
+    const one = resume(mc, 'tab1')
+    one.machine.put(1, said(offWords, '1999-01-01T00:00:00.000Z') + answered(1), 'conversation', 1, sid(7))
+    await one.turn()
+    one.signals.ended!('tab1')
+    usageOn = true
+    const two = resume(mc, 'tab2')
+    two.machine.more(1, said('said again while on', '1999-01-01T00:00:00.000Z'))
+    await two.turn()
+    two.machine.more(1, said('and more'))
+    await two.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('and more')
+    expect(copyText()).toContain('"m1"')
+  })
+
+  it('with indexing and Tokenomics both off: only the lengths are noted, and nothing of it is taken later', async () => {
+    settings = { loggingEnabled: false }
+    usageOn = false
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords) + answered(1))
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+    expect(holding(offWords)).toEqual([])
+    settings = {}
+    usageOn = true
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    again.machine.more(1, said('before the first look'))
+    await again.turn()
+    again.machine.more(1, said('after it'))
+    await again.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(holding('before the first look')).toEqual([])
+    expect(copyText()).toContain('after it')
+    expect(copyText()).toContain('"m1"')
+  })
+
+  it('a switch off and on between two looks counts as off', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('before'))
+    await t.turn()
+    settings = { loggingEnabled: false }
+    await mc.settingsSaved()
+    t.machine.more(1, said(offWords))
+    settings = {}
+    await mc.settingsSaved()
+    await mc.settle()
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    await again.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('before')
+  })
+
+  it('in an app started with indexing off, the switch turned on counts from the next start of the app', async () => {
+    service = false
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(offWords) + answered(1))
+    await t.turn()
+    expect(holding(offWords)).toEqual([])
+    service = true
+    const again = watch(createMachineConversations(deps()), 'tab1')
+    again.machine.more(1, said('then'))
+    await again.turn()
+    again.machine.more(1, said('after it'))
+    await again.turn()
+    expect(holding(offWords)).toEqual([])
+    expect(copyText()).toContain('after it')
+  })
+})
+
+describe('whose usage it is', () => {
+  const noted = (): Array<[number, string]> => JSON.parse(fs.readFileSync(allFiles(path.join(dir, 'machine-conversations', DID_A)).find((f) => f.endsWith('.copy.json'))!, 'utf8')).accounts
+
+  it('notes from which byte of the copy each account\'s lines are, as the tab moves to another', async () => {
+    const mc = createMachineConversations(deps())
+    accounts.set('tab1', { at: 3, id: 'acct-before' })
+    const t = watch(mc, 'tab1', DID_A, { accountKey: 'claude:acct-a' })
+    t.machine.put(1, said('one') + answered(1))
+    await t.turn()
+    const first = Buffer.byteLength(copyText())
+    // A sign-in inside the tab, as the app learns of it.
+    accounts.set('tab1', { at: 4, id: 'acct-b' })
+    t.machine.more(1, said('two') + answered(2))
+    await t.turn()
+    const second = Buffer.byteLength(copyText())
+    // An account this computer does not hold.
+    accounts.set('tab1', { at: 5, id: null })
+    t.machine.more(1, answered(3))
+    await t.turn()
+    expect(noted()).toEqual([[0, 'claude:acct-a'], [first, 'claude:acct-b'], [second, '']])
+  })
+})
+
+describe('one machine never touches another', () => {
+  it('keeps the same file of two machines as two conversations', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2', DID_B)
+    one.machine.put(1, said('same start'))
+    two.machine.put(1, said('same start'))
+    await one.turn()
+    await two.turn()
+    const keys = [...copies(DID_A), ...copies(DID_B)].map(codexConversationKey)
+    expect(new Set(keys).size).toBe(2)
+  })
+
+  it('names no path after anything a machine said', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, JSON.stringify({ type: 'user', sessionId: '../../../escape', uuid: '..\\..\\escape' }) + '\n')
+    await t.turn()
+    for (const f of allFiles(dir)) expect(path.relative(dir, f).split(path.sep)).toEqual(['machine-conversations', DID_A, expect.stringMatching(/^[0-9a-f-]{36}(\.jsonl|\.copy\.json)$/)])
+  })
+})
+
+describe('bounds', () => {
+  it('takes no more of a file than one copy may hold, says so, and asks no more of it', async () => {
+    const mc = createMachineConversations(deps({ copyMax: 200 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(40)).repeat(10))
+    await t.turn()
+    expect(Buffer.byteLength(copyText())).toBeLessThanOrEqual(200)
+    expect(mc.full('tab1')).toBe(true)
+    expect(changed).toEqual(['tab1'])
+    t.machine.asked.length = 0
+    await t.turn()
+    expect(t.machine.asked).toEqual(['list'])
+  })
+
+  it('asks a machine nothing once its copies are full', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 100 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(120)))
+    await t.turn()
+    t.machine.asked.length = 0
+    t.machine.more(1, said('y'))
+    await t.turn()
+    expect(t.machine.asked).toEqual([])
+    expect(mc.full('tab1')).toBe(true)
+    // The bound is looked at before the append, not after it.
+    expect(copyText()).toBe('')
+  })
+})
+
+describe('what one event costs, and what a tab that is gone takes', () => {
+  it('reads no note again for a conversation that has not changed', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    t.machine.put(2, said('two'))
+    await t.turn()
+    notesRead = []
+    await t.turn()
+    expect(notesRead).toEqual([])
+    t.machine.more(2, said('three'))
+    await t.turn()
+    expect(new Set(notesRead).size).toBe(1)
+  })
+
+  it('takes a conversation again once the machine is ticked again, though nothing of it changed', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    await t.turn()
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    settings = {}
+    await mc.settingsSaved()
+    await t.turn()
+    expect(copyText()).toBe(said('one'))
+  })
+
+  it('passes over a line longer than the bound of one line, and keeps those after it', async () => {
+    const mc = createMachineConversations(deps({ lineMax: 200 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('short') + said('x'.repeat(400)) + said('after'))
+    await t.turn()
+    expect(copyText()).toBe(said('short') + said('after'))
+  })
+
+  for (const [what, gone] of [
+    ['the tab closed', (mc: ReturnType<typeof createMachineConversations>, t: ReturnType<typeof watch>) => { t.signals.ended('tab1', false) }],
+    ['its machine left out', (mc: ReturnType<typeof createMachineConversations>) => { settings = { transcriptsMachinesOff: [DID_A] }; void mc.settingsSaved() }],
+  ] as const) {
+    it(`keeps nothing of a read answered after ${what}`, async () => {
+      const mc = createMachineConversations(deps())
+      const t = watch(mc, 'tab1')
+      t.machine.put(1, said('one'))
+      await t.turn()
+      t.machine.more(1, said('two'))
+      const release = t.machine.hold()
+      t.event('Stop')
+      await new Promise((r) => setImmediate(r))
+      gone(mc, t)
+      release()
+      await mc.settle()
+      expect(holding('two')).toEqual([])
+    })
+  }
+})
+
+describe('a copy is cut by one writer at a time', () => {
+  const note = (file: string): string => `${file}.tocut`
+  const metaOfCopy = (file: string): { len: number; accounts: Array<[number, string]> } =>
+    JSON.parse(fs.readFileSync(allFiles(dir).find((f) => f.endsWith('.copy.json') && fs.readFileSync(f, 'utf8').includes(path.basename(file)))!, 'utf8'))
+  const root = (): string => path.join(dir, 'machine-conversations')
+
+  /** A copy of two answers, the second under another account. */
+  async function twoAccounts() {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1', DID_A, { accountKey: 'claude:a' })
+    t.machine.put(1, answered(1))
+    await t.turn()
+    accounts.set('tab1', { at: 5, id: 'b' })
+    t.machine.more(1, answered(2))
+    await t.turn()
+    return { mc, t, file: copies()[0] }
+  }
+
+  it('keeps the note until the cut is done, and moves each account to where its lines then lie', async () => {
+    const { file } = await twoAccounts()
+    expect(noteCuts(root(), () => true)).toEqual([DID_A])
+    // The cut cannot be written: the note stands.
+    fs.mkdirSync(`${file}.cut`)
+    expect(cutNoted(root(), DID_A)).toBe(0)
+    expect(fs.existsSync(note(file))).toBe(true)
+    expect(holding(SENTENCE)).toEqual([file])
+    fs.rmdirSync(`${file}.cut`)
+    expect(cutNoted(root(), DID_A)).toBe(1)
+    expect(holding(SENTENCE)).toEqual([])
+    expect(fs.existsSync(note(file))).toBe(false)
+    const [first] = copyText().split('\n')
+    expect(metaOfCopy(file)).toMatchObject({ len: Buffer.byteLength(copyText()), accounts: [[0, 'claude:a'], [Buffer.byteLength(first) + 1, 'claude:b']] })
+  })
+
+  it('finishes a cut that stopped half way', async () => {
+    const { file } = await twoAccounts()
+    const meta = metaOfCopy(file)
+    // The copy was renamed into place; its note beside was not written yet.
+    const cut = 'numbers\n'
+    fs.writeFileSync(note(file), JSON.stringify({ len: cut.length, accounts: [[0, 'claude:a'], [3, 'claude:b']] }))
+    fs.writeFileSync(file, cut)
+    expect(cutNoted(root(), DID_A)).toBe(1)
+    expect(metaOfCopy(file)).toEqual({ ...meta, len: cut.length, accounts: [[0, 'claude:a'], [3, 'claude:b']] })
+    expect(fs.existsSync(note(file))).toBe(false)
+  })
+
+  it('asks for a standing cut before anything is appended, and leaves that copy alone until it is done', async () => {
+    const { t, file } = await twoAccounts()
+    const had = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(note(file), '')
+    t.machine.more(1, answered(3))
+    queries = []
+    await t.turn()
+    expect(queries).toEqual(['cut-copies'])
+    expect(fs.readFileSync(file, 'utf8')).toBe(had)
+    fs.rmSync(note(file))
+    await t.turn()
+    expect(fs.readFileSync(file, 'utf8')).toBe(had + answered(3))
+  })
+
+  it('cuts what the transcripts worker asks for in the machine\'s own turn', async () => {
+    const mc = createMachineConversations(deps())
+    mc.cut([DID_A, DID_B, '../x'])
+    await mc.settle()
+    expect(queries).toEqual(['cut-copies', 'cut-copies'])
+  })
+
+  it('cuts a copy longer than its note back before adding to it, so no line is there twice', async () => {
+    const { t, file } = await twoAccounts()
+    // Appended, and the app stopped before the note beside was written.
+    fs.appendFileSync(file, answered(3))
+    t.machine.more(1, answered(3))
+    await t.turn()
+    expect(fs.readFileSync(file, 'utf8')).toBe(answered(1) + answered(2) + answered(3))
+  })
+
+  it('leaves no note to forget a machine it holds nothing of', async () => {
+    const mc = createMachineConversations(deps())
+    settings = { transcriptsMachinesOff: [DID_B] }
+    await mc.settingsSaved()
+    expect(allFiles(dir)).toEqual([])
+  })
+})
+
+describe('the bound of one machine, with more than one file', () => {
+  it('reads no further file of a machine once its copies are full', async () => {
+    const mc = createMachineConversations(deps({ machineMax: 100 }))
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('x'.repeat(120)))
+    t.machine.put(2, said('y'))
+    await t.turn()
+    expect(t.machine.asked.filter((a) => a.startsWith('read 2'))).toEqual([])
+    expect(copies()).toEqual([])
+    expect(mc.full('tab1')).toBe(true)
+  })
+})
+
+describe('a machine left out, ticked again, removed', () => {
+  it('stops asking and leaves no file and no window of it, and touches no other machine', async () => {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2', DID_B)
+    one.machine.put(1, said(SENTENCE))
+    two.machine.put(1, said('the other one'))
+    await one.turn()
+    await two.turn()
+    const otherBefore = copyText(DID_B)
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    await mc.settingsSaved()
+    expect(copies(DID_A)).toEqual([])
+    expect(holding('heron')).toEqual([])
+    expect(copyText(DID_B)).toBe(otherBefore)
+    expect(queries).toEqual(['delete-machine'])
+    expect(ended).toEqual(['tab1'])
+    expect(fs.readdirSync(path.join(dir, 'machine-conversations')).sort()).toEqual([DID_B, `transcripts.forget-${DID_A}`, `usage.forget-${DID_A}`])
+    one.machine.asked.length = 0
+    await one.turn()
+    expect(one.machine.asked).toEqual([])
+  })
+
+  it('says of each tab whether its machine is read, and tells a tab when that changes', async () => {
+    const mc = createMachineConversations(deps())
+    watch(mc, 'tab1')
+    watch(mc, 'tab2', DID_B)
+    expect(mc.reads('tab1')).toBe(true)
+    expect(mc.reads('no such tab')).toBeUndefined()
+    changed.length = 0
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    expect(mc.reads('tab1')).toBe(false)
+    expect(mc.reads('tab2')).toBe(true)
+    expect(changed).toEqual(['tab1'])
+    changed.length = 0
+    settings = {}
+    await mc.settingsSaved()
+    expect(mc.reads('tab1')).toBe(true)
+    expect(changed).toEqual(['tab1'])
+  })
+
+  it('takes it again from the files there once ticked again', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('kept there'))
+    await t.turn()
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    settings = {}
+    await mc.settingsSaved()
+    await t.turn()
+    expect(copyText()).toBe(said('kept there'))
+  })
+
+  it('removing a machine removes its copies and tells neither store to delete rows', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('one'))
+    await t.turn()
+    await mc.removed(DID_A)
+    expect(allFiles(dir)).toEqual([])
+    expect(queries).toEqual([])
+  })
+})

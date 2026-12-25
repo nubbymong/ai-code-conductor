@@ -159,7 +159,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/machines/Bars.tsx': 4,
     'src/renderer/components/machines/Cards.tsx': 6,
     'src/renderer/components/machines/parts.tsx': 14,
-    'src/renderer/components/MachinesPage.tsx': 2,
+    'src/renderer/components/MachinesPage.tsx': 1,
     'src/renderer/components/memory/AccountMemoriesSection.tsx': 1,
     'src/renderer/components/memory/MemoryReadingDrawer.tsx': 5,
     'src/renderer/components/memory/MemorySearchResults.tsx': 2,

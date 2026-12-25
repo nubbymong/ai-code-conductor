@@ -82,6 +82,8 @@ export function buildSessionState(): SessionState {
     // helper (written at the start that went through it; absent otherwise,
     // so a tab saved before beta.19 reads as tmux).
     ...(s.sessionType === 'ssh' && s.remoteVia === 'helper' ? { remoteVia: 'helper' as const, ...(s.remoteDid ? { remoteDid: s.remoteDid } : {}) } : {}),
+    // 2.1.3-beta.44: its conversation is copied here, so a restored tab shows it while its machine is away.
+    ...(s.remoteConversations ? { remoteConversations: true as const } : {}),
     machineName: s.machineName,
     githubIntegration: s.githubIntegration,
     // v1.5: provider-shape persistence. Codex sessions (P2.8+) carry
@@ -801,6 +803,7 @@ export async function restoreSavedSessions(
         sshConfig: saved.sshConfig,
         // 2.1.3-beta.19: the mark comes back, so the tab attaches to its kept session.
         ...(saved.sessionType === 'ssh' && saved.remoteVia === 'helper' ? { remoteVia: 'helper' as const, ...(typeof saved.remoteDid === 'string' ? { remoteDid: saved.remoteDid } : {}) } : {}),
+        ...(saved.remoteConversations === true ? { remoteConversations: true as const } : {}),
         legacyVersion: claude?.legacyVersion ?? saved.legacyVersion,
         agentIds: claude?.agentIds ?? saved.agentIds,
         effortLevel: claude?.effortLevel ?? saved.effortLevel,

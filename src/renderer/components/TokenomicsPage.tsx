@@ -240,7 +240,8 @@ export default function TokenomicsPage() {
 
   // 2.1.3-beta.34 (TK3): the scope as a state (This computer), then the
   // life-to-date cost once the figures are in. Nothing while off.
-  const contextText = off ? undefined : tkHeaderContext(summary?.kpis.lifeToDateCostUsd)
+  // 2.1.3-beta.44: and of the machines, once the figures hold usage of one.
+  const contextText = off ? undefined : tkHeaderContext(summary?.kpis.lifeToDateCostUsd, summary?.machines)
 
   return (
     <PageFrame

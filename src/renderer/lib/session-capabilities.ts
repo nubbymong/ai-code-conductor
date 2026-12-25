@@ -30,7 +30,7 @@ export type LogsEmptyReason = 'shell-only' | 'ssh'
 // tables for the path route only; it went with that route in 2.1.3-beta.22,
 // ADR-032.)
 
-export type CapabilitySource = Pick<Session, 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind'>
+export type CapabilitySource = Pick<Session, 'provider' | 'sessionType' | 'shellOnly' | 'configId' | 'sshConfig' | 'kind' | 'remoteConversations'>
 
 export interface SessionCapabilities {
   /** The agent in the MAIN pane, or null for a plain shell. */
@@ -57,9 +57,10 @@ export interface SessionCapabilities {
    *  runs where the session runs, so this is false but for an SSH tab with no
    *  ssh block (its partner is a shell here). */
   panesOnDifferentMachines: boolean
-  /** Mirrors LogsPane's structural predicate: a shell has no transcript; an SSH
-   *  transcript lives on the host. A local Codex session's rollout is indexed
-   *  as a Claude session's transcript is (P3.12). */
+  /** Mirrors LogsPane's structural predicate: a shell has no transcript; a
+   *  session on another machine has one only while its conversation is copied
+   *  here (2.1.3-beta.44). A local Codex session's rollout is indexed as a
+   *  Claude session's transcript is (P3.12). */
   logsEmptyReason: LogsEmptyReason | null
   canIndexLogs: boolean
   /** Snap types an English prompt into the main pane -- nonsense on a shell. */
@@ -99,7 +100,7 @@ export function sessionCapabilities(session: CapabilitySource | null | undefined
   const ssh = session?.sessionType === 'ssh'
   // An assistant this version does not have is no agent of this version's: nothing is typed, offered or counted as one.
   const agent: AgentId | null = shellOnly || unknownAssistantOf(session?.provider) !== undefined ? null : provider
-  const logsEmptyReason: LogsEmptyReason | null = shellOnly ? 'shell-only' : ssh ? 'ssh' : null
+  const logsEmptyReason: LogsEmptyReason | null = shellOnly ? 'shell-only' : ssh && session?.remoteConversations !== true ? 'ssh' : null
   const mainRunsOn: 'local' | 'remote' = ssh ? 'remote' : 'local'
   // #86: the partner shell runs on the session's own machine, exactly as
   // PartnerTerminalPane starts it (utils/partnerShell): over SSH on the host,

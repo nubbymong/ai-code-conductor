@@ -125,7 +125,7 @@
    "id": "D19",
    "what": "The Index logs row in a Codex config for a machine",
    "state": "same",
-   "why": "Here: src/renderer/providers/claude/config-form.ts draws the Index transcripts row for this computer only. On a machine, since PARI42 PR 7, Codex's editor part (src/renderer/providers/codex/index.ts) says the same, because src/main/logging/should-register-run.ts never indexes a session on a machine, so a switch for it would set nothing. It comes back with the transcripts of a machine (D25). Tested in tests/unit/renderer/config-editor-index-row-this-computer.test.ts, over every assistant."
+   "why": "Here: src/renderer/providers/claude/config-form.ts draws the Index transcripts row for this computer and for a machine. Codex's editor part (src/renderer/providers/codex/index.ts) says the same: from 2.1.3-beta.44 a conversation on a machine is copied here and indexed by the same switches (src/main/logging/should-register-run.ts, src/main/logging/machine-conversations.ts), so the row is drawn for both. Tested in tests/unit/renderer/config-editor-index-row.test.ts, over every assistant."
   },
   {
    "id": "D20",
@@ -158,7 +158,7 @@
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/insights-runner.ts reads the sessions of this computer. On a machine: the sessions on a machine are not read (their transcripts stay there, D25). Since PARI42 PR 7 the header of src/renderer/components/InsightsPage.tsx says This computer, in the words of the Tokenomics page (src/renderer/components/tokenomics/tk-labels.ts), with and without reports; tested in tests/unit/renderer/insights-header-this-computer.test.tsx. No pull request of beta.42 reads the sessions of a machine; it stays listed with its issue. Mend when built: read a machine's transcripts, with D25."
+   "why": "Here: src/main/insights-runner.ts reads the sessions of this computer. On a machine: the sessions on a machine are not read (the copies of their conversations are not among what it reads, D25). Since PARI42 PR 7 the header of src/renderer/components/InsightsPage.tsx says This computer, in the words of the Tokenomics page (src/renderer/components/tokenomics/tk-labels.ts), with and without reports; tested in tests/unit/renderer/insights-header-this-computer.test.tsx. No pull request of beta.42 reads the sessions of a machine; it stays listed with its issue. Mend when built: read the copies of machines' conversations."
   },
   {
    "id": "D24",
@@ -168,13 +168,13 @@
   },
   {
    "id": "D25",
-   "what": "Transcripts: the conversation, search, outline, export, resume and Start from this",
-   "state": "missing",
+   "what": "Transcripts: resume and Start from this for a conversation of a machine",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/logging/should-register-run.ts: indexed. On a machine: src/main/logging/should-register-run.ts, src/renderer/lib/session-capabilities.ts, src/renderer/components/logs/useConversationActions.ts: never. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: A plan of its own: the helper hands new lines of the conversation over."
+   "why": "Here: a conversation is resumed or started from on the Transcripts page. On a machine: from 2.1.3-beta.44 the app's tabs through the session helper have their conversation copied here (src/main/logging/machine-conversations.ts), so it is listed under the machine's name, followed, searched and exported; resume and Start from this are not offered for it (src/renderer/components/logs/useConversationActions.ts: Other machine). A tab whose helper is older, or whose machine is left out, reads Not read (src/renderer/lib/session-capabilities.ts). Mend when built: a resume that opens a tab on that machine."
   },
   {
    "id": "D26",
@@ -185,12 +185,12 @@
   {
    "id": "D27",
    "what": "Tokenomics counts of remote sessions",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/main/tokenomics/tokenomics-service.ts: this computer's two folders. On a machine: Not read. The page says This computer (src/renderer/components/tokenomics/tk-labels.ts). No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: With the transcript reader above."
+   "why": "Here: src/main/tokenomics/tokenomics-service.ts reads this computer's two folders, sessions started outside the app among them. On a machine: from 2.1.3-beta.44 the conversations of the app's tabs there are copied here and counted under the machine (src/main/tokenomics/tokenomics-worker.ts), so a session started there outside the app is not counted. The page says This computer, or This computer and machines once one is added (src/renderer/components/tokenomics/tk-labels.ts). No change is planned for what the app did not start."
   },
   {
    "id": "D28",
@@ -1047,7 +1047,7 @@
    "covers": [
     "D25"
    ],
-   "why": "The transcript of a conversation is read from files on this computer, and a machine’s conversation is not carried here yet; this kind holds the transcript, its search, its export and a start from it, all as one gap."
+   "why": "A conversation of a machine is listed, followed, searched and exported from the copy taken over the helper; resume and a start from it are offered for this computer's alone, so this kind holds them as one gap."
   },
   {
    "id": "K12",
@@ -1407,13 +1407,6 @@
    "why": "The local sign-in tab is for this computer’s own account: a start with a connection is refused here because a sign-in on a machine is its own flow (D77)."
   },
   {
-   "file": "src/main/logging/should-register-run.ts",
-   "in": "shouldRegisterRun",
-   "asks": "opts.ssh",
-   "entry": "K11",
-   "why": "A session with a connection registers no run in the local log list; its conversation is on the machine. Listed with the transcripts entry, which is the work that reads the machine’s own."
-  },
-  {
    "file": "src/main/picture-save.ts",
    "in": "checkSaveTo",
    "asks": "session.where !== 'local'",
@@ -1584,6 +1577,13 @@
    "asks": "!runsOn",
    "entry": "K2",
    "why": "Not about a session’s place: `runsOn` here is whether a kept session still runs; a tab that is gone forgets its launch. Counted by the scan because of its name, and kept as this line for it."
+  },
+  {
+   "file": "src/main/sessions/launch-bindings.ts",
+   "in": "bindLoggingRun",
+   "asks": "!options?.ssh",
+   "entry": "K11",
+   "why": "A start with a connection registers no run of its own here: its run is told by the copy of its conversation (logging/machine-conversations.ts) once the machine has given words."
   },
   {
    "file": "src/main/spawn-credential-binding.ts",

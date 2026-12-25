@@ -682,6 +682,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     ...(o.tools ? { pluginFiles: true } : {}),
     statusKeep: CLAUDE_STATUS_KEEP,
     hookKeep: CLAUDE_HOOK_KEEP,
+    // The session's transcripts, and the files beside them, by the events that name them.
+    conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], beside: true, format: 'claude-jsonl' },
     // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
     pictures: 'programs',
     imagePasteKey: claudeRemotePasteKey(o, m, reads),

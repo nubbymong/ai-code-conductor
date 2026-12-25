@@ -265,6 +265,8 @@ export interface SavedSession {
   remoteVia?: 'helper'
   /** The device id of the machine that keeps it, with remoteVia. */
   remoteDid?: string
+  /** 2.1.3-beta.44: the tab's conversation on its machine is copied here (stores/sessionStore.ts). */
+  remoteConversations?: true
   machineName?: string
   githubIntegration?: import('./github-types').SessionGitHubIntegration
   // Provider discriminator + sub-options
@@ -1254,6 +1256,8 @@ export interface TkDailyPoint {
 }
 
 export interface TkSummary {
+  /** 2.1.3-beta.44: the figures hold usage of another machine. */
+  machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
   kpisByProvider: Record<TkProvider, TkKpis>
@@ -1271,6 +1275,8 @@ export interface TkSummary {
 
 export interface TkSessionRow {
   sessionId: string
+  /** 2.1.3-beta.44: what the session is asked for by, where that is not its id (one of another machine). */
+  key?: string
   provider: TkProvider
   configId: string | null
   configLabel: string

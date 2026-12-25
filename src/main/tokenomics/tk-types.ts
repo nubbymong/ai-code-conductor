@@ -84,6 +84,8 @@ export interface TkEvent {
   /** Whose usage (MP9); absent = not recorded. Stamped at ingest from the
    *  folder the transcript came from. */
   accountKey?: TkAccountKey
+  /** 2.1.3-beta.44: the machine whose copy the line was in; absent = this computer. */
+  machine?: string
 }
 
 /** Per-1M-token USD pricing (cacheWrite is 0 for codex). */
@@ -121,6 +123,8 @@ export interface TkDailyPoint {
 }
 
 export interface TkSummary {
+  /** 2.1.3-beta.44: the figures hold usage of another machine. */
+  machines?: boolean
   kpis: TkKpis
   /** Usage track MP11: the same figures for each provider. */
   kpisByProvider: Record<TkProvider, TkKpis>
@@ -138,6 +142,8 @@ export interface TkSummary {
 
 export interface TkSessionRow {
   sessionId: string
+  /** 2.1.3-beta.44: what the session is asked for by, where that is not its id (one of another machine). */
+  key?: string
   provider: TkProvider
   configId: string | null
   configLabel: string

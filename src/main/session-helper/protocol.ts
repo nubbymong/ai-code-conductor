@@ -1221,6 +1221,19 @@ export interface LaunchSpec {
    * starts the usual way.
    */
   usualEnd?: true
+  /**
+   * The session's own conversation files (`conversation`, helper 0.7.0,
+   * section 15): the hook members that name them, the files beside, and a
+   * first line that says one belongs. Sent only to a holder that offers
+   * `conversation`; an older one refuses the field.
+   */
+  conversation?: { named: readonly string[]; beside?: true; firstLine?: { readonly type: string; readonly id: string } }
+}
+
+/** The two reads of a session's conversation files, on a connection that acked `conversation`. */
+export interface ConversationFiles {
+  list(): Promise<ConversationListing>
+  read(ask: ConversationAsk): Promise<{ bytes: Buffer; size: number }>
 }
 
 /** The most folders a launch may put in front of Path (`pathFirst`; the

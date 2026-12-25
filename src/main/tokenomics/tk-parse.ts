@@ -36,12 +36,15 @@ function toPriceModel(model: string, priceKeys: string[]): string {
  *  the model more closely than the stored name (the model's own name, or a
  *  longer name it starts with). A list that is empty or shorter therefore
  *  never moves a turn to a worse name, and a turn already under its model's
- *  own name is never moved. */
+ *  own name is never moved. A stored name the model does not start with as an
+ *  id (2.1.3-beta.44) is not its name however long it is: it too goes to the
+ *  name the list gives the model, when the list holds it. */
 export function closerPriceModel(model: string, stored: string, priceKeys: string[]): string | null {
   const next = toPriceModel(model, priceKeys)
   // Not held by the list: toPriceModel gives the model's own name back for "no price".
   if (next === stored || !priceKeyIndexes.get(priceKeys)!.exact.has(next)) return null
-  return next === model || next.length > stored.length ? next : null
+  const own = longestIdNameStartsWith(model, [stored]) === stored
+  return next === model || next.length > stored.length || !own ? next : null
 }
 
 export function extractCwdFromLine(line: string): string | null {
@@ -79,6 +82,45 @@ export function parseClaudeUsageLine(line: string, priceKeys: string[]): TkEvent
   }
 }
 
+// What is kept of a conversation on another machine whose words are not kept (logging/machine-copies.ts): for each parser here, the
+// lines it takes numbers from, written again from the fields it reads and nothing else.
+const short = (v: unknown, max = 200): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined)
+const counted = (v: unknown): number | undefined => (Number.isSafeInteger(v) && (v as number) >= 0 ? v as number : undefined)
+
+/** parseClaudeUsageLine's line, cut to what it reads; null for a line it takes no numbers from. */
+export function claudeUsageLineOf(line: string): string | null {
+  if (!line.includes('"type":"assistant"') && !line.includes('"type": "assistant"')) return null
+  let e: any
+  try { e = JSON.parse(line) } catch { return null }
+  const u = e?.message?.usage
+  if (e?.type !== 'assistant' || !u || !short(e.message.id)) return null
+  return JSON.stringify({
+    type: 'assistant', timestamp: short(e.timestamp, 40), sessionId: short(e.sessionId), requestId: short(e.requestId), cwd: short(e.cwd, 4096),
+    message: { id: short(e.message.id), model: short(e.message.model), usage: { input_tokens: counted(u.input_tokens), output_tokens: counted(u.output_tokens), cache_read_input_tokens: counted(u.cache_read_input_tokens), cache_creation_input_tokens: counted(u.cache_creation_input_tokens) } },
+  })
+}
+
+/** codexEventsFromRollout's lines (the head, a turn's model, a token count), cut to what it reads. Every token count stays, so the
+ *  turns number as in the whole file. */
+export function codexUsageLineOf(line: string): string | null {
+  let e: any
+  try { e = JSON.parse(line) } catch { return null }
+  const p = e?.payload
+  const kept = (payload: unknown): string => JSON.stringify({ type: e.type, timestamp: short(e.timestamp, 40), payload })
+  if (e?.type === 'session_meta') return kept({ id: short(p?.id), cwd: short(p?.cwd, 4096), model: short(p?.model) })
+  if (e?.type === 'turn_context') return p?.model ? kept({ model: short(p.model) }) : null
+  if (e?.type !== 'event_msg' || p?.type !== 'token_count' || !p.info?.total_token_usage) return null
+  const tokens = (u: any): object | undefined => u ? { input_tokens: counted(u.input_tokens), cached_input_tokens: counted(u.cached_input_tokens), output_tokens: counted(u.output_tokens) } : undefined
+  return kept({ type: 'token_count', info: { total_token_usage: tokens(p.info.total_token_usage), last_token_usage: tokens(p.info.last_token_usage) } })
+}
+
+/** The two transcript formats, by the names the transcripts store keeps them under; a package names which one its files are. */
+export type TranscriptFormat = 'claude-jsonl' | 'codex-rollout'
+export const USAGE_LINE_OF: Readonly<Record<TranscriptFormat, (line: string) => string | null>> = {
+  'claude-jsonl': claudeUsageLineOf,
+  'codex-rollout': codexUsageLineOf,
+}
+
 /** What a rollout's own header lines would have told us, for a caller that is
  *  reading the file from the middle and cannot see them. A rollout announces
  *  its session id and cwd once (`session_meta`, first line) and its model in
@@ -89,7 +131,7 @@ export interface CodexRolloutSeed { sessionId?: string; cwd?: string; model?: st
 
 /** `_priceKeys` is kept for callers: a Codex turn is priced by its model's
  *  own id (P3.8 round 1), so no key list decides it. */
-export function codexEventsFromRollout(text: string, _priceKeys: string[], startOrdinal: number, seed?: CodexRolloutSeed): TkEvent[] {
+export function codexEventsFromRollout(text: string, _priceKeys: string[], startOrdinal: number, seed?: CodexRolloutSeed, turnLines?: number[]): TkEvent[] {
   const lines = text.split('\n').filter(Boolean)
   // Anything the file itself states overrides the seed: the seed is only a
   // stand-in for header lines this slice of the file cannot see.
@@ -110,9 +152,9 @@ export function codexEventsFromRollout(text: string, _priceKeys: string[], start
   // slice at whichever model it happened to end on: a session that switched
   // from a premium model to a cheap one billed entirely at the cheap one, and
   // the price of identical bytes then depended on where the reader split them.
-  const turns: Array<{ ts: number; inNonCached: number; cached: number; out: number; model: string }> = []
+  const turns: Array<{ ts: number; inNonCached: number; cached: number; out: number; model: string; line: number }> = []
 
-  for (const line of lines) {
+  for (const [at, line] of lines.entries()) {
     let evt: any
     try { evt = JSON.parse(line) } catch { continue }
     if (evt.type === 'session_meta') {
@@ -153,6 +195,7 @@ export function codexEventsFromRollout(text: string, _priceKeys: string[], start
       cached,
       out,
       model,
+      line: at,
     })
   }
 
@@ -178,6 +221,8 @@ export function codexEventsFromRollout(text: string, _priceKeys: string[], start
       cacheReadTok: t.cached,
       cacheCreateTok: 0,
     })
+    // Which line of `text` (empty lines apart) each turn returned was read from.
+    turnLines?.push(t.line)
   }
   return events
 }
