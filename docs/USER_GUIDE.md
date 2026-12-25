@@ -995,6 +995,7 @@ account when two or more are signed in or ticked on that machine.
 - **Delete** removes it from this computer. The token itself stays valid until
   its date.
 - A computer with no key store of its own makes none.
+- On a Mac only your primary account (your normal Claude sign-in) can make one.
 
 ## Choosing your assistants (Claude Code and Codex)
 

@@ -61,6 +61,8 @@ export interface SetupTokenDeps {
   terminal(start: HiddenTerminalStart): { kill(): void }
   now(): number
   log(message: string): void
+  /** Why `profileId` cannot make one here, where that is known before a start; null: it may. */
+  refusal?(profileId: string): string | null
   clipboard(text: string): void
   /** How long the approval in the browser may take. */
   timeoutMs: number
@@ -232,6 +234,8 @@ export function createSetupTokens(deps: SetupTokenDeps) {
     const token = isValidProfileId(profileId) ? deps.setupTokenOf(profileId) : null
     if (!token) return no('refused', 'This account makes no setup token.')
     if (deps.keyStore() !== 'own') return no('no-key-store')
+    const known = deps.refusal?.(profileId)
+    if (known) return no('refused', known)
     const email = deps.email(profileId)
     if (!email) return no('refused', 'Sign this account in on this computer first.')
     // Taken before the first wait, so a second press finds it.
@@ -315,7 +319,13 @@ export function createSetupTokens(deps: SetupTokenDeps) {
         const { address: _address, ...entry } = kept
         accounts[id] = { ...entry, stands: standing(id, kept).stands }
       }
-      return { making: making?.profileId ?? null, keyStore: deps.keyStore(), accounts, supported: deps.supported?.() ?? [] }
+      const supported = deps.supported?.() ?? []
+      const cannotMake: Record<string, string> = {}
+      for (const id of supported) {
+        const why = deps.refusal?.(id)
+        if (why) cannotMake[id] = why
+      }
+      return { making: making?.profileId ?? null, keyStore: deps.keyStore(), accounts, supported, cannotMake }
     },
     /** The start of a token the window that shows it once may show: the part every token begins with. */
     shownStart(profileId: string): string | null {

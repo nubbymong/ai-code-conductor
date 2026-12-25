@@ -9,7 +9,7 @@ import { getConfigDir } from './config-manager'
 import { SETUP_TOKENS_FILE } from './config-dir-files'
 import { saveCredential, readCredential, deleteCredential } from './credential-store'
 import { keyStoreKind } from './key-store'
-import { listProfiles } from './account-profiles'
+import { listProfiles, profileLaunchRefusal, MAC_NON_PRIMARY_REFUSAL } from './account-profiles'
 import { PROVIDER_IDS } from '../shared/providers/ids'
 import { tryGetProvider } from './providers'
 import { ownsFolder } from './remote-helper/host-accounts'
@@ -40,6 +40,8 @@ export function setupTokenDeps(): SetupTokenDeps {
     keys: { save: saveCredential, read: readCredential, remove: deleteCredential },
     keyStore: () => keyStoreKind(),
     setupTokenOf,
+    // On a Mac only the primary account can be run: said before a press.
+    refusal: (profileId) => (profileLaunchRefusal(profileId) === MAC_NON_PRIMARY_REFUSAL ? MAC_NON_PRIMARY_REFUSAL : null),
     supported: () => {
       try { return listProfiles().filter((p) => setupTokenOf(p.id)).map((p) => p.id) } catch { return [] }
     },

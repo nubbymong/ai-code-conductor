@@ -20,6 +20,8 @@ import {
 export interface SetupTokenView {
   entry: SetupTokenHeld | undefined
   keyStore: SetupTokensState['keyStore']
+  /** Why this account cannot make one here; null where it may. */
+  cannotMake: string | null
   waiting: boolean
   /** Why the last Make kept nothing. */
   refusal: string | null
@@ -68,6 +70,7 @@ export function useSetupToken(accountId: string | undefined): SetupTokenView | n
   return {
     entry: state.accounts[id],
     keyStore: state.keyStore,
+    cannotMake: state.cannotMake?.[id] ?? null,
     waiting: pending === id || state.making === id,
     refusal,
     fresh: fresh?.id === id ? fresh.start : null,
@@ -113,7 +116,8 @@ export function SetupTokenRow({ token, name, email, machines }: { token: SetupTo
               <span className="ml-auto shrink-0"><LineButton onClick={token.cancel} testId="setup-token-cancel">Cancel</LineButton></span>
             </>
           )}
-          {none && (token.keyStore === 'own'
+          {none && token.cannotMake && <span className={LINE} style={{ color: MUTED }} data-testid="setup-token-what">{token.cannotMake}</span>}
+          {none && !token.cannotMake && (token.keyStore === 'own'
             ? (
               <>
                 <span className={`${LINE} basis-full truncate`} style={{ color: MUTED }} data-testid="setup-token-what">{SETUP_TOKEN_WHY}</span>
@@ -126,7 +130,7 @@ export function SetupTokenRow({ token, name, email, machines }: { token: SetupTo
               <span className={`${LINE} basis-full truncate`} title={SETUP_TOKEN_KEPT_TITLE} data-testid="setup-token-valid">{entry.stands === 'ok' ? validUntil(dayOf(entry.until)) : tokenLapsed(entry.stands, dayOf(entry.until))}</span>
               <span className="basis-full text-[11px] leading-4" style={{ color: MUTED }} data-testid="setup-token-kept">{SETUP_TOKEN_KEPT}</span>
               {entry.stands === 'ok' && entry.check === 'unchecked' && <span className={`${LINE} basis-full`} style={{ color: MUTED }} data-testid="setup-token-unchecked">{SETUP_TOKEN_UNCHECKED}</span>}
-              <LineButton onClick={token.make} testId="setup-token-replace">Replace</LineButton>
+              {!token.cannotMake && <LineButton onClick={token.make} testId="setup-token-replace">Replace</LineButton>}
               <LineButton onClick={() => setAsking(true)} testId="setup-token-delete">Delete</LineButton>
             </>
           )}

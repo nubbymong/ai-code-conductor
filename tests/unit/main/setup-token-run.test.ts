@@ -11,7 +11,6 @@ vi.mock('../../../src/main/account-profiles', () => ({
   profileCredentialFoldersChecked: () => true,
   profileLaunchRefusal: () => h.refusal,
   MAC_NON_PRIMARY_REFUSAL: 'primary only',
-  MAC_NOT_CHECKABLE: 'not on a Mac',
 }))
 vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => () => { h.released++ }, pendingProfileRefresh: () => null }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({}) }))

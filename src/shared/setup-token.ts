@@ -39,6 +39,8 @@ export interface SetupTokensState {
   accounts: Record<string, SetupTokenHeld>
   /** The accounts whose program makes one. */
   supported: string[]
+  /** Those of them that cannot make one here, and why, where that is known before a start (a Mac's other accounts). */
+  cannotMake?: Record<string, string>
 }
 
 /** What the window asks of it (preload `accounts.setupToken`). No answer carries a token. */

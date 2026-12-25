@@ -7,7 +7,7 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   getProfilesRoot, withProfileHome, checkProfileCredentialFolders, profileCredentialFoldersChecked, profileLaunchRefusal,
-  MAC_NON_PRIMARY_REFUSAL, MAC_NOT_CHECKABLE,
+  MAC_NON_PRIMARY_REFUSAL,
 } from '../../account-profiles'
 import { acquireProfileConsumer, pendingProfileRefresh } from '../../profile-consumers'
 import { gateManagedLaunch } from '../../managed-launch-diagnostics'
@@ -33,7 +33,7 @@ export async function prepareSetupToken(profileId: string, args: readonly string
   let kept = false
   try {
     // On a Mac only the primary account can be run at all.
-    if (profileLaunchRefusal(profileId) === MAC_NON_PRIMARY_REFUSAL) return { refused: MAC_NOT_CHECKABLE }
+    if (profileLaunchRefusal(profileId) === MAC_NON_PRIMARY_REFUSAL) return { refused: MAC_NON_PRIMARY_REFUSAL }
     const rotation = pendingProfileRefresh(profileId)
     if (rotation) await rotation
     const projectGate = await gateManagedLaunch(home)
@@ -52,7 +52,7 @@ export async function prepareSetupToken(profileId: string, args: readonly string
   } catch (err) {
     const why = (err as Error)?.message ?? ''
     logWarn(`[setup-token] the command was not prepared for ${profileId}: ${why}`)
-    return { refused: why.includes(MAC_NON_PRIMARY_REFUSAL) ? MAC_NOT_CHECKABLE : 'Claude Code could not be started for this account.' }
+    return { refused: why.includes(MAC_NON_PRIMARY_REFUSAL) ? MAC_NON_PRIMARY_REFUSAL : 'Claude Code could not be started for this account.' }
   } finally {
     if (!kept) release()
   }
