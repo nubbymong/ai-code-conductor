@@ -937,24 +937,19 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       await run.pty.ended
       inUse = 0
     }
-    /** `until` on a tab: a wait that runs out says what the tab last showed, as words, and never the value. */
-    const shows = async (run: Run, what: string, ok: () => boolean) => {
-      try {
-        await until(what, ok)
-      } catch (err) {
-        const words = stripVTControlCharacters(run.out).split(run.tail).join('(value)').replace(/[^\x20-\x7e\n]+/g, ' ').trim()
-        throw new Error(`${(err as Error).message}; the tab last showed: ${words.slice(-600)}`)
-      }
+    /** A wait on a tab that ran out, with what the tab last showed, as words, and never the value. */
+    const withTab = (run: Run, err: Error) => {
+      const words = stripVTControlCharacters(run.out).split(run.tail).join('(value)').replace(/[^\x20-\x7e\n]+/g, ' ').trim()
+      return new Error(`${err.message}; the tab last showed: ${words.slice(-600)}`)
     }
+    const shows = (run: Run, what: string, ok: () => boolean) => until(what, ok).catch((err: Error) => { throw withTab(run, err) })
     /** A start up to where its program waits for a line; where it does not get there, its tab is ended. */
     const begin = async (shell: string) => {
       const run = start(shell, home)
-      try {
-        await shows(run, `the program under ${shell}`, () => run.out.includes('ready-to-read'))
-      } catch (err) {
+      await until(`the program under ${shell}`, () => run.out.includes('ready-to-read')).catch(async (err: Error) => {
         await over(run)
-        throw err
-      }
+        throw withTab(run, err)
+      })
       return run
     }
     for (const shell of shells) {
