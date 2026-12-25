@@ -149,7 +149,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   }
   // With the card out of sight (Show Ask Conductor off, or the rail), a question waiting or not sent is told in the Ask
   // tab's own notice, never in both places: it is taken back when the card shows again or the notice here is over.
-  const untold = (!showAsk || collapsed) && (notice?.kind === 'not-delivered' || notice?.kind === 'waiting') ? notice : null
+  const untold = (!showAsk || collapsed) && notice && notice.kind !== 'removed' ? notice : null
   React.useEffect(() => {
     if (!untold) return
     // The keyboard goes back to the Ask tab's terminal after a press here, as after a prompt button.
@@ -157,9 +157,9 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
     usePasteHintStore.getState().notify(untold.sessionId, untold.kind === 'waiting'
       ? { text: noticeLine!, tone: 'info', ms: null, origin: 'ask', ...(canCancel ? { action: { label: TOAST_WORDS.cancel, run: andBack(cancelWaiting) } } : {}) }
       : {
-          text: askNoticeShort(untold), title: askNoticeText(untold), tone: 'needs', ms: null, origin: 'ask', onDismiss: dismissNotice,
+          text: askNoticeShort(untold), title: askNoticeText(untold), tone: untold.kind === 'went' ? 'info' : 'needs', ms: null, origin: 'ask', onDismiss: dismissNotice,
           ...(keptForNotice ? { copy: keptForNotice } : {}),
-          ...(keptForNotice && !untold.typed && !askBlocked ? { action: { label: TOAST_WORDS.sendAgain, run: andBack(sendAgain) } } : {}),
+          ...(keptForNotice && !mayBeSent && !askBlocked ? { action: { label: TOAST_WORDS.sendAgain, run: andBack(sendAgain) } } : {}),
         })
     return () => usePasteHintStore.getState().resolve(untold.sessionId, 'ask')
   }, [untold, askBlocked])
@@ -335,7 +335,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
             </p>
           )}
           {noticeLine && (
-            <div data-ux-id="sidebar-ask-notice" className="px-1 text-[10px] leading-snug" style={{ color: waiting ? 'var(--text-secondary)' : 'var(--status-warning)' }}>
+            <div data-ux-id="sidebar-ask-notice" className="px-1 text-[10px] leading-snug" style={{ color: waiting || notice?.kind === 'went' ? 'var(--text-secondary)' : 'var(--status-warning)' }}>
               <p data-ux-id="sidebar-ask-notice-line">{noticeLine}</p>
               {keptForNotice && (
                 <p

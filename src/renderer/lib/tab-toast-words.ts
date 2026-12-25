@@ -42,6 +42,8 @@ export const TOAST_WORDS = {
   stillStarting: 'Not sent: still starting',
   /** Takes back a question that waits for its assistant. */
   cancel: 'Cancel',
+  /** A Cancel that came after the question was sent. */
+  alreadySent: 'Already sent',
   more: 'More',
   copyLine: 'Copy line',
   copied: 'Copied',
