@@ -2630,7 +2630,11 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       if (IS_LINUX) expect(next.backend, "the next start's storage is not the one the password was saved with").toBe(storage.backend)
       if (IS_MAC) expect(next.mockKeychain, "Playwright's --use-mock-keychain is on the next start's command line").toBe(false)
       // A start's first page is the one it left in front; Add's page reads its list when it comes to the front.
-      await openPage(page, 'insights')
+      // The first press of this start goes as row E4's does (issue #816): a window that takes no input fails here, its readings kept.
+      await clickKept(page.locator('aside [data-tour="nav-insights"]'), 'saved-password-first-press', () => expect(page.locator('[data-testid="page-tab"][data-page="insights"][aria-current="page"]')).toBeVisible({ timeout: 10_000 }), {
+        dataDir, repoRoot: WATCH_REPO_ROOT, record: note,
+        attach: (name, body) => test.info().attach(name, { body, contentType: 'application/json' }),
+      })
       // Fill from config fills the address and Password; Add asks for the password itself (lane L5, D56).
       const did = await addMachine(page, PASSWORD.id, 'password', password)
       expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is not on the machine after Add').toBe(true)
