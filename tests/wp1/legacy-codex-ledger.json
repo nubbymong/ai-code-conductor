@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e336f67151507e5175061174d9e4bcfd7d47edc5dbfbbbe70a2406decdd0d072",
-  "manifestHead": "e22188b820b0ed8a7335bbde75b3cdd7b7d9a89e",
+  "manifestPathDigest": "4b64050252d6bbf8eb2d98a100b1a916ecf184c3b63ebf1672bf03b2e032542e",
+  "manifestHead": "2cb5fb973eb342783059a1e51bd20b73eff3395a",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -14907,6 +14907,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the Codex reason gone; no-transcript names the assistant; tests/unit/renderer/logs/log-empty-state.test.tsx",
       "note": "re-dispositioned in WP2 PR 3 P3.12 (was retain)"
+    },
+    {
+      "path": "tests/unit/renderer/machine-start-accounts.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44: a new tab on a machine asks which account among those signed in or ticked there, and a program whose accounts sign in by registry (Codex's) asks none there (WP1.68); tests/unit/renderer/machine-start-accounts.test.ts",
+      "note": "names Codex for the registry case only; no legacy Codex code path"
     },
     {
       "path": "tests/unit/renderer/machines-nav.test.tsx",
