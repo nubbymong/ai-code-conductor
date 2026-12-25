@@ -39,6 +39,13 @@ vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (importOriginal) =>
   restartLaunchRefusal: () => refusal.next,
 }))
 
+// The provider's own "Sign in again" dialog, as a button that closes it.
+vi.mock('../../../src/renderer/components/accounts/AccountsRoute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/renderer/components/accounts/AccountsRoute')>()),
+  AccountsDialogs: ({ dialog, closeDialog }: { dialog: { accountId?: string }; closeDialog: () => void }) =>
+    React.createElement('button', { 'data-testid': 'sign-in-again-stub', 'data-account': dialog.accountId, onClick: () => closeDialog() }),
+}))
+
 const saveMock = vi.fn(async () => true)
 const touched: string[] = []
 const fetchOneMock = vi.fn(async () => null)
@@ -61,7 +68,8 @@ const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
-const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { useSwitchMenuStore, openSwitchMenu } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { useHostAccountsStore, resetHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { snapshot, work, personal, local, old, parked, gone } = await import('./accounts-snapshot-harness')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
@@ -386,5 +394,40 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
     expect(useSessionStore.getState().getSession('sess-x')?.providerAccountId).toBe(personal.id)
     expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
     expect(byTest('switch-list')).toBeNull()
+  })
+
+  it('a signed-out account has Sign in, which opens the provider\'s own sign-in; the tab goes on only once that ends signed in', async () => {
+    const signedOut = (state: 'signed-out' | 'signed-in') => {
+      const snap = snapshot()
+      return { ...snap, accounts: snap.accounts.map((a) => (a.id === personal.id ? { ...a, lastKnownAuthState: state } : a)) }
+    }
+    const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+    const settle = async () => { for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() }) }
+    resetHostAccountsStore()
+    useProviderAccountsStore.setState({ snapshot: signedOut('signed-out'), loaded: true })
+    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
+    await act(async () => { root.render(React.createElement(SwitchMenuHost, { notice: null })) })
+    const pickSignIn = async () => {
+      await act(async () => { useSwitchMenuStore.getState().close() })
+      await act(async () => { openSwitchMenu('sess-x', 'strip', null, false) })
+      await settle()
+      expect(byTest(`switch-row-${personal.id}`)?.getAttribute('data-action')).toBe('sign-in')
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000)
+      try { await act(async () => { byTest(`switch-row-${personal.id}`)!.click() }) } finally { clock.mockRestore() }
+      expect(byTest('sign-in-again-stub')?.getAttribute('data-account')).toBe(personal.id)
+      expect(byTest('switch-list')).toBeNull()
+    }
+    // Closed with the account still signed out: nothing changes.
+    await pickSignIn()
+    await act(async () => { byTest('sign-in-again-stub')!.click() })
+    expect(useHostAccountsStore.getState().runs).toEqual([])
+    expect(useSwitchMenuStore.getState().signIns).toEqual({})
+    // Closed once it is signed in: the tab is to go on to that account.
+    await pickSignIn()
+    useProviderAccountsStore.setState({ snapshot: signedOut('signed-in'), loaded: true })
+    await act(async () => { byTest('sign-in-again-stub')!.click() })
+    expect(useHostAccountsStore.getState().runs).toMatchObject([{ sessionId: 'sess-x', profileId: personal.id, mode: 'pick' }])
+    expect(byTest('sign-in-again-stub')).toBeNull()
   })
 })
