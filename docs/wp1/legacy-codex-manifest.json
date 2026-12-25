@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T06:49:36.609Z",
-  "head": "90107a94ca8ed2cced7a5a19e993d709ea0bb1f5",
-  "tree": "ba5744e60a86ec9214897312399fcf6fd33ab692",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T09:33:38.334Z",
+  "head": "da51abfb6519c6563e73b9fc0e02997eb64d202b",
+  "tree": "d0292c830d3afbec076de1e4de0fa0cd79dbd9ea",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6574,
-  "excludedFileCount": 1215,
-  "scannedFileCount": 5359,
+  "trackedFileCount": 6577,
+  "excludedFileCount": 1216,
+  "scannedFileCount": 5361,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1457,
-  "pathDigest": "5ca9029cb63e74a8299f5cc3be7d4d8b555fa41e6ba5242de36b09d931473e51",
+  "pathDigest": "8c5e15f4de489f25c8cd480eb4a6be967ab8be64690eab7838a82c5ba987ecbf",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 262
+      "lineCount": 263
     },
     {
       "path": "docs/ci-notes.md",
@@ -1700,7 +1700,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 67
+      "lineCount": 68
     },
     {
       "path": "src/main/channel-rules-store.ts",
@@ -2474,7 +2474,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 262
+      "lineCount": 263
     },
     {
       "path": "src/main/providers/codex/remote-review.ts",
@@ -5590,7 +5590,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 61
     },
     {
       "path": "tests/live/remote-logind.live.ts",
@@ -5635,9 +5635,10 @@
       "path": "tests/live/remote-windows-host.live.ts",
       "predicates": [
         "P04",
+        "P07",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 18
     },
     {
       "path": "tests/unit/account-usage-background-check.test.ts",
@@ -6674,7 +6675,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 122
+      "lineCount": 128
     },
     {
       "path": "tests/unit/main/codex-web-archive.test.ts",
@@ -8908,7 +8909,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 30
+      "lineCount": 34
     },
     {
       "path": "tests/unit/remote-helper/new-conversation-kept-session.test.ts",
@@ -8947,7 +8948,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 14
     },
     {
       "path": "tests/unit/remote-helper/plugin-scripts.test.ts",
@@ -9133,7 +9134,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 25
     },
     {
       "path": "tests/unit/remote-helper/windows-container.test.ts",
