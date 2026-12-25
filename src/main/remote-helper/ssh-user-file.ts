@@ -61,6 +61,9 @@ export interface SshUserFile {
   remove(): Promise<void>
 }
 
+/** The name of each folder writeSshUserFile makes in the temp folder: the start's sweep removes one left behind (leftover-sweep.ts). */
+export const SSH_USER_DIR_RE = /^aicc-ssh-[A-Za-z0-9]{6}$/
+
 /** The file for `target`, in a folder of its own that only the user can read. */
 export async function writeSshUserFile(target: { host: string; user: string }): Promise<SshUserFile> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'aicc-ssh-'))
