@@ -67,6 +67,7 @@ describe('ci.yml: the perf measure runs only on a dispatch that names it', () =>
     expect(inputs.perf_parts.description).toMatch(/drawing \(what draws the window/)
     expect(inputs.perf_parts.description).toMatch(/terminals \(12 and then 25 plain terminals/)
     expect(inputs.perf_quick.description).toMatch(/shorten each part/)
+    expect(inputs.perf_quick.description).toMatch(/for the terminals leg of two/)
     expect(inputs.perf_quick.description).not.toMatch(/both parts/)
     // GitHub allows 25 dispatch inputs.
     expect(Object.keys(inputs).length).toBeLessThanOrEqual(25)

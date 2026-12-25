@@ -174,7 +174,7 @@ on:
         required: false
         default: 'probes,day'
       perf_quick:
-        description: 'With perf_measure: shorten each part to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds, about 35 for the drawing leg of one); the table says it is not to be quoted'
+        description: 'With perf_measure: shorten each part to see that the harness runs (about 20 minutes for a day leg, about 70 for the probes leg of three builds, about 35 for the drawing leg of one, about 25 for the terminals leg of two); the table says it is not to be quoted'
         type: boolean
         required: false
         default: false

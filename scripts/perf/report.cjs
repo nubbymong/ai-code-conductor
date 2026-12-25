@@ -91,7 +91,7 @@ function probesProcessorsState(builds) {
   return all.length > named.size && all.length > 1 ? 'unproven' : null
 }
 
-/** What kind of run a run.json is: the day (--day), what draws the window (--drawing), the probes grid (--probes) or the B1 grid. */
+/** What kind of run a run.json is: the day (--day), what draws the window (--drawing), plain terminals (--terminals), the probes grid (--probes) or the B1 grid. */
 function runKind(record) {
   const o = (record && record.options) || {}
   return o.day ? 'day' : o.drawing ? 'drawing' : o.terminals ? 'terminals' : o.probes ? 'probes' : 'grid'

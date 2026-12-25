@@ -77,7 +77,8 @@ const list = (text) => String(text).split(',').map((s) => s.trim()).filter(Boole
  * apart between dispatches, even at the same clock, so a processor figure compares only with the other
  * builds of the same probes leg, and the spread beside a cell is two runs on one runner, so the builds are
  * measured in turn on the same runner and the whole round is run again (A B C A B C): the spread is the
- * two rounds. What draws the window (`drawing`) is one leg for every build too, one round. The day is one leg for each build, run once. The candidate is the installer
+ * two rounds. What draws the window (`drawing`) is one leg for every build too, one round, and plain terminals (`terminals`) are one too, both rounds after one unmeasured
+ * pass (a quick check of two builds took 20 minutes without the pass, run 51806822717). The day is one leg for each build, run once. The candidate is the installer
  * the same dispatch builds (`windows_installer`): without it there is nothing to measure. Each leg's time
  * limit is its runs at what one took on the runner, with room; a limit over five hours is refused here,
  * before any runner starts (three builds are 255 minutes). Throws, naming the input.
