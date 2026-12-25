@@ -23,6 +23,7 @@ const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
 const actions = require('./lib/actions.cjs')
 const again = require('./lib/again.cjs')
+const privateText = require('./lib/private-text.cjs')
 
 const refusal = hostedRunnerRefusal({ platform: process.platform, env: process.env })
 if (refusal) { console.error('refusing: ' + refusal); process.exit(2) }
@@ -288,7 +289,7 @@ async function camera(page) {
 /** Do something and film the screen until what is expected has come about and
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
-async function film(page, cam, action, expect, base, hashFrame = hashOf) {
+async function film(page, cam, action, expect, { base, hashFrame = hashOf, read } = {}) {
   const t0 = Date.now()
   let done = false
   let failed = null
@@ -303,7 +304,12 @@ async function film(page, cam, action, expect, base, hashFrame = hashOf) {
     const data = await cam.quick()
     const h = await hashFrame(data)
     // A blinking caret alternates between two pictures: that is a still screen.
-    if (h !== last && h !== prior) { frames.push({ ms: started - t0, data }); same = 0 } else same++
+    if (h !== last && h !== prior) {
+      frames.push({ ms: started - t0, data })
+      same = 0
+      // Every picture's text is read, for what must be in none of them.
+      if (read) await read()
+    } else same++
     if (h !== last) { prior = last; last = h }
     if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
     if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
@@ -435,16 +441,18 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   const { page, cam } = ctx
   const { one, move, go } = await prepare(page, act)
   const target = act.target ? await describe(page, act.target) : null
+  await ctx.read()
   const before = await cam.still()
   const base = await cam.quick()
   const hashFrame = await framesHash(page, step.varies)
   const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: picture(`${stem}-before.webp`, before) }
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
   const action = act.do === 'rest' && move ? move : go
-  const { frames, tookMs } = await film(page, cam, action, act.expect, base, hashFrame)
+  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read })
   const said = await told(page, act)
   if (said) record.tells = said
-  if (act.leave) await film(page, cam, () => page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }))
+  if (act.leave) await film(page, cam, () => page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
+  await ctx.read()
   const after = await cam.still()
   const last = await cam.quick()
   const cut = (name, part) => ({ file: write(name, Buffer.from(part.data, 'base64')), x: part.x, y: part.y, w: part.w, h: part.h })
@@ -465,12 +473,13 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
 /** The pointer goes to the part, and the picture with it there is taken. */
 async function overPart(ctx, act, one, move, record, stem, picture, hashFrame) {
   const was = act.lit ? await lookOf(one) : null
-  await film(ctx.page, ctx.cam, move, undefined, undefined, hashFrame)
+  await film(ctx.page, ctx.cam, move, undefined, { hashFrame, read: ctx.read })
   if (act.lit) {
     await underPointer(one)
     record.lit = (await lookOf(one)) !== was
     if (!record.lit) console.log(`  note: ${nameOfRef(act.target)} looks the same under the pointer`)
   }
+  await ctx.read()
   record.over = picture(`${stem}-over.webp`, await ctx.cam.still())
 }
 
@@ -484,18 +493,37 @@ async function recordRestart(ctx, act, stem, picture) {
   const answer = async () => {
     const { one, move, go } = await prepare(ctx.page, { ...act, do: 'press' })
     record.target = await describe(ctx.page, act.target)
+    await ctx.read()
     record.before = picture(`${stem}-before.webp`, await ctx.cam.still())
     await overPart(ctx, act, one, move, record, stem, picture, hashOf)
     taken = true
     await go().catch((e) => { if (!/closed/i.test(String(e.message))) throw e })
   }
-  if (!act.target) record.before = picture(`${stem}-before.webp`, await ctx.cam.still())
+  if (!act.target) {
+    await ctx.read()
+    record.before = picture(`${stem}-before.webp`, await ctx.cam.still())
+  }
   await restart(ctx, act, answer)
   if (act.target && !taken) throw new Error(`${nameOfRef(act.target)} was never pressed`)
-  await film(ctx.page, ctx.cam, async () => {}, act.expect)
+  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read })
+  await ctx.read()
   record.after = picture(`${stem}-after.webp`, await ctx.cam.still())
   record.tookMs = Date.now() - t0
   return record
+}
+
+/** Write a step's text into the run's files, private text taken out, and fail
+ *  the walk where it held any. */
+function keepText(ctx, write, n) {
+  const judged = privateText.judge(`step ${n}`, ctx.screen.text(), ctx.terms)
+  const unread = ctx.screen.unread()
+  write(`${pad(n)}-text.txt`, `${judged.text}\n${unread.length ? `\nNot read: ${unread.join('; ')}\n` : ''}`)
+  if (judged.rules.length) failPrivate(judged.rules)
+}
+function failPrivate(rules) {
+  const e = new Error(`private text on the screen: ${rules.join(', ')}`)
+  e.privateText = true
+  throw e
 }
 
 // ── one walk ─────────────────────────────────────────────────────────────────
@@ -545,6 +573,7 @@ async function recordWalk(ctx, walk, dir) {
   }
   for (const [i, step] of walk.steps.entries()) {
     const n = i + 1
+    ctx.screen.reset()
     try {
       const wanted = step.shows || []
       const shownBefore = []
@@ -561,16 +590,30 @@ async function recordWalk(ctx, walk, dir) {
       let shows
       for (let go = 0; ; go++) {
         shows = await shownNow(ctx.page, wanted, shownBefore)
+        await ctx.read()
         record.after = picture(`${pad(n)}-after.webp`, await ctx.cam.still())
         const next = await shownNow(ctx.page, wanted, shownBefore)
         if (go === 3 || JSON.stringify(next.map((x) => x.box)) === JSON.stringify(shows.map((x) => x.box))) break
       }
       record.shows = shows
+      record.unread = ctx.screen.unread()
+      keepText(ctx, write, n)
       steps.push(record)
       console.log(`  step ${n} "${step.title}": ${record.acts.reduce((a, x) => a + x.frames.length, 0)} frames, ${record.acts.reduce((a, x) => a + x.tookMs, 0)} ms`)
     } catch (e) {
-      try { write(`${pad(n)}-FAILED.webp`, await ctx.cam.still()) } catch { /* the window is gone */ }
-      throw new Error(`WALK FAILED ${walk.name}: step ${n} "${step.title}": ${String(e.message).split('\n')[0]}`)
+      if (!e.privateText) {
+        try {
+          await ctx.read()
+          keepText(ctx, write, n)
+          write(`${pad(n)}-FAILED.webp`, await ctx.cam.still())
+        } catch (inner) {
+          // The window is gone, or what stands on it is private: no picture.
+          if (inner.privateText) e = inner
+        }
+      }
+      const failed = new Error(`WALK FAILED ${walk.name}: step ${n} "${step.title}": ${String(e.message).split('\n')[0]}`)
+      failed.privateText = e.privateText
+      throw failed
     }
   }
   return { steps, views }
@@ -590,12 +633,18 @@ function toMap(steps) {
   return [...found.values()]
 }
 
+function removePictures(dir) {
+  if (!fs.existsSync(dir)) return
+  for (const name of fs.readdirSync(dir)) if (/\.(webp|png|jpe?g)$/i.test(name)) fs.rmSync(path.join(dir, name), { force: true })
+}
+
 async function main() {
   if (!EXE || !VERSION) throw new Error('--exe and --app-version are needed')
   fs.mkdirSync(OUT, { recursive: true })
   const files = walkFiles()
   const failures = []
   const todo = []
+  const terms = [...privateText.runnerNames(), ...privateText.listTerms()]
   for (const theme of THEMES) {
     for (const file of files) {
       const walk = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -604,7 +653,9 @@ async function main() {
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      const ctx = { env: null, browser: null, page: null, cam: null }
+      const ctx = { env: null, browser: null, page: null, cam: null, terms }
+      ctx.screen = privateText.reader(() => ctx.page)
+      ctx.read = ctx.screen.read
       ctx.attach = async () => {
         const got = await attach()
         ctx.browser = got.browser
@@ -617,18 +668,26 @@ async function main() {
         for (const [i, act] of ((walk.sample || {}).setup || []).entries()) {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
-            fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), await ctx.cam.still())
+            await ctx.read()
+            if (!privateText.judge('setup', ctx.screen.text(), terms).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), await ctx.cam.still())
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
         }
         const { steps, views } = await recordWalk(ctx, walk, dir)
         const unmapped = toMap(steps)
-        fs.writeFileSync(path.join(dir, 'steps.json'), JSON.stringify({ feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }, null, 2) + '\n')
+        // The names, titles and words the file holds are public too.
+        const told = privateText.judge('steps.json', JSON.stringify({ feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }, null, 2), terms)
+        fs.writeFileSync(path.join(dir, 'steps.json'), `${told.text}\n`)
+        if (told.rules.length) failPrivate(told.rules)
         for (const u of unmapped) if (!todo.some((x) => x.file === u.file && JSON.stringify(x.anchor) === JSON.stringify(u.anchor))) todo.push({ file: u.file, anchor: u.anchor, hasTestId: u.hasTestId, name: u.name })
         console.log(`--- ${id} (${theme}): ${steps.length} steps in ${Math.round((Date.now() - t0) / 1000)} s; a picture took ${ctx.cam.meanMs()} ms on average`)
       } catch (e) {
-        console.error(e.message)
-        failures.push(e.message)
+        // A failure can carry words of the screen, and this log is public.
+        const said = privateText.redact(e.message, privateText.findPrivate(e.message, terms))
+        console.error(said)
+        failures.push(said)
+        // Pictures of a walk that showed something private are not uploaded.
+        if (e.privateText) removePictures(dir)
       } finally {
         if (ctx.browser) await ctx.browser.close().catch(() => {})
         if (ctx.env) {
