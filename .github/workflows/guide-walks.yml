@@ -321,6 +321,9 @@ jobs:
       - name: Check the packer on two made-up pictures
         run: python -B scripts/guide-walks/pack.py --self-test
 
+      - name: Check the ring of the sheets on a made-up picture
+        run: python -B scripts/guide-walks/sheets.py --self-test
+
       - name: Take the recordings
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:

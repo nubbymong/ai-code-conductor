@@ -5,10 +5,12 @@ above light, with what is ringed, its view, size and share of one colour.
     python sheets.py --self-test                          draws a ring on a made-up picture and reads it back
 
 The recorder wrote each step's picture at rest into its steps.json (atRest); a walk without it shows the step's last
-picture whole. A walk the view rules failed wrote steps-failed.json: its sheet says FAILED, and nothing packs it.
+picture whole. A ring is drawn as the guide's page draws it: a thin line in the theme's colour just outside the thing,
+with a soft edge beyond, so a letter under a line on a sheet is under it on the page too. A walk the view rules failed wrote steps-failed.json: its sheet says FAILED, and nothing packs it.
 """
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -19,6 +21,13 @@ WIDTH = 640
 COLUMNS = 3
 STAGE_RATIO = 618 / 948
 GROUND = (70, 0, 70)
+# The page's ring: the stage it is made for is 948 pixels wide; the ring's box stands 3 of the app's pixels round the
+# thing, with a line of 2 stage pixels outside it and a soft edge to 6; the corners are 6 of the app's pixels and 3
+# stage pixels. The line's colour and the soft edge's strength, by theme.
+STAGE_WIDTH, ROUND_BOX, LINE, SOFT = 948, 3, 2, 6
+RINGS = {'dark': ((111, 211, 216), 0.26), 'light': ((11, 127, 134), 0.24)}
+# Drawn this many times larger and brought down, so a thin line is even.
+FINE = 4
 
 
 def font(size):
@@ -28,6 +37,27 @@ def font(size):
         except OSError:
             pass
     return ImageFont.load_default()
+
+
+def ring(out, box, k, theme):
+    """One ring on the sheet, round `box` (left, top, right, bottom in the sheet's pixels), where `k` is a sheet pixel
+    for each of the app's. Nothing inside the ring's box is touched."""
+    colour, strength = RINGS.get(theme, RINGS['dark'])
+    stage = out.width / STAGE_WIDTH
+    inner = (box[0] - ROUND_BOX * k, box[1] - ROUND_BOX * k, box[2] + ROUND_BOX * k, box[3] + ROUND_BOX * k)
+    radius = 6 * k + 3 * stage
+    reach = SOFT * stage
+    left, top = int(inner[0] - reach) - 1, int(inner[1] - reach) - 1
+    size = (int(inner[2] + reach) + 2 - left, int(inner[3] + reach) + 2 - top)
+    layer = Image.new('RGBA', (size[0] * FINE, size[1] * FINE), colour + (0,))
+    draw = ImageDraw.Draw(layer)
+    for grow, alpha in ((reach, round(255 * strength)), (LINE * stage, 255), (0, 0)):
+        draw.rounded_rectangle(((inner[0] - grow - left) * FINE, (inner[1] - grow - top) * FINE,
+                                (inner[2] + grow - left) * FINE - 1, (inner[3] + grow - top) * FINE - 1),
+                               radius=(radius + grow) * FINE, fill=colour + (alpha,))
+    layer = layer.resize(size, Image.BOX)
+    under = out.crop((left, top, left + size[0], top + size[1])).convert('RGBA')
+    out.paste(Image.alpha_composite(under, layer).convert('RGB'), (left, top))
 
 
 def tile(folder, step, theme='dark'):
@@ -44,11 +74,10 @@ def tile(folder, step, theme='dark'):
     small = crop.resize((max(1, round(crop.width * k)), max(1, round(crop.height * k))), Image.LANCZOS)
     left, top = (out.width - small.width) // 2, (out.height - small.height) // 2
     out.paste(small, (left, top))
-    draw = ImageDraw.Draw(out)
     for bx, by, bw, bh in rest['rings']:
         px = left + (bx - x) * small.width / w
         py = top + (by - y) * small.height / h
-        draw.rectangle((px - 2, py - 2, px + bw * small.width / w + 2, py + bh * small.height / h + 2), outline=(255, 170, 40), width=3)
+        ring(out, (px, py, px + bw * small.width / w, py + bh * small.height / h), small.width / w, theme)
     return out
 
 
@@ -103,9 +132,13 @@ def self_test():
             out = tile(folder, step, theme)
             k = WIDTH / 948.0
             row = round(120 * k)
-            # The thing itself and a hair round it: as the picture has them.
-            for x in range(round(100 * k) - 1, round(300 * k) + 2):
-                for y in range(round(100 * k) - 1, round(140 * k) + 2):
+            # The thing itself and a hair round it: as the picture has them, its corners aside, where the round
+            # corner of the page's ring comes in as far.
+            left, top, right, bottom = int(100 * k) - 1, int(100 * k) - 1, math.ceil(300 * k), math.ceil(140 * k)
+            for x in range(left, right + 1):
+                for y in range(top, bottom + 1):
+                    if min(x - left, right - x) < 4 and min(y - top, bottom - y) < 4:
+                        continue
                     assert out.getpixel((x, y)) == ground, (theme, 'drawn over the thing', x, y, out.getpixel((x, y)))
             # The line, left of the thing: the ring's colour.
             line = [out.getpixel((x, row)) for x in range(round(92 * k), round(97 * k) + 1)]
