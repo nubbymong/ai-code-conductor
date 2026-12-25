@@ -92,6 +92,19 @@ describe('a web page in a session, in the picture', () => {
     expect(w.laid).toEqual([])
   })
 
+  // Close ends the page while the pictures of that act are being taken.
+  it.each(['still', 'quick'] as const)('closes while its picture is taken: the %s picture is the window’s alone', async (kind) => {
+    const w = window_([other(WEB)], BOX)
+    const context = w.page.context
+    w.page.context = () => {
+      const c = context()
+      return { ...c, newCDPSession: async (p: unknown) => (p === w.page ? c.newCDPSession(p) : { send: async () => { throw new Error('cdpSession.send: Target page, context or browser has been closed') } }) }
+    }
+    const cam = await camera(w.page, null)
+    expect(String(await cam[kind]())).toBe(kind === 'still' ? 'window as webp' : 'window as jpeg')
+    expect(w.laid).toEqual([])
+  })
+
   it('has its text read and judged like the window’s', async () => {
     const w = window_([other(WEB, { text: 'Promo codes take up to 20 percent off.' })], BOX)
     const screen = privateText.reader(() => w.page)
