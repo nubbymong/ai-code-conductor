@@ -69,6 +69,7 @@ const {
 } = await import('../../../src/renderer/stores/activeStore')
 const { useTabLinkStore, noteStartIssued, noteStartAnswered } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { hookEventSignal, runningReadingOf } = await import('../../../src/shared/hook-types')
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 const { useSleepStore } = await import('../../../src/renderer/stores/sleepStore')
 const { writeSessionInput } = await import('../../../src/renderer/components/terminal/tmuxWheelScroll')
@@ -531,21 +532,52 @@ describe('activeStore — the end of a turn', () => {
     expect(isWorking('cl')).toBe(true)
   })
 
-  // The order of the repository's Claude Code recording (b32-capture, f13): the
-  // agent starts, and the main turn ends 293 ms later, before any scan.
-  it('a turn that ends just after it starts an agent does not flip the card', () => {
-    const seen = recordFlips('cl')
+  /** An event with the list the program gave, read by the one reading main makes of it. */
+  const listed = (sessionId: string, event: string, ids: string[], agentId?: string): void => {
+    const payload = { background_tasks: ids.map((id) => ({ id, type: 'subagent', status: 'running' })) }
+    const signal = hookEventSignal({ sessionId, event, ...(agentId ? { agentId } : {}), payload, ts: Date.now(), running: runningReadingOf(event, payload, agentId)! })
+    for (const cb of hookCallbacks) cb(signal)
+  }
+  /** Each time the card's working mark (its output and its turn, or what runs) turned on or off. */
+  const cardFlips = (id: string): { flips: Array<[number, boolean]>; stop: () => void } => {
+    const flips: Array<[number, boolean]> = []
+    const from = Date.now()
+    const on = (s: ReturnType<typeof useActiveStore.getState>): boolean => s.activeIds.has(id) || s.running[id] !== undefined
+    const stop = useActiveStore.subscribe((now, before) => { if (on(now) !== on(before)) flips.push([Date.now() - from, on(now)]) })
+    return { flips, stop }
+  }
+
+  // The order and the lists of the repository's Claude Code recording (b32-capture, f13-hooks.txt): the agent starts and
+  // the main turn ends 293 ms later; its own end still lists it, and the main agent wakes 106 ms after that.
+  it('a turn that ends just after it starts an agent, and that agent\'s end, do not flip the card', () => {
+    const seen = cardFlips('cl')
     hook('cl', 'UserPromptSubmit')
     hook('cl', 'PreToolUse')
     hook('cl', 'SubagentStart', 'a1')
     vi.advanceTimersByTime(293)
-    hook('cl', 'Stop')
+    listed('cl', 'Stop', ['a1'])
     vi.advanceTimersByTime(215)
     emit('cl')
-    vi.advanceTimersByTime(20_000)
-    emit('cl')
+    vi.advanceTimersByTime(150_000)
+    listed('cl', 'SubagentStop', ['a1'], 'a1')
+    vi.advanceTimersByTime(106)
+    hook('cl', 'UserPromptSubmit')
+    vi.advanceTimersByTime(57)
     expect(seen.flips).toEqual([[0, true]])
+    listed('cl', 'Stop', [])
+    expect(seen.flips).toEqual([[0, true], [150_671, false]])
     seen.stop()
+  })
+
+  it('with nothing waking the main agent, the count goes within a second of the agent\'s end', () => {
+    hook('cl', 'UserPromptSubmit')
+    hook('cl', 'SubagentStart', 'a1')
+    listed('cl', 'Stop', ['a1'])
+    listed('cl', 'SubagentStop', ['a1'], 'a1')
+    vi.advanceTimersByTime(999)
+    expect(useActiveStore.getState().running['cl']).toBeDefined()
+    vi.advanceTimersByTime(1)
+    expect(useActiveStore.getState().running['cl']).toBeUndefined()
   })
 
   it.each(['SubagentStop', 'Stop', 'StopFailure'])('once the agent has said %s, the next end of the turn ends the mark at once', (event) => {
