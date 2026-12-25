@@ -28,6 +28,8 @@ export const COPY_MAX_BYTES = 512 * 1024 * 1024
 export const MACHINE_MAX_BYTES = 4 * COPY_MAX_BYTES
 /** A line longer than this is passed over: neither worker reads one (their MAX_TICK_BYTES). */
 export const COPY_LINE_MAX_BYTES = 16 * 1024 * 1024
+/** How many of the bytes taken last are read again before a file is read on, to know it is the file the copy is of. */
+export const TAIL_BYTES = 1024
 
 export const copiesRoot = (dataDir: string): string => join(dataDir, COPIES_DIR)
 
@@ -48,16 +50,21 @@ export interface CopyMeta {
   rev: number
   /** Passing over a line longer than COPY_LINE_MAX_BYTES. */
   skipping: boolean
+  /** The digest of the last TAIL_BYTES taken (of all, if fewer); '' while nothing was taken. */
+  tail: string
 }
+
+export const digestOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
 
 const uuidOf = (text: string): string => {
   const h = createHash('sha256').update(text, 'utf8').digest('hex')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`
 }
-/** A file of a machine by its first line (or its first bytes): the id its copy and its note are kept under. The machine is part of
- *  it, so no file of one machine is ever taken as a file of another, or of this computer. */
-export function copyId(did: string, format: TranscriptFormat, head: Buffer): string {
-  return uuidOf(`${did}\n${format}\n${createHash('sha256').update(head).digest('hex')}`)
+/** The id a copy and its note are kept under. `of` names the file: a conversation by its own id, any other by its first line;
+ *  `n` tells apart more than one file of the same name, in the order their copies were made. The machine is part of it, so no
+ *  file of one machine is ever taken as a file of another, or of this computer. */
+export function copyId(did: string, format: TranscriptFormat, of: string, n: number): string {
+  return uuidOf(`${did}\n${format}\n${of}${n > 0 ? `\n${n}` : ''}`)
 }
 /** The copy's file name: a rollout's as the walk of rollouts takes it; `rev` for a file begun again. */
 export function copyName(id: string, rev: number, format: TranscriptFormat): string {
@@ -74,7 +81,7 @@ export function metaOf(text: string): CopyMeta | null {
   try {
     const m = JSON.parse(text) as CopyMeta
     const whole = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0
-    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || typeof m.accountKey !== 'string' || !whole(m.taken) || !whole(m.rev)) return null
+    if (!m || !COPY_RE.test(m.file) || !(m.format in USAGE_LINE_OF) || typeof m.accountKey !== 'string' || !whole(m.taken) || !whole(m.rev) || typeof m.tail !== 'string') return null
     return m
   } catch { return null }
 }

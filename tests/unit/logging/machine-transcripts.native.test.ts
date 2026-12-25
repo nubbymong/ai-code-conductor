@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTranscriptsWorker, type TranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
 import { FakeTranscriptsWorkerTransport, type FromTranscriptsWorker, type ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
-import { copiesRoot, copyId, copyName, copyPath, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
+import { copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
 
 const DID_A = 'a'.repeat(32)
 const DID_B = 'b'.repeat(32)
@@ -51,9 +51,9 @@ function boot() {
 /** A copy of machine `did` holding `text`, as machine-conversations.ts leaves it. */
 async function copy(did: string, text: string): Promise<string> {
   const root = copiesRoot(dir)
-  const id = copyId(did, 'claude-jsonl', Buffer.from(text))
+  const id = copyId(did, 'claude-jsonl', `h:${digestOf(Buffer.from(text))}`, 0)
   const file = copyName(id, 0, 'claude-jsonl')
-  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false })
+  await writeCopyMeta(root, did, id, { file, format: 'claude-jsonl', accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)) })
   writeFileSync(copyPath(root, did, file), text)
   return copyPath(root, did, file)
 }

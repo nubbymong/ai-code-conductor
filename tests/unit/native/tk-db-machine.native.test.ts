@@ -14,7 +14,7 @@ import { openTkDb, type TkDb } from '../../../src/main/tokenomics/tk-db'
 import { openTkDb as openReleasedTkDb } from '../../fixtures/tokenomics/tk-db-v1'
 import { createTokenomicsWorker } from '../../../src/main/tokenomics/tokenomics-worker'
 import { FakeTkWorkerTransport, type FromTkWorker } from '../../../src/main/tokenomics/tk-worker-transport'
-import { copiesRoot, copyId, copyName, copyPath, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
+import { copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
 import type { TranscriptFormat } from '../../../src/main/tokenomics/tk-parse'
 import { describeBothShapes, openShaped } from './tk-store-shapes'
 
@@ -150,9 +150,9 @@ describe('the worker and the copies of machines', () => {
 
   async function copy(did: string, format: TranscriptFormat, text: string): Promise<string> {
     const root = copiesRoot(path.join(tmp, 'data'))
-    const id = copyId(did, format, Buffer.from(text.slice(0, 80)))
+    const id = copyId(did, format, `h:${digestOf(Buffer.from(text.slice(0, 80)))}`, 0)
     const file = copyName(id, 0, format)
-    await writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: text.length, rev: 0, skipping: false })
+    await writeCopyMeta(root, did, id, { file, format, accountKey: '', taken: Buffer.byteLength(text), rev: 0, skipping: false, tail: digestOf(Buffer.from(text).subarray(-1024)) })
     fs.writeFileSync(copyPath(root, did, file), text)
     return copyPath(root, did, file)
   }

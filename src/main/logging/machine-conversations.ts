@@ -25,10 +25,13 @@ import type { RemoteSignalDeps } from '../remote-helper/signals'
 import { USAGE_LINE_OF, type TranscriptFormat } from '../tokenomics/tk-parse'
 import { shouldRegisterRun } from './should-register-run'
 import {
-  COPY_LINE_MAX_BYTES, COPY_MAX_BYTES, MACHINE_MAX_BYTES, copiesRoot, copyId, copyName, copyPath, forgetMachineCopies, machineBytes,
-  readCopyMeta, writeCopyMeta, type CopyMeta,
+  COPY_LINE_MAX_BYTES, COPY_MAX_BYTES, MACHINE_MAX_BYTES, TAIL_BYTES, copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies,
+  machineBytes, readCopyMeta, writeCopyMeta, type CopyMeta,
 } from './machine-copies'
 import type { RunStartMeta } from './log-supervisor'
+
+/** A conversation listed with its own id: the one file words are read from. */
+const holdsWords = (entry: ConversationEntry): boolean => entry.kind === 'conversation' && entry.id !== null
 
 /** The hook events a conversation is asked for at: a turn ended, a sub-agent ended (and `started`, a start or an attach). */
 const ASK_AT: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'SubagentStop'])
@@ -162,10 +165,10 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
 
   /** Append the whole lines a machine gave to the copy, as words or as numbers, and tell Transcripts of words. Says how many bytes
    *  the copy grew by. */
-  async function keep(t: Tab, kind: ConversationEntry['kind'], path: string, lines: Buffer): Promise<number> {
+  async function keep(t: Tab, entry: ConversationEntry, path: string, lines: Buffer): Promise<number> {
     await mkdir(dirname(path), { recursive: true, mode: 0o700 })
     // The switches are read after that wait, so they are the ones in force as the bytes are handed over.
-    const words = kind === 'conversation' && follow(t)
+    const words = holdsWords(entry) && follow(t)
     const key = keyOf(t)
     let out: Buffer | string = lines
     let said = words
@@ -205,46 +208,111 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     t.bound = path
   }
 
+  /** Whether a listed file is the one the copy with note `meta` is of: what was taken last is there as it was. */
+  async function isOf(files: ConversationFiles, gen: number, entry: ConversationEntry, meta: CopyMeta): Promise<boolean> {
+    if (entry.size < meta.taken) return false
+    const want = Math.min(TAIL_BYTES, meta.taken)
+    if (!want) return true
+    const { bytes } = await files.read({ gen, n: entry.n, from: meta.taken - want, max: want })
+    return bytes.length === want && digestOf(bytes) === meta.tail
+  }
+
+  /** The copy of each listed file that has none named yet: a conversation by its own id, any other file by its first line. */
+  async function place(t: Tab, files: ConversationFiles, gen: number, entries: ConversationEntry[]): Promise<void> {
+    const wanted = new Map<string, ConversationEntry[]>()
+    for (const entry of entries) {
+      if (t.ids.has(entry.n)) continue
+      let of = `c:${entry.id}`
+      if (!holdsWords(entry)) {
+        const head = (await files.read({ gen, n: entry.n, from: 0, max: HEAD_BYTES })).bytes
+        const line = head.indexOf(10)
+        if (t.over || leftOut(t.did)) return
+        // The first line is not finished yet: asked again at the next turn.
+        if (!head.length || (line < 0 && entry.size < HEAD_BYTES)) continue
+        of = `h:${digestOf(line < 0 ? head : head.subarray(0, line))}`
+      }
+      const same = wanted.get(of)
+      if (same) same.push(entry)
+      else wanted.set(of, [entry])
+    }
+    const used = new Set(t.ids.values())
+    const give = (entry: ConversationEntry, id: string): void => { used.add(id); t.ids.set(entry.n, id) }
+    for (const [of, left] of wanted) {
+      const made: Array<{ id: string; meta: CopyMeta }> = []
+      for (;;) {
+        const id = copyId(t.did, t.format, of, made.length)
+        const meta = await readCopyMeta(root(), t.did, id)
+        if (!meta) break
+        made.push({ id, meta })
+      }
+      const free = made.filter((c) => !used.has(c.id))
+      // One file and one copy: whether it is that file is seen as it is read on. With more, each copy goes to the file it matches.
+      if (left.length === 1 && made.length === 1 && free.length === 1) give(left.pop()!, free[0].id)
+      else for (const c of free) {
+        for (const entry of left) {
+          if (!await isOf(files, gen, entry, c.meta)) continue
+          give(entry, c.id)
+          left.splice(left.indexOf(entry), 1)
+          break
+        }
+      }
+      // The others take the next numbers after the copies there are.
+      let n = made.length
+      for (const entry of left) {
+        while (used.has(copyId(t.did, t.format, of, n))) n++
+        give(entry, copyId(t.did, t.format, of, n++))
+      }
+    }
+  }
+
   /** Take what one listed file has that its copy has not; `held` is what the machine's copies hold, counted on as they grow. */
   async function take(t: Tab, files: ConversationFiles, gen: number, entry: ConversationEntry, held: { bytes: number }): Promise<void> {
     const base = root()
-    let id = t.ids.get(entry.n)
-    let meta: CopyMeta | null = id ? await readCopyMeta(base, t.did, id) : null
-    if (!id || (meta && entry.size < meta.taken)) {
-      const head = (await files.read({ gen, n: entry.n, from: 0, max: HEAD_BYTES })).bytes
-      const line = head.indexOf(10)
-      // The first line is not finished yet: asked again at the next turn.
-      if (t.over || leftOut(t.did) || !head.length || (line < 0 && entry.size < HEAD_BYTES)) return
-      id = copyId(t.did, t.format, line < 0 ? head : head.subarray(0, line))
-      t.ids.set(entry.n, id)
-      meta = await readCopyMeta(base, t.did, id)
-    }
-    meta ??= { file: copyName(id, 0, t.format), format: t.format, accountKey: t.accountKey, taken: 0, rev: 0, skipping: false }
-    if (entry.size < meta.taken) {
-      // Shorter or replaced there: taken again from its start, under a new name.
+    const id = t.ids.get(entry.n)
+    if (!id) return
+    let meta: CopyMeta = (await readCopyMeta(base, t.did, id))
+      ?? { file: copyName(id, 0, t.format), format: t.format, accountKey: t.accountKey, taken: 0, rev: 0, skipping: false, tail: '' }
+    /** Shorter or replaced there: taken again from its start, under a new name. */
+    const again = async (): Promise<void> => {
       await rm(copyPath(base, t.did, meta.file), { force: true })
-      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, taken: 0, skipping: false }
+      meta = { ...meta, file: copyName(id, meta.rev + 1, t.format), rev: meta.rev + 1, taken: 0, skipping: false, tail: '' }
+      await writeCopyMeta(base, t.did, id, meta)
     }
+    if (entry.size < meta.taken) await again()
     const end = Math.min(entry.size, copyMax)
     let pending: Buffer = NOTHING
+    /** The bytes taken last; null until the first read has shown them again. */
+    let last: Buffer | null = null
+    const took = (bytes: Buffer): void => {
+      if (!bytes.length) return
+      meta.taken += bytes.length
+      last = Buffer.from(Buffer.concat([last ?? NOTHING, bytes.subarray(-TAIL_BYTES)]).subarray(-TAIL_BYTES))
+      meta.tail = digestOf(last)
+    }
     while (meta.taken + pending.length < end) {
-      const from = meta.taken + pending.length
-      const { bytes } = await files.read({ gen, n: entry.n, from, max: Math.min(CONVERSATION_READ_MAX, end - from) })
+      const back: number = last === null ? Math.min(TAIL_BYTES, meta.taken) : 0
+      const from = meta.taken + pending.length - back
+      let { bytes } = await files.read({ gen, n: entry.n, from, max: Math.min(CONVERSATION_READ_MAX, end - from) })
       // The tab may have closed, or its machine been left out, while the machine answered.
       if (!bytes.length || t.over || leftOut(t.did)) break
+      if (last === null) {
+        if (back && digestOf(bytes.subarray(0, back)) !== meta.tail) { await again(); continue }
+        last = Buffer.from(bytes.subarray(0, back))
+        bytes = bytes.subarray(back)
+      }
       let chunk = pending.length ? Buffer.concat([pending, bytes]) : bytes
       if (meta.skipping) {
         const line = chunk.indexOf(10)
-        meta.taken += line < 0 ? chunk.length : line + 1
+        took(line < 0 ? chunk : chunk.subarray(0, line + 1))
         chunk = line < 0 ? NOTHING : chunk.subarray(line + 1)
         meta.skipping = line < 0
       }
       const whole = chunk.lastIndexOf(10) + 1
-      if (whole) held.bytes += await keep(t, entry.kind, copyPath(base, t.did, meta.file), chunk.subarray(0, whole))
-      meta.taken += whole
+      if (whole) held.bytes += await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole))
+      took(chunk.subarray(0, whole))
       pending = chunk.subarray(whole)
       if (pending.length > COPY_LINE_MAX_BYTES) {
-        meta.taken += pending.length
+        took(pending)
         pending = NOTHING
         meta.skipping = true
       }
@@ -253,7 +321,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     }
     if (entry.size > copyMax && meta.taken + pending.length >= copyMax) {
       // Nothing more of this file is asked for: the line the bound falls in is let go.
-      await writeCopyMeta(base, t.did, id, { ...meta, taken: copyMax })
+      took(pending)
+      await writeCopyMeta(base, t.did, id, meta)
       full(t)
     }
   }
@@ -267,11 +336,14 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     const files = deps.files(t.appId)
     if (!files) return
     const listing = await files.list()
-    // Oldest first, so the conversation written last is the one Transcripts is on.
-    for (const entry of [...listing.entries].sort((a, b) => a.time - b.time || a.n - b.n)) {
+    // Oldest first, so the conversation written last is the one Transcripts is on. A file that is only ever numbers is not
+    // asked for without Tokenomics.
+    const entries = listing.entries.filter((e) => holdsWords(e) || deps.usageOn()).sort((a, b) => a.time - b.time || a.n - b.n)
+    if (t.over || leftOut(t.did)) return
+    await place(t, files, listing.gen, entries)
+    for (const entry of entries) {
       if (t.over || leftOut(t.did)) return
       if (held.bytes >= machineMax) return full(t)
-      if (entry.kind !== 'conversation' && !deps.usageOn()) continue
       await take(t, files, listing.gen, entry, held)
     }
   }
