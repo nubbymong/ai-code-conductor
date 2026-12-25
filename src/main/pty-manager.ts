@@ -281,7 +281,7 @@ export function applyLoggingSwitches(): void {
  *  conversation logs field for an assistant (claudeOptions for Claude,
  *  codexOptions for Codex), read from the configs as saved now: true when it
  *  is off, false when on, undefined when the config is not saved. */
-function savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: 'claude' | 'codex'): boolean | undefined {
+export function savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: 'claude' | 'codex'): boolean | undefined {
   if (!configId || !Array.isArray(configs)) return undefined
   const config = (configs as Array<{ id?: unknown; claudeOptions?: { loggingEnabled?: unknown }; codexOptions?: { loggingEnabled?: unknown } } | null>)
     .find((c) => !!c && c.id === configId)

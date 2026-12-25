@@ -72,10 +72,9 @@ function machine() {
 let dir: string
 let machines: Map<string, ReturnType<typeof machine>>
 let tabMachine: Map<string, string>
-let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean }
+let settings: { loggingEnabled?: boolean; loggingSubagents?: boolean; transcriptsMachinesOff?: string[] }
 let configOff: boolean
 let usageOn: boolean
-let leftOut: Set<string>
 let runs: Array<Record<string, unknown>>
 let ended: string[]
 let bound: Array<{ appId: string; path: string; format: string }>
@@ -92,7 +91,6 @@ function deps(extra: Partial<MachineConversationsDeps> = {}): MachineConversatio
     settings: () => settings,
     configOff: () => configOff,
     usageOn: () => usageOn,
-    leftOut: (did) => leftOut.has(did),
     transcripts: () => ({
       runStart: (meta) => { runs.push(meta as unknown as Record<string, unknown>) },
       runEnd: (sessionId) => { ended.push(sessionId) },
@@ -154,7 +152,6 @@ beforeEach(() => {
   settings = {}
   configOff = false
   usageOn = true
-  leftOut = new Set()
   runs = []
   ended = []
   bound = []
@@ -336,12 +333,12 @@ describe('words and numbers', () => {
     await t.turn()
     clock = Date.parse('2026-03-01T12:00:00.000Z')
     settings = { loggingEnabled: false }
-    mc.switchesChanged()
+    void mc.settingsSaved()
     expect(ended).toEqual(['tab1'])
     t.machine.more(1, said(SENTENCE, '2026-03-01T12:30:00.000Z') + answered(1, '2026-03-01T12:30:01.000Z'))
     clock = Date.parse('2026-03-01T13:00:00.000Z')
     settings = {}
-    mc.switchesChanged()
+    void mc.settingsSaved()
     t.machine.more(1, said('after', '2026-03-01T13:30:00.000Z'))
     await t.turn()
     expect(holding('heron')).toEqual([])
@@ -411,8 +408,9 @@ describe('a machine left out, ticked again, removed', () => {
     await one.turn()
     await two.turn()
     const otherBefore = copyText(DID_B)
-    leftOut.add(DID_A)
-    await mc.setLeftOut(DID_A, true)
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    await mc.settingsSaved()
     expect(copies(DID_A)).toEqual([])
     expect(holding('heron')).toEqual([])
     expect(copyText(DID_B)).toBe(otherBefore)
@@ -429,10 +427,10 @@ describe('a machine left out, ticked again, removed', () => {
     const t = watch(mc, 'tab1')
     t.machine.put(1, said('kept there'))
     await t.turn()
-    leftOut.add(DID_A)
-    await mc.setLeftOut(DID_A, true)
-    leftOut.delete(DID_A)
-    await mc.setLeftOut(DID_A, false)
+    settings = { transcriptsMachinesOff: [DID_A] }
+    await mc.settingsSaved()
+    settings = {}
+    await mc.settingsSaved()
     await t.turn()
     expect(copyText()).toBe(said('kept there'))
   })

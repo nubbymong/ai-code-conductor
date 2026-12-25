@@ -53,7 +53,13 @@ export interface MachineTab {
   accountKey: string
 }
 
-type Settings = { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown; loggingSubagents?: boolean }
+type Settings = { loggingEnabled?: boolean; loggingConsentSeen?: boolean; loggingConsentVersion?: number; loggingOffProviders?: unknown; loggingSubagents?: boolean; transcriptsMachinesOff?: unknown }
+
+/** The machines Settings leaves out of Transcripts and Tokenomics. */
+export function leftOutMachines(settings: Settings): string[] {
+  const list = settings.transcriptsMachinesOff
+  return Array.isArray(list) ? list.filter((did): did is string => typeof did === 'string') : []
+}
 
 export interface MachineConversationsDeps {
   dataDir(): string
@@ -63,8 +69,7 @@ export interface MachineConversationsDeps {
   /** The saved config's own Index conversation logs switch is off. */
   configOff(configId: string | undefined, provider: string): boolean
   usageOn(): boolean
-  /** The machine is left out of Transcripts and Tokenomics (Settings). */
-  leftOut(did: string): boolean
+  /** The transcripts worker's supervisor; null while logging is off for this run of the app. */
   transcripts(): {
     runStart(meta: RunStartMeta): void
     runEnd(sessionId: string, ts: number, status: string): void
@@ -99,6 +104,11 @@ interface Tab extends MachineTab {
 
 export type MachineConversations = ReturnType<typeof createMachineConversations>
 
+let app: MachineConversations | null = null
+/** The app's one, made by src/main/index.ts once its services are there. */
+export function setAppMachineConversations(made: MachineConversations): void { app = made }
+export const appMachineConversations = (): MachineConversations | null => app
+
 const stampOf = (line: string): number | null => {
   try {
     const at = Date.parse((JSON.parse(line) as { timestamp?: string }).timestamp ?? '')
@@ -112,13 +122,13 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
   const chains = new Map<string, Promise<void>>()
   /** Configs whose words are not being kept, by their window's key. */
   const off = new Map<string, { configId?: string; provider: string }>()
-  /** Machines left out in this run, before the saved settings say so. */
-  const gone = new Set<string>()
+  /** The machines left out as last applied, so one newly left out is let go of once. */
+  let applied: ReadonlySet<string> = new Set()
   const copyMax = deps.copyMax ?? COPY_MAX_BYTES
   const machineMax = deps.machineMax ?? MACHINE_MAX_BYTES
 
   const root = (): string => copiesRoot(deps.dataDir())
-  const leftOut = (did: string): boolean => gone.has(did) || deps.leftOut(did)
+  const leftOut = (did: string): boolean => leftOutMachines(deps.settings()).includes(did)
   const keyOf = (t: Tab): string => `machine:${t.did}:${t.configId ?? t.appId}`
 
   const wordsOn = (of: { configId?: string; provider: string }): boolean => shouldRegisterRun(
@@ -304,20 +314,20 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
     },
 
-    /** After Settings or the saved configs change: indexing switched off stops words at once. */
-    switchesChanged(): void {
+    /** At the app's start and after Settings or the saved configs are saved: indexing switched off stops words at once, and a
+     *  machine newly left out has nothing more asked of it, its copies and the rows of both stores going. */
+    async settingsSaved(): Promise<void> {
       for (const t of tabs.values()) follow(t)
       for (const [key, of] of off) if (wordsOn(of)) { off.delete(key); deps.gaps.close(key, deps.now()) }
-    },
-
-    /** A machine left out (or ticked again): left out, nothing more is asked of it, and its copies and rows go. */
-    async setLeftOut(did: string, out: boolean): Promise<void> {
-      if (!out) { gone.delete(did); return }
-      gone.add(did)
-      for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear() }
-      await chains.get(did)
-      forgetMachineCopies(root(), did, true)
-      await deps.transcripts()?.query('delete-machine', {})
+      const out = leftOutMachines(deps.settings())
+      const fresh = out.filter((did) => !applied.has(did))
+      applied = new Set(out)
+      for (const did of fresh) {
+        for (const t of ofMachine(did)) { endRun(t, 'exited'); t.ids.clear() }
+        await chains.get(did)
+        forgetMachineCopies(root(), did, true)
+      }
+      if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
     },
 
     /** A machine removed from the Machines page: its copies go, and what Transcripts and Tokenomics hold stays. */
