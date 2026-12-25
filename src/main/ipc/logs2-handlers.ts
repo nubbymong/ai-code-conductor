@@ -26,6 +26,7 @@ import { IPC } from '../../shared/ipc-channels'
 import { CONVERSATION_BY, CONVERSATIONS_PAGE_MAX } from '../../shared/logs-conversations'
 import { closedLogIndex, getLogSupervisor, getTranscriptBinder } from '../logging/logging-service'
 import { closedIndexBytes, deleteClosedIndex } from '../logging/closed-index'
+import { appMachineConversations } from '../logging/machine-conversations'
 import { rememberSessionName, forgetSessionName, writeNameSidecar, nodeNameSidecarDeps, writeRealmNameSidecar, nodeRealmNameFs } from '../logging/session-name-sidecar'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
 import { detectOldLogArtifacts, executeWipe } from '../logging/logs-wipe'
@@ -222,7 +223,9 @@ export function registerLogs2Handlers(getWindow: () => BrowserWindow | null, isC
     noArgs.parse(args)
     const closed = closedLogIndex()
     if (closed !== null) {
-      await clearClosedIndex(closed)
+      const drop = (): Promise<void> => clearClosedIndex(closed)
+      // 2.1.3-beta.44: the copies of other machines' conversations hold words of it too, and no worker is there to note them.
+      await (appMachineConversations()?.deleteAll(drop) ?? drop())
       return { deletedRuns: 0, deletedMessages: 0 }
     }
     const rows = await q('clear-all', {})

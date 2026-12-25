@@ -11,7 +11,8 @@ import * as path from 'path'
 import { createMachineConversations, type MachineConversationsDeps, type MachineTab } from '../../../src/main/logging/machine-conversations'
 import { codexConversationKey } from '../../../src/shared/codex-conversation-key'
 import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
-import { cutNoted, noteCuts } from '../../../src/main/logging/machine-copies-worker'
+import { noteCuts } from '../../../src/main/logging/machine-copies-worker'
+import { cutNoted } from '../../../src/main/logging/machine-copies'
 import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 
@@ -883,11 +884,11 @@ describe('a copy is cut by one writer at a time', () => {
     expect(noteCuts(root(), () => true)).toEqual([DID_A])
     // The cut cannot be written: the note stands.
     fs.mkdirSync(`${file}.cut`)
-    expect(cutNoted(root(), DID_A)).toBe(0)
+    expect(await cutNoted(root(), DID_A)).toBe(0)
     expect(fs.existsSync(note(file))).toBe(true)
     expect(holding(SENTENCE)).toEqual([file])
     fs.rmdirSync(`${file}.cut`)
-    expect(cutNoted(root(), DID_A)).toBe(1)
+    expect(await cutNoted(root(), DID_A)).toBe(1)
     expect(holding(SENTENCE)).toEqual([])
     expect(fs.existsSync(note(file))).toBe(false)
     const [first] = copyText().split('\n')
@@ -901,30 +902,34 @@ describe('a copy is cut by one writer at a time', () => {
     const cut = 'numbers\n'
     fs.writeFileSync(note(file), JSON.stringify({ len: cut.length, accounts: [[0, 'claude:a'], [3, 'claude:b']] }))
     fs.writeFileSync(file, cut)
-    expect(cutNoted(root(), DID_A)).toBe(1)
+    expect(await cutNoted(root(), DID_A)).toBe(1)
     expect(metaOfCopy(file)).toEqual({ ...meta, len: cut.length, accounts: [[0, 'claude:a'], [3, 'claude:b']] })
     expect(fs.existsSync(note(file))).toBe(false)
   })
 
-  it('asks for a standing cut before anything is appended, and leaves that copy alone until it is done', async () => {
+  it('cuts a standing note before anything is appended, and leaves that copy alone while it cannot be cut', async () => {
     const { t, file } = await twoAccounts()
     const had = fs.readFileSync(file, 'utf8')
     fs.writeFileSync(note(file), '')
+    fs.mkdirSync(`${file}.cut`)
     t.machine.more(1, answered(3))
-    queries = []
     await t.turn()
-    expect(queries).toEqual(['cut-copies'])
     expect(fs.readFileSync(file, 'utf8')).toBe(had)
-    fs.rmSync(note(file))
+    fs.rmdirSync(`${file}.cut`)
     await t.turn()
-    expect(fs.readFileSync(file, 'utf8')).toBe(had + answered(3))
+    expect(fs.existsSync(note(file))).toBe(false)
+    expect(copyText()).not.toContain(had)
+    expect(copyText().endsWith(answered(3))).toBe(true)
+    expect(holding(SENTENCE)).toEqual([file])
   })
 
-  it('cuts what the transcripts worker asks for in the machine\'s own turn', async () => {
-    const mc = createMachineConversations(deps())
+  it('cuts what the transcripts worker asks for, each machine in its own turn', async () => {
+    const { mc } = await twoAccounts()
+    expect(noteCuts(root(), () => true)).toEqual([DID_A])
     mc.cut([DID_A, DID_B, '../x'])
     await mc.settle()
-    expect(queries).toEqual(['cut-copies', 'cut-copies'])
+    expect(holding(SENTENCE)).toEqual([])
+    expect(queries).toEqual([])
   })
 
   it('cuts a copy longer than its note back before adding to it, so no line is there twice', async () => {
@@ -945,6 +950,65 @@ describe('a copy is cut by one writer at a time', () => {
     await mc.settingsSaved()
     expect(allFiles(dir).filter((f) => path.basename(f).includes('.forget-'))).toEqual([])
     expect(copyText()).toBe(said('one'))
+  })
+})
+
+describe('Delete all with no log service', () => {
+  /** Copies of two machines holding words, then the app started with indexing off. */
+  async function twoMachines() {
+    const mc = createMachineConversations(deps())
+    const one = watch(mc, 'tab1')
+    const two = watch(mc, 'tab2', DID_B)
+    one.machine.put(1, said('the heron word') + answered(1))
+    two.machine.put(1, said('another heron word') + answered(2))
+    await one.turn()
+    await two.turn()
+    expect(holding('heron').length).toBeGreaterThan(1)
+    service = false
+  }
+
+  it('cuts every copy to its numbers, noted before the index goes, and no word comes back at a later start', async () => {
+    await twoMachines()
+    const mc = createMachineConversations(deps())
+    let noted = 0
+    await mc.deleteAll(async () => { noted = allFiles(dir).filter((f) => f.endsWith('.tocut')).length })
+    await mc.settle()
+    expect(noted).toBe(2)
+    expect(holding('heron')).toEqual([])
+    expect(copyText()).toContain('"m1"')
+    expect(copyText(DID_B)).toContain('"m2"')
+    service = true
+    const t = watch(createMachineConversations(deps()), 'tab1')
+    t.machine.more(1, said('said later'))
+    await t.turn()
+    expect(holding('the heron word')).toEqual([])
+    expect(copyText()).toContain('said later')
+  })
+
+  it('cuts at the next start what could not be cut at once, also when the index could not be deleted', async () => {
+    await twoMachines()
+    const [file] = copies()
+    fs.mkdirSync(`${file}.cut`)
+    const mc = createMachineConversations(deps())
+    await expect(mc.deleteAll(async () => { throw new Error('held') })).rejects.toThrow('held')
+    await mc.settle()
+    expect(holding('another heron word')).toEqual([])
+    expect(holding('the heron word')).toEqual([file])
+    fs.rmdirSync(`${file}.cut`)
+    const again = createMachineConversations(deps())
+    await again.settingsSaved()
+    await again.settle()
+    expect(holding('the heron word')).toEqual([])
+    expect(allFiles(dir).filter((f) => f.endsWith('.tocut'))).toEqual([])
+  })
+
+  it('takes away a copy that has no note beside it', async () => {
+    await twoMachines()
+    for (const f of allFiles(dir).filter((x) => x.endsWith('.copy.json'))) fs.rmSync(f)
+    const mc = createMachineConversations(deps())
+    await mc.deleteAll(async () => {})
+    await mc.settle()
+    expect(holding('heron')).toEqual([])
   })
 })
 

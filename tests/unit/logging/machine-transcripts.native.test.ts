@@ -13,7 +13,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { createTranscriptsWorker, type TranscriptsWorker } from '../../../src/main/logging/transcripts-worker'
 import { FakeTranscriptsWorkerTransport, type FromTranscriptsWorker, type ToTranscriptsWorker } from '../../../src/main/logging/log-worker-transport'
 import { openTranscriptsDb } from '../../../src/main/logging/transcripts-db'
-import { copiesRoot, copyId, copyName, copyPath, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
+import { copiesRoot, copyId, copyName, copyPath, cutNoted, digestOf, forgetMachineCopies, writeCopyMeta } from '../../../src/main/logging/machine-copies'
 
 const DID_A = 'a'.repeat(32)
 const DID_B = 'b'.repeat(32)
@@ -91,7 +91,7 @@ describe('conversations of other machines', () => {
     expect(new Set(got.map((c) => c.projectKey)).size).toBe(3)
   })
 
-  it('deleting one notes its copy and leaves the cut to the main process, which alone appends to it', async () => {
+  it('deleting one notes its copy and leaves the cut to the main process, which alone writes to it', async () => {
     const { h, a, b } = await three()
     const id = conversations()[1].convId
     expect(h.query('delete-conversation', { conversationId: id })).toEqual([expect.objectContaining({ deleted: true })])
@@ -101,7 +101,7 @@ describe('conversations of other machines', () => {
     h.worker.stop()
     const again = boot()
     expect(again.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A] }])
-    expect(again.query('cut-copies', { did: DID_A })).toEqual([{ cut: 1 }])
+    expect(await cutNoted(copiesRoot(dir), DID_A)).toBe(1)
     expect(existsSync(`${a}.tocut`)).toBe(false)
     expect(readFileSync(a, 'utf8')).not.toContain('alpha')
     expect(readFileSync(a, 'utf8')).toContain('"m2"')
@@ -127,7 +127,7 @@ describe('conversations of other machines', () => {
     const { h, a, b } = await three()
     h.query('clear-all')
     expect(h.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A, DID_B] }])
-    for (const did of [DID_A, DID_B]) h.query('cut-copies', { did })
+    for (const did of [DID_A, DID_B]) await cutNoted(copiesRoot(dir), did)
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
   })
 
@@ -139,7 +139,7 @@ describe('conversations of other machines', () => {
     expect(conversations()).toEqual([])
     const dids = new Set(h.out.flatMap((m) => (m.type === 'cut-copies' ? m.dids : [])))
     expect([...dids].sort()).toEqual([DID_A, DID_B])
-    for (const did of dids) h.query('cut-copies', { did })
+    for (const did of dids) await cutNoted(copiesRoot(dir), did)
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
   })
 

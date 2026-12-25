@@ -2,9 +2,10 @@
  * The copies this computer keeps of conversations held on other machines
  * (2.1.3-beta.44): where they lie, what is beside each, how one is cut to its
  * numbers, and how a machine's copies and rows are let go of.
- * machine-conversations.ts writes them; the two workers read them as they read
- * any transcript file (what only they do is in machine-copies-worker.ts).
- * Nothing here waits for the drive: the main process calls it.
+ * machine-conversations.ts writes and cuts them; the two workers read them as
+ * they read any transcript file (what only they do is in
+ * machine-copies-worker.ts). Nothing here waits for the drive: the main
+ * process calls it.
  *
  *   <data>/machine-conversations/<machine id>/<id>.copy.json
  *   <data>/machine-conversations/<machine id>/[rollout-]<uuid>.jsonl
@@ -130,20 +131,80 @@ export async function machineBytes(root: string, did: string): Promise<number> {
   return total
 }
 
-/** Whether a copy of machine `did` is still to be cut. */
-export async function hasCuts(root: string, did: string): Promise<boolean> {
-  return DID_RE.test(did) && (await readdir(join(root, did)).catch((): string[] => [])).some((name) => name.endsWith(CUT_END))
+/** The machines with a folder of copies here. */
+export const machineFolders = async (root: string): Promise<string[]> => (await readdir(root).catch((): string[] => [])).filter((did) => DID_RE.test(did))
+
+/** Note every copy there is as one to be cut to its numbers (a note already there is kept); the machines of those. */
+export async function noteAllCuts(root: string): Promise<string[]> {
+  const dids = new Set<string>()
+  for (const did of await machineFolders(root)) {
+    for (const name of await readdir(join(root, did)).catch((): string[] => [])) {
+      if (!COPY_RE.test(name)) continue
+      await writeFile(join(root, did, `${name}${CUT_END}`), '', { mode: KEEP_MODE.file, flag: 'wx' }).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'EEXIST') throw err })
+      dids.add(did)
+    }
+  }
+  return [...dids]
 }
 
-/** The lines of `text` (whole lines) as their numbers alone; `keep` says which are kept as they are. */
-export function numbersOf(text: string, format: TranscriptFormat, keep: (line: string) => boolean = () => false): string {
+/** A copy's numbers, each account of its note moved to where its lines then lie. */
+async function numbersAlone(bytes: Buffer, meta: CopyMeta): Promise<{ text: string; len: number; accounts: Array<[number, string]> }> {
+  const marks: Array<[number, string]> = meta.accounts[0]?.[0] === 0 ? meta.accounts : [[0, ''], ...meta.accounts]
+  const accounts: Array<[number, string]> = []
   const out: string[] = []
-  for (const line of text.split('\n')) {
-    if (!line) continue
-    const kept = keep(line) ? line : USAGE_LINE_OF[format](line)
-    if (kept !== null) out.push(kept)
+  let len = 0
+  let mark = 0
+  for (let start = 0, lines = 1; start < bytes.length; lines++) {
+    const found = bytes.indexOf(10, start)
+    const end = found < 0 ? bytes.length : found
+    while (mark < marks.length && marks[mark][0] <= start) accounts.push([len, marks[mark++][1]])
+    const cut = USAGE_LINE_OF[meta.format](bytes.toString('utf8', start, end))
+    if (cut !== null) { out.push(`${cut}\n`); len += Buffer.byteLength(cut) + 1 }
+    start = end + 1
+    // The main process: its event loop is given back as a long copy is gone through.
+    if (lines % 500 === 0) await new Promise<void>((r) => setImmediate(r))
   }
-  return out.length ? `${out.join('\n')}\n` : ''
+  while (mark < marks.length) accounts.push([len, marks[mark++][1]])
+  return { text: out.join(''), len, accounts }
+}
+
+/** Cut the noted copies of machine `did` to their numbers, in place. Called in that machine's own turn alone, so nothing is
+ *  appended meanwhile. A note goes once its cut is done and the note beside the copy says the new length; what it is to say is
+ *  kept in the cut's note first, so a cut that stopped half way is finished. A copy with no note beside it goes. */
+export async function cutNoted(root: string, did: string): Promise<number> {
+  if (!DID_RE.test(did)) return 0
+  const folder = join(root, did)
+  const noted = (await readdir(folder).catch((): string[] => [])).filter((name) => name.endsWith(CUT_END))
+  if (!noted.length) return 0
+  const notes = new Map((await copyNotes(folder)).map(([id, meta]) => [meta.file, { id, meta }]))
+  let cut = 0
+  for (const name of noted) {
+    const note = join(folder, name)
+    const path = note.slice(0, -CUT_END.length)
+    const of = notes.get(name.slice(0, -CUT_END.length))
+    try {
+      const size = of ? await stat(path).then((s) => s.size, () => null) : null
+      if (!of || size === null) {
+        await rm(path, { force: true })
+        await rm(note, { force: true })
+        continue
+      }
+      let next: Pick<CopyMeta, 'len' | 'accounts'> | null = null
+      try { next = JSON.parse(await readFile(note, 'utf8')) as Pick<CopyMeta, 'len' | 'accounts'> } catch { /* not begun */ }
+      if (!next || size !== next.len) {
+        const { text, len, accounts } = await numbersAlone((await readFile(path)).subarray(0, of.meta.len), of.meta)
+        next = { len, accounts }
+        await writeFile(`${path}.cut`, text, { mode: KEEP_MODE.file })
+        await writeFile(note, JSON.stringify(next), { mode: KEEP_MODE.file })
+        await rename(`${path}.cut`, path)
+      }
+      await writeCopyMeta(root, did, of.id, { ...of.meta, ...next })
+      await rm(note, { force: true })
+      cut++
+    } catch { /* held by another program: the note stands, and is taken up again */ }
+    finally { await rm(`${path}.cut`, { force: true }).catch(() => {}) }
+  }
+  return cut
 }
 
 /** The notes in folder `dir`, a machine's, by the id of each. */

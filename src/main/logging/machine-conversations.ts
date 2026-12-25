@@ -30,7 +30,7 @@ import { tkAccountKey, type TkProvider } from '../tokenomics/tk-types'
 import { shouldRegisterRun } from './should-register-run'
 import {
   COPY_LINE_MAX_BYTES, COPY_MAX_BYTES, CUT_END, DID_RE, MACHINE_MAX_BYTES, TAIL_BYTES, copiesRoot, copyId, copyName, copyPath, digestOf,
-  copyNotes, forgetMachineCopies, hasCuts, machineBytes, readCopyMeta, wasLeftOut, writeCopyMeta, type CopyMeta,
+  copyNotes, cutNoted, forgetMachineCopies, machineBytes, machineFolders, noteAllCuts, readCopyMeta, wasLeftOut, writeCopyMeta, type CopyMeta,
 } from './machine-copies'
 import type { RunStartMeta } from './log-supervisor'
 
@@ -347,7 +347,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     // out, the tab turned to it from one that has, or its machine was left out and this start has not looked before.
     if (conversation && !made && (t.short || (!t.looked && await wasLeftOut(base, t.did)) || await partial(t, conversation))) meta.seenOff = true
     // A copy still to be cut waits: what is appended beside it would be cut with it.
-    if (deps.transcripts() && await stat(`${copyPath(base, t.did, meta.file)}${CUT_END}`).then(() => true, () => false)) return
+    if (await stat(`${copyPath(base, t.did, meta.file)}${CUT_END}`).then(() => true, () => false)) return
     // The first look with words on after they were left out: what the file holds so far is only ever numbers.
     const fromHere = async (): Promise<void> => {
       if (!conversation || !meta.seenOff || !follow(t)) return
@@ -434,7 +434,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     t.queued = false
     if (t.over || leftOut(t.did)) return
     // A copy a delete left to be cut is cut before anything is appended.
-    if (await hasCuts(root(), t.did)) await deps.transcripts()?.query('cut-copies', { did: t.did })
+    if (await cutNoted(root(), t.did)) totals.delete(t.did)
     const held = { bytes: totals.get(t.did) ?? await machineBytes(root(), t.did), max: Math.min(machineMax, t.capped ?? machineMax) }
     totals.set(t.did, held.bytes)
     if (held.bytes >= held.max) {
@@ -479,6 +479,11 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
   }
 
   const ofMachine = (did: string): Tab[] => [...tabs.values()].filter((t) => t.did === did)
+
+  /** The noted copies of these machines are cut, each machine's in its own turn. */
+  function cut(dids: string[]): void {
+    for (const did of dids) if (DID_RE.test(did)) queueOn(did, 'cut', async () => { await cutNoted(root(), did); totals.delete(did) })
+  }
 
   return {
     /** A tab's signals, watched: what starts, ends a turn or ends there is seen here too. */
@@ -539,6 +544,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       // As the switches stand at this save, whatever they are by the time the machine's turn comes.
       const settings = deps.settings()
       for (const did of out) if (DID_RE.test(did)) queueOn(did, 'left out', () => markLeftOut(did, settings))
+      // A cut a delete left standing: at the app's start at the latest, with or without a log service.
+      cut(await machineFolders(root()))
       if (fresh.length) await deps.transcripts()?.query('delete-machine', {})
     },
 
@@ -549,9 +556,14 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       await chains.get(did)
     },
 
-    /** Conversations were deleted here: the copies the transcripts worker noted are cut, each machine's in its own turn. */
-    cut(dids: string[]): void {
-      for (const did of dids) if (DID_RE.test(did)) queueOn(did, 'cut', async () => { totals.delete(did); await deps.transcripts()?.query('cut-copies', { did }) })
+    /** Conversations were deleted here: the copies the transcripts worker noted are cut. */
+    cut,
+
+    /** Delete all with no log service, so no transcripts worker: every copy is noted to be cut before `drop` takes the index
+     *  away, then cut; what cannot be cut then is cut at the next start. */
+    async deleteAll(drop: () => Promise<void>): Promise<void> {
+      const dids = await noteAllCuts(root())
+      try { await drop() } finally { cut(dids) }
     },
 
     /** The tab's copy, or its machine's copies, reached their bound. */

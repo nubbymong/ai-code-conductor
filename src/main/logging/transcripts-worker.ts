@@ -47,7 +47,7 @@ import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
 import { basename as pathBasename, dirname as pathDirname, join as pathJoin, sep as pathSep } from 'path'
 import { copiesRoot } from './machine-copies'
-import { cutNoted, noteCuts, standingCuts, takeForgotten } from './machine-copies-worker'
+import { noteCuts, standingCuts, takeForgotten } from './machine-copies-worker'
 import { homedir, tmpdir } from 'os'
 import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
 import { normaliseFolder } from './folder-key'
@@ -1405,9 +1405,6 @@ export function createTranscriptsWorker(
         rows = res ? [res] : []
         break
       }
-      case 'cut-copies':
-        rows = [{ cut: job('cut-copies', WORKER_JOB_LIMIT_MS, () => cutNoted(copies, String(args.did))) }]
-        break
       case 'delete-machine': {
         // The note main left is taken now, so it is not done again at the next open.
         const deleted = forgetNoted()
