@@ -2640,7 +2640,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('Closing or updating with sessions open. The app asks first, under Close the app, or Update and restart for an update: a chip for each running session (its assistant\'s logo, its name and its machine\'s own name; counts by assistant and by machine when there are many), how many run and how many are kept, and Keep running, Close all and Cancel.')
     expect(sessions).toContain('At a quit, with Keep running, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
-    expect(sessions).toContain('keep running through the update and come back in the same tabs (on Windows, the sessions the session helper holds, with Plain terminals through the session helper or Claude Code and Codex sessions through the session helper on)')
+    expect(sessions).toContain('keep running through the update and come back in the same tabs (on Windows, the sessions the session helper holds)')
     expect(sessions).toContain('the other Claude Code and Codex tabs on this computer restart and pick up their conversations')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
@@ -2686,6 +2686,21 @@ describe('the 2.1.3-beta.8 sweep', () => {
       // 2.1.3-beta.43 (FLT43 PR 7): no button is called Save sessions; the dialogs' is Keep running.
       /Save sessions/i,
     ]) expect(surfaces).not.toMatch(gone)
+  })
+
+  // 2.1.3-beta.44: the two switches of the session helper are gone, so no section speaks of them, nor of a setting
+  // that says whether the helper is used.
+  it('no section names either removed switch of the session helper', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => `${s.title}\n${s.body}`).join('\n')
+    for (const gone of [
+      'Plain terminals through the session helper',
+      'Claude Code and Codex sessions through the session helper',
+      'the session helper is on or off',
+      'when a terminal starts the usual way with the setting on',
+    ]) expect(all).not.toContain(gone)
+    const machines = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
+    expect(machines).toContain('whatever state the session helper is in')
+    expect(machines).toContain('when a terminal is not held')
   })
 
   it('the release notes carry the update warning, the way back and every change line', () => {
