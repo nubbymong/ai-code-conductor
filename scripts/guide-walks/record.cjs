@@ -330,6 +330,8 @@ async function camera(page, zone, { ownScale = false } = {}) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: ownScale ? WINDOW.scale : 0, mobile: false })
   const took = []
   const shoot = async (how) => (await cdp.send('Page.captureScreenshot', how)).data
+  /** A picture of another page, or null where that page closed while it was taken. */
+  const shotOfOther = (other, how) => surfaces.shotOf(page, other, how).catch((e) => { if (!/closed|detached|no target/i.test(String(e.message))) throw e; return null })
   /** The screen as it shows: Snap's page while it covers it, else the window
    *  with the session's web page laid into its pane. */
   const screen = async (how) => {
@@ -337,15 +339,17 @@ async function camera(page, zone, { ownScale = false } = {}) {
     if (over) {
       // Cut to where the window stands, the screen's corner (launch.js puts it there).
       const clip = { x: 0, y: 0, width: WINDOW.width, height: WINDOW.height, scale: WINDOW.scale }
-      // Snap's page can close while its picture is taken.
-      const data = await surfaces.shotOf(page, over, { ...how, clip }).catch((e) => { if (!/closed|detached|no target/i.test(String(e.message))) throw e; return null })
+      const data = await shotOfOther(over, { ...how, clip })
       if (data) return Buffer.from(data, 'base64')
     }
     const web = await surfaces.webPageOf(page)
     if (!web) return Buffer.from(await shoot(how), 'base64')
     const quick = how.format === 'jpeg'
     const under = await shoot(quick ? how : { format: 'png' })
-    const layer = { data: await surfaces.shotOf(page, web.page, quick ? how : { format: 'png' }), x: Math.round(web.box.x * WINDOW.scale), y: Math.round(web.box.y * WINDOW.scale) }
+    const shot = await shotOfOther(web.page, quick ? how : { format: 'png' })
+    // The page went: the window as it stands now.
+    if (!shot) return Buffer.from(await shoot(how), 'base64')
+    const layer = { data: shot, x: Math.round(web.box.x * WINDOW.scale), y: Math.round(web.box.y * WINDOW.scale) }
     return surfaces.laid(page, under, [layer], quick ? 'image/jpeg' : 'image/webp')
   }
   const timed = async (how) => {
