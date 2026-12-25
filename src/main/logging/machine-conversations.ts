@@ -658,7 +658,12 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       deletedAt = deps.now()
       // What a removal set aside and did not finish goes with the delete, and a failure here stops it.
       for (const [, path] of await leftBehind(root(), null)) await rm(path, { recursive: true, force: true, maxRetries: 3 })
-      for (const did of await notedMachines(root())) await saveWords(did, await readWords(root(), did))
+      for (const did of await notedMachines(root())) {
+        const note = async (): Promise<void> => saveWords(did, await readWords(root(), did))
+        await note()
+        // And again in the machine's own turn: a write that was under way may have ended after that one.
+        queueOn(did, 'deleted', note)
+      }
     },
 
     /** Delete all with no log service, so no transcripts worker: every copy is noted to be cut before `drop` takes the index
