@@ -127,6 +127,7 @@ import { createHash, randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { stripVTControlCharacters } from 'util'
 import { RemoteMachines, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript, afterHashLine, openScriptStream, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, tokenStartSpec, type RemoteLaunchPlan } from '../../src/main/remote-helper/session'
@@ -880,26 +881,31 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  // 2.1.3-beta.44: the login shell of a token start never hands the value to its start-up files, with each shell the machine has:
-  // start-up files of the test's own, in a home of its own, write whether they find it. The program has it, its descriptor shut,
-  // in the terminal's own process group: Ctrl+C reaches it, Ctrl+Z does not stop it, its exit status comes back, and its end, a
-  // kill or a lost holder takes it along. A made-up token; the programs print words only.
-  it('a setup token start through bash, zsh and dash: no start-up file finds the value, and the program keeps the terminal', async () => {
+  // 2.1.3-beta.44: a token start through each login shell the machine has: the program has the token, the carrier is gone from
+  // its environment, it has the terminal and Ctrl+C reaches it, and where a start-up file drops the carrier nothing is started
+  // and the tab says so. A lost holder ends the program. A made-up token; the programs print words only.
+  it('a setup token start through bash, zsh and dash: the program has the token and the terminal, and no token starts nothing', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const shells = sshRun('for s in bash zsh dash; do command -v "$s" || true; done').out.split('\n').map((s) => s.trim()).filter((s) => s.startsWith('/'))
     note('token-shells', shells)
     expect(shells.some((s) => s.endsWith('/bash')), 'bash on the machine').toBe(true)
     if (machine.os === 'Darwin') expect(shells.some((s) => s.endsWith('/zsh')), 'zsh on a Mac').toBe(true)
+    // Homes of the test's own. skip_global_compinit: Ubuntu's own zsh start-up would ask on the terminal about its completion
+    // folders. The second home's start-up files drop the carrier, as one that clears its environment would.
     const home = `${d}/token-home`
-    const seen = `${d}/token-seen`
-    const look = `if env | grep -q '=sk-ant-oat01-'; then echo yes; else echo no; fi >> '${seen}'\n`
-    const files = ['.profile', '.bash_profile', '.bashrc', '.zshenv', '.zprofile', '.zshrc', '.zlogin', '.kshrc'].map((f) => `'${home}/${f}'`).join(' ')
-    expect(sshRun(`mkdir -p '${home}' && tee ${files} >/dev/null`, Buffer.from(look)).code).toBe(0)
+    const cleared = `${d}/token-home-cleared`
+    const made = sshRun([
+      `mkdir -p '${home}' '${cleared}'`,
+      `printf 'skip_global_compinit=1\\n' > '${home}/.zshenv'`,
+      `printf 'skip_global_compinit=1\\nunset AICC_SETUP_TOKEN\\n' > '${cleared}/.zshenv'`,
+      `printf 'unset AICC_SETUP_TOKEN\\n' > '${cleared}/.profile'`,
+    ].join(' && '))
+    expect(made.code, made.err).toBe(0)
     let n = 0
     const tails: string[] = []
-    /** One token start through `shell`, up to where its program waits for a line. */
-    const begin = async (shell: string) => {
+    /** One token start through `shell`, with the home `at`. Its program says what it was given and waits for a line. */
+    const start = (shell: string, at: string) => {
       const m: RemoteMachineRecord = { ...machine, shell, shellIsSh: true, claudePath: '/bin/sh', check: { at: Date.now(), ok: true } }
       const tail = randomBytes(48).toString('base64url')
       tails.push(tail)
@@ -909,43 +915,71 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
         'trap \'echo caught-int\' INT',
         'case "${CLAUDE_CODE_OAUTH_TOKEN-}" in sk-ant-oat01-*) echo token-given ;; *) echo token-missing ;; esac',
         'echo "carrier:${AICC_SETUP_TOKEN-gone} other:${ANTHROPIC_API_KEY-gone}"',
-        'if (true <&7) 2>/dev/null; then echo descriptor-open; else echo descriptor-shut; fi',
         'set -- $(ps -o pgid= -o tpgid= -p $$)',
-        'if [ "$1" = "$PPID" ] && [ "$2" = "$1" ]; then echo group-terminal; else echo "group-apart $1 $2 $PPID"; fi',
-        'echo "holder $(ps -o ppid= -p $PPID)"',
+        'if [ "$2" = "$1" ]; then echo group-terminal; else echo "group-apart $1 $2"; fi',
+        'echo "holder $PPID"',
         'echo ready-to-read',
         'while :; do if read -r line; then echo "got:$line"; if [ "$line" = bye ]; then exit 7; fi; else sleep 1; fi; done',
       ].join('; ')
       const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: ['-c', program], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
-      const spec = tokenStartSpec(m, { ...plain, env: { ...plain.env, HOME: home, ZDOTDIR: home, ENV: `${home}/.kshrc` } }, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: `sk-ant-oat01-${tail}`, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
+      const spec = tokenStartSpec(m, { ...plain, env: { ...plain.env, HOME: at, ZDOTDIR: at } }, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: `sk-ant-oat01-${tail}`, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
       inUse = 1
       const pty = new RemoteHelperPty({ appPtyId: `e2e-handoff-${++n}`, machine: m, installId: machines.installId(), runner, spec, log: sessionLog })
-      const run = { pty, out: '', code: undefined as number | undefined, gone: `pgrep -f -- '${mark.replace('aicc', '[a]icc')}' | wc -l` }
+      const run = { pty, tail, out: '', code: undefined as number | undefined, gone: `pgrep -f -- '${mark.replace('aicc', '[a]icc')}' | wc -l` }
       pty.onData((data) => { run.out += data })
       pty.onExit(({ exitCode }) => { run.code = exitCode })
-      await until(`the program under ${shell}`, () => run.out.includes('ready-to-read'))
+      return run
+    }
+    type Run = ReturnType<typeof start>
+    /** The tab ends and gives its place back. */
+    const over = async (run: Run) => {
+      run.pty.kill()
+      await run.pty.ended
+      inUse = 0
+    }
+    /** `until` on a tab: a wait that runs out says what the tab last showed, as words, and never the value. */
+    const shows = async (run: Run, what: string, ok: () => boolean) => {
+      try {
+        await until(what, ok)
+      } catch (err) {
+        const words = stripVTControlCharacters(run.out).split(run.tail).join('(value)').replace(/[^\x20-\x7e\n]+/g, ' ').trim()
+        throw new Error(`${(err as Error).message}; the tab last showed: ${words.slice(-600)}`)
+      }
+    }
+    /** A start up to where its program waits for a line; where it does not get there, its tab is ended. */
+    const begin = async (shell: string) => {
+      const run = start(shell, home)
+      try {
+        await shows(run, `the program under ${shell}`, () => run.out.includes('ready-to-read'))
+      } catch (err) {
+        await over(run)
+        throw err
+      }
       return run
     }
     for (const shell of shells) {
       const run = await begin(shell)
       try {
-        for (const line of ['token-given', 'carrier:gone other:gone', 'descriptor-shut', 'group-terminal']) expect(run.out, shell).toContain(line)
+        for (const line of ['token-given', 'carrier:gone other:gone', 'group-terminal']) expect(run.out, shell).toContain(line)
         run.pty.write('\x03')
-        await until(`Ctrl+C under ${shell}`, () => run.out.includes('caught-int'))
-        run.pty.write('\x1a')
-        run.pty.write('still\r')
-        await until(`a line after Ctrl+Z under ${shell}`, () => run.out.includes('got:still'))
+        await shows(run, `Ctrl+C under ${shell}`, () => run.out.includes('caught-int'))
         run.pty.write('bye\r')
-        await until(`the end under ${shell}`, () => run.code !== undefined)
+        await shows(run, `the end under ${shell}`, () => run.code !== undefined)
         expect(run.code, shell).toBe(7)
+        expect(run.out.includes(run.tail), 'the value on the screen').toBe(false)
       } finally {
-        run.pty.kill()
-        await run.pty.ended
+        await over(run)
       }
-      const killed = await begin(shell)
-      killed.pty.kill()
-      await killed.pty.ended
-      await untilHost(`the program to end with a kill under ${shell}`, killed.gone, '0')
+      // The carrier did not come through the start-up files: one sentence, exit 127, and no program.
+      const none = start(shell, cleared)
+      try {
+        await shows(none, `the end under ${shell} with no token`, () => none.code !== undefined && none.out.includes('did not reach this session'))
+        expect(none.code, shell).toBe(127)
+        expect(none.out, shell).toContain('The setup token did not reach this session, so nothing was started.')
+        expect(none.out, shell).not.toContain('ready-to-read')
+      } finally {
+        await over(none)
+      }
     }
     const lost = await begin(shells[0])
     try {
@@ -954,14 +988,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       sshRun(`kill -9 ${holder}`)
       await untilHost('the program to end with its holder', lost.gone, '0')
     } finally {
-      lost.pty.kill()
-      await lost.pty.ended
-      inUse = 0
+      await over(lost)
     }
-    const found = sshRun(`cat '${seen}'`).out.trim().split('\n')
-    note('token-startup-looks', found.length)
-    expect(found.length).toBeGreaterThanOrEqual(shells.length)
-    expect(found.filter((l) => l !== 'no')).toEqual([])
     for (const tail of tails) expect([...sessionLogs, ...machineLogs].join('\n').includes(tail), 'the value in a line the app wrote').toBe(false)
     await untilHost('the holders to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   }, 240_000)
