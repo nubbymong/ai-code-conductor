@@ -179,6 +179,12 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(section('statusline')).toContain('the account, kept at the far left (press it for Switch account)')
     expect(knowledge).not.toContain('Carry this conversation')
     expect(knowledge).not.toContain('one that is not signed in opens the same notice')
+    // 2.1.3-beta.44: a start on an account not signed in on the machine opens
+    // that same list, with no button of the old notice's.
+    const m = section('machines')
+    expect(m).toContain('If that account is not signed in on the machine, nothing starts and the Switch account list opens: Sign in beside that account (the tab starts once it is signed in;')
+    expect(m).toContain('a press on another account that is signed in there starts the tab on it, and closing the list starts nothing.')
+    expect(knowledge).not.toContain('Use this account')
   })
 
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
