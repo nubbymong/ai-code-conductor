@@ -136,7 +136,7 @@ import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { codexFileChoices } from '../../src/main/providers/codex/settings'
 import { CODEX_C_WARNING_FROM, CODEX_HOLDS_QUESTIONS_MIN_VERSION, CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
 import { codexDoorMembers } from '../../src/main/providers/codex/run-screen-doors'
-import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_EXACT_CONFIRM_MS, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import { pasteClipboardIntoCodexComposer } from '../../src/main/providers/codex/session-screen'
 import { codexImagePasteKey } from '../../src/main/providers/codex/clipboard-paste'
 import {
@@ -1215,6 +1215,42 @@ function f6PtyOptions(): { id: string; options: Record<string, unknown> } {
   return { id: 'system', options: { useConpty: true } }
 }
 
+// SLSH44 (2.1.3-beta.44): the door shown the real CLI's screen late, as on a
+// busy computer: no load, and no wait added to the app.
+type SeenScreen = { lines: ScreenLine[] | null; title: string | null }
+const seenNow = (deps: ComposerSubmitDeps): SeenScreen => ({ lines: deps.readScreen(), title: deps.readTitle?.() ?? null })
+/** Every read is `ms` old: each keeps the screen as it is then, and the door is shown the newest one kept at least
+ *  `ms` before (the screen of the call's start until there is one). */
+function readsLate(deps: ComposerSubmitDeps, ms: number): ComposerSubmitDeps {
+  const kept: Array<SeenScreen & { at: number }> = []
+  let shown = seenNow(deps)
+  return {
+    ...deps,
+    // The door reads the title, then the screen.
+    readTitle: () => {
+      kept.push({ ...seenNow(deps), at: Date.now() })
+      while (kept.length > 0 && kept[0].at <= Date.now() - ms) shown = kept.shift()!
+      return shown.title
+    },
+    readScreen: () => shown.lines,
+  }
+}
+/** Nothing new is read for `ms` from the door's first write: the screen stays as it was just before it. */
+function readsHeldBack(deps: ComposerSubmitDeps, ms: number): ComposerSubmitDeps {
+  let until = 0
+  let held: SeenScreen | null = null
+  const shown = (): SeenScreen => (held !== null && Date.now() < until ? held : seenNow(deps))
+  return {
+    ...deps,
+    readTitle: () => shown().title,
+    readScreen: () => shown().lines,
+    write: (d) => {
+      if (held === null) { held = seenNow(deps); until = Date.now() + ms }
+      deps.write(d)
+    },
+  }
+}
+
 describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG}, ${KIND || '?'} ${VERSION || '?'})`, () => {
   const events: F6Event[] = []
   const readings: Array<Record<string, unknown>> = []
@@ -1684,6 +1720,27 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     record({ case: 'door: a text that starts with a path, from a prompt button', result, turn: got })
     expect(result).toEqual({ outcome: 'sent' })
     expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly').toBe(PROVE_RED ? WRONG : text)
+    await clean()
+  }, F6_CASE_MS)
+
+  // SLSH44: a text goes once and whole, or is said not sent, and either way nothing is left at the prompt. The last
+  // case reads nothing new for longer than the wait for the "/", so the take-back of an unseen "/" is what runs.
+  it.each<[string, string, (run: string) => string, (deps: ComposerSubmitDeps) => ComposerSubmitDeps]>([
+    ['a button\'s text read 900 ms late', 'ann-late-text-1', (run) => `p11 probe ${run} carry on please`, (deps) => readsLate(deps, 900)],
+    ['a text that starts with a path read 900 ms late', 'ann-late-path-1', (run) => `/p11/notes p11 probe ${run} a folder, not a command`, (deps) => readsLate(deps, 900)],
+    ['a text that starts with a path, its "/" not seen in time', 'ann-late-slash-1', (run) => `/p11/notes p11 probe ${run} a folder, not a command`, (deps) => readsHeldBack(deps, SUBMIT_EXACT_CONFIRM_MS + 1_000)],
+  ])('%s goes once and whole or is said not sent, and the composer is empty after it', async (name, run, make, late) => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const text = make(run)
+    const result = await watched('a prompt button read late', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, late(deps), o) })
+      .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never))
+    const empty = await readyEmpty(15_000)
+    const got = await turnText(run, result.outcome === 'sent' ? F6_TURN_MS : 5_000)
+    const turns = events.filter((e) => e.ev === 'request' && e.kind === 'turn' && e.run === run).length
+    record({ case: `door: ${name}`, result, turn: got, turns, empty, ...(empty ? {} : { rows: rowsShown() }) })
+    expect(empty, PROVE_RED ? WRONG : 'nothing is left at the prompt').toBe(PROVE_RED ? WRONG : true)
+    expect({ got, turns }).toEqual(result.outcome === 'sent' ? { got: text, turns: 1 } : { got: null, turns: 0 })
     await clean()
   }, F6_CASE_MS)
 
@@ -2179,6 +2236,26 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(carrying(text)).toHaveLength(1)
     expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
     expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
+  // SLSH44: the same in a held turn, every read 900 ms old.
+  it.each([
+    ['a button\'s text', 'late', 'carry on please, said by a button'],
+    ['a text that starts with a path', 'latepath', '/demo/notes is a folder, read late, carry on'],
+  ])('(a) %s read 900 ms late in a held turn goes once or is said not sent, and the composer is empty after it', (name, key, text) => withTui(async (tui) => {
+    const run = `hold-${key}-1`
+    await held(tui, run)
+    const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, readsLate(depsOf(tui), 900), o) })
+    const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    record({ case: `(a) ${name} read late`, result, seen: seen(run, text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
+    stand!.release(run)
+    const reached = await until(() => carrying(text).length > 0, result.outcome === 'sent' ? 30_000 : 5_000)
+    const empty = await tui.ready(30_000)
+    await sleep(2_000)
+    record({ case: `(a) ${name} read late, after its turn`, requests: carrying(text).length, reached, empty, ...(empty ? {} : { rows: lastRows(tui) }) })
+    expect(empty, PROVE_RED ? WRONG : 'nothing is left at the prompt').toBe(PROVE_RED ? WRONG : true)
+    expect(carrying(text)).toHaveLength(result.outcome === 'sent' ? 1 : 0)
     expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
