@@ -845,6 +845,19 @@ describe('a conversation whose words were left out stays so in every file of it'
   }
   const newWords = 'the ibis folds seven maps'
 
+  it('rewritten after its machine was ticked again, a file is numbers to where it then ends, and what is said after is kept', async () => {
+    const { mc, t } = await takenThenLeft()
+    t.machine.more(1, said(`said while left out ${'z'.repeat(800)}`))
+    await tick(mc)
+    await t.turn()
+    t.machine.put(1, said('old history') + said('y'.repeat(200), LATER))
+    await t.turn()
+    expect(holding('old history')).toEqual([])
+    t.machine.more(1, said('said after the rewrite', LATER))
+    await t.turn()
+    expect(copyText()).toContain('said after the rewrite')
+  })
+
   it('left out a second time: what was left out the first time still stays out', async () => {
     const { mc, t } = await takenThenLeft()
     t.machine.more(1, said('said while left out'))
@@ -1046,6 +1059,28 @@ describe('a conversation with no note is as old as its first record', () => {
     await t.turn()
     expect(holding('said first')).toEqual([])
     expect(copyText()).toContain('said since')
+  })
+
+  it('rewritten after its conversation moved to a config that is on, a file keeps no word said while its config was off', async () => {
+    let off = false
+    const mc = createMachineConversations(deps({ configOff: (id) => off && id === 'cfg-tab1' }))
+    await save(mc, {})
+    const one = watch(mc, 'tab1')
+    one.machine.put(1, said('taken before'), 'conversation', 1, sid(1))
+    await one.turn()
+    off = true
+    await save(mc, {})
+    one.machine.more(1, said(offWords))
+    await one.turn()
+    // /resume in a tab of a config that is on: no switch of the machine's was turned on again, so no time says what is old.
+    const two = second(mc)
+    two.machine.put(1, said('taken before') + said(offWords), 'conversation', 1, sid(1))
+    await two.turn()
+    expect(holding(offWords)).toEqual([])
+    // Written afresh there, longer than before: the words now lie beyond where they lay.
+    two.machine.put(1, said('x'.repeat(300)) + said(offWords))
+    await two.turn()
+    expect(holding(offWords)).toEqual([])
   })
 
   it('counts a saved config\'s own switch turned on again as a switch-on', async () => {
