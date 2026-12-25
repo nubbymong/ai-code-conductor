@@ -73,3 +73,9 @@ describe('AI credits: a step is only true when what it says is on the screen', (
     expect(step('credits', 'The figure under the terminal').says).toBe('With room on the status line, it shows GitHub Copilot\'s figure: the credits used this month.')
   })
 })
+
+describe('assistants: the last step says what the line holds', () => {
+  it('names the account, the context, the model and the effort', () => {
+    expect(step('assistants', 'Under a Claude Code session').says).toBe('The same line under a Claude Code session: its own account, context, model and effort.')
+  })
+})

@@ -242,7 +242,7 @@
     },
     {
       "title": "Under a Claude Code session",
-      "says": "The same line under a Claude Code session, with that session and its own account.",
+      "says": "The same line under a Claude Code session: its own account, context, model and effort.",
       "words": "claude code status line account context model effort",
       "view": [
         "claudeStrip"
