@@ -1097,16 +1097,19 @@ export function createTranscriptsWorker(
   function cutDeletedCopies(keys: ReadonlySet<string>): void {
     if (keys.size) cutCopies(copies, (file) => keys.has(codexConversationKey(file)))
   }
-  function forgetMachine(did: string): number {
-    for (const [id, tail] of [...tails]) if (tail.path.startsWith(pathJoin(copies, did) + pathSep)) tails.delete(id)
-    return db!.deleteMachine(did)
+  /** The machines main left a note of are let go of and their rows deleted, each in its own job: it can be long. */
+  function forgetNoted(): number {
+    let deleted = 0
+    takeForgotten(copies, 'transcripts', (did) => {
+      for (const [id, tail] of [...tails]) if (tail.path.startsWith(pathJoin(copies, did) + pathSep)) tails.delete(id)
+      deleted += job('delete', WORKER_JOB_LIMIT_MS, () => db!.deleteMachine(did))
+    })
+    return deleted
   }
 
   function open(path: string): void {
     db = openTranscriptsDb(path)
     copies = copiesRoot(pathDirname(path))
-    // A machine left out while no worker ran is gone before anything is read.
-    takeForgotten(copies, 'transcripts', forgetMachine)
     dbPath = path
     // The start is compared with the last time the index was open here, whatever Keep for says: a choice made later needs it.
     clockNotedAt = 0
@@ -1398,14 +1401,10 @@ export function createTranscriptsWorker(
       }
       case 'delete-machine': {
         // The note main left is taken now, so it is not done again at the next open.
-        const res = job('delete', WORKER_JOB_LIMIT_MS, () => {
-          let deleted = 0
-          takeForgotten(copies, 'transcripts', (did) => { deleted += forgetMachine(did) })
-          db!.checkpoint()
-          return { deleted }
-        })
+        const deleted = forgetNoted()
+        job('checkpoint', WORKER_JOB_LIMIT_MS, () => db!.checkpoint())
         healthOwed = true
-        rows = [res]
+        rows = [{ deleted }]
         break
       }
       case 'clear-all': {
@@ -1484,6 +1483,8 @@ export function createTranscriptsWorker(
       case 'open':
         try {
           job('open', WORKER_OPEN_LIMIT_MS, () => open(msg.dbPath))
+          // A machine left out while no worker ran is gone before the next message is read.
+          forgetNoted()
         } catch (err) {
           post({ type: 'error', message: `failed to open DB: ${err instanceof Error ? err.message : String(err)}` })
         }

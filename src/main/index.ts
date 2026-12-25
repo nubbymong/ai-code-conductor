@@ -1097,10 +1097,10 @@ if (!gotTheLock) {
       // indexing its running session.
       onConfigsSaved: (configs) => {
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
-        void appMachineConversations()?.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
         // 2.1.3-beta.37 (crash recovery, phase 2): a config no longer in the
         // saved list lets its last account go (an empty list removes nothing).
         try { forgetConfigsNotIn(configs) } catch (err) { logError('[main] config accounts record not updated:', err) }
+        void appMachineConversations()?.settingsSaved().catch((err) => logError('[main] machine conversations settings failed:', err))
       },
     })
     // 2.1.3-beta.30 (plan step L10.5): the one Windows installer

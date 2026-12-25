@@ -233,7 +233,7 @@ describe('when a machine is asked', () => {
     one.event('Stop')
     two.event('Stop')
     other.event('Stop')
-    for (let i = 0; i < 200 && !copies(DID_B).length; i++) await new Promise<void>((r) => setImmediate(r))
+    for (let i = 0; i < 2000 && copyText(DID_B) !== said('other'); i++) await new Promise<void>((r) => setImmediate(r))
     expect(copyText(DID_B)).toBe(said('other'))
     expect(copies(DID_A)).toEqual([])
     go()
