@@ -1,14 +1,9 @@
 /**
- * What the app says before macOS asks, and after macOS has refused: one flow,
- * its kind a value. Screen Recording (Snap), a folder macOS guards (Desktop,
- * Documents, Downloads, an external or a network disk) and a machine on the
- * local network. Everything the flow touches is a parameter, so it tests with
- * a stand-in for macOS's answers on any system. On another system nothing here
- * says or does anything.
- *
- * What this does NOT claim: that a missing Screen Recording permission is what
- * made Snap close the app on a Mac. That cause is not known; the guard is a
- * defence that holds whatever the cause turns out to be.
+ * What the app says before macOS asks, and after macOS has refused, for Snap,
+ * a folder macOS guards and a machine on the local network: one flow, its kind
+ * a value, everything it touches a parameter. Off macOS it does nothing.
+ * Not claimed: that a missing Screen Recording permission made Snap close the
+ * app on a Mac; the guard is a defence whatever the cause.
  */
 import { app, dialog, shell, type BrowserWindow } from 'electron'
 import { promises as fs } from 'fs'
@@ -23,8 +18,6 @@ export type MacKind = 'screen' | 'folder' | 'network'
 export const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 /** The Files and Folders pane. */
 export const FILES_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
-/** The Local Network pane. */
-export const NETWORK_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork'
 
 /** What Snap says when the permission is not granted. */
 export const SCREEN_RECORDING_NEEDED_MESSAGE =
@@ -35,30 +28,27 @@ export const SCREEN_RECORDING_RESTRICTED_MESSAGE =
 export const FOLDER_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can open this folder. Choose Allow so that a session can work in it.'
 export const FOLDER_REFUSED_MESSAGE = 'AI Code Conductor cannot open this folder. In System Settings, Privacy and Security, Files and Folders, switch it on for AI Code Conductor.'
 export const NETWORK_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can use your local network. Choose Allow to reach a machine on it.'
-export const NETWORK_REFUSED_MESSAGE = 'AI Code Conductor cannot use your local network. In System Settings, Privacy and Security, Local Network, switch it on for AI Code Conductor.'
 
 interface KindWords {
-  title: string
   /** Said before macOS asks; none where macOS's own question stands alone. */
-  before?: string
-  refused: string
+  before?: { title: string; message: string }
+  /** Said once macOS has refused; none where its answer cannot be read. */
+  refused?: { title: string; message: string; settings: string }
   /** Where a policy blocks it, so there is nothing to switch on. */
   restricted?: string
-  settings: string
 }
 
 const KINDS: Record<MacKind, KindWords> = {
   screen: {
-    title: 'Snap needs Screen Recording permission',
-    refused: SCREEN_RECORDING_NEEDED_MESSAGE,
+    refused: { title: 'Snap needs Screen Recording permission', message: SCREEN_RECORDING_NEEDED_MESSAGE, settings: SCREEN_RECORDING_SETTINGS_URL },
     restricted: SCREEN_RECORDING_RESTRICTED_MESSAGE,
-    settings: SCREEN_RECORDING_SETTINGS_URL,
   },
-  folder: { title: 'Refused', before: FOLDER_BEFORE_MESSAGE, refused: FOLDER_REFUSED_MESSAGE, settings: FILES_SETTINGS_URL },
-  network: { title: 'Refused', before: NETWORK_BEFORE_MESSAGE, refused: NETWORK_REFUSED_MESSAGE, settings: NETWORK_SETTINGS_URL },
+  folder: {
+    before: { title: 'macOS may ask about this folder', message: FOLDER_BEFORE_MESSAGE },
+    refused: { title: 'Refused', message: FOLDER_REFUSED_MESSAGE, settings: FILES_SETTINGS_URL },
+  },
+  network: { before: { title: 'macOS may ask about your network', message: NETWORK_BEFORE_MESSAGE } },
 }
-/** The title of the notice said before macOS asks. */
-const BEFORE_TITLE: Record<Exclude<MacKind, 'screen'>, string> = { folder: 'macOS may ask about this folder', network: 'macOS may ask about your network' }
 
 export interface MacPermissionDeps {
   platform: NodeJS.Platform
@@ -68,9 +58,9 @@ export interface MacPermissionDeps {
   tell?: (message: string, title: string) => Promise<void>
   /** Shows `message` and asks whether to open System Settings; true when the user chose to. When
    *  `canOpen` is false there is nothing to open and the message is shown with an OK only. */
-  ask: (message: string, canOpen: boolean, title: string) => Promise<boolean>
+  ask?: (message: string, canOpen: boolean, title: string) => Promise<boolean>
   /** Opens the pane of System Settings. */
-  open: (url: string) => Promise<void> | void
+  open?: (url: string) => Promise<void> | void
   /** Makes one small request so macOS asks its own question, or lists the app. */
   prompt: () => Promise<void>
   /** Waits `ms` before the permission is read again after the request, so macOS can show its own
@@ -98,7 +88,7 @@ const errorName = (err: unknown): string => (err instanceof Error ? err.name : '
  */
 export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promise<boolean> {
   if (deps.platform !== 'darwin') return true
-  const words = KINDS[kind]
+  const { before, refused, restricted } = KINDS[kind]
   const quietly = async (what: string, run: () => unknown): Promise<void> => {
     try { await run() } catch (err) { logWarn(`[mac-permission] ${kind}: ${what} (${errorName(err)})`) }
   }
@@ -109,11 +99,11 @@ export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promis
     }
   }
   let status = await read()
-  if (status === 'not-determined' && words.before && kind !== 'screen') {
-    await quietly('the notice could not be shown', () => deps.tell?.(words.before!, BEFORE_TITLE[kind]))
+  if (status === 'not-determined' && before) {
+    await quietly('the notice could not be shown', () => deps.tell?.(before.message, before.title))
     await quietly('the request could not be made', () => deps.prompt())
     status = await read()
-  } else if (status === 'denied' && !words.before) {
+  } else if (status === 'denied' && !before) {
     await quietly('the request could not be made', async () => {
       await deps.prompt()
       await (deps.settle ?? defaultSettle)(PROMPT_SETTLE_MS)
@@ -121,10 +111,11 @@ export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promis
     status = await read()
   }
   if (status !== 'denied' && status !== 'restricted') return true
-  const restricted = status === 'restricted'
+  const policy = status === 'restricted'
   await quietly('the message could not be shown', async () => {
-    const openIt = await deps.ask(restricted ? words.restricted ?? words.refused : words.refused, !restricted, words.title)
-    if (openIt && !restricted) await deps.open(words.settings)
+    if (!refused) return
+    const openIt = await deps.ask?.(policy ? restricted ?? refused.message : refused.message, !policy, refused.title)
+    if (openIt && !policy) await deps.open?.(refused.settings)
   })
   return false
 }
@@ -140,7 +131,7 @@ export async function macNotice(win: BrowserWindow | null, title: string, detail
 }
 
 /** The system behind a kind's dialogs: the message, and System Settings. */
-export function macDialogs(win: BrowserWindow | null): Pick<MacPermissionDeps, 'ask' | 'open'> {
+export function macDialogs(win: BrowserWindow | null): Required<Pick<MacPermissionDeps, 'ask' | 'open'>> {
   return {
     ask: async (message, canOpen, title) => (await macNotice(win, title, message, canOpen ? ['Open System Settings', 'Not now'] : ['OK'])) === 0 && canOpen,
     open: (url) => shell.openExternal(url),
@@ -172,8 +163,10 @@ export function localNetworkHost(host: string): boolean {
   return h.endsWith('.local') || !h.includes('.')
 }
 
-/* Which notices have been said, so each is said once: a small file of its own
- * in the app's data folder, and held in memory where the file cannot be written. */
+/* Which notices have been said, so each is said once: a small file of its own,
+ * and memory where it cannot be written. macOS keeps its answers for each Mac
+ * and each user, so the mark belongs beside this installation and not in the
+ * data folder, which can move. */
 const saidNow = new Set<MacKind>()
 let refusedFolderShown = false
 const marksFile = (): string => path.join(app.getPath('userData'), 'mac-notices.json')
@@ -200,38 +193,52 @@ async function noteSaid(kind: MacKind): Promise<void> {
   }
 }
 
-/* One flow of a kind at a time, so tabs that start together share one notice. */
-const turns = new Map<MacKind, Promise<unknown>>()
-function inTurn(kind: MacKind, run: () => Promise<unknown>): Promise<void> {
-  const next = (turns.get(kind) ?? Promise.resolve()).then(run).then(() => undefined, (err) => { logWarn(`[mac-permission] ${kind}: ${errorName(err)}`) })
-  turns.set(kind, next)
-  return next
+/* The notice on the screen, by kind: starts that come together share it, and only it. */
+const showing = new Map<MacKind, Promise<void>>()
+
+/** Whether a kind's notice is still to be seen through: not said yet, or on the screen. */
+async function noticeDue(kind: MacKind): Promise<boolean> {
+  const said = await wasSaid(kind)
+  return showing.has(kind) || !said
+}
+
+/** Shows a kind's notice once; noteSaid marks it at once, so another call joins it. */
+function sayOnce(kind: MacKind, win: BrowserWindow | null, title: string, message: string): Promise<void> {
+  if (!saidNow.has(kind)) {
+    showing.set(kind, noteSaid(kind).then(async () => { await macNotice(win, title, message, ['Continue']) }).finally(() => showing.delete(kind)))
+  }
+  return showing.get(kind) ?? Promise.resolve()
+}
+
+/** How long a start waits for its folder to open before it goes ahead. */
+const FOLDER_OPEN_BOUND_MS = 5_000
+
+/** Opens `full`, which is when macOS asks, and answers as macOS did. */
+function opensFolder(full: string): Promise<string> {
+  return new Promise((resolve) => {
+    const bound = setTimeout(() => {
+      logWarn('[mac-permission] folder: no answer in time, so the start goes ahead')
+      resolve('unknown')
+    }, FOLDER_OPEN_BOUND_MS)
+    void fs.opendir(full)
+      .then(async (dir) => { await dir.close(); return 'granted' })
+      // macOS's refusal is EPERM; a folder's own rights are EACCES, which this says nothing about.
+      .catch((err: NodeJS.ErrnoException) => (err.code === 'EPERM' ? 'denied' : 'unknown'))
+      .then((answer) => { clearTimeout(bound); resolve(answer) })
+  })
 }
 
 /** Before the app works in `dir` on this computer. On a Mac, and for a folder
- *  macOS guards: says so the first time, then opens the folder, which is when
- *  macOS asks; a refusal says Refused, once a run. Null where there is
- *  nothing to wait for. */
+ *  macOS guards: says so the first time, then opens the folder; a refusal says
+ *  Refused, once a run. Null where there is nothing to wait for. */
 export function beforeFolder(dir: string | undefined, win: BrowserWindow | null): Promise<void> | null {
   if (process.platform !== 'darwin' || typeof dir !== 'string' || !guardedFolder(dir, os.homedir())) return null
   const full = dir === '~' || dir.startsWith('~/') ? os.homedir() + dir.slice(1) : dir
-  const opens = async (): Promise<string> => {
-    try {
-      await (await fs.opendir(full)).close()
-      return 'granted'
-    } catch (err) {
-      // macOS's refusal is EPERM; a folder's own rights are EACCES, which this says nothing about.
-      return (err as NodeJS.ErrnoException).code === 'EPERM' ? 'denied' : 'unknown'
-    }
-  }
   const dialogs = macDialogs(win)
-  return inTurn('folder', () => macAllowed('folder', {
+  return macAllowed('folder', {
     platform: 'darwin',
-    status: async () => (await wasSaid('folder')) ? opens() : 'not-determined',
-    tell: async (message, title) => {
-      await noteSaid('folder')
-      await macNotice(win, title, message, ['Continue'])
-    },
+    status: async () => (await noticeDue('folder')) ? 'not-determined' : opensFolder(full),
+    tell: (message, title) => sayOnce('folder', win, title, message),
     prompt: async () => {},
     ask: async (message, canOpen, title) => {
       if (refusedFolderShown) return false
@@ -239,7 +246,7 @@ export function beforeFolder(dir: string | undefined, win: BrowserWindow | null)
       return dialogs.ask(message, canOpen, title)
     },
     open: dialogs.open,
-  }))
+  }).then(() => {})
 }
 
 /** Before the app reaches `host` at the user's own press. On a Mac, and for a
@@ -248,21 +255,17 @@ export function beforeFolder(dir: string | undefined, win: BrowserWindow | null)
  *  there is nothing to wait for. */
 export function beforeLocalNetwork(host: unknown, win: BrowserWindow | null): Promise<void> | null {
   if (process.platform !== 'darwin' || typeof host !== 'string' || !localNetworkHost(host)) return null
-  return inTurn('network', () => macAllowed('network', {
+  return macAllowed('network', {
     platform: 'darwin',
-    status: async () => (await wasSaid('network')) ? 'unknown' : 'not-determined',
-    tell: async (message, title) => {
-      await noteSaid('network')
-      await macNotice(win, title, message, ['Continue'])
-    },
+    status: async () => (await noticeDue('network')) ? 'not-determined' : 'unknown',
+    tell: (message, title) => sayOnce('network', win, title, message),
     prompt: async () => {},
-    ...macDialogs(win),
-  }))
+  }).then(() => {})
 }
 
 /** For tests: forget what was said in this run (the file stays). */
 export function forgetMacNoticesForTest(): void {
   saidNow.clear()
   refusedFolderShown = false
-  turns.clear()
+  showing.clear()
 }
