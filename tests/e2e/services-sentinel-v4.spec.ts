@@ -564,8 +564,11 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     expect(await panel().evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     await away()
     await panel().screenshot({ path: path.join(OUT, 'services-short.png') })
-    await sc.evaluate((el) => { el.scrollTop = el.scrollHeight })
-    await expect.poll(async () => (await measure()).more, { timeout: 5_000 }).toBe(false)
+    // Scrolled to the end at each look: cards that are still growing leave the list off the end one scroll found.
+    await expect.poll(async () => {
+      await sc.evaluate((el) => { el.scrollTop = el.scrollHeight })
+      return (await measure()).more
+    }, { timeout: 5_000 }).toBe(false)
     await away()
     await page().waitForTimeout(300)
     await panel().screenshot({ path: path.join(OUT, 'services-short-end.png') })
