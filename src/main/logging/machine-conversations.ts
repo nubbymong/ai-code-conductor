@@ -42,6 +42,8 @@ const ASK_AT: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'SubagentSto
 /** The most of a file read to tell which file it is: its first line, or this much of it. */
 const HEAD_BYTES = 4096
 const NOTHING = Buffer.alloc(0)
+/** Whether the copy at `path` is noted as still to be cut: nothing is appended beside one. */
+const toCut = (path: string): Promise<boolean> => stat(`${path}${CUT_END}`).then(() => true, () => false)
 
 /** What this computer knows of a tab on another machine: nothing here comes from the machine. */
 export interface MachineTab {
@@ -224,9 +226,9 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
   }
 
   /** Append the whole lines a machine gave to the copy, as words or as numbers, and tell Transcripts of words. A line that
-   *  begins in the machine's file before `wordsFrom` is numbers only. Says how many bytes the copy grew by; null when that is
-   *  more than `room`, and nothing was appended. */
-  async function keep(t: Tab, entry: ConversationEntry, path: string, lines: Buffer, meta: CopyMeta, room: number): Promise<number | null> {
+   *  begins in the machine's file before `wordsFrom` is numbers only. Says how many bytes the copy grew by; nothing was appended
+   *  when that is more than `room` (null) or the copy was noted to be cut meanwhile (undefined). */
+  async function keep(t: Tab, entry: ConversationEntry, path: string, lines: Buffer, meta: CopyMeta, room: number): Promise<number | null | undefined> {
     const at = meta.taken
     const { wordsFrom } = meta
     await mkdir(dirname(path), { recursive: true, mode: 0o700 })
@@ -253,6 +255,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     if (!out.length) return 0
     const size = Buffer.byteLength(out)
     if (size > room) return null
+    if (await toCut(path)) return undefined
     await appendFile(path, out, { mode: 0o600 })
     if (said) await tell(t, path)
     return size
@@ -347,7 +350,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
     // out, the tab turned to it from one that has, or its machine was left out and this start has not looked before.
     if (conversation && !made && (t.short || (!t.looked && await wasLeftOut(base, t.did)) || await partial(t, conversation))) meta.seenOff = true
     // A copy still to be cut waits: what is appended beside it would be cut with it.
-    if (await stat(`${copyPath(base, t.did, meta.file)}${CUT_END}`).then(() => true, () => false)) return
+    if (await toCut(copyPath(base, t.did, meta.file))) return
     // The first look with words on after they were left out: what the file holds so far is only ever numbers.
     const fromHere = async (): Promise<void> => {
       if (!conversation || !meta.seenOff || !follow(t)) return
@@ -401,6 +404,8 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
         if (from && await partial(t, from)) { meta.wordsFrom = entry.size; t.short = true }
       }
       const added = whole ? await keep(t, entry, copyPath(base, t.did, meta.file), chunk.subarray(0, whole), meta, held.max - held.bytes) : 0
+      // Taken at the next look, after the cut.
+      if (added === undefined) return
       if (added === null) {
         t.capped = held.max = held.bytes
         return full(t)

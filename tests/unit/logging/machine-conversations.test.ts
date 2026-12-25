@@ -1012,6 +1012,43 @@ describe('Delete all with no log service', () => {
   })
 })
 
+describe('a cut noted while a read is out', () => {
+  /** A tab whose next read is held back until `release`. */
+  async function reading() {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said('the heron before'))
+    await t.turn()
+    t.machine.more(1, said('said after it'))
+    const release = t.machine.holdReads()
+    t.machine.asked.length = 0
+    t.event('Stop')
+    for (let i = 0; i < 2000 && !t.machine.asked.some((a) => a.startsWith('read')); i++) await new Promise<void>((r) => setImmediate(r))
+    expect(t.machine.asked.some((a) => a.startsWith('read'))).toBe(true)
+    return { mc, t, release }
+  }
+
+  it('stops what is being taken before its next append, and takes those lines after the cut', async () => {
+    const { mc, t, release } = await reading()
+    expect(noteCuts(path.join(dir, 'machine-conversations'), () => true)).toEqual([DID_A])
+    release()
+    await mc.settle()
+    expect(copyText()).toBe(said('the heron before'))
+    await t.turn()
+    expect(holding('the heron before')).toEqual([])
+    expect(copyText()).toContain('said after it')
+  })
+
+  it('so a copy being written while Delete all is pressed does not come out whole', async () => {
+    const { mc, release } = await reading()
+    await mc.deleteAll(async () => {})
+    release()
+    await mc.settle()
+    expect(holding('the heron before')).toEqual([])
+    expect(holding('said after it')).toEqual([])
+  })
+})
+
 describe('the bound of one machine, with more than one file', () => {
   it('counts what a machine holds afresh once a file is taken again from its start', async () => {
     const mc = createMachineConversations(deps({ machineMax: 4000 }))
