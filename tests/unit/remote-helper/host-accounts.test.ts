@@ -181,6 +181,17 @@ describe('each account\'s state from one read of the machine (3.1.5, 3.1.6)', ()
     expect(ssh.calls[0].values.slice(5)).toEqual(['.claude.json', '.claude/.credentials.json', '.claude.json', '.credentials.json', 'oauthAccount.emailAddress', 'claudeAiOauth.subscriptionType,claudeAiOauth.rateLimitTier,claudeAiOauth.expiresAt'])
   })
 
+  it('on a Mac, a folder or own sign-in that names the account and holds no credential file is in its keychain (2.1.3-beta.44)', async () => {
+    tree.own = { id: { [K.identity]: 'side@example.com' }, cr: null }
+    tree.folders.set('profile-fresh', { id: { [K.identity]: 'fresh@example.com' }, cr: null })
+    tree.folders.set('profile-work', { id: { [K.identity]: 'someone@example.org' }, cr: null })
+    const on = async (os: string) => Object.fromEntries((await readMachineAccounts(ctx(), { ...MACHINE, os }, VIA)).accounts.map((x) => [x.profileId, x]))
+    const mac = await on('Darwin')
+    expect([mac['profile-fresh'], mac['profile-side']].map((x) => [x.state, x.keychain])).toEqual([['not-signed-in', true], ['not-signed-in', true]])
+    expect([mac['profile-work'].keychain, mac['profile-personal'].keychain]).toEqual([undefined, undefined])
+    expect((await on('Linux'))['profile-fresh']).not.toHaveProperty('keychain')
+  })
+
   it('a folder signed in as one it does not name, and an account this computer knows no email for, are never matched', () => {
     const facts = (identity: string | null): HostSignInFacts => ({ identity, plan: 'max', tier: null, expiresAt: 5, credentials: true })
     expect(signInStateOf('a@example.com', facts(null), null).state).toBe('someone-else')
@@ -835,7 +846,8 @@ describe('a Mac machine\'s sign-ins read as a Linux machine\'s do (D12)', () => 
     expect(ssh.calls[1].values.slice(1)).toEqual([MAC.did, INSTALL, ...accountsValues(MAC, VIA)])
     expect(ssh.calls[1].values.slice(3)).toEqual(ssh.calls[0].values.slice(3))
     expect(mac.ok).toBe(true)
-    expect({ ...mac, did: MACHINE.did }).toEqual(linux)
+    // (2.1.3-beta.44: a sign-in a Mac's folder names with no credential file is said to be in its keychain.)
+    expect({ ...mac, did: MACHINE.did }).toEqual({ ...linux, accounts: linux.accounts.map((x) => (x.profileId === 'profile-fresh' ? { ...x, keychain: true } : x)) })
     expect(mac.accounts.map((a) => a.state)).toEqual(['machine-own', 'signed-in-here', 'someone-else', 'not-signed-in'])
     for (const p of PROFILES) {
       const onLinux = accountBinding(linux, p.id, MACHINE, 'Box', PROFILES)

@@ -381,6 +381,7 @@ export const SETUP_TOKEN_REFUSALS: Readonly<Record<string, string>> = {
 export const TICK_HINT = 'Tick the machines the token signs in'
 export const TICK_HOVER = 'Remote Control and the claude.ai connectors do not work in a session that uses the token.'
 export const USES_THE_TOKEN = 'Uses the token'
+export const IN_THE_MACS_KEYCHAIN = 'In the Mac\'s keychain'
 export const useTheTokenOn = (machine: string): string => `Use the setup token on ${machine}`
 export const setupTokenFor = (name: string): string => `Setup token for ${name}`
 export const SHOWN_ONLY_NOW = 'Shown only now. Machines you tick get it, so copy it for elsewhere.'

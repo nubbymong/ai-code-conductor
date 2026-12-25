@@ -21,7 +21,7 @@ import type { HostMachineAccounts } from '../../../shared/host-accounts'
 import type { ProviderId } from '../../../shared/providers'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { hostEarlierInstall, hostElsewhere, machineLabel } from '../../utils/hostAccounts'
-import { adoptOn, sessionsWord, signInOn, SIGNING_IN, THIS_COMPUTER, USES_THE_TOKEN } from './words'
+import { adoptOn, IN_THE_MACS_KEYCHAIN, sessionsWord, signInOn, SIGNING_IN, THIS_COMPUTER, USES_THE_TOKEN } from './words'
 
 /** What the page knows of the machines it has added (hostAccountsStore). */
 export interface AccountMachinesData {
@@ -97,6 +97,8 @@ export function accountMachines(input: {
     rows.push({ did: null, name: THIS_COMPUTER, end: hereSessions > 0 ? sessionsWord(hereSessions) : here.words, signedIn: here.signedIn, kind: 'here' })
   }
   const later: MachineRow[] = []
+  // 2.1.3-beta.44: a Mac whose sign-in is in its keychain: said as it is, never counted.
+  const inKeychain = (did: string): boolean => data?.reads[providerId]?.[did]?.accounts.find((a) => a.profileId === accountId)?.keychain === true
   for (const m of data?.machines ?? []) {
     const name = machineLabel(m)
     const state = stateOn(data?.reads[providerId]?.[m.did], accountId)
@@ -115,6 +117,7 @@ export function accountMachines(input: {
       later.push({ did: m.did, name, end: w.word ?? w.label, signedIn: false, kind: 'elsewhere', ...(w.reason ? { reason: w.reason } : {}) })
       continue
     }
+    if (inKeychain(m.did)) later.push({ did: m.did, name, end: IN_THE_MACS_KEYCHAIN, signedIn: false, kind: 'other' })
     const { word, action } = accountStateIn(state, 'accounts')
     if (action === 'sign-in' || action === 'adopt') {
       offers.push({ did: m.did, name, state, action, label: action === 'adopt' ? adoptOn(name) : signInOn(name), word })
@@ -124,7 +127,7 @@ export function accountMachines(input: {
   if (ticked) {
     const found = new Map(all.map((r) => [r.did, r]))
     all = [...all.filter((r) => r.did === null), ...(data?.machines ?? []).map((m): MachineRow => {
-      const row = found.get(m.did) ?? { did: m.did, name: machineLabel(m), end: ACCOUNT_STATE_WORDS[stateOn(data?.reads[providerId]?.[m.did], accountId)].label, signedIn: false, kind: 'other' }
+      const row = found.get(m.did) ?? { did: m.did, name: machineLabel(m), end: inKeychain(m.did) ? IN_THE_MACS_KEYCHAIN : ACCOUNT_STATE_WORDS[stateOn(data?.reads[providerId]?.[m.did], accountId)].label, signedIn: false, kind: 'other' }
       return ticked.has(m.did) ? { ...row, end: USES_THE_TOKEN, signedIn: true } : row
     })]
   }

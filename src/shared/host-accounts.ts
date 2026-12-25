@@ -183,6 +183,9 @@ export interface HostAccountSignIn {
    *  and `someone-else` (who it is signed in as), the machine's own for
    *  `machine-own`; null for `not-signed-in` and `not-read`. */
   facts: HostSignInFacts | null
+  /** 2.1.3-beta.44: a Mac, where its folder or its own sign-in names this account and holds no credential file: the sign-in is in
+   *  its keychain. Only beside `not-signed-in`. */
+  keychain?: true
   /** Its own folder is there on the machine (Sign out removes it). True for
    *  `signed-in-here` and `someone-else`, and for a folder whose sign-in ended
    *  (read `not-signed-in`, or `machine-own` when the machine's own sign-in is
