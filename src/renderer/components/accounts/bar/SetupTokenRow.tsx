@@ -7,6 +7,7 @@ import { useFocusTrap } from '../../../hooks/useFocusTrap'
 import { useOnChange } from '../../../stores/paneOcclusionStore'
 import { LineButton } from '../../rows/RowParts'
 import { DialogBody, DialogButton, DialogFooter, DialogHeader, DialogOverlay, DialogPanel } from '../../ui/Dialog'
+import { WaitEdge, WAIT_LATE_USER_MS } from '../../ui/Waiting'
 import { setupTokenBridge } from '../accountsApi'
 import { FormRow, MUTED } from '../usage-parts'
 import {
@@ -105,7 +106,10 @@ export function SetupTokenRow({ token, name, email, machines }: { token: SetupTo
           {waiting && (
             <>
               {/* Whole: it is where the account to approve as is read. */}
-              <span role="status" className={`${LINE} min-w-0 flex-1 [overflow-wrap:anywhere]`} style={{ color: MUTED }} title={approveInBrowser(email)} data-testid="setup-token-waiting">{approveInBrowser(email)}</span>
+              <span className="relative min-w-0 flex-1 pb-1">
+                <span role="status" className={`${LINE} block [overflow-wrap:anywhere]`} style={{ color: MUTED }} title={approveInBrowser(email)} data-testid="setup-token-waiting">{approveInBrowser(email)}</span>
+                <WaitEdge word="Approve in your browser" lineOnly appearAfterMs={0} lateAfterMs={WAIT_LATE_USER_MS} testId="setup-token-wait" />
+              </span>
               <span className="ml-auto shrink-0"><LineButton onClick={token.cancel} testId="setup-token-cancel">Cancel</LineButton></span>
             </>
           )}
