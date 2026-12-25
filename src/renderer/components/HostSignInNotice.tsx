@@ -75,7 +75,7 @@ function HostRunner({ run }: { run: HostRun }) {
       // 2.1.3-beta.44: a sign-in the list started ended signed in. The tab goes
       // on to that account as a pick of it would (a newer pick took the wait).
       if (run.back) goToSession(session.id)
-      switchAccount(session.id, run.profileId)
+      switchAccount(session.id, run.profileId, true)
     } else if (run.mode === 'restart') {
       // 2.1.3-beta.25 phase 4: the account as the tab's kind names it (a Codex session's providerAccountId).
       if (sessionHostAccountId(session) !== run.profileId) return

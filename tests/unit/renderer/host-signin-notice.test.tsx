@@ -1084,3 +1084,18 @@ describe('a Sign in the list started on a machine, for a tab of its own', () => 
     expect(restartSpy).toHaveBeenCalledWith({ profileId: 'p2', carryConversation: true })
   })
 })
+
+describe('a sign-in tab on a machine for one of two accounts of one name', () => {
+  it('is named by the account\'s address', async () => {
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true } as never,
+      { id: 'p2', name: 'Work', accountEmail: 'p@x.io', active: true } as never,
+    ] })
+    useSessionStore.setState({ sessions: [tab({ id: 'tab-2', profileId: 'p1', remoteVia: 'helper', remoteDid: DID })], activeSessionId: 'tab-2' })
+    await mount(<HostSignInNotice />)
+    await act(async () => { openSwitchMenu('tab-2', 'strip', null, false) })
+    await settle()
+    await click(byTest('switch-row-p2-action'))
+    expect(useSessionStore.getState().sessions.find((s) => s.remoteAccountSignIn)!.label).toBe('Sign in on Rocky: p@x.io')
+  })
+})

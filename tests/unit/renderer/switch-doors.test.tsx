@@ -87,6 +87,27 @@ describe('what the account of the status line says of a switch', () => {
     expect(seen!.signingIn).toBe(false)
   })
 
+  it('a sign-in the list started, and the question after it: the arrow and the account it goes to', async () => {
+    await show(tab())
+    const signingInTo = async (profileId: string) => {
+      await act(async () => { useHostAccountsStore.getState().waitForSignIn({ sessionId: 'sess-1', createdAt: tab().createdAt, signInTabId: 'sign-1', did: '', profileId, mode: 'pick', carry: false }) })
+    }
+    await signingInTo('p3')
+    expect(seen!.to).toMatchObject({ name: 'Home', address: 'three@example.com' })
+    // The tab's own account signed in again is nowhere else to go.
+    await signingInTo('p1')
+    expect(seen!.to).toBeNull()
+    await act(async () => { resetHostAccountsStore() })
+    const ask = async (more: { afterSignIn?: true }) => {
+      await act(async () => { useSwitchChoiceStore.getState().ask({ sessionId: 'sess-1', fromName: 'Work', toName: 'Home', toId: 'p2', proceed: () => {}, ...more }) })
+    }
+    await ask({ afterSignIn: true })
+    expect(seen!.to).toMatchObject({ name: 'Home', address: 'two@example.com' })
+    // A question a pick asks is the list's own: no arrow behind it.
+    await ask({})
+    expect(seen!.to).toBeNull()
+  })
+
   it('open only while the list stands at the status line of this session', async () => {
     await show(tab())
     await act(async () => { useSwitchMenuStore.setState({ open: { sessionId: 'sess-1', from: 'head', anchor: null, keys: false, seq: 1 } }) })

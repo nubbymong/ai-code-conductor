@@ -90,6 +90,8 @@ export interface SwitchChoiceRequest {
    *  default account): the question's dot is looked up by it, since two
    *  accounts can share a name. */
   toId?: string
+  /** Asked once a sign-in the list started ended: the status line says where it goes. */
+  afterSignIn?: true
   proceed: (carry: boolean) => void
 }
 
@@ -106,6 +108,8 @@ export interface SwitchWorkQuestion {
   background?: number
   /** The account it would switch to. */
   toId?: string
+  /** As SwitchChoiceRequest's. */
+  afterSignIn?: true
   /** Whether the switch also asks what happens to the conversation (absent:
    *  still being read). */
   talk?: boolean
@@ -234,7 +238,7 @@ export function endSwitchWork(sessionId: string): void {
 /** Runs the switch `go` at once where nothing is at work in the tab and its
  *  assistant has no question open, else asks first. `talk`: whether the switch
  *  also asks about the conversation, so that one panel asks both. */
-function afterRunningWork(sessionId: string, go: (carry?: boolean) => void, about: { toId?: string; talk?: () => boolean | Promise<boolean> } = {}): void {
+function afterRunningWork(sessionId: string, go: (carry?: boolean) => void, about: { toId?: string; talk?: () => boolean | Promise<boolean>; afterSignIn?: true } = {}): void {
   const tab = useSessionStore.getState().getSession(sessionId)
   const sign = tab ? readSign(tab) : undefined
   const work = atWork(sign) ? sign : null
@@ -249,7 +253,7 @@ function afterRunningWork(sessionId: string, go: (carry?: boolean) => void, abou
     ? warningChips(work.working, work.background, null, machine)
     : warningChips(false, 0, null, machine).map((c) => (c.kind === 'state' ? { ...c, text: QUESTION_OPEN_CHIP } : c))
   const talk = about.talk ? about.talk() : false
-  useSwitchChoiceStore.setState({ work: { sessionId, chips, ...(work ? {} : { questionOnly: true as const }), background: work?.background ?? 0, toId: about.toId, ...(typeof talk === 'boolean' ? { talk } : {}), go } })
+  useSwitchChoiceStore.setState({ work: { sessionId, chips, ...(work ? {} : { questionOnly: true as const }), background: work?.background ?? 0, toId: about.toId, ...(about.afterSignIn ? { afterSignIn: true as const } : {}), ...(typeof talk === 'boolean' ? { talk } : {}), go } })
   if (typeof talk === 'boolean') return
   void talk.then((on) => {
     const q = useSwitchChoiceStore.getState().work
@@ -440,14 +444,14 @@ function conversationQuestion(session: Session, next: string | undefined): boole
  */
 export function useSwitchAccount(
   session: Session | null | undefined,
-): (sessionId: string, newProfileId: string | undefined) => void {
+): (sessionId: string, newProfileId: string | undefined, afterSignIn?: boolean) => void {
   const { restart } = useRestartSession(session, false)
   // 2.1.3-beta.20 section 5: whether main says this SSH tab runs through the
   // session helper now (a tab the helper keeps says so by its saved mark too).
   const throughHelper = useThroughHelper(session?.id ?? '', session?.sessionType === 'ssh' && !!session?.sshConfig)
 
   const switchNow = useCallback(
-    (sessionId: string, newProfileId: string | undefined, answered?: boolean) => {
+    (sessionId: string, newProfileId: string | undefined, answered?: boolean, afterSignIn?: true) => {
       if (!session || session.id !== sessionId) return
       // Shell-only panes are refused: the add-account /login shell is pinned
       // to its new profile, and a switch would redirect the /login elsewhere.
@@ -475,7 +479,7 @@ export function useSwitchAccount(
       // Code's prompt.
       const from = session.profileId
       const ask = (proceed: (carry: boolean) => void): void => {
-        useSwitchChoiceStore.getState().ask({ sessionId, fromName: claudeAccountName(from), toName: claudeAccountName(newProfileId), toId: newProfileId, proceed })
+        useSwitchChoiceStore.getState().ask({ sessionId, fromName: claudeAccountName(from), toName: claudeAccountName(newProfileId), toId: newProfileId, ...(afterSignIn ? { afterSignIn } : {}), proceed })
       }
       if (session.sshConfig) {
         const run = (carry: boolean): void => {
@@ -543,11 +547,12 @@ export function useSwitchAccount(
 
   // A switch that would end running work, or an open question, asks first.
   return useCallback(
-    (sessionId, newProfileId) => {
+    (sessionId, newProfileId, afterSignIn) => {
       if (session?.id !== sessionId) return
       endTabSwitch(sessionId)
-      const go = (carry?: boolean): void => switchNow(sessionId, newProfileId, carry)
-      if (switchWouldGo(session, newProfileId, throughHelper)) afterRunningWork(sessionId, go, { toId: newProfileId, talk: () => conversationQuestion(session, newProfileId) })
+      const after = afterSignIn ? true as const : undefined
+      const go = (carry?: boolean): void => switchNow(sessionId, newProfileId, carry, after)
+      if (switchWouldGo(session, newProfileId, throughHelper)) afterRunningWork(sessionId, go, { toId: newProfileId, talk: () => conversationQuestion(session, newProfileId), ...(after ? { afterSignIn: after } : {}) })
       else go()
     },
     [session, switchNow, throughHelper],

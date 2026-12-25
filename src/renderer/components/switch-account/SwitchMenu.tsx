@@ -48,6 +48,7 @@ import { switchGroups, type SwitchGroup, type SwitchRow } from './model'
 import { useSwitchList, type SwitchList } from './useSwitchList'
 import { GROUP_WORDS, ResetHours, RowDot, RowTick, SharePill, useRowColour } from './SwitchRows'
 import { openSwitchMenu, shownList, useSwitchMenuStore, type SwitchOpening } from './switchMenuStore'
+import { useNextAccountId } from './useSwitchNext'
 
 /** A press is ignored this long after what is under the pointer changed, so
  *  the second half of a double press takes nothing. */
@@ -187,9 +188,11 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   const colourOf = useRowColour()
   const work = useSwitchChoiceStore((s) => (s.work?.sessionId === sessionId ? s.work : null))
   const request = useSwitchChoiceStore((s) => (s.request?.sessionId === sessionId ? s.request : null))
-  // The account a switch that waits goes to.
+  // The account a switch that waits goes to, and the one the session goes to
+  // next (that one, or a sign-in's: its row has the arrow).
   const waitingTo = useSwitchChoiceStore((s) => s.waiting[sessionId])
   const waits = waitingTo !== undefined
+  const next = useNextAccountId(sessionId)
   const onScreen = useSurfaceOnScreen()
   useMenuOccludesNativePanes(true)
 
@@ -223,6 +226,8 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   // and parts.
   const quiet = useRef(0)
   const groups = switchGroups(rows, false)
+  // Two accounts of one name are told apart by their address (the sign-in tab's name too).
+  const addressOf = (r: SwitchRow): string => (rows.filter((x) => x.name === r.name).length > 1 ? r.address : '')
   const shape = asking
     ? `ask|${work ? work.toId : request!.toId}|${busy}|${talk}|${work?.questionOnly === true}|${(work?.background ?? 0) > 0}`
     : `list|${problem?.text ?? ''}|${groups.map((g) => `${g.id}=${g.rows.map((r) => `${r.id}:${stateOf(r)}`)}`)}`
@@ -359,7 +364,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
       // sign-in tab, so its banner names the account to choose (#444); once
       // it lands, the list reads the account again and the tab goes on. A
       // sign-in as another account leaves the tab open for the right one.
-      const tabId: string = reauth({ id: row.id, name: row.name }, (other) => {
+      const tabId: string = reauth({ id: row.id, name: addressOf(row) || row.name }, (other) => {
         list.signedIn(row.id)
         if (other !== true) useHostAccountsStore.getState().signInEnded(tabId, '', row.id, true)
       }, row.signInProblem ?? undefined)
@@ -371,7 +376,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     // The machine has gone from the Machines list since this opened: its own
     // short line (D57's code), not a missing SSH config.
     if (!machine) { const gone = machineReasonText('machine-not-listed'); setProblem({ text: gone, title: gone }); return }
-    const r = openHostSignInTab(machine, row.id, list.providerId)
+    const r = openHostSignInTab(machine, row.id, list.providerId, addressOf(row) || undefined)
     // Its one refusal: no saved SSH config reaches the machine (the code's
     // short line; the whole reason is its hover).
     if (!r.ok) { setProblem({ text: noSshConfigFor(list.machineName), title: r.why }); return }
@@ -521,6 +526,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
             rows={rows}
             toId={work ? work.toId : request!.toId}
             toName={request?.toName}
+            addressOf={addressOf}
             colourOf={colourOf}
             busy={busy}
             talk={talk}
@@ -533,7 +539,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
         ) : (
           <div className="sw-body ledges">
             <div ref={box} className="sw-scroll" role="group" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={() => setTip(null)}>
-              <Rows groups={groups} stateOf={stateOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
+              <Rows groups={groups} next={next} stateOf={stateOf} addressOf={addressOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
             </div>
             <ListEdges listRef={box} card=".sw-row" names={{ above: SHOW_ACCOUNTS_ABOVE, below: SHOW_ACCOUNTS_BELOW }} />
           </div>
@@ -546,16 +552,15 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
 }
 
 /** The two groups and their rows, the column heads over the first. */
-function Rows({ groups, stateOf, colourOf, onPick, onTip }: {
+function Rows({ groups, next, stateOf, addressOf, colourOf, onPick, onTip }: {
   groups: SwitchGroup[]
+  next: string | undefined
   stateOf: (row: SwitchRow) => Shown
+  addressOf: (row: SwitchRow) => string
   colourOf: (row: SwitchRow) => string
   onPick: (row: SwitchRow) => void
   onTip: (row: SwitchRow, el: HTMLElement) => void
 }) {
-  // Two accounts of one name are told apart by their address.
-  const seen = new Map<string, number>()
-  for (const g of groups) for (const r of g.rows) seen.set(r.name, (seen.get(r.name) ?? 0) + 1)
   return (
     <>
       {groups.map((g, gi) => (
@@ -567,7 +572,7 @@ function Rows({ groups, stateOf, colourOf, onPick, onTip }: {
               {gi === 0 && <><span className="sw-col" aria-hidden="true">{COL_USED_WEEK}</span><span className="sw-col" aria-hidden="true">{COL_RESETS_IN}</span></>}
             </div>
             {g.rows.map((row) => (
-              <Row key={row.key} row={row} state={stateOf(row)} address={(seen.get(row.name) ?? 0) > 1 ? row.address : ''} colour={colourOf(row)} onPick={onPick} onTip={onTip} />
+              <Row key={row.key} row={row} state={stateOf(row)} next={!row.current && row.id === next} address={addressOf(row)} colour={colourOf(row)} onPick={onPick} onTip={onTip} />
             ))}
           </div>
         </React.Fragment>
@@ -576,9 +581,10 @@ function Rows({ groups, stateOf, colourOf, onPick, onTip }: {
   )
 }
 
-function Row({ row, state, address, colour, onPick, onTip }: {
+function Row({ row, state, next, address, colour, onPick, onTip }: {
   row: SwitchRow
   state: Shown
+  next: boolean
   address: string
   colour: string
   onPick: (row: SwitchRow) => void
@@ -613,7 +619,7 @@ function Row({ row, state, address, colour, onPick, onTip }: {
       onMouseOver={(e) => onTip(row, e.currentTarget)}
       onFocus={(e) => onTip(row, e.currentTarget)}
     >
-      <span className="sw-mark"><RowTick on={own} to={state === 'waiting'} colour={colour} big /></span>
+      <span className="sw-mark"><RowTick on={own} to={next} colour={colour} big /></span>
       <RowDot colour={colour} big />
       <span className="sw-name">
         <span className="sw-n" data-testid="switch-row-name">{row.name}</span>
@@ -632,9 +638,10 @@ function Row({ row, state, address, colour, onPick, onTip }: {
 /** The one question, in the list's own frame: which account, what is still
  *  running, when, and the conversation. Only the parts with something to ask
  *  are drawn. */
-function AskPanel({ list, rows, toId, toName, colourOf, busy, talk, questionOnly, background, when, onWhen, onAnswer }: {
+function AskPanel({ list, rows, toId, toName, addressOf, colourOf, busy, talk, questionOnly, background, when, onWhen, onAnswer }: {
   list: SwitchList
   rows: SwitchRow[]
+  addressOf: (row: SwitchRow) => string
   toId: string | undefined
   toName: string | undefined
   colourOf: (row: SwitchRow) => string
@@ -650,7 +657,7 @@ function AskPanel({ list, rows, toId, toName, colourOf, busy, talk, questionOnly
   const whyId = useId()
   const to = rows.find((r) => r.id === toId)
   const name = to?.name ?? toName ?? claudeAccountName(toId)
-  const address = to && rows.filter((r) => r.name === to.name).length > 1 ? to.address : ''
+  const address = to ? addressOf(to) : ''
   const button = (a: Answer, word: string, look = '') => (
     <button type="button" className={`sw-btn${look}`} data-answer={a} data-testid={`switch-ask-${a}`} onClick={() => onAnswer(a)}>{word}</button>
   )

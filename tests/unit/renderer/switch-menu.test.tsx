@@ -438,9 +438,28 @@ describe('Sign in from the list, on this computer', () => {
     expect(list()).toBeNull()
     expect(waiting()).toMatchObject([{ sessionId: 'sess-1', signInTabId: signInTab().id, did: '', profileId: C, mode: 'pick' }])
     expect(account()).toBe(W)
+    // Opened again while it signs in: its row has the arrow, as where the tab goes next.
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    expect(row('Client C').querySelector('[data-tick]')!.getAttribute('data-tick')).toBe('to')
+    await key('Escape')
     await flush(5000)
     expect(account()).toBe(C)
     expect(waiting()).toEqual([])
+  })
+
+  it('where two accounts share the name, the sign-in tab is named by the address', async () => {
+    useProviderAccountsStore.setState({ snapshot: { ...SEED.accounts, identities: SEED.accounts.identities.map((i) => (i.friendlyName === 'Client C' ? { ...i, friendlyName: 'Client A' } : i)) } } as never)
+    useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })
+    await act(async () => { root.render(<HostSignInNotice />) })
+    await act(async () => { openSwitchMenu('sess-1', 'strip', null, false) })
+    await settle()
+    later()
+    const out = rows().find((r) => r.getAttribute('data-row') === C)!
+    const address = out.querySelector('.sw-addr')!.getAttribute('title')
+    expect(address).toBeTruthy()
+    await press(out)
+    expect(signInTab().label).toBe(`Sign in: ${address}`)
   })
 
   it('the sign-in tab still in front as it ends: the session comes forward again, to ask what a pick asks', async () => {
@@ -449,7 +468,7 @@ describe('Sign in from the list, on this computer', () => {
     await signIn()
     expect(useSessionStore.getState().activeSessionId).toBe(signInTab().id)
     await flush(5000)
-    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toId: C })
+    expect(useSwitchChoiceStore.getState().request).toMatchObject({ sessionId: 'sess-1', toId: C, afterSignIn: true })
     expect(useSessionStore.getState().activeSessionId).toBe('sess-1')
     off()
   })

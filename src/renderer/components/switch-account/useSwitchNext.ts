@@ -25,7 +25,7 @@ export interface SwitchNext {
   /** The address of the account the session runs on, where its name alone
    *  does not say which; else ''. */
   address: string
-  /** The account a switch that waits is going to. */
+  /** The account the session goes to next, while it is another's (useNextAccountId). */
   to: { name: string; colour: string; address: string } | null
   /** A sign-in the list started for this session runs in its tab. */
   signingIn: boolean
@@ -56,12 +56,21 @@ function useJustChanged(scope: string, value: string): boolean {
   return changed
 }
 
+/** The account a session goes to next: the one a switch that waits, a sign-in
+ *  the list started, or the question asked after that sign-in is for. */
+export function useNextAccountId(sessionId: string): string | undefined {
+  const waits = useSwitchChoiceStore((s) => s.waiting[sessionId])
+  const signsIn = useHostAccountsStore((s) => s.waiting.find((w) => w.sessionId === sessionId)?.profileId)
+  const asked = useSwitchChoiceStore((s) => [s.work, s.request].find((q) => q?.sessionId === sessionId && q.afterSignIn)?.toId)
+  return waits ?? signsIn ?? asked
+}
+
 export function useSwitchNext(session: Session | null | undefined, items: ReadonlyArray<SwitchAccountItem>): SwitchNext {
   const sessionId = session?.id ?? ''
   const theme = useResolvedTheme()
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const overrides = useSettingsStore((s) => s.settings.accountColourOverrides)
-  const toId = useSwitchChoiceStore((s) => s.waiting[sessionId])
+  const toId = useNextAccountId(sessionId)
   const signInTab = useHostAccountsStore((s) => s.waiting.find((w) => w.sessionId === sessionId)?.signInTabId)
   const signingIn = useSessionStore((s) => !!signInTab && s.sessions.some((x) => x.id === signInTab && !x.ptyExited))
   const open = useSwitchMenuStore((s) => s.open?.sessionId === sessionId && s.open.from === 'strip')
@@ -75,7 +84,7 @@ export function useSwitchNext(session: Session | null | undefined, items: Readon
   })
 
   const addressOf = (item: SwitchAccountItem | undefined): string => addressWhereNamedAlike(items, item)
-  const target = toId ? items.find((i) => i.value === toId) : undefined
+  const target = toId ? items.find((i) => i.value === toId && !i.active) : undefined
   const colourKey = chip?.colourKey ?? profileColour
   return {
     address: addressOf(items.find((i) => i.active)),
