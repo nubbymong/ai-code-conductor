@@ -30,9 +30,9 @@ publishes nothing but run artifacts; a recorder that refuses to run anywhere
 but a hosted runner; `unpack.cjs`, which writes files named by a pack; and the
 check that keeps private text out of public pictures. An attacker should try a
 branch name outside the list of walks, a pack with a name that leaves its
-folder or a length that lies, text drawn so that the reader of the screen does
-not see it (a picture, a frame, a window title), and starting the recorder on a
-person's own computer.
+folder or a length that lies, text drawn where the check cannot read it (an
+image or a drawing surface: a run lists these as not read), and starting the
+recorder on a person's own computer.
 
 **Left for later pull requests.** The guide's page itself; accepting a run's
 packs into the build (the committed list of pack names, sizes and hashes, the
