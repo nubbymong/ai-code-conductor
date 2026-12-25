@@ -36,12 +36,15 @@ function toPriceModel(model: string, priceKeys: string[]): string {
  *  the model more closely than the stored name (the model's own name, or a
  *  longer name it starts with). A list that is empty or shorter therefore
  *  never moves a turn to a worse name, and a turn already under its model's
- *  own name is never moved. */
+ *  own name is never moved. A stored name the model does not start with as an
+ *  id (2.1.3-beta.44) is not its name however long it is: it too goes to the
+ *  name the list gives the model, when the list holds it. */
 export function closerPriceModel(model: string, stored: string, priceKeys: string[]): string | null {
   const next = toPriceModel(model, priceKeys)
   // Not held by the list: toPriceModel gives the model's own name back for "no price".
   if (next === stored || !priceKeyIndexes.get(priceKeys)!.exact.has(next)) return null
-  return next === model || next.length > stored.length ? next : null
+  const own = longestIdNameStartsWith(model, [stored]) === stored
+  return next === model || next.length > stored.length || !own ? next : null
 }
 
 export function extractCwdFromLine(line: string): string | null {

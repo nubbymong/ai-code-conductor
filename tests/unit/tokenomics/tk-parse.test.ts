@@ -192,6 +192,18 @@ describe('closerPriceModel', () => {
     expect(closerPriceModel('claude-opus-5-6', 'claude-opus-5', ['claude-sonnet-5'])).toBeNull()
   })
 
+  // 2.1.3-beta.44: a stored name the model does not start with as an id is not its name, however long it is.
+  it('takes a turn off a longer name that was never its model’s, once the list holds the name it has', () => {
+    const list = ['claude-fable-5', 'claude-fable-5-2']
+    expect(closerPriceModel('claude-fable-5-20260101', 'claude-fable-5-2', list)).toBe('claude-fable-5')
+    expect(closerPriceModel('claude-fable-5-20260101', 'claude-fable-5-2', ['claude-fable-5'])).toBe('claude-fable-5')
+    // A list that lost the model's name, or is empty, moves nothing.
+    expect(closerPriceModel('claude-fable-5-20260101', 'claude-fable-5-2', ['claude-fable-5-2'])).toBeNull()
+    expect(closerPriceModel('claude-fable-5-20260101', 'claude-fable-5-2', [])).toBeNull()
+    // And a second pass moves nothing.
+    expect(closerPriceModel('claude-fable-5-20260101', 'claude-fable-5', list)).toBeNull()
+  })
+
   it('never moves a turn off its model’s own name', () => {
     expect(closerPriceModel('claude-haiku-6-20270101', 'claude-haiku-6-20270101', ['claude-haiku-6'])).toBeNull()
   })
