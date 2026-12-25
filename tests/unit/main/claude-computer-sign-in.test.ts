@@ -36,7 +36,7 @@ vi.mock('node:child_process', () => ({
   },
 }))
 
-const { readComputerClaudeAuth, computerClaudeLoginCommand } = await import('../../../src/main/account-web/claude-cli-auth')
+const { claudeAuthStatusCommand, readComputerClaudeAuth, computerClaudeLoginCommand } = await import('../../../src/main/account-web/claude-cli-auth')
 
 const ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Tools', HOME: '/home/u', SHELL: '/bin/bash' }
 const SIGNED_IN = JSON.stringify({ loggedIn: true, email: 'someone@example.test' })
@@ -100,5 +100,19 @@ describe('whether this computer is signed in', () => {
     seen.off = { message: 'Claude Code is switched off.' }
     expect(await readComputerClaudeAuth({ ...ENV }, 'linux')).toEqual({ authenticated: false, notChecked: 'Claude Code is switched off.' })
     expect(seen.calls).toEqual([])
+  })
+})
+
+describe('an account\'s sign-in status, off Windows', () => {
+  it.each(['darwin', 'linux'] as const)('%s: found only in its installer\'s folder, the full path is the program, with no shell to split it', async (platform) => {
+    seen.folder = '/home/u x/.local/bin/claude'
+    const run = await claudeAuthStatusCommand({ ...ENV }, platform)
+    expect(run).toMatchObject({ file: '/home/u x/.local/bin/claude', args: ['auth', 'status'] })
+    expect(run.options).not.toHaveProperty('shell')
+  })
+
+  it.each(['darwin', 'linux'] as const)('%s: named by the login shell or on PATH, it is started by name through the shell, as before', async (platform) => {
+    const run = await claudeAuthStatusCommand({ ...ENV }, platform)
+    expect(run).toMatchObject({ file: 'claude', args: ['auth', 'status'], options: { shell: true } })
   })
 })
