@@ -224,3 +224,22 @@ describe('a part that is a section of a panel', () => {
     expect(nameOfRef(ref)).toBe('src/renderer/components/github/sections/CISection.tsx: section ci')
   })
 })
+
+// The drawing tool is a library's: its parts carry no test id of ours.
+describe('a part of the drawing tool', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as {
+    locate: (page: unknown, ref: object) => unknown
+    nameOfRef: (ref: object) => string
+  }
+  const file = 'src/renderer/components/ExcalidrawModal.tsx'
+
+  it.each([
+    ['canvas', '.excalidraw canvas.interactive'],
+    ['rectangle', '.excalidraw label:has(> [data-testid="toolbar-rectangle"])'],
+  ])('is its %s', (sketch, css) => {
+    const asked: string[] = []
+    locate({ locator: (c: string) => { asked.push(c); return {} } }, { file, sketch })
+    expect(asked).toEqual([css])
+    expect(nameOfRef({ file, sketch })).toBe(`${file}: sketch ${sketch}`)
+  })
+})

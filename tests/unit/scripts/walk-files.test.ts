@@ -266,3 +266,11 @@ describe('a section of a panel as a part', () => {
     expect(faults({ file, section: 'nope' })).toEqual([`${file} draws no section nope`])
   })
 })
+
+describe('a part of the drawing tool', () => {
+  const file = 'src/renderer/components/ExcalidrawModal.tsx'
+  it('is a part where the file holds the drawing tool', () => {
+    expect([faults({ file, sketch: 'canvas' }), faults({ file, sketch: 'rectangle' })]).toEqual([[], []])
+    expect(faults({ file: 'src/renderer/components/CommandBar.tsx', sketch: 'canvas' })).toEqual(['src/renderer/components/CommandBar.tsx draws no sketch canvas'])
+  })
+})
