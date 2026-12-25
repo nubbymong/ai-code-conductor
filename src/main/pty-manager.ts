@@ -1962,7 +1962,6 @@ function spawnPtyResolved(
       throw err
     }
   }
-
   // appStartedCli: a local provider session starts its CLI here (localLaunch is
   // null for a terminal tab and for SSH). A sign-in tab stays a
   // terminal here (agent null, appStartedCli false), and `signInProvider`
@@ -1970,8 +1969,7 @@ function spawnPtyResolved(
   // (Run.signInProvider).
   const launchAgent = options?.provider ?? 'claude'
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
-  // A new process runs here for a new conversation: what main kept of the old one goes now, not while the start was still held (a session taken over keeps its own).
-  if (!takenOver) dropResumeAtFreshStart(sessionId, options)
+  if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
