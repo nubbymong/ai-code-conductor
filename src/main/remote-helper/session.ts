@@ -2007,16 +2007,28 @@ export interface TokenStart {
   email: string
 }
 
-/** The variable the token comes in under where a login shell runs first, so what its start-up files export never wins. */
+/** The variable the token comes in under where a login shell runs first. */
 export const TOKEN_CARRIER = 'AICC_SETUP_TOKEN'
 const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
+/** The sh that starts a login shell for a token start. It takes the value out of its environment before the shell starts, so no
+ *  start-up file and nothing one starts has it, and hands it over on descriptor 7 through a pipe written by its own printf
+ *  (never a file, a here-document or an argument). It leads the terminal's session, and ignores INT and QUIT itself. */
+export const TOKEN_HANDOFF = [
+  `set +a; unset aicc_t; aicc_t=$${TOKEN_CARRIER}; unset ${TOKEN_CARRIER}`,
+  "case $(command -v printf) in printf) ;; *) echo 'The setup token could not be handed over here.' >&2; exit 127 ;; esac",
+  "trap : INT QUIT; exec 4<&0",
+  `printf '%s\\n' "$aicc_t" | { exec 7<&0 0<&4 4<&-; unset aicc_t; exec "$0" "$@"; }`,
+].join('; ')
+
 /**
  * 2.1.3-beta.44: `spec` for a start on a setup token. The value is in the launch's environment only, never an argument or a
- * file there. Through a login shell of the sh family (`-il -c`), the text first unsets what the CLI would take before the
- * token and then names it, after the start-up files. A program that starts itself has the launch's environment alone on a
- * POSIX machine, and over its holder's own on a Windows one, where each of those variables is set empty. The launch's own
- * limits run is left out: it is a request of the app's, which never carries the token.
+ * file there. Through a login shell of the sh family (`-il -c`), an sh takes it out of the environment first (TOKEN_HANDOFF),
+ * and the shell's text, after the start-up files, unsets what the CLI would take before the token, reads it and names it. The
+ * shell then lets go of job control (bash does by its own `exec`), so the program is in the terminal's own process group. A
+ * program that starts itself has the launch's environment alone on a POSIX machine, and over its holder's own on a Windows one,
+ * where each of those variables is set empty. The launch's own limits run is left out: it is a request of the app's, which never
+ * carries the token.
  */
 export function tokenStartSpec(m: Pick<RemoteMachineRecord, 'flavour'>, spec: LaunchSpec, token: TokenStart): LaunchSpec {
   if (![token.name, ...token.clears].every((n) => SHELL_NAME.test(n))) throw new Error('a variable name outside the gate')
@@ -2024,9 +2036,9 @@ export function tokenStartSpec(m: Pick<RemoteMachineRecord, 'flavour'>, spec: La
   const windows = hostFlavour(m) === 'windows'
   const env = { ...spec.env }
   if (!windows && spec.argv[1] === '-il' && spec.argv[2] === '-c') {
-    const step = `unset ${[...new Set([...token.clears, token.name])].join(' ')}; ${token.name}="$${TOKEN_CARRIER}"; export ${token.name}; unset ${TOKEN_CARRIER}; `
+    const step = `unset ${[...new Set([...token.clears, token.name])].join(' ')}; IFS= read -r ${token.name} <&7; export ${token.name}; exec 7<&-; [ -n "\${BASH_VERSION-}" ] || set +m; `
     env[TOKEN_CARRIER] = token.value
-    return { ...rest, argv: spec.argv.map((a, i) => (i === 3 ? step + a : a)), env }
+    return { ...rest, argv: ['/bin/sh', '-c', TOKEN_HANDOFF, ...spec.argv.map((a, i) => (i === 3 ? step + a : a))], env }
   }
   for (const n of token.clears) {
     if (windows) env[n] = ''
