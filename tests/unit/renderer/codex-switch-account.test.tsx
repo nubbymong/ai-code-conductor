@@ -490,6 +490,11 @@ describe('Sign in from the list for a Codex account, through its own dialog', ()
 
   // While the dialog is open nothing takes it away, and nothing stands on top of it with the keys.
   const aMessage = () => act(async () => { useHostAccountsStore.getState().showMessage({ title: 'Switch account', text: 'That switch did not go ahead.' }) })
+  /** Cancel, as main answers it: the sign-in under way ends too. */
+  const cancelDialog = async () => {
+    cancelSignIn.mockImplementation(async () => { answer({ ok: false, code: 'cancelled', message: 'Cancelled.' }); return { ok: true } })
+    await press('sign-in-again-cancel')
+  }
 
   it('a message that comes while the dialog is open waits behind it: the sign-in goes on, the message shows after, no Signing in is left', async () => {
     await signInAsBefore()
@@ -512,7 +517,7 @@ describe('Sign in from the list for a Codex account, through its own dialog', ()
     await settle()
     expect(byTest('sign-in-again-dialog')).not.toBeNull()
     expect(byTest('host-adopt-confirm')).toBeNull()
-    await press('sign-in-again-cancel')
+    await cancelDialog()
     expect(byTest('host-adopt-confirm')).not.toBeNull()
     expect(useHostAccountsStore.getState().waiting).toEqual([])
   })
@@ -524,7 +529,7 @@ describe('Sign in from the list for a Codex account, through its own dialog', ()
     await settle()
     expect(byTest('sign-in-again-dialog')).not.toBeNull()
     expect(byTest('switch-list')).toBeNull()
-    await press('sign-in-again-cancel')
+    await cancelDialog()
     expect(byTest('switch-list')).not.toBeNull()
   })
 
