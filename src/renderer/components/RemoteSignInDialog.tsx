@@ -82,7 +82,9 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
               <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} data-testid="remote-sign-in-keep" />
               Keep it for this run of the app
             </label>
-            <p className={DIALOG_HINT_CLASS} style={DIALOG_HINT_STYLE} data-testid="remote-sign-in-held">In memory only, never written to disk. Without Keep it serves only the steps of what you started here, for up to three minutes; with Keep a reconnect can use it until the app closes. Either way it is dropped at once if the machine refuses it.</p>
+            <p className={DIALOG_HINT_CLASS} style={DIALOG_HINT_STYLE} data-testid="remote-sign-in-held">{ask.kind === 'password' && ask.firstConnection
+              ? 'If this password signs you in, adding the machine saves it on this computer. It is dropped at once if the machine refuses it.'
+              : 'In memory only, never written to disk. Without Keep it serves only the steps of what you started here, for up to three minutes; with Keep a reconnect can use it until the app closes. Either way it is dropped at once if the machine refuses it.'}</p>
           </form>
         </DialogBody>
         <DialogFooter>
