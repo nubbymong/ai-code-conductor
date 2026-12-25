@@ -9,14 +9,16 @@ export const SIGN_IN_KEPT = 'Your sign-in is kept.'
 export const RESTART_TO_TRY = 'Restart the app to try again.'
 export const OTHER_KEY_STORE = 'This page was saved with another key store of this computer, so it stays closed.'
 export const START_AGAIN_EMPTIES = 'Start again empties it, and you sign in again.'
+export const START_AGAIN_OPENS = 'No sign-in is kept on it, so Start again opens it.'
 
 /**
  * How the door stands for a page: open; refused, for the run (on Linux also a
  * store of a key store that gave this run no key); waiting, the question still
  * standing; or other-kind, its store last used under another kind of key store
- * than this run's (Linux).
+ * than this run's (Linux). nothing-kept: an account's page kept closed for its
+ * key store with no sign-in on record, so emptying it loses nothing (Linux).
  */
-export type KeyStoreState = 'open' | 'refused' | 'waiting' | 'other-kind'
+export type KeyStoreState = 'open' | 'refused' | 'waiting' | 'other-kind' | 'nothing-kept'
 
 /** Whose page is asked about: a tab's own browser, or an account's page. */
 export type KeptPage = { sessionId: string } | { profileId: string } | { accountId: string }
@@ -29,6 +31,7 @@ export const CLOSED_PAGE_WORDS = {
   refused: `${KEY_STORE_CLOSED} ${SIGN_IN_KEPT} ${RESTART_TO_TRY}`,
   waiting: `${KEY_STORE_CLOSED} ${SIGN_IN_KEPT}`,
   'other-kind': `${OTHER_KEY_STORE} ${START_AGAIN_EMPTIES}`,
+  'nothing-kept': `${KEY_STORE_CLOSED} ${START_AGAIN_OPENS}`,
 } as const
 
 /** The one sentence for a row, or for a call that answers with an error. */

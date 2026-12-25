@@ -107,6 +107,20 @@ describe('the browser pane where the key store does not answer', () => {
     expect(askKeyStore).toHaveBeenCalledTimes(1)
   })
 
+  it("an account page with nothing kept on it offers Start again, which empties that one store and opens the page", async () => {
+    askKeyStore.mockResolvedValue('nothing-kept')
+    act(() => { useWebviewStore.getState().openAccountPane('s1', 'profile-aaa111') })
+    render()
+    await flush()
+    expect(byTest('browser-store-closed')!.textContent).toBe("This computer's key store did not answer, so the page stays closed. No sign-in is kept on it, so Start again opens it.Start again")
+    expect(acct.signOut).not.toHaveBeenCalled()
+    askKeyStore.mockResolvedValue('open')
+    await startAgain()
+    expect(acct.signOut.mock.calls).toEqual([['profile-aaa111']])
+    expect(byTest('browser-store-closed')).toBeNull()
+    expect(acct.paneOpen).toHaveBeenCalledTimes(1)
+  })
+
   it('says the same for an account page, and keeps the pane on the account', async () => {
     act(() => { useWebviewStore.getState().openAccountPane('s1', 'profile-aaa111') })
     render()

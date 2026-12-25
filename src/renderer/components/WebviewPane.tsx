@@ -1020,7 +1020,7 @@ function KeyStoreClosed({ stands, onRetry, onStartAgain }: { stands: Exclude<Key
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="browser-store-closed">
       <p className="text-[12px] leading-5 max-w-[420px] text-[var(--text-secondary)]">{CLOSED_PAGE_WORDS[stands]}</p>
       {stands === 'waiting' && <button type="button" onClick={onRetry} className={button} data-testid="browser-store-retry">Try again</button>}
-      {stands === 'other-kind' && <button type="button" onClick={onStartAgain} className={button} data-testid="browser-store-start-again">Start again</button>}
+      {(stands === 'other-kind' || stands === 'nothing-kept') && <button type="button" onClick={onStartAgain} className={button} data-testid="browser-store-start-again">Start again</button>}
     </div>
   )
 }
