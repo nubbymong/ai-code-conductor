@@ -144,9 +144,11 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // The raw store flag joins the prop: at the dismissal click the prop goes
   // false before the passive effect stamps the grace, so the prop alone would
   // flash the moon for one frame between those two moments.
+  // 2.1.3-beta.44: what the session runs holds its card working, and awake.
+  const running = useActiveStore((s) => s.running[session.id])
   const asleep =
     isAgentSession &&
-    isAsleep({ silentSince, dismissedAt, needsAttention: needsAttention || session.needsAttention === true, now: Date.now() })
+    isAsleep({ silentSince, dismissedAt, needsAttention: needsAttention || session.needsAttention === true, running: !!running, now: Date.now() })
   // Active (owner call, 2026-08-27): the working mark while this agent
   // session works (stores/activeStore.ts: about a minute of no output, or its
   // turn's end, ends it): the inverse of the moon. A still state
@@ -154,7 +156,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // ATTENTION > ACTIVE > SLEEP > idle. Agent sessions only, like the moon.
   // Lane L13, D52: a session whose sub-flows still run counts
   // as working too.
-  const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id))
+  const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.subflowIds.has(session.id) || s.running[session.id] !== undefined)
   const working = cardWorking({ agent: isAgentSession, outputMoving, asleep, needsAttention: needsAttention || session.needsAttention === true })
   const state = cardStateOf(session, { needsAttention, working, asleep })
   const conn = cardConnOf(session)

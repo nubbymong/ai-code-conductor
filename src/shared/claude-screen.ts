@@ -539,6 +539,24 @@ export function claudeBackgroundTasks(lines: readonly ScreenRow[] | null | undef
   return Math.max(counted ? Number(counted[1]) : 0, waited ? Number(waited[1]) : 0)
 }
 
+/** The monitors the footer counts, apart from its background tasks ("2 monitors"). */
+const MONITOR_COUNT_RE = /\b(\d{1,3}) monitors?\b/i
+
+/**
+ * 2.1.3-beta.44: how many things Claude Code's screen says run under the
+ * session: the background tasks and the monitors its footer counts, and 0
+ * after its own words as it exits to a shell. null where the screen says
+ * nothing either way (no prompt box: a question, a picker, another view).
+ */
+export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): number | null {
+  if (!lines || lines.length === 0) return null
+  const box = promptBox(lines)
+  if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return 0
+  if (!box) return null
+  const footer = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim()).join(' ').replace(/\s+/g, ' ')
+  return claudeBackgroundTasks(lines) + Number(MONITOR_COUNT_RE.exec(footer)?.[1] ?? 0)
+}
+
 /**
  * QWARN40: whether Claude Code's screen shows a turn running (the busy reading
  * of readClaudeScreen: its busy row, or the dim pointer). The close dialog and

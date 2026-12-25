@@ -25,8 +25,10 @@ import { cardStateOf, cardWorking } from '../components/sidebar/cardState'
 
 /** What the list is read from, besides the sessions themselves. */
 export interface AtWorkReads {
-  /** Working by its output and its turn, or sub-flows running (stores/activeStore.ts: activeIds and subflowIds). */
+  /** Working by its output and its turn, sub-flows running or things running (stores/activeStore.ts: activeIds, subflowIds and running). */
   moving: ReadonlySet<string>
+  /** Sessions with something running, which never read as asleep (stores/activeStore.ts `running`). */
+  running?: ReadonlySet<string>
   /** The Watchdog's silence, from when (stores/sleepStore.ts). */
   silentSince: Readonly<Record<string, number>>
   /** When a question for you was dismissed (stores/sleepStore.ts). */
@@ -41,7 +43,7 @@ export function sessionsAtWorkOf(sessions: readonly AtWorkSession[], reads: AtWo
   for (const s of sessions) {
     if (s.shellOnly === true) continue
     const needsAttention = s.needsAttention === true
-    const asleep = isAsleep({ silentSince: reads.silentSince[s.id], dismissedAt: reads.dismissedAt[s.id], needsAttention, now })
+    const asleep = isAsleep({ silentSince: reads.silentSince[s.id], dismissedAt: reads.dismissedAt[s.id], needsAttention, running: reads.running?.has(s.id), now })
     const working = cardWorking({ agent: true, outputMoving: reads.moving.has(s.id), asleep, needsAttention })
     if (cardStateOf(s, { needsAttention, working, asleep }) === 'working') out.push(s.id)
   }
@@ -61,8 +63,9 @@ export function setupSessionsAtWorkPush(): () => void {
   const push = (): void => {
     const active = useActiveStore.getState()
     const sleep = useSleepStore.getState()
-    const moving = new Set<string>([...active.activeIds, ...active.subflowIds])
-    const ids = sessionsAtWorkOf(useSessionStore.getState().sessions, { moving, silentSince: sleep.silentSince, dismissedAt: sleep.attentionDismissedAt }, Date.now())
+    const running = new Set<string>(Object.keys(active.running))
+    const moving = new Set<string>([...active.activeIds, ...active.subflowIds, ...running])
+    const ids = sessionsAtWorkOf(useSessionStore.getState().sessions, { moving, running, silentSince: sleep.silentSince, dismissedAt: sleep.attentionDismissedAt }, Date.now())
     // Newline joins: a session id never holds one, so two lists never meet on one key.
     const key = [...ids].sort().join('\n')
     if (key === lastSent) return

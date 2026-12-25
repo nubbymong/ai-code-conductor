@@ -115,8 +115,11 @@ describe('a helper event gets what the gateway gives its own', () => {
       expect(seen[1][0], what).toEqual(seen[0][0])
       // The transcript route heard both, the same path.
       expect(routed, what).toEqual([[SID, TRANSCRIPT], [SID, TRANSCRIPT]])
-      // The window gets four fields and nothing of the body.
-      expect(Object.keys(fromHelper).sort(), what).toEqual(typeof fromHelper.agentId === 'string' ? ['agentId', 'event', 'sessionId', 'ts'] : ['event', 'sessionId', 'ts'])
+      // The window gets four fields and nothing of the body; and, where the event says what still runs (a program started
+      // afresh: nothing), the counts by kind.
+      const startedAfresh = payload.hook_event_name === 'SessionStart' && payload.source === 'startup'
+      expect(fromHelper.running, what).toEqual(startedAfresh ? { agents: 0, shells: 0, watchers: 0 } : undefined)
+      expect(Object.keys(fromHelper).filter((k) => k !== 'running').sort(), what).toEqual(typeof fromHelper.agentId === 'string' ? ['agentId', 'event', 'sessionId', 'ts'] : ['event', 'sessionId', 'ts'])
       // No secret reached the window or a consumer.
       const sent = JSON.stringify([fromHelper, seen.map(([e]) => e)])
       expect(sent, what).not.toContain(SK)

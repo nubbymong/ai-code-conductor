@@ -170,7 +170,8 @@ describe('a turn that ends with something running', () => {
 })
 
 /** The ready prompt with `footer` under its box. */
-const readyWith = (footer: string): S.Row[] => [...S.HISTORY, S.rule(), S.plain(String.fromCharCode(0x276f)), S.rule(), S.plain(footer), ...S.blank(3)]
+const RULE = S.plain(String.fromCharCode(0x2500).repeat(100))
+const readyWith = (footer: string): S.Row[] => [S.plain(`${String.fromCharCode(0x276f)} add a hello script`), S.plain(''), RULE, S.plain(String.fromCharCode(0x276f)), RULE, S.plain(footer), S.plain('')]
 
 describe('what lowers a count that no event lowers', () => {
   const three = [task('shell', '1'), task('shell', '2'), task('shell', '3')]

@@ -1,8 +1,13 @@
 import { create } from 'zustand'
-import { useSessionStore } from './sessionStore'
+import { useSessionStore, type Session } from './sessionStore'
 import { isStartAwaited, useTabLinkStore } from './tabLinkStore'
+import { tabStanding, useReachStore } from './reachStore'
+import { tryGetRendererProvider } from '../providers/core'
+import { readSessionScreen } from '../components/terminal/screenRegistry'
+import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import type { DiagnosticsSnapshot } from '../../shared/service-health'
-import type { HookEventSignal } from '../../shared/hook-types'
+import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
 
 /**
  * Active sessions (the inverse of the sleep moon — owner call, 2026-08-27):
@@ -59,6 +64,13 @@ import type { HookEventSignal } from '../../shared/hook-types'
  *    from those rows at its scans); `subflowIds` carries the flag from the
  *    health push, and SessionRow shows the working mark for either set. It
  *    rides the Watchdog, as sleep does, so it needs the Watchdog on.
+ *  - WHAT IS RUNNING holds it (2.1.3-beta.44): a turn's end and an agent's
+ *    end say how many agents, shells and watchers are still at work (main's
+ *    one reading, shared/hook-types.ts), and a session with any is working
+ *    and never asleep. A turn's end is the truth and replaces what was held;
+ *    an agent's end only lowers it. So does the screen, by each assistant's
+ *    own rule, for a turn that has ended. The session's end and a restart
+ *    clear it, and a tab that is not live shows none.
  */
 
 /** A working session with no output for this long is idle: a minute, and 5 s
@@ -97,9 +109,18 @@ interface ActiveState {
   activeIds: Set<string>
   /** Session ids the Watchdog reports with running sub-flows (D52, #562). */
   subflowIds: Set<string>
+  /** By session: what it is running, by kind. A session with an entry is
+   *  working; no entry when nothing runs, or while its tab is not live. */
+  running: Readonly<Record<string, RunningCount>>
 }
 
-export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>(), subflowIds: new Set<string>() }))
+export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<string>(), subflowIds: new Set<string>(), running: {} }))
+
+const NOTHING: RunningCount = Object.freeze({ agents: 0, shells: 0, watchers: 0 })
+/** How many things a count holds. */
+export function runningTotal(c: RunningCount | undefined): number {
+  return c ? c.agents + c.shells + c.watchers : 0
+}
 
 // Module-local, per WORKING session (it holds a stamp exactly while it is in
 // activeIds): epoch ms of its last pty:data chunk. Written on the hot path
@@ -121,6 +142,12 @@ const typedUntil = new Map<string, number>()
 const endedUnderFlows = new Set<string>()
 // Per session: the agents heard running, by agent id, epoch ms of their last event.
 const agentsHeard = new Map<string, Map<string, number>>()
+// Per session: what its last turn's end, or an agent's end after it, said is still running.
+const listed = new Map<string, RunningCount>()
+// Sessions whose main turn has ended with something running: the screen may lower what they hold.
+const turnEnded = new Set<string>()
+// Per session: the lower total its screen showed at the last look. The next look must agree.
+const saidLess = new Map<string, number>()
 // Tabs that have not drawn since the window began to watch them, or since a
 // restart: their next chunk opens them.
 const notYetDrawn = new Set<string>()
@@ -186,21 +213,124 @@ export function applyWatchdogSubflows(sessions: ReadonlyArray<{ sessionId: strin
 }
 
 /** Write the set the cards read, when it changed, and drop the check with the
- *  last working session. */
+ *  last working session that needs none. */
 function publishWorking(): void {
   const next = new Set(lastOutputAt.keys())
   if (!setsEqual(useActiveStore.getState().activeIds, next)) useActiveStore.setState({ activeIds: next })
-  if (next.size === 0 && checkTimer !== null) { clearTimeout(checkTimer); checkTimer = null }
+  if (next.size === 0 && checkTimer !== null && !mayLower()) { clearTimeout(checkTimer); checkTimer = null }
+}
+
+const sessionOf = (id: string): Session | undefined => useSessionStore.getState().sessions?.find((s) => s.id === id)
+
+/** Whether a tab is there to be read: linked to its session (a restart, a link off and a machine that is waited for are
+ *  not), and its process not ended. */
+function isLive(id: string): boolean {
+  return !useTabLinkStore.getState().links[id] && !tabStanding(id) && sessionOf(id)?.ptyExited !== true
+}
+
+function sameRunning(a: Readonly<Record<string, RunningCount>>, b: Readonly<Record<string, RunningCount>>): boolean {
+  const ids = Object.keys(a)
+  return ids.length === Object.keys(b).length && ids.every((id) => !!b[id] && a[id].agents === b[id].agents && a[id].shells === b[id].shells && a[id].watchers === b[id].watchers)
+}
+
+/** Write what the cards read of what runs, when it changed. */
+function publishRunning(): void {
+  const next: Record<string, RunningCount> = {}
+  for (const [id, count] of listed) if (dataSubs.has(id) && isLive(id)) next[id] = count
+  if (!sameRunning(useActiveStore.getState().running, next)) useActiveStore.setState({ running: next })
+}
+
+/** Forget what a session was running: its run is over. */
+function forgetRunning(id: string): void {
+  listed.delete(id)
+  turnEnded.delete(id)
+  saidLess.delete(id)
+}
+
+/** Hold what a session says it runs; nothing running is no entry. */
+function holdRunning(id: string, count: RunningCount): void {
+  if (runningTotal(count) === 0) forgetRunning(id)
+  else listed.set(id, { agents: count.agents, shells: count.shells, watchers: count.watchers })
+}
+
+/** Take what an event says is running (main's one reading). The main agent's turn's end is the truth and replaces what
+ *  was held, so a count that was never told down is put right; an agent's end only lowers it (its list can hold the
+ *  agent itself); a turn's end with no list (an older version) clears it. */
+function noteRunning(id: string, e: HookEventSignal): void {
+  const said = e.running
+  if (sessionOf(id)?.ptyExited === true) return
+  if (e.event === 'SubagentStop') {
+    const was = listed.get(id)
+    if (was && said) holdRunning(id, { agents: Math.min(was.agents, said.agents), shells: Math.min(was.shells, said.shells), watchers: Math.min(was.watchers, said.watchers) })
+  } else if (e.agentId) {
+    return
+  } else if (said) {
+    holdRunning(id, said)
+    saidLess.delete(id)
+    if (TURN_END_EVENTS.has(e.event)) {
+      if (listed.has(id)) turnEnded.add(id)
+      // The list says which agents run, so what was heard of them one by one is done with.
+      agentsHeard.delete(id)
+    }
+  } else if (e.event === 'Stop') {
+    forgetRunning(id)
+  } else {
+    return
+  }
+  publishRunning()
+  armCheck()
+}
+
+/** How many things a tab's screen says run, by its assistant's own rule; null where it cannot say. */
+function runningOnScreen(id: string): number | null {
+  const rule = tryGetRendererProvider(sessionOf(id)?.provider ?? DEFAULT_PROVIDER_ID)?.backgroundTasksOnScreen
+  if (!rule) return null
+  return quietScreenRead(() => {
+    const lines = readSessionScreen(id)
+    return lines && lines.length > 0 ? rule(lines) : null
+  })
+}
+
+/** Whether a turn that ended holds a count its screen may lower. */
+function mayLower(): boolean {
+  for (const id of turnEnded) if (listed.has(id) && isLive(id)) return true
+  return false
+}
+
+/** `count` cut to `total` things: shells go first, which end with the least said of them, then agents, then watchers. */
+function cutTo(count: RunningCount, total: number): RunningCount {
+  let over = runningTotal(count) - total
+  const cut = (n: number): number => { const take = Math.min(n, over); over -= take; return n - take }
+  const shells = cut(count.shells)
+  const agents = cut(count.agents)
+  return { agents, shells, watchers: cut(count.watchers) }
+}
+
+/** The screen may lower what a turn that ended holds, never raise it. Two looks running must say less: a footer can show
+ *  another line for a moment. A screen that cannot say keeps the count. */
+function lowerByScreen(): void {
+  for (const id of turnEnded) {
+    const held = listed.get(id)
+    if (!held || !isLive(id)) continue
+    const said = runningOnScreen(id)
+    if (said === null || said >= runningTotal(held)) { saidLess.delete(id); continue }
+    const before = saidLess.get(id)
+    if (before === undefined) { saidLess.set(id, said); continue }
+    saidLess.delete(id)
+    holdRunning(id, cutTo(held, Math.max(before, said)))
+  }
+  publishRunning()
 }
 
 /** Set the one check: for when the next working session is due, or CHECK_EVERY_MS
  *  on while a turn's end is kept. A check already set stays unless this is sooner. */
 function armCheck(): void {
-  if (lastOutputAt.size === 0) return
+  const lowering = mayLower()
+  if (lastOutputAt.size === 0 && !lowering) return
   let due = Infinity
   for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
   const now = Date.now()
-  const at = now + Math.max(CHECK_EVERY_MS, endedUnderFlows.size > 0 ? 0 : due - now)
+  const at = now + Math.max(CHECK_EVERY_MS, endedUnderFlows.size > 0 || lowering ? 0 : due - now)
   if (checkTimer !== null) { if (at >= checkAt) return; clearTimeout(checkTimer) }
   checkAt = at
   checkTimer = setTimeout(checkIdle, at - now)
@@ -214,6 +344,7 @@ function checkIdle(): void {
   // that end wakes says so a moment later), and goes with a mark that silence ended.
   const flagged = useActiveStore.getState().subflowIds
   for (const id of endedUnderFlows) if (!flagged.has(id) && (!lastOutputAt.has(id) || !agentRunning(id, now))) endTurn(id)
+  lowerByScreen()
   publishWorking()
   armCheck()
 }
@@ -238,6 +369,8 @@ function dropRun(id: string): void {
   notYetDrawn.add(id)
   endedUnderFlows.delete(id)
   agentsHeard.delete(id)
+  forgetRunning(id)
+  publishRunning()
   if (lastOutputAt.delete(id)) publishWorking()
 }
 
@@ -279,10 +412,11 @@ function noteTurnEvent(e: HookEventSignal): void {
   noteAgent(id, e, now)
   if (TURN_ON_EVENTS.has(e.event)) {
     // A subagent's tool is work, and says nothing of the main agent's turn.
-    if (!e.agentId) endedUnderFlows.delete(id)
+    if (!e.agentId) { endedUnderFlows.delete(id); turnEnded.delete(id) }
     stampWork(id, now, !lastOutputAt.has(id))
     return
   }
+  noteRunning(id, e)
   // A subagent's Stop is not the turn's end, and a turn whose sub-flows or agents run goes on.
   if (!TURN_END_EVENTS.has(e.event) || e.agentId) return
   // An agent holds only a card that is on: an end kept for one that is off could end later work.
@@ -333,9 +467,11 @@ function reconcile(ids: readonly string[]): void {
       agentsHeard.delete(id)
       notYetDrawn.delete(id)
       openingUntil.delete(id)
+      forgetRunning(id)
     }
   }
   publishWorking()
+  publishRunning()
 }
 
 // Module-local so setup is idempotent (StrictMode double-invoke / remount) —
@@ -345,6 +481,7 @@ let sessionUnsub: (() => void) | null = null
 let healthUnsub: (() => void) | null = null
 let hooksUnsub: (() => void) | null = null
 let linkUnsub: (() => void) | null = null
+let reachUnsub: (() => void) | null = null
 let lastIdsKey = ''
 
 /** Wire the PTY-activity tracking once at app start (App.tsx postConfigInit). */
@@ -364,7 +501,15 @@ export function setupActiveListeners(): () => void {
   }
 
   applyIds(useSessionStore.getState().sessions.map((s) => s.id))
-  sessionUnsub = useSessionStore.subscribe((state) => applyIds(state.sessions.map((s) => s.id)))
+  sessionUnsub = useSessionStore.subscribe((state) => {
+    applyIds(state.sessions.map((s) => s.id))
+    // A session that ended runs nothing, at once.
+    if (listed.size === 0) return
+    for (const s of state.sessions) if (s.ptyExited === true) forgetRunning(s.id)
+    publishRunning()
+  })
+  // A tab whose machine is waited for, or that another connection took, is not there to be read.
+  reachUnsub = useReachStore.subscribe(() => { publishRunning(); armCheck() })
 
   // A tab whose link turns to restarting ends its run; one whose link clears opens again (what it missed is drawn).
   linkUnsub = useTabLinkStore.subscribe((state, before) => {
@@ -373,6 +518,8 @@ export function setupActiveListeners(): () => void {
       if (state.links[id] === 'restarting' && before.links[id] !== 'restarting') dropRun(id)
       if (before.links[id] && !state.links[id]) openingUntil.set(id, Date.now() + OPENING_GRACE_MS)
     }
+    publishRunning()
+    armCheck()
   })
 
   // The end of a turn and its start, from the hook events the window is told of.
@@ -401,6 +548,7 @@ export function teardownActiveListeners(): void {
   if (healthUnsub) { try { healthUnsub() } catch { /* ignore */ } healthUnsub = null }
   if (hooksUnsub) { try { hooksUnsub() } catch { /* ignore */ } hooksUnsub = null }
   if (linkUnsub) { try { linkUnsub() } catch { /* ignore */ } linkUnsub = null }
+  if (reachUnsub) { try { reachUnsub() } catch { /* ignore */ } reachUnsub = null }
   for (const [, off] of dataSubs) { try { off() } catch { /* ignore */ } }
   dataSubs.clear()
   printedAt.clear()
@@ -411,7 +559,10 @@ export function teardownActiveListeners(): void {
   agentsHeard.clear()
   notYetDrawn.clear()
   openingUntil.clear()
+  listed.clear()
+  turnEnded.clear()
+  saidLess.clear()
   lastIdsKey = ''
   started = false
-  useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>() })
+  useActiveStore.setState({ activeIds: new Set<string>(), subflowIds: new Set<string>(), running: {} })
 }

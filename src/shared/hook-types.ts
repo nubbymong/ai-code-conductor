@@ -21,22 +21,80 @@ export interface HookEvent {
   agentId?: string
   summary?: string
   payload: Record<string, unknown>
+  /** What the event says is still running (runningReadingOf), read from the
+   *  whole payload before it is bounded. */
+  running?: RunningReading
   ts: number
+}
+
+/** What a session is running, as counts by kind: background agents (with
+ *  every kind of work not named here), shells and watchers. */
+export interface RunningCount {
+  agents: number
+  shells: number
+  watchers: number
+}
+
+/** The one reading of Claude Code's `background_tasks` (and of a program
+ *  started afresh): the counts, and whether something listed may ask a
+ *  question. */
+export interface RunningReading extends RunningCount {
+  /** true: one listed may ask. false: none, and the list is whole.
+   *  undefined: the list may be a cut one and shows none. */
+  asks?: boolean
+}
+
+/** A list this long may be a cut one (what is kept of another machine's event,
+ *  remote-helper/session-files.ts KEEP_LIST_MAX): it can show an agent at work,
+ *  never that there is none. */
+export const TASKS_MAY_BE_CUT = 16
+
+/** The kinds of background work that ask nobody anything. */
+const ASKS_NOTHING: ReadonlySet<string> = new Set(['shell', 'monitor', 'cloud session', 'MCP task'])
+
+/**
+ * What a hook event says is still running. Claude Code lists it at the end of
+ * a turn and at the end of a sub-agent (`background_tasks`, each with its
+ * kind); only the kinds are read, never a description or a command. A program
+ * started afresh in the tab runs nothing. undefined: the event says nothing of
+ * it. A sub-agent's own end still lists that sub-agent, so it is left out where
+ * its id says which it is.
+ */
+export function runningReadingOf(event: string, payload: unknown, agentId?: string): RunningReading | undefined {
+  const p = payload as { background_tasks?: unknown; source?: unknown } | null | undefined
+  if (event === 'SessionStart') return !agentId && p?.source === 'startup' ? { agents: 0, shells: 0, watchers: 0 } : undefined
+  const tasks = p?.background_tasks
+  if (!Array.isArray(tasks)) return undefined
+  const counts: RunningCount = { agents: 0, shells: 0, watchers: 0 }
+  let mayAsk = false
+  for (const t of tasks) {
+    const task = t as { id?: unknown; type?: unknown } | null
+    const kind = typeof task?.type === 'string' ? task.type : ''
+    if (!ASKS_NOTHING.has(kind)) mayAsk = true
+    if (event === 'SubagentStop' && agentId && task?.id === agentId) continue
+    if (kind === 'shell') counts.shells++
+    else if (kind === 'monitor') counts.watchers++
+    else counts.agents++
+  }
+  const asks = mayAsk ? true : tasks.length < TASKS_MAY_BE_CUT ? false : undefined
+  return { ...counts, ...(asks === undefined ? {} : { asks }) }
 }
 
 /**
  * What the window is told of a hook event: the session, the event's name, the
  * agent that fired it (set on a subagent's or a workflow agent's, never on the
- * main agent's) and when. Nothing else leaves main for the window: the tool
- * name, the summary and the payload stay with the parts of main that act on
- * an event, which get it whole (HookEvent). The window's readers want these
- * four and no more: the canvas page's "any turn event yet" line and the image
- * paste hint that goes when the prompt is sent.
+ * main agent's), when, and, where the event says what is still running, how
+ * many of each kind. Nothing else leaves main for the window: the tool name,
+ * the summary and the payload stay with the parts of main that act on an
+ * event, which get it whole (HookEvent). The window's readers want these and
+ * no more: the canvas page's "any turn event yet" line, the image paste hint
+ * that goes when the prompt is sent, and the card's count of what runs.
  */
 export interface HookEventSignal {
   sessionId: string
   event: string
   agentId?: string
+  running?: RunningCount
   ts: number
 }
 
@@ -47,6 +105,8 @@ export function hookEventSignal(e: HookEvent): HookEventSignal {
     sessionId: e.sessionId,
     event: e.event,
     ...(typeof e.agentId === 'string' && e.agentId !== '' ? { agentId: e.agentId } : {}),
+    // The counts alone: whether one may ask is main's question.
+    ...(e.running ? { running: { agents: e.running.agents, shells: e.running.shells, watchers: e.running.watchers } } : {}),
     ts: e.ts,
   }
 }

@@ -226,8 +226,10 @@ export interface RendererProviderDescriptor {
   readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
   /** 2.1.3-beta.34 (Restart session v2, D3): how many background tasks the
    *  harness's screen says it runs, which a restart ends (the warning's
-   *  chip). Absent: none is read. */
-  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number
+   *  chip). null: this screen says nothing either way, so a count the app
+   *  holds stands (2.1.3-beta.44: the screen may lower it, never raise it,
+   *  stores/activeStore.ts). Absent: none is read. */
+  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number | null
   /** QWARN40: whether the harness's screen (and its window title, where it
    *  keeps one) shows a turn running. The close dialog and the Restart warning
    *  say "working" by it (renderer/lib/sessionSign.ts), where nothing in the

@@ -56,11 +56,13 @@ export function isAsleep(input: {
   silentSince: number | undefined
   dismissedAt: number | undefined
   needsAttention: boolean
+  /** The session has work running (stores/activeStore.ts `running`): it is quiet, not asleep. */
+  running?: boolean
   now: number
 }): boolean {
-  const { silentSince, dismissedAt, needsAttention, now } = input
+  const { silentSince, dismissedAt, needsAttention, running, now } = input
   if (silentSince == null) return false
-  if (needsAttention) return false
+  if (needsAttention || running) return false
   if (dismissedAt != null && now - dismissedAt < ATTENTION_DISMISS_GRACE_MS) return false
   return true
 }
