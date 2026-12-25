@@ -257,8 +257,11 @@ export async function readWords(root: string, did: string): Promise<WordsNote> {
   } catch (err) { return { off: [], since: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 0 : Date.now(), deleted: 0, lead: 0 } }
 }
 export async function writeWords(root: string, did: string, note: WordsNote): Promise<void> {
+  const [path, text] = [wordsPath(root, did), JSON.stringify(note)]
+  // A note that would not change is not written again.
+  if (await readFile(path, 'utf8').catch(() => '') === text) return
   await mkdir(root, { recursive: true, mode: KEEP_MODE.dir })
-  await atomicWriteFileDurable(wordsPath(root, did), JSON.stringify(note))
+  await atomicWriteFileDurable(path, text)
 }
 
 /** The two stores that hold rows of a machine; each takes its own note. */
