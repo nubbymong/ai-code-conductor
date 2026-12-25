@@ -3063,10 +3063,10 @@ export class RemoteDriver implements HelperPtyDriver {
         // steps only, so none gets the generic "Press Check ... Sign in on
         // this machine again" after it. After Adopt the next step is Sign in
         // again, with no Check: the Adopt dialog reads the machine again.
-        if (named && last?.mayBeEarlierInstall === true) this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine's card on the Machines page, then choose Sign in on this machine again`, true, true)
+        if (named && last?.mayBeEarlierInstall === true) this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine in the account's Machines row on the Accounts page, then choose Sign in on this machine again`, true, true)
         // A sign-in from here cannot help, so this one names no Sign in on this machine.
         if (named) this.failWith(`the account's folder on ${m.host} is used by the app on another computer, and nothing of it was changed. Sign it in there from that computer, or start a tab on an account signed in there`, true, true)
-        this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if the machine's card then says it may be this computer's own from an earlier install, choose Adopt on the machine's card, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
+        this.failWith(`the account's folder on ${m.host} carries another install's mark, and nothing of it was changed. Press Check on the Machines page: if it may be this computer's own from an earlier install, choose Adopt on the machine in the account's Machines row on the Accounts page, then Sign in on this machine again; if it is the app's on another computer, sign it in there from that computer`, true, true)
       }
       if (!made.ok) this.failWith(`the account's folder could not be made on ${m.host}: ${made.why}`, false, made.refused !== undefined, made.reach, made.missed)
       // #862: the sign-in runs under the folder's own name where the folder did not take the second.

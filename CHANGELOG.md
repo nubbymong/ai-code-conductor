@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.
 - A quoted notice in your own message is not taken for a real one, in screen reader mode too.
+- A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
+- A message that sends you to Adopt now says where it is: the account's Machines row on the Accounts page.
 
 ## [2.1.3-beta.43] - 2026-12-24
 

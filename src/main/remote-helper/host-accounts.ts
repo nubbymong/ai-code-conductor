@@ -524,7 +524,7 @@ export function accountBinding(accounts: HostMachineAccounts, profileId: string,
   // (mayBeEarlierInstall). One for an account it does not hold shows another
   // computer's app uses that login, so this one is taken as that computer's.
   if (accounts.elsewhere?.includes(profileId) && accounts.mayBeEarlierInstall === true) {
-    return { refused: { ...base, state: 'not-signed-in', adoptable: true, text: `${whoseFolder} on ${name} carries another install's mark, so this tab started nothing. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine's card on the Machines page; if it is the app's on another computer, start this tab on an account signed in there.` } }
+    return { refused: { ...base, state: 'not-signed-in', adoptable: true, text: `${whoseFolder} on ${name} carries another install's mark, so this tab started nothing. It may be this computer's own from an earlier install of the app: if so, choose Adopt on the machine in the account's Machines row on the Accounts page; if it is the app's on another computer, start this tab on an account signed in there.` } }
   }
   if (accounts.elsewhere?.includes(profileId)) {
     return { refused: { ...base, state: 'not-signed-in', text: `${whoseFolder} on ${name} is used by the app on another computer, so this tab started nothing. Start this tab on an account signed in there, or sign ${who} in there from that computer.` } }

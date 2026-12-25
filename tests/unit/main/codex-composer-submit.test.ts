@@ -144,6 +144,19 @@ interface SimOptions {
    *  rows stand where the footer does (tui-slash-popup.txt), the names that
    *  start so, or "no matches". */
   popup?: readonly string[]
+  /** TYPE44: Codex takes more than its paste burst's 8 ms between the first
+   *  key of a plain write and the next, as recorded on Windows with 0.180.0
+   *  with the write split by a probe. A "/" first then stands in the box alone, the command list
+   *  opens, and the next "/" takes the list's first command (this name) as a
+   *  completion, that "/" gone: "/p11/notes" reads "/model p11notes". */
+  firstKeyAlone?: string
+  /** TYPE44: the command list as Codex 0.180.0 draws it, over the composer
+   *  with the footer still under it; and, over "/goal " once its space is in,
+   *  the list of the words that command takes (read off that Codex's screen
+   *  by the probe of this change). */
+  popupAbove?: boolean
+  /** TYPE44: the command list stays up over a name whose space is in. */
+  popupStays?: boolean
 }
 
 /** Codex 0.172.0's model picker rows as that recording draws them (the list
@@ -237,10 +250,12 @@ function sim(opts: SimOptions = {}) {
     if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
     const rule = opts.borders ? [plain(String.fromCharCode(0x2500).repeat(cols))] : []
-    if (opts.popup && /^\/[^\s/]*$/.test(composer)) {
-      const names = opts.popup.filter((n) => n.startsWith(composer))
-      return [...head, ...composerRows(), plain(''), ...(names.length > 0 ? names.map((n) => plain(`  ${n}  a command of Codex's own`)) : [plain('  no matches')])]
+    if (opts.popup && (opts.popupStays ? /^\/[^\s/]* ?$/ : /^\/[^\s/]*$/).test(composer)) {
+      const names = opts.popup.filter((n) => n.startsWith(composer.trimEnd()))
+      const list = names.length > 0 ? names.map((n, i) => plain(`${opts.popupAbove && i === 0 ? `${P} ` : '  '}${n}  a command of Codex's own`)) : [plain('  no matches')]
+      return opts.popupAbove ? [...head, ...list, ...composerRows(), footer] : [...head, ...composerRows(), plain(''), ...list]
     }
+    if (opts.popupAbove && composer === '/goal ') return [...head, plain(`${P} clear`), plain('  edit'), plain('  pause'), plain('  resume'), plain(`${P} /goal`), footer]
     return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows().map(narrowed), ...rule, footer]
   }
 
@@ -290,6 +305,11 @@ function sim(opts: SimOptions = {}) {
           ? `[200~${data.slice(PASTE_START.length, -PASTE_END.length)}[201~`
           : data.slice(PASTE_START.length, -PASTE_END.length)
         if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
+      }
+      // Into an empty box only: a later write's "/" finds no list open over words already there.
+      if (opts.firstKeyAlone && data.startsWith('/') && composer === '' && !pending) {
+        const next = data.indexOf('/', 1)
+        if (next > 0) text = `${opts.firstKeyAlone} ${data.slice(1, next)}${data.slice(next + 1)}`
       }
       if (opts.pasteBurst && (opts.pasteBurst.keys === 'all' || !data.startsWith(PASTE_START))) burstKey(t + (opts.pasteBurst.lastKeyMs ?? 0), text)
       else {
@@ -1622,6 +1642,40 @@ describe('#880: the Enter over a prompt that cannot be read, and a prompt with n
       expect(s.writes).toEqual([])
     }
   })
+
+  // TYPE44: a command with a "/" in its words is typed name first. The same rule holds between the two writes: a
+  // prompt that cannot be read holds its words back no more than it holds back its Enter.
+  const UNKNOWN_UNDER = [plain('  Tip: New Build faster with Codex.'), plain(''), plain(`${P} /goal`), plain('a row the app does not know'), plain(''), plain('  my own status line')]
+
+  it.each([['no prompt box at all', UNREADABLE], ['a row the app does not know under the composer', UNKNOWN_UNDER]] as const)('a command typed name first over %s: its words and its Enter all the same, through a button and a retry', async (_what, after) => {
+    for (const text of ['/goal fix src/main', '/review check src/main']) {
+      for (const way of ['button', 'retry'] as const) {
+        const { s, deps } = thenShows(after)
+        const door = codexDoorMembers({ has: () => true, submit: (_id, t, opts) => submitToCodexComposer(t, deps, opts) })
+        if (way === 'button') expect(await door.prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never), `${way}: ${text}`).toEqual({ outcome: 'sent' })
+        else expect(await door.retry('t', text, { readyWaitMs: 10_000, readyBy: 60_000 }), `${way}: ${text}`).toMatchObject({ delivered: true })
+        const space = text.indexOf(' ') + 1
+        expect(s.writes.map((w) => w.data), `${way}: ${text}`).toEqual([text.slice(0, space), text.slice(space), ENTER])
+        expect(s.submitted, `${way}: ${text}`).toEqual([text])
+      }
+    }
+  })
+
+  it('with Codex saying it asks, or a list up, the words of a command are not typed', async () => {
+    const opts = { readyWaitMs: 10_000, command: true }
+    const asked = thenShows(UNREADABLE)
+    expect(await submitToCodexComposer('/goal fix src/main', { ...asked.deps, asking: () => asked.s.writes.length > 0 }, opts)).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(asked.s.writes.map((w) => w.data)).toEqual(['/goal '])
+    const listed = thenShows(PICKER_ROWS)
+    expect(await submitToCodexComposer('/goal fix src/main', listed.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(listed.s.writes.map((w) => w.data)).toEqual(['/goal '])
+    // Codex's own command list still drawn over the name is a list up too, also where a row the app does not know
+    // stands under the composer and the prompt box cannot be read.
+    const over = thenShows([plain('  Tip: New Build faster with Codex.'), plain(''), plain(`${P} /goal     set or view the goal`), plain('  /model    choose the model'),
+      plain(`${P} /goal`), plain('a row the app does not know'), plain(''), plain('  my own status line')])
+    expect(await submitToCodexComposer('/goal fix src/main', over.deps, opts)).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(over.s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
 })
 
 // #880: Codex draws a composer before its session takes anything. The door
@@ -1852,5 +1906,150 @@ describe('a panel of Codex\'s own over the composer', () => {
     expect(await submitToCodexComposer(MARKER, { ...s.deps, readScreen }, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
     expect(s.writes[0].at).toBeGreaterThanOrEqual(3_000)
+  })
+})
+
+// TYPE44 (2.1.3-beta.44): a text that starts with a folder path reaches Codex
+// however its keys arrive. The simulated composer does what was recorded on
+// Windows with Codex 0.180.0, the write split by a probe, when the first "/"
+// landed alone (firstKeyAlone). Codex takes the space off again as it sends.
+describe('a text that starts with a folder path, when Codex takes its first key alone', () => {
+  const LIST = ['/model', '/status', '/review']
+  const PATHS = ['/p11/notes the folder, not a command', '//demo/share is a folder', '/ demo/notes is a folder', '/demo.d/notes holds them', '/p11/my notes are here']
+  const codex = () => sim({ popup: LIST, firstKeyAlone: '/model' })
+  const doorOver = (s: { deps: ComposerSubmitDeps }) => codexDoorMembers({ has: () => true, submit: (_id, text, opts) => submitToCodexComposer(text, s.deps, opts) })
+
+  it('the plain write (the Watchdog\'s retry) carries the space, and Codex gets its words as written', async () => {
+    for (const text of PATHS) {
+      const s = codex()
+      expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(s.submitted.map((t) => t.trim()), text).toEqual([text])
+      expect(s.writes.map((w) => w.data), text).toEqual([` ${text}`, ENTER])
+    }
+  })
+
+  it('two lines and a very long one go as one paste, the space inside it', async () => {
+    for (const text of ['/p11/notes holds them\nread it first', `/p11/${ascii(1_200)}`]) {
+      const s = sim()
+      expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true }), text.slice(0, 40)).toEqual({ delivered: true })
+      expect(s.writes[0].data, text.slice(0, 40)).toBe(`${PASTE_START} ${pasteBody(text)}${PASTE_END}`)
+      expect(s.submitted.map((t) => t.trim()), text.slice(0, 40)).toEqual([text])
+    }
+  })
+
+  // A command with a "/" in its words meets the same gap: the later "/" takes the list's first command. Its
+  // name and space are written first, and the rest once the screen shows the name with no command list.
+  const COMMANDS = ['/goal fix src/main', '/review check src/main', '/goal /demo/x', '/rename p11 src/main']
+  const NAMES = ['/model', '/goal', '/review', '/rename']
+  const parts = (text: string): string[] => [text.slice(0, text.indexOf(' ') + 1), text.slice(text.indexOf(' ') + 1), ENTER]
+  const press = (s: { deps: ComposerSubmitDeps }, text: string) => doorOver(s).prompt('t', text, { readyWaitMs: 10_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+
+  it.each([['under the composer', false], ['over it, as 0.180.0 draws it', true]] as const)('a command with a "/" in its words, the list %s: the name first, then the rest, through a button and a retry', async (_where, popupAbove) => {
+    for (const text of COMMANDS) {
+      const pressed = sim({ popup: NAMES, popupAbove, firstKeyAlone: '/model' })
+      expect(await press(pressed, text), text).toEqual({ outcome: 'sent' })
+      expect(pressed.writes.map((w) => w.data), text).toEqual(parts(text))
+      expect(pressed.submitted, text).toEqual([text])
+      const retried = sim({ popup: NAMES, popupAbove, firstKeyAlone: '/model' })
+      expect(await doorOver(retried).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 }), text).toMatchObject({ delivered: true })
+      expect(retried.writes.map((w) => w.data), text).toEqual(parts(text))
+      expect(retried.submitted, text).toEqual([text])
+    }
+  })
+
+  it('a command of two lines: the name first, the rest as the paste it was', async () => {
+    const s = sim({ popup: NAMES, firstKeyAlone: '/model' })
+    expect(await press(s, '/goal fix src/main\nand src/shared')).toEqual({ outcome: 'sent' })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal ', `${PASTE_START}fix src/main\nand src/shared${PASTE_END}`, ENTER])
+    expect(s.submitted).toEqual(['/goal fix src/main\nand src/shared'])
+  })
+
+  it('while the list still stands over the name, the rest is not written: the name is taken back, not sent', async () => {
+    for (const popupAbove of [false, true]) {
+      const s = sim({ popup: NAMES, popupAbove, popupStays: true })
+      const before = s.now
+      expect(await press(s, '/goal fix src/main')).toMatchObject({ outcome: 'not-sent', reason: 'not-drawn' })
+      expect(s.writes.map((w) => w.data)).toEqual(['/goal ', TAKE_BACK_KEY])
+      expect(s.submitted).toEqual([])
+      expect(s.now - before).toBeGreaterThanOrEqual(SUBMIT_EXACT_CONFIRM_MS)
+    }
+  })
+
+  // Codex's own list is read off a row that was not on the screen before the name was written.
+  it('a reply on screen that lists commands in columns is no list of Codex\'s: the command is sent; its own list beside it still holds the words back', async () => {
+    const reply = [plain('  You can use these commands:'), plain('  /review   check my changes and find issues'), plain('')]
+    const underReply = (s: ReturnType<typeof sim>) => ({ deps: { ...s.deps, readScreen: () => [...reply, ...(s.deps.readScreen() ?? [])] } })
+    const text = '/review check src/main'
+    const pressed = sim({ popup: NAMES, popupAbove: true, firstKeyAlone: '/model' })
+    expect(await press(underReply(pressed), text)).toEqual({ outcome: 'sent' })
+    expect(pressed.submitted).toEqual([text])
+    const retried = sim({ popup: NAMES, popupAbove: true, firstKeyAlone: '/model' })
+    expect(await doorOver(underReply(retried)).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })).toMatchObject({ delivered: true })
+    expect(retried.submitted).toEqual([text])
+    const stays = sim({ popup: NAMES, popupAbove: true, popupStays: true })
+    expect(await press(underReply(stays), text)).toMatchObject({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(stays.writes.map((w) => w.data)).toEqual(['/review ', TAKE_BACK_KEY])
+  })
+
+  it('a key of the user\'s after the name is written: the rest is not written, and nothing of theirs is cleared', async () => {
+    const s = sim({ popup: NAMES })
+    let theirs = 0
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, write: (data) => { s.deps.write(data); if (data === '/goal ') theirs = 1 } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a question that comes up as the name is written, even one soon gone: no further key', async () => {
+    const s = sim({ popup: NAMES, promptOnWrite: 'approval', promptOnWriteMs: 150 })
+    expect(await submitToCodexComposer('/goal fix src/main', s.deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a key of the user\'s pressed once the name is drawn: the words are not written, and it is said at once', async () => {
+    const s = sim({ popup: NAMES })
+    let theirs = 0
+    const deps: ComposerSubmitDeps = { ...s.deps, userKeys: () => theirs, readScreen: () => { if (s.composer === '/goal ') theirs = 1; return s.deps.readScreen() } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+    expect(s.now).toBeLessThan(SUBMIT_EXACT_CONFIRM_MS)
+  })
+
+  it('the run ending once the name is written: nothing more is typed', async () => {
+    const s = sim({ popup: NAMES })
+    const deps: ComposerSubmitDeps = { ...s.deps, write: (data) => { s.deps.write(data); s.end() } }
+    expect(await submitToCodexComposer('/goal fix src/main', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes.map((w) => w.data)).toEqual(['/goal '])
+  })
+
+  it('a command, a slash and a name alone, and a Windows path are typed as written', async () => {
+    // Through the retry door: a button's text that may go into a turn is typed
+    // "/" first (#880), which this composer does not model (the turn file does).
+    const typed = async (text: string) => {
+      const s = sim({ popup: LIST })
+      const result = await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })
+      return { result, writes: s.writes.map((w) => w.data) }
+    }
+    for (const text of ['/status', '/review the last commit', '/status page is wrong', 'C:/demo/notes is a folder', 'read /p11/notes']) {
+      const { result, writes } = await typed(text)
+      expect(result, text).toMatchObject({ delivered: true })
+      expect(writes, text).toEqual([text, ENTER])
+    }
+    // Names Codex has no command for: what is typed is what is read here, Codex itself refuses them.
+    for (const text of ['/nosuchthing', '/tmp']) expect((await typed(text)).writes, text).toEqual([text, ENTER])
+  })
+
+  it('a path text of exactly 1,000 characters: with its space it is over what is typed whole, so it goes as one paste', async () => {
+    const text = `/demo/notes ${ascii(988)}`
+    expect([...text]).toHaveLength(1_000)
+    const s = sim({ popup: LIST, firstKeyAlone: '/model' })
+    expect(await doorOver(s).retry('t', text, { readyWaitMs: 10_000, readyBy: 10_000 })).toMatchObject({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START} ${text}${PASTE_END}`, ENTER])
+  })
+
+  it('a command\'s name ended by a line break is a command: no space goes in front of it', async () => {
+    const s = sim({ popup: LIST })
+    const text = '/status\nand what is left'
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${pasteBody(text)}${PASTE_END}`, ENTER])
   })
 })

@@ -12,10 +12,10 @@
 // fakes of them.
 import type { RunScreenClipboardResult, RunScreenTyping, SessionRunScreen } from '../types'
 import type { PromptButtonResult, SubmitNotSentWhy, SubmitTextResult } from '../../../shared/types'
-import { CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
+import { CODEX_COMMAND_NAME, CODEX_PERSISTENT_LEVEL, codexPromptKeeps } from '../../../shared/codex-screen'
 import { logInfo } from '../../debug-logger'
 import { CODEX_EFFORTS } from '../../sanitize-restored-spawn-options'
-import type { ComposerSubmitOptions, ComposerSubmitResult } from './composer-submit'
+import { codexTypedText, type ComposerSubmitOptions, type ComposerSubmitResult } from './composer-submit'
 
 /** The run screen's own primitives the door members type through: whether
  *  main reads the session's screen, the submit primitive, and (ADR-032) the
@@ -69,21 +69,24 @@ export function codexModelPick(command: string): { model: string | null; level: 
 
 /** One line, a slash and a name is Codex's own command, whoever types it: it is confirmed under its popup
  *  (codexCommandTyped), or as a text where none is drawn. A path such as /home/... holds another slash. */
-const COMMAND_LINE = /^\/[A-Za-z][A-Za-z0-9_-]*(?: [^\r\n]*)?$/
+const COMMAND_LINE = new RegExp(`${CODEX_COMMAND_NAME.source}(?: [^\\r\\n]*)?$`)
 const commandLine = (text: string): { command?: true } => (COMMAND_LINE.test(text) ? { command: true } : {})
 
 /** #853, #851: what a text does while a turn runs. A plain message goes into
- *  it, as a Claude Code session takes one. A "/" line Codex does not run in
- *  a turn waits for no turn: it gets the ready prompt or is not sent. */
+ *  it, as a Claude Code session takes one, whatever its first sign: a folder
+ *  path is one (CODEX_COMMAND_NAME says what a command is). A command Codex
+ *  does not run in a turn waits for no turn: it gets the ready prompt or is
+ *  not sent. */
 function turnRule(text: string): { whileWorking?: 'take'; command?: true } {
-  if (!text.trimStart().startsWith('/')) return { whileWorking: 'take' }
+  if (!CODEX_COMMAND_NAME.test(text.trimStart())) return { whileWorking: 'take' }
   return codexControlLine(text) === 'take' ? { whileWorking: 'take', command: true } : {}
 }
 
 /** The door members, over `base`. */
-export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard' | 'controlLine'>> {
+export function codexDoorMembers(base: CodexScreenPrimitives): Required<Pick<SessionRunScreen, 'retry' | 'prompt' | 'marker' | 'ask' | 'clipboard' | 'controlLine' | 'typedText'>> {
   return {
     controlLine: codexControlLine,
+    typedText: codexTypedText,
     /** ADR-032 (plan 2.1.3-beta.21 phase 2): Codex's own clipboard image
      *  paste, the key as one write, then its placeholder, then (a press from
      *  outside the terminal, and Snap) the sentence and Enter through the

@@ -121,7 +121,7 @@ import { execFileSync } from 'node:child_process'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, createCodexTitleWatch, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, codexBackgroundTerminals, CODEX_MODEL_LINE_MIN_VERSION, codexDialogShown, codexListShown, codexPromptBoxText, type ScreenLine } from '../../src/shared/codex-screen'
 import { pasteShown, pasteParts } from '../helpers/codex-paste-shown'
 import { wholeJsonLines } from '../helpers/whole-json-lines'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
@@ -129,6 +129,7 @@ import { codexHookConfigArgs, codexHookCommand, CODEX_HOOK_SCRIPT, CODEX_HOOK_WR
 import { routeAttentionEvent } from '../../src/main/attention-source'
 import { questionScreenKey, questionScreenOutput, forgetQuestionWatch } from '../../src/main/question-watch'
 import type { HookEvent } from '../../src/shared/hook-types'
+import type { PromptButtonResult } from '../../src/shared/types'
 import { createToolStandIn, type ToolStandInEvent } from './codex-tool-stand-in'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
@@ -1229,6 +1230,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   let startedOn = ''
   /** The words this block's Codex starts with: a tab's leading flags, and the daemon entry. */
   let f6Args: string[] = []
+  /** TYPE44: told once each chunk of output has been drawn, while a door's call is watched. */
+  let onScreen: (() => void) | null = null
 
   const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
   const settled = () => new Promise<boolean>((r) => { if (!term) { r(false); return } term.write('', () => r(true)) })
@@ -1344,7 +1347,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     term.onData((d) => { child?.write(d) })
     child = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols: F6_COLS, rows: F6_ROWS, cwd: dirs.work, env, ...mode.options })
     titles = createCodexTitleWatch()
-    child.onData((d) => { term?.write(d); titles.feed(d) })
+    child.onData((d) => { term?.write(d, () => onScreen?.()); titles.feed(d) })
     child.onExit(({ exitCode }) => { exited = exitCode })
     note(`F6 setup: ${mode.id} ConPTY on ${OS_TAG}; ${F6_COLS}x${F6_ROWS}; model stand-in on 127.0.0.1:${port}`)
     // The screens Codex may show before its composer (probe P11's rules).
@@ -1508,8 +1511,56 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await rawReading('c: emoji in a bracketed paste', 'ann-paste-emoji-1', `${PASTE_START}${text}${PASTE_END}`, text)
   }, F6_CASE_MS)
 
+  /** TYPE44: the screen's rows as a watched call keeps them. */
+  const keptRows = (): string[] => screen().map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
+  /** The screens kept of one watched call: the first ones and the latest. */
+  const SCREENS_KEPT = 60
+  /** TYPE44: one call of a door of the app, and, where its answer is not sent, what it did: the rows just before its
+   *  first write, each different screen drawn after it with the time since that write, the writes, the door's own
+   *  lines, and at the answer the rows, the draft and box text the app reads, whether it reads a list and the window
+   *  title. All read at the answer, before anything waits for the turn; no wait is added and nothing is tried twice. */
+  async function watched<T>(what: string, sent: (r: T) => boolean, call: (deps: ComposerSubmitDeps) => Promise<T>): Promise<T> {
+    const deps = doorDeps()
+    const began = Date.now()
+    let wroteAt: number | null = null
+    let rowsBefore: string[] = []
+    let last = ''
+    const screens: Array<{ ms: number; rows: string[] }> = []
+    const writes: Array<{ ms: number; data: string }> = []
+    const lines: string[] = []
+    onScreen = () => {
+      if (wroteAt === null) return
+      const rows = keptRows()
+      const seen = rows.join(LF)
+      if (seen === last) return
+      last = seen
+      screens.push({ ms: Date.now() - wroteAt, rows })
+      if (screens.length > SCREENS_KEPT) screens.splice(SCREENS_KEPT / 2, 1)
+    }
+    try {
+      const result = await call({
+        ...deps,
+        write: (d) => {
+          if (wroteAt === null) { rowsBefore = keptRows(); last = rowsBefore.join(LF); wroteAt = Date.now() }
+          writes.push({ ms: Date.now() - wroteAt, data: d.slice(0, 200) })
+          deps.write(d)
+        },
+        log: (msg, tag) => { lines.push(msg); deps.log?.(msg, tag) },
+      })
+      if (!sent(result)) {
+        const at = screen()
+        record({
+          case: `not sent: ${what}`, result, msToWrite: wroteAt === null ? null : wroteAt - began, msToAnswer: wroteAt === null ? null : Date.now() - wroteAt,
+          writes, rowsBefore, screens, rows: keptRows(), draft: codexComposerDraft(at, null), box: codexPromptBoxText(at, null),
+          list: codexListShown(at, null), title, log: lines,
+        })
+      }
+      return result
+    } finally { onScreen = null }
+  }
+
   /** The app's own prompt door into this Codex: submitToCodexComposer with `paste`. */
-  const door = (text: string): Promise<ComposerSubmitResult> => submitToCodexComposer(text, doorDeps(), { readyWaitMs: 20_000, paste: true })
+  const door = (text: string): Promise<ComposerSubmitResult> => watched<ComposerSubmitResult>('the prompt door', (r) => r.delivered, (deps) => submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true }))
   function doorDeps(): ComposerSubmitDeps {
     return {
       readScreen: () => screen(),
@@ -1524,9 +1575,10 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       log: (msg) => note(`F6 door: ${msg}`),
     }
   }
-  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one. */
-  const button = (text: string) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, doorDeps(), o) })
-    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+  /** A prompt button's Send, through the package's own member, which hands a command line to the composer as one.
+   *  `typed`: told each of its writes. */
+  const button = (text: string, typed: string[] = []) => watched('a prompt button', (r: PromptButtonResult) => r.outcome === 'sent', (deps) => codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, { ...deps, write: (d) => { typed.push(d); deps.write(d) } }, o) })
+    .prompt('f6', text, { readyWaitMs: 20_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never))
 
   it('the start was on a file the app merged (ADR-068): the user\'s key binding left out whole, its other setting brought', () => {
     expect(startedOn).toContain('project_doc_max_bytes = 65536')
@@ -1769,6 +1821,27 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(line).toBe(`/model ${target!.id} --reasoning=low`)
     const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
     await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
+  }, F6_CASE_MS)
+
+  // TYPE44 (2.1.3-beta.44): a command with a "/" in the words after it is typed name first, the words once the name
+  // stands with no command list over it. /rename changes nothing but the session's own name, which Codex adds to
+  // session_index.jsonl in its home. After check 10, whose footers carry the name the run already had.
+  it('a prompt button sends a command with a "/" in its words: the name first, then the words, kept as written', async () => {
+    expect(started, notReady()).toBe(true)
+    await clean()
+    const turns = () => events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    const before = turns()
+    const name = 'p11 src/main'
+    const typed: string[] = []
+    const result = await button(`/rename ${name}`, typed)
+    const kept = (): boolean => { try { return fs.readFileSync(path.join(base, 'codex', 'session_index.jsonl'), 'utf8').includes(`"thread_name":"${name}"`) } catch { return false } }
+    const named = await until(kept, 15_000)
+    record({ case: 'door: a command with a "/" in its words from a prompt button', result, typed, named: named === true, turnsMade: turns() - before, rows: rowsShown() })
+    expect(result).toEqual({ outcome: PROVE_RED ? WRONG : 'sent' })
+    expect(typed, 'the name and its space, the words, Enter').toEqual(['/rename ', name, '\r'])
+    expect(named, PROVE_RED ? WRONG : 'Codex keeps the name as it was written').toBe(PROVE_RED ? WRONG : true)
+    expect(turns() - before, '/rename is Codex\'s own: no request to the model').toBe(0)
+    await clean()
   }, F6_CASE_MS)
 
   // 0.180.0's notes change /usage and /analytics without saying how they draw: recorded once, signed out, with what the
@@ -2083,6 +2156,26 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
     await sleep(2_000)
     record({ case: '(a) one line', result, requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text)).toHaveLength(1)
+    expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
+    expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
+  // TYPE44 (2.1.3-beta.44): through the prompt button's own door, so its turn
+  // rule is what is read: a text that starts with a folder path is a plain
+  // message, and goes into the running turn as one.
+  it('(a) a prompt button\'s text that starts with a folder path goes into a held turn, as written, once', () => withTui(async (tui) => {
+    await held(tui, 'hold-path-1')
+    const text = '/demo/notes is a folder, carry on please'
+    const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, depsOf(tui), o) })
+    const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    record({ case: '(a) a folder path sent', result, seen: seen('hold-path-1', text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
+    expect(result).toEqual({ outcome: 'sent' })
+    stand!.release('hold-path-1')
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    record({ case: '(a) a folder path', requests: carrying(text).length, turns: tui.turnContexts().length })
     expect(carrying(text)).toHaveLength(1)
     expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
     expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)

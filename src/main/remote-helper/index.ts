@@ -2814,7 +2814,7 @@ async function signOutForRemoveOf(m: RemoteMachineRecord, via: RemoteAccounts): 
     const one = run.elsewhere.length === 1
     // Round 2 (R1): every one named by this computer's accounts: most likely its own from an earlier install whose id was lost.
     parts.push(run.elsewhere.every(isHeld)
-      ? `${sentenceStart(joinNames(run.elsewhere.map(nameOf)))}: ${one ? 'its folder' : 'their folders'} there ${one ? 'carries' : 'carry'} another install's mark, and may be this computer's own from an earlier install of the app; ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}. To sign ${one ? 'it' : 'them'} out from here, add the machine again and choose Adopt on its card; or sign ${one ? 'it' : 'them'} out on that machine.`
+      ? `${sentenceStart(joinNames(run.elsewhere.map(nameOf)))}: ${one ? 'its folder' : 'their folders'} there ${one ? 'carries' : 'carry'} another install's mark, and may be this computer's own from an earlier install of the app; ${one ? 'it was' : 'they were'} left as ${one ? 'it is' : 'they are'}. To sign ${one ? 'it' : 'them'} out from here, add the machine again and choose Adopt on the machine in ${one ? 'the' : 'each'} account's Machines row on the Accounts page; or sign ${one ? 'it' : 'them'} out on that machine.`
       : `${one ? 'One account folder' : `${run.elsewhere.length} account folders`} there ${one ? 'is' : 'are'} used by the app on another computer, and ${one ? 'was' : 'were'} left as ${one ? 'it is' : 'they are'}.`)
   }
   return { ok: true, message: parts.join(' ') }

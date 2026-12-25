@@ -80,6 +80,8 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.' },
       { type: 'fix', description: 'A machine no longer stays shown as Checking after the check is over, which could leave a session under Left running with nothing to press.' },
       { type: 'fix', description: 'A quoted notice in your own message is not taken for a real one, in screen reader mode too.' },
+      { type: 'fix', description: 'A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.' },
+      { type: 'fix', description: 'A message that sends you to Adopt now says where it is: the account\'s Machines row on the Accounts page.' },
     ],
   },
   {
