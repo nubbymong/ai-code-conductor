@@ -236,6 +236,14 @@ describe('app knowledge after P3.12', () => {
     expect(body('machines')).toMatch(/copied to this computer as each turn ends/)
     expect(body('pages')).toMatch(/another machine/)
   })
+  // 2.1.3-beta.44 (UNI44 PR 4): a machine removed and added again is a new one, so what was deleted here does not hold for it.
+  it('says, beside what removing a machine does, that adding it again reads its conversations from the start', () => {
+    const said = 'Remove a machine and add it again, and it counts as a new machine: its conversations are read from the start.'
+    expect(body('machines')).toContain(said)
+    for (const file of [['docs', 'USER_GUIDE.md'], ['PRIVACY.md']]) {
+      expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' '), file.join('/')).toContain(said)
+    }
+  })
   // 2.1.3-beta.40 (issue 806, the release sweep) listed a gap that shipped with a live workaround: Restart to Update on a far
   // tab that had ended attached to the old program. 2.1.3-beta.42 (PARI42 PR 4) fixes it: a Restart on a tab with no link ends
   // the program its machine still keeps first, so an update is applied there too. A known issue says what is true now, so the
