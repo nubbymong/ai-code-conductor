@@ -137,6 +137,8 @@ describe("which sampled processes are the app's", () => {
       p(401, 4, 'chrome.exe', 2_500, '"chrome.exe" --type=renderer'),
       p(9001, 4, 'powershell.exe', 3_000, 'powershell -File sample-processes.ps1'),
       p(9002, 4, 'node.exe', 3_000, 'node run-matrix.cjs'),
+      // The helper's tray process: its parent is gone, so only the staging root on its command line makes it ours.
+      p(500, 4, 'aicc-helper.exe', 2_000, `"${HELPER}" tray --store ${STAGE}\\data\\home\\AppData\\Local\\aicc-helper\\store --app-pid 100`),
     ],
   }
   const roleOf = R.roleFunction(parsed, C.contextFrom({ stageRoot: STAGE }), { stageRoot: STAGE, harnessPids: [9002] }, { appPid: 100 })
@@ -159,11 +161,12 @@ describe("which sampled processes are the app's", () => {
     expect([of(5), of(6), of(9001), of(9002)]).toEqual(['defender', 'wmi', 'harness', 'harness'])
   })
 
-  it("counts a process of the app under its own role when an ended harness process had its pid before: Windows gives the number out again", () => {
-    // What kept the 25 tab figure from every build: a CLI, a shell or a holder carried the pid of one of the harness's earlier samplers, so it was left out of
-    // the window and one session read as not running. The window's own sampler is alive all through it, and stays the harness's.
-    const again = R.roleFunction(parsed, C.contextFrom({ stageRoot: STAGE }), { stageRoot: STAGE, harnessPids: [9002, 110, 300, 312] }, { appPid: 100 })
-    expect([110, 300, 312, 9001, 9002].map((pid) => again(parsed.rows.find((r) => r.pid === pid)!))).toEqual(['renderer', 'helper-hold', 'fake-claude', 'harness', 'harness'])
+  it("counts a process of the app under its own role when a harness process had its pid at another time: Windows gives the number out again", () => {
+    // What kept the 25 tab figure from a build: a CLI, a shell or a holder of the app carried the number a harness process (the runner, the transcript writer, the
+    // machine-cpu reader or the start watcher) had at some time of the run, before or after it, so it was left out of the window and one session read as not running.
+    // The window's own sampler is alive all through it, and stays the harness's. The tray process and the vision browser are ours by the staging root they name.
+    const again = R.roleFunction(parsed, C.contextFrom({ stageRoot: STAGE }), { stageRoot: STAGE, harnessPids: [9002, 110, 300, 312, 400, 500] }, { appPid: 100 })
+    expect([110, 300, 312, 400, 500, 9001, 9002].map((pid) => again(parsed.rows.find((r) => r.pid === pid)!))).toEqual(['renderer', 'helper-hold', 'fake-claude', 'vision-chrome', 'helper', 'harness', 'harness'])
   })
 })
 
@@ -1571,7 +1574,9 @@ describe('the terminals part in the report', () => {
 
   it('takes a helper process that cannot be told from another as a failed reading', () => {
     const rows = [{ t: 0, pid: 700, ppid: 4, name: 'aicc-helper.exe', created: 1, privateBytes: 1 }]
-    const read = req('./lib/terminals.cjs').reading({ rows }, () => null, { from: 0, to: 0 }, HZ, 0)
-    expect(read.problems).toContain('a session helper process could not be told from another')
+    const problems = (role: string | null, more: object = {}) => req('./lib/terminals.cjs').reading({ rows: rows.map((r) => ({ ...r, ...more })) }, () => role, { from: 0, to: 0 }, HZ, 0).problems
+    expect(problems(null)).toContain('a session helper process could not be told from another')
+    // The harness starts no helper: one that names no staging root and carries a number the harness once had cannot be told either.
+    expect(problems('harness', { cmd: 'aicc-helper.exe tray' })).toContain('a session helper process could not be told from another')
   })
 })

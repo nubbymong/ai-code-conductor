@@ -36,7 +36,7 @@ function reading(parsed, roleOf, { from, to }, cyclesPerSec, n) {
   const problems = []
   const shells = sum('ps', (row, role) => !!role && /^(powershell|pwsh)\.exe$/i.test(row.name))
   if (!shells || shells.minConcurrent < n) problems.push(`only ${shells ? shells.minConcurrent : 0} of ${n} shells ran through the window`)
-  if (sum('untold', (row, role) => /^aicc-helper(\.exe)?$/i.test(row.name) && (!role || !row.cmd))) problems.push('a session helper process could not be told from another')
+  if (sum('untold', (row, role) => /^aicc-helper(\.exe)?$/i.test(row.name) && (!role || role === 'harness' || !row.cmd))) problems.push('a session helper process could not be told from another')
   return { n, figures, problems }
 }
 

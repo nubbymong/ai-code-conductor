@@ -135,8 +135,8 @@ function contextOf(w, record, extra = []) {
  *  with what each of that root's holders runs (its console hosts, shells and CLIs): a holder is
  *  started detached, so its parent is gone and they are not in main's own tree. */
 function roleFunction(parsed, ctx, record, runRec) {
-  // harnessPids holds every process the harness ever started, most of them long ended, and Windows gives such a number out again:
-  // a process of the app keeps its own role whatever its number. The window's own sampler is alive all through it.
+  // harnessPids holds the number of each process the harness started at any time of the run, and Windows gives a number out again:
+  // the app's tree, its holders' and what names the staging root keep their own role. The window's own sampler is alive all through it.
   const sampler = parsed.header && parsed.header.samplerPid
   const harness = new Set((record.harnessPids || []).filter(Boolean))
   const procs = new Map()
@@ -159,9 +159,9 @@ function roleFunction(parsed, ctx, record, runRec) {
     if (sampler && row.pid === sampler) return 'harness'
     const role = C.classifyProcess(row, ctx)
     if (tree.has(row.pid)) return role
+    if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && namesRoot(row)) return role
     if (harness.has(row.pid)) return 'harness'
     if (always.test(row.name)) return role
-    if ((role === 'vision-chrome' || role === 'helper' || role === 'helper-hold') && namesRoot(row)) return role
     return null
   }
 }
