@@ -294,6 +294,72 @@ describe('the one list', () => {
     expect(list()).toBeNull()
   })
 
+  /** Something under the pointer that would act on any part of a press (a terminal pastes on a right-click). */
+  function terminal(): { el: HTMLElement; heard: string[] } {
+    const el = document.createElement('div')
+    const heard: string[] = []
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu']) el.addEventListener(t, () => heard.push(t))
+    document.body.appendChild(el)
+    return { el, heard }
+  }
+  /** A press on `el` as a browser on Windows sends it: the left button (0) or the right (2). */
+  async function pressOn(el: Element, button: 0 | 2): Promise<void> {
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', button === 2 ? 'contextmenu' : 'click']) {
+      await act(async () => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button, detail: 1 })) })
+    }
+    // The press is over once its last event is done.
+    await flush(10)
+  }
+
+  it.each([['left', 0], ['right', 2]] as const)('a %s press outside closes the list and reaches nothing under it', async (_word, button) => {
+    const under = terminal()
+    await open()
+    await pressOn(under.el, button)
+    expect(list()).toBeNull()
+    expect(under.heard).toEqual([])
+    expect(account()).toBe(W)
+    // The next press is its own.
+    await pressOn(under.el, button)
+    expect(under.heard).not.toEqual([])
+  })
+
+  it.each([['left', 0], ['right', 2]] as const)('a %s press outside the question is its Cancel and reaches nothing under it', async (_word, button) => {
+    onConversation()
+    const under = terminal()
+    await open()
+    await press(row('Lab'))
+    later()
+    await pressOn(under.el, button)
+    expect(list()).toBeNull()
+    expect(useSwitchChoiceStore.getState().request).toBeNull()
+    expect(under.heard).toEqual([])
+    expect(account()).toBe(W)
+  })
+
+  it.each([['left', 0], ['right', 2]] as const)('in the first 400 ms a %s press outside closes nothing and still reaches nothing under it', async (_word, button) => {
+    const under = terminal()
+    await open()
+    vi.setSystemTime(Date.now() - 300)
+    await pressOn(under.el, button)
+    expect(list()).not.toBeNull()
+    expect(under.heard).toEqual([])
+    later()
+    await pressOn(under.el, button)
+    expect(list()).toBeNull()
+    expect(under.heard).toEqual([])
+  })
+
+  it('a press on its own door is the door\'s: it reaches it, and the door closes the list', async () => {
+    await mountDoor()
+    await press(door())
+    later()
+    await pressOn(door(), 0)
+    expect(list()).toBeNull()
+    later()
+    await pressOn(door(), 0)
+    expect(list()).not.toBeNull()
+  })
+
   it('a long list: chevrons at its edges, and no scrollbar', async () => {
     await open()
     const box = list()!.querySelector<HTMLElement>('.sw-scroll')!

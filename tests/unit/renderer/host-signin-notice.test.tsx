@@ -197,6 +197,25 @@ describe('the not-signed-in notice before a helper launch (frame 2)', () => {
     expect(sentencesIn(dialog()!, ['Rocky', 'Work', 'Personal', 'Hobby'])).toEqual([])
   })
 
+  it.each([['left', 0], ['right', 2]] as const)('a %s press outside the notice\'s list is its Cancel, and reaches nothing under it', async (_word, button) => {
+    await mount(<HostSignInNotice />)
+    await push(refused('tab-1', 'not-signed-in'))
+    later += 1000
+    const under = document.createElement('div')
+    const heard: string[] = []
+    for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu']) under.addEventListener(t, () => heard.push(t))
+    document.body.appendChild(under)
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', button === 2 ? 'contextmenu' : 'click']) {
+      await act(async () => { under.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button, detail: 1 })) })
+    }
+    await settle()
+    expect(dialog()).toBeNull()
+    expect(useHostAccountsStore.getState().notices).toEqual([])
+    expect(restartSpy).not.toHaveBeenCalled()
+    expect(heard).toEqual([])
+    under.remove()
+  })
+
   it('signed in there as another account: Sign in, its one reason line as the hover; with no other account signed in there, nothing to press', async () => {
     there(read('not-signed-in', 'someone-else'))
     await mount(<HostSignInNotice />)
