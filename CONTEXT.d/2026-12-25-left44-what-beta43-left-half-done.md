@@ -30,6 +30,8 @@ Choices worth knowing:
   nothing up. The remote parity list keeps one difference (D45): the copies on
   a machine follow a switch at the next start or Check there, not at once.
 - A machine that refuses the skills is logged, and the session starts.
+- In a container the skills go with the helper's folder: when the last session
+  there ends, at a Check and at the machine's Remove, for a container that runs.
 - The legacy Codex ledger has seven new rows and was rebound.
 
 Left for a later pull request: the message on Linux without a key store, a quoted

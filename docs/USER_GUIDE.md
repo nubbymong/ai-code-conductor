@@ -150,10 +150,12 @@ instance of it. You can run many sessions from the same config.
   Conductor).
   A config whose *Runs on* is Container (a Terminal only, Claude Code or
   Codex tab) goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app
-  places the session helper in the container for the tab and removes it when
-  the last tab there ends, so nothing of the app stays in the container. A
-  Terminal only tab is the container's login shell, and it ends when that
-  shell ends. A container that is not running says *Stopped*, with *Retry*; one
+  places the session helper in the container for the tab and, when the last tab
+  there ends, removes it and the skills it put in the container's `.codex`
+  skills folder, so nothing of the app stays in the container; a container
+  stopped by then keeps both until a later session in it ends or a Check finds
+  it running. A Terminal only tab is the container's login shell, and it ends
+  when that shell ends. A container that is not running says *Stopped*, with *Retry*; one
   that is not there says *Not found*, with *Edit config*; a Windows container
   says *Not supported*, and an engine the machine cannot run says *No engine*,
   with *Check*. A container on a Windows machine goes through the helper too, as Docker Desktop's Linux containers do, and has no sudo: a saved sudo password is never used or sent for it. A config whose container

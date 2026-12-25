@@ -1813,11 +1813,14 @@ is the next-to-last two.
   a new exec attaches to it again. The app counts the tabs it holds in a
   container, so a second tab places nothing.
 - **Removal.** When the last tab in a container ends, the app waits for its
-  holder to be gone (`list` shows none, up to 20 seconds), then runs the
-  removal script, so nothing of the app stays in a container between sessions.
-  A container stopped or silent at that moment is named as left, and swept
-  (the same `list`, then removal) at the next start in it, at a machine's
-  Check, and at its Remove.
+  holder to be gone (`list` shows none, up to 20 seconds), then runs
+  `homeskills` with `-` for each CLI folder the app places skills in (the
+  marked skill folders in the container's home go; what stays is logged and
+  holds nothing up) and then the removal script, so nothing of the app stays in
+  a container between sessions. A container stopped or silent at that moment is
+  named as left. A container that runs has the same done, after its `list` shows
+  no session, at a machine's Check, at its Remove, and at the end of the next
+  session in it.
 - **sudo.** The saved sudo password is the container engine's alone: read by
   the machine's shell and handed to its sudo from the first line of the exec's
   input, never in a command line, a saved record, a log line, or the container.

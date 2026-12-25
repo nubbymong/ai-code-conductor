@@ -1318,6 +1318,23 @@ export function homeSkillsLeft(said: ReadonlyMap<string, string>): string {
   ].filter(Boolean).join('; ')
 }
 
+/** `homeskills` with no names, in each of `homes`, where `run` runs it (a machine, or a container of one): never through a
+ *  link, never a folder without the app's mark. Best effort: what stays is logged in one line with no path, and nothing
+ *  is thrown. */
+export async function takeSkills(homes: readonly string[], host: string, log: (line: string) => void, run: (home: string) => Promise<{ nonce: string; r: ExecResult; failed: string | null }>): Promise<void> {
+  for (const home of homes) {
+    const left = (why: string): void => log(`[remote-helper] ${host}: the app's skills in its ${home} folder there were not all taken away (${why})`)
+    try {
+      const { nonce, r, failed } = await run(home)
+      const said = failed ? null : readScriptResult(r.stdout, nonce)
+      const why = failed ?? (!said ? 'no answer' : said.ok ? homeSkillsLeft(said.values) : refusalText(said.refused))
+      if (why) left(why)
+    } catch (err) {
+      left((err as Error).message)
+    }
+  }
+}
+
 /** How one reader of a launcher's answer says that it started no helper
  *  (launchFailure): a hash line that is not `ok` (`hash`, given its state),
  *  the script's refusal (`refused`, given refusalText's sentence for it), or
@@ -1412,7 +1429,8 @@ export interface MachinesDeps {
     remove: (did: string) => boolean
   }
   /** The folders in a home from which an assistant lists the app's skills (ProviderRemoteLaunch.skillsHome), each with
-   *  whether that assistant is on in the app. Remove takes the app's copies out of every one; a Check, of those off. */
+   *  whether that assistant is on in the app. Remove takes the app's copies out of every one; a Check, of those off; a
+   *  container's go with the helper's folder there (container.ts). */
   skillHomes?: () => ReadonlyArray<{ home: string; on: boolean }>
   log: (message: string) => void
   now?: () => number
@@ -1975,9 +1993,9 @@ export class RemoteMachines {
 
   /** 2.1.3-beta.39 (containers under machines): what a container's open and its leftover sweep need of this
    *  store (container.ts): the runner, this install's id, this build's helper files (read at each call, as the Add
-   *  and the Check read them) and the log. */
+   *  and the Check read them), the log and the CLI folders whose app skills go with the helper's folder. */
   containerDeps(): ContainerDeps {
-    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}) }
+    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}), ...(this.deps.skillHomes ? { skillHomes: this.deps.skillHomes } : {}) }
   }
 
   /**
@@ -2572,27 +2590,18 @@ export class RemoteMachines {
     }
   }
 
-  /** The app's own skills out of the folders in the machine's home from which a CLI lists them (`homeskills` with no names:
-   *  never through a link, never a folder without the app's mark): `every` such folder, or those whose assistant is `off` in
-   *  the app. Best effort: what stays is logged, and nothing waits on it or fails for it. */
+  /** The app's own skills out of the folders in the machine's home from which a CLI lists them (takeSkills): `every` such
+   *  folder, or those whose assistant is `off` in the app. Nothing waits on what stays or fails for it. */
   private async takeSkillsAway(m: RemoteMachineRecord, which: 'every' | 'off'): Promise<void> {
-    for (const { home, on } of this.deps.skillHomes?.() ?? []) {
-      if (which === 'off' && on) continue
-      const left = (why: string): void => this.deps.log(`[remote-helper] ${m.host}: the app's skills in its ${home} folder there were not all taken away (${why})`)
-      try {
-        const nonce = newNonce()
-        // (The session id a start places for; taking away asks for no session.)
-        const values = [nonce, m.did, this.installId(), nonce, home, '-']
-        const text = hostFlavour(m) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
-        const r = await runScript(this.deps.runner, { host: m.host, port: m.port, user: m.user }, 'homeskills', values, { ...text, host: scriptHostOf(m) })
-        const failed = this.sshFailed(m.host, r)
-        const said = failed ? null : readScriptResult(r.stdout, nonce)
-        const why = failed ?? (!said ? 'no answer' : said.ok ? homeSkillsLeft(said.values) : refusalText(said.refused))
-        if (why) left(why)
-      } catch (err) {
-        left((err as Error).message)
-      }
-    }
+    const homes = (this.deps.skillHomes?.() ?? []).filter((s) => which === 'every' || !s.on).map((s) => s.home)
+    await takeSkills(homes, m.host, (line) => this.deps.log(line), async (home) => {
+      const nonce = newNonce()
+      // (The session id a start places for; taking away asks for no session.)
+      const values = [nonce, m.did, this.installId(), nonce, home, '-']
+      const text = hostFlavour(m) === 'windows' ? { stdin: windowsScriptInput('homeskills', values) } : {}
+      const r = await runScript(this.deps.runner, { host: m.host, port: m.port, user: m.user }, 'homeskills', values, { ...text, host: scriptHostOf(m) })
+      return { nonce, r, failed: this.sshFailed(m.host, r) }
+    })
   }
 
   private async runRemove(target: SshTarget, did: string, install: string, host?: ScriptHost): Promise<RemoteActionResult> {

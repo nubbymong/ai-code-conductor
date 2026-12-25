@@ -23,7 +23,8 @@
  *   3): the helper is placed at a start (a second tab in the same container
  *   finds it and uses it), and the device folder is removed when the last
  *   session there ends, after the sessions have ended (`list`, then
- *   `remove`). What a crash leaves is swept at the next start there and at a
+ *   `remove`), the app's skills in the CLI folders of its home going first.
+ *   What a crash leaves is swept at the next start there and at a
  *   Check (sweepContainers); a container stopped before that keeps what was
  *   in it, named in the log and by leftoverContainers().
  * - The engine's sudo: the user's own rights first, then `sudo -n`, then (only
@@ -51,7 +52,7 @@ import type { ContainerEntry } from '../../shared/container-entries'
 import { afterHashLine, newNonce, readHashLine, readScriptResult, runScript, sshFailure, type ExecResult, type SshRunner, type SshTarget } from './ssh-exec'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import { hostHelperRow, type BundledHostHelper } from './manifest'
-import { assistantPathsOf, hostPath, hostText, placeholderPlace, scriptHostOf as machineScriptHostOf, type BundledHelpers, type RemoteMachineRecord } from './machines'
+import { assistantPathsOf, hostPath, hostText, placeholderPlace, scriptHostOf as machineScriptHostOf, takeSkills, type BundledHelpers, type MachinesDeps, type RemoteMachineRecord } from './machines'
 import { parseSelfTestResult, parseVersionLine, sudoSecretFits } from '../session-helper/protocol'
 import { DID_RE } from './scripts'
 import { hostFlavour } from './host-flavour'
@@ -88,6 +89,8 @@ export interface ContainerDeps {
   /** This build's helper files, one per row (machines.ts RemoteMachines.bundledHelpers). */
   bundled: () => Promise<BundledHelpers>
   log: (line: string) => void
+  /** As MachinesDeps.skillHomes: the CLI folders whose app skills go when the helper's folder does. */
+  skillHomes?: MachinesDeps['skillHomes']
   /** Reads a helper file (tests); the file system's own by default. */
   readFile?: (file: string) => Promise<Buffer>
   now?: () => number
@@ -262,20 +265,19 @@ async function sessionsIn(box: Box, helper: BundledHostHelper): Promise<number |
   } catch { return null }
 }
 
-/** The device folder taken out of the container: only once `list` says no session is there. */
+/** The device folder taken out of the container, the app's skills first: only once `list` says no session is there. */
 async function removeFrom(d: ContainerDeps, box: Box, helper: BundledHostHelper, log: string): Promise<'removed' | 'busy' | 'unread'> {
   const n = await sessionsIn(box, helper)
-  if (n === null) {
-    // A list that could not be read while the helper IS there may be a holder of an earlier run's in the folder
-    // (a crash left it): nothing is removed, and the next sweep reads it again. Only where the helper is not there
-    // (it was never placed, or is already gone) is there no list to read, and remove answers for itself.
-    if (await helperIsThere(box, helper)) return 'unread'
-    const { nonce, r } = await box.run('remove', [])
-    const res = failed(r) ? null : readScriptResult(r.stdout, nonce)
-    if (res?.ok) { d.log(log); return 'removed' }
-    return 'unread'
-  }
-  if (n > 0) return 'busy'
+  // A list that could not be read while the helper IS there may be a holder of an earlier run's in the folder
+  // (a crash left it): nothing is removed, and the next sweep reads it again. Only where the helper is not there
+  // (it was never placed, or is already gone) is there no list to read, and remove answers for itself.
+  if (n === null && await helperIsThere(box, helper)) return 'unread'
+  if (n !== null && n > 0) return 'busy'
+  // LEFT44 (c): the skills the app placed in the CLI folders of the container's home, by a machine's own script.
+  await takeSkills((d.skillHomes?.() ?? []).map((s) => s.home), box.target.host, d.log, async (home) => {
+    const { nonce, r } = await box.run('homeskills', [newNonce(), home, '-'])
+    return { nonce, r, failed: failed(r) }
+  })
   const { nonce, r } = await box.run('remove', [])
   const res = failed(r) ? null : readScriptResult(r.stdout, nonce)
   if (!res?.ok) return 'unread'
