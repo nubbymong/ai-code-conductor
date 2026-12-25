@@ -83,6 +83,16 @@ const click = async (id: string) => { await act(async () => { byTest(id)!.click(
 const answerCarry = async () => { if (useSwitchChoiceStore.getState().request) { await act(async () => { answerSwitchChoice('carry') }); await flush() } }
 const work = (working: boolean, background = 0) => { h.sign = { kind: 'live', working, background, screen: true } }
 
+const G = String.fromCharCode(0x203a)
+const rows = (...text: string[]) => text.map((t) => ({ text: t, typed: t }))
+const CODEX_APPROVAL = rows(`${G} remove the stale file`, '', '  Would you like to run the following command?', '', '  $ rm stale.txt', '',
+  `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel')
+// Each assistant's screens, by its id: at work, asking, at rest.
+const SCREENS = {
+  'claude': { busy: claudeScreens.BUSY, asks: claudeScreens.TOOL_QUESTION, atRest: claudeScreens.READY },
+  'codex': { busy: codexScreens.WORKING_NOW, asks: CODEX_APPROVAL, atRest: codexScreens.READY },
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   kill.mockClear()
@@ -408,16 +418,6 @@ describe('a second switch of the same tab', () => {
 // turn at work, and a waiting switch must not take that for the turn's end. The
 // app's own reader over the assistant's own screens.
 describe('a waiting switch, and the assistant asks', () => {
-  const G = String.fromCharCode(0x203a)
-  const rows = (...text: string[]) => text.map((t) => ({ text: t, typed: t }))
-  const CODEX_APPROVAL = rows(`${G} remove the stale file`, '', '  Would you like to run the following command?', '', '  $ rm stale.txt', '',
-    `${G} 1. Yes, proceed (y)`, '  2. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel')
-  // Each assistant's screens, by its id: at work, asking, at rest.
-  const SCREENS = {
-    'claude': { busy: claudeScreens.BUSY, asks: claudeScreens.TOOL_QUESTION, atRest: claudeScreens.READY },
-    'codex': { busy: codexScreens.WORKING_NOW, asks: CODEX_APPROVAL, atRest: codexScreens.READY },
-  }
-
   for (const k of [KINDS[0], KINDS[1]]) {
     it(`${k.name}: the wait goes on while the question is open, and after a yes; after a no that ends the turn the switch comes`, async () => {
       h.real = true
@@ -457,6 +457,124 @@ describe('a waiting switch, and the assistant asks', () => {
       }
     })
   }
+})
+
+// A switch picked while the assistant's own question is open would end the turn
+// it asks in, though its screen shows none at work: it asks first. The app's own
+// reader over the assistant's own screens.
+describe('a switch asked for while the assistant\'s own question is open', () => {
+  const account = (k: Kind, n: number) => (k.provider === 'codex' ? `a${n}` : `p${n}`)
+
+  for (const k of KINDS) {
+    const s = SCREENS[k.provider]
+    let screen = s.asks
+    let off = () => {}
+    /** The tab shows `next`, with the card's question mark as the app sets it. */
+    const shows = async (next: typeof screen, asking: boolean) => {
+      screen = next
+      await act(async () => { useSessionStore.getState().updateSession('s1', { needsAttention: asking, openQuestion: asking }) })
+    }
+
+    describe(k.name, () => {
+      beforeEach(async () => {
+        h.real = true
+        screen = s.asks
+        off = registerScreenReader('s1', () => screen, () => null)
+        await start(k)
+      })
+      afterEach(() => { off() })
+
+      it('asks, saying a question is open, and ends nothing before the answer', async () => {
+        await shows(s.asks, true)
+        await press(k)
+        const dialog = byTest('switch-work-dialog')!
+        expect(dialog.querySelector('h2')!.textContent).toBe('A question is open')
+        expect([...dialog.querySelectorAll('.restart-chip')].map((c) => c.textContent)).toEqual(['Question open', ...(k.ssh ? ['build-box'] : [])])
+        expect([...dialog.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Switch now', 'Wait for it'])
+        expect(document.activeElement).toBe(byTest('switch-work-wait'))
+        expect(useSwitchChoiceStore.getState().request).toBeNull()
+        await flush(30_000)
+        expect(kill).not.toHaveBeenCalled()
+        expect(accountOf()).toBe(account(k, 1))
+      })
+
+      it('Switch now switches', async () => {
+        await shows(s.asks, true)
+        await press(k)
+        await click('switch-work-now')
+        await answerCarry()
+        expect(accountOf()).toBe(nextAccount(k))
+        expect(kill).toHaveBeenCalledWith('s1', 'restart')
+      })
+
+      it('Cancel changes nothing, after the question is answered too', async () => {
+        await shows(s.asks, true)
+        await press(k)
+        await click('switch-work-cancel')
+        expect(byTest('switch-work-dialog')).toBeNull()
+        await shows(s.atRest, false)
+        await flush(20_000)
+        expect(kill).not.toHaveBeenCalled()
+        expect(accountOf()).toBe(account(k, 1))
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+      })
+
+      it('Wait for it goes only after the answer and the end of the turn', async () => {
+        await shows(s.asks, true)
+        await press(k)
+        await click('switch-work-wait')
+        await flush(30_000)
+        expect(kill).not.toHaveBeenCalled()
+        await shows(s.busy, false)
+        await flush(30_000)
+        expect(kill).not.toHaveBeenCalled()
+        await shows(s.atRest, false)
+        await flush(3000)
+        expect(kill).not.toHaveBeenCalled()
+        await flush(3000)
+        await answerCarry()
+        expect(accountOf()).toBe(nextAccount(k))
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+      })
+
+      it('a second pick while the wait is held by the question asks again', async () => {
+        useAccountProfilesStore.setState({ profiles: [1, 2, 3].map((n) => ({ id: `p${n}`, name: `P${n}`, isPrimary: n === 1 })) } as never)
+        useProviderAccountsStore.setState({ snapshot: { providers: [], identities: [], accounts: ['a1', 'a2', 'a3'].map((id) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', label: id })) } } as never)
+        await shows(s.asks, true)
+        await press(k)
+        await click('switch-work-wait')
+        await act(async () => { switchTo('s1', account(k, 3)) })
+        await flush()
+        expect(byTest('switch-work-dialog')!.querySelector('h2')!.textContent).toBe('A question is open')
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+        expect(kill).not.toHaveBeenCalled()
+        await click('switch-work-cancel')
+        await shows(s.atRest, false)
+        await flush(20_000)
+        expect(kill).not.toHaveBeenCalled()
+        expect(accountOf()).toBe(account(k, 1))
+      })
+
+      it('no question open and nothing at work: the switch goes at once', async () => {
+        await shows(s.atRest, false)
+        await press(k)
+        expect(byTest('switch-work-dialog')).toBeNull()
+        await answerCarry()
+        expect(accountOf()).toBe(nextAccount(k))
+      })
+    })
+  }
+
+  it('work that runs too: the dialog says work is still running', async () => {
+    await start(KINDS[0])
+    await act(async () => { useSessionStore.getState().updateSession('s1', { needsAttention: true, openQuestion: true }) })
+    work(false, 2)
+    await press(KINDS[0])
+    const dialog = byTest('switch-work-dialog')!
+    expect(dialog.querySelector('h2')!.textContent).toBe('Work is still running')
+    expect(dialog.textContent).toContain('2 background tasks')
+    expect(dialog.textContent).not.toContain('Question open')
+  })
 })
 
 describe('a card whose switch waits', () => {
