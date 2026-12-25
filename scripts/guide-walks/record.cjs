@@ -217,6 +217,9 @@ const rounded = (box) => (box ? [box.x, box.y, box.width, box.height].map((v) =>
 async function describe(page, t) {
   const one = await present(page, t, { timeout: 2000 })
   const box = await boxOf(one)
+  if (t.uncut && await one.evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => getComputedStyle(n).textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth + 1))) {
+    throw new Error(`${nameOfRef(t)} is cut short: its words do not all show`)
+  }
   const said = await one.evaluate((el) => ({
     name: (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
     title: (el.getAttribute('title') || (el.closest('[title]') ? el.closest('[title]').getAttribute('title') : '') || '').slice(0, 200),

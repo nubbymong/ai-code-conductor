@@ -1,7 +1,7 @@
 {
   "name": "The status line",
   "group": "work",
-  "line": "Account, context and limits, under each Claude Code session.",
+  "line": "Account, context and limits, under each Claude Code and Codex session.",
   "button": {
     "label": "Show the status line",
     "opens": {
@@ -125,6 +125,25 @@
           },
           {
             "terminal": "accept edits on"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/TitleBar.tsx",
+          "button": "Hide sidebar"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/Sidebar.tsx",
+              "testid": "running-list"
+            }
           },
           {
             "file": "src/renderer/components/SessionStatusStrip.tsx",
@@ -460,19 +479,22 @@
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
           "label": "5h rate limit used",
-          "titled": true
+          "titled": true,
+          "uncut": true
         },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
           "label": "Weekly rate limit used",
-          "titled": true
+          "titled": true,
+          "uncut": true
         },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
           "label": "Fable rate limit used",
-          "titled": true
+          "titled": true,
+          "uncut": true
         }
       ],
       "acts": [
