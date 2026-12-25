@@ -42,6 +42,16 @@ vi.mock('../../../src/main/atomic-write', async (original) => {
   } }
 })
 
+/** A folder the transcripts worker may not list: its reads are the ones that wait for the drive. */
+let refusedSync = ''
+vi.mock('fs', async (original) => {
+  const real = await original<typeof import('fs')>()
+  return { ...real, default: real, readdirSync: (folder: unknown, ...rest: unknown[]) => {
+    if (folder === refusedSync) throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    return (real.readdirSync as (...a: unknown[]) => unknown)(folder, ...rest)
+  } }
+})
+
 const DID_A = 'a'.repeat(32)
 const DID_B = 'b'.repeat(32)
 const SENTENCE = 'the heron counts fourteen lanterns'
@@ -203,6 +213,7 @@ const copyText = (did = DID_A): string => copies(did).map((f) => fs.readFileSync
 
 beforeEach(() => {
   refused = ''
+  refusedSync = ''
   connecting = new Set()
   dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'mc-'))
   machines = new Map()
@@ -1692,6 +1703,44 @@ describe('words of one deleted conversation do not come back', () => {
   })
 })
 
+// The time of the last line that named one is kept on a copy's note. It is let go wherever the copy is begun again, so a line
+// that names no time never takes the time of a later line.
+describe('a line that names no time, after a delete, in a copy taken from its start', () => {
+  const untimed = (text: string): string => JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n'
+
+  it('is not words where the file there was rewritten shorter', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, said(`taken before ${'z'.repeat(600)}`), 'conversation', 1, sid(1))
+    await t.turn()
+    await mc.deletedAll()
+    t.machine.more(1, said('said after the delete', LATER))
+    await t.turn()
+    t.machine.put(1, untimed('the heron word') + said('said in the new file', LATER))
+    await t.turn()
+    expect(holding('the heron word')).toEqual([])
+    expect(holding('said in the new file')).toHaveLength(1)
+  })
+
+  it('is not words where the machine was left out and ticked again', async () => {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1')
+    t.machine.put(1, untimed('the heron word') + said('said with a time'), 'conversation', 1, sid(1))
+    await t.turn()
+    await mc.deletedAll()
+    t.machine.more(1, said('said after the delete', LATER))
+    await t.turn()
+    for (const out of [[DID_A], []]) { settings = { transcriptsMachinesOff: out }; await mc.settingsSaved(); await mc.settle() }
+    // The first look after the tick: what the file holds by then is all that was there while the machine was left out.
+    await t.turn()
+    t.machine.more(1, said('said after the tick', LATER))
+    await t.turn()
+    expect(holding('the heron word')).toEqual([])
+    expect(holding('said after the delete')).toHaveLength(1)
+    expect(holding('said after the tick')).toHaveLength(1)
+  })
+})
+
 describe('the bound of one machine, with more than one file', () => {
   it('counts what a machine holds afresh once a file is taken again from its start', async () => {
     const mc = createMachineConversations(deps({ machineMax: 4000 }))
@@ -1824,6 +1873,17 @@ describe('what a removal that did not finish left behind', () => {
     let dropped = false
     await expect(mc.deleteAll(async () => { dropped = true })).rejects.toThrow('EPERM')
     expect(dropped).toBe(false)
+  })
+})
+
+describe('the transcripts worker notes copies to be cut', () => {
+  it('stops where a machine\'s folder cannot be listed, rather than take it for an empty one', () => {
+    const root = path.join(dir, 'machine-conversations')
+    fs.mkdirSync(path.join(root, DID_B), { recursive: true })
+    fs.writeFileSync(path.join(root, DID_B, `${sid(1)}.jsonl`), said('kept there'))
+    expect(noteCuts(root, () => true)).toEqual([DID_B])
+    refusedSync = path.join(root, DID_B)
+    expect(() => noteCuts(root, () => true)).toThrow('EPERM')
   })
 })
 
