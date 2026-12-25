@@ -6,6 +6,7 @@ import { openTkDb, TK_REBUILD_PAGE, type TkDb, type TkFileCursor } from './tk-db
 import { hasDiskRoom } from '../disk-room'
 import { parseClaudeUsageLine, extractCwdFromLine, codexEventsFromRollout, closerPriceModel, type CodexRolloutSeed } from './tk-parse'
 import { findConfigForCwd, isJunkCwd } from './tk-config-match'
+import { copiesRoot, listCopies, takeForgotten } from '../logging/machine-copies'
 import type { TkConfigDim, TkEvent, TkPricing, TkSessionsRoot, TkAccountReread, TkWalkCount, TkWalkStats } from './tk-types'
 import { tkAccountKeyOk, tkSessionUuidOk, tkClaudeAccountKeyOk, TK_CODEX_EXTERNAL } from './tk-types'
 import type { ToTkWorker, FromTkWorker, TkWorkerHostTransport } from './tk-worker-transport'
@@ -406,6 +407,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  (the two steps that take long wait until it has gone), and whether one of
    *  them is waiting for it. */
   let dbDir = ''
+  let copiesDir = ''
+  let copiesDirty = false
   let compactRunning = false
   let compactOver = false
   let pageOnScreen = false
@@ -613,7 +616,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     return c ? c.configId : null
   }
 
-  function ingestClaudeFile(file: string): number {
+  /** `copy` (2.1.3-beta.44): a machine's copy; its turns are the machine's, filed to no config of this computer. */
+  function ingestClaudeFile(file: string, copy?: { machine: string; accountKey: string }): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch (err) {
       // A transcript that is gone is done with (its folder changed too, so it
@@ -684,7 +688,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
           const ev = parseClaudeUsageLine(line, priceKeys)
           if (!ev) return
           const cwd = ev.cwd || fileCwd || db!.getSessionCwd(ev.sessionId) || ''
-          batch.push({ ...ev, cwd, configId: resolveConfigId(cwd) })
+          batch.push({ ...ev, cwd, ...(copy ?? {}), configId: copy ? null : resolveConfigId(cwd) })
           if (batch.length >= 500) flush()
         })
       } catch (err) {
@@ -706,8 +710,9 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       noteScanned(res.pos, st.size, consumed > offset)
       db!.setFileCursor({ path: file, size: st.size, mtime: st.mtimeMs, lastOffset: consumed, lastIngestedAt: Date.now(), scannedTo: res.pos, readMark: markOf(fd, consumed) })
       // #302: read, so asked about from now on. One that could not be read
-      // is not noted: it waits for its next report or the next walk.
-      noteActive(file, st.mtimeMs)
+      // is not noted: it waits for its next report or the next walk. A copy
+      // is not: its folder is watched and read whole (ingestCopies).
+      if (!copy) noteActive(file, st.mtimeMs)
     } finally { try { fs.closeSync(fd) } catch { /* ignore */ } }
     return inserted
   }
@@ -745,7 +750,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * losing every turn in that range - and to price whatever it did produce as
    * 'unknown', which matches no pricing row and therefore costs nothing.
    */
-  function ingestCodexFile(file: string, accountKey: string): number {
+  function ingestCodexFile(file: string, accountKey: string, machine?: string): number {
     let st: nodeFs.Stats
     try { st = fs.statSync(file) } catch { return 0 }
     const cursor = db!.getFileCursor(file)
@@ -869,7 +874,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
             ? probe.map((ev, i) => ({ ...ev, dedupKey: `x:${sessionId}:${i}` }))
             : probe.map((ev, i) => ({ ...ev, dedupKey: `x:${sessionId}:${turnBase + i}` })))
             // MP9: whose turns: the account of the folder the rollout is in.
-            .map((ev) => ({ ...ev, configId: resolveConfigId(ev.cwd), accountKey }))
+            .map((ev) => ({ ...ev, ...(machine ? { machine } : {}), configId: machine ? null : resolveConfigId(ev.cwd), accountKey }))
           // A turn with no usable timestamp cannot be stored: the column is NOT
           // NULL, and `INSERT OR IGNORE` reports the rejection as changes === 0
           // — identical to a dedup hit. That is the mechanism that makes a LOST
@@ -1012,7 +1017,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     const dropBatch = (from: number): void => {
       const gone: string[] = []
       for (const p of paths.slice(from, from + PRUNE_BATCH)) {
-        if (path.basename(p).includes('rollout-')) { if (!rolloutsFound.has(p) && isGone(p)) gone.push(p) }
+        if (path.basename(p).includes('rollout-') || p.startsWith(copiesDir + path.sep)) { if (!rolloutsFound.has(p) && isGone(p)) gone.push(p) }
         // A row the watcher wrote while this pass ran is for a transcript
         // made after the walk listed the folders: not gone.
         else if (!walk.present.has(p) && !((db!.getFileCursor(p)?.lastIngestedAt ?? 0) >= passStart)) gone.push(p)
@@ -1036,6 +1041,23 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         done()
       } catch (err) { failed(err) }
     })()
+  }
+
+  /** 2.1.3-beta.44: the conversations of other machines this computer keeps copies of (logging/machine-conversations.ts):
+   *  what a machine left out had is deleted first, then each copy is read as a transcript of its format is. */
+  function forgetLeftOut(): void {
+    takeForgotten(copiesDir, 'usage', (machine) => { db!.forgetMachine(machine) })
+  }
+  function ingestCopies(): number {
+    copiesDirty = false
+    let events = 0
+    try {
+      forgetLeftOut()
+      for (const c of listCopies(copiesDir)) {
+        events += c.meta.format === 'codex-rollout' ? ingestCodexFile(c.path, c.meta.accountKey, c.did) : ingestClaudeFile(c.path, { machine: c.did, accountKey: c.meta.accountKey })
+      }
+    } catch (err) { logw('warn', `the copies of other machines were not read: ${String(err)}`) }
+    return events
   }
 
   async function ingestAll(phase: 'initial' | 'incremental'): Promise<void> {
@@ -1095,6 +1117,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
         done++; tick(); if (done % YIELD_EVERY === 0) { await new Promise<void>((r) => setImmediate(r)); if (!db) return }
       }
       if (!db) return
+      events += ingestCopies()
       lastProgress = { filesDone: done, filesTotal: total, eventsIngested: events }
       post({ type: 'index-progress', filesDone: done, filesTotal: total, eventsIngested: events, phase, accountReread: accountReread() })
       db.setMeta('lastIndexAt', String(Date.now()))
@@ -1250,10 +1273,11 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    *  rebuilt. */
   async function ingestDirty(): Promise<void> {
     if (!db || sweeping) return
-    if (dirtyClaude.size === 0 && !settleDue()) return
+    if (dirtyClaude.size === 0 && !copiesDirty && !settleDue()) return
     sweeping = true
     sweepPending = false
     try {
+      if (copiesDirty) ingestCopies()
       const files = [...dirtyClaude]
       dirtyClaude.clear()
       let done = 0
@@ -1386,6 +1410,15 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     ;(watchTimer as unknown as { unref?: () => void }).unref?.()
   }
 
+  let copiesTimer: ReturnType<typeof setTimeout> | null = null
+  function scheduleCopies(): void {
+    copiesDirty = true
+    if (!watching) return
+    if (copiesTimer) clearTimeout(copiesTimer)
+    copiesTimer = setTimeout(() => { copiesTimer = null; void ingestDirty() }, watchDebounceMs)
+    ;(copiesTimer as unknown as { unref?: () => void }).unref?.()
+  }
+
   /**
    * #302: what a watcher event means for the next sweep, and whether there
    * is anything to sweep for. `perFile` is the Claude projects folder, where
@@ -1415,6 +1448,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
    * event did before.
    */
   function noteWatchEvent(dir: string, perFile: boolean, event: unknown, filename: unknown): boolean {
+    // 2.1.3-beta.44: a copy written needs the copies read, not a walk of this computer's folders.
+    if (dir === copiesDir) { scheduleCopies(); return false }
     if (!perFile || typeof filename !== 'string' || filename.length === 0) { fullSweepDue = true; return true }
     const full = path.join(dir, filename)
     // lstat, not stat: stat follows a link, and a linked transcript would
@@ -1463,6 +1498,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     const named = new Map<string, boolean>()
     if (claudeDir) named.set(claudeDir, true)
     for (const root of codexDirs) if (root.dir && !named.has(root.dir)) named.set(root.dir, false)
+    if (copiesDir) named.set(copiesDir, false)
     for (const [dir, wch] of watchers) {
       if (named.has(dir)) continue
       try { wch.close() } catch { /* ignore */ }
@@ -1479,6 +1515,8 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       if (dir === claudeDir) subagentFolders = new Map()
       const wch = watchDir(dir, perFile)
       if (wch) watchers.set(dir, wch)
+      // Copies made before their folder was watched are read by the next pass, which needs no walk of the others.
+      if (dir === copiesDir) { copiesDirty = true; continue }
       due = true
     }
     return due
@@ -1651,6 +1689,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
       if (Date.now() - lastFullSweepAt >= TK_FULL_SWEEP_MS) fullSweepDue = true
       if (!fullSweepDue) noteActiveGrowth()
       if (fullSweepDue || dirtyClaude.size > 0 || settleDue()) void ingestAll('incremental')
+      else if (copiesDirty) void ingestDirty()
     }, 5000)
     ;(tailTimer as unknown as { unref?: () => void }).unref?.()
   }
@@ -1658,6 +1697,9 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
   function open(msg: Extract<ToTkWorker, { type: 'open' }>): void {
     db = openTkDb(msg.dbPath, { log: (m) => logw('warn', m) })
     dbDir = path.dirname(msg.dbPath)
+    copiesDir = copiesRoot(dbDir)
+    // A machine left out while no worker ran is gone before a figure is read.
+    try { forgetLeftOut() } catch (err) { logw('warn', `a machine left out was not forgotten: ${String(err)}`) }
     pageOnScreen = msg.onScreen === true
     // TKST43: a store with no turns takes the compact shape at once, so a
     // first index is written straight into it. Its VACUUM holds no turns and
@@ -1764,6 +1806,7 @@ export function createTokenomicsWorker(host: TkWorkerHostTransport, deps: TkWork
     for (const wch of watchers.values()) { try { wch.close() } catch { /* ignore */ } }
     watchers.clear()
     if (watchTimer) { clearTimeout(watchTimer); watchTimer = null }
+    if (copiesTimer) { clearTimeout(copiesTimer); copiesTimer = null }
     if (tailTimer) { clearInterval(tailTimer); tailTimer = null }
     watching = false
     storedAccountStmt = null

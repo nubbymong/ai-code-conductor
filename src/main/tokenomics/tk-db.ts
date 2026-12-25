@@ -2,7 +2,7 @@ import Database from 'better-sqlite3'
 import type { TkEvent, TkPricing, TkProvider, TkSummary, TkSummaryFilter, TkSessionsQuery, TkSessionsPage, TkSessionDetail, TkAccountPresent } from './tk-types'
 import { tkAccountKeyOk, tkClaudeAccountKeyOk, tkExcludedAccounts, TK_ACCOUNT_NOT_RECORDED } from './tk-types'
 import { tkDailySeriesOf, tkKpisOf, tkTokenSumsSql } from './tk-summary'
-import { TK_COMPACT_PAGE, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
+import { TK_COMPACT_PAGE, tkAddMachine, tkCompactor, tkCompactTurnWriter, tkIsCompact, tkRegisterTurnKey, tkTextTurnWriter, type TkCompactStep } from './tk-compact'
 import type { TkDailyRow, TkLifeRow, TkPrevWeekRow, TkWeekRow } from './tk-summary'
 
 function dayOf(ts: number): string {
@@ -235,7 +235,8 @@ CREATE TABLE IF NOT EXISTS tk_sessions (
   cacheReadTok   INTEGER NOT NULL DEFAULT 0,
   cacheCreateTok INTEGER NOT NULL DEFAULT 0,
   msgCount       INTEGER NOT NULL DEFAULT 0,
-  accountKey     TEXT NOT NULL DEFAULT ''
+  accountKey     TEXT NOT NULL DEFAULT '',
+  machine        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_lastts ON tk_sessions(lastTs DESC, sessionId DESC);
 
@@ -292,7 +293,8 @@ CREATE TABLE IF NOT EXISTS tk_events (
   outTok         INTEGER NOT NULL,
   cacheReadTok   INTEGER NOT NULL,
   cacheCreateTok INTEGER NOT NULL,
-  accountKey     TEXT NOT NULL DEFAULT ''
+  accountKey     TEXT NOT NULL DEFAULT '',
+  machine        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_events_session ON tk_events(sessionId);
 `
@@ -371,6 +373,8 @@ export interface TkDb {
   insertEvents(events: TkEvent[]): number
   upsertConfigs(configs: Array<{ configId: string; label: string; workingDirectory: string }>): void
   getSessionCwd(sessionId: string): string | null
+  /** 2.1.3-beta.44: delete what a machine's copies put in (a machine left out); the number of turns removed. */
+  forgetMachine(machine: string): number
   querySummary(pricing: Record<string, TkPricing>, filter?: TkSummaryFilter, nowMs?: number): TkSummary
   querySessions(pricing: Record<string, TkPricing>, query?: TkSessionsQuery): TkSessionsPage
   /** `excludeAccountKeys` (2.1.3-beta.4): the session's figures are of its
@@ -569,6 +573,13 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       throw err
     }
   }
+  // 2.1.3-beta.44: the machine a turn and a session came from ('' this computer). Columns only, so an older build reads on: its
+  // text-shape inserts take the default, and its compact ones leave NULL, which the view reads as ''.
+  sqlite.transaction(() => {
+    if (!compact && !colsOf('tk_events').has('machine')) sqlite.exec("ALTER TABLE tk_events ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
+    if (!colsOf('tk_sessions').has('machine')) sqlite.exec("ALTER TABLE tk_sessions ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
+    tkAddMachine(sqlite)
+  })()
   sqlite.exec('CREATE INDEX IF NOT EXISTS idx_sessions_account ON tk_sessions(provider, accountKey)')
 
   // MP9 round 1 (Q-1): after a downgrade, a build from before MP9 (which can
@@ -699,8 +710,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   const upHeat = sqlite.prepare(heatmapUpsert(HEAT))
   const upHeatV1 = sqlite.prepare(V1_HEATMAP_UPSERT)
 
-  const upSession = sqlite.prepare(`INSERT INTO tk_sessions(sessionId,provider,configId,projectDir,firstTs,lastTs,lastModel,inTok,outTok,cacheReadTok,cacheCreateTok,msgCount,accountKey)
-    VALUES(@sessionId,@provider,@configId,@projectDir,@ts,@ts,@model,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,1,@accountKey)
+  const upSession = sqlite.prepare(`INSERT INTO tk_sessions(sessionId,provider,configId,projectDir,firstTs,lastTs,lastModel,inTok,outTok,cacheReadTok,cacheCreateTok,msgCount,accountKey,machine)
+    VALUES(@sessionId,@provider,@configId,@projectDir,@ts,@ts,@model,@inTok,@outTok,@cacheReadTok,@cacheCreateTok,1,@accountKey,@machine)
     ON CONFLICT(sessionId) DO UPDATE SET
       inTok=inTok+excluded.inTok, outTok=outTok+excluded.outTok,
       cacheReadTok=cacheReadTok+excluded.cacheReadTok, cacheCreateTok=cacheCreateTok+excluded.cacheCreateTok,
@@ -710,12 +721,16 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       lastModel=CASE WHEN excluded.lastTs >= lastTs THEN excluded.lastModel ELSE lastModel END,
       configId=CASE WHEN tk_sessions.configId='' THEN excluded.configId ELSE tk_sessions.configId END,
       projectDir=CASE WHEN tk_sessions.projectDir='' THEN excluded.projectDir ELSE tk_sessions.projectDir END,
-      accountKey=CASE WHEN tk_sessions.accountKey='' AND tk_sessions.provider=excluded.provider THEN excluded.accountKey ELSE tk_sessions.accountKey END`)
+      accountKey=CASE WHEN tk_sessions.accountKey='' AND tk_sessions.provider=excluded.provider THEN excluded.accountKey ELSE tk_sessions.accountKey END,
+      machine=CASE WHEN excluded.machine='' THEN '' ELSE tk_sessions.machine END`)
 
   const upConfig = sqlite.prepare(`INSERT INTO tk_configs(configId,label,workingDirectory) VALUES(@configId,@label,@workingDirectory)
     ON CONFLICT(configId) DO UPDATE SET label=excluded.label, workingDirectory=excluded.workingDirectory`)
   const getCwd = sqlite.prepare('SELECT projectDir FROM tk_sessions WHERE sessionId = ?')
 
+  /** Whether any stored turn is a machine's: only then does a turn met again here claim it. */
+  let holdsMachineRows = !!getMetaStmt.get('machineRows')
+  const sessionHere = sqlite.prepare("UPDATE tk_sessions SET machine = '' WHERE sessionId = ? AND machine <> ''")
   // MP10: the account a Claude session was attributed to, if it was.
   const sessionAccountStmt = sqlite.prepare('SELECT accountKey FROM tk_session_accounts WHERE sessionId = ?')
   const insertEventsTxn = sqlite.transaction((events: Array<TkEvent & { configId?: string | null }>) => {
@@ -741,8 +756,11 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       const accountKey = stamped === TK_ACCOUNT_NOT_RECORDED && e.provider === 'claude' ? sessionAccount(e.sessionId) : stamped
       const day = dayOf(e.ts)
       const bucket = bucketOf(e.ts)
-      const info = turns.insert({ ...e, day, configId, projectDir: e.cwd, accountKey })
+      const machine = e.machine ?? ''
+      const info = turns.insert({ ...e, day, configId, projectDir: e.cwd, accountKey, machine })
       if (info.changes === 0) {
+        // One held here too is this computer's: leaving a machine out never takes it.
+        if (machine === '' && holdsMachineRows) { turns.here(e.dedupKey); sessionHere.run(e.sessionId) }
         // Dedup hit -> do NOT touch rollups. MP9: a row stored before its
         // account was known is stamped now; the rollups catch up by rebuild.
         // Only by the row's own stamp (its folder's): a session's account
@@ -756,7 +774,8 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
       }
       inserted++
       lastRowid = Number(info.lastInsertRowid)
-      upSession.run({ ...e, configId, projectDir: e.cwd, accountKey })
+      upSession.run({ ...e, configId, projectDir: e.cwd, accountKey, machine })
+      if (machine !== '' && !holdsMachineRows) { holdsMachineRows = true; setMetaStmt.run('machineRows', '1') }
       upSessionModel.run(e)
       upDaily.run({ ...e, day, configId, accountKey })
       upHeat.run({ ...e, bucket, configId, accountKey })
@@ -813,7 +832,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
   // on the machine's zone at re-index time and disagree with tk_events.day.
   // (`bucket` is not stored, so the heatmap is recomputed -- same maths the
   // live ingest uses, and the only value that exists for it.)
-  const eventsPageStmt = sqlite.prepare('SELECT rowid AS rid,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey FROM tk_events WHERE rowid > ? ORDER BY rowid ASC LIMIT 5000')
+  const eventsPageStmt = sqlite.prepare('SELECT rowid AS rid,sessionId,provider,model,priceModel,ts,day,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey,machine FROM tk_events WHERE rowid > ? ORDER BY rowid ASC LIMIT 5000')
   const reindex307 = sqlite.transaction(() => {
     sqlite.exec(`
       DELETE FROM tk_events WHERE provider = 'codex';
@@ -853,6 +872,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
         cacheReadTok: row.cacheReadTok as number,
         cacheCreateTok: row.cacheCreateTok as number,
         accountKey: (row.accountKey as string | null) ?? '',
+        machine: (row.machine as string | null) ?? '',
       }
       upSession.run(e)
       upSessionModel.run(e)
@@ -925,6 +945,37 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     )
     usedCache = { key, keys }
     return keys
+  }
+
+  // 2.1.3-beta.44: a machine left out. Its turns go; the sessions they were in are summed again from the turns that stay, and the
+  // daily and hourly rollups are left for the rebuild. Its files' cursors go, so ticked again they are read from the start.
+  const forgetMachine = (machine: string): number => {
+    if (!machine) return 0
+    return sqlite.transaction(() => {
+      const sessions = sqlite.prepare('SELECT DISTINCT sessionId FROM tk_events WHERE machine = ?').all(machine) as Array<{ sessionId: string }>
+      sqlite.prepare("DELETE FROM tk_files WHERE instr(path, ?) > 0").run(machine)
+      if (!sessions.length) return 0
+      let removed = 0
+      if (compact) {
+        sqlite.prepare('DELETE FROM tk_turn_keys WHERE rid IN (SELECT rowid FROM tk_events WHERE machine = ?)').run(machine)
+        removed = sqlite.prepare('DELETE FROM tk_turns WHERE machine = (SELECT id FROM tk_text WHERE s = ?)').run(machine).changes
+      } else removed = sqlite.prepare('DELETE FROM tk_events WHERE machine = ?').run(machine).changes
+      const rest = sqlite.prepare('SELECT sessionId,provider,model,priceModel,ts,configId,projectDir,inTok,outTok,cacheReadTok,cacheCreateTok,accountKey,machine FROM tk_events WHERE sessionId = ? ORDER BY rowid')
+      const dropSession = sqlite.prepare('DELETE FROM tk_sessions WHERE sessionId = ?')
+      const dropModels = sqlite.prepare('DELETE FROM tk_session_models WHERE sessionId = ?')
+      for (const { sessionId } of sessions) {
+        dropSession.run(sessionId)
+        dropModels.run(sessionId)
+        for (const row of rest.all(sessionId) as Array<Record<string, unknown>>) {
+          const e = { ...row, configId: row.configId ?? '' }
+          upSession.run(e)
+          upSessionModel.run(e)
+        }
+      }
+      dirtyEpoch++
+      setMetaStmt.run('rollupsDirty', '1')
+      return removed
+    })()
   }
 
   // Usage track MP9: rebuilding the daily and hourly rollups from the stored
@@ -1165,6 +1216,7 @@ function setUpTkDb(sqlite: Database.Database, opts: TkDbOpenOptions): TkDb {
     insertEvents: (events) => countingInserts(() => insertEventsTxn(events as any)),
     upsertConfigs: (configs) => { const txn = sqlite.transaction((cs: any[]) => { for (const c of cs) upConfig.run(c) }); txn(configs) },
     getSessionCwd: (sessionId) => { const r = getCwd.get(sessionId) as { projectDir: string } | undefined; return r?.projectDir || null },
+    forgetMachine,
     querySummary(pricing, filter = {}, nowMs) {
       const now = nowMs ?? Date.now()
       const { cte, binds: pb } = pricingCte(pricing, usedPriceModels())

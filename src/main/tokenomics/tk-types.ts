@@ -84,6 +84,8 @@ export interface TkEvent {
   /** Whose usage (MP9); absent = not recorded. Stamped at ingest from the
    *  folder the transcript came from. */
   accountKey?: TkAccountKey
+  /** 2.1.3-beta.44: the machine whose copy the line was in; absent = this computer. */
+  machine?: string
 }
 
 /** Per-1M-token USD pricing (cacheWrite is 0 for codex). */

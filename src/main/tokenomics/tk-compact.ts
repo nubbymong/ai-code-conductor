@@ -60,14 +60,16 @@ const TK_COMPACT_VERSION = '1'
 const ROOM_MARGIN = 64 * 1024 * 1024
 
 /** A turn's columns, in the old table's order less its key. */
-const COLUMNS = ['sessionId', 'provider', 'model', 'priceModel', 'ts', 'day', 'configId', 'projectDir', 'inTok', 'outTok', 'cacheReadTok', 'cacheCreateTok', 'accountKey'] as const
+const COLUMNS = ['sessionId', 'provider', 'model', 'priceModel', 'ts', 'day', 'configId', 'projectDir', 'inTok', 'outTok', 'cacheReadTok', 'cacheCreateTok', 'accountKey', 'machine'] as const
 /** Those that are texts: in tk_turns they hold the text's id in tk_text. */
-const TEXTS: ReadonlySet<string> = new Set(['sessionId', 'provider', 'model', 'priceModel', 'day', 'configId', 'projectDir', 'accountKey'])
+const TEXTS: ReadonlySet<string> = new Set(['sessionId', 'provider', 'model', 'priceModel', 'day', 'configId', 'projectDir', 'accountKey', 'machine'])
+/** Those a row may leave NULL: no config, and a turn stored by a build from before the machine (read as this computer's). */
+const NULLABLE: ReadonlySet<string> = new Set(['configId', 'machine'])
 const LIST = COLUMNS.join(', ')
 
 const TABLES = `
 CREATE TABLE tk_text (id INTEGER PRIMARY KEY, s TEXT NOT NULL UNIQUE);
-CREATE TABLE tk_turns (rid INTEGER PRIMARY KEY, ${COLUMNS.map((c) => `${c} INTEGER${c === 'configId' ? '' : ' NOT NULL'}`).join(', ')});
+CREATE TABLE tk_turns (rid INTEGER PRIMARY KEY, ${COLUMNS.map((c) => `${c} INTEGER${NULLABLE.has(c) ? '' : ' NOT NULL'}`).join(', ')});
 CREATE INDEX idx_turns_session ON tk_turns(sessionId);
 CREATE TABLE tk_turn_keys (k BLOB PRIMARY KEY, rid INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE tk_turn_keys_aside (bucket INTEGER NOT NULL, rid INTEGER NOT NULL, k BLOB NOT NULL, PRIMARY KEY (bucket, rid)) WITHOUT ROWID;
@@ -76,7 +78,8 @@ CREATE TABLE tk_turn_keys_aside (bucket INTEGER NOT NULL, rid INTEGER NOT NULL, 
 /** The compact turns read as the old table's columns, less its key. A session
  *  is joined, not looked up, so a query by session uses the session index. */
 const viewSql = (name: string): string => `CREATE VIEW ${name} AS SELECT t.rid AS rowid, ${COLUMNS.map((c) => (
-  c === 'sessionId' ? 'sid.s AS sessionId' : TEXTS.has(c) ? `(SELECT s FROM tk_text WHERE id = t.${c}) AS ${c}` : `t.${c} AS ${c}`
+  c === 'sessionId' ? 'sid.s AS sessionId' : c === 'machine' ? "COALESCE((SELECT s FROM tk_text WHERE id = t.machine), '') AS machine"
+    : TEXTS.has(c) ? `(SELECT s FROM tk_text WHERE id = t.${c}) AS ${c}` : `t.${c} AS ${c}`
 )).join(', ')} FROM tk_turns t LEFT JOIN tk_text sid ON sid.id = t.sessionId`
 
 /** A turn's account or price name changed through the view. */
@@ -111,6 +114,22 @@ export function tkIsCompact(sqlite: Database.Database): boolean {
   return (sqlite.prepare("SELECT type FROM sqlite_master WHERE name = 'tk_events'").get() as { type?: string } | undefined)?.type === 'view'
 }
 
+/** 2.1.3-beta.44: the machine's column in the compact tables of a store that has them without it (compact, or a copy under way),
+ *  with the views made again over it. The caller holds a transaction. */
+export function tkAddMachine(sqlite: Database.Database): void {
+  const cols = (t: string): string[] => (sqlite.pragma(`table_info(${t})`) as Array<{ name: string }>).map((c) => c.name)
+  if (cols('tk_turns').length === 0) return
+  if (!cols('tk_turns').includes('machine')) sqlite.exec('ALTER TABLE tk_turns ADD COLUMN machine INTEGER')
+  for (const view of ['tk_events', 'tk_turns_check']) {
+    const made = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'view' AND name = ?").get(view)
+    if (!made || cols(view).includes('machine')) continue
+    // Dropping a view drops its write trigger with it.
+    sqlite.exec(`DROP VIEW ${view}`)
+    sqlite.exec(viewSql(view))
+    if (view === 'tk_events') sqlite.exec(VIEW_WRITE)
+  }
+}
+
 /** The two writes of a turn that differ by shape. */
 export interface TkTurnWriter {
   /** A batch of writes begins, inside its transaction. */
@@ -120,13 +139,17 @@ export interface TkTurnWriter {
   insert(row: Record<string, unknown>): { changes: number; lastInsertRowid: number | bigint }
   /** A stored turn with no account takes one, by its key. Returns rows changed. */
   restamp(dedupKey: string, accountKey: string): number
+  /** A stored turn of a machine met again in this computer's own files is this computer's, by its key. */
+  here(dedupKey: string): void
 }
 
 export function tkTextTurnWriter(sqlite: Database.Database): TkTurnWriter {
   const insert = sqlite.prepare(`INSERT OR IGNORE INTO tk_events (dedupKey, ${LIST}) VALUES (@dedupKey, ${COLUMNS.map((c) => `@${c}`).join(', ')})`)
   const restamp = sqlite.prepare("UPDATE tk_events SET accountKey = @accountKey WHERE dedupKey = @dedupKey AND accountKey = ''")
+  const here = sqlite.prepare("UPDATE tk_events SET machine = '' WHERE dedupKey = ? AND machine <> ''")
   return {
     begin: () => {},
+    here: (dedupKey) => { here.run(dedupKey) },
     insert: (row) => insert.run(row),
     restamp: (dedupKey, accountKey) => restamp.run({ dedupKey, accountKey }).changes,
   }
@@ -155,8 +178,10 @@ export function tkCompactTurnWriter(sqlite: Database.Database): TkTurnWriter {
     }
     return id
   }
+  const here = sqlite.prepare('UPDATE tk_turns SET machine = ? WHERE rid = (SELECT rid FROM tk_turn_keys WHERE k = ?) AND machine IS NOT NULL')
   return {
     begin: () => ids.clear(),
+    here: (dedupKey) => { here.run(idOf(''), turnKey(dedupKey)) },
     insert: (row) => {
       // As the old shape's named parameters: a field the row does not hold
       // throws, and its batch is taken back.

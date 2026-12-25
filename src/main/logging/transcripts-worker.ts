@@ -45,7 +45,8 @@
  */
 import * as nodeFs from 'fs'
 import { createHash, type Hash } from 'crypto'
-import { basename as pathBasename, dirname as pathDirname } from 'path'
+import { basename as pathBasename, dirname as pathDirname, join as pathJoin, sep as pathSep } from 'path'
+import { copiesRoot, cutCopies, takeForgotten } from './machine-copies'
 import { homedir, tmpdir } from 'os'
 import { claudeFolderKey, claudeProjectsRootKey } from './claude-folder-key'
 import { normaliseFolder } from './folder-key'
@@ -1057,7 +1058,9 @@ export function createTranscriptsWorker(
     clearPruneTimer()
     if (!db || !prunePending) return
     try {
-      const step = db.pruneOlderThan(pruneCutoff, PRUNE_CHUNK)
+      const gone = new Set<string>()
+      const step = db.pruneOlderThan(pruneCutoff, PRUNE_CHUNK, (keys) => { for (const k of keys) gone.add(k) })
+      cutDeletedCopies(gone)
       pruneRemoved += step.deleted
       if (step.more) {
         armPrune()
@@ -1087,8 +1090,22 @@ export function createTranscriptsWorker(
   // Lifecycle
   // -------------------------------------------------------------------------
 
+  /** 2.1.3-beta.44: the copies of other machines' conversations (machine-copies.ts) lie beside the database; a conversation
+   *  deleted takes the words of its copy with it, and a machine left out takes its rows. */
+  let copies = ''
+  function cutDeletedCopies(keys: ReadonlySet<string>): void {
+    if (keys.size) cutCopies(copies, keys)
+  }
+  function forgetMachine(did: string): number {
+    for (const [id, tail] of [...tails]) if (tail.path.startsWith(pathJoin(copies, did) + pathSep)) tails.delete(id)
+    return db!.deleteMachine(did)
+  }
+
   function open(path: string): void {
     db = openTranscriptsDb(path)
+    copies = copiesRoot(pathDirname(path))
+    // A machine left out while no worker ran is gone before anything is read.
+    takeForgotten(copies, 'transcripts', forgetMachine)
     dbPath = path
     // The start is compared with the last time the index was open here, whatever Keep for says: a choice made later needs it.
     clockNotedAt = 0
@@ -1341,8 +1358,10 @@ export function createTranscriptsWorker(
       }
       case 'delete-conversation': {
         const res = job('delete', WORKER_JOB_LIMIT_MS, () => {
-          const deleted = db!.deleteConversation(typeof args.conversationId === 'number' ? args.conversationId : -1)
-          if (deleted.deleted) db!.checkpoint() // honest dbBytes after a delete
+          const id = typeof args.conversationId === 'number' ? args.conversationId : -1
+          const keys = new Set(db!.conversationKeys(id))
+          const deleted = db!.deleteConversation(id)
+          if (deleted.deleted) { cutDeletedCopies(keys); db!.checkpoint() } // honest dbBytes after a delete
           return deleted
         })
         if (res.deleted) healthOwed = true // settle() posts the smaller size: no interval beats any more
@@ -1376,9 +1395,24 @@ export function createTranscriptsWorker(
         rows = res ? [res] : []
         break
       }
+      case 'delete-machine': {
+        // The note main left is taken now, so it is not done again at the next open.
+        const res = job('delete', WORKER_JOB_LIMIT_MS, () => {
+          let deleted = 0
+          takeForgotten(copies, 'transcripts', (did) => { deleted += forgetMachine(did) })
+          db!.checkpoint()
+          return { deleted }
+        })
+        healthOwed = true
+        rows = [res]
+        break
+      }
       case 'clear-all': {
         const res = job('delete-all', WORKER_JOB_LIMIT_MS, () => {
+          const gone = new Set(db!.conversationKeys())
           const cleared = db!.clearAll()
+          for (const kept of db!.conversationKeys()) gone.delete(kept)
+          cutDeletedCopies(gone)
           db!.checkpoint()
           return cleared
         })
