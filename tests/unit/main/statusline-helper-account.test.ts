@@ -1536,6 +1536,21 @@ describe('a session on a setup token', () => {
     endHelperAccount('tab-token')
   })
 
+  it('tells the window the session is on a token, at its launch and again at an attach, from the launch record', async () => {
+    const told = async (): Promise<unknown> => { await settle(); return [...sent].reverse().find((d) => d.sessionId === 'tab-told' && d.remoteTokenSignIn !== undefined)?.remoteTokenSignIn }
+    setHelperAccount('tab-told', { account: 'me@example.com', token: true }, usage, 'folder')
+    noteHelperStart('tab-told', 'launch', DID)
+    expect(await told()).toBe(true)
+    await vi.waitFor(() => expect(tabLaunchRecord('tab-told')).toMatchObject({ token: true }))
+    // The app starts again and attaches: the read names nothing of a token, the record of the launch does.
+    endHelperAccount('tab-told', { runsOn: true })
+    sent = []
+    setHelperAccount('tab-told', { account: 'me@example.com' }, usage)
+    noteHelperStart('tab-told', 'attach', DID)
+    expect(await told()).toBe(true)
+    endHelperAccount('tab-told')
+  })
+
   it('a launch on the machine\'s own sign-in is recorded without it, and still moves', async () => {
     setHelperAccount('tab-plain', { account: 'me@example.com' }, usage)
     noteHelperStart('tab-plain', 'launch', DID)
