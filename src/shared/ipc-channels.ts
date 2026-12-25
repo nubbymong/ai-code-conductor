@@ -72,6 +72,7 @@ export const IPC = {
   // Credentials
   CREDENTIALS_SAVE: 'credentials:save',
   CREDENTIALS_DELETE: 'credentials:delete',
+  KEY_STORE_KIND: 'keyStore:kind',
 
   // PTY
   PTY_SPAWN: 'pty:spawn',

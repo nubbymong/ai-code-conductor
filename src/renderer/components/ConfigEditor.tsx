@@ -19,6 +19,7 @@
 // is its descriptor's `configForm`. Escape does not close it: it holds unsaved
 // input. A change of the one that is open is a "Next start" note, never a
 // line of text. See the CONTEXT.d fragment for what a later step adds.
+import { savingASecret } from './NoKeyStoreAsk'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useConfigStore, type TerminalConfig } from '../stores/configStore'
 import { useRegistryStore } from '../stores/registryStore'
@@ -230,6 +231,11 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
     }
 
     const out = toConfig(d, { ...saveCtx, ackAccountId: account.askAck && account.acked ? account.accountId : undefined })
+    if (out.password || out.sudoPassword || out.argSecret) savingASecret(() => finish(out))
+    else finish(out)
+  }
+
+  const finish = (out: ReturnType<typeof toConfig>): void => {
     // Both gate a tip's "you have already found this" variant: recorded on save, not on every keystroke.
     if (d.harness !== 'terminal' && d.values[d.harness]?.effort) trackUsage('sessions.effort-level')
     if (onMachine) trackUsage('sessions.session-type')

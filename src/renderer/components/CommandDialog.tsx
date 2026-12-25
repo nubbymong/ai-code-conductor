@@ -1,3 +1,4 @@
+import { savingASecret } from './NoKeyStoreAsk'
 import React, { useId, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { useCommandBarStore } from '../stores/commandBarStore'
@@ -611,8 +612,12 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       broadcastTo: broadcastOn && broadcastSide !== 'all' ? broadcastSide : undefined,
     }
     const own = secretOn && typedSecret ? secretValue : undefined
-    if (Object.keys(namedValues).length > 0) onConfirm(record, own, namedValues)
-    else onConfirm(record, own)
+    const confirm = (): void => {
+      if (Object.keys(namedValues).length > 0) onConfirm(record, own, namedValues)
+      else onConfirm(record, own)
+    }
+    if (own || Object.keys(namedValues).length > 0) savingASecret(confirm)
+    else confirm()
   }
 
   // The preview draws the REAL chip (D12): the same component the bar uses,

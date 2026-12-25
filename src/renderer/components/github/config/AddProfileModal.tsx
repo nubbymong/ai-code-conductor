@@ -1,3 +1,4 @@
+import { savingASecret } from '../../NoKeyStoreAsk'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useGitHubStore } from '../../../stores/githubStore'
@@ -225,7 +226,7 @@ export default function AddProfileModal({ onClose }: Props) {
               variant="primary"
               size="md"
               block
-              onClick={startOAuth}
+              onClick={() => savingASecret(() => void startOAuth())}
               disabled={starting}
               className="mb-2"
             >
@@ -303,7 +304,7 @@ export default function AddProfileModal({ onClose }: Props) {
                   )}
                   <DialogButton
                     variant="primary"
-                    onClick={submitPat}
+                    onClick={() => savingASecret(() => void submitPat())}
                     disabled={patSaving || !patToken}
                   >
                     {patSaving ? 'Verifying' : 'Save PAT'}

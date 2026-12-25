@@ -678,8 +678,10 @@ describe('main/index.ts wires window-all-closed', () => {
     // The first-run Claude Code setup terminal is main's own, outside
     // pty-manager (setup-terminal-quit-teardown.test.ts runs the real kill).
     const killCliSetupPty = vi.fn()
+    // A setup token's hidden terminal is main's own too (2.1.3-beta.44).
+    const stopSetupToken = vi.fn()
     const quit = vi.fn()
-    const fn = run<() => void>(cb, { onAllWindowsClosed, killAllPty, killCliSetupPty, process: { platform: 'darwin' }, app: { quit } })
+    const fn = run<() => void>(cb, { onAllWindowsClosed, killAllPty, killCliSetupPty, appSetupTokens: () => ({ stop: stopSetupToken }), process: { platform: 'darwin' }, app: { quit } })
     fn()
     expect(onAllWindowsClosed).toHaveBeenCalledTimes(1)
     const deps = onAllWindowsClosed.mock.calls[0][0] as { platform: string; quit: () => void; endStragglerPtys: () => void }
@@ -688,6 +690,7 @@ describe('main/index.ts wires window-all-closed', () => {
     deps.endStragglerPtys()
     expect(killAllPty).toHaveBeenCalledTimes(1)
     expect(killCliSetupPty).toHaveBeenCalledTimes(1)
+    expect(stopSetupToken).toHaveBeenCalledTimes(1)
     deps.quit(); expect(quit).toHaveBeenCalledTimes(1)
     await flush()
   })

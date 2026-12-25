@@ -265,6 +265,10 @@ export interface ElectronAPI {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
   }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<import('../../shared/setup-token').KeyStoreKind>
+  }
   pty: {
     spawn: (sessionId: string, options?: {
       cwd?: string

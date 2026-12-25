@@ -11,6 +11,7 @@ import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEventSignal, HooksGatewayStatus } from '../shared/hook-types'
 import { PLAN_MODE_WHYS, type PlanModeWhy } from '../shared/types'
 import type { StatuslineData, SubmitTextResult, PromptButtonResult, CliBarCommand, AskConductorNotice, CanvasMarkerUndelivered, ClaudeMarkerAsk, ClaudeMarkerAnswer, CanvasSessionGuidance, AccountLogFolders, AccountLogFolderKind, AccountLogFolderOpenResult } from '../shared/types'
+import type { KeyStoreKind } from '../shared/setup-token'
 import type { WebviewNavState } from '../shared/browser-url'
 import type { WindowMarkKind } from '../shared/log-marks'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/clipboard-paste'
@@ -283,6 +284,10 @@ export interface ElectronAPI {
   credentials: {
     save: (configId: string, password: string) => Promise<boolean>
     delete: (configId: string) => Promise<boolean>
+  }
+  /** 2.1.3-beta.44: whether this computer has a key store of its own (main's key-store.ts). */
+  keyStore: {
+    kind: () => Promise<KeyStoreKind>
   }
   pty: {
     spawn: (sessionId: string, options?: {
@@ -1438,6 +1443,9 @@ const electronAPI: ElectronAPI = {
   credentials: {
     save: (configId, password) => ipcRenderer.invoke(IPC.CREDENTIALS_SAVE, configId, password),
     delete: (configId) => ipcRenderer.invoke(IPC.CREDENTIALS_DELETE, configId)
+  },
+  keyStore: {
+    kind: () => ipcRenderer.invoke(IPC.KEY_STORE_KIND)
   },
   pty: {
     spawn: (sessionId, options) =>

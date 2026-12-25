@@ -1,3 +1,4 @@
+import { savingASecret } from '../NoKeyStoreAsk'
 import React, { useState, useEffect, useCallback, useRef, useImperativeHandle, forwardRef } from 'react'
 import NoteDialog, { type NoteEntry } from '../NoteDialog'
 import { ConfirmCard } from './menus'
@@ -105,7 +106,8 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
     el.focus()
   }, [open])
 
-  const save = async (id: string, label: string, content: string, color: string, noteConfigId?: string) => {
+  const save = (id: string, label: string, content: string, color: string, noteConfigId?: string): void => savingASecret(() => void keep(id, label, content, color, noteConfigId))
+  const keep = async (id: string, label: string, content: string, color: string, noteConfigId?: string) => {
     await window.electronAPI.notes.save(id, label, content, color, noteConfigId)
     trackUsage('security.encrypted-notes')
     setAdding(false)

@@ -1,3 +1,4 @@
+import { NoKeyStoreAsk } from './components/NoKeyStoreAsk'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import TitleBar from './components/TitleBar'
 import Sidebar from './components/Sidebar'
@@ -1953,6 +1954,8 @@ export default function App() {
             Same placement and the same suppression rule as the account gate
             above. */}
         <LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />
+        {/* 2.1.3-beta.44: asked before a secret is saved on a computer with no key store; over whichever place it is saved from. */}
+        <NoKeyStoreAsk />
         {/* 2.1.3-beta.36 (lane SVS): Sentinel's overlay opens from the title
             bar (TitleBar.tsx, beside Services) on a press, never by itself,
             so no boot gate can be painted over by it. */}

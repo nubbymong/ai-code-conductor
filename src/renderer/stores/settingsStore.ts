@@ -203,6 +203,8 @@ export const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = {
 }
 
 export interface AppSettings {
+  /** 2.1.3-beta.44: the person went on after being told this computer has no key store (NoKeyStoreAsk). */
+  noKeyStoreAccepted?: boolean
   defaultWorkingDirectory: string
   terminalFontSize: number
   terminal: TerminalSettings
