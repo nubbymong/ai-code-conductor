@@ -629,7 +629,7 @@ export function createMachineConversations(deps: MachineConversationsDeps) {
       }
       // As the switches stand at this save, whatever they are by the time the machine's turn comes.
       const settings = deps.settings()
-      for (const did of new Set([...await notedMachines(root()), ...deps.machines() ?? [], ...out, ...[...tabs.values()].map((t) => t.did)])) noteSwitches(did)
+      for (const did of new Set([...await notedMachines(root()), ...(deps.machines() ?? out), ...[...tabs.values()].map((t) => t.did)])) noteSwitches(did)
       const kept = await machineFolders(root())
       for (const did of kept) queueOn(did, 'noted', () => markOff(did, settings))
       // A cut a delete left standing: at the app's start at the latest, with or without a log service.
