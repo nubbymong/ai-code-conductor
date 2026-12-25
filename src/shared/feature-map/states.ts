@@ -29,6 +29,7 @@ export const STATES = {
   'chosen': { word: 'chosen', means: 'the one of a few that the answer takes' },
   'not-chosen': { word: 'not chosen', means: 'one of a few that the answer does not take' },
   'switch-waiting': { word: 'switch waiting', means: 'a switch to another account waits for the work to end' },
+  'on-account': { word: 'on this account', means: 'the account the session runs on' },
   'signing-in': { word: 'signing in', means: 'a sign-in of the account is open in a tab' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 

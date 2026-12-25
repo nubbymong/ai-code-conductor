@@ -29,13 +29,13 @@ export const STRIP_FEATURES = [
   },
   {
     // 2.1.3-beta.44: Switch account is one list at what opened it, with one
-    // question in the list's own frame. The account on the status line is one
-    // of its doors; the account in the header, a session card's menu (menu 1,
-    // item switch-account), the notice that a machine is not signed in and the
-    // notice of a refused start (menu 39, item use-another) open the same list.
+    // question in the list's own frame. Its doors: the account on the status
+    // line, the account in the header, a session card's menu item, the launch
+    // notice's Use another account, and the notice that a machine is not
+    // signed in (which opens the list by itself).
     id: 'status-strip.account',
     name: 'Switch account',
-    files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx'],
+    files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx'],
     knowledge: [{ section: 'accounts', starts: 'On Windows and Linux you can run each local session', covers: 'Switch account is one list, opened at what you pressed' }],
     guide: ['multi-account'],
     tour: [],
@@ -43,6 +43,16 @@ export const STRIP_FEATURES = [
       {
         id: 'status-strip.account.pill', name: '[data]', anchor: { testid: 'strip-account-pill' }, kinds: ['action', 'hover'],
         does: 'Opens the list of accounts to switch the session to', hover: '[data]', opens: 'status-strip.account.list',
+      },
+      // The header's account: a shared part draws its button, so the scan sees
+      // no press of its own here; a press opens the same list.
+      { id: 'status-strip.account.header', name: '[data]', anchor: { testid: 'session-pill-account' }, kinds: ['status'], states: ['on-account'], opens: 'status-strip.account.list' },
+      {
+        id: 'status-strip.account.launch-menu', name: 'More', anchor: { menu: 39 }, kinds: [],
+        items: [
+          { id: 'status-strip.account.launch-menu.use-other', name: 'Use another account…', anchor: { menu: 39, item: 'use-other' }, kinds: ['action'], does: 'Declines the launch and opens the list for the tab', opens: 'status-strip.account.list' },
+          { id: 'status-strip.account.launch-menu.open-accounts', name: 'Open Accounts', anchor: { menu: 39, item: 'open-accounts' }, kinds: ['action'], does: 'Declines the launch and opens the Accounts page' },
+        ],
       },
       { id: 'status-strip.account.waiting', name: '[data]', anchor: { testid: 'strip-switch-waiting' }, kinds: ['status', 'hover'], states: ['switch-waiting'], hover: 'Switch waiting' },
       { id: 'status-strip.account.signing-in', name: 'Signing in', anchor: { testid: 'strip-signing-in' }, kinds: ['status'], states: ['signing-in'] },

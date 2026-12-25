@@ -215,7 +215,7 @@ function AiccGroup({ children }: { children: React.ReactNode }) {
 /** The account part: its colour as its dot, its name; it opens the Switch
  *  account list where the session can switch (the status line's account does
  *  the same, lane V1). */
-function AccountPart({ name, colour, title, switchTitle = 'Switch account', sessionId, switchable, testId = 'session-pill-account', s }: {
+function AccountPart({ name, colour, title, switchTitle = 'Switch account', sessionId, switchable, s }: {
   name: React.ReactNode
   colour?: string
   /** Its hover where it opens nothing. */
@@ -225,7 +225,6 @@ function AccountPart({ name, colour, title, switchTitle = 'Switch account', sess
   switchTitle?: string
   sessionId: string
   switchable: boolean
-  testId?: string
   s?: CapState
 }) {
   // 2.1.3-beta.44: the one Switch account list, under this account.
@@ -240,7 +239,7 @@ function AccountPart({ name, colour, title, switchTitle = 'Switch account', sess
       s={s}
       dot={colour ? <span className="cap-dot cap-acct" style={{ '--acct': colour } as React.CSSProperties} aria-hidden /> : undefined}
       title={switchable ? switchTitle : title}
-      testId={testId}
+      testId="session-pill-account"
       onPress={switchable ? (e) => press(e.currentTarget, e.detail === 0) : undefined}
       onKeyDown={switchable ? (e) => {
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
