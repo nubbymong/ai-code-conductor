@@ -20,6 +20,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { scanText, loadDenyList } = require('../../readme-shots/stage/scan-text.js')
+const surfaces = require('./surfaces.cjs')
 
 const REPO = path.resolve(__dirname, '..', '..', '..')
 
@@ -171,7 +172,13 @@ function reader(page) {
   const unread = new Set()
   const read = async () => {
     const now = page()
-    for (const frame of now.frames()) {
+    // A web page in a session and Snap's page are pages of their own: their
+    // text is read like the window's (lib/surfaces.cjs).
+    const beside = []
+    for (const p of surfaces.others(now)) {
+      if (await p.evaluate(() => document.visibilityState === 'visible').catch(() => false)) beside.push(...p.frames())
+    }
+    for (const frame of [...now.frames(), ...beside]) {
       let got
       try { got = await frame.evaluate(readFrame) } catch { unread.add('a frame could not be read'); continue }
       for (const part of [got.title, got.text, ...got.values]) for (const line of String(part || '').split('\n')) if (line.trim()) lines.add(line)
@@ -182,7 +189,7 @@ function reader(page) {
         // the very edge. A line seen before is kept once.
         for (const line of [joinRows(rows, size.cols, size.ends), joinRows(rows)]) if (line) joined.add(line)
       }
-      for (const tag of got.drawn) unread.add(`a ${tag} in ${frame === now.mainFrame() ? 'the window' : 'a frame'}`)
+      for (const tag of got.drawn) unread.add(`a ${tag} in ${frame === now.mainFrame() ? 'the window' : beside.includes(frame) ? 'a page over the window' : 'a frame'}`)
     }
   }
   return {

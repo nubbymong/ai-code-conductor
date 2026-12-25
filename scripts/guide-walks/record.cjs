@@ -25,6 +25,7 @@ const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
 const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
 const actions = require('./lib/actions.cjs')
+const surfaces = require('./lib/surfaces.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const boxes = require('./lib/boxes.cjs')
@@ -311,24 +312,45 @@ const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
  *  WebP when the step is done, so that about twelve a second can be taken). */
-async function camera(page, zone) {
+async function camera(page, zone, { ownScale = false } = {}) {
   const cdp = await page.context().newCDPSession(page)
   // For a walk that asks: the hours the page shows are those of this zone
   // (lib/clock.cjs).
   if (zone) await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
   // The app already draws at WINDOW.scale (CCC_STAGE_SCALE); only the size is
-  // held here, whatever the runner's screen allows the window itself.
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
+  // held here, whatever the runner's screen allows the window itself. An app
+  // started at the screen's own scale (`ownScale`) draws the picture's scale
+  // here instead.
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: ownScale ? WINDOW.scale : 0, mobile: false })
   const took = []
-  const shoot = async (how) => {
+  const shoot = async (how) => (await cdp.send('Page.captureScreenshot', how)).data
+  /** The screen as it shows: Snap's page while it covers it, else the window
+   *  with the session's web page laid into its pane. */
+  const screen = async (how) => {
+    const over = await surfaces.overlayOf(page)
+    if (over) {
+      // Cut to where the window stands, the screen's corner (launch.js puts it there).
+      const clip = { x: 0, y: 0, width: WINDOW.width, height: WINDOW.height, scale: WINDOW.scale }
+      // Snap's page can close while its picture is taken.
+      const data = await surfaces.shotOf(page, over, { ...how, clip }).catch((e) => { if (!/closed|detached|no target/i.test(String(e.message))) throw e; return null })
+      if (data) return Buffer.from(data, 'base64')
+    }
+    const web = await surfaces.webPageOf(page)
+    if (!web) return Buffer.from(await shoot(how), 'base64')
+    const quick = how.format === 'jpeg'
+    const under = await shoot(quick ? how : { format: 'png' })
+    const layer = { data: await surfaces.shotOf(page, web.page, quick ? how : { format: 'png' }), x: Math.round(web.box.x * WINDOW.scale), y: Math.round(web.box.y * WINDOW.scale) }
+    return surfaces.laid(page, under, [layer], quick ? 'image/jpeg' : 'image/webp')
+  }
+  const timed = async (how) => {
     const t0 = Date.now()
-    const { data } = await cdp.send('Page.captureScreenshot', how)
+    const out = await screen(how)
     took.push(Date.now() - t0)
-    return Buffer.from(data, 'base64')
+    return out
   }
   return {
-    still: () => shoot({ format: 'webp', quality: 80 }),
-    quick: () => shoot({ format: 'jpeg', quality: 92, optimizeForSpeed: true }),
+    still: () => timed({ format: 'webp', quality: 80 }),
+    quick: () => timed({ format: 'jpeg', quality: 92, optimizeForSpeed: true }),
     meanMs: () => Math.round(took.reduce((a, b) => a + b, 0) / Math.max(1, took.length)),
   }
 }
