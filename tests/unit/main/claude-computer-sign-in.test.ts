@@ -63,6 +63,13 @@ describe('the sign-in command for a terminal', () => {
     expect(seen.warmed).toEqual([])
   })
 
+  it.each(['win32', 'darwin', 'linux'] as const)('%s: switched off, there is none, and nothing is warmed', async (platform) => {
+    seen.windows = 'C:\\Tools\\claude.exe'
+    seen.off = { message: 'Claude Code is switched off.' }
+    expect(await computerClaudeLoginCommand({ ...ENV }, platform)).toBeNull()
+    expect(seen.warmed).toEqual([])
+  })
+
   it('Windows: with no Claude Code there is nothing to run', async () => {
     expect(await computerClaudeLoginCommand({ ...ENV }, 'win32')).toBeNull()
   })
