@@ -659,6 +659,47 @@ describe('Switch back, and an earlier switch of the tab', () => {
   })
 })
 
+// A closed tab's switch ends as the tab goes, not at the wait's next read: the
+// same id can be back before it (Re-attach on a card left running).
+describe('a closed tab whose id comes back within a read', () => {
+  it('has no wait and no question left from before', async () => {
+    const k = KINDS[2]
+    // As the app mounts it: a tab's surfaces are drawn while the tab is open.
+    function WhileOpen() {
+      const open = useSessionStore((s) => s.sessions.some((x) => x.id === 's1'))
+      return open ? React.createElement(Driver, { k }) : null
+    }
+    useSessionStore.setState({ sessions: [tab(k)], activeSessionId: 's1' } as never)
+    await act(async () => { root.render(React.createElement(WhileOpen)) })
+    const closedAndBack = async () => {
+      await act(async () => { useSessionStore.getState().removeSession('s1') })
+      await flush(1000)
+      await act(async () => { useSessionStore.setState({ sessions: [{ ...tab(k), createdAt: 99 }], activeSessionId: 's1' } as never) })
+      await flush()
+    }
+    // A wait.
+    work(true)
+    await press(k)
+    await click('switch-work-wait')
+    await closedAndBack()
+    expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+    // The question about running work.
+    await press(k)
+    expect(byTest('switch-work-dialog')).not.toBeNull()
+    await closedAndBack()
+    expect(byTest('switch-work-dialog')).toBeNull()
+    // The question about the conversation.
+    work(false)
+    await press(k)
+    expect(byTest('switch-choice-dialog')).not.toBeNull()
+    await closedAndBack()
+    expect(byTest('switch-choice-dialog')).toBeNull()
+    await flush(20_000)
+    expect(kill).not.toHaveBeenCalled()
+    expect(accountOf()).toBe('p1')
+  })
+})
+
 describe('a card whose switch waits', () => {
   it('says Switch waiting in place of Switch account, with Cancel', () => {
     const cancel = vi.fn()
