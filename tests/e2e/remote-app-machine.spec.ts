@@ -107,6 +107,12 @@
  *      prompt and takes the line. The fake CLI reads no clipboard, so this is
  *      the app's half on each system; the picture's pixels at the model are
  *      tests/live/remote-paste.live.ts, with the real Claude Code and Codex.
+ *   E22 (2.1.3-beta.44; after E19) Two Claude Code configs on the machine E1
+ *      added, alike but for New conversation each time, the fake CLI as Claude
+ *      Code: each takes a prompt and is restarted. Without the switch the next
+ *      run's line carries the conversation on (`--resume`), with it the line
+ *      carries none; closed and opened again, the one with the switch starts a
+ *      new conversation. The line is read off the run's own process.
  *   E16 (2.1.3-beta.31, lane L16.6; after E15,
  *      while the machine E1 added is there) A config whose extra CLI
  *      arguments are the owner's form, `--dangerously-load-development-channels
@@ -368,6 +374,9 @@ const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
 const GONE = { id: 'cfg-e2e-app-gone', label: 'E2E ended meanwhile' }
 /** E20 (2.1.3-beta.42, lane MACP41, stage 3): a Claude Code config on the machine whose post-connect command makes the fake CLI draw Claude Code's prompt box, so the app's paste route reads it ready. */
 const PICTURE = { id: 'cfg-e2e-app-picture', label: 'E2E picture' }
+/** E22 (2.1.3-beta.44): two Claude Code configs on the machine: one with New conversation each time, and its control without. */
+const EACH = { id: 'cfgE2eAppEach', label: 'E2E each time' }
+const SAME = { id: 'cfgE2eAppSame', label: 'E2E carried on' }
 // Of the app's own id shape (plain letters and digits): the credentials door takes no other key (src/main/credential-key.ts).
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 /** E8 (lane L7 part 2g): a Terminal only config whose folder holds `&`, which the spawn's door refuses. */
@@ -673,6 +682,9 @@ function seed(dir: string): void {
     { ...base, id: POST.id, label: POST.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.postConnect() }) },
     // E20 (lane MACP41, stage 3): SSH (detachable off), the fake CLI drawn as Claude Code by its post-connect command.
     { ...base, id: PICTURE.id, label: PICTURE.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.fakeClaude() }) },
+    // E22: SSH (detachable off), the fake CLI as Claude Code; the first starts a new conversation each time.
+    { ...base, id: EACH.id, label: EACH.label, alwaysNewConversation: true, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.fakeClaude() }) },
+    { ...base, id: SAME.id, label: SAME.label, sshConfig: ssh(hosts.port, { detachable: false, postCommand: SAY.fakeClaude() }) },
     // E8 (lane L7 part 2g): the run's folder with `&x` after it, which the spawn's door refuses.
     { ...base, id: AMPERSAND.id, label: AMPERSAND.label, shellOnly: true, sshConfig: ssh(hosts.port, { detachable: false, remotePath: `${remoteFolder()}&x` }) },
     // E9 (lane L7 part 2g): a Terminal only tab on the key port, the machine's account.
@@ -2394,6 +2406,43 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
   })
 
+  // E22 (2.1.3-beta.44): New conversation each time, on the machine. The app learns a tab's conversation from the stand-in's hooks
+  // at its first turn; what the next run's line then carries is what the switch decides.
+  test('E22: a Claude Code config with New conversation each time, on the machine: restarted, and closed and opened again, its program starts a new conversation', async () => {
+    test.setTimeout(600_000)
+    const page = pageOf()
+    await collectHookEvents(page)
+    for (const config of [SAME, EACH]) {
+      const from = mainLines.length
+      const id = await launchConfig(page, config.label)
+      const { helperSid } = await routeOf(id, from)
+      const first = await cliRun(helperSid, [], `E22 ${config.label}`)
+      expect(carriedOn(first), 'a new tab carries no conversation on').toBeUndefined()
+      const one = await runName(page, id, [], `E22 ${config.label}`)
+      await rc1Ready(page, id, `E22-${config.id}`, 90_000)
+      const since = Date.now()
+      await type(page, id, 'hello\r')
+      await expect.poll(() => hookSeen(page, id, 'Stop', since), { timeout: 60_000, message: 'the turn\'s end did not reach the app' }).toBe(true)
+      await openSession(page, config.label)
+      await page.locator('[data-testid="strip-restart"]').filter({ visible: true }).click()
+      await confirmRestart(page)
+      const second = await cliRun(helperSid, first.map((p) => p.pid), `E22 ${config.label}, restarted`)
+      const two = await runName(page, id, [one], `E22 ${config.label}, restarted`)
+      note(`E22-${config.id}`, { first: one, second: two, carried: carriedOn(second)?.slice(0, 8) ?? null })
+      if (config === SAME) expect(carriedOn(second)?.slice(0, 8), 'without the switch a Restart carries the conversation on').toBe(one)
+      else expect(carriedOn(second), 'with the switch a Restart carries none on').toBeUndefined()
+      await closeTab(page, config.label, false)
+      if (config !== EACH) continue
+      const after = mainLines.length
+      const reopened = await launchConfig(page, config.label)
+      const route = await routeOf(reopened, after)
+      const third = await cliRun(route.helperSid, [...first, ...second].map((p) => p.pid), 'E22 opened again')
+      expect(carriedOn(third), 'opened again, it carries none on').toBeUndefined()
+      await runName(page, reopened, [one, two], 'E22 opened again')
+      await closeTab(page, config.label, false)
+    }
+  })
+
   test('E7: every tab closed, the kept one ended, Remove takes the machine away: its folder is gone and no helper process of it is left', async () => {
     test.setTimeout(300_000)
     const page = pageOf()
@@ -3330,6 +3379,40 @@ async function collectHookEvents(page: Page): Promise<void> {
     w.__hooksSeen = seen
     w.electronAPI.hooks.onEvent((e) => { seen.push({ sessionId: e.sessionId, event: e.event, ts: e.ts }) })
   })
+}
+
+/** E22: whether a hook event `event` of tab `id` has reached the app's window at or after `since` (the collector above). */
+async function hookSeen(page: Page, id: string, event: string, since: number): Promise<boolean> {
+  return page.evaluate(([sid, name, t]) => {
+    const w = window as unknown as { __hooksSeen?: Array<{ sessionId: string; event: string; ts: number }> }
+    return (w.__hooksSeen ?? []).some((e) => e.sessionId === sid && e.event === name && e.ts >= t)
+  }, [id, event, since] as const)
+}
+
+/** E22: wait for a Claude Code run of the machine session `sid` on this runner that is none of `before`, by its command line: each
+ *  run names its --settings file, in that session's folder. */
+async function cliRun(sid: string, before: number[], what: string): Promise<Array<{ pid: number; args: string }>> {
+  const until = Date.now() + 90_000
+  for (;;) {
+    const now = processes().filter((p) => !before.includes(p.pid) && p.args.includes('--settings') && p.args.includes(sid) && !/ (hold|bridge) /.test(p.args))
+    if (now.length > 0) return now
+    if (Date.now() >= until) throw new Error(`${what}: no run of the fake CLI for session ${sid} on the machine`)
+    await sleep(500)
+  }
+}
+
+/** E22: the conversation a run's line carries on (`--resume <id>`), or undefined. */
+const carriedOn = (runs: Array<{ args: string }>): string | undefined => runs.map((p) => /--resume["']?\s+["']?([0-9a-fA-F-]{36})/.exec(p.args)?.[1]).find((id) => id !== undefined)
+
+/** E22: the name the fake CLI draws on its first row, the first eight characters of its run's conversation, once it is none of `not`. */
+async function runName(page: Page, id: string, not: string[], what: string): Promise<string> {
+  const until = Date.now() + 90_000
+  for (;;) {
+    const name = [...(await screenOf(page, id)).matchAll(/^aicc-fake-cli ([0-9a-f]{8}):/gm)].map((m) => m[1]).find((n) => !not.includes(n))
+    if (name !== undefined) return name
+    if (Date.now() >= until) throw new Error(`${what}: the fake CLI named no new run`)
+    await sleep(250)
+  }
 }
 
 /** Whether a SessionStart hook event of tab `id` reached the app's window at or after `since`, waited for up to `ms` (the collector above): the
