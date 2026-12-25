@@ -63,6 +63,8 @@ const OLD_HOLDER_NOTE = 'Image paste is not available in this tab: the session h
 
 let store = ''
 let logs: string[] = []
+/** What the tab's pastes told the machines store (2.1.3-beta.44). */
+let noted: Array<[string, string]> = []
 let ssh: FakeSsh
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 
@@ -81,7 +83,7 @@ function plugIn(machine: RemoteMachineRecord, asks = true): void {
   setRemoteHelperDeps({
     platform: 'win32',
     settings: () => ({}),
-    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32), notePicture: (did: string, reading: string) => { noted.push([did, reading]) } } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -141,6 +143,7 @@ function route(outcome: 'sent' | 'placeholder' | 'no-placeholder' = 'sent') {
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-mac-paste-'))
   logs = []
+  noted = []
 })
 afterEach(() => {
   setRemoteHelperDeps(null)
@@ -192,6 +195,28 @@ describe('a tab on a Mac takes pictures through the one request (issue 813)', ()
     expect(snapped.typed).toEqual([{ key: KEY, sentence: 'Look at this.' }])
     // Never typed through the tab's write port: the only bytes the holder read are the two keys.
     expect(holder.input.map((b) => b.toString('utf8')).filter((t) => t !== KEY)).toEqual([])
+    pty.kill()
+    await pty.ended
+  })
+
+  // 2.1.3-beta.44: what the machine's row says of macOS asking before a paste is what was read here.
+  it('a picture that reached the Mac, and one its pasteboard refused, are each noted on that machine', async () => {
+    plugIn(mac('arm64'))
+    const id = 'mac-paste-noted'
+    forgetRemoteHelperTab(id)
+    const holder = holderFor(id, PICTURE_OFFERS)
+    host(holder)
+    const pty = remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30) as unknown as RemoteHelperPty
+    await until('the launch', () => holder.launch !== null && holder.attached !== null)
+    const { r } = route('placeholder')
+    expect(await r.paste(id, press(id))).toEqual({ outcome: 'pasted' })
+    expect(noted).toEqual([[LINUX.did, 'put']])
+    holder.storedRefusal = { code: 'io', text: 'the pasteboard refused the picture' }
+    expect(await r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'mac-refused' })
+    expect(noted).toEqual([[LINUX.did, 'put'], [LINUX.did, 'refused']])
+    holder.storedRefusal = { code: 'io', text: 'the clipboard mode did not put the picture' }
+    expect(await r.paste(id, press(id))).toMatchObject({ outcome: 'not-pasted', reason: 'not-written' })
+    expect(noted).toHaveLength(2)
     pty.kill()
     await pty.ended
   })

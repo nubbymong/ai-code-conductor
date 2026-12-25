@@ -64,6 +64,8 @@ export const PICTURE_ROWS: Readonly<Record<PasteNotPastedReason, PictureRow>> = 
   'session-gone': { text: 'Not pasted: session not running', note: 'This session is not running, so nothing was pasted.' },
   /** Nobody is signed in at that machine's own screen: a Mac's clipboard is the signed-in user's. */
   'signed-out': { text: 'Nobody signed in there', hint: ['sign in there'], note: 'Image paste needs this account signed in on that machine\'s own screen.' },
+  /** The pasteboard of the tab's Mac refused the picture (2.1.3-beta.44). */
+  'mac-refused': { text: 'Not pasted: refused there', hint: ['allow pasting'], note: 'macOS refused the paste. Change it on that Mac: System Settings, Privacy and Security, Pasteboard.' },
   /** The machine's one turn for a picture was taken by another image for 10 s. */
   'machine-busy': { text: 'Not pasted: machine busy', hint: ['try again'], note: 'Another image is being pasted on that machine.' },
 }

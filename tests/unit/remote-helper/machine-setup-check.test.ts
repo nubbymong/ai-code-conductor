@@ -145,6 +145,51 @@ describe('a Mac\'s Check keeps its desktop sign-in and its sleep', () => {
   })
 })
 
+// 2.1.3-beta.44: from macOS 15.4 the Mac asks, on its own screen, before a program may use its pasteboard.
+describe('a Mac\'s view says what it may ask before a paste, by the version the Check read and what a paste there showed', () => {
+  const on = (version: string | undefined) => ({ ...MAC, ...(version === undefined ? {} : { 'macos-version': hex(version + '\n') }) })
+  const reads = says({ 'setup-desktop': '0', 'setup-pmset': hex(' sleep                0') })
+  const said = (m: RemoteMachines) => { const v = m.views(() => SHA)[0]; return v.lastPicture ?? (v.setup?.asksFirst ? 'may-ask' : undefined) }
+
+  it.each([['14.7.2', undefined], ['15.3', undefined], ['15.4', 'may-ask'], ['15.4.1', 'may-ask'], ['26.0', 'may-ask'], [undefined, undefined], ['a beta', undefined]] as const)('macOS %s: %s', async (version, want) => {
+    const { m } = await added(on(version), reads)
+    expect(said(m)).toBe(want)
+  })
+
+  it('a picture that reached its pasteboard ends the line, a refusal changes it, and both are read again after a restart of the app', async () => {
+    const { m, record, store } = await added(on('15.4'), reads)
+    const again = () => machines(new FakeSsh(host(on('15.4'), reads)), store)
+    m.notePicture(record.did, 'refused')
+    expect(said(m)).toBe('refused')
+    await vi.waitFor(() => expect(said(again())).toBe('refused'))
+    m.notePicture(record.did, 'put')
+    expect(said(m)).toBe('put')
+    await vi.waitFor(() => expect(again().list()[0].lastPicture).toBe('put'))
+  })
+
+  it('a refusal is said on any version it was read on', async () => {
+    const { m, record } = await added(on('14.7'), reads)
+    m.notePicture(record.did, 'refused')
+    expect(said(m)).toBe('refused')
+  })
+
+  it('a Check forgets a refusal, which it cannot read, and keeps a picture that went through', async () => {
+    const { m, record } = await added(on('15.4'), reads)
+    m.notePicture(record.did, 'refused')
+    expect((await m.check(record.did)).ok).toBe(true)
+    expect(said(m)).toBe('may-ask')
+    m.notePicture(record.did, 'put')
+    expect((await m.check(record.did)).ok).toBe(true)
+    expect(said(m)).toBe('put')
+    expect(m.list()[0].lastPicture).toBe('put')
+  })
+
+  it('a Linux machine is never said to ask first, whatever its release', async () => {
+    const { m } = await added({ ...LINUX, 'macos-version': hex('15.4\n') }, says(LINUX_SAYS('ignore')))
+    expect(m.views(() => SHA)[0].setup).not.toHaveProperty('asksFirst')
+  })
+})
+
 describe('a Linux machine\'s Check keeps its idle action as its sleep', () => {
   it('ignore: fine; suspend: missing; and it keeps no desktop and no ssh start', async () => {
     const a = await added(LINUX, says(LINUX_SAYS('ignore')))

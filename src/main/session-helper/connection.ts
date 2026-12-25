@@ -136,6 +136,10 @@ export class HolderError extends Error {
   }
 }
 
+/** A Mac holder whose pasteboard refused the picture (helper/src/picture.rs delivery_for): an `io` answer with that fixed text. */
+export const pasteboardRefused = (err: unknown): boolean =>
+  err instanceof HolderError && err.code === 'io' && err.message === 'the pasteboard refused the picture'
+
 export interface ConnectionOptions {
   record: HolderRecord
   os: HelperOs

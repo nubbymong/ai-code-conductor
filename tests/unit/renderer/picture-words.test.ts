@@ -38,7 +38,7 @@ describe('the rows, read by code', () => {
 
   it('every reason main can answer has one', () => {
     expect(Object.keys(PICTURE_ROWS).sort()).toEqual([
-      'busy', 'machine-busy', 'no-clipboard-tool', 'no-key', 'no-picture', 'no-placeholder', 'not-available', 'not-connected', 'not-written',
+      'busy', 'mac-refused', 'machine-busy', 'no-clipboard-tool', 'no-key', 'no-picture', 'no-placeholder', 'not-available', 'not-connected', 'not-written',
       'old-holder', 'prompt-on-screen', 'sentence-not-sent', 'session-gone', 'signed-out', 'too-large', 'too-large-to-send',
     ])
   })

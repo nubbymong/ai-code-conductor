@@ -59,6 +59,15 @@ export function setupReadingsOf(system: string | undefined): readonly SetupReadi
   return []
 }
 
+/** 2.1.3-beta.44: what the last picture sent to a machine showed, as its record keeps it: stored there, or refused by its system. */
+export type LastPicture = 'put' | 'refused'
+
+/** macOS 15.4 and later ask, on the Mac's own screen, before a program may use what was copied. A version that did not read is none of them. */
+export function macAsksFirst(version: string | undefined): boolean {
+  const m = /^(\d{1,3})(?:\.(\d{1,3}))?/.exec(version ?? '')
+  return !!m && (Number(m[1]) > 15 || (Number(m[1]) === 15 && Number(m[2] ?? 0) >= 4))
+}
+
 const isState = (v: unknown): v is SetupState => typeof v === 'string' && (SETUP_STATES as readonly string[]).includes(v)
 
 /**

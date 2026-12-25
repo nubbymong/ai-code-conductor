@@ -378,7 +378,7 @@ describe('the table is the 33 rows of setup-table.json, by their page field', ()
   it('12 Mac rows', () => {
     expect(kinds('mac')).toEqual([
       'Connect=failure-words', 'Keep the session after a disconnect=none', 'Stay awake=reading', 'Read and write project folders=never', 'Image paste=reading', 'Snap=reading',
-      'Image paste: macOS asking first=never', 'Status line and hooks=already', 'Sign in: Claude Code=none', 'Sign in: Codex=none', 'Browser tools=none', 'Containers=already',
+      'Image paste: macOS asking first=asks', 'Status line and hooks=already', 'Sign in: Claude Code=none', 'Sign in: Codex=none', 'Browser tools=none', 'Containers=already',
     ])
   })
   it('11 Windows rows', () => {
@@ -393,12 +393,52 @@ describe('the table is the 33 rows of setup-table.json, by their page field', ()
       'Sign in: Claude Code=none', 'Sign in: Codex=none', 'Browser tools=none', 'Containers=already',
     ])
   })
-  it('only rows of the kinds reading, already and failure-words have a need, and each need has words', () => {
+  it('only rows of the kinds reading, asks, already and failure-words have a need, and each need has words', () => {
     for (const r of SETUP_TABLE) {
-      const drawnKind = r.page === 'reading' || r.page === 'already' || r.page === 'failure-words'
+      const drawnKind = r.page === 'reading' || r.page === 'asks' || r.page === 'already' || r.page === 'failure-words'
       expect(!!r.need, `${r.system} ${r.ability}`).toBe(drawnKind)
       if (r.need) expect(MACHINE_SETUP_WORDS[r.need], r.need).toBeTruthy()
     }
+  })
+})
+
+// 2.1.3-beta.44: macOS asks its questions on the Mac's own screen, where a person connected from elsewhere does not see them.
+describe('page kind asks: what a Mac will ask before a paste, said beforehand, and a refusal that was read', () => {
+  const fine = { desktop: 'fine', sleep: 'fine' }
+
+  it('may ask: the Image paste row says where to accept it, with no Check again (a Check cannot read it) and no count', () => {
+    const m = setupModelOf(mac({ ...fine, asksFirst: true }))
+    expect(m?.rows).toEqual([{
+      id: 'mac.paste-asks', name: 'Image paste', hover: 'Image paste and Snap', state: 'macOS may ask', tone: 'plain', noCheck: true, uncounted: true,
+      places: [{ lead: 'If macOS asks whether the helper may paste', path: ["Mac's own screen or Screen Sharing", 'Accept'] }],
+    }])
+    expect(m?.count).toBe(0)
+    expect(works(m)).not.toContain('Image paste')
+  })
+
+  it('refused: the row in the warning tone, counted, with the setting that changes it', () => {
+    const m = setupModelOf(mac(fine, { lastPicture: 'refused' }))
+    expect(m?.rows).toEqual([{
+      id: 'mac.paste-refused', name: 'Image paste', hover: 'Image paste and Snap', state: 'macOS refused a paste', tone: 'warn', noCheck: true,
+      places: [{ lead: 'Change it on that Mac', path: ['System Settings', 'Privacy and Security', 'Pasteboard'] }],
+    }])
+    expect(m?.count).toBe(1)
+    expect(works(m)).not.toContain('Image paste')
+  })
+
+  it('a picture that was stored there ends what may be asked, and a macOS that does not ask says nothing', () => {
+    expect(setupModelOf(mac({ ...fine, asksFirst: true }, { lastPicture: 'put' }))).toBeNull()
+    expect(setupModelOf(mac(fine))).toBeNull()
+    expect(works(setupModelOf(mac({ desktop: 'fine', sleep: 'missing' })))).toContain('Image paste')
+  })
+
+  it('with nobody signed in, only that is said before a first paste; a refusal that was read is still said', () => {
+    expect(ids(setupModelOf(mac({ desktop: 'missing', asksFirst: true })))).toEqual(['mac.image-paste'])
+    expect(ids(setupModelOf(mac({ desktop: 'missing' }, { lastPicture: 'refused' })))).toEqual(['mac.image-paste', 'mac.paste-refused'])
+  })
+
+  it('a Windows PC and a Linux machine are given no such row, whatever is put beside their readings', () => {
+    for (const m of [windows({ sshStart: 'fine', sleep: 'fine' }, { lastPicture: 'refused' }), linux({ sleep: 'fine', asksFirst: true })]) expect(setupModelOf(m)).toBeNull()
   })
 })
 

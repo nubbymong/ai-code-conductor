@@ -122,6 +122,35 @@ describe('a machine with something missing: its card says how many, its bar says
   })
 })
 
+// 2.1.3-beta.44: what a Mac may ask before a paste, and a paste it refused.
+describe('what a Mac will ask before a paste, said beforehand', () => {
+  const quiet = (lastPicture?: string) => ({ ...MAC, setup: { system: 'mac', desktop: 'fine', sleep: 'fine', asksFirst: true }, ...(lastPicture ? { lastPicture } : {}) }) as typeof MAC
+
+  it('before the first paste: the Image paste row says it, with no count on the card or the heading and no Check again', async () => {
+    install({ remote: remoteState([quiet()]) })
+    await mount(page())
+    expect(within(cardOf('mac-studio'), 'remote-machine-setup')).toBeNull()
+    await click(cardOf('mac-studio'))
+    expect(visible(within($('machines-bar-setup'), 'machines-bar-setup-title'))).toBe('Setup')
+    const row = rowOf('mac.paste-asks')
+    expect(visible(within(row, 'machines-bar-setup-state'))).toBe('macOS may ask')
+    expect(row.textContent).toContain('Screen Sharing')
+    expect(within(row, 'machines-bar-setup-check')).toBeNull()
+    expect(within(row, 'machines-bar-setup-copy')).toBeNull()
+  })
+
+  it('after a refusal: counted, in the warning tone, with the setting', async () => {
+    install({ remote: remoteState([quiet('refused')]) })
+    await mount(page())
+    expect(visible(within(cardOf('mac-studio'), 'remote-machine-setup'))).toBe('1 to set up')
+    await click(cardOf('mac-studio'))
+    const row = rowOf('mac.paste-refused')
+    expect(within(row, 'machines-bar-setup-state')?.dataset.tone).toBe('warn')
+    expect(row.textContent).toContain('Pasteboard')
+    expect(within(row, 'machines-bar-setup-check')).toBeNull()
+  })
+})
+
 describe('a machine with nothing missing, or nothing read: nothing extra is drawn', () => {
   it('no count on its card, no Setup section in its bar', async () => {
     install({ remote: remoteState([WIN, LIN]) })

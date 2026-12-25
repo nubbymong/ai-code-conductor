@@ -143,6 +143,15 @@ describe('the machine\'s turn is taken: asked again every 500 ms for up to 10 s,
 })
 
 describe('the closed answers of the holder, each its own row, none with the holder\'s text', () => {
+  it('a Mac\'s pasteboard refused the picture: said, with where to change it; any other "io" answer is as before', async () => {
+    putErrors = [new HolderError('io', 'the pasteboard refused the picture')]
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'mac-refused', note: PICTURE_ROWS['mac-refused'].note })
+    expect(PICTURE_ROWS['mac-refused'].note).toBe('macOS refused the paste. Change it on that Mac: System Settings, Privacy and Security, Pasteboard.')
+    putErrors = [new HolderError('io', 'the clipboard mode did not put the picture')]
+    expect(await paste()).toEqual({ outcome: 'not-pasted', reason: 'not-written', note: HELPER_NOT_SENT_NOTE })
+    expect(doorCalls).toEqual([])
+  })
+
   it('signed-out: "Nobody signed in there", the sentence for the hover', async () => {
     putErrors = [new HolderError('signed-out', 'secret text of the machine /Users/x')]
     const r = await paste()

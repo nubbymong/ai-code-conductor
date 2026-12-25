@@ -4,7 +4,8 @@
 // One row for each setting the machine's last Check read as missing: what it is for (the label, in the bar's own 72 px track), its
 // state, one action, then the exact place on that machine as a path in that system's own words, the last step strong. The action is
 // Check again (it runs the machine's existing Check again and changes no setting there) or, where the place is a command,
-// Copy command (it puts the table's text on the clipboard and nothing else). What works shares one quiet line, Works.
+// Copy command (it puts the table's text on the clipboard and nothing else). A row about what a Mac may ask before a paste, or
+// a paste it refused, has no action: a Check reads neither. What works shares one quiet line, Works.
 //
 // Every word is a table's (shared/machine-reason-words.ts MACHINE_SETUP_WORDS, machines/words.ts); the model is
 // shared/machine-setup-rows.ts. Nothing here names a user, an address or anything the machine printed.
@@ -98,7 +99,7 @@ function Need({ row, busy, checking, onCheck, onCopy, lit, onLitDone }: { row: S
           <span className="ml-auto shrink-0">
             {command !== undefined
               ? <LineButton onClick={() => onCopy(command)} aria-label={`${MACHINE_ACTIONS.copyCommand}: ${row.name}`} testId="machines-bar-setup-copy">{MACHINE_ACTIONS.copyCommand}</LineButton>
-              : <LineButton onClick={onCheck} disabled={busy || checking} aria-label={`${MACHINE_ACTIONS.checkAgain}: ${row.name}`} testId="machines-bar-setup-check">{checking ? W.checking : MACHINE_ACTIONS.checkAgain}</LineButton>}
+              : row.noCheck ? null : <LineButton onClick={onCheck} disabled={busy || checking} aria-label={`${MACHINE_ACTIONS.checkAgain}: ${row.name}`} testId="machines-bar-setup-check">{checking ? W.checking : MACHINE_ACTIONS.checkAgain}</LineButton>}
           </span>
         </div>
         {row.places.map((p, i) => <Place key={i} place={p} />)}
@@ -145,7 +146,7 @@ export function SetupSection({ model, name, busy, checking, onCheck, onCopy, hea
     <section className="px-4 pt-3 pb-4 border-t first:border-t-0 first:pt-4" style={{ borderColor: 'var(--border-subtle)' }} aria-label={`${W.setup}, ${name}`} data-testid="machines-bar-setup">
       <h3 ref={headingRef} tabIndex={-1} className="flex items-baseline gap-2 h-7 text-[12px] leading-5 font-medium whitespace-nowrap outline-none" style={{ color: 'var(--text-secondary)' }} data-testid="machines-bar-setup-title">
         <span>{W.setup}</span>
-        <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-copy="data">{model.count}</span>
+        {model.count > 0 && <span className="text-[11px] font-normal tabular-nums" style={{ color: 'var(--text-muted)' }} data-copy="data">{model.count}</span>}
       </h3>
       {model.rows.map((r) => <Need key={r.id} row={r} busy={busy} checking={checking} onCheck={onCheck} onCopy={onCopy} lit={lit === r.id} onLitDone={onLitDone} />)}
       {model.works.length > 0 && <Works works={model.works} />}

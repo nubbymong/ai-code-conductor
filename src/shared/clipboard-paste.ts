@@ -38,6 +38,8 @@ export type SnapItem = 'rectangle' | 'window'
 
 /** Why a picture was not pasted. */
 export type PasteNotPastedReason =
+  /** 2.1.3-beta.44: the pasteboard of the tab's Mac refused the picture. */
+  | 'mac-refused'
   /** No picture on the clipboard, nor a copied image file. */
   | 'no-picture'
   /** A copied image file over the cap. */

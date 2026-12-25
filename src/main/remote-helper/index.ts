@@ -81,6 +81,7 @@ import { tmuxMarkScanner, tmuxSidOf } from './tmux-reattach'
 import { endTmuxSession, safeSid } from '../upgrade/end-left-tmux'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import type { PictureKey } from '../session-helper/picture-press'
+import { pasteboardRefused } from '../session-helper/connection'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { codexModelNames } from '../../shared/model-registry'
 import { getRegistry } from '../model-registry-service'
@@ -698,8 +699,15 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
   const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
+  // 2.1.3-beta.44: what a picture showed is noted on the tab's machine.
+  const note = (showed: 'put' | 'refused'): void => {
+    try { deps?.machines.notePicture(pty.machineDid, showed) } catch { /* an older store, or the record's own */ }
+  }
   return {
-    standIn: pty.pasteStandIn, key: pty.imagePasteKey, put: (bytes, kind) => pty.putPicture(bytes, kind),
+    standIn: pty.pasteStandIn, key: pty.imagePasteKey,
+    put: (bytes, kind) => pty.putPicture(bytes, kind).then(
+      (stored) => { note('put'); return stored },
+      (err) => { if (pasteboardRefused(err)) note('refused'); throw err }),
     ...(pty.pasteByPngOnly ? { pngOnly: true } : {}),
     ...(notAvailable !== undefined ? { notAvailable } : {}),
     ...(pty.pasteOldHolder ? { oldHolder: true } : {}),

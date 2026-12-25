@@ -224,7 +224,7 @@ describe('the owner\'s UI text rule', () => {
 
   // 2.1.3-beta.42 (lane MACP41, stage 8): the Setup section's words, one entry for each need.
   it('every setup word: a name and a state of at most four words, a lead, a step and a command of at most 60 characters, none with a full stop', () => {
-    expect(Object.keys(MACHINE_SETUP_WORDS).length).toBe(14)
+    expect(Object.keys(MACHINE_SETUP_WORDS).length).toBe(16)
     for (const [id, w] of Object.entries(MACHINE_SETUP_WORDS)) {
       for (const t of [w.name, w.worksName, w.state, w.stateTimed?.replace('{time}', '10 min')]) {
         if (t === undefined) continue
