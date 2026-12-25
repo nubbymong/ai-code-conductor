@@ -23,6 +23,10 @@ after the space and the "/", after the first folder name) sent the exact text.
 The link to the one failed run rests on its log line and on this: that run kept
 no screens.
 
+Those 80 rounds and 11 split rounds measured the plain write, which the
+Watchdog's retry still uses. The button's present way is proven by the two path
+cases of the real CLI check, on three systems with three Codex versions each.
+
 Change.
 
 - A text that starts with "/" and whose first word is no command's name is typed
@@ -36,11 +40,17 @@ Change.
 - A command with a "/" in the words after it ("/goal fix src/main") met the same
   gap: with the first key taken alone the box held "/model goal fix srcmain".
   Its name and space are now written first, and the rest once the screen shows
-  the name with no command list, inside the wait the door already has. If it
-  never does, the name is taken back and nothing is sent. A command with no "/"
-  in its words is typed as before. With the first write split by a probe, five
-  such commands sent through the prompt door arrived as written, split and not
-  split (10 of 10).
+  the name with no command list, for at most as long as any text is waited for;
+  the rest then has that wait of its own. A list is read only off a row that was
+  not on the screen before typing, so a reply that lists commands is none. Where
+  the prompt box cannot be read by then, with no question, no list and no key of
+  the user's, the rest goes all the same, as an Enter does (#880). Else nothing
+  more is typed and nothing is sent: the name is taken back, or, with a question
+  up or after a key of the user's, left where it is. A command with no "/" in
+  its words is typed as before. With the first write split by a probe, five such
+  commands sent through the prompt door arrived as written, split and not split
+  (10 of 10). The real CLI check now sends one (/rename) through a prompt button
+  on every system and version.
 
 The check's F6 cases now record the screens, what was read and each write when a
 prompt door does not send, so a future red explains itself.
@@ -48,7 +58,9 @@ prompt door does not send, so a future red explains itself.
 Left as it is: a first word that is a plain name ("/tmp is full", or a root
 folder whose name has a space) is a command to Codex, which answers that it
 knows no such command, as it does when typed by hand. While a turn runs it is
-not typed, as another command is not.
+not typed, as another command is not. With Prompt buttons set to Type it only, a
+command with a "/" in its words is still typed in one write; nothing is sent
+there and the user sees the text.
 
 ## Lines for the beta.44 entry
 
