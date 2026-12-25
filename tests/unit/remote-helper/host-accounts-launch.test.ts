@@ -1049,7 +1049,7 @@ describe('final review round 3 (F3-1): folders of accounts this computer no long
     owners.set('profile-blank', OTHER_INSTALL)
     const r = await list.remove(MACHINE.did)
     expect(r.ok, r.message).toBe(true)
-    expect(r.message).toContain(' Personal and an account with no name: their folders there carry another install\'s mark, and may be this computer\'s own from an earlier install of the app; they were left as they are.')
+    expect(r.message).toContain(' Personal and an account with no name: their folders there carry another install\'s mark, and may be this computer\'s own from an earlier install of the app; they were left as they are. To sign them out from here, add the machine again and choose Adopt on the machine in each account\'s Machines row on the Accounts page; or sign them out on that machine.')
   })
 
   it('Remove: a folder of this install that no read found is named so, and left', async () => {
@@ -1102,7 +1102,7 @@ const signInNote = (text: string) => `[This tab could not start through the sess
 // Phase 5 round 5 (R5-1): a sign-in tab on a folder with another install's
 // mark, the machine not read yet: its own steps only, so it names Check once
 // and adds no second "Press Check ... Sign in on this machine again".
-const NOT_READ_NOTE = signInNote('the account\'s folder on rocky.lan carries another install\'s mark, and nothing of it was changed. Press Check on the Machines page: if the machine\'s card then says it may be this computer\'s own from an earlier install, choose Adopt on the machine\'s card, then Sign in on this machine again; if it is the app\'s on another computer, sign it in there from that computer.')
+const NOT_READ_NOTE = signInNote('the account\'s folder on rocky.lan carries another install\'s mark, and nothing of it was changed. Press Check on the Machines page: if it may be this computer\'s own from an earlier install, choose Adopt on the machine in the account\'s Machines row on the Accounts page, then Sign in on this machine again; if it is the app\'s on another computer, sign it in there from that computer.')
 const checks = (text: string) => text.split('Press Check on the Machines page').length - 1
 
 describe('fix round: the sign-in method, a kept session\'s attach, and the notes (MINOR-5, NIT-8, NIT-11)', () => {
@@ -1218,6 +1218,7 @@ describe('round 2 (R1): Remove and a launch name folders of an earlier build or 
     expect(r.message).toContain(' The folder an earlier build of the app made there for an account no longer on this computer stays signed in there as it is: sign it out there, or end that sign-in in your Claude account settings on claude.ai.')
     expect(r.message).not.toContain('profile-gone')
     expect(r.message).toMatch(/Personal: its folder there carries another install's mark, and may be this computer's own from an earlier install of the app; it was left as it is\./)
+    expect(r.message).toContain(' To sign it out from here, add the machine again and choose Adopt on the machine in the account\'s Machines row on the Accounts page; or sign it out on that machine.')
     expect([...folders.keys()]).toEqual(['profile-personal', 'profile-gone'])
   })
 
@@ -1228,7 +1229,7 @@ describe('round 2 (R1): Remove and a launch name folders of an earlier build or 
     await until(() => notices().length === 1)
     const n = notices()[0]
     expect(n).toMatchObject({ kind: 'launch-refused', refusal: { state: 'not-signed-in', adoptable: true } })
-    expect(n.kind === 'launch-refused' && n.refusal.text).toMatch(/choose Adopt on the machine's card/)
+    expect(n.kind === 'launch-refused' && n.refusal.text).toMatch(/choose Adopt on the machine in the account's Machines row on the Accounts page/)
     expect(ownerOf('profile-personal')).toBe(OTHER_INSTALL)
     forgetRemoteHelperTab(id)
     const adopted = await adoptRemoteAccounts({ did: MACHINE.did, profileIds: ['profile-personal'] })
@@ -1271,7 +1272,7 @@ describe('round 4 (R4-2): a sign-in tab\'s note follows the machine\'s last read
     const id = 'signin-earlier'
     start(id, { profileId: 'profile-personal', remoteAccountSignIn: true })
     await until(() => shown(id).includes('could not start'))
-    expect(shown(id)).toContain(note('the account\'s folder on rocky.lan carries another install\'s mark, and nothing of it was changed. It may be this computer\'s own from an earlier install of the app: if so, choose Adopt on the machine\'s card on the Machines page, then choose Sign in on this machine again.'))
+    expect(shown(id)).toContain(note('the account\'s folder on rocky.lan carries another install\'s mark, and nothing of it was changed. It may be this computer\'s own from an earlier install of the app: if so, choose Adopt on the machine in the account\'s Machines row on the Accounts page, then choose Sign in on this machine again.'))
     expect(checks(shown(id))).toBe(0)
     expect(ownerOf('profile-personal')).toBe(OTHER_INSTALL)
     expect(launchOf()).toBeNull()

@@ -730,7 +730,7 @@ describe('round 2 (R1): folders of an earlier build, and of an earlier install',
     expect(ours).toMatchObject({ elsewhere: ['profile-personal', 'profile-side'], mayBeEarlierInstall: true })
     const b = accountBinding(ours, 'profile-personal', MACHINE, 'Rocky', PROFILES)
     expect(b).toMatchObject({ refused: { state: 'not-signed-in', adoptable: true } })
-    expect('refused' in b && b.refused.text).toMatch(/earlier install of the app: if so, choose Adopt/)
+    expect('refused' in b && b.refused.text).toMatch(/earlier install of the app: if so, choose Adopt on the machine in the account's Machines row on the Accounts page; if it is/)
     tree.folders.set('profile-stranger', signedIn('stranger@example.com'))
     tree.owner.set('profile-stranger', OTHER_INSTALL)
     const theirs = await readMachineAccounts(ctx(), MACHINE, VIA)
