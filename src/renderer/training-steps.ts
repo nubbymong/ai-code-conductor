@@ -723,7 +723,7 @@ export const trainingSteps: TrainingStep[] = [
     bullets: [
       '**This computer** and every machine you added, as cards with their **VMs and containers**; **Add a machine** by its address, and rename one in place',
       'The terminals the helper holds, each with **Re-attach** and **End**, and its Claude Code and Codex sessions, with **End**',
-      'Every terminal on this computer is held by the session helper; one it cannot take says **Not held by the session helper**',
+      'Every terminal on this computer is held by the session helper; one it cannot take says **Not held**',
     ],
     // 2.1.3-beta.32 (lane L10): step-machines.jpg shows the Machines page and the
     // sidebar as they were before this beta, so the neutral shell shot stands in
