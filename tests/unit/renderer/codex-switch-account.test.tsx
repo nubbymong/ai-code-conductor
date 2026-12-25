@@ -60,7 +60,8 @@ const { carryNote, terminalNoteLine } = await import('../../../src/renderer/util
 const { switchOrigin, noteSwitchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
-const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { snapshot, work, personal, local, old, parked, gone } = await import('./accounts-snapshot-harness')
 const { middleTruncateEmail } = await import('../../../src/shared/account-chip-color')
@@ -349,47 +350,41 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
-  // 2.1.3-beta.33 (the approved mockup v3): the list opens with
-  // the menu and shows the accounts signed in on the tab's machine (the
-  // Accounts page's rule), the current one ticked; "Other accounts..." opens
-  // the dialog with every account, the greyed ones included.
-  it('shows the list for a Codex session and switches on a pick; greyed ones are not offered there, Other accounts opens the dialog', async () => {
-    const onSwitch = vi.fn()
+  // 2.1.3-beta.44 (the approved drawing "Switch account" v4): the card's menu
+  // has one item, which opens the one list beside the card; the list holds the
+  // provider's accounts, one that cannot be chosen with nothing to press.
+  it('opens the list for a Codex session, which switches on a press; the current one and the greyed ones take none', async () => {
     const onDismiss = vi.fn()
     const items = switchAccountItems(codexSession(), { profiles: [], aliases: {}, snapshot: snapshot() })
-    useSwitchDialogStore.getState().close()
+    useSwitchMenuStore.setState({ open: null, signIns: {} })
+    useSessionStore.setState({ sessions: [codexSession()], activeSessionId: 'sess-x' })
     await act(async () => {
       root.render(React.createElement(SessionContextMenu, {
         x: 0, y: 0, session: codexSession(), hasGroup: false,
         onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
-        canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
+        canSwitchAccount: true, switchItems: items,
       }))
     })
     const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-    // Its accounts are a layer to the side (the owner's note of 14 Dec 2026).
-    expect(byTest('session-ctx-switch-list')).toBeNull()
     act(() => { byTest('session-ctx-switch')!.click() })
-    expect(byTest('session-ctx-switch-list')).not.toBeNull()
-    expect(byTest(`session-ctx-switch-row-${work.id}`)?.getAttribute('aria-checked')).toBe('true')
-    expect(byTest(`session-ctx-switch-row-${parked.id}`)).toBeNull()
-    expect(byTest(`session-ctx-switch-row-${old.id}`)).toBeNull()
-    act(() => { byTest(`session-ctx-switch-row-${work.id}`)!.click() })
-    expect(onSwitch).not.toHaveBeenCalled()
-    act(() => { byTest(`session-ctx-switch-row-${personal.id}`)!.click() })
-    expect(onSwitch).toHaveBeenCalledWith(personal.id)
+    expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 'sess-x', from: 'card' })
     expect(onDismiss).toHaveBeenCalledTimes(1)
-    // A fresh menu (the sidebar takes the closed one away), its layer opened again.
-    await act(async () => { root.render(React.createElement('div')) })
-    await act(async () => {
-      root.render(React.createElement(SessionContextMenu, {
-        x: 0, y: 0, session: codexSession(), hasGroup: false,
-        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
-        canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
-      }))
-    })
-    act(() => { byTest('session-ctx-switch')!.click() })
-    act(() => { byTest('session-ctx-switch-other')!.click() })
-    expect(useSwitchDialogStore.getState().sessionId).toBe('sess-x')
-    useSwitchDialogStore.getState().close()
+    await act(async () => { root.render(React.createElement(SwitchMenuHost, { notice: null })) })
+    for (let k = 0; k < 8; k++) await act(async () => { await Promise.resolve() })
+    expect(byTest(`switch-row-${work.id}`)?.getAttribute('aria-current')).toBe('true')
+    expect(byTest(`switch-row-${parked.id}`)?.getAttribute('aria-disabled')).toBe('true')
+    expect(byTest(`switch-row-${gone.id}`)).toBeNull()
+    // Past the moment presses are ignored for as the list appears.
+    const later = Date.now() + 1000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later)
+    try {
+      act(() => { byTest(`switch-row-${work.id}`)!.click() })
+      act(() => { byTest(`switch-row-${parked.id}`)!.click() })
+      expect(killSessionPtyMock).not.toHaveBeenCalled()
+      await act(async () => { byTest(`switch-row-${personal.id}`)!.click() })
+    } finally { clock.mockRestore() }
+    expect(useSessionStore.getState().getSession('sess-x')?.providerAccountId).toBe(personal.id)
+    expect(killSessionPtyMock).toHaveBeenCalledTimes(1)
+    expect(byTest('switch-list')).toBeNull()
   })
 })

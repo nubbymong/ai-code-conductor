@@ -1591,7 +1591,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
               : () => {}
             // Asked yes or no, naming the account asked about (the confirm
             // draws its colour). Its Use another account answers No and
-            // opens the Switch Account dialog for the tab (2.1.3-beta.34).
+            // opens the Switch account list for the tab.
             let yes: boolean
             try {
               yes = await acks.request({ sessionId, sessionLabel: configLabel, ...step.question, accountId: plan.accountId })

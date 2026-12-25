@@ -67,7 +67,7 @@ export function launchAckState(p: { external: boolean; unknown: boolean }): stri
 }
 
 /** The More menu (39): Use another account… (it asks which first: the
- *  Switch Account dialog) for a session's launch, never a Cloud Agent's
+ *  Switch account list) for a session's launch, never a Cloud Agent's
  *  Retry; then Open Accounts. */
 export function launchAckMenu(s: { useAnother: boolean }, act: { useAnother: () => void; openAccounts: () => void }): MenuEntry[] {
   return [

@@ -28,7 +28,8 @@ const { NOW, MAIN, WORK, HOME, FRESH, PARKED, GONE, STARTING, drawStart, seed, s
 const { forgetSwitchListReads, useSwitchList } = await import('../../../src/renderer/components/switch-account/useSwitchList')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useAccountGateStore, GATE_CANCELLED } = await import('../../../src/renderer/stores/accountGateStore')
-const { SwitchAccountDialogHost, useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
+const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
+const { openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
 const { sentencesIn } = await import('./no-sentence-harness')
 type State = import('./start-session-harness').State
 type SwitchRow = import('../../../src/renderer/components/switch-account/model').SwitchRow
@@ -256,14 +257,13 @@ describe('the shortcut', () => {
 })
 
 describe('the same parts as Switch account', () => {
-  it('an account\'s row here and in the Switch account dialog: the same name, role, pill, band, pill hover and hours', async () => {
+  it('an account\'s row here and in the Switch account list: the same name, role, pill, band, pill hover and hours', async () => {
     const read = (id: string) => {
       const week = byTest(`${id}-week`)!
       const reset = byTest(`${id}-reset`)!
       const row = week.parentElement!
       return {
         name: squash(row.querySelector('[data-testid="switch-row-name"]')?.textContent),
-        nameHover: row.querySelector('[data-testid="switch-row-name"]')?.parentElement?.getAttribute('title'),
         role: squash(row.querySelector('[data-testid="switch-row-role"]')?.textContent),
         pill: squash(week.textContent),
         band: week.getAttribute('data-band'),
@@ -281,13 +281,13 @@ describe('the same parts as Switch account', () => {
     document.body.appendChild(container)
     root = createRoot(container)
     forgetSwitchListReads()
-    await act(async () => { root.render(<SwitchAccountDialogHost notice={null} />) })
-    await act(async () => { useSwitchDialogStore.getState().open(STARTING) })
+    await act(async () => { root.render(<SwitchMenuHost notice={null} />) })
+    await act(async () => { openSwitchMenu(STARTING, 'strip', null, false) })
     await settle()
     const there = read(`switch-row-${MAIN.id}`)
-    act(() => useSwitchDialogStore.getState().close())
+    act(() => useSwitchMenuStore.getState().close())
     expect(here).toEqual(there)
-    expect(here).toEqual({ name: 'Main', nameHover: 'Main', role: 'Primary', pill: '40%', band: 'green', pillHover: 'Weekly 40% used', hours: '50h', hoursHover: expect.stringMatching(/^Resets /) })
+    expect(here).toEqual({ name: 'Main', role: 'Primary', pill: '40%', band: 'green', pillHover: 'Weekly 40% used', hours: '50h', hoursHover: expect.stringMatching(/^Resets /) })
   })
 })
 

@@ -297,7 +297,6 @@ export const THIS_SESSION_SPOKEN = 'this session'
 export const NOT_IN_USE = 'Not in use'
 export const IN_USE = 'In use'
 /** The menu's last item: the dialog with every account. */
-export const OTHER_ACCOUNTS = `Other accounts${String.fromCharCode(0x2026)}`
 /** A row's action where the account is not signed in on the tab's machine,
  *  and its state while the sign-in tab runs (SIGNING_IN). D54's one table
  *  holds the word. */

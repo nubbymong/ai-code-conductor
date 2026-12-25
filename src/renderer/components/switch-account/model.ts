@@ -1,8 +1,6 @@
-// The Switch Account menu and dialog (2.1.3-beta.33;
-// the approved "Switch Account menu and dialog" mockup v3, canvas
-// 3cf08e6dd503d4b516a60166, and the owner's direction it implements, review
-// R2 note a2): one list of accounts in two groups, the accounts not in use
-// first, each group by its share used, the least used first.
+// The Switch account list (2.1.3-beta.33, and the one list of 2.1.3-beta.44):
+// one list of accounts in two groups, the accounts not in use first, each
+// group by its share used, the least used first.
 //
 // Each account reads as its Accounts page card does, from the same model:
 // the ledger's line (accounts/ledger.ts), its figure and its reset

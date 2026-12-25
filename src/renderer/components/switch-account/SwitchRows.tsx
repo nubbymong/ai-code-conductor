@@ -1,5 +1,5 @@
-// The parts of a Switch Account row the menu and the dialog share
-// (2.1.3-beta.33, the approved mockup v3): the
+// The parts of an account's row that the Switch account list, the Start
+// session dialog and the Sentinel panel share (2.1.3-beta.33): the
 // account's dot, its name (cut with an ellipsis) and role, its share as a
 // pill in its band, and the hours to its reset as one number.
 import React from 'react'
@@ -89,15 +89,5 @@ export function ResetHours({ row, testId }: { row: Pick<SwitchRow, 'hours' | 'ho
         ? <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{NO_FIGURE}</span>
         : <><span className="text-[15px] font-medium" style={{ color: 'var(--text-primary)' }}>{row.hours}</span><span className="ml-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>{HOURS_UNIT}</span></>}
     </span>
-  )
-}
-
-/** A group's name over its rows (10 px, as the app's group headers), in the
- *  text colour as the approved v3 draws it (.sw-gh), not the muted one. */
-export function GroupHead({ id, testId, inset }: { id: SwitchGroupId; testId?: string; inset: string }) {
-  return (
-    <div className={`text-[10px] leading-4 tracking-[0.06em] whitespace-nowrap py-1 ${inset}`} style={{ color: 'var(--color-text)' }} data-testid={testId} id={testId}>
-      {GROUP_WORDS[id]}
-    </div>
   )
 }
