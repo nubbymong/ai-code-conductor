@@ -38,23 +38,23 @@ describe('processesUnder', () => {
 // What a run waits for after it asks its program to end: the programs it read
 // under it, by id and start time, and the one reading of the list both suites use.
 describe('stillRunning', () => {
-  const run = [proc(100, 4, 'node.exe', 5000), proc(200, 100, 'codex.exe', 6000)]
+  const run = [proc(100, 4, 'node.exe', 5000), proc(200, 100, 'native.exe', 6000)]
 
   it('names those the list still holds, and no other program that now has one of their ids', () => {
-    const now = [proc(200, 100, 'codex.exe', 6000), proc(100, 4, 'other.exe', 9000), proc(300, 4, 'stranger', 100)]
-    expect(stillRunning(run, now).map((p) => p.name)).toEqual(['codex.exe'])
+    const now = [proc(200, 100, 'native.exe', 6000), proc(100, 4, 'other.exe', 9000), proc(300, 4, 'stranger', 100)]
+    expect(stillRunning(run, now).map((p) => p.name)).toEqual(['native.exe'])
     expect(stillRunning(run, [proc(300, 4, 'stranger', 100)])).toEqual([])
   })
 })
 
 describe('parseProcessList', () => {
   it('reads Windows\'s list: each row\'s id, parent, name and start time', () => {
-    const json = '[{"ProcessId":4,"ParentProcessId":0,"Name":"System","Born":0},{"ProcessId":200,"ParentProcessId":100,"Name":"codex.exe","Born":134000000000000000}]'
-    expect(parseProcessList('win32', json)).toEqual([proc(4, 0, 'System', 0), proc(200, 100, 'codex.exe', 134000000000000000)])
+    const json = '[{"ProcessId":4,"ParentProcessId":0,"Name":"System","Born":0},{"ProcessId":200,"ParentProcessId":100,"Name":"native.exe","Born":134000000000000000}]'
+    expect(parseProcessList('win32', json)).toEqual([proc(4, 0, 'System', 0), proc(200, 100, 'native.exe', 134000000000000000)])
   })
 
   it('reads ps\'s list, a program by its file name, with no start time', () => {
-    expect(parseProcessList('linux', '    1     0 init\n  200   100 /usr/local/bin/codex\n\n')).toEqual([proc(1, 0, 'init', 0), proc(200, 100, 'codex', 0)])
+    expect(parseProcessList('linux', '    1     0 init\n  200   100 /usr/local/bin/native\n\n')).toEqual([proc(1, 0, 'init', 0), proc(200, 100, 'native', 0)])
   })
 
   it('asks Windows PowerShell of the system folder for the list, and ps elsewhere', () => {
