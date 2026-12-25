@@ -1,0 +1,127 @@
+{
+  "name": "Close and start again",
+  "group": "start",
+  "line": "The recorder's own check: it closes the app, starts it again and finds its sessions.",
+  "button": {
+    "label": "None",
+    "opens": {
+      "page": "help"
+    }
+  },
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "all": {
+      "parts": ["window"],
+      "min": 0
+    }
+  },
+  "steps": [
+    {
+      "title": "Close the app",
+      "says": "With sessions open, closing asks what to do with them.",
+      "view": ["all"],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/WindowControls.tsx",
+            "label": "Close window"
+          },
+          "expect": {
+            "file": "src/renderer/components/KeepRunningDialog.tsx",
+            "testid": "close-dialog-save"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Start it again",
+      "says": "The app is closed by the answer to its question, and started again.",
+      "view": ["all"],
+      "acts": [
+        {
+          "do": "restart",
+          "target": {
+            "file": "src/renderer/components/KeepRunningDialog.tsx",
+            "testid": "close-dialog-save"
+          },
+          "expect": {
+            "file": "src/renderer/components/ResumeWindow.tsx",
+            "testid": "resume-window-resume"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The session is found again",
+      "says": "The session is on the list again, with its conversation.",
+      "view": ["all"],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ResumeWindow.tsx",
+            "testid": "resume-window-resume"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/ResumeWindow.tsx",
+                "testid": "resume-window"
+              }
+            },
+            {
+              "file": "src/renderer/components/sidebar/SessionRow.tsx",
+              "session": "storefront"
+            },
+            {
+              "terminal": "accept edits on"
+            }
+          ]
+        }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ]
+    }
+  ]
+}

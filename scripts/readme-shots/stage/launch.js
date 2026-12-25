@@ -162,7 +162,7 @@ function endTreeWin(rec, deps = {}) {
   }
 }
 
-module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin }
+module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin, appRunning }
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2)
