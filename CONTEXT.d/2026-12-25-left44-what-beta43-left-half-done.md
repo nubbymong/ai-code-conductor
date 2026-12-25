@@ -34,7 +34,7 @@ Choices worth knowing:
 - A machine that refuses the skills is logged, and the session starts.
 - In a container the skills go with the helper's folder: when the last session
   there ends, at a Check and at the machine's Remove, for a container that runs.
-- The legacy Codex ledger has seven new rows and was rebound.
+- The legacy Codex ledger has its new rows and was rebound.
 
 Left for a later pull request: the message on Linux without a key store, a quoted
 limit notice in screen reader mode, and measuring 25 tabs.
