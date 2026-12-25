@@ -25,7 +25,7 @@ import * as path from 'path'
 import { accountMarker, scriptText } from '../../../src/main/remote-helper/scripts'
 import { CARRY_SERVERS_AWK } from '../../../src/main/remote-helper/carried-servers-awk'
 import { windowsCommandOf, windowsInputValue, windowsLoadedHash, windowsLoadedText, windowsScriptSpec, windowsScriptText, windowsUploadLines } from '../../../src/main/remote-helper/scripts-windows'
-import { IS_JSON, NOT_JSON } from './carried-servers-cases'
+import { IS_JSON, NOT_JSON, settingsOfSize } from './carried-servers-cases'
 
 const WIN = process.platform === 'win32'
 const POSIX = !WIN && fs.existsSync('/bin/sh')
@@ -112,10 +112,10 @@ if (POSIX) describe('the carryservers script on a real sh and awk', () => {
     return { h, account, repo, folder: `${repo}/sub` }
   }
 
-  function run(h: string, folder: string, from = '-', to = TARGET, first = ''): Answer {
+  function run(h: string, folder: string, from = '-', to = TARGET, first = '', ms = 30_000): Answer {
     const n = nonce()
     const r = spawnSync('/bin/sh', ['-c', scriptText('carryservers'), 'aicc', n, DID, INSTALL, from, to, FILE], {
-      cwd: h, env: { HOME: h, PATH: `${first ? `${first}:` : ''}${process.env.PATH || '/usr/bin:/bin'}` }, input: `${folder}\n${CARRY_SERVERS_AWK}`, encoding: 'utf8', timeout: 30_000,
+      cwd: h, env: { HOME: h, PATH: `${first ? `${first}:` : ''}${process.env.PATH || '/usr/bin:/bin'}` }, input: `${folder}\n${CARRY_SERVERS_AWK}`, encoding: 'utf8', timeout: ms,
     })
     const said = `exit ${r.status}\n--- stdout\n${r.stdout}\n--- stderr\n${r.stderr}`
     expect(`${r.stdout}${r.stderr}`).not.toContain(SECRET)
@@ -180,6 +180,18 @@ if (POSIX) describe('the carryservers script on a real sh and awk', () => {
     expect(namesOf(into.lines, 'added'), into.said).toEqual(['here'])
     expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
   })
+
+  it('says how long the merge takes with two files of 4 MiB and of 8 MiB', () => {
+    for (const mib of [4, 8]) {
+      const { h, account, folder } = home()
+      fs.writeFileSync(path.join(h, FILE), settingsOfSize(mib * 1048576, 'mine'))
+      fs.writeFileSync(path.join(account, FILE), settingsOfSize(mib * 1048576, 'other'))
+      const at = Date.now()
+      const r = run(h, folder, '-', TARGET, '', 200_000)
+      console.log(`carryservers reading: ${process.platform}-${process.arch}, sh, two files of ${mib} MiB, ${Date.now() - at} ms`)
+      expect(r.lines.slice(-2), r.said).toEqual(['carried yes', 'end ok'])
+    }
+  }, 500_000)
 
   it('answers changed, and writes nothing, when the account\'s file is taken away or made while it merges', () => {
     const awk = spawnSync('/bin/sh', ['-c', 'command -v awk'], { encoding: 'utf8' }).stdout.trim()
@@ -327,6 +339,18 @@ if (WIN) describe('the carryservers script under the real powershell.exe', () =>
     expect(namesOf(into.lines, 'added'), into.said).toEqual(['here'])
     expect(Object.keys((read(path.join(account, FILE)) as { mcpServers: object }).mcpServers).sort()).toEqual(['here', 'odd'])
   }, 120_000)
+
+  it('says how long the merge takes with two files of 4 MiB and of 8 MiB', async () => {
+    for (const mib of [4, 8]) {
+      const { h, account, folder } = home()
+      fs.writeFileSync(path.join(h, FILE), settingsOfSize(mib * 1048576, 'mine'))
+      fs.writeFileSync(path.join(account, FILE), settingsOfSize(mib * 1048576, 'other'))
+      const at = Date.now()
+      const r = await run(h, folder)
+      console.log(`carryservers reading: ${process.platform}-${process.arch}, powershell, two files of ${mib} MiB, ${Date.now() - at} ms`)
+      expect(r.lines.slice(-2), r.said).toEqual(['carried yes', 'end ok'])
+    }
+  }, 500_000)
 
   it('makes a missing file, carries back to the machine\'s own sign-in, and leaves alone a file that is not JSON', async () => {
     const { h, account, key, folder } = home()

@@ -28,6 +28,16 @@ export const NOT_JSON: readonly SettingsCase[] = [
 ]
 
 /** Files that are JSON, each keeping one server named `odd`: carried. */
+/** A settings file of exactly `bytes` bytes, in the shape the program writes: one server, and projects with a history. */
+export function settingsOfSize(bytes: number, server: string): string {
+  const project = () => ({ history: Array.from({ length: 20 }, (_, k) => ({ display: `a prompt of some length with "quotes" and a\nline end, number ${k} of this project`, pastedContents: {} })), allowedTools: [], mcpServers: {}, lastCost: 0.25, lastDuration: 1234, hasTrustDialogAccepted: true })
+  const out: { numStartups: number; mcpServers: Record<string, unknown>; pad: string; projects: Record<string, unknown> } = { numStartups: 3, mcpServers: { [server]: { command: 'm', args: ['a', 'b'], env: { T: 'v' } } }, pad: '', projects: {} }
+  const each = JSON.stringify({ p: project() }, null, 2).length + 40
+  for (let i = 0; i < Math.floor((bytes - 1024) / each); i++) out.projects[`/home/dev/project-${i}`] = project()
+  out.pad = 'x'.repeat(bytes - JSON.stringify(out, null, 2).length)
+  return JSON.stringify(out, null, 2)
+}
+
 export const IS_JSON: readonly SettingsCase[] = [
   text('every escape, number and word', '{\r\n\t"mcpServers": {"odd": {"command": "x", "args": ["\\" \\\\ \\/ \\b \\f \\n \\r \\t \\u00e9 \\ud83d\\ude00"], "n": [0, -1, 1.5, -0.5e+10, 2E-3, 10, true, false, null], "empty": {}, "none": []}}}\r\n'),
   text('a byte order mark', '\uFEFF{"mcpServers":{"odd":{"command":"x"}}}'),
