@@ -2011,9 +2011,6 @@ export interface RemoteTabAccount {
   /** #862: the same launch with the account's folder under its own name, present where `plan` gives the CLI a second
    *  name of it (a link the `account` script makes there): taken when the script did not give the folder that name. */
   plain?: { plan: RemoteLaunchPlan; spec: LaunchSpec }
-  /** The sign-in's file that keeps its MCP servers (ProviderRemoteLaunch.mcpServersFile): a start on another sign-in than the
-   *  tab's start before carries what the new one does not have. Absent: nothing is carried. */
-  servers?: string
   /** The tab started nothing for its account: where the renderer is told. */
   notice?: (n: HostAccountNotice) => void
   /** Final review round 2 (F2-1): the app's account aliases (host-accounts.ts
@@ -2112,6 +2109,10 @@ export interface RemoteSessionOptions {
   /** 2.1.3-beta.20 section 3: the tab's account on the machine. Absent: the
    *  machine's own sign-in, read nowhere (a config with no account). */
   account?: RemoteTabAccount
+  /** 2.1.3-beta.44: the file in a sign-in's folder there that keeps its MCP servers (ProviderRemoteLaunch.mcpServersFile),
+   *  for a tab on the machine itself: a start on another sign-in than the tab's start before (the machine's own included)
+   *  adds to it what it does not have. Absent: nothing is carried. */
+  servers?: string
   /** 2.1.3-beta.26: the sudo password the tab's config saves
    *  for its post-connect command, and the token its launch carries
    *  (SUDO_ENV.token): the tab's connections ack `sudo`, and one ask carrying
@@ -2740,11 +2741,15 @@ export class RemoteDriver implements HelperPtyDriver {
       const byOwn = plainName ? this.byOwnName(this.o.account) : undefined
       if (byOwn) launch = this.launchFromReads(byOwn, read.files)
     }
+    // The sign-in the program runs on from this start: an account's id, or '' for the machine's own (which a tab with no
+    // account runs on). None for a sign-in tab, which runs no program of the tab's.
+    const account = this.o.account
+    const signIn = account?.signIn ? undefined : account && this.boundTo === 'folder' ? account.profileId : ''
     // Switch account keeps the MCP servers: before the program starts on the new sign-in, what it does not have goes to it.
-    if (read && this.o.account && !this.o.account.signIn && this.boundTo && !this.attachOnly) await this.carryServersAlong(this.o.account)
+    if (read && signIn !== undefined && !this.attachOnly) await this.carryServersAlong(signIn)
     const held = await this.startHolder(sid, label, abandoned)
-    // The sign-in the program runs on from this start (a session kept for the tab: the one its account names).
-    if (this.o.account && !this.o.account.signIn && this.boundTo) noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: this.boundTo === 'own' ? '' : this.o.account.profileId })
+    // (A session kept for the tab: the sign-in its account names.)
+    if (signIn !== undefined) noteSignInRan(this.o.appPtyId, { did: this.o.machine.did, folder: signIn })
     if (held.attach) {
       this.adopted = true
       this.untilEnded = true
@@ -3162,15 +3167,15 @@ export class RemoteDriver implements HelperPtyDriver {
     return { plainName: done.ok && done.plainName === true }
   }
 
-  /** A start on another sign-in than the one the tab's program last ran on, on the same machine: the MCP servers the new
-   *  one does not have are added to it there (remote-helper/carried-servers.ts). One log line, by counts and names; a
+  /** A start on another sign-in (`to`) than the one the tab's program last ran on, on the same machine: the MCP servers the
+   *  new one does not have are added to it there (remote-helper/carried-servers.ts). One log line, by counts and names; a
    *  carry that could not be made stops no start. */
-  private async carryServersAlong(a: RemoteTabAccount): Promise<void> {
+  private async carryServersAlong(to: string): Promise<void> {
     const m = this.o.machine
+    const file = this.o.servers
     const ran = ranSignInOf(this.o.appPtyId)
-    const to = this.boundTo === 'own' ? '' : a.profileId
-    if (!a.servers || !ran || ran.did !== m.did || ran.folder === to) return
-    const said = describeServerCarry(await carryServersOnMachine({ runner: this.o.runner, installId: this.o.installId }, m, a.servers, ran.folder, to, this.current.spec.cwd))
+    if (!file || !ran || ran.did !== m.did || ran.folder === to) return
+    const said = describeServerCarry(await carryServersOnMachine({ runner: this.o.runner, installId: this.o.installId }, m, file, ran.folder, to, this.current.spec.cwd))
     if (said) this.o.log(`[remote-helper] ${this.o.appPtyId}: ${said}`)
   }
 

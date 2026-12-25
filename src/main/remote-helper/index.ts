@@ -1639,7 +1639,7 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     let account: RemoteTabAccount | undefined
     if (accounts && profileId && folder) {
       const own = launchOn()
-      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), ...(remote.mcpServersFile ? { servers: remote.mcpServersFile } : {}), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
+      account = { profileId, via: accounts, signIn: false, own: { plan: own, spec: own.spec }, ...ownNameLaunch(folder, launchOn), notice: (n) => sendNotice(win, n), aliases: accountAliasesOf(settings) }
     }
     // 2.1.3-beta.42 (lane REACH41, PR 3): a restored tab's first start, read before this start makes its mark (lastPath).
     restoredStart = restoredTabs.has(sessionId) && !lastPath.has(sessionId)
@@ -1661,6 +1661,8 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
       // provider that names no notice or has no accounts on hosts.
       ...(d.signals ? { signals: notingTyping(watchingSignIn(remote.conversationOf ? keepingConversation(d.signals, remote, remoteCwd(sshHere.remotePath, mm.home), mm.did) : d.signals, remote, signInTabOf({ apart, machine: m, accounts, profileId, usage: () => remote.accountUsage?.(pty.launchOptions ?? plan.options), ...(run && remote.limitsCopyFile ? { readAccount: async () => (await pty.askLimitsNow())?.account?.email ?? null } : {}) }), { read: (rec, via) => readMachineAccounts(accountsCtx(d), rec, via), log: d.log })) } : {}),
       ...(account ? { account } : {}),
+      // Switch account keeps the MCP servers of a tab on the machine itself (a container tab has no sign-in there).
+      ...(remote.mcpServersFile && !apart ? { servers: remote.mcpServersFile } : {}),
       ...(sudo ? { sudo } : {}),
       // Never attached to the session its CLI's Restart ended.
       ...(replacing ? { replaceKept: true } : {}),
