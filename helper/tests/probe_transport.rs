@@ -634,6 +634,31 @@ fn with_usual_end(launch: Value) -> Value {
     }
 }
 
+/// Has the fake CLI start a program that leaves the terminal; its process id.
+fn left_running(app: &mut App) -> u32 {
+    app.type_line(if cfg!(windows) { "spawn-own-console" } else { "spawn-own-group" });
+    app.wait_text("grandchild: ");
+    let until = Instant::now() + WAIT;
+    loop {
+        let all = app.text();
+        let rest = &all[all.find("grandchild: ").expect("the line") + "grandchild: ".len()..];
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() && rest.len() > digits.len() {
+            return digits.parse().expect("a process id");
+        }
+        assert!(app.pump(until), "no whole process id after grandchild: {all:?}");
+    }
+}
+
+/// Ends a process from outside, that one alone.
+fn end_process(pid: u32) {
+    #[cfg(unix)]
+    let _ = Command::new("/bin/kill").args(["-9", &pid.to_string()]).status();
+    #[cfg(windows)]
+    let _ = Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
+    assert!(gone(pid, WAIT), "process {pid} could not be ended");
+}
+
 /// The console hosts that are children of `parent`, as the process list has
 /// them now.
 #[cfg(windows)]
@@ -677,18 +702,7 @@ fn a_usual_end_leaves_nothing_of_the_holders_own_behind() {
     let id = app.id();
     expect_t(&app.call(msg("term.attach", id, vec![("from", Value::uint(0))])), "term.attached");
     app.wait_text("FAKE-CLI READY");
-    app.type_line(if cfg!(windows) { "spawn-own-console" } else { "spawn-own-group" });
-    app.wait_text("grandchild: ");
-    let until = Instant::now() + WAIT;
-    let left: u32 = loop {
-        let all = app.text();
-        let rest = &all[all.find("grandchild: ").expect("the line") + "grandchild: ".len()..];
-        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-        if !digits.is_empty() && rest.len() > digits.len() {
-            break digits.parse().expect("a process id");
-        }
-        assert!(app.pump(until), "no whole process id after grandchild: {all:?}");
-    };
+    let left = left_running(&mut app);
     app.type_line("exit 0");
     app.event("term.exit");
     let id = app.id();
@@ -704,11 +718,31 @@ fn a_usual_end_leaves_nothing_of_the_holders_own_behind() {
         }
     }
     assert!(pids::alive(left), "a program that had left the terminal was ended with it");
-    #[cfg(unix)]
-    let _ = Command::new("/bin/kill").args(["-9", &left.to_string()]).status();
-    #[cfg(windows)]
-    let _ = Command::new("taskkill").args(["/F", "/PID", &left.to_string()]).output();
-    assert!(gone(left, WAIT), "the program left running could not be ended");
+    end_process(left);
+    let _ = fs::remove_dir_all(&store_dir);
+    let _ = fs::remove_dir_all(&work);
+}
+
+/// A plain terminal's holder that is itself ended takes nothing with it that
+/// the app's own end would leave the usual way: a program that had left the
+/// terminal runs on.
+#[test]
+fn a_usual_end_holder_that_is_killed_leaves_what_left_the_terminal() {
+    let _serial = one_at_a_time();
+    let store_dir = temp_dir("store-usual-kill");
+    let work = temp_dir("work-usual-kill");
+    let rec = hold(&store_dir, "probe-usual-2", 60);
+    let mut app = App::connect(&rec, true);
+    let id = app.id();
+    expect_t(&app.call(with_usual_end(launch_msg(id, FAKE, &work))), "term.launched");
+    let id = app.id();
+    expect_t(&app.call(msg("term.attach", id, vec![("from", Value::uint(0))])), "term.attached");
+    app.wait_text("FAKE-CLI READY");
+    let left = left_running(&mut app);
+    end_process(rec.pid);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(pids::alive(left), "a program that had left the terminal ended with its holder");
+    end_process(left);
     let _ = fs::remove_dir_all(&store_dir);
     let _ = fs::remove_dir_all(&work);
 }
