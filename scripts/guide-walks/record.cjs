@@ -562,9 +562,13 @@ async function recordRestart(ctx, act, stem, picture) {
 /** Write a step's text into the run's files, private text taken out, and fail
  *  the walk where it held any. */
 function keepText(ctx, write, n) {
-  const judged = privateText.judge(`step ${n}`, ctx.screen.text(), ctx.terms)
+  const joined = ctx.screen.joined()
+  const judged = privateText.judge(`step ${n}`, ctx.screen.text(), ctx.terms, joined)
   const unread = ctx.screen.unread()
-  write(`${pad(n)}-text.txt`, `${judged.text}\n${unread.length ? `\nNot read: ${unread.join('; ')}\n` : ''}`)
+  // The joined rows are kept with a clean text, so a name a terminal wrapped is
+  // whole for the check the run's files get later, against a list of names.
+  const whole = !judged.rules.length && joined.length ? `\nRows a terminal wrapped, joined:\n${joined.join('\n')}\n` : ''
+  write(`${pad(n)}-text.txt`, `${judged.text}\n${whole}${unread.length ? `\nNot read: ${unread.join('; ')}\n` : ''}`)
   if (judged.rules.length) failPrivate(judged.rules)
 }
 function failPrivate(rules) {
@@ -762,7 +766,7 @@ async function main() {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
             await ctx.read()
-            if (!privateText.judge('setup', ctx.screen.text(), terms).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), await ctx.cam.still())
+            if (!privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), await ctx.cam.still())
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
         }
@@ -770,7 +774,8 @@ async function main() {
         if (!wrong.length) recorded.set(id, { ...(recorded.get(id) || {}), [theme]: { walk, steps, views } })
         const unmapped = toMap(steps)
         // The names, titles and words the file holds are public too.
-        const told = privateText.judge('steps.json', JSON.stringify({ feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }, null, 2), terms)
+        const file = { feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }
+        const told = privateText.judge('steps.json', JSON.stringify(file, null, 2), terms, privateText.stringsOf(file))
         // A walk the view rules fail is written apart: its sheet is drawn, and nothing packs it.
         fs.writeFileSync(path.join(dir, wrong.length ? 'steps-failed.json' : 'steps.json'), `${told.text}\n`)
         if (told.rules.length) failPrivate(told.rules)
