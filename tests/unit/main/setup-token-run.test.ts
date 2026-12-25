@@ -56,7 +56,8 @@ describe('claude setup-token for one account', () => {
     expect(await prepareSetupToken('../elsewhere', ['setup-token'])).toEqual({ refused: 'No such account.' })
     h.off = null
     h.refusal = 'primary only'
-    expect(await prepareSetupToken(ID, ['setup-token'])).toEqual({ refused: 'not on a Mac' })
+    // Said in the words the app has for what a Mac allows.
+    expect(await prepareSetupToken(ID, ['setup-token'])).toEqual({ refused: 'primary only' })
     expect(h.released).toBe(1)
   })
 })

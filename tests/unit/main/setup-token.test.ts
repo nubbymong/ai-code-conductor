@@ -73,6 +73,13 @@ describe('making a setup token', () => {
     expect(everywhere([made, state])).not.toContain(TOKEN.slice(13))
   })
 
+  it('says beforehand why an account cannot make one here, and starts nothing for it', async () => {
+    const t = createSetupTokens(deps({ supported: () => [ACCOUNT, OTHER], refusal: (id) => (id === ACCOUNT ? 'Only the primary account can here.' : null) }))
+    expect((await t.state()).cannotMake).toEqual({ [ACCOUNT]: 'Only the primary account can here.' })
+    expect(await t.make(ACCOUNT)).toEqual({ ok: false, reason: 'refused', message: 'Only the primary account can here.' })
+    expect(starts).toEqual([])
+  })
+
   it('says for each account whether a start would take its token now, by the rule the start itself takes it', async () => {
     let email = 'jane@work.example'
     let now = Date.UTC(2026, 11, 25, 12)

@@ -64,6 +64,13 @@ describe('the Setup token row', () => {
     expect(q('setup-token-make')).toBeNull()
   })
 
+  it('on an account that cannot make one here: the reason, and no Make', async () => {
+    state.cannotMake = { p1: 'On a Mac, only your normal Claude sign-in can be used.' }
+    await show(<Row />)
+    expect(q('setup-token-what')!.textContent).toBe('On a Mac, only your normal Claude sign-in can be used.')
+    expect(q('setup-token-make')).toBeNull()
+  })
+
   it('while waiting it says which account to approve as, over the travelling light, and Cancel asks main to stop', async () => {
     bridge.make.mockImplementation(() => new Promise(() => {}))
     await show(<Row />)
