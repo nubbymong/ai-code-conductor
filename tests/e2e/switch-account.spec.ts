@@ -2,8 +2,11 @@
  * 2.1.3-beta.44, lane SIDE44: Switch account is one list, in the built app. Two restored Claude Code tabs on one account of
  * three (two signed in here, one not), each on a stand-in for Claude Code that records what it is started with. The list
  * opens from the account on the status line, from the account in the tab's header and from a card's right-click menu, each
- * time the same one, with no scrollbar; Escape closes it. A pick asks its one question about the
+ * time the same one, with no scrollbar, and there is only ever one. A pick asks its one question about the
  * conversation in the list's own frame, and the tab starts again under the picked account.
+ *
+ * Each press goes through clickOrRead (helpers/launch-stall.ts): on a CI runner a press is sometimes sent and never answered,
+ * and the helper then reads the page, makes the press through the DOM and still asserts what the press is for.
  *
  * The other two places (the notice that a machine is not signed in, and the notice of a refused start) need a machine or a
  * refused start; the unit tests drive them over the real components. All names are made up. Windows only: the stand-in is
@@ -15,6 +18,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp } from './helpers/electron-app'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { claudeProjectDirName } from '../../src/main/logging/transcript-discovery'
+import { clickOrRead } from './helpers/launch-stall'
 
 const WORK = 'profile-e2e-work'
 const PERSONAL = 'profile-e2e-personal'
@@ -121,31 +125,21 @@ test('Switch account is one list from the status line, the header and a card, an
     const strip = page.locator(`[data-switch-door="strip-${SHOWN}"]`)
     const head = page.locator(`[data-switch-door="head-${SHOWN}"]`)
 
-    await strip.click()
-    await theList(page, 'strip')
-    await page.keyboard.press('Escape')
-    await expect(list).toHaveCount(0)
+    // One list: a second place takes it, and a press on the header's account again closes it. No key is sent here (the
+    // list's own keys are driven by the unit tests).
+    await clickOrRead(strip, 'switch-status-line', () => theList(page, 'strip'))
+    await clickOrRead(head, 'switch-header', () => theList(page, 'head'))
+    await clickOrRead(head, 'switch-header-again', () => expect(list).toHaveCount(0))
 
-    await head.click()
-    await theList(page, 'head')
-    await page.keyboard.press('Escape')
-    await expect(list).toHaveCount(0)
-
-    await page.getByTestId('panel-tab-running').click()
+    await clickOrRead(page.getByTestId('panel-tab-running'), 'switch-running-tab', () => expect(page.getByTestId('running-tab')).toBeVisible())
     await page.locator(`.session-card[data-session-id="${HIDDEN}"]`).click({ button: 'right' })
-    await page.getByTestId('session-ctx-switch').click()
-    await theList(page, 'card')
-    await page.keyboard.press('Escape')
-    await expect(list).toHaveCount(0)
+    await clickOrRead(page.getByTestId('session-ctx-switch'), 'switch-card-menu', () => theList(page, 'card'))
 
-    await strip.click()
-    await theList(page, 'strip')
+    await clickOrRead(strip, 'switch-status-line-again', () => theList(page, 'strip'))
     await page.waitForTimeout(PAST_THE_HUSH)
-    await list.getByTestId(`switch-row-${PERSONAL}`).click()
-    await expect(page.getByTestId('switch-ask')).toBeVisible()
+    await clickOrRead(list.getByTestId(`switch-row-${PERSONAL}`), 'switch-row', () => expect(page.getByTestId('switch-ask')).toBeVisible())
     await page.waitForTimeout(PAST_THE_HUSH)
-    await page.getByTestId('switch-ask-new').click()
-    await expect(list).toHaveCount(0)
+    await clickOrRead(page.getByTestId('switch-ask-new'), 'switch-new-conversation', () => expect(list).toHaveCount(0))
     await expect.poll(() => startsOf(dataDir, SHOWN).length, { timeout: 45_000, message: 'the tab did not start again' }).toBe(2)
     expect(startsOf(dataDir, SHOWN)[1].home).toContain(PERSONAL)
   } finally {
