@@ -689,7 +689,7 @@ async function run(seed: number): Promise<Failure | null> {
 }
 
 const one = Number(process.env.MACHINE_MODEL_SEED) || 0
-const runs = one ? 1 : Number(process.env.MACHINE_MODEL_RUNS) || 200
+const runs = one ? 1 : Number(process.env.MACHINE_MODEL_RUNS) || 1500
 
 describe('conversations of other machines: the rules over sequences of steps', () => {
   it(`holds rules a to e over ${runs} sequences of fixed seeds`, async () => {
