@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T09:33:38.334Z",
-  "head": "da51abfb6519c6563e73b9fc0e02997eb64d202b",
-  "tree": "d0292c830d3afbec076de1e4de0fa0cd79dbd9ea",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-25T11:02:41.467Z",
+  "head": "6f0fc01536d6fd5acdf1a9ba53b22a4aefd57f3e",
+  "tree": "8503cbbb1ff887e3bfa4d560b17f053beed5bee3",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1457,
-  "pathDigest": "8c5e15f4de489f25c8cd480eb4a6be967ab8be64690eab7838a82c5ba987ecbf",
+  "matchedPathCount": 1458,
+  "pathDigest": "0138608a841f86a5cb5a3285e1c1f1c6a5d08d971b938cab846aab273386c689",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 263
+      "lineCount": 264
     },
     {
       "path": "docs/ci-notes.md",
@@ -227,7 +227,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 59
+      "lineCount": 60
     },
     {
       "path": "docs/remote/helper-threat-model.md",
@@ -8844,6 +8844,14 @@
       "lineCount": 50
     },
     {
+      "path": "tests/unit/remote-helper/container.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
       "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
       "predicates": [
         "P13"
@@ -8948,7 +8956,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 14
+      "lineCount": 16
     },
     {
       "path": "tests/unit/remote-helper/plugin-scripts.test.ts",

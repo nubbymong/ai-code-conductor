@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8c5e15f4de489f25c8cd480eb4a6be967ab8be64690eab7838a82c5ba987ecbf",
-  "manifestHead": "da51abfb6519c6563e73b9fc0e02997eb64d202b",
+  "manifestPathDigest": "0138608a841f86a5cb5a3285e1c1f1c6a5d08d971b938cab846aab273386c689",
+  "manifestHead": "6f0fc01536d6fd5acdf1a9ba53b22a4aefd57f3e",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -13132,6 +13132,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 lane PARI42 PR 5 test (tests/unit/remote-helper/codex-remote-usage-store.test.ts; D36): a Codex session on another machine, in an account's own folder there, reports its two windows into that account's live figure through the Codex package's tab session (WP1.68); the real accounts service and live store, the frames the machine sends, the refusal of a frame that disagrees with the held reading, and the account counted in use without a lease",
       "note": "P01 and P13: the file name and lines naming the Codex package; created by PARI42 PR 5"
+    },
+    {
+      "path": "tests/unit/remote-helper/container.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.44: a container tab's end, a Check's sweep and a Remove take the app's skills out of the CLI folders in the container's home by the shared script, a session still there keeping them (WP1.68); tests/unit/remote-helper/container.test.ts",
+      "note": "P04 and P13: the CLI folder names the test passes as the app's skill homes; no CODEX_HOME is read"
     },
     {
       "path": "tests/unit/remote-helper/conversation-from-status.test.ts",
