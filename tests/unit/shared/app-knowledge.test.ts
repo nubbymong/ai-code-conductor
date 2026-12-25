@@ -2310,13 +2310,21 @@ describe('the 2.1.3-beta.6 sweep', () => {
     // 2.1.3-beta.33 (lane V3): Services is a part of the title bar's first group, not a pill of its own.
     expect(k).toContain('The Machines page can read Failed, with the reason, and Services in the title bar then reads Down, in red')
     expect(k).toContain('or that it failed its own self-test')
-    // 2.1.3-beta.44: the tab says it is not held.
-    expect(k).toContain('A tab can say Not held by the session helper')
+    // 2.1.3-beta.44: the tab's toast says it is not held, in its own short words; the reason is its hover.
+    expect(k).toContain('A tab\'s toast can say Not held: the helper could not take that terminal or session. Point at the toast for the reason')
+    expect(k).not.toContain('line before its program\'s output')
     // 2.1.3-beta.32 (lane L10 pass 2): the Services overlay v3 draws This computer's helper as a card that reads failed or not installed, and off.
     expect(k).toContain("and This computer's card in the Services overlay reads failed, with the same reason")
-    expect(k).toContain('press Run self-test on the Machines page to test it again')
+    // Every failed state is tried again the same two ways.
+    expect(k).toContain('press Start on This computer\'s card in the Services overlay, or Run self-test on the Machines page, to try it again, whatever it failed at')
     expect(k).toContain("leaves the session helper's own folder")
     expect(k).toContain('delete only that helper folder. Leave the AI Code Conductor folder around it in place')
+  })
+
+  it('the Machines section and its card name a terminal not held by the words its toast shows', () => {
+    expect(body('machines')).toContain('and its tab says Not held (Known issues and workarounds)')
+    expect(card('machines')).toContain('one it cannot take says **Not held**')
+    for (const text of [body('machines'), card('machines')]) expect(text).not.toContain('Not held by the session helper')
   })
 
   it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
