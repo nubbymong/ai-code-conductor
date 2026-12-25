@@ -11,13 +11,17 @@ const shown: Array<{ message: string; detail: string; buttons: string[] }> = []
 const opened: string[] = []
 let choose = 1
 let userData = ''
+/** While set, a dialog waits for it before it is answered. */
+let dialogGate: Promise<void> | null = null
+/** The warnings logged. */
+const warned: string[] = []
 
 vi.mock('electron', () => ({
   app: { getPath: () => userData },
-  dialog: { showMessageBox: async (...args: unknown[]) => { shown.push(args[args.length - 1] as never); return { response: choose } } },
+  dialog: { showMessageBox: async (...args: unknown[]) => { shown.push(args[args.length - 1] as never); if (dialogGate) await dialogGate; return { response: choose } } },
   shell: { openExternal: async (url: string) => { opened.push(url) } },
 }))
-vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (m: string) => { warned.push(m) }, logError: vi.fn() }))
 
 const mac = await import('../../../src/main/mac-permission')
 type Deps = import('../../../src/main/mac-permission').MacPermissionDeps
@@ -138,6 +142,52 @@ describe('the two entry points, on a Mac', () => {
     } finally {
       back()
     }
+  })
+
+  // 2.1.3-beta.44: starts that come together share the notice only; each opens its own folder, and waits five seconds for it.
+  describe('each start opens its own folder', () => {
+    const GUARDED = (name: string) => path.posix.join('/Volumes', 'not-a-disk-of-this-machine', name)
+    const answers = () => ({ close: async () => {} }) as never
+    const opendir = () => vi.spyOn(fs.promises, 'opendir')
+    beforeEach(async () => { warned.length = 0; dialogGate = null; asMac() })
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); back() })
+
+    it('the notice is one for starts that come together, and none opens its folder before it is answered', async () => {
+      let release: () => void = () => {}
+      dialogGate = new Promise<void>((r) => { release = r })
+      const open = opendir().mockImplementation(async () => answers())
+      const both = [mac.beforeFolder(GUARDED('a'), null), mac.beforeFolder(GUARDED('b'), null)]
+      await vi.waitFor(() => expect(shown).toHaveLength(1))
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+      expect(open).not.toHaveBeenCalled()
+      release()
+      await Promise.all(both)
+      expect(shown.map((s) => s.detail)).toEqual([mac.FOLDER_BEFORE_MESSAGE])
+      expect(open.mock.calls.map((c) => c[0])).toEqual([GUARDED('a'), GUARDED('b')])
+    })
+
+    it('a folder that does not answer holds no other start', async () => {
+      await mac.beforeFolder(GUARDED('first'), null)
+      opendir().mockImplementationOnce(() => new Promise(() => {})).mockImplementation(async () => answers())
+      void mac.beforeFolder(GUARDED('stuck'), null)
+      let done = false
+      void mac.beforeFolder(GUARDED('other'), null)!.then(() => { done = true })
+      await vi.waitFor(() => expect(done).toBe(true))
+    })
+
+    it('a folder that does not answer is waited for five seconds, then the start goes ahead, said once without its name', async () => {
+      await mac.beforeFolder(GUARDED('first'), null)
+      opendir().mockImplementation(() => new Promise(() => {}))
+      vi.useFakeTimers()
+      let done = false
+      void mac.beforeFolder(GUARDED('secret-name'), null)!.then(() => { done = true })
+      await vi.advanceTimersByTimeAsync(4_999)
+      expect(done).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(done).toBe(true)
+      expect(warned).toHaveLength(1)
+      expect(warned[0]).not.toContain('secret-name')
+    })
   })
 
   it('a guarded folder is told of once; a folder that is not guarded is left alone', async () => {
