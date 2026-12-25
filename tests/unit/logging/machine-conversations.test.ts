@@ -10,6 +10,7 @@ import * as os from 'os'
 import * as path from 'path'
 import { createMachineConversations, type MachineConversationsDeps, type MachineTab } from '../../../src/main/logging/machine-conversations'
 import { codexConversationKey } from '../../../src/shared/codex-conversation-key'
+import { cutNoted, noteCuts } from '../../../src/main/logging/machine-copies-worker'
 import type { ConversationAsk, ConversationKind } from '../../../src/main/session-helper/protocol'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
 
@@ -557,6 +558,92 @@ describe('bounds', () => {
     await t.turn()
     expect(t.machine.asked).toEqual([])
     expect(mc.full('tab1')).toBe(true)
+    // The bound is looked at before the append, not after it.
+    expect(copyText()).toBe('')
+  })
+})
+
+describe('a copy is cut by one writer at a time', () => {
+  const note = (file: string): string => `${file}.tocut`
+  const metaOfCopy = (file: string): { len: number; accounts: Array<[number, string]> } =>
+    JSON.parse(fs.readFileSync(allFiles(dir).find((f) => f.endsWith('.copy.json') && fs.readFileSync(f, 'utf8').includes(path.basename(file)))!, 'utf8'))
+  const root = (): string => path.join(dir, 'machine-conversations')
+
+  /** A copy of two answers, the second under another account. */
+  async function twoAccounts() {
+    const mc = createMachineConversations(deps())
+    const t = watch(mc, 'tab1', DID_A, { accountKey: 'claude:a' })
+    t.machine.put(1, answered(1))
+    await t.turn()
+    accounts.set('tab1', { at: 5, id: 'b' })
+    t.machine.more(1, answered(2))
+    await t.turn()
+    return { mc, t, file: copies()[0] }
+  }
+
+  it('keeps the note until the cut is done, and moves each account to where its lines then lie', async () => {
+    const { file } = await twoAccounts()
+    expect(noteCuts(root(), () => true)).toEqual([DID_A])
+    // The cut cannot be written: the note stands.
+    fs.mkdirSync(`${file}.cut`)
+    expect(cutNoted(root(), DID_A)).toBe(0)
+    expect(fs.existsSync(note(file))).toBe(true)
+    expect(holding(SENTENCE)).toEqual([file])
+    fs.rmdirSync(`${file}.cut`)
+    expect(cutNoted(root(), DID_A)).toBe(1)
+    expect(holding(SENTENCE)).toEqual([])
+    expect(fs.existsSync(note(file))).toBe(false)
+    const [first] = copyText().split('\n')
+    expect(metaOfCopy(file)).toMatchObject({ len: Buffer.byteLength(copyText()), accounts: [[0, 'claude:a'], [Buffer.byteLength(first) + 1, 'claude:b']] })
+  })
+
+  it('finishes a cut that stopped half way', async () => {
+    const { file } = await twoAccounts()
+    const meta = metaOfCopy(file)
+    // The copy was renamed into place; its note beside was not written yet.
+    const cut = 'numbers\n'
+    fs.writeFileSync(note(file), JSON.stringify({ len: cut.length, accounts: [[0, 'claude:a'], [3, 'claude:b']] }))
+    fs.writeFileSync(file, cut)
+    expect(cutNoted(root(), DID_A)).toBe(1)
+    expect(metaOfCopy(file)).toEqual({ ...meta, len: cut.length, accounts: [[0, 'claude:a'], [3, 'claude:b']] })
+    expect(fs.existsSync(note(file))).toBe(false)
+  })
+
+  it('asks for a standing cut before anything is appended, and leaves that copy alone until it is done', async () => {
+    const { t, file } = await twoAccounts()
+    const had = fs.readFileSync(file, 'utf8')
+    fs.writeFileSync(note(file), '')
+    t.machine.more(1, answered(3))
+    queries = []
+    await t.turn()
+    expect(queries).toEqual(['cut-copies'])
+    expect(fs.readFileSync(file, 'utf8')).toBe(had)
+    fs.rmSync(note(file))
+    await t.turn()
+    expect(fs.readFileSync(file, 'utf8')).toBe(had + answered(3))
+  })
+
+  it('cuts what the transcripts worker asks for in the machine\'s own turn', async () => {
+    const mc = createMachineConversations(deps())
+    mc.cut([DID_A, DID_B, '../x'])
+    await mc.settle()
+    expect(queries).toEqual(['cut-copies', 'cut-copies'])
+  })
+
+  it('cuts a copy longer than its note back before adding to it, so no line is there twice', async () => {
+    const { t, file } = await twoAccounts()
+    // Appended, and the app stopped before the note beside was written.
+    fs.appendFileSync(file, answered(3))
+    t.machine.more(1, answered(3))
+    await t.turn()
+    expect(fs.readFileSync(file, 'utf8')).toBe(answered(1) + answered(2) + answered(3))
+  })
+
+  it('leaves no note to forget a machine it holds nothing of', async () => {
+    const mc = createMachineConversations(deps())
+    settings = { transcriptsMachinesOff: [DID_B] }
+    await mc.settingsSaved()
+    expect(allFiles(dir)).toEqual([])
   })
 })
 
@@ -568,7 +655,7 @@ describe('the bound of one machine, with more than one file', () => {
     t.machine.put(2, said('y'))
     await t.turn()
     expect(t.machine.asked.filter((a) => a.startsWith('read 2'))).toEqual([])
-    expect(copies()).toHaveLength(1)
+    expect(copies()).toEqual([])
     expect(mc.full('tab1')).toBe(true)
   })
 })

@@ -5,7 +5,7 @@
  * (logging/machine-copies.ts); a machine left out takes its rows and no
  * other's. The worker reads a copy as any transcript.
  */
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'fs'
+import { existsSync, mkdtempSync, rmSync, readFileSync, writeFileSync, readdirSync, realpathSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import Database from 'better-sqlite3'
@@ -91,10 +91,18 @@ describe('conversations of other machines', () => {
     expect(new Set(got.map((c) => c.projectKey)).size).toBe(3)
   })
 
-  it('deleting one cuts its copy to its numbers and leaves the others whole', async () => {
+  it('deleting one notes its copy and leaves the cut to the main process, which alone appends to it', async () => {
     const { h, a, b } = await three()
     const id = conversations()[1].convId
     expect(h.query('delete-conversation', { conversationId: id })).toEqual([expect.objectContaining({ deleted: true })])
+    expect(readFileSync(a, 'utf8')).toContain('alpha words')
+    expect(h.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A] }])
+    // A note nobody took up is said again at the next open.
+    h.worker.stop()
+    const again = boot()
+    expect(again.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A] }])
+    expect(again.query('cut-copies', { did: DID_A })).toEqual([{ cut: 1 }])
+    expect(existsSync(`${a}.tocut`)).toBe(false)
     expect(readFileSync(a, 'utf8')).not.toContain('alpha')
     expect(readFileSync(a, 'utf8')).toContain('"m2"')
     expect(readFileSync(b, 'utf8')).toContain('bravo words')
@@ -103,6 +111,8 @@ describe('conversations of other machines', () => {
   it('delete all and Keep for cut the copies of what they delete', async () => {
     const { h, a, b } = await three()
     h.query('clear-all')
+    expect(h.out.filter((m) => m.type === 'cut-copies')).toEqual([{ type: 'cut-copies', dids: [DID_A, DID_B] }])
+    for (const did of [DID_A, DID_B]) h.query('cut-copies', { did })
     for (const p of [a, b]) expect(readFileSync(p, 'utf8')).not.toContain('words')
   })
 

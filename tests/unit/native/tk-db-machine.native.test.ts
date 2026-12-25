@@ -231,7 +231,7 @@ describe('the worker and the copies of machines', () => {
     return copyPath(root, did, file)
   }
 
-  async function start(watchCbs = new Map<string, (event: string, filename: string | null) => void>()) {
+  async function start(watchCbs = new Map<string, (event: string, filename: string | null) => void>(), opened: (file: string) => void = () => {}) {
     const claudeDir = path.join(tmp, 'claude')
     fs.mkdirSync(path.join(claudeDir, 'F--proj'), { recursive: true })
     fs.writeFileSync(path.join(claudeDir, 'F--proj', 's0.jsonl'), usage(1))
@@ -239,7 +239,9 @@ describe('the worker and the copies of machines', () => {
     const watched = new Proxy(fs, {
       get: (target, prop) => (prop === 'watch'
         ? (dir: string, _o: unknown, cb: (e: string, f: string | null) => void) => { watchCbs.set(dir, cb); return { close() {}, on() {} } }
-        : (target as unknown as Record<string | symbol, unknown>)[prop]),
+        : prop === 'openSync'
+          ? (file: string, flags: string) => { opened(String(file)); return target.openSync(file, flags) }
+          : (target as unknown as Record<string | symbol, unknown>)[prop]),
     }) as typeof fs
     const msgs: FromTkWorker[] = []
     const fake = new FakeTkWorkerTransport()
@@ -262,6 +264,19 @@ describe('the worker and the copies of machines', () => {
     const total = await start()
     // Message 1 once, message 2 of machine A, and machine B's one turn.
     expect(await total()).toBeCloseTo(15, 5)
+  })
+
+  it('gives the event loop back between copies', async () => {
+    await copy(DID_A, 'claude-jsonl', usage(2))
+    await copy(DID_B, 'claude-jsonl', usage(3))
+    let turned = false
+    const seen: boolean[] = []
+    await start(new Map(), (file) => {
+      if (!file.startsWith(copiesRoot(path.join(tmp, 'data')))) return
+      seen.push(turned)
+      setImmediate(() => { turned = true })
+    })
+    expect(seen).toEqual([false, true])
   })
 
   it('files each line of a copy under the account noted from its byte, for both formats', async () => {
