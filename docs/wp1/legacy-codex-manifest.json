@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T01:01:16.332Z",
-  "head": "13809ec2f56e37ef39de68329f561c956cb893f1",
-  "tree": "2d622a5d1d3f528e373c17678f3955a5a6727e32",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-25T02:37:22.505Z",
+  "head": "3ac52203e57e3578d58fbf3f37cd49893d80c467",
+  "tree": "69a04109f712fc49536f578a1df87b6b54dc7052",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6543,
+  "trackedFileCount": 6545,
   "excludedFileCount": 1210,
-  "scannedFileCount": 5333,
+  "scannedFileCount": 5335,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1452,
-  "pathDigest": "d98b73217bba10e8e3525df25e6331ac3b6b9430e37ab8475692ed09638964e5",
+  "matchedPathCount": 1453,
+  "pathDigest": "09e4e9834dd4b189ca7b6b6e196018bc0265ff9c2c8990472cfba78d05e710ed",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -6067,7 +6067,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 15
     },
     {
       "path": "tests/unit/main/account-registry-load-settled.test.ts",
@@ -6564,7 +6564,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 206
+      "lineCount": 210
     },
     {
       "path": "tests/unit/main/codex-review-remote.test.ts",
@@ -8832,7 +8832,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 9
+      "lineCount": 14
     },
     {
       "path": "tests/unit/remote-helper/account-config-link.test.ts",
@@ -9716,6 +9716,13 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/renderer/config-editor-account.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/config-editor-index-row-this-computer.test.ts",
