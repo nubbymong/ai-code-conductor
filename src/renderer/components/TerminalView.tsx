@@ -69,6 +69,7 @@ import { shouldUseResumePicker } from '../utils/resumePicker'
 import { takeFreshConversation } from '../utils/freshConversation'
 import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
+import { machineStartAccounts } from '../utils/machineStart'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, launchStepRunsHere, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
 import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
@@ -1903,7 +1904,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // BUG-1: account isolation is Claude-only (Codex auth lives in
           // ~/.codex, not profile-scoped), so the picker must never fire for a
           // Codex launch even when >=2 Claude account profiles exist.
-          const eligible = shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh: !!session?.sshConfig })
+          const ask = (eligible: boolean, only?: readonly string[]) => {
           // Consume the predetermined flag only for eligible sessions so a
           // restart/switch re-spawn skips the gate and uses its chosen account.
           const predetermined = eligible && gate.consumePredetermined(sessionId)
@@ -1917,7 +1918,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             // one (the same rule as configLabel above), so the sessions of one
             // config can be told apart when several resume together.
             gate
-              .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId)
+              .requestChoice(sessionId, session?.customName?.trim() || session?.label || '', session?.profileId, only)
               .then((chosen) => {
                 // Not now (#820), a resumed session's third answer: nothing
                 // starts. No spawn, so nothing of the session is spent: the
@@ -1965,6 +1966,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
               })
               .catch(() => doSpawn(session?.profileId))
           }
+          }
+          // 2.1.3-beta.44: a new tab on a machine asks between the accounts signed in or ticked there. Not a restored one, or one
+          // that has started there before (it attaches to what it runs), nor a sign-in tab.
+          const isSsh = !!session?.sshConfig
+          const onMachine = isSsh && !shellOnly && !session.remoteAccountSignIn && session.remoteVia === undefined && !gate.wasRestored(sessionId)
+          if (!onMachine) ask(shouldGateAccountChoice({ shellOnly, hasSession: !!session, profileCount: profilesCount, provider, isSsh }))
+          else void machineStartAccounts(session).catch(() => [] as string[]).then((ids) => {
+            if (!disposed) ask(shouldGateAccountChoice({ shellOnly, hasSession: true, profileCount: profilesCount, provider, isSsh: true, machineAccounts: ids.length }), ids)
+          })
         } else if (exitHold.state === 'pending') {
           // Something else started this session's PTY between the mount and
           // now: this view spawns nothing, so it stops holding exits.

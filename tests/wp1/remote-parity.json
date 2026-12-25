@@ -355,12 +355,12 @@
   {
    "id": "D50",
    "what": "Which account: the question at a start",
-   "state": "missing",
+   "state": "different",
    "issues": [
     829
    ],
    "closes": "later",
-   "why": "Here: src/renderer/utils/sessionLaunch.ts. On a machine: src/main/remote-helper/index.ts. No pull request of beta.42 closes it; it stays listed with its issue. Mend when built: Ask among the accounts signed in on that machine."
+   "why": "Here: a session is asked which account at its first start of a run, a resumed one too (src/renderer/components/AccountLaunchGate.tsx). On a machine, since 2.1.3-beta.44: a new tab is asked between the accounts signed in there or ticked there for a setup token (src/renderer/utils/machineStart.ts); a restored tab, and one that has started there before, is not, since it may attach to the session it left running on its own account. Mend when built: ask a restored tab too once its session there is known to be over."
   },
   {
    "id": "D51",
@@ -2007,7 +2007,14 @@
    "in": "fitAndSpawn",
    "asks": "!!session?.sshConfig",
    "entry": "K14",
-   "why": "The account choice at a start is asked only for a local session with two or more accounts; a remote start’s account is the machine’s (D50)."
+   "why": "A new tab on a machine asks between the accounts it may start on there, so its launch asks here whether the tab is one (D50)."
+  },
+  {
+   "file": "src/renderer/components/TerminalView.tsx",
+   "in": "fitAndSpawn",
+   "asks": "isSsh",
+   "entry": "K14",
+   "why": "A tab of this computer, and one on a machine that is not asked, goes on without the machine's accounts being read."
   },
   {
    "file": "src/renderer/components/WebviewPane.tsx",
@@ -2722,7 +2729,7 @@
    "asks": "!!s.sshConfig",
    "nth": 1,
    "entry": "K14",
-   "why": "The run reads the account choice the way a start asks it (the same rule, shouldGateAccountChoice): never for a tab on a machine, whose account is the machine's (D50)."
+   "why": "The run reads the account choice the way a start asks it (the same rule, shouldGateAccountChoice): never for a restored tab on a machine, which starts on its saved account (D50)."
   },
   {
    "file": "src/renderer/lib/restore-run-app.ts",
@@ -3071,11 +3078,18 @@
    "why": "What a partner shell is told for a local session: its working folder, with no connection."
   },
   {
+   "file": "src/renderer/utils/machineStart.ts",
+   "in": "machineStartAccounts",
+   "asks": "!session.sshConfig",
+   "entry": "D50",
+   "why": "The accounts a tab may start on are read for a tab on a machine only; a tab on this computer asks between its profiles."
+  },
+  {
    "file": "src/renderer/utils/sessionLaunch.ts",
    "in": "shouldGateAccountChoice",
-   "asks": "!opts.isSsh",
+   "asks": "opts.isSsh",
    "entry": "D50",
-   "why": "The question which account at a start is asked only for a local Claude session with two or more profiles; a remote start has no such question (D50, missing)."
+   "why": "A tab on a machine asks between the accounts signed in or ticked there, a local one between this computer's profiles."
   },
   {
    "file": "src/renderer/utils/sessionLaunch.ts",

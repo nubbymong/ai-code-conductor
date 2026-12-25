@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 // 2.1.3-beta.44: a new tab on a machine asks which account, among those signed in there or ticked there for a setup token.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+
+composeRendererProviders()
 
 const machine = { did: '0123456789abcdef0123456789abcdef', target: 'dev@box:22' }
 const hosts: any = { machines: [machine], byProvider: {} }
