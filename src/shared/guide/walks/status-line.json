@@ -16,6 +16,7 @@
     "states": {
       "storefront": "idle"
     },
+    "zone": true,
     "setup": [
       {
         "do": "press",
@@ -266,24 +267,38 @@
       "shows": [
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-account-pill"
-        },
-        {
-          "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-context"
-        },
-        {
-          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
-          "within": "[data-strip]",
-          "label": "5h rate limit used",
-          "titled": true
-        },
-        {
-          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
-          "testid": "strip-model"
-        },
-        {
-          "map": "status-strip.effort.pill"
+          "testid": "strip-account-pill",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "5h rate limit used",
+              "titled": true
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "Weekly rate limit used",
+              "titled": true
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "Fable rate limit used",
+              "titled": true
+            },
+            {
+              "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+              "testid": "strip-model"
+            },
+            {
+              "map": "status-strip.effort.pill"
+            }
+          ]
         }
       ],
       "acts": [
@@ -471,10 +486,12 @@
       "shows": [
         {
           "file": "src/renderer/components/strip/ModelEffortControls.tsx",
-          "testid": "strip-model"
-        },
-        {
-          "map": "status-strip.effort.pill"
+          "testid": "strip-model",
+          "with": [
+            {
+              "map": "status-strip.effort.pill"
+            }
+          ]
         },
         {
           "terminal": "/model sonnet",
@@ -543,11 +560,13 @@
       "shows": [
         {
           "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-account-pill"
-        },
-        {
-          "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-context"
+          "testid": "strip-account-pill",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
         }
       ],
       "acts": [

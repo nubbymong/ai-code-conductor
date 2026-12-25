@@ -10,7 +10,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
-import { join, resolve } from 'path'
+import { isAbsolute, join, relative, resolve } from 'path'
 import { createRequire } from 'module'
 
 const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
@@ -18,7 +18,10 @@ const req = createRequire(join(WALKS, 'record.cjs'))
 type Box = [number, number, number, number]
 type List = { name: string; box: { x: number; y: number; width: number; height: number } }
 type Recorded = { steps: { n: number; after: string; lists?: { name: string; box: Box }[] }[]; wrong: string[] }
-const { recordWalk } = req('./record.cjs') as { recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<Recorded> }
+const { recordWalk, heldDirOf } = req('./record.cjs') as {
+  recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<Recorded>
+  heldDirOf: (out: string, id: string, theme: string) => string
+}
 
 const made: string[] = []
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -71,6 +74,12 @@ async function record(ctx: ReturnType<typeof window_>) {
 describe('a step’s pictures', () => {
   const pictures = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.webp')) : [])
 
+  it('wait outside the run’s folder, which is what is uploaded', () => {
+    const out = join(setUp().root, 'rec')
+    const way = relative(out, heldDirOf(out, 'made-up', 'dark'))
+    expect(way.startsWith('..') || isAbsolute(way), way).toBe(true)
+  })
+
   it('stand where no upload takes them until the step’s text has passed', async () => {
     const run = setUp()
     const whenJudged: string[][] = []
@@ -117,10 +126,11 @@ describe('a block of a terminal', () => {
   })
   const holding = (text: string) => {
     const found = ROWS.flatMap((r, i) => (r.includes(text) ? [i] : []))
-    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => row(found[0]), last: () => row(found[found.length - 1]), filter: () => rows }
+    const none = { waitFor: async () => { throw new Error('nothing to wait for') } }
+    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), filter: () => rows }
     return rows
   }
-  const shown = async (part: Record<string, string>) => {
+  const shown = async (part: Record<string, unknown>) => {
     const ctx = window_()
     const locator = ctx.page.locator
     ctx.page.locator = ((css: string) => (css === '.xterm-rows > div' ? { filter: (o: { hasText: string }) => holding(o.hasText) } : locator(css))) as typeof locator
@@ -137,6 +147,23 @@ describe('a block of a terminal', () => {
   it('whose last row stands above its first fails the walk', async () => {
     await expect(shown({ terminal: 'Set effort level to high', through: '/model sonnet' })).rejects.toThrow(/stands above/)
   }, 20000)
+
+  type Ringed = { steps: { shows: { box: Box; parts: { name: string; box: Box }[] }[]; atRest: { rings: Box[] } }[]; wrong: string[] }
+
+  it('ringed with another part is one show and one ring, the common frame of the two', async () => {
+    const out = (await shown({ terminal: '/model sonnet', with: [{ terminal: 'Set effort level to high' }] })) as unknown as Ringed
+    expect(out.wrong).toEqual([])
+    expect(out.steps[0].shows).toHaveLength(1)
+    expect(out.steps[0].shows[0].box).toEqual([100, 200, 240, 100])
+    expect(out.steps[0].shows[0].parts.map((p) => p.box)).toEqual([[100, 200, 150, 20], [100, 280, 240, 20]])
+    expect(out.steps[0].atRest.rings).toEqual([[100, 200, 240, 100]])
+  }, 20000)
+
+  it('a part of a ring that is not on the screen fails the walk, and one far off fails the step', async () => {
+    await expect(shown({ terminal: '/model sonnet', with: [{ terminal: 'no such words' }] })).rejects.toThrow(/terminal text "no such words" is not there/)
+    const far = await shown({ terminal: '/model sonnet', with: [{ terminal: 'later words' }] })
+    expect(far.wrong.join('; ')).toMatch(/"later words" is more than 64 px from the rest of its ring/)
+  }, 20000)
 })
 
 describe('the lists open in a step’s picture at rest', () => {
@@ -149,5 +176,29 @@ describe('the lists open in a step’s picture at rest', () => {
   it('one the picture cuts fails the step by its name', async () => {
     const out = await record(window_({ lists: [{ name: 'Effort', box: { x: 1400, y: 800, width: 200, height: 200 } }] }))
     expect(out.wrong.join('; ')).toMatch(/step 1 "One": the open list "Effort" is not wholly inside the picture/)
+  }, 20000)
+
+  it('are those of the picture the step rests on: a list a press closes is that of the press', async () => {
+    const list: List = { name: 'Model', box: { x: 400, y: 300, width: 150, height: 180 } }
+    // One row of the list, pressed: the list is open until the button is let go of.
+    let open = true
+    let on = false
+    const row = {
+      waitFor: async () => {},
+      evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'Sonnet', title: '' }),
+      boundingBox: async () => ({ x: 410, y: 330, width: 130, height: 30 }),
+    }
+    const rows = { count: async () => 1, first: () => row, nth: () => row, filter: () => rows }
+    const ctx = window_()
+    const lists = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css.startsWith('[data-testid=') ? rows : css.includes('[role="menu"]') ? { filter: () => ({ all: async () => (open ? [{ boundingBox: async () => list.box, getAttribute: async () => list.name }] : []) }) } : lists(css))) as typeof lists
+    Object.assign(ctx.page, { mouse: { move: async () => { on = true }, down: async () => {}, up: async () => { open = false } } })
+    const picture = async () => Buffer.from(`the window: ${open ? 'the list open' : 'the list gone'}, ${on ? 'the pointer on the row' : 'no pointer'}`)
+    const run = setUp()
+    const walk = { ...WALK, steps: [{ ...WALK.steps[0], acts: [{ do: 'press', target: { testid: 'model-menu-item' } }] }] }
+    const out = await recordWalk({ ...ctx, cam: { still: picture, quick: picture }, aside: run.aside }, walk, run.dir)
+    expect(out.steps[0].after).toBe('01-1-after.webp')
+    expect(out.steps[0].lists).toEqual([{ name: 'Model', box: [400, 300, 150, 180] }])
+    expect(out.wrong).toEqual([])
   }, 20000)
 })

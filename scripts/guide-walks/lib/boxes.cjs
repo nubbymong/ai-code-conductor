@@ -11,6 +11,10 @@ const STAGE = { w: 948, h: 618 }
 const SCALE = { least: 0.6, most: 1.25 }
 /** A picture at rest where more than this share of the stage is one colour is nearly empty. */
 const FLAT_MOST = 0.85
+/** The most room, in the app's pixels, between a part of one ring and the next:
+ *  more than stands between two neighbours of a strip or a form, less than
+ *  between two areas of the window. */
+const RING_GAP = 64
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 
@@ -81,6 +85,37 @@ function unionOf(list) {
   return { x, y, width: Math.max(...list.map((b) => b.x + b.width)) - x, height: Math.max(...list.map((b) => b.y + b.height)) - y }
 }
 
+/** One ring over several parts: their common frame, in the picture only where
+ *  every one of them is. It is called by the first. */
+function together(parts) {
+  const frame = (list) => {
+    if (list.some((b) => !b)) return null
+    const u = unionOf(list.map(([x, y, width, height]) => ({ x, y, width, height })))
+    return [u.x, u.y, u.width, u.height].map((v) => Math.round(v * 10) / 10)
+  }
+  const [{ boxBefore, ...first }] = parts
+  const held = parts.every((p) => p.in.includes('before') && p.in.includes('after'))
+  return {
+    ...first,
+    box: frame(parts.map((p) => p.box)),
+    ...(held ? { boxBefore: frame(parts.map((p) => p.boxBefore)) } : {}),
+    in: first.in.filter((at) => parts.every((p) => p.in.includes(at))),
+    parts,
+  }
+}
+
+/** The boxes that no chain of neighbours, at most `most` apart, joins to the first. */
+function cutOff(list, most) {
+  const gap = ([ax, ay, aw, ah], [bx, by, bw, bh]) => Math.max(0, bx - (ax + aw), ax - (bx + bw), by - (ay + ah), ay - (by + bh))
+  const joined = list.slice(0, 1)
+  let left = list.slice(1)
+  for (let i = 0; i < joined.length; i++) {
+    joined.push(...left.filter((b) => gap(joined[i], b) <= most))
+    left = left.filter((b) => !joined.includes(b))
+  }
+  return left
+}
+
 /** What is ringed at rest, each with the view it is seen through. */
 function ringsOf(step) {
   if (step.shows && step.shows.length) return step.shows
@@ -98,13 +133,21 @@ function faultsOf(step, views, stage = STAGE) {
   const faults = []
   const used = new Map([[view.name, view]])
   const picture = restsOn(step)
+  const at = picture === 'after' ? 'after' : 'before'
+  const boxAt = (t) => (picture !== 'after' && t.boxBefore) || t.box
   for (const t of ringsOf(step)) {
     const named = `"${t.name}"`
-    if (t.in && !t.in.includes(picture === 'after' ? 'after' : 'before')) { faults.push(`${named} is not in the picture at rest`); continue }
+    const gone = (t.parts || [t]).filter((p) => p.in && !p.in.includes(at))
+    if (gone.length) { faults.push(...gone.map((p) => `"${p.name}" is not in the picture at rest`)); continue }
+    // The parts of one ring stand side by side or one under another.
+    if (t.parts && t.parts.every(boxAt)) {
+      const far = cutOff(t.parts.map(boxAt), RING_GAP)
+      for (const p of t.parts) if (far.includes(boxAt(p))) faults.push(`"${p.name}" is more than ${RING_GAP} px from the rest of its ring`)
+    }
     const through = t.view ? pickView([t.view], views, stage) : view
     if (!through) { faults.push(`${named}: its view ${t.view} was not on the screen`); continue }
     used.set(through.name, through)
-    const box = (picture !== 'after' && t.boxBefore) || t.box
+    const box = boxAt(t)
     if (!box) faults.push(`${named} has no box`)
     else if (!inside(box, through, stage)) faults.push(`${named} is not wholly inside the picture`)
   }
@@ -165,4 +208,4 @@ function themesAgree(dark, light, views) {
   return dark.flatMap((step, i) => (moment(step, views.dark) === moment(light[i], views.light) ? [] : [`step ${i + 1}: dark rests on ${moment(step, views.dark)}, light on ${moment(light[i], views.light)}`]))
 }
 
-module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, pickView, inside, aim, restsOn, restPicture, ringsOf, unionOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }
+module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, RING_GAP, pickView, inside, aim, restsOn, restPicture, together, ringsOf, unionOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }

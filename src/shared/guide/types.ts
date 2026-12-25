@@ -131,8 +131,11 @@ export interface WalkStep {
   rest?: 'after'
   acts: WalkAct[]
   /** What is ringed at rest, one after the other; without it, the last act's
-   *  target. A ring with a `view` moves the view there first. */
-  shows?: (PartRef & { view?: string })[]
+   *  target. A ring with a `view` moves the view there first. A ring `with`
+   *  other parts goes round them all as one, their common frame: parts side by
+   *  side or one under another, each at most 64 of the app's pixels from
+   *  another of them (scripts/guide-walks/lib/boxes.cjs). */
+  shows?: (PartRef & { view?: string; with?: PartRef[] })[]
   /** Parts whose text changes by itself (a clock, a figure of the runner):
    *  their change does not count as a change of the screen. */
   varies?: PartRef[]
@@ -187,6 +190,11 @@ export interface Walk {
   sample?: {
     states?: Record<string, 'working' | 'needs-you' | 'idle'>
     setup?: WalkAct[]
+    /** The recorded page gets a time zone of its own, in which the sample's
+     *  reset times are short (scripts/guide-walks/lib/clock.cjs). The app's
+     *  main process keeps the runner's clock, so only a walk that shows no day
+     *  or time of the main process asks. */
+    zone?: boolean
   }
   views?: Record<string, WalkView>
   steps: WalkStep[]

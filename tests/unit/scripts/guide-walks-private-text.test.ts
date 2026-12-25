@@ -30,6 +30,7 @@ const P = req('./private-text.cjs') as {
   checkRun: (dir: string, terms: string[]) => { file: string; rules: string[] }[]
   command: (args: string[], env: Record<string, string | undefined>, print: (line: string) => void) => number
   listTerms: (env: Record<string, string | undefined>) => string[]
+  readFrame: () => { terminals: string[][]; sizes: { cols: number; ends: number[] }[] }
 }
 
 const made: string[] = []
@@ -126,12 +127,19 @@ describe('reading the screen', () => {
 describe('what a terminal wrapped over two rows', () => {
   /** A long line as a terminal shows it: cut at its edge, mid-word or not. */
   const wrap = (line: string, width = 24) => Array.from({ length: Math.ceil(line.length / width) }, (_, i) => line.slice(i * width, (i + 1) * width))
-  const screenOf = async (rows: string[]) => {
-    const main = { evaluate: async () => ({ title: '', text: rows.join('\n'), values: [], drawn: [], terminals: [rows] }) }
+  /** A terminal `cols` cells wide, read at each of the pictures given: its rows,
+   *  and the cells each takes where that is not its count of characters. */
+  const screensOf = async (cols: number, ...pictures: (string[] | { rows: string[]; ends: number[] })[]) => {
+    let now = { rows: [] as string[], ends: undefined as number[] | undefined }
+    const main = { evaluate: async () => ({ title: '', text: now.rows.join('\n'), values: [], drawn: [], terminals: [now.rows], sizes: [{ cols, ends: now.ends }] }) }
     const r = P.reader(() => ({ frames: () => [main], mainFrame: () => main }))
-    await r.read()
+    for (const picture of pictures) {
+      now = Array.isArray(picture) ? { rows: picture, ends: undefined } : picture
+      await r.read()
+    }
     return r
   }
+  const rulesOf = (r: Awaited<ReturnType<typeof screensOf>>) => P.judge('step', r.text(), TERMS, r.joined()).rules
 
   it.each([
     ['a user folder', "$ cd 'C:\\Users\\qrobertson\\work' && npm test", 'user-folder path'],
@@ -139,7 +147,7 @@ describe('what a terminal wrapped over two rows', () => {
     ['an e-mail', 'a change from q.robertson@somewhere-real.com today', 'e-mail outside the example domains'],
     ['a name from the list', 'a site of the Quibbleton Widgets team', 'deny-list term #3'],
   ])('%s is found in the rows joined, and none of the step’s text is kept', async (_what, line, rule) => {
-    const r = await screenOf(wrap(line))
+    const r = await screensOf(24, wrap(line))
     const out = P.judge('step 2', r.text(), TERMS, r.joined())
     expect(out.rules).toContain(rule)
     for (const piece of ['robertson', 'runner', 'Quibbleton', 'Widgets']) expect(out.text).not.toContain(piece)
@@ -147,9 +155,94 @@ describe('what a terminal wrapped over two rows', () => {
     expect(r.joined()).toEqual([])
   })
 
-  it('rows that end before the edge stay apart: an allowed address does not run into the next row', async () => {
-    const r = await screenOf(['─'.repeat(60), 'alex@example.dev', 'Running the tests', '/home/dev', 'total 8'])
-    expect(P.judge('step 3', r.text(), TERMS, r.joined()).rules).toEqual([])
+  it.each([
+    ['a folder under the prompt', ['$ pwd', '/home/dev', '$ ']],
+    ['a command after a change of folder', ['$ cd /home/dev', '$ ls']],
+    ['a signed in line', ['Signed in as alex@example.dev', 'Ready']],
+    ['a local address', ['Local: http://127.0.0.1', '3 routes']],
+  ])('%s: rows that end before the terminal’s edge stay apart, however short the screen', async (_what, rows) => {
+    expect(rulesOf(await screensOf(80, rows))).toEqual([])
+  })
+
+  it('a listed name a program broke between its words, short of the edge, is found although its second row was seen before', async () => {
+    const r = await screensOf(40, ['Widgets team', 'other'], ['x'.repeat(28) + 'Quibbleton', 'Widgets team'])
+    expect(rulesOf(r)).toEqual(['deny-list term #3'])
+  })
+
+  it('and one broken between its words at the very edge: the join is judged with a space as well', async () => {
+    const r = await screensOf(40, ['Widgets team', 'other'], ['x'.repeat(30) + 'Quibbleton', 'Widgets team'])
+    expect(rulesOf(r)).toEqual(['deny-list term #3'])
+  })
+
+  it('a row is as wide as the cells it takes: one with wide characters fills the edge with fewer of them', async () => {
+    const r = await screensOf(12, { rows: ['日本 Quibble', 'ton Widgets'], ends: [12, 11] })
+    expect(rulesOf(r)).toEqual(['deny-list term #3'])
+  })
+})
+
+describe('the width of a terminal, read from the page', () => {
+  const CELL = 8
+  /** A row as the page draws it: its text in pieces, each with the cells it takes. */
+  const row = (...pieces: [text: string, cells?: number][]) => ({
+    nodes: pieces.map(([data, cells]) => ({ data, cells: cells ?? data.length })),
+    textContent: pieces.map(([data]) => data).join(''),
+    getBoundingClientRect: () => ({ left: 100, width: 50 * CELL }),
+  })
+  const read = (rows: ReturnType<typeof row>[]) => {
+    const held = globalThis as unknown as { document?: unknown; NodeFilter?: unknown }
+    const before = { document: held.document, NodeFilter: held.NodeFilter }
+    const terminal = { children: rows, checkVisibility: () => true, getBoundingClientRect: () => ({ width: 50 * CELL, height: 100 }) }
+    held.NodeFilter = { SHOW_TEXT: 4 }
+    held.document = {
+      title: '', body: null,
+      querySelectorAll: (css: string) => (css === '.xterm-rows' ? [terminal] : []),
+      createTreeWalker: (of: ReturnType<typeof row>) => { let i = 0; return { nextNode: () => of.nodes[i++] ?? null } },
+      createRange: () => {
+        let on: { cells?: number; nodes?: { cells: number }[] } = {}
+        return {
+          selectNodeContents: (node: typeof on) => { on = node },
+          getBoundingClientRect: () => {
+            const width = CELL * (on.cells ?? on.nodes!.reduce((a, n) => a + n.cells, 0))
+            return { width, right: 100 + width }
+          },
+        }
+      },
+    }
+    try { return P.readFrame() } finally { Object.assign(held, before) }
+  }
+
+  it('is the width of its rows over the width of one cell, and each row’s end in cells', () => {
+    const got = read([row(['$ ls'], ['  notes.txt']), row(['日本', 4], [' ready']), row()])
+    expect(got.terminals).toEqual([['$ ls  notes.txt', '日本 ready', '']])
+    expect(got.sizes).toEqual([{ cols: 50, ends: [15, 10, 0] }])
+  })
+
+  it('is not known where no row holds plain text: nothing is then joined without a space', () => {
+    expect(read([row(['─│', 2]), row()]).sizes).toEqual([{ cols: 0, ends: [] }])
+  })
+})
+
+describe('a string that holds a line end', () => {
+  const SPLIT = [
+    ['a user folder', "cd 'C:\\Use\nrs\\qrobertson\\work'", 'user-folder path'],
+    ['the runner’s user', 'owner zz-runner\n-user', 'deny-list term #1'],
+    ['an e-mail', 'from q.robertson@somewhere-r\r\neal.com', 'e-mail outside the example domains'],
+  ] as const
+
+  it.each(SPLIT)('%s split by it is found where the string stands on its own beside the text', (_what, one, rule) => {
+    const out = P.judge('steps.json', 'the file as written', TERMS, [one])
+    expect(out.rules).toContain(rule)
+    expect(out.text).toBe(`[text not kept: ${out.rules.join(', ')}]`)
+  })
+
+  it('and in a run’s JSON file, checked against a list of names', () => {
+    const run = folder()
+    writeFileSync(join(run, 'steps.json'), JSON.stringify({ title: SPLIT[0][1] }))
+    expect(P.checkRun(run, TERMS)).toEqual([{ file: 'steps.json', rules: ['user-folder path'] }])
+  })
+
+  it('the lines of a screen are not run together: each is a thing of its own', () => {
+    expect(P.judge('step 2', 'Signed in as alex@example.dev\nReady\n/home/dev\n$ ', TERMS).rules).toEqual([])
   })
 })
 

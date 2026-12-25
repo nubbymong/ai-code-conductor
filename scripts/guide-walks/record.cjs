@@ -312,8 +312,9 @@ const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${
  *  WebP when the step is done, so that about twelve a second can be taken). */
 async function camera(page, zone) {
   const cdp = await page.context().newCDPSession(page)
-  // The hours the app shows are those of this zone (lib/clock.cjs).
-  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
+  // For a walk that asks: the hours the page shows are those of this zone
+  // (lib/clock.cjs).
+  if (zone) await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
   // The app already draws at WINDOW.scale (CCC_STAGE_SCALE); only the size is
   // held here, whatever the runner's screen allows the window itself.
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
@@ -579,6 +580,10 @@ async function recordRestart(ctx, act, stem, picture) {
   return record
 }
 
+/** Where a walk's pictures wait until their step's text has passed: beside the
+ *  run's folder and not inside it, for what is uploaded is the run's folder. */
+const heldDirOf = (out, id, theme) => path.join(`${out}-held`, id, theme)
+
 /** Write a step's text into the run's files, private text taken out, and fail
  *  the walk where it held any. */
 function keepText(ctx, writeText, n) {
@@ -598,14 +603,25 @@ function failPrivate(rules) {
 }
 
 // ── one walk ─────────────────────────────────────────────────────────────────
-/** What a step says it shows, as it stands now; an element that was there only
- *  before the acts is told as it was then. */
+/** The parts one ring of a step goes round: the one it names, and those `with` it. */
+const partsOf = (t) => [t, ...(t.with || [])]
+
+/** A part a step shows, as it stands now; one that was there only before the
+ *  acts is told as it was then. */
+async function shownPart(page, part, before) {
+  const now = (await visibleCount(page, part)) ? await describe(page, part) : null
+  if (!now && !before) await describe(page, part) // throws, naming it
+  return { ...(now || before), in: [before && 'before', now && 'after'].filter(Boolean), ...(before && now ? { boxBefore: before.box } : {}) }
+}
+
+/** What a step says it shows, one entry a ring (`before`: each ring's parts as
+ *  they stood before the acts). */
 async function shownNow(page, wanted, before) {
   const found = []
   for (const [k, t] of wanted.entries()) {
-    const now = (await visibleCount(page, t)) ? await describe(page, t) : null
-    if (!now && !before[k]) await describe(page, t) // throws, naming it
-    found.push({ ...(now || before[k]), ...(t.view ? { view: t.view } : {}), in: [before[k] && 'before', now && 'after'].filter(Boolean), ...(before[k] && now ? { boxBefore: before[k].box } : {}) })
+    const parts = []
+    for (const [m, part] of partsOf(t).entries()) parts.push(await shownPart(page, part, before[k][m]))
+    found.push({ ...(t.with ? boxes.together(parts) : parts[0]), ...(t.view ? { view: t.view } : {}) })
   }
   return found
 }
@@ -656,7 +672,11 @@ async function recordWalk(ctx, walk, dir) {
     try {
       const wanted = step.shows || []
       const shownBefore = []
-      for (const t of wanted) shownBefore.push((await visibleCount(ctx.page, t)) ? await describe(ctx.page, t) : null)
+      for (const t of wanted) {
+        const was = []
+        for (const part of partsOf(t)) was.push((await visibleCount(ctx.page, part)) ? await describe(ctx.page, part) : null)
+        shownBefore.push(was)
+      }
       await lookAt(ctx.page, walk, step, views)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
@@ -672,7 +692,8 @@ async function recordWalk(ctx, walk, dir) {
         await ctx.read()
         record.after = await picture(`${pad(n)}-after.webp`, await ctx.cam.still())
         const next = await shownNow(ctx.page, wanted, shownBefore)
-        if (go === 3 || JSON.stringify(next.map((x) => x.box)) === JSON.stringify(shows.map((x) => x.box))) break
+        const stood = (list) => JSON.stringify(list.map((x) => (x.parts || [x]).map((p) => p.box)))
+        if (go === 3 || stood(next) === stood(shows)) break
       }
       record.shows = shows
       record.lists = listsAt.get(boxes.restPicture(record)) || []
@@ -752,7 +773,7 @@ async function judgeBoxes(ctx, walk, steps, views, dir) {
 function toMap(steps) {
   const found = new Map()
   for (const s of steps) {
-    for (const t of [...s.acts.map((a) => a.target), ...(s.shows || [])]) {
+    for (const t of [...s.acts.map((a) => a.target), ...(s.shows || []).flatMap((x) => x.parts || [x])]) {
       if (!t || t.mapped || !t.file) continue
       const key = `${t.file}\t${JSON.stringify(t.anchor)}`
       if (!found.has(key)) found.set(key, { file: t.file, anchor: t.anchor, hasTestId: !!t.anchor.testid, name: t.name.slice(0, 60), steps: [] })
@@ -781,13 +802,12 @@ async function main() {
       const walk = JSON.parse(fs.readFileSync(file, 'utf8'))
       const id = path.basename(file, '.json')
       const dir = path.join(OUT, id, theme)
-      // Beside the run's folder and not inside it: what is uploaded is OUT.
-      const aside = path.join(`${OUT}-held`, id, theme)
+      const aside = heldDirOf(OUT, id, theme)
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      // One zone for the walk: a start in between keeps the same hours.
-      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneFor(new Date().getUTCHours()) }
+      // One zone for the walk, where it asks: a start in between keeps the same hours.
+      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
       ctx.screen = privateText.reader(() => ctx.page)
       ctx.read = ctx.screen.read
       ctx.attach = async () => {
@@ -852,7 +872,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk }
+module.exports = { camera, recordWalk, heldDirOf }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
