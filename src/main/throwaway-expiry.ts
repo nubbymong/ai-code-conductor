@@ -1,12 +1,12 @@
 // src/main/throwaway-expiry.ts
 //
 // A throwaway account's day (owner, 12 Dec 2026). A throwaway account has a
-// day on which it drops to the free plan. It works all of that day and becomes
-// inactive after it, through the existing inactive state, and stays so until
-// the user makes it active in Accounts. That sticks: the account keeps the day
-// the expiry was applied (`throwawayExpiredOn`), and only a later day re-arms
-// the rule (shared/account-types.ts throwawayExpiryDue). An account already past
-// its day when a build that has this starts becomes inactive once, the same way.
+// day on which it drops to the free plan. After that day it becomes inactive,
+// through the existing inactive state, and stays so until the user makes it
+// active in Accounts. That sticks: the account keeps the day its expiry
+// applied (`throwawayExpiredOn`), and only a later day re-arms the rule
+// (shared/account-types.ts throwawayExpiryDue). An account already past its
+// day when a build that has this starts becomes inactive once, the same way.
 //
 //  - never the primary, and never the last active account of its store (the
 //    app's profiles; a provider's registry accounts);
