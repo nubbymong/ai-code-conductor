@@ -43,11 +43,13 @@ Change.
   the name with no command list, for at most as long as any text is waited for;
   the rest then has that wait of its own. A list is read only off a row that was
   not on the screen before typing, so a reply that lists commands is none. Where
-  the prompt box cannot be read by then, with no question, no list and no key of
-  the user's, the rest goes all the same, as an Enter does (#880). Else nothing
-  more is typed and nothing is sent: the name is taken back, or, with a question
-  up or after a key of the user's, left where it is. A command with no "/" in
-  its words is typed as before. With the first write split by a probe, five such
+  the prompt box cannot be read by then, with no question, no list (Codex's
+  command list still over the name is one) and no key of the user's, the rest
+  goes all the same, as an Enter does (#880). Else nothing more is typed and
+  nothing is sent: the name is taken back. It is left where it is with a question
+  up, with a list up and no prompt box to read, after a key of the user's, or
+  where the screen cannot be read at all. A command with no "/" in its words is
+  typed as before. With the first write split by a probe, five such
   commands sent through the prompt door arrived as written, split and not split
   (10 of 10). The real CLI check now sends one (/rename) through a prompt button
   on every system and version.
@@ -60,7 +62,8 @@ folder whose name has a space) is a command to Codex, which answers that it
 knows no such command, as it does when typed by hand. While a turn runs it is
 not typed, as another command is not. With Prompt buttons set to Type it only, a
 command with a "/" in its words is still typed in one write; nothing is sent
-there and the user sees the text.
+there and the user sees the text. Where the screen cannot be read at all, the
+name of such a command stays at the prompt unsent, as a plain text does.
 
 ## Lines for the beta.44 entry
 
