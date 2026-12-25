@@ -66,6 +66,8 @@ beforeEach(() => {
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
     log: () => {},
+    // The app's copies of machines' conversations: every tab here is one it watches.
+    conversations: { watch: (signals) => signals, full: () => false, reads: () => true },
   })
 })
 afterEach(() => {
