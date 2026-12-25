@@ -384,6 +384,7 @@ describe('BottomBar: installing Claude Code from the CLI help', () => {
       expect(byTest('bottombar-cli-after-install')!.textContent).toBe(
         'Claude Code was still not found. If you installed it another way, check that its folder is on your PATH, then press Check again.',
       )
+      expect(byTest('bottombar-cli-looks')).not.toBeNull()
       available = true
       await act(async () => { byTest('bottombar-cli-recheck')!.click() })
       await flush()
@@ -445,12 +446,14 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     await settleRed()
     await act(async () => { (container.querySelector('[data-testid="bottom-bar-cli"]') as HTMLElement).click() })
     await flush()
+    expect(looksShown(), 'the box, with no notice').toBe(true)
     const before = commandsShown()
     await act(async () => { byTest('bottombar-cli-recheck')!.click() })
     await flush()
     return before
   }
   const commandsShown = () => !!(byTest('bottombar-recipes-install') || byTest('bottombar-cli-npm-install-command'))
+  const looksShown = () => !!byTest('bottombar-cli-looks')
   const buttonTexts = () => [...byTest('bottombar-cli-help')!.querySelectorAll('button')].map((b) => b.textContent)
 
   for (const [what, hint, recipes, notice] of [
@@ -459,13 +462,14 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
     ['a shell file is to be changed', { kind: 'shell-profile', folder: '~/.local/bin', file: '~/.zprofile', line: 'x' }, RECIPES, 'bottombar-path-hint'],
     ['a restart is needed and the npm command stood in for the list', { kind: 'restart' }, null, 'bottombar-path-restart'],
   ] as const) {
-    it(`${what}: the notice stands, with no install command; Check again and Close stay`, async () => {
+    it(`${what}: the notice stands, with no install command and no Already installed box; Check again and Close stay`, async () => {
       const api = (globalThis as any).window.electronAPI
       const kept = { cli: api.cli, pa: api.providerAccounts }
       try {
         expect(await checkAgainIn(hint, recipes)).toBe(true)
         expect(byTest(notice)).not.toBeNull()
         expect(commandsShown()).toBe(false)
+        expect(looksShown()).toBe(false)
         expect(buttonTexts()).toEqual(expect.arrayContaining(['Close', 'Check again']))
       } finally {
         api.cli = kept.cli
@@ -518,6 +522,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
         const standsAlone = (when: string) => {
           expect(byTest(notice), `the notice, ${when}`).not.toBeNull()
           expect(commandsShown(), `an install command, ${when}`).toBe(false)
+          expect(looksShown(), `the box, ${when}`).toBe(false)
           expect(byTest('bottombar-cli-after-install'), `the not-found line, ${when}`).toBeNull()
         }
         await act(async () => { byTest('bottombar-cli-recheck')!.click() })
@@ -551,6 +556,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       const standsAlone = (when: string) => {
         expect(byTest('bottombar-path-hint'), `the notice, ${when}`).not.toBeNull()
         expect(commandsShown(), `an install command, ${when}`).toBe(false)
+        expect(looksShown(), `the box, ${when}`).toBe(false)
         expect(byTest('bottombar-cli-after-install'), `the not-found line, ${when}`).toBeNull()
       }
       await act(async () => { byTest('bottombar-path-add')!.click() })
@@ -585,17 +591,19 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       expect(checking()).toBe(true)
       expect(byTest('bottombar-path-restart')).toBeNull()
       expect(commandsShown()).toBe(true)
+      expect(looksShown()).toBe(true)
       await act(async () => { look.release() })
       await flush()
       expect(byTest('bottombar-path-restart')).not.toBeNull()
       expect(commandsShown()).toBe(true)
+      expect(looksShown()).toBe(true)
     } finally {
       api.cli = kept.cli
       api.providerAccounts = kept.pa
     }
   })
 
-  it('a note beside the not-found line keeps the install commands', async () => {
+  it('a note beside the not-found line keeps the install commands and the Already installed box', async () => {
     const api = (globalThis as any).window.electronAPI
     const kept = { cli: api.cli, pa: api.providerAccounts }
     try {
@@ -603,6 +611,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       expect(byTest('bottombar-cli-after-install')).not.toBeNull()
       expect(byTest('bottombar-path-restart')).not.toBeNull()
       expect(commandsShown()).toBe(true)
+      expect(looksShown()).toBe(true)
     } finally {
       api.cli = kept.cli
       api.providerAccounts = kept.pa
@@ -627,6 +636,7 @@ describe('BottomBar: Claude Code installed in Anthropic\'s folder, off PATH', ()
       await flush()
       expect(byTest('bottombar-path-restart')!.textContent).toBe('Claude Code is installed. Quit the app and open it again to use it.')
       expect(byTest('bottombar-path-add')).toBeNull()
+      expect(byTest('bottombar-cli-looks')).toBeNull()
     } finally {
       api.cli = before.cli
       api.providerAccounts = before.pa
