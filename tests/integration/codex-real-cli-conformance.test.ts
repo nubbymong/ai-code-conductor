@@ -2220,10 +2220,16 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const first = turnRequests(run)[0]
     const takes = goesInTurn(line)
     const sent = take(tui, line, { command: true })
+    // A line the door gives up in the turn (a read back that came too late) waits for the turn's end, and this case holds
+    // the turn until the door returns: end it after 45 s, so the case fails saying why and does not run out its time.
+    let waited = false
+    const guard = takes ? setTimeout(() => { waited = true; record({ case: `(c) ${line}: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run, 'plan') }, 45_000) : undefined
     if (!takes) { await sleep(4_000); expect(stand!.release(run, 'plan')).toBe(true) }
     const result = await sent
+    clearTimeout(guard)
     record({ case: `(c) ${line} sent`, takes, result, seen: seen(run) })
     expect(result).toEqual({ delivered: true })
+    expect(waited, 'the line was typed into the held turn, not after it').toBe(false)
     if (takes) expect(stand!.release(run, 'plan')).toBe(true)
     expect(await until(() => turnRequests(run).length > 1, 30_000), 'the request after the tool call').toBe(true)
     const second = turnRequests(run)[1]
