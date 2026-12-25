@@ -388,6 +388,7 @@ function helperAccountFields(appPtyId: string): Partial<StatuslineData> {
   if (st.email) out.accountEmail = st.email
   else if (st.accountNotShown) out.remoteAccountNotShown = st.accountNotShown
   if (st.binding) out.remoteAccountBinding = st.binding
+  if (st.onToken !== undefined) out.remoteTokenSignIn = st.onToken
   if (st.signInMethod) out.remoteSignInMethod = st.signInMethod
   let why: RemoteUsageNotShown | undefined = st.usageNotShown
   const held = st.profileId && st.usage ? readerFor(st.usage).newest(st.profileId) : undefined
@@ -691,8 +692,10 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   // An attach's kept status, and any replayed after it, stay held back (D9).
   settleHeldFrames(appPtyId, st, kind)
   const kept = tabLaunchRecord(appPtyId)
-  // 2.1.3-beta.44: an attached session is on a token where its launch was.
+  // 2.1.3-beta.44: an attached session is on a token where its launch was, and the window is told where that says otherwise.
+  const wasOnToken = st.onToken === true
   if (kept && kept.machineId === machineId) st.onToken = kept.token === true
+  const tokenTold = wasOnToken !== (st.onToken === true)
   if (!kept || kept.machineId !== machineId) {
     setFilesOnAgreement(appPtyId, st.profileId !== undefined)
     return
@@ -725,7 +728,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
     applyHelperCopy(st)
     if (!moved && (before || st.copy)) deliverHelperAccount(appPtyId)
   }
-  if (strange && !moved) deliverHelperAccount(appPtyId)
+  if ((strange || tokenTold) && !moved) deliverHelperAccount(appPtyId)
   if (!source || !moved) return
   endHelperTabSession(appPtyId, st)
   const gen = st.gen
