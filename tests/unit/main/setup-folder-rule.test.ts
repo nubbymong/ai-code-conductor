@@ -27,6 +27,8 @@ const h = vi.hoisted(() => ({
   saves: [] as string[][],
   /** What the stub answers to a save. */
   saveWorks: true,
+  /** Run when a save is asked for, before it is answered. */
+  onSave: null as (() => void) | null,
   /** True: folders are not made, only recorded (the forced-platform table). */
   noDisk: false,
   /** What the registry stub answers, by value name. */
@@ -38,7 +40,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../../../src/main/registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/registry')>()),
   readRegistry: (name: string) => h.saved[name] ?? null,
-  writeRegistry: (name: string, value: string) => { h.saves.push([name, value]); return h.saveWorks },
+  writeRegistry: (name: string, value: string) => { h.saves.push([name, value]); h.onSave?.(); return h.saveWorks },
 }))
 vi.mock('fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('fs')>()
@@ -64,6 +66,7 @@ async function load(platform?: NodeJS.Platform) {
 beforeEach(() => {
   h.saves.length = 0
   h.saveWorks = true
+  h.onSave = null
   h.noDisk = false
   h.saved = {}
   h.there = null
@@ -152,6 +155,16 @@ describe('a save that is refused leaves the disk as it was', () => {
       h.saveWorks = false
       expect(paths[set](chosen)).toBe(false)
       expect(tree(root)).toEqual(before)
+    })
+
+    it(`${set}: a folder it made that holds a file when the save fails stays with it; the empty ones go`, async () => {
+      const chosen = path.join(root, 'new', 'chosen')
+      const inside = set === 'setDataDirectory' ? 'sessions' : 'screenshots'
+      const paths = await load()
+      h.saveWorks = false
+      h.onSave = () => fs.writeFileSync(path.join(chosen, inside, 'one.txt'), 'kept')
+      expect(paths[set](chosen)).toBe(false)
+      expect(tree(root)).toEqual(['new/', 'new/chosen/', `new/chosen/${inside}/`, `new/chosen/${inside}/one.txt`])
     })
 
     it(`${set}: a save that works leaves the folders made`, async () => {
