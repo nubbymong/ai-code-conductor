@@ -440,20 +440,23 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
   })
 
   // 2.1.3-beta.38, #791, the lane recheck's MINOR: nothing makes tab B's
-  // refusal reach the log before the Mac check reads it. Tab B's start begins
+  // refusal reach the check before the Mac check reads it. Tab B's start begins
   // when it is shown (the last step of showEach), and the refusal follows the
   // project-settings gate (55 ms later in run 49214423493), while tab A's list
   // can already be there at the wait's first look. One read right after that
   // wait held by timing only. The check waits for the line, ends the moment
-  // it is there, and records how long it took.
-  it('waits for the Mac refusal of tab B in the log, and ends the wait the moment it is there', () => {
+  // it is there, and records how long it took. Since 2.1.3-beta.43 the app's
+  // log holds only the kind of a start's error, so the check reads the
+  // sentence in the tab, which it listens to before the tab starts.
+  it('waits for the Mac refusal of tab B in its tab, and ends the wait the moment it is there', () => {
     const spec = read(CRASH_SPEC)
-    expect(spec).toContain("await until(`tab ${TAB_B}'s refusal in the app's log`, REFUSAL_WAIT_MS,")
+    expect(spec).toContain("await until(`tab ${TAB_B} to say its refusal`, REFUSAL_WAIT_MS,")
     expect(spec).toMatch(/const REFUSAL_WAIT_MS = \d[\d_]*\n/)
-    // Not a single read of the log.
-    expect(spec).not.toMatch(/const refused = appLog\(/)
+    expect(spec).toContain("if (process.platform === 'darwin') await hearTab(ctx.page, TAB_B)\n        await resumeAndShow(ctx.page)")
+    // Not a single read of what the tab said.
+    expect(spec).not.toMatch(/const refused = \(?await heardFrom\(/)
     expect(spec).toMatch(/record\(`tab-b-refused-\$\{tag\}`, \{ refused, msWaited: Date\.now\(\) - refusalWaitBegan \}\)/)
-    expect(spec).toContain("expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)")
+    expect(spec).toContain("expect.soft(refused, `tab ${TAB_B} says its start was refused: ${MAC_REFUSAL}`).toBe(true)")
   })
 
   // 2.1.3-beta.38, #791, the lane recheck's NIT: the timeline's times count
