@@ -230,6 +230,18 @@ export interface RendererProviderDescriptor {
    *  holds stands (2.1.3-beta.44: the screen may lower it, never raise it,
    *  stores/activeStore.ts). Absent: none is read. */
   readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number | null
+  /** 2.1.3-beta.44: the harness's events list nothing of what it keeps
+   *  running, so its screen's count is the count: read for every open tab
+   *  (stores/activeStore.ts readTabScreen), it raises and lowers, and the
+   *  session works while it is above none. Absent: its events say it, and the
+   *  screen only lowers a count of a turn that has ended. */
+  readonly runningFromScreenOnly?: true
+  /** 2.1.3-beta.44: what the harness's screen says of the session and the app
+   *  keeps on its record (its footer's model, level and mode), read for every
+   *  open tab (stores/activeStore.ts readTabScreen): the patch for the record,
+   *  or null where nothing new is read. Absent: the harness says these
+   *  elsewhere. */
+  readonly footerShown?: (lines: readonly ProviderScreenRow[], sessionId: string, record: object) => object | null
   /** QWARN40: whether the harness's screen (and its window title, where it
    *  keeps one) shows a turn running. The close dialog and the Restart warning
    *  say "working" by it (renderer/lib/sessionSign.ts), where nothing in the

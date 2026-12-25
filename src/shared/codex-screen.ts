@@ -1327,6 +1327,14 @@ function backgroundRowCount(row: ScreenLine): number {
   return row.width !== undefined && row.text.length < row.width - 1 ? 0 : n
 }
 
+/** 2.1.3-beta.44: what Codex's screen says it keeps running, or null where it
+ *  cannot say: with no composer on it (a question or a list covers it) a count
+ *  the app holds stands. */
+export function codexRunningOnScreen(lines: readonly ScreenLine[] | null | undefined): number | null {
+  const screen = lines ? readCodexScreen([...lines]).screen : null
+  return screen === 'ready' || screen === 'busy' || screen === 'starting' ? codexBackgroundTerminals(lines) : null
+}
+
 /** #857: how many commands Codex keeps running in the background, as its own
  *  line above its composer says it; 0 when it says none, when the composer is
  *  not on the screen, or when a narrow pane leaves no number to trust. */

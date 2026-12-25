@@ -43,9 +43,10 @@ import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
  *    event heard (hooks switched off, a lost link), and its output must still
  *    show. A session that sends no events (or an interrupted turn, which sends
  *    no Stop) has the output rule alone.
- *  - ONE CHECK, set only while a session is in the set, for the moment the
- *    next one is due (CHECK_EVERY_MS on while a turn's end is kept), never
- *    sooner than that. Silence alone ends a mark 65 to 75 s after its last chunk.
+ *  - ONE CHECK, set only while a session is in the set or a screen waits to be
+ *    read, for the moment the next one is due (CHECK_EVERY_MS on while a turn's
+ *    end is kept), never sooner than that but for a screen. Silence alone ends a
+ *    mark 65 to 75 s after its last chunk.
  *  - WHAT IS NOT WORK: the redraw after a click, a focus change or a resize
  *    (noteActivityGrace), and the echo of the user's own keys (noteUserInput).
  *    None of them starts the mark, and none takes anything from a working session.
@@ -61,13 +62,23 @@ import type { HookEventSignal, RunningCount } from '../../shared/hook-types'
  *    an agent's end only lowers it. So does the screen, by each assistant's
  *    own rule, for a turn that has ended. The session's end and a restart
  *    clear it, and a tab that is not live shows none.
+ *  - A SCREEN THAT SAYS MORE is read for every open tab (2.1.3-beta.44): where
+ *    a harness says its model, or what it keeps running, only on its screen
+ *    (descriptor footerShown, runningFromScreenOnly). A tab that printed is
+ *    read once its output has come to rest, at most once in HIDDEN_READ_MS,
+ *    and not at all while it printed nothing; the tab on show is read by its
+ *    status line as it prints (readShownTab).
  */
 
 /** A working session with no output for this long is idle: a minute, and 5 s
  *  so that a timer redrawn once a minute can not make the card flip. */
 export const IDLE_AFTER_MS = 65_000
-/** The one check is never set for sooner than this. */
+/** The one check is never set for sooner than this, but for a screen that waits to be read. */
 export const CHECK_EVERY_MS = 10_000
+/** A screen is read once its tab's output has been quiet this long: past a hidden terminal's one-second batch. */
+export const SCREEN_REST_MS = 1500
+/** A hidden tab's screen is read at most once in this. */
+export const HIDDEN_READ_MS = 10_000
 /** Eleven minutes unheard and an agent's end is taken as lost: one more than the ten a command of an agent runs by default at most, silent. */
 export const AGENT_LOST_MS = 660_000
 /** Activation grace (RC8): after a session click/switch or a terminal resize,
@@ -136,6 +147,15 @@ const listed = new Map<string, RunningCount>()
 const turnEnded = new Set<string>()
 // Per session: the lower total its screen showed at the last look. The next look must agree.
 const saidLess = new Map<string, number>()
+// Per session: what its screen says runs, where the harness says it only there, with the run it was read of.
+const onScreen = new Map<string, { count: RunningCount; run: number }>()
+// Tabs that printed since their screen was last read, and per tab: whether its harness has anything to read there, when
+// that was read last, and when the next read is due (`again`: it was found still printing once; `missed`: it showed no
+// screen once).
+const unread = new Set<string>()
+const hasScreen = new Map<string, boolean>()
+const readAt = new Map<string, number>()
+const readDue = new Map<string, { at: number; again?: boolean; missed?: boolean }>()
 // Tabs that have not drawn since the window began to watch them, or since a
 // restart: their next chunk opens them.
 const notYetDrawn = new Set<string>()
@@ -188,7 +208,7 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
 function publishWorking(): void {
   const next = new Set(lastOutputAt.keys())
   if (!setsEqual(useActiveStore.getState().activeIds, next)) useActiveStore.setState({ activeIds: next })
-  if (next.size === 0 && checkTimer !== null && !mayLower()) { clearTimeout(checkTimer); checkTimer = null }
+  if (next.size === 0 && checkTimer !== null && !mayLower() && readDue.size === 0) { clearTimeout(checkTimer); checkTimer = null }
 }
 
 const sessionOf = (id: string): Session | undefined => useSessionStore.getState().sessions?.find((s) => s.id === id)
@@ -208,14 +228,23 @@ function sameRunning(a: Readonly<Record<string, RunningCount>>, b: Readonly<Reco
 function publishRunning(): void {
   const next: Record<string, RunningCount> = {}
   for (const [id, count] of listed) if (dataSubs.has(id) && isLive(id)) next[id] = count
+  for (const [id, { count }] of onScreen) if (!next[id] && dataSubs.has(id) && isLive(id)) next[id] = count
   if (!sameRunning(useActiveStore.getState().running, next)) useActiveStore.setState({ running: next })
 }
 
-/** Forget what a session was running: its run is over. */
+/** Forget what a session's events said it was running. */
 function forgetRunning(id: string): void {
   listed.delete(id)
   turnEnded.delete(id)
   saidLess.delete(id)
+}
+
+/** Forget all of it: the run is over. */
+function forgetRun(id: string): void {
+  forgetRunning(id)
+  onScreen.delete(id)
+  unread.delete(id)
+  readDue.delete(id)
 }
 
 /** Hold what a session says it runs; nothing running is no entry. */
@@ -268,6 +297,71 @@ function mayLower(): boolean {
   return false
 }
 
+/** The harness of a session, where it has anything to read off its screen. */
+export function screenRules(session: Pick<Session, 'provider'> | undefined) {
+  const rules = session && tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)
+  return rules && (rules.footerShown || rules.runningFromScreenOnly) ? rules : null
+}
+
+/** Whether a tab's harness has anything to read off its screen (asked once a tab). */
+function readsScreen(id: string): boolean {
+  let reads = hasScreen.get(id)
+  if (reads === undefined) hasScreen.set(id, (reads = !!screenRules(sessionOf(id))))
+  return reads
+}
+
+/** Read a tab's screen now, by its harness's rules: its footer onto its record, and what it keeps running. False where
+ *  there was no screen to read. Read quietly: a hidden terminal keeps its batches. */
+export function readTabScreen(id: string): boolean {
+  const session = sessionOf(id)
+  const rules = screenRules(session)
+  if (!rules || !session || session.neverStarted || !isLive(id)) return false
+  unread.delete(id)
+  readDue.delete(id)
+  readAt.set(id, Date.now())
+  return quietScreenRead(() => {
+    const lines = readSessionScreen(id)
+    if (!lines || lines.length === 0) return false
+    const patch = rules.footerShown?.(lines, id, session)
+    if (patch) useSessionStore.getState().updateSession?.(id, patch as Partial<Session>)
+    const n = rules.runningFromScreenOnly ? rules.backgroundTasksOnScreen?.(lines) : null
+    if (typeof n === 'number') {
+      if (n > 0) onScreen.set(id, { count: { agents: 0, shells: n, watchers: 0 }, run: session.createdAt })
+      else onScreen.delete(id)
+      publishRunning()
+    }
+    return true
+  })
+}
+
+/** The tab on show, as its status line reads it once a second: only where it printed since the last read. */
+export function readShownTab(id: string): void {
+  if (!dataSubs.has(id) || unread.has(id)) readTabScreen(id)
+}
+
+/** A chunk of a tab's output: its screen, where it has one to read, is due once it rests. */
+function noteUnread(id: string): void {
+  unread.add(id)
+  if (readDue.has(id) || !readsScreen(id)) return
+  readDue.set(id, { at: Math.max(Date.now() + SCREEN_REST_MS, (readAt.get(id) ?? 0) + HIDDEN_READ_MS) })
+  armCheck()
+}
+
+/** Read the screens that are due and whose output has come to rest. One found still printing is looked at again when it
+ *  would have rested, and then at the next check. */
+function readScreens(now: number): void {
+  for (const [id, due] of readDue) {
+    if (due.at > now) continue
+    if (!unread.has(id)) { readDue.delete(id); continue }
+    const rested = (printedAt.get(id) ?? 0) + SCREEN_REST_MS
+    if (now < rested) { readDue.set(id, { ...due, at: due.again ? now + CHECK_EVERY_MS : rested, again: true }); continue }
+    // No screen there (a batch not yet parsed, a link that is not up): once more, ten seconds on, and then no more.
+    if (readTabScreen(id)) continue
+    readDue.delete(id)
+    if (!due.missed) { unread.add(id); readDue.set(id, { at: now + HIDDEN_READ_MS, missed: true }) }
+  }
+}
+
 /** `count` cut to `total` things: shells go first, which end with the least said of them, then agents, then watchers. */
 function cutTo(count: RunningCount, total: number): RunningCount {
   let over = runningTotal(count) - total
@@ -294,14 +388,17 @@ function lowerByScreen(): void {
 }
 
 /** Set the one check: for when the next working session is due, or CHECK_EVERY_MS
- *  on while a turn's end is kept or a count may be lowered. A check already set stays unless this is sooner. */
+ *  on while a turn's end is kept or a count may be lowered, or when a screen is due to be read if that is sooner. A check
+ *  already set stays unless this is sooner. */
 function armCheck(): void {
   const lowering = mayLower()
-  if (lastOutputAt.size === 0 && !lowering) return
+  let screen = Infinity
+  for (const { at } of readDue.values()) screen = Math.min(screen, at)
+  if (lastOutputAt.size === 0 && !lowering && screen === Infinity) return
   let due = Infinity
   for (const at of lastOutputAt.values()) due = Math.min(due, at + IDLE_AFTER_MS)
   const now = Date.now()
-  const at = now + Math.max(CHECK_EVERY_MS, endedUnderAgents.size > 0 || lowering ? 0 : due - now)
+  const at = Math.min(now + Math.max(CHECK_EVERY_MS, endedUnderAgents.size > 0 || lowering ? 0 : due - now), Math.max(screen, now))
   if (checkTimer !== null) { if (at >= checkAt) return; clearTimeout(checkTimer) }
   checkAt = at
   checkTimer = setTimeout(checkIdle, at - now)
@@ -315,6 +412,7 @@ function checkIdle(): void {
   // says so a moment later), and goes with a mark that silence ended.
   for (const id of endedUnderAgents) if (!lastOutputAt.has(id) || !agentRunning(id, now)) endTurn(id)
   lowerByScreen()
+  readScreens(now)
   publishWorking()
   armCheck()
 }
@@ -339,7 +437,7 @@ function dropRun(id: string): void {
   notYetDrawn.add(id)
   endedUnderAgents.delete(id)
   agentsHeard.delete(id)
-  forgetRunning(id)
+  forgetRun(id)
   publishRunning()
   if (lastOutputAt.delete(id)) publishWorking()
 }
@@ -419,6 +517,7 @@ function reconcile(ids: readonly string[]): void {
         if (data === '') return
         printedAt.set(id, Date.now())
         noteOutput(id)
+        noteUnread(id)
       })
       dataSubs.set(id, off)
       printedAt.set(id, Date.now())
@@ -437,7 +536,9 @@ function reconcile(ids: readonly string[]): void {
       agentsHeard.delete(id)
       notYetDrawn.delete(id)
       openingUntil.delete(id)
-      forgetRunning(id)
+      forgetRun(id)
+      hasScreen.delete(id)
+      readAt.delete(id)
     }
   }
   publishWorking()
@@ -472,9 +573,12 @@ export function setupActiveListeners(): () => void {
   applyIds(useSessionStore.getState().sessions.map((s) => s.id))
   sessionUnsub = useSessionStore.subscribe((state) => {
     applyIds(state.sessions.map((s) => s.id))
-    // A session that ended runs nothing, at once.
-    if (listed.size === 0) return
-    for (const s of state.sessions) if (s.ptyExited === true) forgetRunning(s.id)
+    // A session that ended runs nothing, at once; a new run of a tab starts with nothing read off its screen.
+    if (listed.size === 0 && onScreen.size === 0) return
+    for (const s of state.sessions) {
+      if (s.ptyExited === true) forgetRun(s.id)
+      else if (onScreen.has(s.id) && onScreen.get(s.id)!.run !== s.createdAt) onScreen.delete(s.id)
+    }
     publishRunning()
   })
   // A tab whose machine is waited for, or that another connection took, is not there to be read.
@@ -518,6 +622,11 @@ export function teardownActiveListeners(): void {
   listed.clear()
   turnEnded.clear()
   saidLess.clear()
+  onScreen.clear()
+  unread.clear()
+  hasScreen.clear()
+  readAt.clear()
+  readDue.clear()
   lastIdsKey = ''
   started = false
   useActiveStore.setState({ activeIds: new Set<string>(), running: {} })
