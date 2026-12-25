@@ -181,6 +181,12 @@ describe('each account\'s action on the tab\'s machine', () => {
     expect(switchAction(undefined, allowed('p'), machine(read('someone-else')), NOW)).toEqual({ action: 'sign-in', reason: 'Other account' })
   })
 
+  it('another machine: an account ticked there for a setup token a start would take is a press, signed in there or not; one signed in there as another stays as it is', () => {
+    const token = (state: string): SwitchPlace => ({ kind: 'machine', read: read(state), signingIn: new Set(), token: new Set(['p']) })
+    expect(switchAction(undefined, allowed('p'), token('not-signed-in'), NOW)).toEqual({ action: 'switch' })
+    expect(switchAction(undefined, allowed('p'), token('someone-else'), NOW)).toEqual({ action: 'sign-in', reason: 'Other account' })
+  })
+
   it('another machine: a folder there that is another computer\'s: nothing to press, D54\'s one reason line', () => {
     const elsewhere = switchAction(undefined, allowed('p'), machine(read('not-signed-in', { elsewhere: ['p'] })), NOW)
     expect(elsewhere).toEqual({ action: 'none', reason: 'Used by the app on another computer' })

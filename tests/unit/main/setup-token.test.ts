@@ -69,8 +69,26 @@ describe('making a setup token', () => {
     expect(starts).toHaveLength(1)
     expect(starts[0].cols).toBeGreaterThanOrEqual(400)
     const state = await t.state()
-    expect(state.accounts[ACCOUNT]).toEqual({ made: Date.UTC(2026, 11, 25, 12), until: Date.UTC(2026, 11, 25, 12) + 365 * DAY, check: 'unchecked', machines: [] })
+    expect(state.accounts[ACCOUNT]).toEqual({ made: Date.UTC(2026, 11, 25, 12), until: Date.UTC(2026, 11, 25, 12) + 365 * DAY, check: 'unchecked', machines: [], stands: 'ok' })
     expect(everywhere([made, state])).not.toContain(TOKEN.slice(13))
+  })
+
+  it('says for each account whether a start would take its token now, by the rule the start itself takes it', async () => {
+    let email = 'jane@work.example'
+    let now = Date.UTC(2026, 11, 25, 12)
+    const t = createSetupTokens(deps({ email: () => email, now: () => now }))
+    await t.make(ACCOUNT)
+    await t.tick(ACCOUNT, DID, true)
+    const stands = async () => [(await t.state()).accounts[ACCOUNT].stands, !!(await t.forStart(ACCOUNT, DID))]
+    expect(await stands()).toEqual(['ok', true])
+    email = 'sam@home.example'
+    expect(await stands()).toEqual(['other-account', false])
+    email = 'jane@work.example'
+    now += 366 * DAY
+    expect(await stands()).toEqual(['ended', false])
+    now -= 366 * DAY
+    store.clear()
+    expect(await stands()).toEqual(['unreadable', false])
   })
 
   it('refuses a token that is not whole on one line, and keeps nothing', async () => {

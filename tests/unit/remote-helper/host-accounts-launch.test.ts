@@ -31,6 +31,9 @@ import { POST_CONNECT_CLI_WRAPPER, POST_CONNECT_ENV, remoteSessionId, tokenStart
 import { ANCHOR_HELD } from '../../../src/main/remote-helper/scripts'
 import { _resetHostAccountsForTest, forgetHostAccounts, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import { RemoteMachines, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { createSetupTokens } from '../../../src/main/setup-token'
+import { CLAUDE_SETUP_TOKEN } from '../../../src/main/providers/claude/setup-token'
+import { machineStartRule } from '../../../src/renderer/utils/machineStart'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { HostAccountNotice } from '../../../src/shared/host-accounts'
@@ -1481,6 +1484,44 @@ describe('whose session a setup token start is', () => {
     await until(() => launchOf() !== null && told.length > 0)
     expect(told).toHaveLength(1)
     expect(told[0]).not.toHaveProperty('token')
+    pty.kill()
+    forgetRemoteHelperTab(id)
+  })
+})
+
+// 2.1.3-beta.44: the whole way from a new tab to the machine: the app's own token record with this machine ticked, the machine's
+// own read, the window's rule for a tab naming no account, then the start that tab makes, read at the launch frame.
+describe('a new tab naming no account, one account ticked for its machine', () => {
+  const TOKEN = `sk-ant-oat01-${'Q7x_'.repeat(23)}AA`
+  const UNSIGNED: HostProfile = { id: 'profile-unsigned', accountEmail: 'unsigned@example.com', name: 'Unsigned' }
+
+  it('starts on that account with its token, over the machine\'s own sign-in', async () => {
+    extraProfiles = [UNSIGNED]
+    folders = new Map()
+    const keys = new Map<string, string>()
+    const tokens = createSetupTokens({
+      file: () => join(store, 'setup-tokens.json'),
+      keys: { save: (k, v) => { keys.set(k, v); return true }, read: (k) => (keys.has(k) ? { password: keys.get(k)! } : { missing: true }), remove: (k) => keys.delete(k) },
+      keyStore: () => 'own',
+      setupTokenOf: () => CLAUDE_SETUP_TOKEN,
+      email: (id) => [...PROFILES, UNSIGNED].find((p) => p.id === id)?.accountEmail ?? null,
+      prepare: async () => ({ file: 'claude', args: ['setup-token'], env: {}, cwd: store, release: () => {} }),
+      terminal: (run) => { queueMicrotask(() => { run.onData(`Your OAuth token (valid for 1 year):\r\n\r\n${TOKEN}\r\n`); run.onExit(0) }); return { kill: () => {} } },
+      now: () => Date.now(), log: () => {}, clipboard: () => {}, timeoutMs: 60_000,
+    })
+    expect(await tokens.make(UNSIGNED.id)).toMatchObject({ ok: true })
+    expect(await tokens.tick(UNSIGNED.id, MACHINE.did, true)).toBe(true)
+    plugIn(undefined, { setupTokenFor: (profileId, did) => tokens.forStart(profileId, did) })
+    const [read] = await readRemoteAccounts([MACHINE.did])
+    // The machine's own sign-in is somebody's there, and no account of this computer has a folder.
+    expect(read.own?.credentials).toBe(true)
+    const picked = machineStartRule({ profiles: [UNSIGNED], machine: { did: MACHINE.did, kind: 'linux' }, read, tokens: await tokens.state(), ssh: SSH_TAB })
+    expect(picked).toEqual({ accounts: [UNSIGNED.id], by: UNSIGNED.id })
+    const id = 'token-from-new-tab'
+    const pty = start(id, { profileId: picked.by })
+    await until(() => launchOf() !== null)
+    expect(launchOf()?.env?.AICC_SETUP_TOKEN).toBe(TOKEN)
+    expect(launchOf()?.env?.CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-unsigned/.claude')
     pty.kill()
     forgetRemoteHelperTab(id)
   })
