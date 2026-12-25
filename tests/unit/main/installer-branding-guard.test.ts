@@ -869,6 +869,16 @@ describe('installer branding: motion and splash stay where they belong', () => {
     ])
   })
 
+  it('every frame is drawn stretched to the control, the one way there is', () => {
+    const lines = analyse(readNsh())
+    expect(functionBody(lines, 'CccAnimShowFrame').map((l) => l.code).slice(5)).toEqual([
+      '${NSD_SetStretchedImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext',
+      '${NSD_FreeImage} $cccAnimBitmap',
+      'StrCpy $cccAnimBitmap $cccAnimNext',
+    ])
+    expect(varDefs(lines).map((v) => v.name)).not.toContain('cccAnimStretch')
+  })
+
   it('the splash runs from .onGUIInit only, and only on a fresh install outside the elevated instance', () => {
     // .onGUIInit never runs under /S; the in-app updater passes no arguments,
     // so an update is recognised by the data folder or the installed exe.
