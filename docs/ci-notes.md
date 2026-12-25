@@ -338,7 +338,10 @@ rounded up; 45 + 46.8 + 213 = 304.8, rounded up). The session restore spec's fif
 choice of some, bound 90 s: 1.5 min) makes the checks 214.5, so 260, 292 and 307 (45 + 214.5 = 259.5, rounded up;
 45 + 3.5 + 29 + 214.5 = 292; 45 + 46.8 + 214.5 = 306.3, rounded up). The start measure (2.1.3-beta.43: one test bound 600 s,
 10 min) makes the checks 224.5, so 270, 302 and 317 (45 + 224.5 = 269.5, rounded up; 45 + 3.5 + 29 + 224.5 = 302;
-45 + 46.8 + 224.5 = 316.3, rounded up).
+45 + 46.8 + 224.5 = 316.3, rounded up). The account view accessibility check (2.1.3-beta.44: one test bound 150 s, 2.5 min:
+a link in the account view pressed through UI Automation opens in the browser once, on a made-up account and a page of the
+spec's own) makes the checks 227, so 272, 305 and 319 (45 + 227 = 272; 45 + 3.5 + 29 + 227 = 304.5, rounded up; 45 + 46.8 +
+227 = 318.8, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 
