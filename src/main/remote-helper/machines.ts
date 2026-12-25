@@ -3020,7 +3020,7 @@ export class RemoteMachines {
       ...(hostKeys.length > 0 ? { hostKeys } : {}),
       ...(tools ? { tools } : {}),
       ...(setup ? { setup } : !checked.ok && a.known?.setup ? { setup: a.known.setup } : {}),
-      // One that was stored there is kept; a refusal is not, as a Check cannot read whether it still stands.
+      // That a picture has shown there once is kept across a Check.
       ...(a.known?.pictureShown ? { pictureShown: true as const } : {}),
       os, arch, home, shell, shellIsSh, claudePath,
       ...(claudeVersion ? { claudeVersion } : {}),
