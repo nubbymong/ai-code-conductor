@@ -93,8 +93,8 @@ function HostRunner({ run }: { run: HostRun }) {
 }
 
 /**
- * Round 2 (R2-1): Adopt, asked first (from a machine's card, an account's
- * card or the notice): it names the accounts and what Adopt does and does
+ * Round 2 (R2-1): Adopt, asked first (from an account's Machines row on the
+ * Accounts page): it names the accounts and what Adopt does and does
  * not do. Adopt runs phase 3's MACHINES_REMOTE_ACCOUNTS_ADOPT, says what it
  * did, and reads the machines' accounts again (main read the machine after it).
  */

@@ -136,8 +136,8 @@ interface HostAccountsStore {
   /** A plain answer the notice host shows (a Switch Account that could not
    *  go ahead), or null. */
   message: { title: string; text: string } | null
-  /** Round 2 (R2-1): Adopt asked for (a machine card, an account card, the
-   *  notice): the notice host asks first, naming the accounts. */
+  /** Round 2 (R2-1): Adopt asked for (an account's Machines row on the
+   *  Accounts page): the notice host asks first, naming the accounts. */
   adoptAsk: HostAdoptAsk | null
 
   /** The machines (once per run unless `force`) and their last reads. */

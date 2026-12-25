@@ -235,8 +235,8 @@ export interface HostMachineAccounts {
   oldMarker?: string[]
 }
 
-/** Round 2 (R1): Adopt on a machine's card (MACHINES_REMOTE_ACCOUNTS_ADOPT):
- *  the user's own choice to make folders that read as another computer's
+/** Round 2 (R1): Adopt in an account's Machines row on the Accounts page
+ *  (MACHINES_REMOTE_ACCOUNTS_ADOPT): the user's own choice to make folders that read as another computer's
  *  (`elsewhere`) this computer's own again, by profile ids this computer
  *  holds and the machine's last read named there. Only their markers
  *  change: nothing is signed in, out or removed. */

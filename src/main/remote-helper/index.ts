@@ -2821,10 +2821,10 @@ async function signOutForRemoveOf(m: RemoteMachineRecord, via: RemoteAccounts): 
 }
 
 /**
- * Round 2 (R1): Adopt on a machine's card, the user's own choice: folders
- * the machine's last read names as another install's, for accounts this
- * computer holds (its own from an earlier install whose id was lost, most
- * likely), get this install's marker; nothing is signed in, out or removed.
+ * Round 2 (R1): Adopt in an account's Machines row on the Accounts page, the
+ * user's own choice: folders the machine's last read names as another
+ * install's, for accounts this computer holds (its own from an earlier install
+ * whose id was lost, most likely), get this install's marker; nothing is signed in, out or removed.
  * Any other id is refused before anything runs (adoptAccountFolders).
  */
 export async function adoptRemoteAccounts(req: HostAdoptRequest): Promise<HostAdoptResult> {

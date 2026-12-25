@@ -1,6 +1,6 @@
 // 2.1.3-beta.43 (OPT40 PR 5): one publisher says what the window is told about services, and
 // when. It sends at once when something a person can see outside the open Services page flips
-// (a service's state, a sleeping or sub-flow mark of a session, a freeze, a lost hang notice),
+// (a service's state, a sleeping mark of a session, a freeze, a lost hang notice),
 // and nothing else: counters, the pulses of the children and the terminals' output are read by
 // the page itself while it is open (tests/unit/renderer/services-panel-reads-while-open.test.tsx).
 // A second flip inside a quarter second is held to the end of it and the last state is sent.

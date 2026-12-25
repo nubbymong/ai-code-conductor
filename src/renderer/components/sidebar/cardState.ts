@@ -11,7 +11,7 @@ import { configIsPersistent, resolveTransportBadge } from './transportBadge'
 
 /**
  * Whether a card draws its session working (owner call 2026-08-27; D52): an
- * agent session that works (stores/activeStore.ts), or whose sub-flows run,
+ * agent session that works (stores/activeStore.ts), or that still runs agents, shells or watchers,
  * that is neither asleep nor asking for you. A still state (#555). The one rule: the
  * card (SessionRow) and the list of sessions the window tells main it draws
  * working (lib/sessionsAtWork.ts, which keeps Vision's browser for a page such

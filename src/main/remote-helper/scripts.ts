@@ -1389,9 +1389,9 @@ const SPECS = {
    *  the marker of the builds before the install id was in it is this
    *  computer's: its marker is rewritten (`adopted old`). One with another
    *  install's marker is refused (`account-folder-elsewhere`), but for
-   *  `adopt`, the user's own choice on the machine's card (round 2, R1: this
-   *  computer's folder from an earlier install whose id was lost): then only
-   *  its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
+   *  `adopt`, the user's own choice in the account's Machines row on the Accounts
+   *  page (round 2, R1: this computer's folder from an earlier install whose id
+   *  was lost): then only its marker is rewritten (`adopted elsewhere`), and nothing else changes. */
   account: {
     values: [{ name: 'profile id', re: ACCOUNT_PROFILE_RE }, { name: 'mode', re: /^(make|refresh|adopt)$/ }, { name: 'home config folder', re: PLAIN_NAME_RE }, { name: 'linked folders', re: PLAIN_NAMES_RE }, { name: 'linked files', re: PLAIN_NAMES_RE }, { name: 'settings file name', re: PLAIN_NAME_RE }, { name: 'settings copy', re: ACCOUNT_SETTINGS_RE }, { name: 'settings held', re: ACCOUNT_SETTINGS_HELD_RE }, { name: 'config link name', re: ACCOUNT_CONFIG_LINK_RE }],
     text: join([

@@ -138,9 +138,9 @@ probe (ADR) must confirm. R5 fixtures fix field types, lengths and refusals.
   signed in on the same host login) is that computer's: `accounts` names it
   `AICC-FIELD <nonce> <profile id> elsewhere` and reads nothing of it, and
   `account` and `signout` refuse it (`account-folder-elsewhere`), but for
-  `account adopt`, the user's own choice on the machine's card for a folder
-  of one of this computer's accounts (its own from an earlier install whose
-  id was lost), which rewrites only its marker. A folder with the marker of
+  `account adopt`, the user's own choice in the account's Machines row on the
+  Accounts page for a folder of one of this computer's accounts (its own from
+  an earlier install whose id was lost), which rewrites only its marker. A folder with the marker of
   the 2.1.3-beta.20 builds before the install id was in it (`aicc-account 1
   <profile id>`) is read after `AICC-FIELD <nonce> <profile id> old`; one
   whose profile id the app names (one of its accounts) is this computer's,

@@ -623,7 +623,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   })
 
   // 2.1.3-beta.20 section 3.1.8: Sign out of one account on one machine (the machine's own sign-in only once confirmed).
-  // Round 2 (R1): Adopt, the user's own choice on a machine's card: a device id and 1 to 64 profile ids of this computer's shape, nothing else.
+  // Round 2 (R1): Adopt, the user's own choice in an account's Machines row on the Accounts page: a device id and 1 to 64
+  // profile ids of this computer's shape, nothing else.
   ipcMain.handle(IPC.MACHINES_REMOTE_ACCOUNTS_ADOPT, async (event, req: unknown): Promise<HostAdoptResult> => {
     const no = (message: string): HostAdoptResult => ({ ok: false, message, adopted: [] })
     if (!trusted(event)) { logWarn('[machines] remote adopt refused: not the app window'); return no(MACHINES_NOT_APP) }

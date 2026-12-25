@@ -782,12 +782,12 @@ export async function signOutListOnMachine(ctx: HostAccountsContext, m: RemoteMa
 export const launchable = (s: HostSignInState): boolean => s === 'signed-in-here' || s === 'machine-own'
 
 /**
- * Round 2 (R1): Adopt, the user's own choice on a machine's card. Each of
- * `profileIds` that the machine's last read named `elsewhere` and that is one
- * of this computer's accounts gets this install's marker on its folder
- * (`account adopt`, one exec each); nothing is signed in, out or removed.
- * Any other id is refused before anything runs. The machine is read again
- * after it. Never throws. `aliases`: as accountNamer takes them (F2-1).
+ * Round 2 (R1): Adopt, the user's own choice in an account's Machines row on
+ * the Accounts page. Each of `profileIds` that the machine's last read named
+ * `elsewhere` and that is one of this computer's accounts gets this install's
+ * marker on its folder (`account adopt`, one exec each); nothing is signed in,
+ * out or removed. Any other id is refused before anything runs. The machine is
+ * read again after it. Never throws. `aliases`: as accountNamer takes them (F2-1).
  */
 export async function adoptAccountFolders(ctx: HostAccountsContext, m: RemoteMachineRecord, via: RemoteAccounts, profileIds: readonly string[], aliases?: Readonly<Record<string, string>>): Promise<HostAdoptResult> {
   let profiles: readonly HostProfile[]
