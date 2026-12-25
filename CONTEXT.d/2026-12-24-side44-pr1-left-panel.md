@@ -75,7 +75,7 @@ Kept on purpose: the sections of the command bar (a different thing: groups of
 command buttons); the main process's name for `config-sections.json` and the
 old move from local storage; `utils/reorderLoose.ts` (its test is pinned).
 
-Product code in `src`: 634 lines in, 852 out.
+Product code in `src`: 632 lines in, 850 out (`changelog.ts` left out).
 
 ### ADR-009 note
 
@@ -86,8 +86,9 @@ config that names a group no file has. Names are drawn as text.
 
 ### The other surfaces
 
-- app-knowledge, tips, README and USER_GUIDE lines that this made untrue are
-  changed in this branch. No new tip.
+- app-knowledge, README and USER_GUIDE lines that this made untrue are changed
+  in this branch. No tip changes here: the one tip on moving rows that beta 43
+  left already names no section.
 - README pictures still show sections and a scrollbar: take them again when the
   pictures are next made (their sample data has groups now).
 - Guided tour and Feature Guide cards: nothing to change.
