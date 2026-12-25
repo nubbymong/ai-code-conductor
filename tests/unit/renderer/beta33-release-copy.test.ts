@@ -185,6 +185,16 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(m).toContain('If that account is not signed in on the machine, nothing starts and the Switch account list opens: Sign in beside that account (the tab starts once it is signed in;')
     expect(m).toContain('a press on another account that is signed in there starts the tab on it, and closing the list starts nothing.')
     expect(knowledge).not.toContain('Use this account')
+    // The known issue of the update's Machines page says that list too, and
+    // Adopt is offered from the Accounts page only, with its one next step.
+    const k = section('known-issues')
+    expect(k).toContain('its tab says so, and the Switch account list opens, with Sign in beside that account (the tab starts once it is signed in there).')
+    expect(k).not.toContain('a notice asks how to go on, with Sign in on that machine')
+    expect(k).not.toContain('press Sign in on that notice')
+    expect(k).not.toContain('sign the account in from its machine\'s Accounts on the Machines page')
+    expect(m).toContain('After Adopt, restart a tab on that account.')
+    expect(knowledge).not.toContain('From a refused start, Restart the tab')
+    expect(knowledge).not.toContain('From a Switch Account notice')
   })
 
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
